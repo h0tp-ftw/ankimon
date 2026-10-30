@@ -584,11 +584,12 @@ class TestWindow(QWidget):
         # not downloaded — only treat a real .gif as animatable.
         if not path.lower().endswith(".gif"):
             return None
-        exists = self._gif_path_exists.get(path)
-        if exists is None:
-            exists = os.path.exists(path)
-            self._gif_path_exists[path] = exists
-        return path if exists else None
+        valid = self._gif_path_exists.get(path)
+        if not valid:
+            valid = os.path.exists(path) and QMovie(path).isValid()
+            if valid:
+                self._gif_path_exists[path] = True
+        return path if valid else None
 
     def _use_gif_for(self, pokemon, sprite_side, fainted):
         """Whether the composite should leave this battler's slot empty for
@@ -665,7 +666,6 @@ class TestWindow(QWidget):
                 self._clear_gif_overlay(side)
                 movie = QMovie(path)
                 if not movie.isValid():
-                    self._gif_path_exists[path] = False
                     continue
                 movie.setCacheMode(QMovie.CacheMode.CacheAll)
                 movie.jumpToFrame(0)
@@ -1637,6 +1637,25 @@ class TestWindow(QWidget):
                     movie.start()
                 except RuntimeError:
                     pass
+        # _gif_pixmap_origin() reads main_label's geometry at sync time, so an
+        # overlay placed while the window was hidden (and therefore not laid
+        # out yet) can sit at a stale offset once it's shown — re-sync now
+        # that layout has settled.
+        try:
+            self._sync_gif_overlays()
+        except RuntimeError:
+            pass
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # The overlay geometry is derived from main_label's size
+        # (_gif_pixmap_origin), so a window resize leaves the overlays
+        # pinned at the old position/size until the next battle repaint.
+        if self.current_view == "battle":
+            try:
+                self._sync_gif_overlays()
+            except RuntimeError:
+                pass
 
     def hideEvent(self, event):
         super().hideEvent(event)
