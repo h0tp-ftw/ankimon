@@ -552,9 +552,9 @@ def test_fetch_tags_filters_pre_2_0(monkeypatch):
 
 def test_fetch_releases_and_tags_can_request_the_latest_100(monkeypatch):
     endpoints = []
-    monkeypatch.setattr(um, "_api_get", lambda endpoint: (
-        endpoints.append(endpoint) or []
-    ))
+    monkeypatch.setattr(
+        um, "_api_get", lambda endpoint: endpoints.append(endpoint) or []
+    )
 
     um.fetch_releases(per_page=100)
     um.fetch_tags(per_page=100)
@@ -564,15 +564,20 @@ def test_fetch_releases_and_tags_can_request_the_latest_100(monkeypatch):
 
 def test_fetch_open_prs_requests_100_and_maps_entries(monkeypatch):
     endpoints = []
-    monkeypatch.setattr(um, "_api_get", lambda endpoint: (
-        endpoints.append(endpoint) or [
-            {
-                "number": 123,
-                "title": "Example PR",
-                "head": {"ref": "feature", "sha": "abc123"},
-            },
-        ]
-    ))
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda endpoint: (
+            endpoints.append(endpoint)
+            or [
+                {
+                    "number": 123,
+                    "title": "Example PR",
+                    "head": {"ref": "feature", "sha": "abc123"},
+                },
+            ]
+        ),
+    )
 
     assert um.fetch_open_prs() == [
         {
@@ -702,18 +707,28 @@ def test_fetch_source_sha_resolves_a_pull_request_head(monkeypatch):
     (
         ({"state": "open", "merged": False, "merged_at": None}, "open", False),
         ({"state": "closed", "merged": False, "merged_at": None}, "closed", False),
-        ({"state": "closed", "merged": True, "merged_at": "2026-11-01T10:00:00Z"}, "closed", True),
+        (
+            {"state": "closed", "merged": True, "merged_at": "2026-11-01T10:00:00Z"},
+            "closed",
+            True,
+        ),
         # Only merged_at: still merged.
         ({"state": "closed", "merged_at": "2026-11-01T10:00:00Z"}, "closed", True),
     ),
 )
-def test_fetch_pull_request_tells_merged_from_closed(monkeypatch, fields, state, merged):
-    monkeypatch.setattr(um, "_api_get", lambda _endpoint: {
-        "number": 42,
-        "title": "test PR",
-        "head": {"ref": "feature/test", "sha": "abc123456789"},
-        **fields,
-    })
+def test_fetch_pull_request_tells_merged_from_closed(
+    monkeypatch, fields, state, merged
+):
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _endpoint: {
+            "number": 42,
+            "title": "test PR",
+            "head": {"ref": "feature/test", "sha": "abc123456789"},
+            **fields,
+        },
+    )
     assert um.fetch_pull_request("42") == {
         "number": 42,
         "title": "test PR",
@@ -744,12 +759,15 @@ def test_fetch_commits_between_uses_commit_shas(monkeypatch):
     monkeypatch.setattr(
         um,
         "_api_get",
-        lambda endpoint: seen.append(endpoint) or {
-            "commits": [
-                {"sha": "newcommit123", "commit": {"message": "new update\nbody"}},
-                {"sha": "oldcommit123", "commit": {"message": "older update"}},
-            ]
-        },
+        lambda endpoint: (
+            seen.append(endpoint)
+            or {
+                "commits": [
+                    {"sha": "newcommit123", "commit": {"message": "new update\nbody"}},
+                    {"sha": "oldcommit123", "commit": {"message": "older update"}},
+                ]
+            }
+        ),
     )
     assert um.fetch_commits_between("ba5e1234567", "cafe12345678") == [
         {"sha": "oldcomm", "message": "older update"},
@@ -762,12 +780,14 @@ def test_save_update_state_preserves_and_advances_main_commit(tmp_path, monkeypa
     state_path = tmp_path / "update_state.json"
     monkeypatch.setattr(um, "get_update_state_path", lambda: state_path)
     state_path.write_text(
-        json.dumps({
-            "source_type": "branch",
-            "source_name": "main",
-            "commit_sha": "main123456",
-            "skip_until": 1234567890,
-        }),
+        json.dumps(
+            {
+                "source_type": "branch",
+                "source_name": "main",
+                "commit_sha": "main123456",
+                "skip_until": 1234567890,
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -1448,7 +1468,7 @@ def tracked_recovery_install(tmp_path, monkeypatch):
 @pytest.mark.parametrize("had_state", [False, True])
 @pytest.mark.parametrize(
     "failure_message",
-    ["Update complete. Installed", "__PROGRESS__100|100", "Update complete!"],
+    ["Update complete. Installed 2 files.", "__PROGRESS__100|100", "Update complete."],
 )
 def test_completion_failure_restores_code_and_preserves_update_state(
     tracked_recovery_install, had_state, failure_message
@@ -1460,7 +1480,7 @@ def test_completion_failure_restores_code_and_preserves_update_state(
         state_path.write_bytes(old_state)
 
     def completion_failure(message):
-        if message.startswith(failure_message):
+        if message == failure_message:
             raise RuntimeError("final status failed")
 
     ok, message, pending_mod = um.apply_update(
@@ -1485,7 +1505,9 @@ def test_completion_failure_restores_code_and_preserves_update_state(
 
 
 @pytest.mark.parametrize("had_state", [False, True])
-def test_completed_update_records_installed_build(tracked_recovery_install, had_state):
+def test_completed_update_records_installed_build(
+    tracked_recovery_install, had_state, monkeypatch
+):
     addon, zip_path, backup, original = tracked_recovery_install
     state_path = addon / "user_files" / "update_state.json"
     if had_state:
@@ -1494,8 +1516,16 @@ def test_completed_update_records_installed_build(tracked_recovery_install, had_
             encoding="utf-8",
         )
 
+    commit_date = "2026-11-08T08:30:00Z"
+    main_date = "2026-11-06T08:30:00Z"
+    monkeypatch.setattr(um, "fetch_commit_date", lambda _sha: commit_date)
     ok, _message, _pending_mod = um.apply_update(
-        str(zip_path), "branch", "exp", "new-sha"
+        str(zip_path),
+        "branch",
+        "exp",
+        "new-sha",
+        main_commit_sha="main-sha",
+        main_commit_date=main_date,
     )
 
     assert ok
@@ -1506,6 +1536,9 @@ def test_completed_update_records_installed_build(tracked_recovery_install, had_
     assert state["source_type"] == "branch"
     assert state["source_name"] == "exp"
     assert state["commit_sha"] == "new-sha"
+    assert state["commit_date"] == commit_date
+    assert state["main_commit_sha"] == "main-sha"
+    assert state["main_commit_date"] == main_date
     assert state["addon_version"] == "2.5"
     if had_state:
         assert state["skip_until"] == 123
