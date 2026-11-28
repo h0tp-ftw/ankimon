@@ -616,9 +616,7 @@ class AnkimonDB:
                 iv_hp = 15
             return max(
                 1,
-                10
-                + level
-                + int((2 * base_hp + iv_hp + int(ev_hp / 4)) * level / 100),
+                10 + level + int((2 * base_hp + iv_hp + int(ev_hp / 4)) * level / 100),
             )
 
         stats = data.get("stats")
@@ -1799,7 +1797,9 @@ class AnkimonDB:
         row = cursor.fetchone()
         if row:
             data = self._deobfuscate(row["data"])
-            return self._canonicalize_pokemon_hp(data) if isinstance(data, dict) else None
+            return (
+                self._canonicalize_pokemon_hp(data) if isinstance(data, dict) else None
+            )
         return None
 
     def get_all_pokemon(self) -> List[Dict[str, Any]]:
@@ -1936,22 +1936,27 @@ class AnkimonDB:
 
     def execute(self, query: str, parameters: tuple = ()) -> "CursorWrapper":
         """Execute custom SQL and return a lease-holding cursor wrapper."""
-        try:
-            with self.lease_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(query, parameters)
-                return cursor
-        except sqlite3.DatabaseError as e:
-            if (
-                "malformed" in str(e).lower() or "disk image" in str(e).lower()
-            ) and not self._is_repairing:
-                self.repair_database()
-                # Retry once after repair
+        for retry in (False, True):
+            try:
                 with self.lease_connection() as conn:
                     cursor = conn.cursor()
-                    cursor.execute(query, parameters)
+                    try:
+                        cursor.execute(query, parameters)
+                    except BaseException:
+                        # The traceback can retain this cursor while repair
+                        # drains connections. Release its lease explicitly.
+                        cursor.close()
+                        raise
                     return cursor
-            raise e
+            except sqlite3.DatabaseError as error:
+                message = str(error).lower()
+                if (
+                    retry
+                    or self._is_repairing
+                    or ("malformed" not in message and "disk image" not in message)
+                ):
+                    raise
+                self.repair_database()
 
     def get_pokemons_by_individual_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
         """Retrieves multiple pokemon by their individual_ids."""
@@ -2038,7 +2043,9 @@ class AnkimonDB:
         row = cursor.fetchone()
         if row:
             data = self._deobfuscate(row["data"])
-            return self._canonicalize_pokemon_hp(data) if isinstance(data, dict) else None
+            return (
+                self._canonicalize_pokemon_hp(data) if isinstance(data, dict) else None
+            )
         return None
 
     def write_token(self):
@@ -2585,9 +2592,7 @@ class AnkimonDB:
                     )
                     current = cursor.fetchone()
                     current_data = (
-                        self._canonicalize_pokemon_hp(
-                            self._deobfuscate(current[0])
-                        )
+                        self._canonicalize_pokemon_hp(self._deobfuscate(current[0]))
                         if current is not None
                         else None
                     )

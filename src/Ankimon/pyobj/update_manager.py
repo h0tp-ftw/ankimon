@@ -622,9 +622,7 @@ def fetch_releases(per_page: Optional[int] = None) -> list[dict]:
     ]
 
 
-def order_tags_by_release_order(
-    tags: list[dict], releases: list[dict]
-) -> list[dict]:
+def order_tags_by_release_order(tags: list[dict], releases: list[dict]) -> list[dict]:
     """Keep tag picker entries in the same newest-first order as the releases."""
     release_order = {
         release["name"]: index

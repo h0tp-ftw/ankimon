@@ -75,6 +75,37 @@ def persisted_cash(path):
         return json.loads(row[0])
 
 
+@pytest.mark.parametrize("persistent", [False, True])
+def test_get_pokemon_count_releases_failed_cursor_for_repair(
+    repair_env, monkeypatch, persistent
+):
+    module, db = repair_env
+    db.save_pokemon({"individual_id": "test", "name": "pikachu", "id": 25})
+    original_execute = module.CursorWrapper.execute
+    attempts = 0
+
+    def fail_count(cursor, query, parameters=()):
+        nonlocal attempts
+        if query == "SELECT COUNT(*) FROM captured_pokemon":
+            attempts += 1
+            if attempts == 1 or persistent:
+                raise sqlite3.DatabaseError("database disk image is malformed")
+        return original_execute(cursor, query, parameters)
+
+    monkeypatch.setattr(module.CursorWrapper, "execute", fail_count)
+    if persistent:
+        with pytest.raises(sqlite3.DatabaseError, match="malformed") as failure:
+            db.get_pokemon_count()
+        # While pytest retains the failed cursor in the retry's traceback,
+        # subsequent repair or shutdown must still be able to drain its lease.
+        assert failure.traceback
+        assert db.close()
+    else:
+        assert db.get_pokemon_count() == 1
+    assert attempts == 2
+    assert persisted_cash(db.db_path.with_suffix(".db.corrupt_backup")) == 100
+
+
 def test_repair_blocks_writer_from_snapshot_through_publication(
     repair_env, monkeypatch
 ):
