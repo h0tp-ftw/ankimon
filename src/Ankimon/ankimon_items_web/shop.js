@@ -34,7 +34,7 @@
             item: null,        // item being applied
             choices: null,     // null = not yet loaded, [] = empty team, [...] = cached
             choicesContext: null, // Tracks item name or '__base__' to prevent stale stone data
-            loading: false,
+            requestId: 0,
             search: '',
         },
     };
@@ -50,6 +50,7 @@
         }
         new QWebChannel(qt.webChannelTransport, function (channel) {
             bridge = channel.objects.bridge;
+            bridge.pokemonChoicesChanged.connect(invalidatePickerChoices);
             nav = channel.objects && channel.objects.nav;
             window.bridge = bridge;
             window.nav = nav;
@@ -847,10 +848,14 @@
     }
 
     // ---------- Pokémon picker (evolution items + held items) ----------
-    // Choices are lazy-fetched on first open (avoids shipping multi-MB
-    // payloads with every inventory push) and cached in state.picker.choices
-    // for the lifetime of the items window. Invalidated after team-mutating
-    // actions (useItemOnPokemon) so the next open reflects the change.
+    // Keep the roster in the page until its source changes. A closed picker
+    // only drops its cache; an open one refreshes with its search intact.
+    function invalidatePickerChoices() {
+        state.picker.requestId++;
+        state.picker.choices = null;
+        if (state.picker.open) loadPickerChoices();
+    }
+
     function openPicker(item) {
         const isEvo = item.category === 'evolution';
         const targetContext = isEvo ? item.name : '__base__';
@@ -874,12 +879,8 @@
         searchEl.value = '';
 
         if (state.picker.choices === null) {
-            renderPickerLoading();
             document.getElementById('picker-modal').classList.remove('hidden');
-            loadPickerChoices(item.name, targetContext, () => {
-                // Don't render if user closed the modal during fetch.
-                if (state.picker.open) renderPickerGrid();
-            });
+            loadPickerChoices();
         } else {
             // Render grid *before* showing the modal to avoid flicker
             renderPickerGrid();
@@ -890,17 +891,16 @@
         setTimeout(() => searchEl.focus(), 0);
     }
 
-    function loadPickerChoices(itemName, context, done) {
-        if (state.picker.loading || !bridge || !bridge.getPokemonChoices) {
-            if (done) done();
-            return;
-        }
-        state.picker.loading = true;
-        bridge.getPokemonChoices(itemName || '', function (result) {
-            state.picker.loading = false;
+    function loadPickerChoices() {
+        renderPickerLoading();
+        if (!bridge || !bridge.getPokemonChoices) return;
+        const item = state.picker.item;
+        const requestId = ++state.picker.requestId;
+        bridge.getPokemonChoices(item.name, function (result) {
+            if (requestId !== state.picker.requestId) return;
             state.picker.choices = (result && result.choices) || [];
-            state.picker.choicesContext = context;
-            if (done) done();
+            state.picker.choicesContext = item.category === 'evolution' ? item.name : '__base__';
+            if (state.picker.open) renderPickerGrid();
         });
     }
 

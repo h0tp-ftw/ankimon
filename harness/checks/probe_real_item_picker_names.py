@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
 
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_driver import RealDriver
@@ -45,12 +46,13 @@ def _run(directory):
     )
     from harness.fixtures import build_pokemon
     from Ankimon import utils
+    from Ankimon.business import calculate_cp_from_dict
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_name
     from Ankimon.singletons import get_items_window
 
     db = driver.services.db
-    named = build_pokemon({"id": 25, "level": 30}).to_dict()
+    named = build_pokemon({"id": 25, "level": 30, "evs": {"hp": 252, "atk": 252}}).to_dict()
     named["nickname"] = "Sparky"
     form = build_pokemon({"species": "wooperpaldea", "level": 30}).to_dict()
     form["nickname"] = get_pretty_name_for_name(form["name"])
@@ -61,7 +63,11 @@ def _run(directory):
     punctuated["nickname"] = get_pretty_name_for_name(punctuated["name"])
     for row in (named, form, default, punctuated):
         db.save_pokemon(row)
+    main = driver.services.main_pokemon
+    main.update_stats(**named)
+    db.save_main_pokemon(main.to_dict())
     db.add_item("leftovers", 1)
+    db.add_item("fresh-start-mochi", 1)
 
     # Placeholder pixels belong only to this disposable profile. Names/search
     # do not depend on downloading or modifying a developer's real sprites.
@@ -166,6 +172,24 @@ def _run(directory):
         ):
             search(query, expected)
 
+        # A picker reopened with the same held item must show the newly saved CP.
+        def displayed_cp():
+            return js("Number(document.querySelector('.is-main .team-card-cp')"
+                      "?.textContent.replace(/[^0-9]/g, ''))")
+
+        trained_cp = calculate_cp_from_dict(db.get_main_pokemon())
+        assert displayed_cp() == trained_cp
+        click("#picker-close")
+        click('[data-item-name="fresh-start-mochi"]')
+        with patch.object(driver.services.ui, "confirm_ev_reset", return_value=True):
+            click(".det-action-btn.use")
+            assert _wait_until(lambda: db.get_item("fresh-start-mochi") is None)
+        reset_cp = calculate_cp_from_dict(db.get_main_pokemon())
+        assert reset_cp < trained_cp
+        click('[data-item-name="leftovers"]')
+        click(".det-action-btn.use")
+        assert _wait_until(lambda: displayed_cp() == reset_cp), displayed_cp()
+
         dest = os.environ.get("ANKIMON_PROOF_SCREENSHOTS")
         if dest:
             Path(dest).mkdir(parents=True, exist_ok=True)
@@ -177,7 +201,7 @@ def _run(directory):
         print(
             "probe_real_item_picker_names: OK (real Chromium/WebChannel custom nickname, "
             "localized species subtitle, formatted English/internal species aliases, "
-            "default nicknames, and 16 searches)"
+            "default nicknames, 16 searches, and fresh CP after a mochi reset)"
         )
         return True
     finally:

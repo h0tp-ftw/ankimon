@@ -43,7 +43,7 @@ except ImportError:
             return self
 
 
-from PyQt6.QtCore import QObject, pyqtSlot, QTimer, QByteArray, QVariant
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QByteArray, QVariant
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QStackedWidget
@@ -338,9 +338,17 @@ class SettingsBridge(QObject):
 class ItemsBridge(QObject):
     """Items-screen actions — only meaningful when Items is loaded."""
 
+    pokemonChoicesChanged = pyqtSignal()
+
     def __init__(self, window):
         super().__init__()
         self._w = window
+        self._sent_choices = False
+
+    def invalidate_choices(self):
+        if self._sent_choices:
+            self._sent_choices = False
+            self.pokemonChoicesChanged.emit()
 
     @pyqtSlot(str, bool, result="QVariant")
     def buy(self, item_name, is_tm):
@@ -369,11 +377,8 @@ class ItemsBridge(QObject):
     # the modal, then useItemOnPokemon() with the chosen individual_id.
     @pyqtSlot(str, result="QVariant")
     def getPokemonChoices(self, item_name=None):
-        # Each picker (re)open requests a fresh roster: a catch/release/evolution
-        # during reviews changes the captured-Pokémon set without pushing a screen
-        # refresh, so drop the base cache here before rebuilding to avoid serving a
-        # stale roster (JS keeps its own per-context cache for in-modal re-renders).
         self._w._pokemon_choices_cache = None
+        self._sent_choices = True
         return self._w.get_pokemon_choices(item_name)
 
     @pyqtSlot(str, str, result="QVariant")
@@ -2846,6 +2851,7 @@ class AnkimonItemsWeb(QDialog):
 
     def _invalidate_pokemon_cache(self):
         self._pokemon_choices_cache = None
+        self.bridge.invalidate_choices()
         # The Team screen's roster picker keeps its own snapshot (ProfileData.
         # _roster_cache); a catch / release / evolution that stales the Items
         # picker stales that one too, so drop both on the same events.

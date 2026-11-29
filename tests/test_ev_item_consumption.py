@@ -41,6 +41,10 @@ class _FakeItemDB:
         self.saved_pokemon = []
         self.save_error = None
         self.main_pokemon = None
+        self.generation = 0
+
+    def identity_token(self):
+        return self.generation
 
     def get_main_pokemon(self):
         return copy.deepcopy(self.main_pokemon.to_dict())
@@ -68,8 +72,10 @@ class _FakeItemDB:
         )
 
     def consume_item_and_save_main_pokemon(
-        self, item_name, data, *, expected_pokemon_data=None
+        self, item_name, data, *, expected_pokemon_data=None, expected_db_identity=None
     ):
+        if item_name == "fresh-start-mochi":
+            assert expected_db_identity == self.identity_token()
         if self.save_error is not None:
             raise self.save_error
         if not self.consume_item(item_name):
@@ -248,7 +254,7 @@ def test_ev_item_is_refused_when_the_bag_is_empty(item_window_mod):
     assert db.quantity_calls == [("protein", -1)]
 
 
-@pytest.mark.parametrize("outcome", ["cancel", "zero", "new_evs", "new_main", "save_error", "reset"])
+@pytest.mark.parametrize("outcome", ["cancel", "zero", "new_evs", "new_main", "new_save", "save_error", "reset"])
 def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(item_window_mod, outcome):
     item = item_window_mod.FRESH_START_MOCHI
     db = _FakeItemDB({item: 2})
@@ -266,6 +272,8 @@ def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(item_window_mod,
             pokemon.ev["hp"] -= 1
         if outcome == "new_main":
             pokemon.individual_id = "new-companion"
+        if outcome == "new_save":
+            db.generation += 1
         return outcome != "cancel"
 
     ui.confirm_ev_reset.side_effect = confirm

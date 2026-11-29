@@ -1046,6 +1046,7 @@ class ItemWindow(QWidget):
         db = services.db
         main_id = main.individual_id
         confirmed_evs = None
+        confirmed_save = None
         if item_name == FRESH_START_MOCHI:
             # The modal runs a nested Qt event loop. Remember exactly what the
             # player approved, then recheck under the lock before spending.
@@ -1053,17 +1054,19 @@ class ItemWindow(QWidget):
             if not any(confirmed_evs.values()):
                 self.logger.log_and_showinfo("info", "This Pokémon already has zero EVs.")
                 return False, 0
+            confirmed_save = db.identity_token()
             name = getattr(main, "nickname", None) or main.name
             if not services.ui.confirm_ev_reset(name, confirmed_evs):
                 return False, 0
             if (
                 services.db is not db
+                or db.identity_token() != confirmed_save
                 or self.main_pokemon is not main
                 or main.individual_id != main_id
                 or main.ev != confirmed_evs
             ):
                 self.logger.log_and_showinfo(
-                    "info", "The active Pokémon or its EVs changed. Try again."
+                    "info", "The save, active Pokémon, or its EVs changed. Please confirm again."
                 )
                 return False, 0
 
@@ -1104,7 +1107,8 @@ class ItemWindow(QWidget):
                     candidate_data = candidate.to_dict()
                     pokemon_data = {**expected, **candidate_data}
                     saved = db.consume_item_and_save_main_pokemon(
-                        item_name, pokemon_data, expected_pokemon_data=expected
+                        item_name, pokemon_data, expected_pokemon_data=expected,
+                        expected_db_identity=confirmed_save,
                     )
             except Exception as exc:
                 self.logger.log(

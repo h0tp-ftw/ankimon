@@ -368,6 +368,34 @@ def test_changed_main_snapshot_preserves_rewards_and_all_item_metadata(training_
     assert db.get_item("protein") == dict(stock, quantity=1)
 
 
+@pytest.mark.parametrize("return_to_original", [False, True])
+def test_reset_rejects_matching_companion_after_save_switch(training_db, return_to_original):
+    db, cleared, trained = training_db
+    item = "fresh-start-mochi"
+    db.save_main_pokemon(trained)
+    db.save_item(2118, item, 1)
+    original = db.db_path
+    # Open the fixture once so the normal legacy stat backfill precedes the snapshot.
+    db.switch_database(str(original))
+    trained = db.get_main_pokemon()
+    clone = original.with_name("copy.db")
+    with closing(sqlite3.connect(original)) as source, closing(sqlite3.connect(clone)) as dest:
+        source.backup(dest)
+    confirmed_save = db.identity_token()
+    db.switch_database(str(clone))
+    if return_to_original:
+        db.switch_database(str(original))
+    assert db.get_main_pokemon() == trained
+    assert not db.consume_item_and_save_main_pokemon(
+        item, cleared, expected_pokemon_data=trained, expected_db_identity=confirmed_save
+    )
+    for path in (original, clone):
+        with closing(sqlite3.connect(path)) as conn:
+            saved, = conn.execute("SELECT data FROM captured_pokemon WHERE is_main = 1").fetchone()
+            assert json.loads(saved)["ev"] == trained["ev"]
+            assert conn.execute("SELECT quantity FROM items WHERE item_name = ?", (item,)).fetchone() == (1,)
+
+
 def test_reward_committed_during_writer_lock_wait_is_not_overwritten(training_db):
     db, before, after = training_db
     _stock(db, 1)
