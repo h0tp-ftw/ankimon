@@ -35,6 +35,7 @@
             choices: null,     // null = not yet loaded, [] = empty team, [...] = cached
             choicesContext: null, // Tracks item name or '__base__' to prevent stale stone data
             requestId: 0,
+            refreshOnShow: false,
             search: '',
         },
     };
@@ -848,8 +849,7 @@
     }
 
     // ---------- Pokémon picker (evolution items + held items) ----------
-    // Keep the roster in the page until its source changes. A closed picker
-    // only drops its cache; an open one refreshes with its search intact.
+    // Keep the roster in the page until its source changes.
     function invalidatePickerChoices() {
         state.picker.requestId++;
         state.picker.choices = null;
@@ -892,6 +892,10 @@
     }
 
     function loadPickerChoices() {
+        // The persistent shell can be closed or showing another screen while
+        // this modal is still open. Defer the collection read until it is shown.
+        state.picker.refreshOnShow = document.hidden;
+        if (state.picker.refreshOnShow) return;
         renderPickerLoading();
         if (!bridge || !bridge.getPokemonChoices) return;
         const item = state.picker.item;
@@ -1148,6 +1152,11 @@
     }
 
     function bindPickerUI() {
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && state.picker.open && state.picker.refreshOnShow) {
+                loadPickerChoices();
+            }
+        });
         document.getElementById('picker-close').addEventListener('click', closePicker);
         document.getElementById('picker-cancel').addEventListener('click', closePicker);
         document.getElementById('picker-modal').addEventListener('click', (e) => {
