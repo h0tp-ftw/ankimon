@@ -1287,6 +1287,33 @@ def _download_and_extract_submodule(
             pass
 
 
+def pause_sounds_for_update() -> None:
+    """Close the add-on's sound files. Call on the GUI thread before an update.
+
+    Windows refuses to delete a file that is still open, and the sound player
+    keeps the last effect it played open. Left alone, removing the old code
+    fails on that file and the update is rolled back. Sounds stay off until
+    ``resume_sounds_after_update``, so a card answered during the download
+    cannot open the file again.
+    """
+    try:
+        from ..utils import suspend_audio
+
+        suspend_audio()
+    except Exception as error:
+        print(f"Ankimon Updater: Could not close sound files: {error}")
+
+
+def resume_sounds_after_update() -> None:
+    """Undo ``pause_sounds_for_update`` once the update has finished or failed."""
+    try:
+        from ..utils import resume_audio
+
+        resume_audio()
+    except Exception as error:
+        print(f"Ankimon Updater: Could not resume sounds: {error}")
+
+
 def apply_update(
     zip_path: str,
     source_type: Optional[str] = None,

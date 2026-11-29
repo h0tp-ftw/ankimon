@@ -91,6 +91,8 @@ def _load_update_dialog():
             # to import at collection time.
             "published_at_for_tag",
             "stamp_addon_mod",
+            "pause_sounds_for_update",
+            "resume_sounds_after_update",
             # Git-checkout helpers. The default stub returns None, so
             # is_git_clone() is falsy here and these tests keep exercising the
             # non-Git download path.
@@ -1346,3 +1348,126 @@ def test_branch_completion_action_matches_outcome(monkeypatch):
             update_dialog.BranchUpdateProgressDialog._on_close_clicked(dialog)
             dialog.accept.assert_called_once_with()
             assert main_window.close.call_count == int(succeeded)
+
+
+# --- sounds are closed for the whole update -----------------------------------
+#
+# Windows refuses to delete a file that is still open, and the sound player keeps
+# the last effect it played open. One hit sound therefore made the updater fail
+# on that file and roll back. Both dialogs close the player on the GUI thread
+# before their worker starts and let sounds play again however the update ends.
+
+
+class _RecordingQueryOp(_FakeQueryOp):
+    calls = None
+
+    def run_in_background(self):
+        self.calls.append("start")
+        super().run_in_background()
+
+
+def _record_sound_calls(monkeypatch, outcome):
+    calls = []
+    monkeypatch.setattr(_RecordingQueryOp, "calls", calls)
+    monkeypatch.setattr(_FakeQueryOp, "raise_on_run", outcome == "not started")
+    monkeypatch.setattr(update_dialog, "QueryOp", _RecordingQueryOp)
+    monkeypatch.setattr(
+        update_dialog, "pause_sounds_for_update", lambda: calls.append("pause")
+    )
+    monkeypatch.setattr(
+        update_dialog, "resume_sounds_after_update", lambda: calls.append("resume")
+    )
+    return calls
+
+
+def _confirming_message_box(monkeypatch, answer):
+    from unittest.mock import Mock
+
+    message_box = Mock()
+    message_box.StandardButton = types.SimpleNamespace(Yes=1, No=2)
+    message_box.question.return_value = getattr(message_box.StandardButton, answer)
+    monkeypatch.setattr(update_dialog, "QMessageBox", message_box)
+
+
+def _finish(outcome, results):
+    op = _FakeQueryOp.last
+    if outcome == "crashed":
+        op.fail(RuntimeError("download crashed"))
+    elif outcome != "not started":
+        op.success(results[outcome])
+
+
+_UPDATE_OUTCOMES = ["installed", "rolled back", "crashed", "malformed", "not started"]
+
+
+@pytest.mark.parametrize("outcome", _UPDATE_OUTCOMES)
+def test_update_dialog_closes_sounds_for_the_whole_update(monkeypatch, outcome):
+    calls = _record_sound_calls(monkeypatch, outcome)
+    _confirming_message_box(monkeypatch, "Yes")
+    dialog, _buttons = _make_dialog()
+
+    update_dialog.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
+
+    # The file is closed before the worker can reach the removal step.
+    assert calls[:2] == ["pause", "start"]
+    if outcome != "not started":
+        assert calls == ["pause", "start"]
+    _finish(
+        outcome,
+        {
+            "installed": (True, "Installed", [], None),
+            "rolled back": (False, "Restored", [], None),
+            "malformed": None,
+        },
+    )
+    assert calls[2:] and set(calls[2:]) == {"resume"}
+
+
+def test_update_dialog_leaves_sounds_alone_when_the_update_is_declined(monkeypatch):
+    calls = _record_sound_calls(monkeypatch, "declined")
+    _confirming_message_box(monkeypatch, "No")
+    dialog, _buttons = _make_dialog()
+
+    update_dialog.UpdateDialog._run_update(dialog, lambda **kwargs: None, "test")
+
+    assert calls == []
+
+
+@pytest.mark.parametrize("outcome", _UPDATE_OUTCOMES)
+def test_branch_update_closes_sounds_for_the_whole_update(monkeypatch, outcome):
+    from unittest.mock import Mock
+
+    calls = _record_sound_calls(monkeypatch, outcome)
+    manager = types.ModuleType("Ankimon.pyobj.update_manager")
+    manager._download_branch_zip = Mock(return_value="archive.zip")
+    manager._download_zip_to_temp = Mock(return_value="archive.zip")
+    manager.apply_update = Mock()
+    manager.stamp_addon_mod = Mock()
+    monkeypatch.setitem(sys.modules, manager.__name__, manager)
+    monkeypatch.setattr(update_dialog, "QMessageBox", Mock())
+    monkeypatch.setattr(update_dialog, "mw", Mock())
+    dialog = types.SimpleNamespace(
+        release=None,
+        branch_name="main",
+        remote_sha="abc123",
+        on_progress=lambda *args: None,
+        btn_close=_Control(False),
+        status_label=_Label(),
+        progress_bar=_Progress(),
+        _update_succeeded=False,
+    )
+
+    update_dialog.BranchUpdateProgressDialog.start_update(dialog)
+
+    assert calls[:2] == ["pause", "start"]
+    if outcome != "not started":
+        assert calls == ["pause", "start"]
+    _finish(
+        outcome,
+        {
+            "installed": (True, "Installed", None),
+            "rolled back": (False, "Restored", None),
+            "malformed": None,
+        },
+    )
+    assert calls[2:] and set(calls[2:]) == {"resume"}

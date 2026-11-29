@@ -1498,3 +1498,35 @@ def test_rollback_removes_only_files_installed_by_this_attempt(
         assert list((addon / "user_files" / "update_backups").glob("*/old.py"))
     else:
         assert "original code files were restored" in message
+
+
+def test_update_closes_and_reopens_the_sound_player(monkeypatch):
+    calls = []
+    utils = types.ModuleType("Ankimon.utils")
+    utils.suspend_audio = lambda: calls.append("suspend")
+    utils.resume_audio = lambda: calls.append("resume")
+    monkeypatch.setitem(sys.modules, utils.__name__, utils)
+
+    um.pause_sounds_for_update()
+    um.resume_sounds_after_update()
+
+    assert calls == ["suspend", "resume"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "raises"])
+def test_sound_player_trouble_never_stops_an_update(monkeypatch, capsys, fault):
+    utils = types.ModuleType("Ankimon.utils")
+    if fault == "raises":
+
+        def broken():
+            raise RuntimeError("player is gone")
+
+        utils.suspend_audio = utils.resume_audio = broken
+    monkeypatch.setitem(sys.modules, utils.__name__, utils)
+
+    um.pause_sounds_for_update()
+    um.resume_sounds_after_update()
+
+    reported = capsys.readouterr().out
+    assert "Could not close sound files" in reported
+    assert "Could not resume sounds" in reported

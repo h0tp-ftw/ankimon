@@ -869,6 +869,7 @@ class UpdateManagerBridge(QObject):
             return success, message, messages, pending_mod
 
         def done(result):
+            updater.resume_sounds_after_update()
             success, message, messages, pending_mod = result
             if success and pending_mod:
                 updater.stamp_addon_mod(pending_mod)
@@ -885,6 +886,7 @@ class UpdateManagerBridge(QObject):
                 self.loadData()
 
         def failed(error):
+            updater.resume_sounds_after_update()
             self._send(
                 "onUpdateFinished",
                 {"success": False, "unexpected": True, "message": str(error)},
@@ -899,6 +901,8 @@ class UpdateManagerBridge(QObject):
             "onUpdateInstallStarted",
             {"label": source["label"], "warning": warning},
         )
+        # Windows cannot remove a sound file the player still has open.
+        updater.pause_sounds_for_update()
         if not self._start_query("install", worker, done, failed):
             return {
                 "success": False,
