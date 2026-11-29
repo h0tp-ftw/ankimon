@@ -74,6 +74,9 @@ class Reviewer_Manager:
     def show_battle_message(self, message, color, position, period):
         if getattr(mw, "state", None) != "review":
             return False
+        active_window = mw.app.activeWindow()
+        if active_window is not None and active_window is not mw:
+            return False
         if self._battle_messages is None:
             from .reviewer_messages import ReviewerMessages
 
@@ -358,9 +361,7 @@ class Reviewer_Manager:
                     "Could not read reviewer HP from database: "
                     "Active Pokémon has invalid current_hp",
                 )
-            reviewer.web.eval(
-                "if(window.__ankimonHud) window.__ankimonHud.clear();"
-            )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
             self._last_state = None
             return
 
@@ -373,9 +374,7 @@ class Reviewer_Manager:
                     "Could not read reviewer HP from database: "
                     "Active Pokémon has invalid current_hp",
                 )
-            reviewer.web.eval(
-                "if(window.__ankimonHud) window.__ankimonHud.clear();"
-            )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
             self._last_state = None
             return
 
@@ -595,13 +594,9 @@ class Reviewer_Manager:
             if not xp_values_enabled:
                 hud_html += '<div id="xp_text" class="Ankimon">XP:</div>'
         if not hud_styling_enabled and xp_values_enabled:
-            hud_html += (
-                f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
-            )
+            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
         elif hud_styling_enabled and not xp_bar_enabled and xp_values_enabled:
-            hud_html += (
-                f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
-            )
+            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
 
         # display_name handles translations, regional forms, megas and gmax.
         # Every value in these lists is rendered into an HTML text-node context.
@@ -630,12 +625,9 @@ class Reviewer_Manager:
         automatic_battle_enabled = int(
             self.settings.get("battle.automatic_battle", 0) or 0
         ) in (1, 2, 3)
-        plain_automatic_battle = (
-            not hud_styling_enabled and automatic_battle_enabled
-        )
-        show_plain_conditions = (
-            not hud_styling_enabled
-            and bool(self.settings.get("gui.hud_status_badge"))
+        plain_automatic_battle = not hud_styling_enabled and automatic_battle_enabled
+        show_plain_conditions = not hud_styling_enabled and bool(
+            self.settings.get("gui.hud_status_badge")
         )
 
         def plain_condition_suffix(pokemon, hp):
@@ -689,9 +681,7 @@ class Reviewer_Manager:
                 and (enemy_condition or plain_automatic_battle)
                 else ""
             )
-            enemy_name_html = (
-                f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
-            )
+            enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
         enemy_status_html = ""
         if not plain_automatic_battle and not (
@@ -716,10 +706,7 @@ class Reviewer_Manager:
 
         if hud_styling_enabled:
             captured_icon = ""
-            if (
-                is_pokemon_owned
-                and self.settings.get("gui.hud_owned_indicator")
-            ):
+            if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
                 pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
                 captured_icon = (
                     f'<img id="owned-indicator-badge" src="{pokeball_url}" '
@@ -729,10 +716,10 @@ class Reviewer_Manager:
             enemy_hud_html += (
                 '<div id="enemy-details" class="Ankimon">'
                 f'<div id="enemy-status-row" class="Ankimon{status_row_class}">'
-                f'{enemy_status_html}</div>'
+                f"{enemy_status_html}</div>"
                 '<div id="enemy-name-row" class="Ankimon">'
-                f'{captured_icon}{enemy_name_html}'
-                '</div></div>'
+                f"{captured_icon}{enemy_name_html}"
+                "</div></div>"
             )
         else:
             enemy_hud_html += enemy_name_html + enemy_status_html
@@ -788,9 +775,7 @@ class Reviewer_Manager:
 
             if main_parts:
                 main_name_display_text = " ".join(main_parts)
-                main_condition = plain_condition_suffix(
-                    self.main_pokemon, main_hp
-                )
+                main_condition = plain_condition_suffix(self.main_pokemon, main_hp)
                 if show_stat_boosts:
                     main_name_display_text += self.get_boost_values_string(
                         self.main_pokemon, display_neutral_boost=False
@@ -821,16 +806,10 @@ class Reviewer_Manager:
                 if int(self.settings.get("gui.xp_bar_location", 2)) == 1
                 else "bottom"
             )
-            xp_bar_spacer = int(
-                self.settings.compute_special_variable("xp_bar_spacer")
-            )
+            xp_bar_spacer = int(self.settings.compute_special_variable("xp_bar_spacer"))
             if xp_bar_enabled:
                 xp_bar_spacer += 10 if xp_values_enabled else 5
-            if (
-                xp_values_enabled
-                and not xp_bar_enabled
-                and xp_bar_location == "bottom"
-            ):
+            if xp_values_enabled and not xp_bar_enabled and xp_bar_location == "bottom":
                 # The standalone XP pill is centred 21px from the bottom and
                 # is ~26px tall; 30px keeps the HP bars clear of it, the same
                 # clearance the XP bar + values layout gets (20 + 10).

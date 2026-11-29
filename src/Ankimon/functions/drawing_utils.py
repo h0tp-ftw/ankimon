@@ -15,6 +15,7 @@ try:
     from PyQt6.QtGui import QColor, QFont, QPalette
     from PyQt6.QtCore import QRect, QPoint, QSize, QTimer
     from PyQt6.QtWidgets import QApplication, QFrame
+
     _HAVE_QT = True
 except Exception:
     _HAVE_QT = False

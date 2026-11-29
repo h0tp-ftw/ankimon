@@ -1,4 +1,15 @@
-from aqt.qt import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, Qt, QTimer, QWidget
+from aqt.qt import (
+    QEvent,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QSizePolicy,
+    Qt,
+    QTimer,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class BattleMessage(QLabel):
@@ -31,41 +42,61 @@ class ReviewerMessages(QScrollArea):
         self.row.addStretch()
         self.row.addStretch()
         self.setWidget(content)
-        self.messages = {}
+        self.columns = {}
+        parent.installEventFilter(self)
 
     def display(self, message, color, position, period):
-        label = self.messages.get(position)
-        if label is None:
-            label = BattleMessage()
-            label.expiry.timeout.connect(lambda: self.dismiss(position))
-            index = sum(key < position for key in self.messages)
-            self.row.insertWidget(index + 1, label)
-            self.messages[position] = label
+        column = self.columns.get(position)
+        if column is None:
+            column = QVBoxLayout()
+            index = sum(key < position for key in self.columns)
+            self.row.insertLayout(index + 1, column)
+            self.columns[position] = column
 
+        # Level-up and XP announcements can arrive in the same turn and position.
+        # Give each its own timer so the reviewer can read both.
+        label = BattleMessage()
         label.setText(message)
         label.setStyleSheet(f"background-color: {color}; color: black; padding: 2px;")
+        column.addWidget(label)
+        label.expiry.timeout.connect(lambda: self.dismiss(position, label))
         label.expiry.start(period)
+        label.show()
         self.show()
         self._fit_content()
 
-    def dismiss(self, position):
-        label = self.messages.pop(position)
-        label.expiry.stop()
-        self.row.removeWidget(label)
+    def dismiss(self, position, label):
+        column = self.columns[position]
+        column.removeWidget(label)
         label.hide()
         label.deleteLater()
-        if self.messages:
+        if not column.count():
+            del self.columns[position]
+            self.row.removeItem(column)
+            column.deleteLater()
+        if self.columns:
             self._fit_content()
         else:
             self.hide()
+
+    def eventFilter(self, watched, event):
+        if (
+            event.type() == QEvent.Type.Resize
+            and watched is self.parentWidget()
+            and self.columns
+        ):
+            self._fit_content()
+        return super().eventFilter(watched, event)
 
     def _fit_content(self):
         # Keep long turn logs scrollable and leave room for the card in short windows.
         height = self.row.heightForWidth(max(1, self.viewport().width()))
         content_height = max(height, self.row.minimumSize().height())
-        self.setFixedHeight(min(content_height, max(1, self.parentWidget().height() // 4)))
+        self.setFixedHeight(
+            min(content_height, max(1, self.parentWidget().height() // 4))
+        )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self.messages and event.size().width() != event.oldSize().width():
+        if self.columns and event.size().width() != event.oldSize().width():
             self._fit_content()
