@@ -2621,6 +2621,7 @@ class AnkimonDB:
         pokemon_data: Dict[str, Any],
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
+        expected_db_identity: Optional[tuple] = None,
     ) -> bool:
         """Spend one item and update the existing main Pokemon atomically.
 
@@ -2649,6 +2650,10 @@ class AnkimonDB:
         obfuscated_data = self._obfuscate(pokemon_data)
 
         with self.lease_connection() as conn:
+            # A confirmed item action can outlive a save switch or restore.
+            # The lease pins this generation through the inventory and Pokémon writes.
+            if expected_db_identity is not None and self.identity_token() != expected_db_identity:
+                return False
             if conn.in_transaction or conn._disable_commit:
                 self._log(
                     "warning",

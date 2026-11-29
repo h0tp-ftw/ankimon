@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from unittest.mock import patch
 
 
 def main():
@@ -151,13 +152,34 @@ def main():
         assert len(hud_updates) == before_hud_updates
         assert not db._get_connection().in_transaction
 
-        # Recalculation must not revive a fainted companion.
+        # Reset from the native button after healing to the trained maximum.
+        from Ankimon.utils import daily_item_list, get_item_sprite_path
+
+        mochi = "fresh-start-mochi"
+        offers = [offer for offer in daily_item_list() if offer["name"] == mochi]
+        assert len(offers) == 1 and offers[0]["price"] == 75
+        assert get_item_sprite_path(mochi).is_file()
+        db.save_item(2118, mochi, 2)
+        with patch.object(services.ui, "confirm_ev_reset", return_value=True):
+            widget = bag.ItemLabel(mochi, 2, None)
+            next(b for b in widget.findChildren(QPushButton) if b.text() == "Reset EVs").click()
+        active = battle_loop._state.new_state.user.active
+        assert sum(main_pokemon.ev.values()) == 0
+        assert db.get_main_pokemon()["ev"] == main_pokemon.ev
+        assert active.maxhp == active.hp == main_pokemon.current_hp == 211
+        assert active.attack_boost == 2 and active.status == "par"
+        assert db.get_item(mochi)["quantity"] == 1
+
+        # Applying the reset to a fainted companion must not revive it.
         main_pokemon.hp = main_pokemon.current_hp = 0
         main_pokemon.battle_status = "fainted"
         battle_loop._state.new_state.user.active.hp = 0
         db.save_main_pokemon(main_pokemon.to_dict())
         with quiet():
             assert bag.dispatch_use("carbos")["ok"]
+            with patch.object(services.ui, "confirm_ev_reset", return_value=True):
+                assert bag.dispatch_use(mochi)["ok"]
+        assert db.get_item(mochi) is None
         assert main_pokemon.hp == main_pokemon.current_hp == 0
         assert main_pokemon.battle_status == "fainted"
         assert db.get_main_pokemon()["current_hp"] == 0
@@ -167,6 +189,7 @@ def main():
             destination = Path(screenshots)
             destination.mkdir(parents=True, exist_ok=True)
             db.save_item(46, "protein", 2)
+            db.save_item(2118, mochi, 1)
             bag.renewWidgets()
             bag.show()
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

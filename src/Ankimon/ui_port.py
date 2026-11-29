@@ -49,6 +49,10 @@ class HeadlessPresenter:
 
     # --- questions (return a value) ---------------------------------------
 
+    def confirm_ev_reset(self, pokemon_name: str, evs: dict) -> bool:
+        events.emit("dialog", dialog="confirm_ev_reset", pokemon=pokemon_name, evs=evs)
+        return False
+
     def choose_move(self, attacks: Sequence[str]) -> Optional[str]:
         """Pick which of ``attacks`` to use this turn. None → caller decides."""
         events.emit(
