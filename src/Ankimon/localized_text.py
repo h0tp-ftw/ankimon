@@ -84,6 +84,8 @@ def item_name(item: str, fallback: str = "") -> str:
 
 
 def item_description(item: str, fallback: str = "") -> str:
+    if item == "fresh-start-mochi":
+        fallback = "Resets all six effort values (EVs) of the active Pokémon to zero."
     return localized("item_desc", item, fallback, prettify=False)
 
 

@@ -807,6 +807,7 @@ def sync_active_pokemon_stats(state, main_pokemon):
         for stat, field in stat_fields:
             setattr(active, field, getattr(active, field) + deltas[stat])
     active.maxhp = main_pokemon.max_hp
+    active.hp = min(active.hp, active.maxhp)
     active.level = main_pokemon.level
     active.nature = main_pokemon.nature
     active.evs = new_evs

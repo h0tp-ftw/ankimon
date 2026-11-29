@@ -639,6 +639,7 @@
     }
 
     function useLabelFor(item) {
+        if (item.name === 'fresh-start-mochi') return 'Reset EVs';
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';

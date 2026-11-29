@@ -42,7 +42,9 @@ from ..functions.pokedex_functions import (
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
-from ..functions.ev_items import VITAMINS, WINGS, MOCHI, CANDIES, apply_ev_item
+from ..functions.ev_items import (
+    VITAMINS, WINGS, MOCHI, CANDIES, FRESH_START_MOCHI, apply_ev_item,
+)
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
@@ -94,7 +96,7 @@ class ItemWindow(QWidget):
         # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"
         # branch below.
-        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES)
+        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
 
         self.pokeball_chances = {
             "dive-ball": 11,  # Increased chance when fishing or underwater
@@ -437,7 +439,8 @@ class ItemWindow(QWidget):
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
         elif item_name in self.ev_items:
-            use_item_button = QPushButton("Train Mainpokemon's EVs")
+            label = "Reset EVs" if item_name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
+            use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
         elif (
             item_name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
@@ -522,6 +525,9 @@ class ItemWindow(QWidget):
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to train."}
                 spent, granted = self._use_ev_item(name)
+                if name == FRESH_START_MOCHI:
+                    # The shared action shows the result. Cancelling is silent.
+                    return {"ok": spent, "message": ""}
                 if not spent:
                     return {
                         "ok": False,
@@ -1022,7 +1028,7 @@ class ItemWindow(QWidget):
         )
 
     def _use_ev_item(self, item_name: str) -> tuple[bool, int]:
-        """Commit one item and its EV gain together, then update live state.
+        """Commit one item and its EV change together, then update live state.
 
         Serialize with mobile rewards, and verify the persisted snapshot under
         the writer lock before charging. Preparing a copy recalculates maximum
@@ -1037,6 +1043,30 @@ class ItemWindow(QWidget):
         if item_name not in self.ev_items:
             return False, 0
 
+        db = services.db
+        main_id = main.individual_id
+        confirmed_evs = None
+        if item_name == FRESH_START_MOCHI:
+            # The modal runs a nested Qt event loop. Remember exactly what the
+            # player approved, then recheck under the lock before spending.
+            confirmed_evs = dict(main.ev)
+            if not any(confirmed_evs.values()):
+                self.logger.log_and_showinfo("info", "This Pokémon already has zero EVs.")
+                return False, 0
+            name = getattr(main, "nickname", None) or main.name
+            if not services.ui.confirm_ev_reset(name, confirmed_evs):
+                return False, 0
+            if (
+                services.db is not db
+                or self.main_pokemon is not main
+                or main.individual_id != main_id
+                or main.ev != confirmed_evs
+            ):
+                self.logger.log_and_showinfo(
+                    "info", "The active Pokémon or its EVs changed. Try again."
+                )
+                return False, 0
+
         from ..functions.mobile_sync import _mobile_sync_lock
 
         # A bulk resolution may own the writer lock for a long time. Refuse
@@ -1049,8 +1079,12 @@ class ItemWindow(QWidget):
             return False, 0
         try:
             try:
-                expected = services.db.get_main_pokemon()
-                if not expected or expected.get("individual_id") != main.individual_id:
+                expected = db.get_main_pokemon()
+                if (
+                    not expected
+                    or expected.get("individual_id") != main_id
+                    or (confirmed_evs is not None and expected.get("ev") != confirmed_evs)
+                ):
                     saved = False
                 else:
                     candidate = copy.copy(main)
@@ -1069,7 +1103,7 @@ class ItemWindow(QWidget):
                     candidate.update_stats(ev=new_ev)
                     candidate_data = candidate.to_dict()
                     pokemon_data = {**expected, **candidate_data}
-                    saved = services.db.consume_item_and_save_main_pokemon(
+                    saved = db.consume_item_and_save_main_pokemon(
                         item_name, pokemon_data, expected_pokemon_data=expected
                     )
             except Exception as exc:
@@ -1106,7 +1140,9 @@ class ItemWindow(QWidget):
         self._refresh_bag()
         try:
             play_effect_sound(self.settings_obj, "HpHeal")
-            if granted > 0:
+            if item_name == FRESH_START_MOCHI:
+                self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
+            elif granted > 0:
                 self.logger.log_and_showinfo(
                     "info", f"{main.name}'s stats rose! (+{granted} EV)"
                 )
@@ -1146,7 +1182,8 @@ class ItemWindow(QWidget):
                 source="ev_item",
                 pokemon=main.individual_id,
                 item=item_name,
-                granted=granted,
+                granted=max(0, granted),
+                removed=max(0, -granted),
             )
             if is_alive(services.pokemon_pc):
                 services.pokemon_pc.refresh_gui()

@@ -35,7 +35,7 @@ class RecordingLogger:
 
 
 def _action_without_qt(services):
-    from Ankimon.functions.ev_items import apply_ev_item
+    from Ankimon.functions.ev_items import FRESH_START_MOCHI, apply_ev_item
 
     filename = ROOT / "src/Ankimon/pyobj/item_window.py"
     tree = ast.parse(filename.read_text(encoding="utf-8"))
@@ -55,6 +55,7 @@ def _action_without_qt(services):
         "copy": copy,
         "services": services,
         "apply_ev_item": apply_ev_item,
+        "FRESH_START_MOCHI": FRESH_START_MOCHI,
         "play_effect_sound": lambda *_: None,
     }
     exec(

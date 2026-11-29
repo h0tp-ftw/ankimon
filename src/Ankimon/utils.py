@@ -375,7 +375,7 @@ USELESS_ITEMS = {
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
 }
-for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift"):
+for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
     _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
         addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
     )
@@ -412,7 +412,8 @@ def random_item() -> Optional[str]:
                 return
             seen_names.add(name)
 
-            if name in USELESS_ITEMS:
+            # The EV reset is sold through the rotating Mart.
+            if name == "fresh-start-mochi" or name in USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
