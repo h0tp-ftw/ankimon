@@ -1147,7 +1147,9 @@ def test_release_notes_keep_html_escaped_and_unsafe_links_inert():
 @pytest.mark.parametrize("action", ["update", "later", "close"])
 @pytest.mark.parametrize("checked", [False, True])
 @pytest.mark.parametrize("locale", ["en", "de"])
-def test_release_prompt_snoozes_only_when_dismissed(monkeypatch, action, checked, locale):
+def test_release_prompt_snoozes_only_when_dismissed(
+    monkeypatch, action, checked, locale
+):
     """A checked snooze must not suppress the next release after Update Now."""
     from unittest.mock import Mock
 
@@ -1266,7 +1268,9 @@ def test_release_prompt_keys_and_placeholders_exist_in_every_catalog():
     english = json.loads((lang_dir / "en_text.json").read_text(encoding="utf-8"))
     prompt_keys = {key for key in english if key.startswith("release_")}
     reviewed_keys = prompt_keys | {
-        "ankimon_update_button", "nature_chart_button", "effect_item_consumed",
+        "ankimon_update_button",
+        "nature_chart_button",
+        "effect_item_consumed",
         "weather_rain_still",
     }
     formatter = string.Formatter()
