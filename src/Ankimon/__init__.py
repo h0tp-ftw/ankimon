@@ -29,14 +29,26 @@ ensure_ankimon_infrastructure(addon_dir, user_path)
 # (test_window, item_window, …) are F31 lazy factories: importing their names
 # constructs them, so those imports are deferred into the async-boot success
 # callback below and the boot never builds a window before Anki is up.
-from .singletons import (
-    settings_obj,
-    logger,
-    translator,
-    ankimon_tracker_obj,
-    shop_manager,
-    trainer_card,
-)
+from .save_import import ImportUnsafeToOpenError
+
+try:
+    from .singletons import (
+        settings_obj,
+        logger,
+        translator,
+        ankimon_tracker_obj,
+        shop_manager,
+        trainer_card,
+    )
+except ImportUnsafeToOpenError as error:
+    from aqt.addons import AbortAddonImport
+    from aqt.qt import QTimer
+
+    # Anki is still loading add-ons. Show recovery instructions once its event
+    # loop runs, and stop before any database-dependent hooks are registered.
+    QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
+    raise AbortAddonImport() from error
+
 from .functions.url_functions import (
     open_team_builder,
     rate_addon_url,

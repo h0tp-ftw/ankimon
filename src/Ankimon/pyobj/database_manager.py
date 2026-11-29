@@ -94,6 +94,24 @@ class CursorWrapper:
         return getattr(self._cursor, name)
 
 
+def _is_corruption(error):
+    if not isinstance(error, sqlite3.DatabaseError):
+        return False
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        # The low byte identifies the primary SQLite result for extended errors.
+        return (code & 0xFF) in (
+            getattr(sqlite3, "SQLITE_CORRUPT", 11),
+            getattr(sqlite3, "SQLITE_NOTADB", 26),
+        )
+    # Older Python runtimes do not expose SQLite result codes.
+    message = str(error).lower()
+    return message in {
+        "database disk image is malformed",
+        "file is not a database",
+    } or message.startswith("malformed database schema")
+
+
 class ConnectionWrapper:
     """Wraps a sqlite3.Connection, proxying everything, with a re-entrant
     ``with conn:`` transaction and an opt-out commit flag (used by bulk paths)."""
@@ -102,10 +120,13 @@ class ConnectionWrapper:
         self._conn = conn
         self._disable_commit = False
         self._db_mgr = db_mgr
+        self._db_path = db_mgr.db_path if db_mgr is not None else None
+        self._txn_depth = 0
         self._lease_lock = threading.Lock()
         self._lease_count = 0
         self._close_pending = False
         self._closed = False
+        self._pending_repair = None
 
     def acquire_lease(self):
         with self._lease_lock:
@@ -114,12 +135,45 @@ class ConnectionWrapper:
     def release_lease(self):
         with self._lease_lock:
             self._lease_count = max(0, self._lease_count - 1)
-            if self._lease_count == 0 and self._close_pending and not self._closed:
+            if self._lease_count:
+                return
+            if self._close_pending and not self._closed:
                 try:
                     self._conn.close()
                     self._closed = True
                 except Exception:
                     pass
+            pending = self._pending_repair
+        if pending is not None and not self._closed:
+            self._request_repair(pending)
+
+    def _request_repair(self, error):
+        """Attempt repair and say whether a standalone statement can retry."""
+        with self._lease_lock:
+            if self._closed:
+                return False
+            if self._lease_count:
+                # Wait for enclosing transactions and cursors. A traceback
+                # could pin those leases, so keep only the error message.
+                self._pending_repair = str(error)
+                return False
+            try:
+                can_retry = not self._conn.in_transaction
+            except sqlite3.Error:
+                # Rollback can itself fail on a dead handle. Preserve the
+                # operation's original error even if this state is unreadable.
+                can_retry = False
+        # A concurrent profile switch or repair can already have closed this
+        # handle. Never repair the replacement profile on its behalf.
+        with self._db_mgr._conn_lock:
+            if self._closed or self._db_mgr._is_repairing:
+                return False
+            try:
+                self._db_mgr.repair_database()
+            except Exception as error:
+                self._db_mgr._log("error", f"Automatic database repair failed: {error}")
+                return False
+            return can_retry
 
     def cancel_close(self):
         """Cancel a deferred close after the manager's drain attempt times out."""
@@ -127,59 +181,46 @@ class ConnectionWrapper:
             if not self._closed:
                 self._close_pending = False
 
+    def _commit(self):
+        # A caught corruption error still invalidates the outer transaction.
+        if self._pending_repair is not None:
+            raise sqlite3.DatabaseError(self._pending_repair)
+        self._conn.commit()
+
+    def _remember_corruption(self, error):
+        if self._db_mgr is not None and _is_corruption(error):
+            # This caller holds a lease. Its final release attempts repair.
+            self._pending_repair = str(error)
+
+    def _rollback_after_failure(self):
+        try:
+            self._conn.rollback()
+        except Exception as error:
+            self._remember_corruption(error)
+
     def commit(self):
-        # NOTE: Direct raw cursor execution (conn.cursor().execute(...)) bypasses wrapper-level auto-healing.
         self.acquire_lease()
-        lease_released = False
         try:
             if not self._disable_commit:
-                try:
-                    self._conn.commit()
-                except sqlite3.DatabaseError as e:
-                    msg = str(e).lower()
-                    # NOTE: Deliberately NO retry that reports success here. Unlike
-                    # execute()/executemany(), commit() has nothing to replay, so
-                    # committing a *different* connection is a no-op that reports
-                    # success for a write that no longer exists. That holds for both
-                    # failures we know how to recognise:
-                    #
-                    #   "closed database" -- sqlite rolled this connection's
-                    #   transaction back when the connection was closed.
-                    #
-                    #   "malformed"/"disk image" -- repair_database() quiesces all
-                    #   registered connections and rebuilds the file from a
-                    #   separate connection's iterdump(). The pending transaction
-                    #   cannot survive closing its connection and replacement.
-                    #
-                    # So heal the file -- leaving it corrupt helps nobody -- but let
-                    # the original failure propagate. Callers such as consume_item
-                    # hand out an effect on the strength of a successful commit: a
-                    # heal, a revived fossil. Reporting success for a decrement that
-                    # the repair threw away is exactly the free-heal those callers
-                    # exist to prevent. See the __exit__ comment below.
-                    if (
-                        self._db_mgr
-                        and ("malformed" in msg or "disk image" in msg)
-                        and not self._db_mgr._is_repairing
-                    ):
-                        self.release_lease()
-                        lease_released = True
-                        try:
-                            self._db_mgr.repair_database()
-                        except Exception:
-                            # repair_database() logs its own failure. Whether it
-                            # healed or not, the caller's transaction is gone; the
-                            # commit error is the one it needs to see.
-                            pass
-                    raise
+                self._commit()
+        except sqlite3.DatabaseError as error:
+            if self._db_mgr is not None and (
+                self._pending_repair is not None or _is_corruption(error)
+            ):
+                self._remember_corruption(error)
+                self._rollback_after_failure()
+            # A replacement connection cannot commit this transaction.
+            raise
         finally:
-            if not lease_released:
-                self.release_lease()
+            self.release_lease()
 
     def rollback(self):
         self.acquire_lease()
         try:
             self._conn.rollback()
+        except sqlite3.DatabaseError as error:
+            self._remember_corruption(error)
+            raise
         finally:
             self.release_lease()
 
@@ -202,99 +243,51 @@ class ConnectionWrapper:
                 return False
             time.sleep(0.01)
 
-    def execute(self, *args, **kwargs):
-        # NOTE: Direct raw cursor execution (conn.cursor().execute(...)) bypasses wrapper-level auto-healing.
+    def _leased_cursor(self, method, args, kwargs):
         self.acquire_lease()
-        lease_released = False
         try:
-            res = self._conn.execute(*args, **kwargs)
-            return CursorWrapper(res, self)
-        except sqlite3.DatabaseError as e:
-            msg = str(e).lower()
-            if (
-                self._db_mgr
-                and isinstance(e, sqlite3.ProgrammingError)
-                and "closed database" in msg
-            ):
-                self.release_lease()
-                lease_released = True
-                fresh = self._db_mgr._get_connection()
-                return fresh.execute(*args, **kwargs)
-            if (
-                self._db_mgr
-                and ("malformed" in msg or "disk image" in msg)
-                and not self._db_mgr._is_repairing
-            ):
-                self.release_lease()
-                lease_released = True
-                self._db_mgr.repair_database()
-                fresh = self._db_mgr._get_connection()
-                return fresh.execute(*args, **kwargs)
+            raw = getattr(self._conn, method)(*args, **kwargs)
+            # Transfer the lease so close() cannot interrupt the handoff.
+            return CursorWrapper(raw, self, lease_acquired=True)
+        except BaseException:
+            self.release_lease()
             raise
-        finally:
-            if not lease_released:
-                self.release_lease()
+
+    def _run_cursor_method(self, method, args, kwargs):
+        try:
+            return self._leased_cursor(method, args, kwargs)
+        except sqlite3.DatabaseError as error:
+            if self._db_mgr is None:
+                raise
+            if (
+                isinstance(error, sqlite3.ProgrammingError)
+                and "closed database" in str(error).lower()
+            ):
+                # The underlying handle can also be closed outside its wrapper.
+                with self._lease_lock:
+                    self._closed = True
+                if self._txn_depth:
+                    raise
+            elif _is_corruption(error):
+                if not self._request_repair(error) or method == "executemany":
+                    # A batch may already have consumed input or committed rows.
+                    raise
+            else:
+                raise
+            with self._db_mgr._conn_lock:
+                if self._db_mgr.db_path != self._db_path:
+                    raise  # Never redirect a stale operation into another profile.
+                fresh = self._db_mgr._get_connection()
+            return fresh._leased_cursor(method, args, kwargs)
+
+    def execute(self, *args, **kwargs):
+        return self._run_cursor_method("execute", args, kwargs)
 
     def executemany(self, *args, **kwargs):
-        # NOTE: Direct raw cursor execution (conn.cursor().execute(...)) bypasses wrapper-level auto-healing.
-        self.acquire_lease()
-        lease_released = False
-        try:
-            res = self._conn.executemany(*args, **kwargs)
-            return CursorWrapper(res, self)
-        except sqlite3.DatabaseError as e:
-            msg = str(e).lower()
-            if (
-                self._db_mgr
-                and isinstance(e, sqlite3.ProgrammingError)
-                and "closed database" in msg
-            ):
-                self.release_lease()
-                lease_released = True
-                fresh = self._db_mgr._get_connection()
-                return fresh.executemany(*args, **kwargs)
-            if (
-                self._db_mgr
-                and ("malformed" in msg or "disk image" in msg)
-                and not self._db_mgr._is_repairing
-            ):
-                self.release_lease()
-                lease_released = True
-                self._db_mgr.repair_database()
-                fresh = self._db_mgr._get_connection()
-                return fresh.executemany(*args, **kwargs)
-            raise
-        finally:
-            if not lease_released:
-                self.release_lease()
+        return self._run_cursor_method("executemany", args, kwargs)
 
     def cursor(self, *args, **kwargs):
-        self.acquire_lease()
-        try:
-            raw_cursor = self._conn.cursor(*args, **kwargs)
-            return CursorWrapper(raw_cursor, self, lease_acquired=True)
-        except sqlite3.DatabaseError as e:
-            self.release_lease()
-            msg = str(e).lower()
-            if (
-                self._db_mgr
-                and isinstance(e, sqlite3.ProgrammingError)
-                and "closed database" in msg
-            ):
-                fresh = self._db_mgr._get_connection()
-                return fresh.cursor(*args, **kwargs)
-            if (
-                self._db_mgr
-                and ("malformed" in msg or "disk image" in msg)
-                and not self._db_mgr._is_repairing
-            ):
-                self._db_mgr.repair_database()
-                fresh = self._db_mgr._get_connection()
-                return fresh.cursor(*args, **kwargs)
-            raise
-        except Exception:
-            self.release_lease()
-            raise
+        return self._run_cursor_method("cursor", args, kwargs)
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
@@ -302,39 +295,31 @@ class ConnectionWrapper:
     def __enter__(self):
         self.acquire_lease()
         try:
-            if getattr(self, "_txn_depth", 0) == 0:
+            if self._txn_depth == 0:
                 self._conn.execute("BEGIN")
-            self._txn_depth = getattr(self, "_txn_depth", 0) + 1
+            self._txn_depth += 1
             return self
-        except Exception:
+        except BaseException as error:
+            self._remember_corruption(error)
             self.release_lease()
             raise
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        self._txn_depth -= 1
         try:
-            self._txn_depth = getattr(self, "_txn_depth", 1) - 1
-            if self._txn_depth == 0:
-                if exc_type is not None:
-                    try:
-                        self._conn.rollback()
-                    except Exception:
-                        pass
-                else:
-                    # Do NOT swallow a commit failure: eating it here makes a lost
-                    # write (disk full, or the busy_timeout expiring under write
-                    # contention) look like success, so callers such as
-                    # queue_mobile_battles / add_mobile_history_entries_batch /
-                    # set_mobile_watermark return their success flag while nothing
-                    # was persisted. Roll back and let the error propagate so the
-                    # caller's error path (and the user) actually see it.
-                    try:
-                        self._conn.commit()
-                    except Exception:
-                        try:
-                            self._conn.rollback()
-                        except Exception:
-                            pass
-                        raise
+            if exc_val is not None:
+                self._remember_corruption(exc_val)
+                if self._txn_depth == 0:
+                    self._rollback_after_failure()
+            elif self._txn_depth == 0:
+                # Context-managed transactions commit even when bulk callers
+                # have disabled individual commit() calls.
+                try:
+                    self._commit()
+                except BaseException as error:
+                    self._remember_corruption(error)
+                    self._rollback_after_failure()
+                    raise
             return False
         finally:
             self.release_lease()
@@ -529,6 +514,63 @@ def canonicalize_pokemon_record(
     documented #975 contract.
     """
     return AnkimonDB._canonicalize_pokemon_hp(data, allow_legacy_hp=allow_legacy_hp)
+
+
+def _matching_repair_copy(
+    fresh: Path, pattern: str, *, durable=False
+) -> Optional[Path]:
+    """Find an existing standalone copy with exactly the freshly built bytes."""
+    expected = fresh.stat()
+    # FlushFileBuffers on Windows requires a writable handle. On POSIX a
+    # protected, read-only backup can be verified and synced in place.
+    mode = "r+b" if durable and os.name == "nt" else "rb"
+
+    def open_candidate(name, flags):
+        return os.open(
+            name, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
+
+    for candidate in fresh.parent.glob(pattern):
+        if candidate == fresh:
+            continue
+        try:
+            info = candidate.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or info.st_size != expected.st_size
+                or getattr(info, "st_reparse_tag", 0)
+                or any(
+                    os.path.lexists(str(candidate) + suffix)
+                    for suffix in ("-wal", "-shm", "-journal")
+                )
+            ):
+                continue
+            if durable and (
+                info.st_mode != expected.st_mode
+                or info.st_uid != expected.st_uid
+                or info.st_gid != expected.st_gid
+            ):
+                continue
+            with (
+                open(candidate, mode, opener=open_candidate) as saved,
+                fresh.open("rb") as rebuilt,
+            ):
+                if not os.path.samestat(info, os.fstat(saved.fileno())):
+                    continue
+                for block in iter(lambda: rebuilt.read(1024 * 1024), b""):
+                    if saved.read(len(block)) != block:
+                        break
+                else:
+                    if not saved.read(1):
+                        if durable:
+                            os.fsync(saved.fileno())
+                        if os.path.samestat(info, candidate.lstat()):
+                            return candidate
+        except OSError:
+            # An unreadable or locked file cannot stand in for this copy.
+            continue
+    return None
 
 
 class AnkimonDB:
@@ -811,7 +853,9 @@ class AnkimonDB:
         if recovery_files:
             # Older repair versions moved the active file away before installing
             # its replacement. Never create an empty save or discard its journals.
-            raise RuntimeError(
+            from ..save_import import ImportUnsafeToOpenError
+
+            raise ImportUnsafeToOpenError(
                 f"Database {self.db_path} is missing after an interrupted repair. "
                 f"Recovery files: {', '.join(str(path) for path in recovery_files)}. "
                 "Close Anki and restore a verified recovery copy to the database "
@@ -977,16 +1021,23 @@ class AnkimonDB:
         )
 
         dest_conn = None
+        owned_rebuild = None
+        owned_backup = None
+        rebuild_complete = False
         try:
             db_file = self.db_path
             if not db_file.is_file():
                 raise RuntimeError("Database repair requires an existing save")
-            original_mode = stat.S_IMODE(db_file.stat().st_mode)
+            original = db_file.stat()
 
             def preserve_permissions(path):
                 # Open before chmod so read-only saves can still be synced.
                 with path.open("r+b") as handle:
-                    path.chmod(original_mode)
+                    mode = stat.S_IMODE(original.st_mode)
+                    if os.fstat(handle.fileno()).st_gid != original.st_gid:
+                        # A setgid parent can assign a different group to the new inode.
+                        mode &= ~stat.S_IRWXG
+                    path.chmod(mode)
                     os.fsync(handle.fileno())
 
             # Failed or interrupted attempts retain their recovery material.
@@ -994,12 +1045,13 @@ class AnkimonDB:
             token = uuid.uuid4().hex
             tmp_db = db_file.with_name(db_file.name + f".repair-{token}.tmp")
             backup_db = db_file.with_name(db_file.name + ".corrupt_backup")
-            if backup_db.exists():
+            if os.path.lexists(backup_db):
                 backup_db = db_file.with_name(db_file.name + f".corrupt_backup-{token}")
             backup_tmp = db_file.with_name(db_file.name + f".repair-backup-{token}.tmp")
 
-            # Dump current database safely
-            src_conn = sqlite3.connect(str(db_file))
+            # A reader holding a WAL snapshot can prevent truncation. GUI
+            # database calls share the repair lock, so report contention immediately.
+            src_conn = sqlite3.connect(str(db_file), timeout=0)
             try:
                 if src_conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
                     busy, _, _ = src_conn.execute(
@@ -1048,6 +1100,7 @@ class AnkimonDB:
             # Recovery files may survive failures. Keep them private from the
             # first write, independently of the process's default umask.
             tmp_db.touch(mode=0o600, exist_ok=False)
+            owned_rebuild = tmp_db
             dest_conn = sqlite3.connect(str(tmp_db))
             dest_conn.executescript(full_sql)
 
@@ -1182,18 +1235,27 @@ class AnkimonDB:
             dest_conn.commit()
             dest_conn.close()
             dest_conn = None
+            rebuild_complete = True
             _fsync_file(tmp_db)
 
             # Preserve the original without ever removing its active pathname.
             # The source may be corrupt, so verify the backup byte-for-byte,
             # rather than demanding SQLite integrity from the recovery copy.
             backup_tmp.touch(mode=0o600, exist_ok=False)
+            owned_backup = backup_tmp
             shutil.copyfile(db_file, backup_tmp)
             _fsync_file(backup_tmp)
             if _digest(db_file) != _digest(backup_tmp):
                 raise RuntimeError("Database repair backup verification failed")
             preserve_permissions(backup_tmp)
-            _retry_on_file_lock(lambda: backup_tmp.replace(backup_db))
+            # A verified, synced backup already has the required contents and
+            # permissions. Leave its directory entry alone: it may be locked.
+            previous = _matching_repair_copy(
+                backup_tmp, db_file.name + ".corrupt_backup*", durable=True
+            )
+            if previous is None:
+                _retry_on_file_lock(lambda: backup_tmp.replace(backup_db))
+                owned_backup = None
             _fsync_directory(db_file.parent)
 
             # One same-directory atomic replace leaves either the original or
@@ -1201,6 +1263,7 @@ class AnkimonDB:
             # On failure both the original and completed repair remain intact.
             preserve_permissions(tmp_db)
             _retry_on_file_lock(lambda: tmp_db.replace(db_file))
+            owned_rebuild = None
             _fsync_directory(db_file.parent)
             self._log(
                 "info",
@@ -1212,6 +1275,19 @@ class AnkimonDB:
         finally:
             if dest_conn is not None:
                 dest_conn.close()
+            try:
+                if owned_backup is not None:
+                    owned_backup.unlink(missing_ok=True)
+                if owned_rebuild is not None and (
+                    not rebuild_complete
+                    or _matching_repair_copy(
+                        owned_rebuild, db_file.name + ".repair-*.tmp"
+                    )
+                ):
+                    # Only discard this attempt's incomplete or duplicate result.
+                    owned_rebuild.unlink(missing_ok=True)
+            except OSError as error:
+                self._log("warning", f"Could not clean up repair files: {error}")
 
     def switch_database(self, db_filename: str, wait_seconds: float = 2.0) -> bool:
         """Close the active profile and reopen against ``db_filename``.
@@ -1937,6 +2013,7 @@ class AnkimonDB:
     def execute(self, query: str, parameters: tuple = ()) -> "CursorWrapper":
         """Execute custom SQL and return a lease-holding cursor wrapper."""
         for retry in (False, True):
+            conn = None
             try:
                 with self.lease_connection() as conn:
                     cursor = conn.cursor()
@@ -1949,14 +2026,15 @@ class AnkimonDB:
                         raise
                     return cursor
             except sqlite3.DatabaseError as error:
-                message = str(error).lower()
-                if (
-                    retry
-                    or self._is_repairing
-                    or ("malformed" not in message and "disk image" not in message)
-                ):
+                if retry or self._is_repairing or not _is_corruption(error):
                     raise
-                self.repair_database()
+                if conn is None:
+                    try:
+                        self.repair_database()
+                    except Exception as repair_error:
+                        raise error from repair_error
+                elif not conn._request_repair(error):
+                    raise
 
     def get_pokemons_by_individual_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
         """Retrieves multiple pokemon by their individual_ids."""
@@ -2673,11 +2751,11 @@ class AnkimonDB:
         """Saves or updates a badge."""
         achieved = badge_data.get("achieved", "false")
         conn = self._get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
-            (badge_id, achieved),
-        )
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT OR REPLACE INTO badges (badge_id, achieved) VALUES (?, ?)",
+                (badge_id, achieved),
+            )
         conn.commit()
         return True
 
