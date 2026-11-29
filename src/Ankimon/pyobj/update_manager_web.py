@@ -82,9 +82,7 @@ class UpdateManagerBridge(QObject):
             else:
                 self._send(callback, payload)
         except Exception as error:
-            self._log_error(
-                f"Could not queue Update Manager event {callback}: {error}"
-            )
+            self._log_error(f"Could not queue Update Manager event {callback}: {error}")
 
     def _report_code_error(self, error):
         details = "".join(
@@ -100,7 +98,9 @@ class UpdateManagerBridge(QObject):
     def openGitHub(self):
         opened = QDesktopServices.openUrl(QUrl("https://github.com/h0tp-ftw/ankimon"))
         if not opened:
-            self._log_error("Could not open Ankimon's GitHub page in the default browser.")
+            self._log_error(
+                "Could not open Ankimon's GitHub page in the default browser."
+            )
         return opened
 
     @pyqtSlot(str, result=bool)
@@ -115,8 +115,7 @@ class UpdateManagerBridge(QObject):
             or url.password()
             or url.port(-1) not in (-1, 443)
             or not (
-                path == "/h0tp-ftw/ankimon"
-                or path.startswith("/h0tp-ftw/ankimon/")
+                path == "/h0tp-ftw/ankimon" or path.startswith("/h0tp-ftw/ankimon/")
             )
         ):
             self._log_error(f"Rejected invalid Update Manager GitHub URL: {target}")
@@ -248,7 +247,12 @@ class UpdateManagerBridge(QObject):
                 local_sha = current_remote_sha
 
             relation = None
-            if git_clone and local_sha and current_remote_sha and current_remote_sha != local_sha:
+            if (
+                git_clone
+                and local_sha
+                and current_remote_sha
+                and current_remote_sha != local_sha
+            ):
                 try:
                     relation = updater.fetch_branch_relation(local_sha, source_name)
                 except Exception:
@@ -268,7 +272,8 @@ class UpdateManagerBridge(QObject):
                 try:
                     main_commit_date = (
                         updater.fetch_commit_date(main_commit_sha)
-                        if main_commit_sha else None
+                        if main_commit_sha
+                        else None
                     )
                 except Exception:
                     main_commit_date = None
@@ -411,11 +416,15 @@ class UpdateManagerBridge(QObject):
         def done(data):
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                version = manifest.get("version") if isinstance(manifest, dict) else None
+                version = (
+                    manifest.get("version") if isinstance(manifest, dict) else None
+                )
                 if not isinstance(version, str) or not version:
                     raise ValueError("manifest.json has no valid version")
             except (OSError, ValueError) as error:
-                self._log_error(f"Could not read the installed Ankimon version: {error}")
+                self._log_error(
+                    f"Could not read the installed Ankimon version: {error}"
+                )
                 version = "unknown"
             self._releases = data["releases"]
             self._git_clone = data["git_clone"]
@@ -460,9 +469,7 @@ class UpdateManagerBridge(QObject):
             prs = updater.fetch_open_prs()
             pr_error = updater.consume_api_error()
             return {
-                "tags": updater.order_tags_by_release_order(
-                    tags, ordered_releases
-                ),
+                "tags": updater.order_tags_by_release_order(tags, ordered_releases),
                 "branches": branches,
                 "prs": prs,
                 "errors": {
@@ -481,7 +488,8 @@ class UpdateManagerBridge(QObject):
             self._prs = [
                 *data["prs"],
                 *(
-                    entry for number, entry in self._looked_up_prs.items()
+                    entry
+                    for number, entry in self._looked_up_prs.items()
                     if number not in loaded
                 ),
             ]
@@ -507,7 +515,9 @@ class UpdateManagerBridge(QObject):
         status is "open" (pr holds the entry, now installable), "closed",
         "merged", "not_found", "rate_limited", "connection" or "api_error".
         """
-        match = _PR_NUMBER_RE.fullmatch(number.strip()) if isinstance(number, str) else None
+        match = (
+            _PR_NUMBER_RE.fullmatch(number.strip()) if isinstance(number, str) else None
+        )
         if not match or int(match.group(1)) < 1:
             self._send("onPullRequestLookup", {"number": number, "status": "invalid"})
             return {"success": False, "message": "Enter a pull request number."}
@@ -521,8 +531,10 @@ class UpdateManagerBridge(QObject):
             request, error = result
             reply = {"number": int(number)}
             if not request:
-                reply["status"] = error if error in _PR_LOOKUP_ERRORS else (
-                    "not_found" if error is None else "api_error"
+                reply["status"] = (
+                    error
+                    if error in _PR_LOOKUP_ERRORS
+                    else ("not_found" if error is None else "api_error")
                 )
             elif request.get("state") == "open":
                 entry = _pull_request_entry(number, request)
@@ -541,16 +553,16 @@ class UpdateManagerBridge(QObject):
         # One operation per number: a second number is looked up alongside
         # the first, and the same number again waits for the reply already
         # on its way.
-        self._start_query(
-            f"pr-lookup:{number}", worker, done, failed, announce=False
-        )
+        self._start_query(f"pr-lookup:{number}", worker, done, failed, announce=False)
         return {"pending": True}
 
     @pyqtSlot(result=bool)
     def getDeveloperWarningHidden(self):
         database = services.db
         if database is None:
-            self._log_error("Could not read the developer warning preference: Ankimon database is unavailable.")
+            self._log_error(
+                "Could not read the developer warning preference: Ankimon database is unavailable."
+            )
             return False
         try:
             value = database.get_user_data("hide_developer_warning")
@@ -566,7 +578,9 @@ class UpdateManagerBridge(QObject):
     def setDeveloperWarningHidden(self, hidden):
         database = services.db
         if database is None:
-            self._log_error("Could not save the developer warning preference: Ankimon database is unavailable.")
+            self._log_error(
+                "Could not save the developer warning preference: Ankimon database is unavailable."
+            )
             return False
         try:
             database.set_user_data("hide_developer_warning", 1 if hidden else 0)
@@ -604,9 +618,7 @@ class UpdateManagerBridge(QObject):
                 state_data = json.loads(state_path.read_text(encoding="utf-8"))
             except Exception:
                 state_data = {}
-        state_data["snooze_until"] = (
-            time.time() + 7 * 24 * 60 * 60 if snoozed else 0
-        )
+        state_data["snooze_until"] = time.time() + 7 * 24 * 60 * 60 if snoozed else 0
         try:
             state_path.write_text(json.dumps(state_data, indent=2), encoding="utf-8")
         except Exception as error:
@@ -620,7 +632,11 @@ class UpdateManagerBridge(QObject):
             state = updater.read_update_state() or {}
             installed_type = state.get("source_type")
             installed_name = str(state.get("source_name") or "")
-            if installed_type == "branch" and installed_name and installed_name != "main":
+            if (
+                installed_type == "branch"
+                and installed_name
+                and installed_name != "main"
+            ):
                 return {
                     "source_type": "branch",
                     "source_name": installed_name,
@@ -629,7 +645,8 @@ class UpdateManagerBridge(QObject):
             if installed_type == "pr" and installed_name.isdigit():
                 entry = self._installed_pr or next(
                     (
-                        item for item in self._prs
+                        item
+                        for item in self._prs
                         if str(item.get("number")) == installed_name
                     ),
                     None,
@@ -783,8 +800,8 @@ class UpdateManagerBridge(QObject):
                     and previous_state.get("source_name") == "main"
                 ):
                     main_commit_sha = previous_state.get("commit_sha")
-                    main_commit_date = (
-                        main_commit_date or previous_state.get("commit_date")
+                    main_commit_date = main_commit_date or previous_state.get(
+                        "commit_date"
                     )
                 else:
                     try:
@@ -869,6 +886,7 @@ class UpdateManagerBridge(QObject):
             return success, message, messages, pending_mod
 
         def done(result):
+            updater.resume_sounds_after_update()
             success, message, messages, pending_mod = result
             if success and pending_mod:
                 updater.stamp_addon_mod(pending_mod)
@@ -885,6 +903,7 @@ class UpdateManagerBridge(QObject):
                 self.loadData()
 
         def failed(error):
+            updater.resume_sounds_after_update()
             self._send(
                 "onUpdateFinished",
                 {"success": False, "unexpected": True, "message": str(error)},
@@ -899,6 +918,8 @@ class UpdateManagerBridge(QObject):
             "onUpdateInstallStarted",
             {"label": source["label"], "warning": warning},
         )
+        # Windows cannot remove a sound file the player still has open.
+        updater.pause_sounds_for_update()
         if not self._start_query("install", worker, done, failed):
             return {
                 "success": False,
@@ -932,9 +953,7 @@ class UpdateManagerBridge(QObject):
             self._sprite_diff = (
                 result if result.get("status") == "update_available" else None
             )
-            self._sprite_check_up_to_date = (
-                result.get("status") == "up_to_date"
-            )
+            self._sprite_check_up_to_date = result.get("status") == "up_to_date"
             _sprite_check_up_to_date = self._sprite_check_up_to_date
             self._send("onSpritesChecked", result)
 

@@ -62,6 +62,8 @@ except Exception:
 
 audio_output = None
 media_player = None
+# True while the updater replaces the add-on's files. See suspend_audio().
+_audio_suspended = False
 
 
 def _audio_thread_ready() -> bool:
@@ -84,7 +86,7 @@ def _audio_thread_ready() -> bool:
 
 def _get_media_player():
     global audio_output, media_player
-    if not _HAVE_AUDIO:
+    if not _HAVE_AUDIO or _audio_suspended:
         return None
     if media_player is None:
         if not _audio_thread_ready():
@@ -99,6 +101,35 @@ def _get_media_player():
             audio_output = None
             media_player = None
     return media_player
+
+
+def suspend_audio() -> None:
+    """Close the sound file the player has loaded and stay silent until resumed.
+
+    The player keeps its last file open after playback ends, and Windows will
+    not delete or rename a file that is held that way. The updater calls this
+    before it replaces the add-on's files, so that one hit sound cannot make
+    the update fail. A sound requested while suspended is skipped, not queued.
+    """
+    global _audio_suspended
+    _audio_suspended = True
+    player = media_player
+    if player is None or not _audio_thread_ready():
+        # No file is open, or this thread may not touch the player.
+        return
+    try:
+        from PyQt6.QtCore import QUrl
+
+        player.setSource(QUrl())
+    except Exception:
+        # Sound is optional. The update reports any file it cannot replace.
+        pass
+
+
+def resume_audio() -> None:
+    """Let sounds play again after ``suspend_audio``. Safe from any thread."""
+    global _audio_suspended
+    _audio_suspended = False
 
 
 def showInfo(message, *args, **kwargs):
