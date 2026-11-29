@@ -36,6 +36,13 @@ def tooltipWithColour(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
 
+    if reviewer_text_message_box and parent is None:
+        reviewer = services.reviewer
+        if reviewer is not None and reviewer.show_battle_message(msg, color, x, period):
+            if services.logger is not None:
+                services.logger.log_and_showinfo("game", msg)
+            return
+
     class CustomLabel(QLabel):
         def mousePressEvent(self, evt):
             evt.accept()

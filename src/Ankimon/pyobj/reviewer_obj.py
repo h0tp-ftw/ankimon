@@ -32,6 +32,7 @@ class Reviewer_Manager:
         self.enemy_pokemon = enemy_pokemon
         self.ankimon_tracker = ankimon_tracker
         self.life_bar_injected = False
+        self._battle_messages = None
         self.seconds = 0
         self.myseconds = 0
         # === PERFORMANCE STATE ===
@@ -70,8 +71,27 @@ class Reviewer_Manager:
             _hook.append(_handler)
         setattr(services, _RECORD_ATTR, _handlers)
 
+    def show_battle_message(self, message, color, position, period):
+        if getattr(mw, "state", None) != "review":
+            return False
+        if self._battle_messages is None:
+            from .reviewer_messages import ReviewerMessages
+
+            layout = mw.mainLayout
+            index = layout.indexOf(mw.bottomWeb)
+            if index < 0:
+                return False
+            self._battle_messages = ReviewerMessages(layout.parentWidget())
+            layout.insertWidget(index, self._battle_messages)
+        self._battle_messages.display(message, color, position, period)
+        return True
+
     def reviewer_reset_life_bar_inject(self):
         """Clear per-session HUD state when the battle/review session ends."""
+        if self._battle_messages is not None:
+            self._battle_messages.hide()
+            self._battle_messages.deleteLater()
+            self._battle_messages = None
         self.life_bar_injected = False
         self._ownership_cache.clear()
         self._last_state = None
