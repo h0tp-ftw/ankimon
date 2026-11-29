@@ -1,8 +1,10 @@
+import fnmatch
 import io
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -18,6 +20,7 @@ from aqt import mw
 from aqt.operations import QueryOp
 
 from ..resources import addon_dir
+from ..save_import import _fsync_directory, _is_link
 
 REPO_OWNER = "h0tp-ftw"
 REPO_NAME = "ankimon"
@@ -542,46 +545,25 @@ def _fetch_gitignore_patterns() -> list[str]:
 
 
 def _should_preserve(rel_path: str, gitignore_patterns: list[str]) -> bool:
-    # Inventory prunes preserved directories; installation must also preserve
-    # their descendants so it never overwrites a file omitted from the backup.
-    parent = rel_path.rpartition("/")[0]
-    if parent and _should_preserve(parent, gitignore_patterns):
+    root = rel_path.partition("/")[0]
+    if root.casefold() == "user_files" or root in {
+        "HelpInfos.html",
+        "updateinfos.md",
+        "meta.json",
+    }:
         return True
-
-    # Holy Ground: NEVER touch anything in user_files/ during an update,
-    # regardless of gitignore patterns.
-    if rel_path == "user_files" or rel_path.startswith("user_files/"):
-        return True
-
-    # Unconditionally preserve local metadata, guides and changelogs
-    always_preserve_roots = ["HelpInfos.html", "updateinfos.md", "meta.json"]
-    if rel_path in always_preserve_roots:
-        return True
-
-    for pattern in gitignore_patterns:
-        pattern = pattern.rstrip("/")
-        if rel_path == pattern or rel_path.startswith(pattern + "/"):
-            return True
-        elif "*" in pattern:
-            import fnmatch
-
-            if fnmatch.fnmatch(rel_path, pattern) or fnmatch.fnmatch(
-                os.path.basename(rel_path), pattern
+    # A directory excluded from the backup must keep all of its descendants.
+    while rel_path:
+        for pattern in gitignore_patterns:
+            pattern = pattern.rstrip("/")
+            if rel_path == pattern:
+                return True
+            if "*" in pattern and (
+                fnmatch.fnmatch(rel_path, pattern)
+                or fnmatch.fnmatch(os.path.basename(rel_path), pattern)
             ):
                 return True
-
-    always_preserve = [
-        "user_files/sprites/",
-        "user_files/ankimon.db",
-        "user_files/ankimonDEV.db",
-        "user_files/update_state.json",
-        "user_files/sprites_update_state.json",
-        "user_files/sprites_local_manifest.json",
-    ]
-    for p in always_preserve:
-        p = p.rstrip("/")
-        if rel_path == p or rel_path.startswith(p + "/"):
-            return True
+        rel_path = rel_path.rpartition("/")[0]
     return False
 
 
@@ -1204,23 +1186,42 @@ def _collect_code_files(gitignore_patterns: list[str]) -> dict[str, Path]:
                 gitignore_patterns,
             )
         ]
+        for name in dirs:
+            if _is_link(Path(root) / name):
+                raise OSError(f"Cannot safely back up linked code directory: {name}")
         for fname in files:
             full_path = Path(root) / fname
-            rel = str(full_path.relative_to(addon_dir)).replace("\\", "/")
+            rel = full_path.relative_to(addon_dir).as_posix()
             if not _should_preserve(rel, gitignore_patterns):
+                info = full_path.lstat()
+                if _is_link(full_path) or not stat.S_ISREG(info.st_mode):
+                    raise OSError(f"Cannot safely back up this code file: {rel}")
+                # Windows cannot remove a read-only original or its copy2 backup.
+                if (
+                    getattr(info, "st_file_attributes", 0)
+                    & stat.FILE_ATTRIBUTE_READONLY
+                ):
+                    raise PermissionError(
+                        f"Clear the read-only attribute before updating: {rel}"
+                    )
                 code_files[rel] = full_path
     return code_files
 
 
-def _copy_verified(source: Path, destination: Path) -> None:
+def _copy_verified(source: Path, destination: Path, *, durable=False) -> None:
     """Copy a recovery file and check its bytes before relying on it."""
     shutil.copy2(source, destination)
-    with source.open("rb") as original, destination.open("rb") as copied:
+    # Windows needs a writable handle for FlushFileBuffers. POSIX can also
+    # flush a read-only file, including one whose permissions copy2 preserved.
+    mode = "r+b" if durable and os.name == "nt" else "rb"
+    with source.open("rb") as original, destination.open(mode) as copied:
         while chunk := original.read(1024 * 1024):
             if copied.read(len(chunk)) != chunk:
                 raise OSError(f"Recovery copy verification failed: {destination}")
         if copied.read(1):
             raise OSError(f"Recovery copy verification failed: {destination}")
+        if durable:
+            os.fsync(copied.fileno())
 
 
 def _extract_ref_from_prefix(src_prefix: str) -> str:
@@ -1254,58 +1255,36 @@ def _fetch_submodule_sha(ref: str) -> Optional[str]:
 
 
 def _download_and_extract_submodule(
-    sha: str, dest_dir: Path, status_cb=None, progress_cb=None
+    sha, install_member, status_cb=None, progress_cb=None
 ):
-    def log(msg):
-        if status_cb:
-            status_cb(msg)
-
+    """Write engine files through the same installer used for the main archive."""
+    if status_cb:
+        status_cb("Downloading poke_engine submodule package...")
     url = f"https://github.com/ArdentRoe/poke-engine/archive/{sha}.zip"
-    log("Downloading poke_engine submodule package...")
-
     zip_path = _download_zip_to_temp(url, progress_cb=progress_cb)
     if not zip_path:
-        raise Exception("Failed to download poke_engine submodule zip archive.")
+        raise OSError("Failed to download poke_engine submodule zip archive.")
 
-    log("Extracting poke_engine submodule...")
-    temp_extract_dir = Path(tempfile.mkdtemp(prefix="ankimon_submodule_extract_"))
     try:
-        with zipfile.ZipFile(zip_path) as zf:
-            names = zf.namelist()
+        if status_cb:
+            status_cb("Extracting poke_engine submodule...")
+        with zipfile.ZipFile(zip_path) as archive:
+            names = archive.namelist()
             if not names:
-                raise Exception("poke_engine submodule archive is empty.")
-            # The root directory in zip is e.g. "poke-engine-{sha}"
-            root_prefix = names[0].split("/")[0] + "/"
-
+                raise ValueError("poke_engine submodule archive is empty.")
+            prefix = names[0].partition("/")[0] + "/"
+            installed = 0
             for name in names:
-                if not name.startswith(root_prefix) or name == root_prefix:
-                    continue
-                rel_path = name[len(root_prefix) :]
-                if not rel_path or rel_path.endswith("/"):
-                    continue
-
-                dest_file = temp_extract_dir / rel_path
-                dest_file.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(name) as source, dest_file.open("wb") as target:
-                    shutil.copyfileobj(source, target)
-
-        # Atomic swap: Delete old dest_dir if it exists, rename temp_extract_dir to dest_dir
-        if dest_dir.exists():
-            shutil.rmtree(dest_dir)
-        shutil.move(str(temp_extract_dir), str(dest_dir))
-    except Exception as e:
-        if temp_extract_dir.exists():
-            try:
-                shutil.rmtree(temp_extract_dir)
-            except Exception:
-                pass
-        raise e
+                if name.startswith(prefix) and not name.endswith("/"):
+                    rel = "poke_engine/" + name[len(prefix) :]
+                    installed += install_member(archive, name, rel)
+            if not installed:
+                raise ValueError("No engine files found in the submodule archive.")
     finally:
-        if os.path.exists(zip_path):
-            try:
-                os.unlink(zip_path)
-            except Exception:
-                pass
+        try:
+            os.unlink(zip_path)
+        except OSError:
+            pass
 
 
 def apply_update(
@@ -1373,14 +1352,40 @@ def apply_update(
             None,
         )
 
-    log("Fetching latest .gitignore from main...")
-    gitignore_patterns = _get_gitignore_patterns()
-
-    log("Validating update archive...")
     backup_dir = None
-    installation_started = False
-    code_files = {}
+    recovery_needed = False
+    removed_files = []
+    installed_files = []
+    created_dirs = []
+
+    def ensure_install_dir(path):
+        if path.is_dir():
+            return
+        ensure_install_dir(path.parent)
+        path.mkdir()
+        created_dirs.append(path)
+
+    def install_member(archive, name, rel):
+        if (
+            any(part in ("", ".", "..") for part in rel.split("/"))
+            or "\\" in rel
+            or ":" in rel
+        ):
+            raise ValueError(f"Invalid path in update archive: {rel}")
+        if _should_preserve(rel, gitignore_patterns):
+            return False
+        dest = addon_dir / rel
+        ensure_install_dir(dest.parent)
+        with archive.open(name) as source, dest.open("xb") as target:
+            # Record even a half-written file if decompression or disk I/O fails.
+            installed_files.append(dest)
+            shutil.copyfileobj(source, target)
+        return True
+
     try:
+        log("Fetching latest .gitignore from main...")
+        gitignore_patterns = _get_gitignore_patterns()
+        log("Validating update archive...")
         with zipfile.ZipFile(zip_path) as zf:
             names = zf.namelist()
             if not names:
@@ -1397,7 +1402,9 @@ def apply_update(
                 rel_path = name[len(src_prefix) :]
                 if not rel_path or rel_path.endswith("/"):
                     continue
-                if _should_preserve(rel_path, gitignore_patterns):
+                if rel_path.startswith("poke_engine/") or _should_preserve(
+                    rel_path, gitignore_patterns
+                ):
                     continue
                 new_files[rel_path] = name
 
@@ -1406,184 +1413,121 @@ def apply_update(
 
             log(f"Archive validated: {len(new_files)} files to install.")
 
-            # Calculate total work units for progress reporting
-            # Phases: Backup (code_files), Remove (code_files), Install (new_files)
             code_files = _collect_code_files(gitignore_patterns)
-            total_backup = len(code_files)
-            total_remove = len(code_files)
+            originals = len(code_files)
             total_install = len(new_files)
-            total_work = total_backup + total_remove + total_install
+            total_work = 2 * originals + total_install
 
-            # Reserve 5% for the submodule phase at the end
-            # So the main phases use 95% of the progress
-            main_work_total = total_work
-            progress_scale = 95
+            # Back up, remove, then install. Reserve the last 5% for the engine.
+            def progress(done, message):
+                send_progress(95 * done // total_work, 100, message)
 
-            # --- Backup current code files ---
             log("Backing up current addon code...")
             backup_root = addon_dir / "user_files" / "update_backups"
+            if _is_link(backup_root.parent) or _is_link(backup_root):
+                raise OSError(
+                    f"Cannot store recovery files through a link: {backup_root}"
+                )
             backup_root.mkdir(parents=True, exist_ok=True)
             backup_dir = Path(
                 tempfile.mkdtemp(prefix="ankimon_update_backup_", dir=backup_root)
             )
-            backed_up = 0
-            for rel, full_path in code_files.items():
+            for backed_up, (rel, full_path) in enumerate(code_files.items(), 1):
                 dest = backup_dir / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                _copy_verified(full_path, dest)
-                backed_up += 1
-                if backed_up % 10 == 0 or backed_up == total_backup:
-                    progress_value = int((backed_up / main_work_total) * progress_scale)
-                    send_progress(
-                        progress_value,
-                        100,
-                        f"Backing up {backed_up}/{total_backup} files...",
-                    )
-            log(f"Backed up {backed_up} code files to {backup_dir.name}.")
+                _copy_verified(full_path, dest, durable=True)
+                if backed_up % 10 == 0 or backed_up == originals:
+                    progress(backed_up, f"Backing up {backed_up}/{originals} files...")
+            # Publish the backup tree from its leaves to the add-on directory.
+            # This includes the new attempt, update_backups and user_files entries.
+            code_dirs = sorted(
+                {p for rel in code_files for p in Path(rel).parents if p != Path(".")},
+                key=lambda p: len(p.parts),
+                reverse=True,
+            )
+            for rel_dir in code_dirs:
+                _fsync_directory(backup_dir / rel_dir)
+            for directory in (backup_dir, backup_root, backup_root.parent, addon_dir):
+                _fsync_directory(directory)
+            log(f"Backed up {originals} code files to {backup_dir.name}.")
 
             # --- Remove old addon code ---
             log("Removing old addon code...")
-            installation_started = True
-            removed = 0
-            for rel, full_path in code_files.items():
-                try:
-                    full_path.unlink()
-                    removed += 1
-                    if removed % 10 == 0 or removed == total_remove:
-                        progress_value = int(
-                            ((total_backup + removed) / main_work_total)
-                            * progress_scale
-                        )
-                        send_progress(
-                            progress_value,
-                            100,
-                            f"Removing old files {removed}/{total_remove}...",
-                        )
-                except Exception:
-                    pass
+            recovery_needed = True
+            for removed, (rel, full_path) in enumerate(code_files.items(), 1):
+                full_path.unlink()
+                removed_files.append(rel)
+                if removed % 10 == 0 or removed == originals:
+                    progress(
+                        originals + removed,
+                        f"Removing old files {removed}/{originals}...",
+                    )
 
-            for root, dirs, _ in os.walk(addon_dir, topdown=False):
-                for dname in dirs:
-                    dir_path = Path(root) / dname
-                    try:
-                        if not any(dir_path.iterdir()):
-                            dir_path.rmdir()
-                    except Exception:
-                        pass
+            # Old package directories may become files in the new version.
+            # Limit pruning to directories that held original code.
+            for rel_dir in code_dirs:
+                directory = addon_dir / rel_dir
+                if not any(directory.iterdir()):
+                    directory.rmdir()
 
-            # --- Install new files ---
             log("Installing new files...")
             installed = 0
-            total_files = len(new_files)
             for rel_path, zip_name in new_files.items():
-                if ".." in rel_path or os.path.isabs(rel_path):
-                    continue
-                dest = addon_dir / rel_path
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    with zf.open(zip_name) as source, dest.open("wb") as target:
-                        shutil.copyfileobj(source, target)
-                    installed += 1
-                    if installed % 5 == 0 or installed == total_files:
-                        progress_value = int(
-                            (
-                                (total_backup + total_remove + installed)
-                                / main_work_total
-                            )
-                            * progress_scale
-                        )
-                        send_progress(
-                            progress_value,
-                            100,
-                            f"Installing {installed}/{total_files} files...",
-                        )
-                except PermissionError as pe:
-                    if dest.exists():
-                        log(
-                            f"Warning: Skipping locked file {rel_path} (already exists)"
-                        )
-                    else:
-                        raise pe
+                installed += install_member(zf, zip_name, rel_path)
+                if installed % 5 == 0 or installed == total_install:
+                    progress(
+                        2 * originals + installed,
+                        f"Installing {installed}/{total_install} files...",
+                    )
 
-            # --- Download and install matching poke_engine submodule version ---
-            ref = _extract_ref_from_prefix(src_prefix)
-            log(f"Resolving poke_engine submodule for ref '{ref}'...")
-            send_progress(95, 100, "Resolving submodule...")
-            sub_sha = _fetch_submodule_sha(ref) or DEFAULT_SUBMODULE_SHA
+        # --- Download and install matching poke_engine submodule version ---
+        ref = _extract_ref_from_prefix(src_prefix)
+        log(f"Resolving poke_engine submodule for ref '{ref}'...")
+        send_progress(95, 100, "Resolving submodule...")
+        sub_sha = _fetch_submodule_sha(ref) or DEFAULT_SUBMODULE_SHA
 
-            # Download submodule with byte-progress reporting (maps to 97-99%),
-            # reserving 100% for successful completion after extraction.
-            send_progress(97, 100, "Downloading submodule...")
-            _download_and_extract_submodule(
-                sub_sha,
-                addon_dir / "poke_engine",
-                status_cb=status_cb,
-                progress_cb=submodule_progress,
+        # Download submodule with byte-progress reporting (maps to 97-99%),
+        # reserving 100% for successful completion after extraction.
+        send_progress(97, 100, "Downloading submodule...")
+        _download_and_extract_submodule(
+            sub_sha,
+            install_member,
+            status_cb=status_cb,
+            progress_cb=submodule_progress,
+        )
+
+        log(f"Update complete. Installed {installed} files.")
+
+        # Resolve the timestamp in the worker. Only the caller's success
+        # callback may publish it to Anki's main-thread-owned meta.json.
+        pending_mod = None
+        try:
+            pending_mod = resolve_build_mtime(
+                source_type, source_name, commit_sha, published_at
+            )
+        except Exception as e:
+            print(f"Ankimon Updater: Could not date the install: {e}")
+
+        # Signal successful completion at 100%
+        send_progress(100, 100, "Update complete.")
+
+        # Publish the installed build only after callbacks can no longer
+        # trigger rollback; restored code must keep its previous update state.
+        if source_type and source_name:
+            save_update_state(
+                source_type,
+                source_name,
+                commit_sha or "",
+                main_commit_sha=main_commit_sha,
+                main_commit_date=main_commit_date,
             )
 
-            cleanup()
-            log(f"Update complete. Installed {installed} files.")
-
-            # Work out the date to stamp meta.json with, so Anki stops treating
-            # whichever build it last installed as the newer copy. Resolving it
-            # needs the network, which is why it happens here in the worker; the
-            # write itself does not happen here at all — it is handed back for
-            # the caller's main-thread success callback, because meta.json is
-            # Anki's file and Anki read-modify-writes it from the main thread.
-            # See stamp_addon_mod for the full argument.
-            #
-            # Deliberately resolved last, after every statement that could still
-            # raise into the rollback handler below, and returned only on this
-            # success path. A rolled-back install must report None: stamping a
-            # restored old build as the new one would make Anki believe the
-            # rollback is current and suppress the very update that repairs it.
-            # The lookup is guarded separately so a GitHub hiccup cannot fail an
-            # install that has already finished.
-            pending_mod = None
-            try:
-                pending_mod = resolve_build_mtime(
-                    source_type, source_name, commit_sha, published_at
-                )
-            except Exception as e:
-                print(f"Ankimon Updater: Could not date the install: {e}")
-
-            # Signal successful completion at 100%
-            send_progress(100, 100, "Update complete.")
-
-            # Publish the installed build only after callbacks can no longer
-            # trigger rollback; restored code must keep its previous update state.
-            if source_type and source_name:
-                commit_date = None
-                try:
-                    commit_date = fetch_commit_date(commit_sha or "")
-                except Exception:
-                    pass
-                if not commit_date:
-                    try:
-                        commit_date = fetch_ref_date(source_name)
-                    except Exception:
-                        pass
-                save_update_state(
-                    source_type,
-                    source_name,
-                    commit_sha or "",
-                    commit_date=commit_date,
-                    main_commit_sha=main_commit_sha,
-                    main_commit_date=main_commit_date,
-                )
-
-            # Keep recovery files until even the final UI callback has returned:
-            # an exception before this point still enters the rollback handler.
-            try:
-                shutil.rmtree(backup_dir)
-            except Exception:
-                pass
-
-            return (
-                True,
-                "Update applied successfully. Please restart Anki.",
-                pending_mod,
-            )
+        recovery_needed = False
+        return (
+            True,
+            "Update applied successfully. Please restart Anki.",
+            pending_mod,
+        )
 
     except Exception as e:
 
@@ -1594,49 +1538,59 @@ def apply_update(
             except Exception:
                 pass
 
-        if not installation_started:
-            # A partial backup must never be copied over the still-intact addon.
-            # Nothing under addon_dir has been changed at this point.
-            if backup_dir is not None:
-                try:
-                    shutil.rmtree(backup_dir)
-                except Exception:
-                    pass
-            cleanup()
+        if not recovery_needed:
             return False, f"Update aborted before addon files were changed: {e}", None
 
         # --- Rollback ---
         recovery_log(f"Update failed: {e}. Restoring original code files...")
         rollback_count = 0
         restore_errors = []
-        # Use the complete original inventory, so a missing backup is a failure
-        # rather than a file silently omitted by a directory walk.
-        for rel in code_files:
+        # Remove only paths this attempt created, youngest directories first.
+        # An unrelated file appearing during the update is never swept away.
+        for paths, remove in (
+            (installed_files, Path.unlink),
+            (created_dirs, Path.rmdir),
+        ):
+            for path in reversed(paths):
+                try:
+                    remove(path)
+                except FileNotFoundError:
+                    pass
+                except OSError as error:
+                    restore_errors.append(f"{path.relative_to(addon_dir)}: {error}")
+
+        # Files whose removal failed are still their original copies.
+        for rel in removed_files:
             backup_path = backup_dir / rel
             dest = addon_dir / rel
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
+                if os.path.lexists(dest):
+                    raise FileExistsError(f"Restore destination is occupied: {dest}")
                 _copy_verified(backup_path, dest)
                 rollback_count += 1
             except Exception as restore_error:
                 restore_errors.append(f"{rel}: {restore_error}")
-        recovery_log(f"Restored {rollback_count}/{len(code_files)} original files.")
+        recovery_log(f"Restored {rollback_count}/{len(removed_files)} removed files.")
 
-        cleanup()
         if restore_errors:
             recovery_log("Rollback incomplete: " + "; ".join(restore_errors))
             return (
                 False,
                 f"Update failed: {e}. Rollback incomplete: "
-                f"{len(restore_errors)} original file(s) could not be restored. "
+                f"{len(restore_errors)} file or directory operation(s) failed. "
                 f"First restore error: {restore_errors[0]}. "
                 f"Recovery backup retained at: {backup_dir}. "
                 "Keep this backup for manual recovery or reinstall Ankimon.",
                 None,
             )
 
-        try:
-            shutil.rmtree(backup_dir)
-        except Exception:
-            pass
+        recovery_needed = False
         return False, f"Update failed; original code files were restored: {e}", None
+    finally:
+        if backup_dir is not None and not recovery_needed:
+            try:
+                shutil.rmtree(backup_dir)
+            except OSError:
+                pass
+        cleanup()

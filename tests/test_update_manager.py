@@ -14,6 +14,7 @@ import importlib.util
 import io
 import json
 import os
+import stat
 import sys
 import time
 import types
@@ -42,6 +43,7 @@ def _load_update_manager():
         "Ankimon",
         "Ankimon.pyobj",
         "Ankimon.resources",
+        "Ankimon.save_import",
         "Ankimon.pyobj.update_manager",
     )
     _saved = {k: sys.modules.get(k) for k in _keys}
@@ -1158,427 +1160,341 @@ def test_apply_update_does_not_stamp_when_the_install_rolls_back(tmp_path, monke
 
     assert ok is False
     assert pending_mod is None  # nothing for the caller to stamp
-    # The rollback really ran: the previous build's files are back. (It restores
-    # the backup over the top rather than deleting files the update added, so
-    # new.py survives — pre-existing behaviour, not what this test is about.)
+    assert not (addon / "new.py").exists()
     assert "original code files were restored" in msg.lower()
     assert (addon / "old.py").read_text(encoding="utf-8") == "old"
     # ...and meta.json still describes the build that is actually on disk
     assert json.loads((addon / "meta.json").read_text(encoding="utf-8"))["mod"] == 100
 
 
-def _recovery_install(tmp_path, monkeypatch):
-    addon, zip_path = _staged_install(tmp_path, monkeypatch)
-    (addon / "nested").mkdir()
-    (addon / "nested" / "legacy.py").write_bytes(b"old nested code")
-    (addon / "user_files").mkdir()
-    (addon / "user_files" / "ankimon.db").write_bytes(b"personal save canary")
-    original = {
-        path.relative_to(addon).as_posix(): path.read_bytes()
-        for path in addon.rglob("*")
-        if path.is_file()
-    }
-    backup_root = addon / "user_files" / "update_backups"
-    backup = backup_root / "recovery-backup"
-
-    def make_backup(*, prefix, dir):
-        assert prefix == "ankimon_update_backup_"
-        assert Path(dir) == backup_root
-        backup.mkdir()
-        return str(backup)
-
-    monkeypatch.setattr(um.tempfile, "mkdtemp", make_backup)
-    return addon, zip_path, backup, original
-
-
-def _assert_preserved_data(addon, original):
-    for name in ("meta.json", "user_files/ankimon.db"):
-        assert (addon / name).read_bytes() == original[name]
-
-
-@pytest.mark.parametrize("outcome", ["success", "rollback", "incomplete"])
-def test_recovery_backups_are_durable_and_preserve_older_attempts(
-    tmp_path, monkeypatch, outcome
-):
-    addon, zip_path = _staged_install(tmp_path, monkeypatch)
-    backup_root = addon / "user_files" / "update_backups"
-    previous = backup_root / "previous" / "old.py"
-    previous.parent.mkdir(parents=True)
-    previous.write_bytes(b"older recovery copy")
-    created = []
-    real_mkdtemp = um.tempfile.mkdtemp
-    real_copy = um._copy_verified
-
-    def make_backup(*args, **kwargs):
-        path = Path(real_mkdtemp(*args, **kwargs))
-        created.append(path)
-        return str(path)
-
-    def finish_install(*args, **kwargs):
-        if outcome != "success":
-            raise OSError("installation failed")
-
-    def copy(source, destination):
-        if outcome == "incomplete" and destination == addon / "old.py":
-            raise PermissionError("restore blocked")
-        real_copy(source, destination)
-
-    monkeypatch.setattr(um.tempfile, "mkdtemp", make_backup)
-    monkeypatch.setattr(um, "_download_and_extract_submodule", finish_install)
-    monkeypatch.setattr(um, "_copy_verified", copy)
-    try:
-        ok, message, _ = um.apply_update(str(zip_path))
-        assert ok is (outcome == "success")
-        assert len(created) == 1 and created[0].parent == backup_root
-        assert previous.read_bytes() == b"older recovery copy"
-        assert not any(
-            name.startswith("user_files/") for name in um._collect_code_files([])
-        )
-        if outcome == "incomplete":
-            assert str(created[0]) in message and "Rollback incomplete" in message
-            assert (created[0] / "old.py").read_bytes() == b"old"
-            if os.name == "posix":
-                assert created[0].stat().st_mode & 0o777 == 0o700
-        else:
-            assert not created[0].exists()
-    finally:
-        for path in created:
-            if path.exists():
-                um.shutil.rmtree(path)
-
-
-@pytest.mark.parametrize("obstacle", ["user_files", "user_files/update_backups"])
-def test_unavailable_recovery_storage_aborts_before_changing_code(
-    tmp_path, monkeypatch, obstacle
-):
-    addon, zip_path = _staged_install(tmp_path, monkeypatch)
-    blocked = addon / obstacle
-    blocked.parent.mkdir(parents=True, exist_ok=True)
-    blocked.write_bytes(b"existing file")
-    original = {
-        path.relative_to(addon): path.read_bytes()
-        for path in addon.rglob("*")
+def _file_contents(directory):
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in directory.rglob("*")
         if path.is_file()
     }
 
-    ok, message, _ = um.apply_update(str(zip_path))
 
-    assert not ok and "before addon files were changed" in message
-    assert {
-        path.relative_to(addon): path.read_bytes()
-        for path in addon.rglob("*")
-        if path.is_file()
-    } == original
-    assert not zip_path.exists()
-
-
-@pytest.mark.parametrize("late_failure", [False, True])
-@pytest.mark.parametrize(
-    "patterns, directory",
-    [(["*.log"], "cache.log"), (["*.env"], "nested/cache.env"), ([], "HelpInfos.html")],
-)
-def test_install_preserves_contents_of_directories_excluded_from_backup(
-    tmp_path, monkeypatch, patterns, directory, late_failure
-):
-    addon, zip_path = _staged_install(tmp_path, monkeypatch)
-    preserved = addon / directory / "old.py"
-    preserved.parent.mkdir(parents=True)
-    preserved.write_bytes(b"original preserved file")
-    with zipfile.ZipFile(zip_path, "a") as archive:
-        archive.writestr(f"ankimon-main/src/Ankimon/{directory}/old.py", "replacement")
-    monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: patterns)
-    if late_failure:
-
-        def fail_install(*args, **kwargs):
-            raise OSError("installation failed")
-
-        monkeypatch.setattr(um, "_download_and_extract_submodule", fail_install)
-
-    ok, message, _ = um.apply_update(str(zip_path))
-
-    assert ok is not late_failure
-    assert preserved.read_bytes() == b"original preserved file"
-    if late_failure:
-        assert "original code files were restored" in message
-        assert (addon / "old.py").read_bytes() == b"old"
-    else:
-        assert (addon / "new.py").read_bytes() == b"new"
-
-
-@pytest.mark.parametrize("fault", ["copy", "mkdir", "verification"])
-def test_incomplete_backup_aborts_without_changing_any_original(
-    tmp_path, monkeypatch, fault
-):
-    addon, zip_path, backup, original = _recovery_install(tmp_path, monkeypatch)
-    real_copy = um.shutil.copy2
-    real_mkdir = Path.mkdir
-
-    def copy(source, destination):
-        if Path(destination) == backup / "nested" / "legacy.py":
-            # A copy can leave truncated output before raising; it must never
-            # subsequently be copied over the still-healthy original.
-            Path(destination).write_bytes(b"partial")
-            if fault == "copy":
-                raise PermissionError("backup copy failed")
-            if fault == "verification":
-                return str(destination)
-        return real_copy(source, destination)
-
-    def mkdir(path, *args, **kwargs):
-        if fault == "mkdir" and path == backup / "nested":
-            raise PermissionError("backup directory failed")
-        return real_mkdir(path, *args, **kwargs)
-
-    def unexpected_download(*args, **kwargs):
-        pytest.fail("An incomplete backup must abort before installation")
-
-    monkeypatch.setattr(um.shutil, "copy2", copy)
-    monkeypatch.setattr(Path, "mkdir", mkdir)
-    monkeypatch.setattr(um, "_download_and_extract_submodule", unexpected_download)
-
-    ok, message, pending_mod = um.apply_update(str(zip_path))
-
-    assert not ok and pending_mod is None
-    assert "before addon files were changed" in message
-    assert {
-        path.relative_to(addon).as_posix(): path.read_bytes()
-        for path in addon.rglob("*")
-        if path.is_file()
-    } == original
-    assert not backup.exists()
-    assert not zip_path.exists()
-
-
-def test_unreadable_inventory_aborts_before_any_backup_or_install(
-    tmp_path, monkeypatch
-):
-    addon, zip_path, backup, original = _recovery_install(tmp_path, monkeypatch)
-    real_walk = um.os.walk
-
-    def walk(path, *args, **kwargs):
-        if path == addon:
-            kwargs["onerror"](PermissionError("unreadable code directory"))
-        yield from real_walk(path, *args, **kwargs)
-
-    monkeypatch.setattr(um.os, "walk", walk)
-    ok, message, pending_mod = um.apply_update(str(zip_path))
-
-    assert not ok and pending_mod is None
-    assert "unreadable code directory" in message
-    assert "before addon files were changed" in message
-    for name, data in original.items():
-        assert (addon / name).read_bytes() == data
-    assert not backup.exists()
-
-
-@pytest.mark.parametrize("fault", ["copy", "mkdir", "verification"])
-def test_incomplete_rollback_retains_verified_backup_and_reports_recovery_path(
-    tmp_path, monkeypatch, fault
-):
-    addon, zip_path, backup, original = _recovery_install(tmp_path, monkeypatch)
-    real_copy = um.shutil.copy2
-    real_mkdir = Path.mkdir
-    restoring = False
-
-    def fail_download(*args, **kwargs):
-        nonlocal restoring
-        restoring = True
-        raise OSError("submodule download failed")
-
-    def copy(source, destination):
-        if restoring and Path(source) == backup / "nested" / "legacy.py":
-            Path(destination).write_bytes(b"partial restore")
-            if fault == "copy":
-                raise PermissionError("restore copy failed")
-            if fault == "verification":
-                return str(destination)
-        return real_copy(source, destination)
-
-    def mkdir(path, *args, **kwargs):
-        if restoring and fault == "mkdir" and path == addon / "nested":
-            raise PermissionError("restore directory failed")
-        return real_mkdir(path, *args, **kwargs)
-
-    def closed_ui(message):
-        if "Restoring original" in message or "Rollback incomplete" in message:
-            raise RuntimeError("status window closed")
-
-    monkeypatch.setattr(um, "_download_and_extract_submodule", fail_download)
-    monkeypatch.setattr(um.shutil, "copy2", copy)
-    monkeypatch.setattr(Path, "mkdir", mkdir)
-    ok, message, pending_mod = um.apply_update(str(zip_path), status_cb=closed_ui)
-
-    assert not ok and pending_mod is None
-    assert "Rollback incomplete" in message
-    assert "submodule download failed" in message
-    assert "nested/legacy.py" in message
-    assert str(backup) in message
-    assert "were restored" not in message
-    assert (addon / "old.py").read_bytes() == original["old.py"]
-    for name in ("old.py", "nested/legacy.py"):
-        assert (backup / name).read_bytes() == original[name]
-    _assert_preserved_data(addon, original)
-    assert not zip_path.exists()
-
-    # Once the transient failure clears, the retained original bytes really
-    # can reconstruct the old files. No other archive is needed.
-    restoring = False
-    for name in ("old.py", "nested/legacy.py"):
-        (addon / name).parent.mkdir(parents=True, exist_ok=True)
-        real_copy(backup / name, addon / name)
-        assert (addon / name).read_bytes() == original[name]
-
-
-def test_missing_backup_is_reported_and_other_files_still_restore(
-    tmp_path, monkeypatch
-):
-    addon, zip_path, backup, original = _recovery_install(tmp_path, monkeypatch)
-
-    def fail_download(*args, **kwargs):
-        # External deletion after verification must not make a directory walk
-        # silently omit this original and call the remaining restore complete.
-        (backup / "old.py").unlink()
-        raise OSError("submodule download failed")
-
-    monkeypatch.setattr(um, "_download_and_extract_submodule", fail_download)
-    ok, message, pending_mod = um.apply_update(str(zip_path))
-
-    assert not ok and pending_mod is None
-    assert "Rollback incomplete" in message
-    assert "old.py" in message and str(backup) in message
-    assert (backup / "nested" / "legacy.py").read_bytes() == original[
-        "nested/legacy.py"
-    ]
-    assert (addon / "nested" / "legacy.py").read_bytes() == original["nested/legacy.py"]
-    _assert_preserved_data(addon, original)
+def _backups(addon):
+    return list(
+        (addon / "user_files" / "update_backups").glob("ankimon_update_backup_*")
+    )
 
 
 @pytest.fixture
-def tracked_recovery_install(tmp_path, monkeypatch):
-    save_update_state = um.save_update_state
-    install = _recovery_install(tmp_path, monkeypatch)
-    # Exercise the real state writer; the shared install fixture stubs it out.
-    monkeypatch.setattr(um, "save_update_state", save_update_state)
+def recovery_install(tmp_path, monkeypatch):
+    real_save_state = um.save_update_state
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    (addon / "nested").mkdir()
+    (addon / "nested/legacy.py").write_bytes(b"old nested code")
+    # These files must survive every outcome. Try to overwrite them from the
+    # archive as well, including children of directories pruned during backup.
+    preserved = [
+        "user_files/ankimon.db",
+        "user_files/update_backups/previous/old.py",
+        "cache.log/file.py",
+        "another/cache.env/file.py",
+        "HelpInfos.html/file.py",
+    ]
+    with zipfile.ZipFile(archive, "a") as package:
+        for name in preserved:
+            path = addon / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"keep")
+            package.writestr("ankimon-main/src/Ankimon/" + name, b"replacement")
+    monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: ["*.log", "*.env"])
+    monkeypatch.setattr(um, "save_update_state", real_save_state)
     resources = types.ModuleType("Ankimon.resources")
     resources.addon_ver = "2.5"
     monkeypatch.setitem(sys.modules, resources.__name__, resources)
-    return install
+
+    yield addon, archive
+    assert all((addon / name).read_bytes() == b"keep" for name in preserved)
+    assert not archive.exists()
+
+
+@pytest.mark.parametrize("obstacle", ["user_files", "user_files/update_backups"])
+def test_unavailable_backup_storage_aborts(tmp_path, monkeypatch, obstacle):
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    path = addon / obstacle
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"keep")
+    before = _file_contents(addon)
+    ok, message, _ = um.apply_update(str(archive))
+    assert not ok and "before addon files were changed" in message
+    assert _file_contents(addon) == before and not archive.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows read-only attributes")
+def test_windows_readonly_code_refused_before_backup(recovery_install):
+    addon, archive = recovery_install
+    original = addon / "old.py"
+    before = _file_contents(addon)
+    original.chmod(stat.S_IREAD)
+    try:
+        ok, message, stamp = um.apply_update(str(archive))
+        assert (
+            not ok and stamp is None and "read-only" in message and "old.py" in message
+        )
+        assert _file_contents(addon) == before
+        assert not _backups(addon)
+    finally:
+        original.chmod(stat.S_IWRITE)
+
+
+def test_unreadable_inventory_aborts(recovery_install, monkeypatch):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+
+    def walk(path, *, onerror):
+        onerror(PermissionError("unreadable code directory"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(um.os, "walk", walk)
+        ok, message, _ = um.apply_update(str(archive))
+    assert not ok and "unreadable code directory" in message
+    assert _file_contents(addon) == before
+
+
+@pytest.mark.parametrize("phase", ["backup", "restore"])
+@pytest.mark.parametrize("fault", ["copy error", "short copy", "mkdir"])
+def test_copy_failures_preserve_recoverable_originals(
+    recovery_install, monkeypatch, phase, fault
+):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    backup_root = addon / "user_files/update_backups"
+    real_copy = um.shutil.copy2
+    real_mkdir = Path.mkdir
+
+    def targeted(path):
+        return path.is_relative_to(backup_root) == (phase == "backup")
+
+    def copy(source, destination):
+        if (
+            destination.name == "legacy.py"
+            and targeted(destination)
+            and fault != "mkdir"
+        ):
+            destination.write_bytes(b"short")
+            if fault == "copy error":
+                raise PermissionError("copy blocked")
+            return
+        return real_copy(source, destination)
+
+    def mkdir(path, *args, **kwargs):
+        if fault == "mkdir" and path.name == "nested" and targeted(path):
+            raise PermissionError("mkdir blocked")
+        return real_mkdir(path, *args, **kwargs)
+
+    def status(message):
+        if message == "__PROGRESS__100|100" or message.startswith("Update failed:"):
+            raise RuntimeError("status window closed")
+
+    monkeypatch.setattr(um.shutil, "copy2", copy)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    ok, message, stamp = um.apply_update(str(archive), status_cb=status)
+    assert not ok and stamp is None
+    if phase == "backup":
+        assert "before addon files were changed" in message
+        assert _file_contents(addon) == before and not _backups(addon)
+    else:
+        (backup,) = _backups(addon)
+        assert "Rollback incomplete" in message and "status window closed" in message
+        assert "nested/legacy.py" in message and str(backup) in message
+        assert _file_contents(backup) == {
+            "old.py": b"old",
+            "nested/legacy.py": b"old nested code",
+        }
+        assert (addon / "old.py").read_bytes() == b"old"
+        if os.name == "posix":
+            assert backup.stat().st_mode & 0o777 == 0o700
+
+
+def test_missing_backup_does_not_prevent_other_restores(recovery_install):
+    addon, archive = recovery_install
+
+    def status(message):
+        if message == "__PROGRESS__100|100":
+            (backup,) = _backups(addon)
+            (backup / "old.py").unlink()
+            raise OSError("install interrupted")
+
+    ok, message, _ = um.apply_update(str(archive), status_cb=status)
+    (backup,) = _backups(addon)
+    assert not ok and "Rollback incomplete" in message and "old.py" in message
+    assert str(backup) in message
+    assert (addon / "nested/legacy.py").read_bytes() == b"old nested code"
+
+
+@pytest.mark.parametrize("fault", [None, "file", "directory"])
+def test_backup_sync_precedes_removal(recovery_install, monkeypatch, fault):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    directories = []
+    files = []
+
+    def sync_file(fd):
+        files.append(fd)
+        assert (addon / "old.py").exists()
+        if fault == "file":
+            raise OSError("file sync failed")
+
+    def sync_directory(path):
+        directories.append(path)
+        assert (addon / "old.py").exists()
+        if fault == "directory" and path == addon:
+            raise OSError("directory sync failed")
+
+    monkeypatch.setattr(os, "fsync", sync_file)
+    monkeypatch.setattr(um, "_fsync_directory", sync_directory)
+    ok, message, _ = um.apply_update(str(archive))
+    assert ok is (fault is None)
+    if fault != "file":
+        backup = directories[0].parent
+        assert len(files) == 2
+        assert directories == [
+            backup / "nested",
+            backup,
+            backup.parent,
+            backup.parent.parent,
+            addon,
+        ]
+    if fault:
+        assert "before addon files were changed" in message
+        assert _file_contents(addon) == before
 
 
 @pytest.mark.parametrize("had_state", [False, True])
 @pytest.mark.parametrize(
-    "failure_message",
-    ["Update complete. Installed 2 files.", "__PROGRESS__100|100", "Update complete."],
+    "failure",
+    [
+        None,
+        "Update complete. Installed 2 files.",
+        "__PROGRESS__100|100",
+        "Update complete.",
+    ],
 )
-def test_completion_failure_restores_code_and_preserves_update_state(
-    tracked_recovery_install, had_state, failure_message
+def test_only_completed_update_publishes_state(
+    recovery_install, monkeypatch, had_state, failure
 ):
-    addon, zip_path, backup, original = tracked_recovery_install
-    state_path = addon / "user_files" / "update_state.json"
-    old_state = b'{"source_type":"branch","source_name":"main","commit_sha":"old-sha","skip_until":123}'
+    addon, archive = recovery_install
+    state_path = addon / "user_files/update_state.json"
     if had_state:
-        state_path.write_bytes(old_state)
+        state_path.write_bytes(b'{"commit_sha":"old-sha","skip_until":123}')
+    before = _file_contents(addon)
+    monkeypatch.setattr(um, "fetch_commit_date", lambda _sha: "2026-11-08")
 
-    def completion_failure(message):
-        if message == failure_message:
-            raise RuntimeError("final status failed")
+    def status(message):
+        if message == failure:
+            raise OSError("final status failed")
 
-    ok, message, pending_mod = um.apply_update(
-        str(zip_path),
-        "branch",
-        "exp",
-        "new-sha",
-        status_cb=completion_failure,
-    )
-
-    assert not ok and pending_mod is None
-    assert "original code files were restored" in message
-    assert "final status failed" in message
-    for name, data in original.items():
-        assert (addon / name).read_bytes() == data
-    if had_state:
-        assert state_path.read_bytes() == old_state
-    else:
-        assert not state_path.exists()
-    assert not backup.exists()
-    assert not zip_path.exists()
-
-
-@pytest.mark.parametrize("had_state", [False, True])
-def test_completed_update_records_installed_build(
-    tracked_recovery_install, had_state, monkeypatch
-):
-    addon, zip_path, backup, original = tracked_recovery_install
-    state_path = addon / "user_files" / "update_state.json"
-    if had_state:
-        state_path.write_text(
-            json.dumps({"commit_sha": "old-sha", "skip_until": 123}),
-            encoding="utf-8",
-        )
-
-    commit_date = "2026-11-08T08:30:00Z"
-    main_date = "2026-11-06T08:30:00Z"
-    monkeypatch.setattr(um, "fetch_commit_date", lambda _sha: commit_date)
-    ok, _message, _pending_mod = um.apply_update(
-        str(zip_path),
+    ok, message, stamp = um.apply_update(
+        str(archive),
         "branch",
         "exp",
         "new-sha",
         main_commit_sha="main-sha",
-        main_commit_date=main_date,
+        main_commit_date="2026-11-06",
+        status_cb=status,
     )
-
-    assert ok
-    assert (addon / "new.py").read_bytes() == b"new"
-    assert not (addon / "old.py").exists()
-    _assert_preserved_data(addon, original)
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    assert state["source_type"] == "branch"
-    assert state["source_name"] == "exp"
-    assert state["commit_sha"] == "new-sha"
-    assert state["commit_date"] == commit_date
-    assert state["main_commit_sha"] == "main-sha"
-    assert state["main_commit_date"] == main_date
-    assert state["addon_version"] == "2.5"
-    if had_state:
-        assert state["skip_until"] == 123
+    assert not _backups(addon)
+    if failure:
+        assert (
+            not ok and stamp is None and "original code files were restored" in message
+        )
+        assert _file_contents(addon) == before
     else:
-        assert "skip_until" not in state
-    assert not backup.exists()
-    assert not zip_path.exists()
+        assert ok and (addon / "new.py").read_bytes() == b"new"
+        state = json.loads(state_path.read_bytes())
+        assert state.pop("installed_at") > 0
+        if had_state:
+            assert state.pop("skip_until") == 123
+        assert state == dict(
+            source_type="branch",
+            source_name="exp",
+            commit_sha="new-sha",
+            commit_date="2026-11-08",
+            main_commit_sha="main-sha",
+            main_commit_date="2026-11-06",
+            addon_version="2.5",
+        )
 
 
-@pytest.mark.parametrize("late_failure", [False, True])
-@pytest.mark.parametrize("cleanup_failure", [False, True])
-def test_completed_update_or_restore_handles_backup_cleanup(
-    tmp_path, monkeypatch, late_failure, cleanup_failure
+@pytest.mark.parametrize("rollback", [False, True])
+def test_backup_cleanup_failure_preserves_install_result(
+    recovery_install, monkeypatch, rollback
 ):
-    addon, zip_path, backup, original = _recovery_install(tmp_path, monkeypatch)
+    addon, archive = recovery_install
 
-    if late_failure:
+    def status(message):
+        if rollback and message == "__PROGRESS__100|100":
+            raise OSError("install interrupted")
 
-        def fail_download(*args, **kwargs):
-            raise OSError("submodule download failed")
+    def blocked(*args, **kwargs):
+        raise PermissionError("cleanup blocked")
 
-        monkeypatch.setattr(um, "_download_and_extract_submodule", fail_download)
-    if cleanup_failure:
+    monkeypatch.setattr(um.shutil, "rmtree", blocked)
+    ok, _, _ = um.apply_update(str(archive), status_cb=status)
+    (backup,) = _backups(addon)
+    assert ok is not rollback and (backup / "old.py").read_bytes() == b"old"
+    assert (addon / "old.py").exists() is rollback
+    assert (addon / "new.py").exists() is not rollback
 
-        def fail_cleanup(path):
-            raise PermissionError("backup cleanup failed")
 
-        monkeypatch.setattr(um.shutil, "rmtree", fail_cleanup)
+@pytest.mark.parametrize(
+    "fault", ["partial engine file", "final callback", "cleanup blocked"]
+)
+def test_rollback_removes_only_files_installed_by_this_attempt(
+    tmp_path, monkeypatch, fault
+):
+    extract = um._download_and_extract_submodule
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    engine = addon / "poke_engine"
+    engine.mkdir()
+    (engine / "old.py").write_bytes(b"old engine")
+    (engine / "personal.log").write_bytes(b"preserve me")
+    engine_zip = tmp_path / "engine.zip"
+    with zipfile.ZipFile(engine_zip, "w") as package:
+        package.writestr("engine-123/new/module.py", b"engine")
+        package.writestr("engine-123/personal.log", b"replacement")
+    monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: ["*.log"])
+    monkeypatch.setattr(um, "_download_and_extract_submodule", extract)
+    monkeypatch.setattr(um, "_download_zip_to_temp", lambda *a, **k: str(engine_zip))
 
-    ok, message, pending_mod = um.apply_update(str(zip_path))
+    new_module = engine / "new" / "module.py"
+    original_copy = um.shutil.copyfileobj
+    original_unlink = Path.unlink
 
-    assert ok is not late_failure
-    assert pending_mod is None
-    assert backup.exists() is cleanup_failure
-    assert not zip_path.exists()
-    _assert_preserved_data(addon, original)
-    if late_failure:
-        assert "original code files were restored" in message
-        for name, data in original.items():
-            assert (addon / name).read_bytes() == data
+    def copy(source, target):
+        if fault == "partial engine file" and Path(target.name) == new_module:
+            target.write(b"partial")
+            raise OSError("disk full")
+        original_copy(source, target)
+
+    def unlink(path, *args, **kwargs):
+        if fault == "cleanup blocked" and path == new_module:
+            raise PermissionError("locked")
+        return original_unlink(path, *args, **kwargs)
+
+    def status(message):
+        if message == "__PROGRESS__100|100":
+            (addon / "unrelated.py").write_bytes(b"created during install")
+            raise RuntimeError("final callback failed")
+
+    monkeypatch.setattr(um.shutil, "copyfileobj", copy)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    ok, message, stamp = um.apply_update(str(archive), status_cb=status)
+    assert not ok and stamp is None
+    assert (addon / "old.py").read_bytes() == b"old"
+    assert (engine / "old.py").read_bytes() == b"old engine"
+    assert (engine / "personal.log").read_bytes() == b"preserve me"
+    assert not (addon / "new.py").exists()
+    assert (engine / "new").exists() is (fault == "cleanup blocked")
+    if fault != "partial engine file":
+        assert (addon / "unrelated.py").read_bytes() == b"created during install"
+    if fault == "cleanup blocked":
+        assert "Rollback incomplete" in message and "module.py" in message
+        assert list((addon / "user_files" / "update_backups").glob("*/old.py"))
     else:
-        assert (addon / "new.py").read_bytes() == b"new"
-        assert not (addon / "old.py").exists()
+        assert "original code files were restored" in message
