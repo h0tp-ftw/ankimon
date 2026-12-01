@@ -815,6 +815,85 @@ def sync_active_pokemon_stats(state, main_pokemon):
     return True
 
 
+_ME_FIRST_TEMP_KEY = "__ankimon_mefirst_copy__"
+
+
+def _resolve_me_first_move(state, main_move_normalized, enemy_move_normalized):
+    """Return a 1.5x-power copy of ``enemy_move_normalized`` when Me First succeeds, else None."""
+    if main_move_normalized != "mefirst":
+        return None
+    from ..poke_engine.find_state_instructions import lookup_move, user_moves_first
+
+    try:
+        mefirst_data = lookup_move("mefirst")
+        enemy_move_data = lookup_move(enemy_move_normalized)
+    except KeyError:
+        return None
+    if not user_moves_first(state, mefirst_data, enemy_move_data):
+        return None
+    if enemy_move_data.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES:
+        return None
+    if "failmefirst" in enemy_move_data.get(constants.FLAGS, {}):
+        return None
+
+    copied = dict(enemy_move_data)
+    copied[constants.BASE_POWER] = int(enemy_move_data.get(constants.BASE_POWER, 0) * 1.5)
+    copied[constants.PRIORITY] = mefirst_data.get(constants.PRIORITY, 0)
+    return copied
+
+
+def _has_user_move_effect(instructions):
+    """Return True if ``instructions`` contains an effect attributable to the user's move."""
+    for instr in instructions:
+        if not instr:
+            continue
+        kind = instr[0]
+        target = instr[1] if len(instr) > 1 else None
+        if kind == constants.MUTATOR_DAMAGE and target == constants.OPPONENT:
+            return True
+        if kind in (
+            constants.MUTATOR_APPLY_STATUS,
+            constants.MUTATOR_APPLY_VOLATILE_STATUS,
+            constants.MUTATOR_UNBOOST,
+        ) and target == constants.OPPONENT:
+            return True
+        if kind in (
+            constants.MUTATOR_BOOST,
+            constants.MUTATOR_HEAL,
+            constants.MUTATOR_SIDE_START,
+        ) and target == constants.USER:
+            return True
+        if kind in (
+            constants.MUTATOR_WEATHER_START,
+            constants.MUTATOR_FIELD_START,
+            constants.MUTATOR_TOGGLE_TRICKROOM,
+        ):
+            return True
+    return False
+
+
+def _determine_user_immobilized(
+    user_status_before,
+    user_moved_first,
+    chosen_outcome,
+    new_state,
+    main_move_normalized,
+    dmg_from_user_move,
+):
+    """Return True iff the user's Pokémon was unable to act this turn due to status."""
+    if user_status_before == constants.SLEEP:
+        return new_state.user.active.status == constants.SLEEP
+    if user_status_before == constants.FROZEN:
+        return new_state.user.active.status == constants.FROZEN
+    if user_status_before == constants.PARALYZED:
+        if not user_moved_first:
+            return bool(chosen_outcome.frozen)
+        if dmg_from_user_move > 0 or _has_user_move_effect(chosen_outcome.instructions):
+            return False
+        return main_move_normalized != "splash"
+    return False
+
+
 def simulate_battle_with_poke_engine(
     main_pokemon: Pokemon,
     enemy_pokemon: Pokemon,
@@ -978,10 +1057,43 @@ def simulate_battle_with_poke_engine(
             main_move_normalized = normalize_name(main_move)
             enemy_move_normalized = normalize_name(enemy_move)
 
-        # Get all possible outcomes
-        transpose_instructions = get_all_state_instructions(
-            mutator, main_move_normalized, enemy_move_normalized
+        user_status_before = state.user.active.status
+        try:
+            from ..poke_engine.find_state_instructions import (
+                lookup_move,
+                user_moves_first,
+            )
+
+            user_moved_first = user_moves_first(
+                state, lookup_move(main_move_normalized), lookup_move(enemy_move_normalized)
+            )
+        except (ImportError, KeyError):
+            user_moved_first = True
+
+        mefirst_copied_move = None
+        engine_main_move = main_move_normalized
+        copied_move_dict = _resolve_me_first_move(
+            state, main_move_normalized, enemy_move_normalized
         )
+        if copied_move_dict is not None:
+            mefirst_copied_move = enemy_move
+            engine_main_move = _ME_FIRST_TEMP_KEY
+
+        # Get all possible outcomes
+        if copied_move_dict is not None:
+            from ..poke_engine.data import all_move_json
+
+            all_move_json[_ME_FIRST_TEMP_KEY] = copied_move_dict
+            try:
+                transpose_instructions = get_all_state_instructions(
+                    mutator, engine_main_move, enemy_move_normalized
+                )
+            finally:
+                all_move_json.pop(_ME_FIRST_TEMP_KEY, None)
+        else:
+            transpose_instructions = get_all_state_instructions(
+                mutator, engine_main_move, enemy_move_normalized
+            )
 
         # Randomly select ONE outcome from possible outcomes, using probability weights for the outcomes in actual Pokemon battles
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
@@ -1098,11 +1210,23 @@ def simulate_battle_with_poke_engine(
         for instr in instrs:
             battle_effects.append(list(instr))  # Convert tuples to lists
 
+        user_immobilized = _determine_user_immobilized(
+            user_status_before,
+            user_moved_first,
+            chosen_outcome,
+            new_state,
+            engine_main_move,
+            dmg_from_user_move,
+        )
+
         battle_info = {
             "battle_header": battle_header,
             "instructions": battle_effects,
             "state": new_state,
+            "user_immobilized": user_immobilized,
         }
+        if mefirst_copied_move is not None:
+            battle_info["mefirst_copied_move"] = mefirst_copied_move
 
         return (
             battle_info,

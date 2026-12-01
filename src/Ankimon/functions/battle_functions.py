@@ -744,7 +744,27 @@ def process_battle_data(
             # its own dedicated message (player_pokemon_fainted, raised by
             # handle_main_pokemon_faint), so skip the special-status branch and
             # let the normal "X used Y!" announcement print instead.
-            if battle_status and battle_status not in (FIGHTING, FAINTED):
+            # Only suppress the move announcement when the Pokémon was actually
+            # immobilized (e.g. full paralysis, sleep, freeze, flinch).
+            # Non-immobilizing statuses (brn, psn, tox) and the 75% of turns
+            # where a paralyzed Pokémon still acts should announce the move.
+            immobilizing_statuses = {
+                constants.SLEEP,
+                constants.FROZEN,
+                constants.PARALYZED,
+                constants.FLINCH,
+                "flinching",
+                constants.CONFUSION,
+            }
+            user_immobilized = battle_info.get("user_immobilized")
+            if user_immobilized is None:
+                should_show_status_only = bool(
+                    battle_status and battle_status in immobilizing_statuses
+                )
+            else:
+                should_show_status_only = bool(user_immobilized)
+
+            if should_show_status_only and battle_status and battle_status not in (FIGHTING, FAINTED):
                 status_msg = _handle_special_battle_status(
                     main_pokemon, battle_status, translator
                 )
@@ -753,6 +773,11 @@ def process_battle_data(
             else:
                 # --- NEW: Format user move name ---
                 formatted_user_attack = format_move_name(user_attack)
+                copied_move = battle_info.get("mefirst_copied_move")
+                if copied_move:
+                    formatted_user_attack = (
+                        f"{formatted_user_attack} -> {format_move_name(copied_move)}"
+                    )
 
                 # Normal attack resolution
                 user_attack_msg = translator.translate(
