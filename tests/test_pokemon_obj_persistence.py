@@ -131,6 +131,25 @@ def _make_pokemon(PokemonObject, **overrides):
     return PokemonObject(**base)
 
 
+def test_stantler_evo_condition_round_trips_in_record_data():
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    stantler = _make_pokemon(
+        PokemonObject, name="stantler", id=234, evo_condition=19
+    )
+
+    record = stantler.to_dict()
+    assert record["evo_condition"] == 19
+    assert list(record)[-1] == "evo_condition"
+    assert PokemonObject.from_dict(record).to_dict()["evo_condition"] == 19
+
+    refreshed = _make_pokemon(PokemonObject, name="stantler", id=234)
+    refreshed.update_stats(evo_condition=19)
+    assert refreshed.to_dict()["evo_condition"] == 19
+
+    pikachu = _make_pokemon(PokemonObject, evo_condition=19)
+    assert "evo_condition" not in pikachu.to_dict()
+
+
 @pytest.mark.parametrize("hp", [None, 0, 7])
 def test_pokemon_object_normalizes_explicit_hp(hp):
     services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()

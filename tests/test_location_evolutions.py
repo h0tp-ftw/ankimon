@@ -224,6 +224,27 @@ def test_mrmime_evolution_distinction():
     assert "Mr. Rime" in result_galar["evo_name"]
 
 
+def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
+    _set_region("Hisui")
+    stantler = {
+        "id": 234,
+        "level": 21,
+        "attacks": [],
+        "evo_condition": 19,
+        "evolution_rejected": True,
+    }
+
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["evolvable"] is True
+    assert result["ready"] is False
+    assert "1 more time" in result["status_text"]
+
+    stantler["evo_condition"] = 20
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["ready"] is True
+    assert result["evo_id"] == 899
+
+
 # --------------------------------------------------------------------------- #
 # Region-aware AUTOMATIC evolution (F17 — pokedex_functions; deferred/skipped)
 # --------------------------------------------------------------------------- #

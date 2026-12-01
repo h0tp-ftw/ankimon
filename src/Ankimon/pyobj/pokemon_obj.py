@@ -50,6 +50,7 @@ class PokemonObject:
         pokemon_defeated=0,
         is_favorite=False,
         held_item: Union[str, None] = None,
+        evo_condition=None,
         **kwargs,
     ):
         # Unique identifier
@@ -65,6 +66,11 @@ class PokemonObject:
         self.tier = tier
         self.everstone = everstone
         self.evolution_rejected = evolution_rejected
+        if evo_condition is not None:
+            try:
+                self.evo_condition = max(0, int(evo_condition))
+            except (TypeError, ValueError, OverflowError):
+                self.evo_condition = 0
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -429,7 +435,7 @@ class PokemonObject:
         return 1.0
 
     def to_dict(self):
-        return {
+        data = {
             "name": self.name,
             "nickname": self.nickname,
             "level": self.level,
@@ -462,6 +468,13 @@ class PokemonObject:
             "current_hp": getattr(self, "current_hp", self.hp),
             "held_item": self.held_item,
         }
+        try:
+            is_stantler = int(self.id) == 234
+        except (TypeError, ValueError, OverflowError):
+            is_stantler = False
+        if is_stantler and hasattr(self, "evo_condition"):
+            data["evo_condition"] = self.evo_condition
+        return data
 
     @classmethod
     def from_dict(cls, data):
@@ -477,7 +490,7 @@ class PokemonObject:
     _WRITABLE_ATTRS = frozenset({
         "individual_id", "name", "nickname", "shiny", "id", "level", "ability",
         "type", "gender", "tier", "everstone", "evolution_rejected",
-        "pokemon_defeated", "base_stats", "ev", "iv", "ev_yield", "attacks",
+        "evo_condition", "pokemon_defeated", "base_stats", "ev", "iv", "ev_yield", "attacks",
         "moves", "base_experience", "growth_rate", "xp", "friendship",
         "battle_status", "position", "stat_stages", "volatile_status", "nature",
         "held_item", "hp", "current_hp", "is_favorite", "captured_date",

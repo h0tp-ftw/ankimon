@@ -241,3 +241,29 @@ def test_plain_level_evo_unaffected_by_moveset():
     )
     assert result == 5
     assert evo_window.calls == [("ind-2", 4, 5)]
+
+
+def test_wyrdeer_requires_twenty_recorded_move_uses():
+    """Wyrdeer is offered at the persisted use threshold, not merely for knowing
+    Psyshield Bash."""
+    from Ankimon.services import services
+
+    settings.values["misc.active_region"] = "Hisui"
+    evo_window = _FakeEvoWindow()
+    services.db.get_pokemon.return_value = {
+        "individual_id": "stantler-uuid",
+        "id": 234,
+        "evo_condition": 19,
+        "attacks": ["psyshieldbash"],
+    }
+
+    assert pf.check_evolution_for_pokemon(
+        "stantler-uuid", 234, 21, evo_window, current_attacks=["psyshieldbash"]
+    ) is None
+    assert evo_window.calls == []
+
+    services.db.get_pokemon.return_value["evo_condition"] = 20
+    assert pf.check_evolution_for_pokemon(
+        "stantler-uuid", 234, 21, evo_window, current_attacks=[]
+    ) == 899
+    assert evo_window.calls == [("stantler-uuid", 234, 899)]
