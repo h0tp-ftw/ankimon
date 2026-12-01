@@ -32,7 +32,12 @@ HUMAN = "100000000000000004"
 NEXT_MESSAGE = "100000000000000005"
 OTHER_BOT = "100000000000000006"
 HUMAN_TWO = "100000000000000008"
+FOREIGN_THREAD = "100000000000000012"
 ADMIN = help_cli.ADMIN_USER_ID
+RESOLVED_TAG_ID = "1"
+QUESTION_TAG_ID = "2"
+BUG_TAG_ID = "3"
+SOLVED_TAG_ID = "7"
 
 
 def make_thread(thread_id=THREAD, **fields):
@@ -105,7 +110,9 @@ def utf16_units(text):
 class FakeDiscord:
     def __init__(self):
         self.thread = make_thread()
+        self.threads = {THREAD: self.thread}
         self.active_threads = [self.thread]
+        self.archived_threads = []
         self.messages = [make_message(THREAD, "How many moves should I select?")]
         self.starter = self.messages[0]
         self.posts = []
@@ -119,17 +126,75 @@ class FakeDiscord:
         self.screenshot_bytes = b""
         self.screenshot_downloads = []
         self.request_paths = []
+        self.request_calls = []
+        self.patches = []
+        self.fail_patch_at = None
+        self.on_reopen = None
+        self.on_patch_failure = None
 
-    def request(self, path, *, query=None, body=None):
+    def request(self, path, *, query=None, body=None, method=None):
         self.request_paths.append(path)
+        self.request_calls.append({
+            "path": path,
+            "query": query,
+            "body": body,
+            "method": method,
+        })
         if path == "/users/@me":
             return {"id": BOT, "bot": True}
         if path == f"/channels/{FORUM_ID}":
-            return {"type": 15, "guild_id": GUILD, "available_tags": [{"id": "1", "name": "Solved"}]}
+            return {
+                "type": 15,
+                "guild_id": GUILD,
+                "available_tags": [
+                    {"id": RESOLVED_TAG_ID, "name": "Resolved"},
+                    {"id": QUESTION_TAG_ID, "name": "Question"},
+                    {"id": BUG_TAG_ID, "name": "Bug report"},
+                    {"id": "4", "name": "Account"},
+                    {"id": "5", "name": "Installation"},
+                    {"id": "6", "name": "Gameplay"},
+                    {"id": SOLVED_TAG_ID, "name": "Solved"},
+                ],
+            }
         if path == f"/guilds/{GUILD}/threads/active":
             return {"threads": self.active_threads}
-        if path == f"/channels/{THREAD}":
-            return self.thread
+        if path == f"/channels/{FORUM_ID}/threads/archived/public":
+            query = query or {}
+            before = query.get("before")
+            archived = sorted(
+                self.archived_threads,
+                key=lambda thread: thread.get("thread_metadata", {}).get("archive_timestamp", ""),
+                reverse=True,
+            )
+            if before is not None:
+                archived = [
+                    thread for thread in archived
+                    if thread.get("thread_metadata", {}).get("archive_timestamp", "") < before
+                ]
+            page = archived[:query.get("limit", 100)]
+            return {"threads": page, "has_more": len(archived) > len(page)}
+        if path.startswith("/channels/"):
+            thread_id = path.removeprefix("/channels/")
+            if thread_id in self.threads:
+                thread = self.threads[thread_id]
+                if method == "PATCH":
+                    self.patches.append({"thread_id": thread_id, "body": body})
+                    if self.fail_patch_at == len(self.patches):
+                        if self.on_patch_failure is not None:
+                            self.on_patch_failure()
+                        raise help_cli.DiscordError("simulated Discord patch failure", 500)
+                    if "applied_tags" in body:
+                        thread["applied_tags"] = list(body["applied_tags"])
+                    metadata = thread.setdefault("thread_metadata", {})
+                    for key in ("archived", "locked"):
+                        if key in body:
+                            metadata[key] = body[key]
+                    if body.get("archived") is False and self.on_reopen is not None:
+                        on_reopen, self.on_reopen = self.on_reopen, None
+                        on_reopen()
+                    return thread
+                if "/messages" not in thread_id:
+                    return thread
         if path == f"/channels/{THREAD}/messages/{THREAD}":
             if self.starter is None:
                 raise help_cli.DiscordError("Not found.", 404)
@@ -190,7 +255,7 @@ class DiscordHelpTests(unittest.TestCase):
             )
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        for command in ("check", "scan", "reply", "screenshot"):
+        for command in ("check", "scan", "reply", "tag", "close", "screenshot"):
             with self.subTest(command=command):
                 self.assertRegex(result.stdout, rf"\b{command}\b")
 
@@ -244,11 +309,11 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(row["screenshot_ids"], [valid_id])
         self.assertEqual(self.discord.screenshot_downloads, [])
 
-    def test_screenshot_rejects_closed_thread_without_downloading(self):
+    def test_screenshot_rejects_out_of_forum_thread_without_downloading(self):
         attachment_id = "100000000000000009"
         message = make_message(NEXT_MESSAGE, "", attachments=[make_attachment(attachment_id)])
         self.discord.messages.append(message)
-        self.discord.thread["thread_metadata"]["archived"] = True
+        self.discord.thread["parent_id"] = "100000000000000099"
 
         with self.assertRaises(help_cli.DiscordError):
             self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
@@ -563,7 +628,7 @@ class DiscordHelpTests(unittest.TestCase):
         def view(thread, _budget):
             return {"thread_id": thread["id"]}
 
-        with patch.object(self.forum, "active", return_value=ordered_threads), patch.object(
+        with patch.object(self.forum, "queue", return_value=ordered_threads), patch.object(
             self.forum, "view", side_effect=view
         ):
             initial = help_cli.scan(
@@ -594,7 +659,7 @@ class DiscordHelpTests(unittest.TestCase):
             )
 
         changed_order = [ordered_threads[1], ordered_threads[0], ordered_threads[2]]
-        with patch.object(self.forum, "active", return_value=changed_order), patch.object(
+        with patch.object(self.forum, "queue", return_value=changed_order), patch.object(
             self.forum, "view", side_effect=view
         ):
             with self.assertRaisesRegex(
@@ -617,7 +682,7 @@ class DiscordHelpTests(unittest.TestCase):
                 raise help_cli.DiscordError("history unavailable")
             return {"thread_id": thread["id"]}
 
-        with patch.object(self.forum, "active", return_value=threads), patch.object(
+        with patch.object(self.forum, "queue", return_value=threads), patch.object(
             self.forum, "view", side_effect=view
         ):
             result = help_cli.scan(
@@ -679,7 +744,7 @@ class DiscordHelpTests(unittest.TestCase):
             text = "x" * padding if thread["id"] == thread_ids[-1] else ""
             return {"thread_id": thread["id"], "text": text}
 
-        with patch.object(self.forum, "active", return_value=threads), patch.object(
+        with patch.object(self.forum, "queue", return_value=threads), patch.object(
             self.forum, "view", side_effect=view
         ):
             result = help_cli.scan(
@@ -823,7 +888,7 @@ class DiscordHelpTests(unittest.TestCase):
             make_message(str(int(THREAD) + offset), "Other bot update.", OTHER_BOT)
             for offset in range(1, help_cli.MESSAGE_LIMIT + 1)
         )
-        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500)["reply_to"])
         with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four moves.")
 
@@ -832,16 +897,360 @@ class DiscordHelpTests(unittest.TestCase):
             message = make_message(str(int(THREAD) + offset), "", HUMAN)
             message["type"] = 7
             self.discord.messages.append(message)
-        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500)["reply_to"])
 
-    def test_only_active_unresolved_threads_in_the_help_forum_are_listed(self):
-        self.discord.active_threads.extend([
-            make_thread(parent_id="other"),
-            make_thread(thread_metadata={"archived": True}),
-            make_thread(thread_metadata={"archived": False, "locked": True}),
-            make_thread(applied_tags=["1"]),
+    def test_default_queue_combines_active_and_archived_threads_by_resolved_state(self):
+        active_resolved = make_thread(
+            thread_id="100000000000000013",
+            applied_tags=[RESOLVED_TAG_ID],
+        )
+        foreign_active = make_thread(
+            thread_id="100000000000000014",
+            parent_id="100000000000000099",
+        )
+        archived_unresolved = make_thread(
+            thread_id="100000000000000015",
+            thread_metadata={
+                "archived": True,
+                "locked": False,
+                "archive_timestamp": "2026-12-01T00:00:02.000000+00:00",
+            },
+        )
+        archived_resolved = make_thread(
+            thread_id="100000000000000016",
+            applied_tags=[RESOLVED_TAG_ID],
+            thread_metadata={
+                "archived": True,
+                "locked": False,
+                "archive_timestamp": "2026-12-01T00:00:03.000000+00:00",
+            },
+        )
+        archived_solved = make_thread(
+            thread_id="100000000000000017",
+            applied_tags=[SOLVED_TAG_ID],
+            thread_metadata={
+                "archived": True,
+                "locked": False,
+                "archive_timestamp": "2026-12-01T00:00:04.000000+00:00",
+            },
+        )
+        self.discord.active_threads = [self.discord.thread, active_resolved, foreign_active]
+        archived_duplicate = make_thread(
+            thread_id=active_resolved["id"],
+            applied_tags=[RESOLVED_TAG_ID],
+            thread_metadata={
+                "archived": True,
+                "locked": False,
+                "archive_timestamp": "2026-12-01T00:00:05.000000+00:00",
+            },
+        )
+        self.discord.archived_threads = [
+            archived_unresolved,
+            archived_resolved,
+            archived_solved,
+            archived_duplicate,
+        ]
+
+        queued = self.forum.queue()
+        queued_ids = {thread["id"] for thread in queued}
+
+        self.assertEqual(
+            queued_ids,
+            {
+                THREAD,
+                active_resolved["id"],
+                archived_unresolved["id"],
+                archived_solved["id"],
+            },
+        )
+        self.assertEqual(len(queued), len(queued_ids))
+        self.assertNotIn(archived_resolved["id"], queued_ids)
+        self.assertNotIn(foreign_active["id"], queued_ids)
+
+    def test_archived_queue_paginates_in_pages_of_100_using_archive_timestamp(self):
+        self.discord.active_threads = []
+        self.discord.archived_threads = [
+            make_thread(
+                thread_id=str(100000000000020000 + index),
+                thread_metadata={
+                    "archived": True,
+                    "locked": False,
+                    "archive_timestamp": (
+                        f"2026-12-01T00:{index // 60:02d}:{index % 60:02d}.000000+00:00"
+                    ),
+                },
+            )
+            for index in range(101)
+        ]
+
+        queued = self.forum.queue()
+        archive_calls = [
+            call for call in self.discord.request_calls
+            if call["path"] == f"/channels/{FORUM_ID}/threads/archived/public"
+        ]
+        first_page = sorted(
+            self.discord.archived_threads,
+            key=lambda thread: thread["thread_metadata"]["archive_timestamp"],
+            reverse=True,
+        )
+
+        self.assertEqual(len(queued), 101)
+        self.assertEqual(len(archive_calls), 2)
+        self.assertEqual(archive_calls[0]["query"]["limit"], 100)
+        self.assertEqual(archive_calls[1]["query"]["limit"], 100)
+        self.assertEqual(
+            archive_calls[1]["query"]["before"],
+            first_page[99]["thread_metadata"]["archive_timestamp"],
+        )
+
+    def test_explicit_tag_scan_includes_matching_completed_threads(self):
+        active_resolved = make_thread(
+            thread_id="100000000000000018",
+            applied_tags=[RESOLVED_TAG_ID],
+        )
+        archived_resolved = make_thread(
+            thread_id="100000000000000019",
+            applied_tags=[RESOLVED_TAG_ID],
+            thread_metadata={
+                "archived": True,
+                "locked": False,
+                "archive_timestamp": "2026-12-01T00:00:10.000000+00:00",
+            },
+        )
+        self.discord.active_threads = [active_resolved]
+        self.discord.archived_threads = [archived_resolved]
+
+        def view(thread, _budget):
+            return {"thread_id": thread["id"]}
+
+        args = help_cli.parser().parse_args(["scan", "--tag", "Resolved", "--limit", "3"])
+        with patch.object(self.forum, "view", side_effect=view):
+            result = help_cli.scan(self.forum, args)
+
+        self.assertEqual(
+            [thread["thread_id"] for thread in result["threads"]],
+            [archived_resolved["id"], active_resolved["id"]],
+        )
+
+    def test_explicit_thread_scan_exposes_closed_locked_resolution_metadata(self):
+        self.discord.thread["thread_metadata"] = {
+            "archived": True,
+            "locked": True,
+            "archive_timestamp": "2026-12-01T00:00:20.000000+00:00",
+        }
+        self.discord.thread["applied_tags"] = [RESOLVED_TAG_ID, QUESTION_TAG_ID]
+
+        result = help_cli.scan(
+            self.forum,
+            help_cli.parser().parse_args(["scan", "--thread", THREAD]),
+        )
+
+        row = result["threads"][0]
+        self.assertTrue(row["archived"])
+        self.assertTrue(row["locked"])
+        self.assertTrue(row["resolved"])
+        self.assertEqual(row["tags"], ["Resolved", "Question"])
+        self.assertIsNone(row["reply_to"])
+
+    def test_tag_adds_an_existing_tag_and_preserves_other_tags_in_one_patch(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.forum.tag(THREAD, view["snapshot"], "Bug report")
+
+        self.assertEqual(len(self.discord.patches), 1)
+        self.assertEqual(self.discord.patches[0]["thread_id"], THREAD)
+        self.assertEqual(
+            self.discord.patches[0]["body"],
+            {"applied_tags": [QUESTION_TAG_ID, BUG_TAG_ID]},
+        )
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID, BUG_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_tag_archived_thread_reopens_then_restores_archive_state(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.forum.tag(THREAD, view["snapshot"], "Bug report")
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [
+                {"archived": False},
+                {
+                    "applied_tags": [QUESTION_TAG_ID, BUG_TAG_ID],
+                    "archived": True,
+                },
+            ],
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID, BUG_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_tag_rejects_unknown_tag_and_fifth_tag_limit_without_patching(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.tag(THREAD, view["snapshot"], "Not a forum tag")
+        self.assertEqual(self.discord.patches, [])
+
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID, "4", "5", "6"]
+        full_view = self.forum.view(self.discord.thread, 3500)
+        with self.assertRaisesRegex(help_cli.DiscordError, "five"):
+            self.forum.tag(THREAD, full_view["snapshot"], "Resolved")
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_close_adds_resolved_and_archives_once_while_preserving_existing_tags(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
+        self.discord.thread["thread_metadata"]["locked"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(len(self.discord.patches), 1)
+        self.assertEqual(
+            self.discord.patches[0],
+            {
+                "thread_id": THREAD,
+                "body": {
+                    "applied_tags": [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
+                    "archived": True,
+                },
+            },
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertTrue(self.discord.thread["thread_metadata"]["locked"])
+        self.assertEqual(
+            self.discord.thread["applied_tags"],
+            [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
+        )
+        self.assertEqual(self.discord.posts, [])
+
+    def test_close_archived_thread_reopens_checks_freshness_then_closes_with_resolved(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [
+                {"archived": False},
+                {
+                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
+                    "archived": True,
+                },
+            ],
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(
+            self.discord.thread["applied_tags"],
+            [QUESTION_TAG_ID, RESOLVED_TAG_ID],
+        )
+        self.assertEqual(self.discord.posts, [])
+
+    def test_close_leaves_archived_thread_open_if_activity_arrives_during_reopen(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        def add_question_after_reopen():
+            self.discord.messages.append(make_message(NEXT_MESSAGE, "I have another question."))
+            self.discord.thread["last_message_id"] = NEXT_MESSAGE
+
+        self.discord.on_reopen = add_question_after_reopen
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed|activity|rescan"):
+            self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [{"archived": False}],
+        )
+        self.assertFalse(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_archived_close_failure_rearchives_only_when_fresh_snapshot_is_unchanged(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        self.discord.fail_patch_at = 2
+        view = self.forum.view(self.discord.thread, 3500)
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [
+                {"archived": False},
+                {
+                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
+                    "archived": True,
+                },
+                {"archived": True},
+            ],
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_archived_close_does_not_rearchive_after_activity_on_failed_final_patch(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        self.discord.fail_patch_at = 2
+        view = self.forum.view(self.discord.thread, 3500)
+
+        def add_question_after_failed_close():
+            self.discord.messages.append(make_message(NEXT_MESSAGE, "Can someone also help with this?"))
+            self.discord.thread["last_message_id"] = NEXT_MESSAGE
+
+        self.discord.on_patch_failure = add_question_after_failed_close
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [
+                {"archived": False},
+                {
+                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
+                    "archived": True,
+                },
+            ],
+        )
+        self.assertFalse(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_tag_rejects_stale_snapshot_and_foreign_thread_without_patching(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed|rescan|snapshot"):
+            self.forum.tag(THREAD, view["snapshot"], "Bug report")
+
+        self.discord.threads[FOREIGN_THREAD] = make_thread(
+            thread_id=FOREIGN_THREAD,
+            parent_id="100000000000000099",
+        )
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.tag(FOREIGN_THREAD, view["snapshot"], "Bug report")
+
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_tag_and_close_cli_accept_explicit_snapshots(self):
+        tag_args = help_cli.parser().parse_args([
+            "tag", "--thread", THREAD, "--snapshot", "snapshot", "--tag", "Question",
         ])
-        self.assertEqual(self.forum.active(), [self.discord.thread])
+        close_args = help_cli.parser().parse_args([
+            "close", "--thread", THREAD, "--snapshot", "snapshot",
+        ])
+
+        self.assertEqual((tag_args.command, tag_args.thread, tag_args.tag), ("tag", THREAD, "Question"))
+        self.assertEqual((close_args.command, close_args.thread), ("close", THREAD))
 
     def test_plain_replies_do_not_reference_the_question_and_are_not_duplicated(self):
         view = self.forum.view(self.discord.thread, 3500)
@@ -853,7 +1262,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(post["allowed_mentions"], {"parse": [], "replied_user": False})
         self.assertEqual(post["nonce"], view["reply_to"])
         self.assertTrue(post["enforce_nonce"])
-        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500)["reply_to"])
         with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
         self.assertEqual(len(self.discord.posts), 1)
@@ -873,7 +1282,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(len(self.discord.posts), 1)
         self.assertEqual(self.discord.posts[0]["nonce"], view["reply_to"])
         self.assertEqual(self.discord.messages[-1]["content"], "A different existing draft.")
-        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500)["reply_to"])
         with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
             self.forum.reply(
                 THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves."
@@ -978,7 +1387,7 @@ class DiscordHelpTests(unittest.TestCase):
             self.assertEqual(post["allowed_mentions"], {"parse": [], "replied_user": False})
             self.assertTrue(post["enforce_nonce"])
 
-        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500)["reply_to"])
         with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
         self.assertEqual(len(self.discord.posts), len(parts))

@@ -1,6 +1,7 @@
 """Read and reply to Ankimon's Discord help forum on demand."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 from http.client import IncompleteRead
 import io
@@ -24,7 +25,7 @@ MESSAGE_LIMIT = 50
 REPLY_PART_LIMIT = 2000
 REPLY_MAX_PARTS = 4
 REPLY_MAX_INPUT_BYTES = REPLY_PART_LIMIT * REPLY_MAX_PARTS * 3
-RESOLVED_TAGS = {"answered", "closed", "resolved", "solved"}
+RESOLVED_TAG_NAME = "resolved"
 ADMIN_USER_ID = "445586026451173377"
 MAINTAINER_ROLE_ID = "1257348182149431298"
 MODERATOR_ROLE_ID = "1241773562629718152"
@@ -506,13 +507,14 @@ class Discord:
         self.token = token
         self.opener = build_opener(NoRedirect())
 
-    def request(self, path, *, query=None, body=None):
+    def request(self, path, *, query=None, body=None, method=None):
         url = API + path
         if query:
             url += "?" + urlencode(query)
         request = Request(
             url,
             data=encode(body).encode("utf-8") if body is not None else None,
+            method=method,
             headers={
                 "Authorization": f"Bot {self.token}",
                 "Content-Type": "application/json",
@@ -600,29 +602,160 @@ class Forum:
             raise DiscordError("The configured channel is not a Discord forum.")
         self.guild_id = channel["guild_id"]
         self.author_role_cache = {}
-        self.closed_tags = {
-            tag["id"] for tag in channel.get("available_tags", [])
-            if tag["name"].strip().casefold() in RESOLVED_TAGS
-        }
+        available_tags = channel.get("available_tags", [])
+        if not isinstance(available_tags, list):
+            available_tags = []
+        self.available_tags = [
+            tag for tag in available_tags
+            if isinstance(tag, dict)
+            and isinstance(tag.get("id"), str)
+            and isinstance(tag.get("name"), str)
+        ]
+        self.tags_by_id = {tag["id"]: tag["name"] for tag in self.available_tags}
+        self.tags_by_name = {tag["name"]: tag["id"] for tag in self.available_tags}
+        resolved = next(
+            (tag for tag in self.available_tags if tag["name"].strip().casefold() == RESOLVED_TAG_NAME),
+            None,
+        )
+        self.resolved_tag_id = resolved["id"] if resolved else None
 
-    def is_open(self, thread):
+    def is_scoped(self, thread):
+        if not isinstance(thread, dict):
+            return False
         metadata = thread.get("thread_metadata", {})
         return (
             thread.get("type") == 11
             and thread.get("parent_id") == self.id
             and thread.get("guild_id") == self.guild_id
-            and metadata.get("archived") is False
-            and not metadata.get("locked")
-            and self.closed_tags.isdisjoint(thread.get("applied_tags", []))
+            and isinstance(metadata, dict)
         )
+
+    def is_archived(self, thread):
+        metadata = thread.get("thread_metadata", {})
+        return isinstance(metadata, dict) and metadata.get("archived") is True
+
+    def is_locked(self, thread):
+        metadata = thread.get("thread_metadata", {})
+        return isinstance(metadata, dict) and metadata.get("locked") is True
+
+    def has_resolved_tag(self, thread):
+        return (
+            self.resolved_tag_id is not None
+            and self.resolved_tag_id in thread.get("applied_tags", [])
+        )
+
+    def is_completed(self, thread):
+        return self.is_archived(thread) and self.has_resolved_tag(thread)
+
+    def is_replyable(self, thread):
+        return (
+            self.is_scoped(thread)
+            and not self.is_locked(thread)
+            and not self.is_completed(thread)
+        )
+
+    def tag_id(self, tag_name):
+        if not isinstance(tag_name, str) or tag_name not in self.tags_by_name:
+            raise DiscordError("Choose a tag name from this forum's available tags.")
+        return self.tags_by_name[tag_name]
 
     def active(self):
         result = self.discord.request(f"/guilds/{self.guild_id}/threads/active")
+        threads = result.get("threads") if isinstance(result, dict) else None
+        if not isinstance(threads, list):
+            raise DiscordError("Discord returned an invalid active-thread list.")
         return sorted(
-            (thread for thread in result["threads"] if self.is_open(thread)),
+            (thread for thread in threads if self.is_scoped(thread)),
             key=lambda thread: int(thread.get("last_message_id") or thread["id"]),
             reverse=True,
         )
+
+    def queue(self, tag=None):
+        """Return the scoped, incomplete support queue with active and archived posts."""
+        wanted_tag_id = self.tag_id(tag) if tag is not None else None
+        by_id = {}
+        active_threads = self.active()
+        for thread in active_threads:
+            applied_tags = thread.get("applied_tags", [])
+            if not isinstance(applied_tags, list) or any(not isinstance(tag_id, str) for tag_id in applied_tags):
+                raise DiscordError("Discord returned invalid forum tag metadata.")
+            if wanted_tag_id is not None and wanted_tag_id not in applied_tags:
+                continue
+            by_id[thread["id"]] = thread
+
+        before = None
+        seen_ids = {thread["id"] for thread in active_threads}
+        seen_cursors = set()
+        while True:
+            query = {"limit": 100}
+            if before is not None:
+                query["before"] = before
+            page = self.discord.request(
+                f"/channels/{self.id}/threads/archived/public", query=query
+            )
+            page_threads = page.get("threads") if isinstance(page, dict) else None
+            if not isinstance(page_threads, list):
+                raise DiscordError("Discord returned an invalid archived-thread page.")
+
+            new_ids = set()
+            timestamps = []
+            for thread in page_threads:
+                if not isinstance(thread, dict):
+                    continue
+                thread_id = thread.get("id")
+                if not isinstance(thread_id, str):
+                    continue
+                applied_tags = thread.get("applied_tags", [])
+                if not isinstance(applied_tags, list) or any(not isinstance(tag_id, str) for tag_id in applied_tags):
+                    raise DiscordError("Discord returned invalid forum tag metadata.")
+                if isinstance(thread_id, str) and thread_id not in seen_ids:
+                    new_ids.add(thread_id)
+                    seen_ids.add(thread_id)
+                metadata = thread.get("thread_metadata", {})
+                timestamp = metadata.get("archive_timestamp") if isinstance(metadata, dict) else None
+                parsed = self._archive_timestamp(timestamp)
+                if parsed is not None:
+                    timestamps.append((parsed, timestamp))
+                if not self.is_scoped(thread):
+                    continue
+                if wanted_tag_id is not None:
+                    if wanted_tag_id not in applied_tags:
+                        continue
+                elif self.is_completed(thread):
+                    continue
+                by_id.setdefault(thread_id, thread)
+
+            if not page.get("has_more"):
+                break
+            if not new_ids:
+                raise DiscordError("Discord archive pagination made no progress; retry the scan.")
+            if not timestamps:
+                raise DiscordError("Discord archive page lacked an archive timestamp; retry the scan.")
+            next_before = min(timestamps, key=lambda item: item[0])[1]
+            if next_before == before or next_before in seen_cursors:
+                raise DiscordError("Discord archive pagination repeated its cursor; retry the scan.")
+            seen_cursors.add(next_before)
+            before = next_before
+
+        if wanted_tag_id is None:
+            by_id = {thread_id: thread for thread_id, thread in by_id.items() if not self.is_completed(thread)}
+        return sorted(
+            by_id.values(),
+            key=lambda thread: int(thread.get("last_message_id") or thread["id"]),
+            reverse=True,
+        )
+
+    @staticmethod
+    def _archive_timestamp(value):
+        if not isinstance(value, str) or not value:
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+        except (ValueError, OverflowError, OSError):
+            return None
 
     def read(self, thread):
         thread_id = thread["id"]
@@ -694,13 +827,51 @@ class Forum:
         return role
 
     def snapshot(self, thread, messages):
-        state = [thread["id"], thread["name"], sorted(thread.get("applied_tags", []))]
+        return self._snapshot_digest(thread, messages)
+
+    def _snapshot_digest(self, thread, messages, *, ignore_archive_transition=False, ignore_tags=False):
+        metadata = thread.get("thread_metadata", {})
+        metadata = dict(metadata) if isinstance(metadata, dict) else {}
+        if ignore_archive_transition:
+            metadata.pop("archived", None)
+            metadata.pop("archive_timestamp", None)
+        metadata = {key: metadata[key] for key in sorted(metadata)}
+        state = {
+            "id": thread.get("id"),
+            "name": thread.get("name"),
+            "parent_id": thread.get("parent_id"),
+            "guild_id": thread.get("guild_id"),
+            "type": thread.get("type"),
+            "owner_id": thread.get("owner_id"),
+            "last_message_id": thread.get("last_message_id"),
+            "thread_metadata": metadata,
+            "applied_tags": None if ignore_tags else sorted(thread.get("applied_tags", [])),
+            "messages": [],
+        }
         for message in messages:
-            state.append([
+            state["messages"].append([
                 message["id"], message.get("content", ""), message.get("edited_timestamp"),
                 [attachment["id"] for attachment in message.get("attachments", [])],
             ])
         return hashlib.sha256(encode(state).encode("utf-8")).hexdigest()
+
+    def _stable_thread_state(self, thread):
+        metadata = thread.get("thread_metadata", {})
+        if not isinstance(metadata, dict):
+            return None
+        metadata = dict(metadata)
+        metadata.pop("archived", None)
+        metadata.pop("archive_timestamp", None)
+        return (
+            thread.get("id"),
+            thread.get("name"),
+            thread.get("parent_id"),
+            thread.get("guild_id"),
+            thread.get("type"),
+            thread.get("owner_id"),
+            thread.get("last_message_id"),
+            {key: metadata[key] for key in sorted(metadata)},
+        )
 
     def candidate(self, messages, *, thread_id, history_incomplete):
         for message in reversed(messages):
@@ -757,23 +928,30 @@ class Forum:
 
     def view(self, thread, budget):
         messages, history_incomplete = self.read(thread)
-        target = self.candidate(
+        candidate = self.candidate(
             messages, thread_id=thread["id"], history_incomplete=history_incomplete
         )
-        if target is None:
-            return None
-        starter = messages[0] if messages[0]["id"] == thread["id"] else None
+        target = candidate if self.is_replyable(thread) else None
+        starter = messages[0] if messages and messages[0]["id"] == thread["id"] else None
         result = {
             "thread_id": thread["id"],
             "title": thread["name"],
             "link": f"https://discord.com/channels/{self.guild_id}/{thread['id']}",
-            "reply_to": target["id"],
+            "reply_to": target["id"] if target is not None else None,
+            "archived": self.is_archived(thread),
+            "locked": self.is_locked(thread),
+            "resolved": self.has_resolved_tag(thread),
+            "tags": [
+                self.tags_by_id[tag_id]
+                for tag_id in thread.get("applied_tags", [])
+                if tag_id in self.tags_by_id
+            ],
             "snapshot": self.snapshot(thread, messages),
             "history_incomplete": history_incomplete or starter is None,
             "messages": [],
         }
         members = {}
-        ordered = [target]
+        ordered = [target] if target is not None else []
         if starter is not None and starter is not target:
             ordered.append(starter)
         ordered.extend(message for message in reversed(messages) if message is not target and message is not starter)
@@ -821,7 +999,7 @@ class Forum:
                 continue
             result["messages"].pop()
             result["history_incomplete"] = True
-            if message is target:
+            if target is not None and message is target:
                 result["reply_to"] = None
                 break
         result["messages"].sort(key=lambda message: int(message["id"]))
@@ -833,8 +1011,8 @@ class Forum:
         # the stale-snapshot check but still before the first Discord write.
         parts = split_reply_content(content) if ping_message_id is None else None
         thread = self.discord.request(f"/channels/{thread_id}")
-        if not self.is_open(thread):
-            raise DiscordError("This thread is outside the configured forum, closed, or locked.")
+        if not self.is_replyable(thread):
+            raise DiscordError("This thread is outside the configured forum, locked, or already completed.")
         messages, history_incomplete = self.read(thread)
         target = self.candidate(
             messages, thread_id=thread_id, history_incomplete=history_incomplete
@@ -897,10 +1075,266 @@ class Forum:
             response["delivery_error"] = delivery_error
         return response
 
+    def _read_scoped_thread(self, thread_id):
+        thread = self.discord.request(f"/channels/{thread_id}")
+        if not self.is_scoped(thread):
+            raise DiscordError("This thread is outside the configured forum.")
+        messages, _history_incomplete = self.read(thread)
+        return thread, messages
+
+    def _fresh_snapshot_thread(self, thread_id, snapshot):
+        if not isinstance(snapshot, str) or re.fullmatch(r"[0-9a-f]{64}", snapshot) is None:
+            raise DiscordError("Use a snapshot returned by scan.")
+        thread, messages = self._read_scoped_thread(thread_id)
+        if self.snapshot(thread, messages) != snapshot:
+            raise DiscordError("The thread changed. Rescan before updating its tags or status.")
+        return thread, messages
+
+    def _applied_tags(self, thread):
+        applied = thread.get("applied_tags", [])
+        if not isinstance(applied, list) or any(not isinstance(tag_id, str) for tag_id in applied):
+            raise DiscordError("Discord returned invalid forum tag metadata.")
+        return list(applied)
+
+    def _confirm_thread_update(
+        self, updated, *, expected_tags, archived, locked, action, reference_thread=None
+    ):
+        actual_tags = updated.get("applied_tags") if isinstance(updated, dict) else None
+        if (
+            not self.is_scoped(updated)
+            or not isinstance(actual_tags, list)
+            or any(not isinstance(tag_id, str) for tag_id in actual_tags)
+            or set(actual_tags) != set(expected_tags)
+            or self.is_archived(updated) is not archived
+            or self.is_locked(updated) is not locked
+            or (
+                reference_thread is not None
+                and self._stable_thread_state(updated) != self._stable_thread_state(reference_thread)
+            )
+        ):
+            raise DiscordError(f"Discord did not confirm the {action} update in returned channel metadata.")
+
+    def _activity_fingerprint(self, thread, messages):
+        return self._snapshot_digest(
+            thread,
+            messages,
+            ignore_archive_transition=True,
+            ignore_tags=True,
+        )
+
+    def _reopen_archived_for_update(self, thread, messages, *, action):
+        original_tags = self._applied_tags(thread)
+        locked = self.is_locked(thread)
+        original_activity = self._activity_fingerprint(thread, messages)
+        reopened_state = None
+        try:
+            updated = self.discord.request(
+                f"/channels/{thread['id']}",
+                method="PATCH",
+                body={"archived": False},
+            )
+            self._confirm_thread_update(
+                updated,
+                expected_tags=original_tags,
+                archived=False,
+                locked=locked,
+                action=f"temporary reopen for {action}",
+                reference_thread=thread,
+            )
+        except DiscordError as reopen_error:
+            # A network error can arrive after Discord applied the PATCH. Inspect
+            # the post before deciding whether it is safe to continue.
+            try:
+                reopened_state = self._read_scoped_thread(thread["id"])
+            except DiscordError:
+                raise DiscordError(
+                    f"Could not verify the temporary reopen for {action}; the post may remain open and no tag/status update was attempted."
+                ) from reopen_error
+            current, current_messages = reopened_state
+            unchanged = (
+                self._stable_thread_state(current) == self._stable_thread_state(thread)
+                and self._applied_tags(current) == original_tags
+                and self.is_locked(current) is locked
+                and self._activity_fingerprint(current, current_messages) == original_activity
+            )
+            if not unchanged or self.is_archived(current):
+                raise DiscordError(
+                    f"Discord did not confirm the temporary reopen for {action}; the post was left in its current state for review."
+                ) from reopen_error
+
+        if reopened_state is None:
+            try:
+                reopened_state = self._read_scoped_thread(thread["id"])
+            except DiscordError as exc:
+                raise DiscordError(
+                    f"Could not recheck the reopened post before {action}; it may remain open and no tag/status update was attempted."
+                ) from exc
+        reopened, reopened_messages = reopened_state
+        unchanged = (
+            not self.is_archived(reopened)
+            and self._stable_thread_state(reopened) == self._stable_thread_state(thread)
+            and self._applied_tags(reopened) == original_tags
+            and self.is_locked(reopened) is locked
+            and self._snapshot_digest(
+                reopened,
+                reopened_messages,
+                ignore_archive_transition=True,
+            ) == self._snapshot_digest(
+                thread,
+                messages,
+                ignore_archive_transition=True,
+            )
+        )
+        if not unchanged:
+            raise DiscordError(
+                f"The post changed while temporarily reopened for {action}; it was left open for review."
+            )
+        return reopened
+
+    def _recover_failed_archived_update(
+        self, thread, original_messages, desired_tags, locked, original_tags
+    ):
+        try:
+            current, current_messages = self._read_scoped_thread(thread["id"])
+        except DiscordError:
+            return "the post could not be verified after the failed update and may remain open"
+        same_activity = (
+            self.is_locked(current) is locked
+            and self._activity_fingerprint(current, current_messages)
+            == self._activity_fingerprint(thread, original_messages)
+        )
+        current_tags = self._applied_tags(current)
+        if (
+            same_activity
+            and self.is_archived(current)
+            and set(current_tags) == set(desired_tags)
+            and len(current_tags) == len(desired_tags)
+        ):
+            return "confirmed"
+        if (
+            same_activity
+            and not self.is_archived(current)
+            and current_tags == original_tags
+        ):
+            try:
+                restored = self.discord.request(
+                    f"/channels/{thread['id']}",
+                    method="PATCH",
+                    body={"archived": True},
+                )
+                self._confirm_thread_update(
+                    restored,
+                    expected_tags=original_tags,
+                    archived=True,
+                    locked=locked,
+                    action="archive restoration after failed update",
+                    reference_thread=current,
+                )
+                return "the post was re-archived without changing its tags"
+            except DiscordError:
+                try:
+                    after_restore, after_messages = self._read_scoped_thread(thread["id"])
+                except DiscordError:
+                    return "archive restoration could not be verified; the post may remain open"
+                if (
+                    self.is_archived(after_restore)
+                    and self.is_locked(after_restore) is locked
+                    and self._applied_tags(after_restore) == original_tags
+                    and self._activity_fingerprint(after_restore, after_messages)
+                    == self._activity_fingerprint(thread, original_messages)
+                ):
+                    return "the post was re-archived without changing its tags"
+                return "archive restoration failed; the post was left in its current state for review"
+        if not same_activity:
+            return "activity or thread state changed; the post was left in its current state for review"
+        return "Discord left the post in an unexpected state; it was left for review"
+
+    def _apply_tags(self, thread, messages, expected_tags, *, archive_after, action):
+        original_tags = self._applied_tags(thread)
+        locked = self.is_locked(thread)
+        archived = self.is_archived(thread)
+        reference = (
+            self._reopen_archived_for_update(thread, messages, action=action)
+            if archived
+            else thread
+        )
+        body = {"applied_tags": expected_tags}
+        if archived or archive_after:
+            body["archived"] = True
+        expected_archived = archived or archive_after
+        try:
+            updated = self.discord.request(
+                f"/channels/{thread['id']}", method="PATCH", body=body
+            )
+            self._confirm_thread_update(
+                updated,
+                expected_tags=expected_tags,
+                archived=expected_archived,
+                locked=locked,
+                action=action,
+                reference_thread=reference,
+            )
+        except DiscordError as exc:
+            if not archived:
+                raise
+            recovery = self._recover_failed_archived_update(
+                thread, messages, expected_tags, locked, original_tags
+            )
+            if recovery == "confirmed":
+                return True
+            raise DiscordError(
+                f"Discord could not confirm the {action} update ({exc}); {recovery}."
+            ) from exc
+        return False
+
+    def tag(self, thread_id, snapshot, tag_name):
+        tag_id = self.tag_id(tag_name)
+        thread, messages = self._fresh_snapshot_thread(thread_id, snapshot)
+        applied = self._applied_tags(thread)
+        if tag_id in applied:
+            return {"thread_id": thread_id, "tagged": tag_name, "already_present": True}
+        if len(applied) >= 5:
+            raise DiscordError("Discord forum posts can have at most five tags; remove one before adding another.")
+        recovered = self._apply_tags(
+            thread,
+            messages,
+            [*applied, tag_id],
+            archive_after=False,
+            action="tag",
+        )
+        result = {"thread_id": thread_id, "tagged": tag_name, "already_present": False}
+        if recovered:
+            result["recovered"] = True
+        return result
+
+    def close(self, thread_id, snapshot):
+        if self.resolved_tag_id is None:
+            raise DiscordError("The configured forum has no available tag named 'resolved'.")
+        thread, messages = self._fresh_snapshot_thread(thread_id, snapshot)
+        applied = self._applied_tags(thread)
+        if self.is_completed(thread):
+            return {"thread_id": thread_id, "closed": True, "already_closed": True}
+        if self.resolved_tag_id not in applied and len(applied) >= 5:
+            raise DiscordError("Discord forum posts can have at most five tags; remove one before closing this post.")
+        expected_tags = list(applied)
+        if self.resolved_tag_id not in expected_tags:
+            expected_tags.append(self.resolved_tag_id)
+        recovered = self._apply_tags(
+            thread,
+            messages,
+            expected_tags,
+            archive_after=True,
+            action="close",
+        )
+        result = {"thread_id": thread_id, "closed": True, "already_closed": False}
+        if recovered:
+            result["recovered"] = True
+        return result
+
     def screenshot(self, thread_id, message_id, attachment_id):
         thread = self.discord.request(f"/channels/{thread_id}")
-        if not self.is_open(thread):
-            raise DiscordError("This thread is outside the configured forum, closed, or locked.")
+        if not self.is_scoped(thread):
+            raise DiscordError("This thread is outside the configured forum.")
         message = self.discord.request(f"/channels/{thread_id}/messages/{message_id}")
         author = message.get("author") if isinstance(message, dict) else None
         if (
@@ -947,11 +1381,15 @@ def _scan_error_text(exc):
 def scan(forum, args):
     if args.thread:
         thread = forum.discord.request(f"/channels/{args.thread}")
-        if not forum.is_open(thread):
-            raise DiscordError("This thread is outside the configured forum, closed, or locked.")
-        threads = [thread]
+        if not forum.is_scoped(thread):
+            raise DiscordError("This thread is outside the configured forum.")
+        selected_tag = getattr(args, "tag", None)
+        if selected_tag is not None and forum.tag_id(selected_tag) not in forum._applied_tags(thread):
+            threads = []
+        else:
+            threads = [thread]
     else:
-        threads = forum.active()
+        threads = forum.queue(tag=getattr(args, "tag", None))
     start = args.offset
     order_token = _thread_order_token(threads)
     if start > 0:
@@ -1016,8 +1454,9 @@ def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Verify the bot can see the forum and list its active threads.")
-    read = commands.add_parser("scan", help="Read a limited batch of active support threads.")
-    read.add_argument("--thread", type=snowflake, help="Read one active thread in the forum.")
+    read = commands.add_parser("scan", help="Read a limited batch of open and archived support threads.")
+    read.add_argument("--thread", type=snowflake, help="Read one scoped forum post, including archived or locked posts.")
+    read.add_argument("--tag", help="Filter by one available forum tag name (includes completed posts).")
     read.add_argument("--limit", type=int, default=8, help="Maximum threads to inspect (default: 8).")
     read.add_argument("--offset", type=int, default=0, help="Start this many threads into the activity order.")
     read.add_argument("--order-token", help="Order token returned by the scan before this offset.")
@@ -1039,6 +1478,13 @@ def parser():
     screenshot.add_argument("--thread", type=snowflake, required=True)
     screenshot.add_argument("--message", type=snowflake, required=True)
     screenshot.add_argument("--attachment", type=snowflake, required=True)
+    tag = commands.add_parser("tag", help="Add one existing forum tag to a verified post.")
+    tag.add_argument("--thread", type=snowflake, required=True)
+    tag.add_argument("--snapshot", required=True)
+    tag.add_argument("--tag", required=True, help="Existing tag name from this forum.")
+    close = commands.add_parser("close", help="Add the resolved tag and archive a verified post.")
+    close.add_argument("--thread", type=snowflake, required=True)
+    close.add_argument("--snapshot", required=True)
     return cli
 
 
@@ -1054,6 +1500,8 @@ def main():
         not isinstance(args.order_token, str) or not re.fullmatch(r"[0-9a-f]{64}", args.order_token)
     ):
         cli.error("Use --order-token returned by a fresh scan when --offset is greater than zero.")
+    if args.command in ("reply", "tag", "close") and not re.fullmatch(r"[0-9a-f]{64}", args.snapshot):
+        cli.error("Use a snapshot returned by scan.")
     try:
         if args.command == "reply":
             raw_content = sys.stdin.buffer.read(REPLY_MAX_INPUT_BYTES + 1)
@@ -1065,8 +1513,6 @@ def main():
             content = raw_content.decode("utf-8")
             if not content.strip():
                 raise DiscordError("Provide a non-empty reply via UTF-8 stdin.")
-            if not re.fullmatch(r"[0-9a-f]{64}", args.snapshot):
-                raise DiscordError("Use a snapshot returned by scan.")
         forum = Forum(Discord(load_token()), FORUM_ID)
         if args.command == "check":
             result = {"forum_id": forum.id, "bot_id": forum.bot_id, "active_open_threads": len(forum.active())}
@@ -1080,6 +1526,10 @@ def main():
                 content,
                 ping_message_id=args.ping,
             )
+        elif args.command == "tag":
+            result = forum.tag(args.thread, args.snapshot, args.tag)
+        elif args.command == "close":
+            result = forum.close(args.thread, args.snapshot)
         else:
             result = forum.screenshot(args.thread, args.message, args.attachment)
     except (DiscordError, UnicodeError) as exc:

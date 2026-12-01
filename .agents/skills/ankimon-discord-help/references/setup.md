@@ -1,11 +1,11 @@
 # Ankimon Discord help bot
 
-This Codex workflow runs each time a maintainer invokes it. Codex researches questions using the checked-out release and public sources. The Discord bot account reads the configured forum and posts replies in the original threads. Run it from a Codex session with Python 3.9 or later and HTTPS access to `discord.com`.
+This Codex workflow runs each time a maintainer invokes it. Codex researches questions using the checked-out release and public sources. The Discord bot account reads the configured forum and posts replies in the original threads and closes completed posts. Run it from a Codex session with Python 3.9 or later and HTTPS access to `discord.com`.
 
 ## Connect the Discord bot
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an app for Ankimon Help or select a dedicated existing app. In **Bot**, enable **Message Content Intent** and copy the bot token.
-2. Install the app to the server using **Guild Install** with the `bot` scope. In the help forum, grant the bot **View Channel**, **Read Message History**, and **Send Messages in Threads**. Restrict the bot's channel access to the help forum. [Discord thread permissions](https://docs.discord.com/developers/topics/permissions#inherited-permissions-threads) The workflow is configured for forum `1511268531369545869`.
+2. Install the app to the server using **Guild Install** with the `bot` scope. In the help forum, grant the bot **View Channel**, **Read Message History**, **Send Messages in Threads**, and **Manage Threads**. Restrict the bot's channel access to the help forum. [Discord thread permissions](https://docs.discord.com/developers/topics/permissions#inherited-permissions-threads) The workflow is configured for forum `1511268531369545869`.
 3. Store the token outside the checkout. A Codex process started with `ANKIMON_DISCORD_BOT_TOKEN` in its environment will use that token. To use a local token file, create it with access limited to your account before writing the secret. Keep the token out of chat.
 
    **Windows PowerShell**
@@ -69,11 +69,11 @@ python .agents/skills/ankimon-discord-help/scripts/discord_help.py scan --limit 
 
 ## Run a support batch
 
-From this repository's Codex workspace, say **“Use `$ankimon-discord-help` for a dry run on the three most recent help posts.”** For a live run, say **“Use `$ankimon-discord-help` and post verified answers.”** You can ask for a single active thread by providing its ID. The skill is defined in [`SKILL.md`](../SKILL.md).
+From this repository's Codex workspace, say **“Use `$ankimon-discord-help` for a dry run on the three most recent help posts.”** For a live run, say **“Use `$ankimon-discord-help` for a live support batch.”** You can ask for a single thread by providing its ID. The skill is defined in [`SKILL.md`](../SKILL.md).
 
-By default, a run inspects up to eight active threads in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped at 12,000 tokens per batch and 3,500 per thread using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
+By default, a run inspects up to eight queued posts in recent activity order and reads at most 50 recent messages per thread plus the original post when needed. Scan output is capped at 12,000 tokens per batch and 3,500 per thread using the UTF-8 byte size of the JSON as a conservative ceiling. Messages that do not fit are omitted and the scan flags incomplete history. Adjust `--history-tokens`, `--thread-tokens`, and `--limit` when a batch needs a different budget. To continue a batch, pass its `next_offset` as `--offset` and its `order_token` as `--order-token`. An order change requires a fresh scan.
 
-After the initial scan, Codex handles each thread in turn and aims to answer it fully in one reply. A live run sends each verified answer or essential clarification as soon as it is ready. A dry run presents the drafts together. Threads that require further investigation or encounter a thread-specific error are set aside so the rest of the batch can continue.
+After the initial scan, Codex handles each post in turn. It aims to answer open questions fully in one reply and close posts whose support issue is clearly complete. A live run sends each verified answer or essential clarification as soon as it is ready. A dry run presents the drafts and proposed closures together. Threads that require further investigation or encounter a thread-specific error are set aside so the rest of the batch can continue.
 
 Scan output uses speaker labels such as `original poster` and `member 1` in place of Discord account names. It also labels staff using the configured admin account ID and Discord's current server role assignments. GitHub actions require a separate request from the maintainer running the batch.
 
@@ -81,7 +81,9 @@ The `reply` command posts ordinary messages in the original thread. It takes a f
 
 To notify one participant in a live reply, add `--ping MESSAGE_ID` using a message they wrote in that thread. The helper inserts the user mention and allows that single notification in the first post. [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
 
-The helper skips archived, locked, and resolved-tagged threads. It filters other bots and webhooks out of the conversation history. A reply from the help bot prevents another reply until a newer human message appears. The helper checks the latest message history again before posting, so a draft against a changed thread needs a fresh scan of that thread.
+The default queue includes active and archived posts. It excludes posts whose archive state and `resolved` tag both indicate completion. Use `scan --tag TAG` to inspect a particular tag, including matching completed posts. A reopened post with `resolved` returns to the default queue. The helper filters other bots and webhooks out of the conversation history. It offers a reply only for an eligible human message and checks the latest thread state before acting. Sending a reply to an unlocked post archived by inactivity reopens it in Discord. Closure preserves the existing lock state.
+
+On a live run, the `close` command adds `resolved` and archives a post once the conversation shows the support issue is complete. The `tag` command adds an existing forum tag on explicit maintainer direction. Both preserve current tags, require a fresh scan snapshot, and use the bot's **Manage Threads** permission. Discord requires reopening archived posts before editing their tags. The helper checks for new activity after reopening and archives the post again when it can apply the change safely. [Discord thread editing](https://docs.discord.com/developers/topics/threads#editing--deleting-threads)
 
 ## Inspect screenshots
 
