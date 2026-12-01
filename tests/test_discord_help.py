@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 from io import BytesIO
 import json
@@ -110,6 +111,7 @@ class FakeDiscord:
         self.posts = []
         self.post_attempts = []
         self.fail_post_at = None
+        self.post_content_override = None
         self.member_roles = {}
         self.member_responses = {}
         self.member_errors = {}
@@ -147,7 +149,13 @@ class FakeDiscord:
                 raise help_cli.DiscordError("simulated Discord write failure")
             self.posts.append(body)
             message_id = str(int(NEXT_MESSAGE) + len(self.posts) - 1)
-            self.messages.append(make_message(message_id, body["content"], BOT))
+            response_content = (
+                self.post_content_override
+                if self.post_content_override is not None
+                else body["content"]
+            )
+            posted_message = make_message(message_id, response_content, BOT)
+            self.messages.append(posted_message)
             return self.messages[-1]
         if path.startswith(f"/guilds/{GUILD}/members/"):
             author_id = path.rsplit("/", 1)[1]
@@ -412,8 +420,12 @@ class DiscordHelpTests(unittest.TestCase):
         ))
         self.discord.screenshot_bytes = b"x" * (5 * 1024 * 1024 + 1)
 
-        with self.assertRaises(help_cli.DiscordError):
-            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+        with patch.dict(sys.modules, {"PIL": None}):
+            with self.assertRaisesRegex(
+                help_cli.DiscordError,
+                r"^The selected screenshot is empty or exceeds 5 MiB\.$",
+            ):
+                self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
 
         self.assertEqual(self.discord.screenshot_downloads, [attachment["url"]])
 
@@ -541,6 +553,147 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertLessEqual(help_cli.size(roomy) + 1, 3500)
         self.assertEqual(self.discord.member_requests, [HUMAN])
 
+    def test_scan_offset_requires_hash_of_current_ordered_thread_ids(self):
+        thread_ids = [THREAD, "100000000000000009", "100000000000000010"]
+        ordered_threads = [make_thread(thread_id=thread_id) for thread_id in thread_ids]
+        token = hashlib.sha256(
+            help_cli.encode(thread_ids).encode("utf-8")
+        ).hexdigest()
+
+        def view(thread, _budget):
+            return {"thread_id": thread["id"]}
+
+        with patch.object(self.forum, "active", return_value=ordered_threads), patch.object(
+            self.forum, "view", side_effect=view
+        ):
+            initial = help_cli.scan(
+                self.forum,
+                help_cli.parser().parse_args(["scan", "--limit", "3"]),
+            )
+            self.assertEqual(initial["order_token"], token)
+            self.assertRegex(initial["order_token"], r"^[0-9a-f]{64}$")
+
+            with self.assertRaisesRegex(
+                help_cli.DiscordError,
+                "Use --order-token returned by a fresh scan when --offset is greater than zero.",
+            ):
+                help_cli.scan(
+                    self.forum,
+                    help_cli.parser().parse_args(["scan", "--offset", "1"]),
+                )
+
+            next_page = help_cli.scan(
+                self.forum,
+                help_cli.parser().parse_args([
+                    "scan", "--offset", "1", "--order-token", token, "--limit", "1",
+                ]),
+            )
+            self.assertEqual(
+                [item["thread_id"] for item in next_page["threads"]],
+                [thread_ids[1]],
+            )
+
+        changed_order = [ordered_threads[1], ordered_threads[0], ordered_threads[2]]
+        with patch.object(self.forum, "active", return_value=changed_order), patch.object(
+            self.forum, "view", side_effect=view
+        ):
+            with self.assertRaisesRegex(
+                help_cli.DiscordError,
+                "Thread activity order changed; restart from offset 0 to get a fresh order_token.",
+            ):
+                help_cli.scan(
+                    self.forum,
+                    help_cli.parser().parse_args([
+                        "scan", "--offset", "1", "--order-token", token,
+                    ]),
+                )
+
+    def test_aggregate_scan_keeps_successes_and_records_one_thread_error(self):
+        thread_ids = ["100000000000000009", THREAD, "100000000000000010"]
+        threads = [make_thread(thread_id=thread_id) for thread_id in thread_ids]
+
+        def view(thread, _budget):
+            if thread["id"] == THREAD:
+                raise help_cli.DiscordError("history unavailable")
+            return {"thread_id": thread["id"]}
+
+        with patch.object(self.forum, "active", return_value=threads), patch.object(
+            self.forum, "view", side_effect=view
+        ):
+            result = help_cli.scan(
+                self.forum,
+                help_cli.parser().parse_args(["scan", "--limit", "3"]),
+            )
+
+        self.assertEqual(
+            [item["thread_id"] for item in result["threads"]],
+            [thread_ids[0], thread_ids[2]],
+        )
+        self.assertEqual(
+            result["errors"],
+            [{"thread_id": THREAD, "error": "history unavailable"}],
+        )
+
+        with patch.object(self.forum, "view", side_effect=view):
+            with self.assertRaisesRegex(help_cli.DiscordError, "history unavailable"):
+                help_cli.scan(
+                    self.forum,
+                    help_cli.parser().parse_args(["scan", "--thread", THREAD]),
+                )
+
+    def test_minimum_history_and_thread_token_budgets_report_envelope_overhead(self):
+        args = help_cli.parser().parse_args([
+            "scan", "--history-tokens", "768", "--thread-tokens", "768",
+        ])
+
+        with patch.object(self.forum, "view") as view:
+            with self.assertRaisesRegex(
+                help_cli.DiscordError,
+                r"History budget too small to inspect one thread; need at least \d+ tokens "
+                r"\(includes the scan envelope and 768-token thread reserve\)\.",
+            ):
+                help_cli.scan(self.forum, args)
+
+        view.assert_not_called()
+
+    def test_scan_budget_boundary_accounts_for_final_inspected_count_and_cursor(self):
+        thread_ids = [str(int(THREAD) + offset) for offset in range(10)]
+        threads = [make_thread(thread_id=thread_id) for thread_id in thread_ids]
+        order_token = hashlib.sha256(
+            help_cli.encode(thread_ids).encode("utf-8")
+        ).hexdigest()
+        expected_result = {
+            "threads": [
+                {"thread_id": thread_id, "text": ""}
+                for thread_id in thread_ids[:-1]
+            ] + [{"thread_id": thread_ids[-1], "text": ""}],
+            "next_offset": None,
+            "inspected": 10,
+            "order_token": order_token,
+            "errors": [],
+        }
+        padding = 1600 - 1 - help_cli.size(expected_result)
+        self.assertGreaterEqual(padding, 0)
+
+        def view(thread, _budget):
+            text = "x" * padding if thread["id"] == thread_ids[-1] else ""
+            return {"thread_id": thread["id"], "text": text}
+
+        with patch.object(self.forum, "active", return_value=threads), patch.object(
+            self.forum, "view", side_effect=view
+        ):
+            result = help_cli.scan(
+                self.forum,
+                help_cli.parser().parse_args([
+                    "scan", "--limit", "10", "--history-tokens", "1600",
+                    "--thread-tokens", "1600",
+                ]),
+            )
+
+        self.assertEqual(result["inspected"], 10)
+        self.assertIsNone(result["next_offset"])
+        self.assertLessEqual(help_cli.size(result) + 1, 1600)
+
     def test_ignored_bot_and_webhook_arrivals_after_scan_do_not_block_reply(self):
         view = self.forum.view(self.discord.thread, 3500)
         other_bot = make_message(str(int(NEXT_MESSAGE) + 1), "Other bot message.", OTHER_BOT)
@@ -592,6 +745,28 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertIsNone(self.forum.view(self.discord.thread, 3500))
         with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
+        self.assertEqual(len(self.discord.posts), 1)
+
+    def test_single_part_nonce_reused_for_different_content_requires_rescanning(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.post_content_override = "A different existing draft."
+
+        with self.assertRaisesRegex(
+            help_cli.DiscordError,
+            "reused nonce and different content; rescan before retrying",
+        ):
+            self.forum.reply(
+                THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves."
+            )
+
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertEqual(self.discord.posts[0]["nonce"], view["reply_to"])
+        self.assertEqual(self.discord.messages[-1]["content"], "A different existing draft.")
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
+            self.forum.reply(
+                THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves."
+            )
         self.assertEqual(len(self.discord.posts), 1)
 
     def test_split_prefers_paragraph_boundaries_and_reconstructs_exactly(self):
@@ -657,6 +832,17 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertTrue(any(part.startswith("```python\n") for part in parts[1:]))
         self.assertTrue(parts[-1].endswith("```\nDone."))
 
+    def test_split_keeps_long_fence_boundary_case_in_four_safely_fenced_parts(self):
+        content = "```\n" + "a" * 1975 + "\n" + "b" * 5991 + "\n```"
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertEqual(len(parts), 4)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        self.assertTrue(all(part.count("```") == 2 for part in parts))
+        self.assertTrue(all(part.startswith("```\n") for part in parts))
+        self.assertTrue(all(part.endswith("```") for part in parts))
+
     def test_multipart_reply_preserves_text_nonces_and_duplicate_guard(self):
         view = self.forum.view(self.discord.thread, 3500)
         content = "word " * 600
@@ -691,6 +877,18 @@ class DiscordHelpTests(unittest.TestCase):
         content = "x" * 8001
 
         with self.assertRaises(help_cli.DiscordError):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
+
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.post_attempts, [])
+
+    def test_oversized_markdown_link_is_rejected_before_posting(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        content = "[guide](https://example.com/" + "x" * 2048 + ")"
+
+        with self.assertRaisesRegex(
+            help_cli.DiscordError, "Markdown link is too long to keep intact"
+        ):
             self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
 
         self.assertEqual(self.discord.posts, [])

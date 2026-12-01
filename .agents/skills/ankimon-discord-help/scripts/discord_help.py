@@ -166,7 +166,7 @@ def _markdown_link_spans(content):
     return spans
 
 
-def _reply_boundaries(content):
+def _reply_boundaries(content, link_spans=None):
     """Return preferred cut positions and positions inside indivisible Markdown tokens."""
     priorities = {}
 
@@ -181,7 +181,9 @@ def _reply_boundaries(content):
             add(offset + 1, 3)  # line boundary
 
     inside_link = [False] * (len(content) + 1)
-    for start, end in _markdown_link_spans(content):
+    if link_spans is None:
+        link_spans = _markdown_link_spans(content)
+    for start, end in link_spans:
         add(start, 2)
         add(end, 2)
         for offset in range(start + 1, end):
@@ -219,7 +221,8 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         units.append(units[-1] + (2 if ord(character) > 0xFFFF else 1))
 
     fence_states, marker_interiors = _fence_layout(content)
-    priorities, inside_link = _reply_boundaries(content)
+    link_spans = _markdown_link_spans(content)
+    priorities, inside_link = _reply_boundaries(content, link_spans)
     candidates_by_priority = {}
     for offset, priority in priorities.items():
         candidates_by_priority.setdefault(priority, []).append(offset)
@@ -240,58 +243,94 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         suffix = suffix_for(end, state)
         return prefix_units + units[end] - units[start] + _utf16_units(suffix) <= limit
 
-    parts = []
-    start = 0
-    while start < len(content):
+    for link_start, link_end in link_spans:
+        prefix_units = _utf16_units(prefix_for(fence_states[link_start]))
+        suffix_units = _utf16_units(suffix_for(link_end, fence_states[link_end]))
+        if units[link_end] - units[link_start] + prefix_units + suffix_units > limit:
+            raise DiscordError(
+                "A Markdown link is too long to keep intact; shorten the URL or use plain text."
+            )
+
+    def plan(start, slots, memo):
+        if start >= len(content):
+            return ()
         prefix = prefix_for(fence_states[start])
         prefix_units = _utf16_units(prefix)
         if prefix_units >= limit:
             raise DiscordError("A Markdown code-fence opening line is too long to split safely.")
 
         if fits(start, len(content), prefix_units):
-            end = len(content)
-        else:
-            end = None
-            for priority in sorted(candidates_by_priority, reverse=True):
-                feasible = [
-                    offset
-                    for offset in candidates_by_priority[priority]
-                    if start < offset <= len(content)
+            return (len(content),)
+        if slots <= 1:
+            return None
+
+        key = (start, slots)
+        if key in memo:
+            return memo[key]
+
+        remainder_units = units[len(content)] - units[start]
+        choices = []
+        for priority in sorted(candidates_by_priority, reverse=True):
+            for offset in candidates_by_priority[priority]:
+                if (
+                    start < offset < len(content)
                     and not marker_interiors[offset]
                     and not inside_link[offset]
-                    and units[len(content)] - units[offset]
-                    <= (max_parts - len(parts) - 1) * limit
+                    and remainder_units - (units[offset] - units[start]) <= (slots - 1) * limit
                     and fits(start, offset, prefix_units)
-                ]
-                if feasible:
-                    end = max(feasible)
-                    break
+                ):
+                    choices.append((priority, offset))
+        choices.sort(key=lambda choice: (choice[0], choice[1]), reverse=True)
+        tried = set()
+        for _priority, offset in choices:
+            tried.add(offset)
+            tail = plan(offset, slots - 1, memo)
+            if tail is not None:
+                memo[key] = (offset, *tail)
+                return memo[key]
 
-            if end is None:
-                hard_end = None
-                for offset in range(start + 1, len(content) + 1):
-                    if units[offset] - units[start] + prefix_units > limit:
-                        break
-                    if marker_interiors[offset] or not fits(start, offset, prefix_units):
-                        continue
-                    hard_end = offset
-                if hard_end is None:
-                    if any(marker_interiors[offset] for offset in range(start + 1, min(len(content), start + limit + 2) + 1)):
-                        raise DiscordError("A Markdown code-fence marker line is too long to split safely.")
-                    raise DiscordError("A Markdown code-fence opening line is too long to split safely.")
-                end = hard_end
+        # A preferred boundary can leave a tail that only appears to fit when
+        # synthetic fence wrappers are ignored. Try the latest safe hard cuts
+        # too, so one part can absorb more text before the continuation is
+        # planned with its actual fence prefixes and suffixes.
+        max_end = start + 1
+        while max_end <= len(content):
+            if units[max_end] - units[start] + prefix_units > limit:
+                break
+            max_end += 1
+        for offset in range(max_end - 1, start, -1):
+            if (
+                offset in tried
+                or marker_interiors[offset]
+                or inside_link[offset]
+                or remainder_units - (units[offset] - units[start]) > (slots - 1) * limit
+                or not fits(start, offset, prefix_units)
+            ):
+                continue
+            tail = plan(offset, slots - 1, memo)
+            if tail is not None:
+                memo[key] = (offset, *tail)
+                return memo[key]
 
+        memo[key] = None
+        return None
+
+    ends = plan(0, max_parts, {})
+    if ends is None:
+        raise DiscordError(
+            f"Reply is too long; it needs more than {max_parts} messages "
+            f"({limit} UTF-16 code units each)."
+        )
+
+    parts = []
+    start = 0
+    for end in ends:
         state = fence_states[end]
         suffix = suffix_for(end, state)
-        part = prefix + content[start:end] + suffix
+        part = prefix_for(fence_states[start]) + content[start:end] + suffix
         if _utf16_units(part) > limit:
             raise DiscordError("Could not split the reply within Discord's 2,000 UTF-16 code-unit limit.")
         parts.append(part)
-        if len(parts) > max_parts:
-            raise DiscordError(
-                f"Reply is too long; it needs more than {max_parts} messages "
-                f"({limit} UTF-16 code units each)."
-            )
         start = end
 
     return parts
@@ -364,16 +403,16 @@ def validate_screenshot_cdn_url(url, thread_id=None, attachment_id=None):
 
 def normalize_screenshot(data, content_type):
     """Decode one bounded image and encode a metadata-free, resized PNG."""
-    try:
-        from PIL import Image, ImageOps
-    except ImportError:
-        raise DiscordError("Pillow is required to process screenshots. Install Pillow in this Python environment.") from None
-
     if not isinstance(data, bytes) or not data or len(data) > SCREENSHOT_MAX_BYTES:
         raise DiscordError("The selected screenshot is empty or exceeds 5 MiB.")
     expected_format = SCREENSHOT_FORMATS.get(content_type)
     if expected_format is None:
         raise DiscordError("Only PNG, JPEG, and WebP attachments are supported.")
+
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        raise DiscordError("Pillow is required to process screenshots. Install Pillow in this Python environment.") from None
 
     try:
         with warnings.catch_warnings():
@@ -631,7 +670,12 @@ class Forum:
                     role = "maintainer"
                 elif MODERATOR_ROLE_ID in roles:
                     role = "moderator"
-        except (DiscordError, ValueError):
+        except DiscordError as exc:
+            if exc.status == 401:
+                raise
+            # A transient member lookup must not prevent the rest of the scan.
+            role = None
+        except ValueError:
             # A transient member lookup must not prevent the rest of the scan.
             role = None
         self.author_role_cache[author_id] = role
@@ -667,12 +711,7 @@ class Forum:
         return None
 
     def view(self, thread, budget):
-        try:
-            messages, history_incomplete = self.read(thread)
-        except DiscordError as exc:
-            if exc.status == 404:
-                return None  # The thread was deleted after the active-thread listing.
-            raise
+        messages, history_incomplete = self.read(thread)
         target = self.candidate(
             messages, thread_id=thread["id"], history_incomplete=history_incomplete
         )
@@ -770,16 +809,15 @@ class Forum:
                 })
                 if not isinstance(result, dict) or not isinstance(result.get("id"), str):
                     raise DiscordError("Discord did not return a message ID for this reply part.")
-                if len(parts) > 1:
-                    returned_content = result.get("content")
-                    if (
-                        not isinstance(returned_content, str)
-                        or _normalize_line_endings(returned_content).strip()
-                        != _normalize_line_endings(part).strip()
-                    ):
-                        raise DiscordError(
-                            "Discord returned a reply with a reused nonce and different content; rescan before retrying."
-                        )
+                returned_content = result.get("content")
+                if (
+                    not isinstance(returned_content, str)
+                    or _normalize_line_endings(returned_content).strip()
+                    != _normalize_line_endings(part).strip()
+                ):
+                    raise DiscordError(
+                        "Discord returned a reply with a reused nonce and different content; rescan before retrying."
+                    )
             except DiscordError as exc:
                 if not posted_parts:
                     raise
@@ -833,6 +871,17 @@ class Forum:
         return write_screenshot_temp(png, width, height)
 
 
+def _thread_order_token(threads):
+    ordered_ids = [thread["id"] for thread in threads]
+    return hashlib.sha256(encode(ordered_ids).encode("utf-8")).hexdigest()
+
+
+def _scan_error_text(exc):
+    text = "".join(character if character.isprintable() else " " for character in str(exc))
+    raw = text.encode("utf-8", "replace")[:128]
+    return raw.decode("utf-8", "ignore") or "Thread could not be read."
+
+
 def scan(forum, args):
     if args.thread:
         thread = forum.discord.request(f"/channels/{args.thread}")
@@ -842,16 +891,54 @@ def scan(forum, args):
     else:
         threads = forum.active()
     start = args.offset
-    result = {"threads": [], "next_offset": None, "inspected": 0}
+    order_token = _thread_order_token(threads)
+    if start > 0:
+        supplied_token = getattr(args, "order_token", None)
+        if not isinstance(supplied_token, str) or not re.fullmatch(r"[0-9a-f]{64}", supplied_token):
+            raise DiscordError(
+                "Use --order-token returned by a fresh scan when --offset is greater than zero."
+            )
+        if supplied_token != order_token:
+            raise DiscordError(
+                "Thread activity order changed; restart from offset 0 to get a fresh order_token."
+            )
+
+    result = {
+        "threads": [],
+        "errors": [],
+        "next_offset": None,
+        "inspected": 0,
+        "order_token": order_token,
+    }
     for index in range(start, min(len(threads), start + args.limit)):
-        result["next_offset"] = index + 1 if index + 1 < len(threads) else None
-        result["inspected"] += 1
-        remaining = args.history_tokens - size(result) - 3
+        next_offset = index + 1 if index + 1 < len(threads) else None
+        projected = dict(
+            result,
+            next_offset=next_offset,
+            inspected=result["inspected"] + 1,
+        )
+        remaining = args.history_tokens - size(projected) - 3
         if remaining < 768:
-            result["inspected"] -= 1
+            if result["inspected"] == 0:
+                minimum_budget = size(projected) + 3 + 768
+                raise DiscordError(
+                    "History budget too small to inspect one thread; need at least "
+                    f"{minimum_budget} tokens (includes the scan envelope and 768-token thread reserve)."
+                )
             result["next_offset"] = index
             break
-        view = forum.view(threads[index], min(args.thread_tokens, remaining))
+        result["next_offset"] = next_offset
+        result["inspected"] += 1
+        try:
+            view = forum.view(threads[index], min(args.thread_tokens, remaining))
+        except DiscordError as exc:
+            if args.thread or exc.status == 401:
+                raise
+            result["errors"].append({
+                "thread_id": threads[index]["id"],
+                "error": _scan_error_text(exc),
+            })
+            continue
         if view is not None:
             result["threads"].append(view)
     return result
@@ -871,6 +958,7 @@ def parser():
     read.add_argument("--thread", type=snowflake, help="Read one active thread in the forum.")
     read.add_argument("--limit", type=int, default=8, help="Maximum threads to inspect (default: 8).")
     read.add_argument("--offset", type=int, default=0, help="Start this many threads into the activity order.")
+    read.add_argument("--order-token", help="Order token returned by the scan before this offset.")
     read.add_argument("--history-tokens", type=int, default=12000, help="Conservative token ceiling for the complete batch.")
     read.add_argument("--thread-tokens", type=int, default=3500, help="Conservative token ceiling for one transcript.")
     reply = commands.add_parser(
@@ -895,6 +983,10 @@ def main():
         or not 768 <= args.thread_tokens <= args.history_tokens <= 100000
     ):
         cli.error("Use 1–25 threads, a nonnegative offset, and 768 <= thread tokens <= batch tokens <= 100000.")
+    if args.command == "scan" and args.offset > 0 and (
+        not isinstance(args.order_token, str) or not re.fullmatch(r"[0-9a-f]{64}", args.order_token)
+    ):
+        cli.error("Use --order-token returned by a fresh scan when --offset is greater than zero.")
     try:
         if args.command == "reply":
             raw_content = sys.stdin.buffer.read(REPLY_MAX_INPUT_BYTES + 1)
@@ -908,7 +1000,6 @@ def main():
                 raise DiscordError("Provide a non-empty reply via UTF-8 stdin.")
             if not re.fullmatch(r"[0-9a-f]{64}", args.snapshot):
                 raise DiscordError("Use a snapshot returned by scan.")
-            split_reply_content(content)
         forum = Forum(Discord(load_token()), FORUM_ID)
         if args.command == "check":
             result = {"forum_id": forum.id, "bot_id": forum.bot_id, "active_open_threads": len(forum.active())}
