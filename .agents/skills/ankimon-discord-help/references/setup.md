@@ -79,6 +79,8 @@ Scan output uses speaker labels such as `original poster` and `member 1` in plac
 
 The `reply` command posts ordinary messages in the original thread. It takes a full answer and splits it into up to four messages of at most 2,000 UTF-16 code units each. If sending stops partway, the helper reports the confirmed links and the delivery error so the maintainer can see what reached the thread.
 
+To notify one participant in a live reply, add `--ping MESSAGE_ID` using a message they wrote in that thread. The helper inserts the user mention and allows that single notification in the first post. [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
+
 The helper skips archived, locked, and resolved-tagged threads. It filters other bots and webhooks out of the conversation history. A reply from the help bot prevents another reply until a newer human message appears. The helper checks the latest message history again before posting, so a draft against a changed thread needs a fresh scan of that thread.
 
 ## Inspect screenshots

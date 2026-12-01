@@ -203,18 +203,28 @@ def _reply_boundaries(content, link_spans=None):
     return priorities, inside_link
 
 
-def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PARTS):
+def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PARTS, *, first_prefix=""):
     """Split a reply into bounded Markdown-safe Discord message parts."""
     if not isinstance(content, str):
         raise DiscordError("Reply text must be a string.")
+    if not isinstance(first_prefix, str):
+        raise DiscordError("Reply prefix must be a string.")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise DiscordError("The Discord message limit must be a positive integer.")
     if isinstance(max_parts, bool) or not isinstance(max_parts, int) or max_parts < 1:
         raise DiscordError("The maximum reply part count must be a positive integer.")
 
-    content = _normalize_line_endings(content)
+    first_prefix = _normalize_line_endings(first_prefix)
+    content = first_prefix + _normalize_line_endings(content)
     if not content:
         raise DiscordError("Provide a non-empty reply.")
+
+    first_body_offset = len(first_prefix)
+    while first_body_offset < len(content) and content[first_body_offset].isspace():
+        first_body_offset += 1
+    first_chunk_min_end = (
+        first_body_offset + 1 if first_body_offset < len(content) else len(content) + 1
+    )
 
     units = [0]
     for character in content:
@@ -274,6 +284,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
             for offset in candidates_by_priority[priority]:
                 if (
                     start < offset < len(content)
+                    and (start != 0 or offset >= first_chunk_min_end)
                     and not marker_interiors[offset]
                     and not inside_link[offset]
                     and remainder_units - (units[offset] - units[start]) <= (slots - 1) * limit
@@ -301,6 +312,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         for offset in range(max_end - 1, start, -1):
             if (
                 offset in tried
+                or (start == 0 and offset < first_chunk_min_end)
                 or marker_interiors[offset]
                 or inside_link[offset]
                 or remainder_units - (units[offset] - units[start]) > (slots - 1) * limit
@@ -710,6 +722,39 @@ class Forum:
                         return message
         return None
 
+    def _ping_user_id(self, messages, thread_id, message_id):
+        if not isinstance(message_id, str) or re.fullmatch(r"[1-9][0-9]{16,19}", message_id) is None:
+            raise DiscordError("The ping target must be a message ID from this thread's fresh history.")
+
+        selected = next(
+            (message for message in messages
+             if isinstance(message, dict) and message.get("id") == message_id),
+            None,
+        )
+        author = selected.get("author") if isinstance(selected, dict) else None
+        author_id = author.get("id") if isinstance(author, dict) else None
+        message_type = selected.get("type") if isinstance(selected, dict) else None
+        if (
+            not isinstance(selected, dict)
+            or not isinstance(selected.get("id"), str)
+            or re.fullmatch(r"[1-9][0-9]{16,19}", selected["id"]) is None
+            or selected.get("channel_id") != thread_id
+            or isinstance(message_type, bool)
+            or not isinstance(message_type, int)
+            or message_type not in (0, 19, 20)
+            or selected.get("webhook_id")
+            or not isinstance(author, dict)
+            or not isinstance(author_id, str)
+            or re.fullmatch(r"[1-9][0-9]{16,19}", author_id) is None
+            or author.get("bot")
+            or author_id == self.bot_id
+        ):
+            raise DiscordError(
+                "The ping target must be a recent human message (type 0, 19, or 20) "
+                "from this thread. Choose its message ID from a fresh scan."
+            )
+        return author_id
+
     def view(self, thread, budget):
         messages, history_incomplete = self.read(thread)
         target = self.candidate(
@@ -782,9 +827,11 @@ class Forum:
         result["messages"].sort(key=lambda message: int(message["id"]))
         return result if size(result) + 1 <= budget else None
 
-    def reply(self, thread_id, message_id, snapshot, content):
-        # Split and validate the complete answer before the first Discord write.
-        parts = split_reply_content(content)
+    def reply(self, thread_id, message_id, snapshot, content, *, ping_message_id=None):
+        # Keep the default path's full preflight before any network activity. A ping
+        # needs fresh history to resolve its recipient, so split that variant after
+        # the stale-snapshot check but still before the first Discord write.
+        parts = split_reply_content(content) if ping_message_id is None else None
         thread = self.discord.request(f"/channels/{thread_id}")
         if not self.is_open(thread):
             raise DiscordError("This thread is outside the configured forum, closed, or locked.")
@@ -795,14 +842,29 @@ class Forum:
         if target is None or target["id"] != message_id or self.snapshot(thread, messages) != snapshot:
             raise DiscordError("The thread changed or already has a bot reply. Rescan before posting.")
 
+        ping_user_id = None
+        if ping_message_id is not None:
+            ping_user_id = self._ping_user_id(messages, thread_id, ping_message_id)
+            mention = f"<@{ping_user_id}>"
+            parts = split_reply_content(content, first_prefix=f"{mention}\n")
+            if parts[0].strip() == mention:
+                raise DiscordError(
+                    "The ping would be sent alone; shorten the opening of your reply so some text fits with the mention."
+                )
+
         posted_parts = []
         delivery_error = None
         for part_index, part in enumerate(parts):
             nonce = message_id if part_index == 0 else f"{message_id}-{part_index}"
+            allowed_mentions = (
+                {"users": [ping_user_id], "replied_user": False}
+                if ping_user_id is not None and part_index == 0
+                else {"parse": [], "replied_user": False}
+            )
             try:
                 result = self.discord.request(f"/channels/{thread_id}/messages", body={
                     "content": part,
-                    "allowed_mentions": {"parse": [], "replied_user": False},
+                    "allowed_mentions": allowed_mentions,
                     "flags": 4,  # SUPPRESS_EMBEDS
                     "nonce": nonce,
                     "enforce_nonce": True,
@@ -968,6 +1030,11 @@ def parser():
     reply.add_argument("--thread", type=snowflake, required=True)
     reply.add_argument("--message", type=snowflake, required=True)
     reply.add_argument("--snapshot", required=True)
+    reply.add_argument(
+        "--ping",
+        type=snowflake,
+        help="Mention the author of a message in the thread's fresh history.",
+    )
     screenshot = commands.add_parser("screenshot", help="Fetch one verified thread attachment as a normalized temporary PNG.")
     screenshot.add_argument("--thread", type=snowflake, required=True)
     screenshot.add_argument("--message", type=snowflake, required=True)
@@ -1006,7 +1073,13 @@ def main():
         elif args.command == "scan":
             result = scan(forum, args)
         elif args.command == "reply":
-            result = forum.reply(args.thread, args.message, args.snapshot, content)
+            result = forum.reply(
+                args.thread,
+                args.message,
+                args.snapshot,
+                content,
+                ping_message_id=args.ping,
+            )
         else:
             result = forum.screenshot(args.thread, args.message, args.attachment)
     except (DiscordError, UnicodeError) as exc:

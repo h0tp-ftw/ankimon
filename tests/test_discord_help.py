@@ -706,6 +706,117 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertIn(NEXT_MESSAGE, posted["posted"])
         self.assertEqual(len(self.discord.posts), 1)
 
+    def test_reply_cli_accepts_ping_message_id(self):
+        args = help_cli.parser().parse_args([
+            "reply", "--thread", THREAD, "--message", NEXT_MESSAGE,
+            "--snapshot", "snapshot", "--ping", THREAD,
+        ])
+
+        self.assertEqual(args.command, "reply")
+        ping_argument = vars(args).get("ping", vars(args).get("ping_message_id"))
+        self.assertEqual(ping_argument, THREAD)
+
+    def test_ping_selects_recent_author_and_limits_mentions(self):
+        later_id = str(int(NEXT_MESSAGE) + 1)
+        self.discord.messages.append(make_message(
+            later_id, "I have a separate question.", HUMAN_TWO
+        ))
+        view = self.forum.view(self.discord.thread, 3500)
+        content = (
+            "@everyone @here <@&100000000000000099> "
+            f"<@{HUMAN_TWO}>\nSelect four distinct moves."
+        )
+
+        self.forum.reply(
+            THREAD, view["reply_to"], view["snapshot"], content,
+            ping_message_id=THREAD,
+        )
+
+        self.assertEqual(view["reply_to"], later_id)
+        self.assertEqual(
+            self.discord.posts[0]["content"], f"<@{HUMAN}>\n{content}"
+        )
+        self.assertEqual(
+            self.discord.posts[0]["allowed_mentions"],
+            {"users": [HUMAN], "replied_user": False},
+        )
+
+    def test_ping_multipart_reply_mentions_only_in_first_part(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        content = "word " * 600
+
+        self.forum.reply(
+            THREAD, view["reply_to"], view["snapshot"], content,
+            ping_message_id=THREAD,
+        )
+
+        posts = self.discord.posts
+        self.assertGreater(len(posts), 1)
+        self.assertEqual(
+            "".join(post["content"] for post in posts),
+            f"<@{HUMAN}>\n{content}",
+        )
+        self.assertEqual(
+            posts[0]["allowed_mentions"],
+            {"users": [HUMAN], "replied_user": False},
+        )
+        for post in posts[1:]:
+            with self.subTest(nonce=post["nonce"]):
+                self.assertEqual(
+                    post["allowed_mentions"], {"parse": [], "replied_user": False}
+                )
+                self.assertNotIn(f"<@{HUMAN}>", post["content"])
+
+    def test_ping_rejects_unknown_or_ineligible_messages_before_posting(self):
+        latest_id = str(int(NEXT_MESSAGE) + 10)
+        unknown_id = str(int(NEXT_MESSAGE) + 99)
+
+        bot_message = make_message(
+            str(int(NEXT_MESSAGE) + 1), "A bot message.", BOT
+        )
+        webhook_message = make_message(
+            str(int(NEXT_MESSAGE) + 2), "A webhook message."
+        )
+        webhook_message["webhook_id"] = "100000000000000007"
+        system_message = make_message(
+            str(int(NEXT_MESSAGE) + 3), "A system message."
+        )
+        system_message["type"] = 7
+        other_channel_message = make_message(
+            str(int(NEXT_MESSAGE) + 4), "A message from another channel.",
+            channel_id="100000000000000099",
+        )
+        ineligible_messages = [
+            ("bot", bot_message),
+            ("webhook", webhook_message),
+            ("system", system_message),
+            ("other channel", other_channel_message),
+        ]
+
+        cases = [("unknown", [self.discord.starter], unknown_id)]
+        cases.extend(
+            (label, [self.discord.starter, message], message["id"])
+            for label, message in ineligible_messages
+        )
+        for label, messages, ping_message_id in cases:
+            with self.subTest(target=label):
+                self.discord.messages = [
+                    *messages,
+                    make_message(latest_id, "The current question."),
+                ]
+                self.discord.posts.clear()
+                self.discord.post_attempts.clear()
+                view = self.forum.view(self.discord.thread, 3500)
+
+                with self.assertRaises(help_cli.DiscordError):
+                    self.forum.reply(
+                        THREAD, view["reply_to"], view["snapshot"], "Select four moves.",
+                        ping_message_id=ping_message_id,
+                    )
+
+                self.assertEqual(self.discord.posts, [])
+                self.assertEqual(self.discord.post_attempts, [])
+
     def test_full_page_of_ignored_messages_does_not_make_starter_a_candidate(self):
         view = self.forum.view(self.discord.thread, 3500)
         self.discord.messages.extend(
