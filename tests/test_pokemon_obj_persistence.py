@@ -615,6 +615,46 @@ def test_update_main_pokemon_falls_back_to_id_lookup():
         services.reset()
 
 
+@pytest.mark.parametrize("stored_count", [None, 7])
+def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
+    record = {
+        "id": 234,
+        "name": "stantler",
+        "individual_id": "incoming-stantler",
+        "level": 21,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    if stored_count is not None:
+        record["evo_condition"] = stored_count
+
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="stantler"
+    )
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    main_pokemon = _make_pokemon(
+        PokemonObject,
+        name="stantler",
+        id=234,
+        individual_id="previous-stantler",
+        evo_condition=19,
+    )
+
+    try:
+        refreshed, is_empty = ump.update_main_pokemon(main_pokemon)
+
+        assert is_empty is False
+        assert refreshed is main_pokemon
+        if stored_count is None:
+            assert not hasattr(main_pokemon, "evo_condition")
+            assert "evo_condition" not in main_pokemon.to_dict()
+        else:
+            assert main_pokemon.evo_condition == stored_count
+    finally:
+        services.reset()
+
+
 def test_update_main_pokemon_repairs_none_hp_values():
     record = {
         "id": 25,
