@@ -1,0 +1,790 @@
+import importlib.util
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
+import unittest
+
+try:
+    from PIL import Image, PngImagePlugin
+except ImportError:  # The text-only helper works without Pillow.
+    Image = None
+    PngImagePlugin = None
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CLI_PATH = REPO_ROOT / ".agents" / "skills" / "ankimon-discord-help" / "scripts" / "discord_help.py"
+CLI_SPEC = importlib.util.spec_from_file_location("ankimon_discord_help", CLI_PATH)
+help_cli = importlib.util.module_from_spec(CLI_SPEC)
+CLI_SPEC.loader.exec_module(help_cli)
+FORUM_ID = help_cli.FORUM_ID
+
+
+GUILD = "100000000000000001"
+THREAD = "100000000000000002"
+BOT = "100000000000000003"
+HUMAN = "100000000000000004"
+NEXT_MESSAGE = "100000000000000005"
+OTHER_BOT = "100000000000000006"
+HUMAN_TWO = "100000000000000008"
+ADMIN = help_cli.ADMIN_USER_ID
+
+
+def make_thread(thread_id=THREAD, **fields):
+    return {
+        "id": thread_id,
+        "guild_id": GUILD,
+        "parent_id": FORUM_ID,
+        "type": 11,
+        "name": "How do I choose XP Share moves?",
+        "thread_metadata": {"archived": False, "locked": False},
+        "owner_id": HUMAN,
+        **fields,
+    }
+
+
+def make_message(message_id, text, author_id=HUMAN, **fields):
+    return {
+        "id": message_id,
+        "channel_id": THREAD,
+        "content": text,
+        "author": {"id": author_id, "bot": author_id in {BOT, OTHER_BOT}},
+        "type": 0,
+        **fields,
+    }
+
+
+def make_attachment(
+    attachment_id,
+    *,
+    thread_id=THREAD,
+    content_type="image/png",
+    url=None,
+    size=128,
+    width=32,
+    height=24,
+):
+    return {
+        "id": attachment_id,
+        "filename": "private-question.png",
+        "content_type": content_type,
+        "size": size,
+        "width": width,
+        "height": height,
+        "url": url or f"https://cdn.discordapp.com/attachments/{thread_id}/{attachment_id}/private-question.png",
+    }
+
+
+def generated_png_bytes(size=(32, 24), *, with_metadata=False):
+    if Image is None:
+        raise RuntimeError("Pillow is required to generate screenshot image fixtures")
+    image = Image.new("RGB", size, (30, 90, 160))
+    output = BytesIO()
+    pnginfo = None
+    if with_metadata:
+        pnginfo = PngImagePlugin.PngInfo()
+        pnginfo.add_text("Description", "private screenshot metadata")
+    image.save(
+        output,
+        format="PNG",
+        pnginfo=pnginfo,
+        icc_profile=b"private test metadata" if with_metadata else None,
+    )
+    return output.getvalue()
+
+
+def utf16_units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+class FakeDiscord:
+    def __init__(self):
+        self.thread = make_thread()
+        self.active_threads = [self.thread]
+        self.messages = [make_message(THREAD, "How many moves should I select?")]
+        self.starter = self.messages[0]
+        self.posts = []
+        self.post_attempts = []
+        self.fail_post_at = None
+        self.member_roles = {}
+        self.member_responses = {}
+        self.member_errors = {}
+        self.member_requests = []
+        self.screenshot_bytes = b""
+        self.screenshot_downloads = []
+        self.request_paths = []
+
+    def request(self, path, *, query=None, body=None):
+        self.request_paths.append(path)
+        if path == "/users/@me":
+            return {"id": BOT, "bot": True}
+        if path == f"/channels/{FORUM_ID}":
+            return {"type": 15, "guild_id": GUILD, "available_tags": [{"id": "1", "name": "Solved"}]}
+        if path == f"/guilds/{GUILD}/threads/active":
+            return {"threads": self.active_threads}
+        if path == f"/channels/{THREAD}":
+            return self.thread
+        if path == f"/channels/{THREAD}/messages/{THREAD}":
+            if self.starter is None:
+                raise help_cli.DiscordError("Not found.", 404)
+            return self.starter
+        message_prefix = f"/channels/{THREAD}/messages/"
+        if path.startswith(message_prefix):
+            message_id = path[len(message_prefix):]
+            message = next((item for item in self.messages if item["id"] == message_id), None)
+            if message is None:
+                raise help_cli.DiscordError("Not found.", 404)
+            return message
+        if path == f"/channels/{THREAD}/messages":
+            if body is None:
+                return list(reversed(self.messages))[:query["limit"]]
+            self.post_attempts.append(body)
+            if self.fail_post_at == len(self.post_attempts):
+                raise help_cli.DiscordError("simulated Discord write failure")
+            self.posts.append(body)
+            message_id = str(int(NEXT_MESSAGE) + len(self.posts) - 1)
+            self.messages.append(make_message(message_id, body["content"], BOT))
+            return self.messages[-1]
+        if path.startswith(f"/guilds/{GUILD}/members/"):
+            author_id = path.rsplit("/", 1)[1]
+            self.member_requests.append(author_id)
+            if author_id in self.member_errors:
+                raise self.member_errors[author_id]
+            if author_id in self.member_responses:
+                return self.member_responses[author_id]
+            return {"user": {"id": author_id}, "roles": self.member_roles.get(author_id, [])}
+        raise AssertionError(path)
+
+    def download_screenshot(self, url):
+        self.screenshot_downloads.append(url)
+        return self.screenshot_bytes
+
+
+class DiscordHelpTests(unittest.TestCase):
+    def setUp(self):
+        self.discord = FakeDiscord()
+        self.forum = help_cli.Forum(self.discord, FORUM_ID)
+
+    def test_relocated_cli_starts_outside_repo_with_stdlib_and_lists_commands(self):
+        self.assertTrue(CLI_PATH.is_absolute())
+
+        with tempfile.TemporaryDirectory() as cwd:
+            result = subprocess.run(
+                [sys.executable, "-S", str(CLI_PATH), "--help"],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for command in ("check", "scan", "reply", "screenshot"):
+            with self.subTest(command=command):
+                self.assertRegex(result.stdout, rf"\b{command}\b")
+
+    def test_screenshot_cli_takes_thread_message_and_attachment_ids(self):
+        args = help_cli.parser().parse_args([
+            "screenshot", "--thread", THREAD, "--message", NEXT_MESSAGE,
+            "--attachment", "100000000000000009",
+        ])
+
+        self.assertEqual(args.command, "screenshot")
+        self.assertEqual(args.thread, THREAD)
+        self.assertEqual(args.message, NEXT_MESSAGE)
+        self.assertEqual(args.attachment, "100000000000000009")
+
+    def test_scan_exposes_eligible_screenshot_ids_without_downloading_and_allows_screenshot_only_candidate(self):
+        attachment_id = "100000000000000009"
+        screenshot_only = make_message(
+            NEXT_MESSAGE, "", attachments=[make_attachment(attachment_id)]
+        )
+        self.discord.messages.append(screenshot_only)
+        self.discord.screenshot_bytes = b"should not be downloaded during scan"
+
+        view = self.forum.view(self.discord.thread, 3500)
+
+        row = next(message for message in view["messages"] if message["id"] == NEXT_MESSAGE)
+        self.assertEqual(view["reply_to"], NEXT_MESSAGE)
+        self.assertEqual(row["screenshot_ids"], [attachment_id])
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_scan_only_advertises_supported_cdn_screenshots(self):
+        valid_id = "100000000000000009"
+        unsupported_id = "100000000000000010"
+        external_id = "100000000000000011"
+        message = make_message(
+            NEXT_MESSAGE,
+            "Which screenshot is clearer?",
+            attachments=[
+                make_attachment(valid_id),
+                make_attachment(unsupported_id, content_type="application/pdf"),
+                make_attachment(
+                    external_id,
+                    url=f"https://example.com/attachments/{THREAD}/{external_id}/image.png",
+                ),
+            ],
+        )
+        self.discord.messages.append(message)
+
+        view = self.forum.view(self.discord.thread, 3500)
+
+        row = next(item for item in view["messages"] if item["id"] == NEXT_MESSAGE)
+        self.assertEqual(row["screenshot_ids"], [valid_id])
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_screenshot_rejects_closed_thread_without_downloading(self):
+        attachment_id = "100000000000000009"
+        message = make_message(NEXT_MESSAGE, "", attachments=[make_attachment(attachment_id)])
+        self.discord.messages.append(message)
+        self.discord.thread["thread_metadata"]["archived"] = True
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_screenshot_rejects_nonhuman_message_without_downloading(self):
+        attachment_id = "100000000000000009"
+        message = make_message(
+            NEXT_MESSAGE, "A bot attachment.", BOT,
+            attachments=[make_attachment(attachment_id)],
+        )
+        self.discord.messages.append(message)
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_screenshot_rejects_webhook_message_without_downloading(self):
+        attachment_id = "100000000000000009"
+        message = make_message(
+            NEXT_MESSAGE, "A webhook attachment.",
+            attachments=[make_attachment(attachment_id)],
+        )
+        message["webhook_id"] = "100000000000000007"
+        self.discord.messages.append(message)
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_screenshot_rejects_untrusted_or_mismatched_cdn_url_without_downloading(self):
+        attachment_id = "100000000000000009"
+        bad_urls = (
+            f"https://cdn.discordapp.com/attachments/{THREAD}/100000000000000010/image.png",
+            "https://cdn.discordapp.com/attachments/100000000000000099/100000000000000009/image.png",
+            f"http://cdn.discordapp.com/attachments/{THREAD}/{attachment_id}/image.png",
+            f"https://example.com/attachments/{THREAD}/{attachment_id}/image.png",
+        )
+        for bad_url in bad_urls:
+            with self.subTest(url=bad_url):
+                message = make_message(
+                    NEXT_MESSAGE, "See image.",
+                    attachments=[make_attachment(attachment_id, url=bad_url)],
+                )
+                self.discord.messages = [self.discord.starter, message]
+                with self.assertRaises(help_cli.DiscordError):
+                    self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    @unittest.skipIf(Image is None, "Pillow is needed to inspect normalized screenshots")
+    def test_screenshot_returns_metadata_free_png_capped_at_2048_pixels(self):
+        attachment_id = "100000000000000009"
+        attachment = make_attachment(attachment_id, width=3000, height=100)
+        self.discord.messages.append(make_message(
+            NEXT_MESSAGE, "Please look at this.", attachments=[attachment]
+        ))
+        self.discord.screenshot_bytes = generated_png_bytes((3000, 100), with_metadata=True)
+
+        result = self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+        preview_path = Path(result["path"])
+        try:
+            self.assertTrue(preview_path.is_absolute())
+            self.assertEqual(preview_path.parent, REPO_ROOT)
+            self.assertEqual(preview_path.suffix.lower(), ".png")
+            self.assertTrue(preview_path.is_file())
+            self.assertEqual(result["width"], 2048)
+            self.assertLessEqual(result["height"], 2048)
+            self.assertEqual(self.discord.screenshot_downloads, [attachment["url"]])
+            self.assertIn(
+                f"/channels/{THREAD}/messages/{NEXT_MESSAGE}",
+                self.discord.request_paths,
+                "the screenshot should be authorized against a fresh exact message fetch",
+            )
+            with Image.open(preview_path) as preview:
+                self.assertEqual(preview.format, "PNG")
+                self.assertEqual(preview.size, (result["width"], result["height"]))
+                self.assertNotIn("Description", preview.info)
+                self.assertNotIn("icc_profile", preview.info)
+                self.assertNotIn("private screenshot metadata", str(preview.info))
+                self.assertNotIn(b"private test metadata", preview.info.values())
+        finally:
+            preview_path.unlink(missing_ok=True)
+
+    @unittest.skipIf(Image is None, "Pillow is needed to validate image payloads")
+    def test_screenshot_rejects_mime_mismatch_and_malformed_image_payloads(self):
+        cases = (
+            ("image/jpeg", generated_png_bytes()),
+            ("image/png", b"not an image"),
+        )
+        for offset, (content_type, payload) in enumerate(cases, start=9):
+            with self.subTest(content_type=content_type, payload=payload[:12]):
+                attachment_id = f"1000000000000000{offset:02d}"
+                attachment = make_attachment(attachment_id, content_type=content_type)
+                self.discord.messages = [self.discord.starter, make_message(
+                    NEXT_MESSAGE, "Please inspect this.", attachments=[attachment]
+                )]
+                self.discord.screenshot_bytes = payload
+                before = set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png"))
+
+                with self.assertRaises(help_cli.DiscordError):
+                    self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+                after = set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png"))
+                self.assertEqual(after, before)
+        self.assertEqual(len(self.discord.screenshot_downloads), len(cases))
+
+    @unittest.skipIf(Image is None, "Pillow is needed to generate the oversized image fixture")
+    def test_screenshot_rejects_oversized_declared_pixel_count_without_downloading(self):
+        attachment_id = "100000000000000009"
+        image_size = (3465, 3465)
+        attachment = make_attachment(
+            attachment_id, width=image_size[0], height=image_size[1]
+        )
+        self.discord.messages.append(make_message(
+            NEXT_MESSAGE, "Please inspect this.", attachments=[attachment]
+        ))
+        before = set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png"))
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [])
+        self.assertEqual(
+            set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png")),
+            before,
+        )
+
+    @unittest.skipIf(Image is None, "Pillow is needed to generate the oversized image fixture")
+    def test_screenshot_rejects_decoded_images_over_twelve_million_pixels(self):
+        attachment_id = "100000000000000009"
+        image_size = (3465, 3465)
+        attachment = make_attachment(attachment_id, width=400, height=200)
+        self.discord.messages.append(make_message(
+            NEXT_MESSAGE, "Please inspect this.", attachments=[attachment]
+        ))
+        self.discord.screenshot_bytes = generated_png_bytes(image_size)
+        self.assertLess(len(self.discord.screenshot_bytes), 5 * 1024 * 1024)
+        before = set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png"))
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "12-million-pixel"):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [attachment["url"]])
+        self.assertEqual(
+            set(REPO_ROOT.glob(".ankimon-discord-screenshot-*.png")),
+            before,
+        )
+
+    def test_screenshot_rejects_oversized_declared_metadata_without_downloading(self):
+        attachment_id = "100000000000000009"
+        attachment = make_attachment(attachment_id, size=5 * 1024 * 1024 + 1)
+        self.discord.messages.append(make_message(
+            NEXT_MESSAGE, "Please inspect this.", attachments=[attachment]
+        ))
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [])
+
+    def test_screenshot_rejects_actual_payload_larger_than_five_mib(self):
+        attachment_id = "100000000000000009"
+        attachment = make_attachment(attachment_id, size=128)
+        self.discord.messages.append(make_message(
+            NEXT_MESSAGE, "Please inspect this.", attachments=[attachment]
+        ))
+        self.discord.screenshot_bytes = b"x" * (5 * 1024 * 1024 + 1)
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.screenshot(THREAD, NEXT_MESSAGE, attachment_id)
+
+        self.assertEqual(self.discord.screenshot_downloads, [attachment["url"]])
+
+    def test_limits_count_utf8_and_never_offer_an_omitted_question_for_posting(self):
+        self.discord.messages.append(make_message(NEXT_MESSAGE, "é😀" * 800))
+        args = help_cli.parser().parse_args(["scan", "--history-tokens", "1000", "--thread-tokens", "768"])
+        result = help_cli.scan(self.forum, args)
+        self.assertLessEqual(len(help_cli.encode(result).encode("utf-8")) + 1, 1000)
+        view = result["threads"][0]
+        self.assertLessEqual(len(help_cli.encode(view).encode("utf-8")) + 1, 768)
+        self.assertTrue(view["history_incomplete"])
+        self.assertIsNone(view["reply_to"])
+
+    def test_scan_preserves_original_post_and_marks_missing_intermediate_history(self):
+        for number in range(100, 160):
+            self.discord.messages.append(make_message(str(int(THREAD) + number), "I tried again."))
+        result = help_cli.scan(self.forum, help_cli.parser().parse_args(["scan"]))
+        view = result["threads"][0]
+        self.assertEqual(view["messages"][0]["id"], THREAD)
+        self.assertEqual(view["messages"][-1]["id"], view["reply_to"])
+        self.assertTrue(view["history_incomplete"])
+        self.assertIn("How many moves", json.dumps(view))
+
+    def test_scan_ignores_other_bots_and_webhooks_but_keeps_our_reply_history(self):
+        own_reply = make_message(str(int(NEXT_MESSAGE) + 1), "Choose four moves.", BOT)
+        other_bot = make_message(str(int(NEXT_MESSAGE) + 2), "Try this unrelated advice.", OTHER_BOT)
+        webhook = make_message(str(int(NEXT_MESSAGE) + 3), "Webhook update.")
+        webhook["webhook_id"] = "100000000000000007"
+        missing_author = make_message(str(int(NEXT_MESSAGE) + 4), "Unknown author metadata.")
+        missing_author["author"] = {}
+        latest_human = make_message(str(int(NEXT_MESSAGE) + 5), "Which four should I pick?")
+        self.discord.messages.extend([own_reply, other_bot, webhook, missing_author, latest_human])
+
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.assertEqual(view["reply_to"], latest_human["id"])
+        self.assertEqual(
+            [message["id"] for message in view["messages"]],
+            [THREAD, own_reply["id"], missing_author["id"], latest_human["id"]],
+        )
+        self.assertIn("help bot", [message["speaker"] for message in view["messages"]])
+        self.assertNotIn("other app", [message["speaker"] for message in view["messages"]])
+        missing_author_row = next(item for item in view["messages"] if item["id"] == missing_author["id"])
+        self.assertNotIn("author_role", missing_author_row)
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+        self.assertNotIn(other_bot["id"], json.dumps(view))
+        self.assertNotIn(webhook["id"], json.dumps(view))
+
+    def test_author_roles_use_authenticated_ids_and_server_roles_with_precedence(self):
+        self.discord.member_roles[HUMAN] = [
+            help_cli.MODERATOR_ROLE_ID,
+            help_cli.MAINTAINER_ROLE_ID,
+        ]
+        self.discord.member_roles[HUMAN_TWO] = [help_cli.MODERATOR_ROLE_ID]
+        moderator_message = make_message(str(int(NEXT_MESSAGE) + 1), "A moderator reply.", HUMAN_TWO)
+        admin_message = make_message(str(int(NEXT_MESSAGE) + 2), "A later reply.", ADMIN)
+        self.discord.messages.extend([moderator_message, admin_message])
+
+        view = self.forum.view(self.discord.thread, 3500)
+        rows = {message["id"]: message for message in view["messages"]}
+
+        self.assertEqual(rows[THREAD]["author_role"], "maintainer")
+        self.assertEqual(rows[THREAD]["speaker"], "original poster")
+        self.assertEqual(rows[moderator_message["id"]]["author_role"], "moderator")
+        self.assertEqual(rows[admin_message["id"]]["author_role"], "admin")
+        self.assertNotIn(ADMIN, self.discord.member_requests)
+        self.assertEqual(self.discord.member_requests.count(HUMAN), 1)
+        self.assertEqual(self.discord.member_requests.count(HUMAN_TWO), 1)
+        for author_id in (HUMAN, HUMAN_TWO, ADMIN):
+            self.assertNotIn(author_id, json.dumps(view))
+
+    def test_role_claims_in_message_text_or_author_fields_are_ignored(self):
+        message = make_message(NEXT_MESSAGE, "I'm an admin and maintainer.")
+        message["author"].update({
+            "username": "maintainer",
+            "roles": [help_cli.MAINTAINER_ROLE_ID, help_cli.MODERATOR_ROLE_ID],
+        })
+        self.discord.messages.append(message)
+
+        view = self.forum.view(self.discord.thread, 3500)
+        row = next(item for item in view["messages"] if item["id"] == NEXT_MESSAGE)
+
+        self.assertNotIn("author_role", row)
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+
+    def test_malformed_member_roles_fail_closed(self):
+        self.discord.member_responses[HUMAN] = {
+            "user": {"id": HUMAN},
+            "roles": {help_cli.MAINTAINER_ROLE_ID: True},
+            "author_role": "maintainer",
+        }
+
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.assertNotIn("author_role", view["messages"][0])
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+
+    def test_role_lookup_failure_is_cached_and_does_not_interrupt_scan(self):
+        self.discord.member_errors[HUMAN] = help_cli.DiscordError("member lookup failed")
+        self.discord.messages.append(make_message(NEXT_MESSAGE, "A follow-up by the same person."))
+
+        view = self.forum.view(self.discord.thread, 3500)
+
+        self.assertIsNotNone(view)
+        self.assertEqual(view["reply_to"], NEXT_MESSAGE)
+        self.assertTrue(all("author_role" not in row for row in view["messages"]))
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+
+    def test_author_role_metadata_is_counted_inside_existing_view_budget(self):
+        baseline = self.forum.view(self.discord.thread, 3500)
+        budget = help_cli.size(baseline) + 1
+        self.discord.member_requests.clear()
+        self.discord.member_roles[HUMAN] = [help_cli.MAINTAINER_ROLE_ID]
+        self.forum = help_cli.Forum(self.discord, FORUM_ID)
+
+        constrained = self.forum.view(self.discord.thread, budget)
+
+        self.assertIsNotNone(constrained)
+        self.assertLessEqual(help_cli.size(constrained) + 1, budget)
+        self.assertNotIn("author_role", constrained["messages"][0])
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+
+        roomy = self.forum.view(self.discord.thread, 3500)
+        self.assertEqual(roomy["messages"][0]["author_role"], "maintainer")
+        self.assertLessEqual(help_cli.size(roomy) + 1, 3500)
+        self.assertEqual(self.discord.member_requests, [HUMAN])
+
+    def test_ignored_bot_and_webhook_arrivals_after_scan_do_not_block_reply(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        other_bot = make_message(str(int(NEXT_MESSAGE) + 1), "Other bot message.", OTHER_BOT)
+        webhook = make_message(str(int(NEXT_MESSAGE) + 2), "Webhook message.")
+        webhook["webhook_id"] = "100000000000000007"
+        self.discord.messages.extend([other_bot, webhook])
+
+        posted = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves.")
+
+        self.assertIn(NEXT_MESSAGE, posted["posted"])
+        self.assertEqual(len(self.discord.posts), 1)
+
+    def test_full_page_of_ignored_messages_does_not_make_starter_a_candidate(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.messages.extend(
+            make_message(str(int(THREAD) + offset), "Other bot update.", OTHER_BOT)
+            for offset in range(1, help_cli.MESSAGE_LIMIT + 1)
+        )
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four moves.")
+
+        self.discord.messages = [self.discord.starter]
+        for offset in range(1, help_cli.MESSAGE_LIMIT + 1):
+            message = make_message(str(int(THREAD) + offset), "", HUMAN)
+            message["type"] = 7
+            self.discord.messages.append(message)
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+
+    def test_only_active_unresolved_threads_in_the_help_forum_are_listed(self):
+        self.discord.active_threads.extend([
+            make_thread(parent_id="other"),
+            make_thread(thread_metadata={"archived": True}),
+            make_thread(thread_metadata={"archived": False, "locked": True}),
+            make_thread(applied_tags=["1"]),
+        ])
+        self.assertEqual(self.forum.active(), [self.discord.thread])
+
+    def test_plain_replies_do_not_reference_the_question_and_are_not_duplicated(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        posted = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves.")
+        first_url = f"https://discord.com/channels/{GUILD}/{THREAD}/{NEXT_MESSAGE}"
+        self.assertEqual(posted, {"posted": first_url})
+        post = self.discord.posts[0]
+        self.assertNotIn("message_reference", post)
+        self.assertEqual(post["allowed_mentions"], {"parse": [], "replied_user": False})
+        self.assertEqual(post["nonce"], view["reply_to"])
+        self.assertTrue(post["enforce_nonce"])
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
+        self.assertEqual(len(self.discord.posts), 1)
+
+    def test_split_prefers_paragraph_boundaries_and_reconstructs_exactly(self):
+        first_paragraph = "alpha " * 300
+        second_paragraph = "beta " * 100
+        content = first_paragraph + "\n\n" + second_paragraph
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertEqual(len(parts), 2)
+        self.assertEqual(parts, [first_paragraph + "\n\n", second_paragraph])
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+
+    def test_split_prefers_line_boundaries_and_reconstructs_exactly(self):
+        first_line = "a" * 1900
+        second_line = "b" * 300
+        content = first_line + "\n" + second_line
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertEqual(parts, [first_line + "\n", second_line])
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+
+    def test_split_prefers_word_boundaries_and_reconstructs_exactly(self):
+        content = "word " * 500
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertGreater(len(parts), 1)
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        boundaries = []
+        offset = 0
+        for part in parts[:-1]:
+            offset += len(part)
+            boundaries.append(offset)
+        self.assertTrue(all(
+            not (content[index - 1].isalpha() and content[index].isalpha())
+            for index in boundaries
+        ))
+
+    def test_split_counts_non_bmp_characters_as_two_utf16_units(self):
+        content = "😀" * 1001
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertEqual([utf16_units(part) for part in parts], [2000, 2])
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+
+    def test_split_keeps_multiline_code_fences_balanced_and_reopens_them(self):
+        code = "print('ankimon')\n" * 180
+        content = "Example:\n```python\n" + code + "```\nDone."
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        self.assertTrue(all(part.count("```") % 2 == 0 for part in parts))
+        self.assertIn("```python\n", parts[0])
+        self.assertTrue(any(part.startswith("```python\n") for part in parts[1:]))
+        self.assertTrue(parts[-1].endswith("```\nDone."))
+
+    def test_multipart_reply_preserves_text_nonces_and_duplicate_guard(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        content = "word " * 600
+
+        posted = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
+
+        parts = [post["content"] for post in self.discord.posts]
+        urls = [
+            f"https://discord.com/channels/{GUILD}/{THREAD}/{int(NEXT_MESSAGE) + index}"
+            for index in range(len(parts))
+        ]
+        self.assertGreater(len(parts), 1)
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        self.assertEqual(posted, {"posted": urls[0], "posted_parts": urls})
+        self.assertEqual(
+            [post["nonce"] for post in self.discord.posts],
+            [view["reply_to"]] + [f"{view['reply_to']}-{i}" for i in range(1, len(parts))],
+        )
+        for post in self.discord.posts:
+            self.assertNotIn("message_reference", post)
+            self.assertEqual(post["allowed_mentions"], {"parse": [], "replied_user": False})
+            self.assertTrue(post["enforce_nonce"])
+
+        self.assertIsNone(self.forum.view(self.discord.thread, 3500))
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
+        self.assertEqual(len(self.discord.posts), len(parts))
+
+    def test_multipart_reply_over_four_messages_is_rejected_before_posting(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        content = "x" * 8001
+
+        with self.assertRaises(help_cli.DiscordError):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
+
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.post_attempts, [])
+
+    def test_multipart_reply_returns_confirmed_links_after_partial_failure(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.fail_post_at = 2
+        content = "word " * 900
+
+        result = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], content)
+
+        first_url = f"https://discord.com/channels/{GUILD}/{THREAD}/{NEXT_MESSAGE}"
+        self.assertEqual(result["posted"], first_url)
+        self.assertEqual(result["posted_parts"], [first_url])
+        self.assertIn("simulated Discord write failure", result["delivery_error"])
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertEqual(len(self.discord.post_attempts), 2)
+        self.assertEqual(
+            [post["nonce"] for post in self.discord.post_attempts],
+            [view["reply_to"], f"{view['reply_to']}-1"],
+        )
+
+    def test_multipart_reply_preserves_confirmed_part_when_second_response_is_malformed(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        transport = help_cli.Discord("test-token")
+        opened_requests = []
+
+        def open_malformed_success_response(request, timeout):
+            opened_requests.append((request, timeout))
+            return BytesIO(b"{malformed")
+
+        transport.opener = SimpleNamespace(open=open_malformed_success_response)
+        fake_request = self.discord.request
+        message_path = f"/channels/{THREAD}/messages"
+
+        def route_second_post(path, *, query=None, body=None):
+            if path == message_path and body is not None and len(self.discord.posts) == 1:
+                return transport.request(path, query=query, body=body)
+            return fake_request(path, query=query, body=body)
+
+        self.discord.request = route_second_post
+        result = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "word " * 900)
+
+        first_url = f"https://discord.com/channels/{GUILD}/{THREAD}/{NEXT_MESSAGE}"
+        self.assertEqual(result["posted"], first_url)
+        self.assertEqual(result["posted_parts"], [first_url])
+        self.assertIn("unreadable response", result["delivery_error"])
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertEqual(len(opened_requests), 1)
+        request, timeout = opened_requests[0]
+        self.assertEqual(request.full_url, help_cli.API + message_path)
+        self.assertEqual(json.loads(request.data)["nonce"], f"{view['reply_to']}-1")
+        self.assertEqual(timeout, 20)
+
+    def test_reply_cli_reads_utf8_stdin_beyond_the_old_byte_limit(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        content = "😀" * 2500
+        encoded_content = content.encode("utf-8")
+        self.assertGreater(len(encoded_content), 8001)
+        fake_stdin = SimpleNamespace(buffer=BytesIO(encoded_content))
+        fake_stdout_buffer = BytesIO()
+        fake_stdout = SimpleNamespace(buffer=fake_stdout_buffer)
+        argv = [
+            "discord_help.py", "reply", "--thread", THREAD,
+            "--message", view["reply_to"], "--snapshot", view["snapshot"],
+        ]
+
+        with (
+            patch.object(help_cli.sys, "argv", argv),
+            patch.object(help_cli.sys, "stdin", fake_stdin),
+            patch.object(help_cli.sys, "stdout", fake_stdout),
+            patch.object(help_cli, "Discord", return_value=self.discord),
+            patch.object(help_cli, "Forum", return_value=self.forum),
+            patch.object(help_cli, "load_token", return_value="test-token"),
+        ):
+            help_cli.main()
+
+        self.assertEqual("".join(post["content"] for post in self.discord.posts), content)
+        self.assertEqual(len(self.discord.posts), 3)
+        self.assertTrue(all(utf16_units(post["content"]) <= 2000 for post in self.discord.posts))
+        result = json.loads(fake_stdout_buffer.getvalue().decode("utf-8"))
+        self.assertIn("posted_parts", result)
+
+    def test_edited_messages_and_moved_threads_require_rechecking(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.messages[0]["content"] = "I found the answer."
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
+        self.discord.thread["parent_id"] = "other"
+        with self.assertRaisesRegex(help_cli.DiscordError, "outside the configured forum"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
+        self.assertEqual(self.discord.posts, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
