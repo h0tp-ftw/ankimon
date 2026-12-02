@@ -166,7 +166,7 @@ def details(qapp, tmp_path):
         "Ankimon.functions.pokedex_functions",
         "Ankimon.functions.pokemon_functions",
         "Ankimon.functions.friendship_evolution",
-        "Ankimon.functions.evolution_conditions",
+        "Ankimon.functions.condition_evolutions",
         "Ankimon.functions.gui_functions",
         "Ankimon.functions.sprite_functions",
         "Ankimon.gui_entities",
@@ -307,9 +307,9 @@ def details(qapp, tmp_path):
     fe.evolution_readiness = lambda pokemon, now=None: dict(fe.READINESS)
     sys.modules["Ankimon.functions.friendship_evolution"] = fe
 
-    ec = types.ModuleType("Ankimon.functions.evolution_conditions")
+    ec = types.ModuleType("Ankimon.functions.condition_evolutions")
     ec.apply_condition_evolution_readiness = lambda pokemon, readiness: readiness
-    sys.modules["Ankimon.functions.evolution_conditions"] = ec
+    sys.modules["Ankimon.functions.condition_evolutions"] = ec
 
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()

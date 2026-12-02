@@ -44,7 +44,7 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
-from ..functions.evolution_conditions import apply_condition_evolution_readiness
+from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,

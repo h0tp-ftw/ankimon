@@ -225,7 +225,7 @@ def test_mrmime_evolution_distinction():
 
 
 def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
-    from Ankimon.functions.evolution_conditions import (
+    from Ankimon.functions.condition_evolutions import (
         apply_condition_evolution_readiness,
     )
 

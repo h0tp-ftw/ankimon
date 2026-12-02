@@ -53,7 +53,7 @@ from ..functions.pokedex_functions import (
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.pokemon_functions import find_experience_for_level
 from ..functions.friendship_evolution import evolution_readiness
-from ..functions.evolution_conditions import apply_condition_evolution_readiness
+from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel

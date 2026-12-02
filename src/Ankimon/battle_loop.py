@@ -36,7 +36,7 @@ from .functions.hp_recovery import (
 )
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
-from .functions.evolution_conditions import (
+from .functions.condition_evolutions import (
     STANTLER_MOVE_USE_REQUIREMENT,
     record_stantler_move_use,
 )

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from Ankimon.functions.evolution_conditions import record_stantler_move_use
+from Ankimon.functions.condition_evolutions import record_stantler_move_use
 from Ankimon.services import services
 
 
