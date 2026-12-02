@@ -237,7 +237,10 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
     assert result["evolvable"] is True
     assert result["ready"] is False
-    assert "1 more time" in result["status_text"]
+    assert result["status_text"] == (
+        "Need to use Psyshield Bash 1 more time in Hisui to evolve "
+        "(current: 19/20)"
+    )
 
     stantler["evo_condition"] = 20
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))

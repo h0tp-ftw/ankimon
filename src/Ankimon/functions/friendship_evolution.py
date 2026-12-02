@@ -1296,9 +1296,12 @@ def _level_readiness(
     elif not knows_move and required_move and required_move_uses > 0:
         remaining_uses = required_move_uses - current_move_uses
         use_label = "time" if remaining_uses == 1 else "times"
+        is_wyrdeer_evolution = chosen.evo_id == 899
+        lead = "Need to use" if is_wyrdeer_evolution else "Needs to use"
+        region = " in Hisui" if is_wyrdeer_evolution else ""
         status_text = (
-            f"Needs to use {required_move} {remaining_uses} more {use_label} "
-            f"to evolve (current: {current_move_uses}/{required_move_uses})"
+            f"{lead} {required_move} {remaining_uses} more {use_label}"
+            f"{region} to evolve (current: {current_move_uses}/{required_move_uses})"
         )
     elif not knows_move and required_move:
         status_text = f"Needs to learn {required_move} to evolve"

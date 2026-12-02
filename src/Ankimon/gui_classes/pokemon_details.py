@@ -115,6 +115,7 @@ def PokemonCollectionDetailsSplit(
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
+    evo_condition: int = 0,
     evolution_rejected: bool = False,
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
@@ -143,6 +144,7 @@ def PokemonCollectionDetailsSplit(
             "everstone": everstone,
             "attacks": attacks,
             "pokemon_defeated": pokemon_defeated,
+            "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
             # Salazzle): without it this panel's status line would silently skip
             # a gate the PC grid and the automatic level-up path both enforce.

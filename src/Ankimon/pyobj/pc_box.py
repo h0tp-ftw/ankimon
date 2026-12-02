@@ -2410,6 +2410,7 @@ class PokemonPC(QDialog):
             nickname=pokemon.get("nickname"),
             individual_id=pokemon.get("individual_id"),
             pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+            evo_condition=pokemon.get("evo_condition", 0),
             everstone=pokemon.get("everstone", False),
             captured_date=pokemon.get("captured_date", "Missing"),
             language=int(self.settings.get("misc.language")),

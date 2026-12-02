@@ -570,6 +570,27 @@ def test_status_text_requirement_line_is_shown_when_not_ready(details):
     assert any("40 friendship to evolve into Raichu" in t for t in _labels(header))
 
 
+def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
+    seen = {}
+
+    def readiness(pokemon):
+        seen["evo_condition"] = pokemon["evo_condition"]
+        return {
+            **_NOT_READY,
+            "evolvable": True,
+            "method": "level",
+            "status_text": f"Current {pokemon['evo_condition']}/20",
+        }
+
+    details.evolution_readiness = readiness
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(id=234, name="stantler", evo_condition=12)
+    )
+
+    assert seen["evo_condition"] == 12
+    assert "Current 12/20" in _labels(header)
+
+
 @pytest.mark.parametrize(
     ("method", "status_text"),
     [
