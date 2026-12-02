@@ -1,10 +1,58 @@
-"""Persistence helpers for evolutions gated by move usage."""
+"""Helpers for persistence and readiness of condition-based evolutions."""
 
 from ..services import services
 
 STANTLER_ID = 234
 STANTLER_MOVE_ID = "psyshieldbash"
 STANTLER_MOVE_USE_REQUIREMENT = 20
+
+
+def apply_condition_evolution_readiness(pokemon, readiness):
+    """Apply data-driven move-use requirements to an evolution readiness result."""
+    if not isinstance(readiness, dict) or readiness.get("evo_id") is None:
+        return readiness
+
+    from .pokedex_functions import _load_pokedex_cache, safe_int, search_pokedex_by_id
+
+    target_name = search_pokedex_by_id(readiness["evo_id"])
+    target_data = _load_pokedex_cache().get(target_name)
+    if not target_data or target_data.get("evoType") != "levelMove":
+        return readiness
+
+    required_uses = safe_int(target_data.get("evoMoveUses"))
+    required_move = target_data.get("evoMove")
+    if required_uses <= 0 or not required_move:
+        return readiness
+
+    if isinstance(pokemon, dict):
+        current_uses = safe_int(pokemon.get("evo_condition", 0))
+    else:
+        current_uses = safe_int(getattr(pokemon, "evo_condition", 0))
+    current_uses = max(0, current_uses)
+    remaining_uses = max(0, required_uses - current_uses)
+
+    condition_text = ""
+    current_status = str(readiness.get("status_text") or "")
+    has_higher_priority_gate = (
+        current_status == "Everstone prevents evolution"
+        or current_status.startswith("Needs to be ")
+        or "gender requirement" in current_status
+    )
+    if remaining_uses and not has_higher_priority_gate:
+        use_label = "time" if remaining_uses == 1 else "times"
+        region = target_data.get("evoRegion")
+        region_text = f" in {region}" if region else ""
+        condition_text = (
+            f"Need to use {required_move} {remaining_uses} more {use_label}"
+            f"{region_text} to evolve (current: {current_uses}/{required_uses})"
+        )
+
+    result = dict(readiness)
+    result["ready"] = bool(readiness.get("ready")) and remaining_uses == 0
+    result["condition_status_text"] = condition_text
+    if condition_text:
+        result["status_text"] = condition_text
+    return result
 
 
 def _normalize_move_id(move_name):

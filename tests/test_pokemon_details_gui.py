@@ -166,6 +166,7 @@ def details(qapp, tmp_path):
         "Ankimon.functions.pokedex_functions",
         "Ankimon.functions.pokemon_functions",
         "Ankimon.functions.friendship_evolution",
+        "Ankimon.functions.evolution_conditions",
         "Ankimon.functions.gui_functions",
         "Ankimon.functions.sprite_functions",
         "Ankimon.gui_entities",
@@ -305,6 +306,10 @@ def details(qapp, tmp_path):
     fe.READINESS = dict(_NOT_READY)
     fe.evolution_readiness = lambda pokemon, now=None: dict(fe.READINESS)
     sys.modules["Ankimon.functions.friendship_evolution"] = fe
+
+    ec = types.ModuleType("Ankimon.functions.evolution_conditions")
+    ec.apply_condition_evolution_readiness = lambda pokemon, readiness: readiness
+    sys.modules["Ankimon.functions.evolution_conditions"] = ec
 
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()
@@ -571,6 +576,8 @@ def test_status_text_requirement_line_is_shown_when_not_ready(details):
 
 
 def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
+    from PyQt6.QtWidgets import QLabel
+
     seen = {}
 
     def readiness(pokemon):
@@ -583,12 +590,33 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
         }
 
     details.evolution_readiness = readiness
+
+    def apply_condition_readiness(pokemon, readiness):
+        seen["condition_count"] = pokemon["evo_condition"]
+        text = "Need to use Psyshield Bash 8 more times in Hisui to evolve"
+        return {
+            **readiness,
+            "ready": False,
+            "status_text": text,
+            "condition_status_text": text,
+        }
+
+    details.apply_condition_evolution_readiness = apply_condition_readiness
     header, _, _, _ = details.PokemonCollectionDetailsSplit(
         **_details_kwargs(id=234, name="stantler", evo_condition=12)
     )
 
     assert seen["evo_condition"] == 12
-    assert "Current 12/20" in _labels(header)
+    assert seen["condition_count"] == 12
+    assert "Need to use Psyshield Bash 8 more times in Hisui to evolve" in _labels(
+        header
+    )
+    evolution_label = next(
+        label
+        for label in header.findChildren(QLabel)
+        if "Need to use Psyshield Bash" in label.text()
+    )
+    assert "#008000" in evolution_label.styleSheet()
 
 
 @pytest.mark.parametrize(

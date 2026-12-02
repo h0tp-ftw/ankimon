@@ -1228,8 +1228,6 @@ def _level_readiness(
     # evolved species' pokedex.json data.
     knows_move = True
     required_move = None
-    required_move_uses = 0
-    current_move_uses = 0
     defeated_ok = True
     required_defeated = None
     defeated_count = 0
@@ -1237,19 +1235,9 @@ def _level_readiness(
     target_name = search_pokedex_by_id(chosen.evo_id)
     target_data = pokedex_data.get(target_name)
     if target_data:
-        required_move_uses = safe_int(target_data.get("evoMoveUses"))
         if target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
-            if required_move_uses > 0:
-                if isinstance(pokemon, dict):
-                    raw_uses = pokemon.get("evo_condition", 0)
-                elif pokemon is not None:
-                    raw_uses = getattr(pokemon, "evo_condition", 0)
-                else:
-                    raw_uses = 0
-                current_move_uses = safe_int(raw_uses)
-                knows_move = current_move_uses >= required_move_uses
-            elif required_move:
+            if required_move:
                 knows_move = False
                 attacks = []
                 if isinstance(pokemon, dict):
@@ -1292,16 +1280,6 @@ def _level_readiness(
             f"Needs to be {required_gender} to evolve into {evo_name}"
             if required_gender
             else f"{evo_name} has a gender requirement this Pokémon doesn't meet"
-        )
-    elif not knows_move and required_move and required_move_uses > 0:
-        remaining_uses = required_move_uses - current_move_uses
-        use_label = "time" if remaining_uses == 1 else "times"
-        is_wyrdeer_evolution = chosen.evo_id == 899
-        lead = "Need to use" if is_wyrdeer_evolution else "Needs to use"
-        region = " in Hisui" if is_wyrdeer_evolution else ""
-        status_text = (
-            f"{lead} {required_move} {remaining_uses} more {use_label}"
-            f"{region} to evolve (current: {current_move_uses}/{required_move_uses})"
         )
     elif not knows_move and required_move:
         status_text = f"Needs to learn {required_move} to evolve"

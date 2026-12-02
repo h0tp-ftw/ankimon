@@ -225,27 +225,33 @@ def test_mrmime_evolution_distinction():
 
 
 def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
+    from Ankimon.functions.evolution_conditions import (
+        apply_condition_evolution_readiness,
+    )
+
     _set_region("Hisui")
     stantler = {
         "id": 234,
         "level": 21,
-        "attacks": [],
+        "attacks": ["Psyshield Bash"],
         "evo_condition": 19,
         "evolution_rejected": True,
     }
 
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
-    assert result["evolvable"] is True
-    assert result["ready"] is False
-    assert result["status_text"] == (
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["evolvable"] is True
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == (
         "Need to use Psyshield Bash 1 more time in Hisui to evolve "
         "(current: 19/20)"
     )
 
     stantler["evo_condition"] = 20
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
-    assert result["ready"] is True
-    assert result["evo_id"] == 899
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is True
+    assert condition_result["evo_id"] == 899
 
 
 # --------------------------------------------------------------------------- #
