@@ -1010,22 +1010,27 @@ class DiscordHelpTests(unittest.TestCase):
 
     def test_explicit_tag_scan_includes_matching_completed_threads(self):
         active_resolved = make_thread(
-            thread_id="100000000000000018",
+            thread_id="100000000000000001",
             applied_tags=[RESOLVED_TAG_ID],
         )
-        archived_resolved = make_thread(
-            thread_id="100000000000000019",
-            applied_tags=[RESOLVED_TAG_ID],
-            thread_metadata={
-                "archived": True,
-                "locked": False,
-                "archive_timestamp": "2026-12-01T00:00:10.000000+00:00",
-            },
-        )
+        archived_resolved = self.discord.thread
+        archived_resolved["applied_tags"] = [RESOLVED_TAG_ID]
+        archived_resolved["thread_metadata"] = {
+            "archived": True,
+            "locked": False,
+            "archive_timestamp": "2026-12-01T00:00:10.000000+00:00",
+        }
         self.discord.active_threads = [active_resolved]
         self.discord.archived_threads = [archived_resolved]
 
+        default_queue_ids = {thread["id"] for thread in self.forum.queue()}
+        self.assertNotIn(archived_resolved["id"], default_queue_ids)
+
+        real_view = self.forum.view
+
         def view(thread, _budget):
+            if thread["id"] == archived_resolved["id"]:
+                return real_view(thread, _budget)
             return {"thread_id": thread["id"]}
 
         args = help_cli.parser().parse_args(["scan", "--tag", "Resolved", "--limit", "3"])
@@ -1036,6 +1041,29 @@ class DiscordHelpTests(unittest.TestCase):
             [thread["thread_id"] for thread in result["threads"]],
             [archived_resolved["id"], active_resolved["id"]],
         )
+        archived_row = result["threads"][0]
+        self.assertEqual(archived_row["reply_to"], archived_resolved["id"])
+
+        self.forum.reply(
+            archived_resolved["id"],
+            archived_row["reply_to"],
+            archived_row["snapshot"],
+            "Choose four distinct moves.",
+        )
+        self.assertEqual(self.discord.posts[0]["content"], "Choose four distinct moves.")
+
+        # Discord unarchives a post when a human adds another message; model the
+        # resulting active-thread metadata while retaining its Resolved tag.
+        human_reply_id = str(int(NEXT_MESSAGE) + 10)
+        self.discord.messages.append(make_message(human_reply_id, "I have another question."))
+        archived_resolved["thread_metadata"]["archived"] = False
+        archived_resolved["last_message_id"] = human_reply_id
+        self.discord.active_threads = [active_resolved, archived_resolved]
+        self.discord.archived_threads = []
+
+        reactivated_queue_ids = {thread["id"] for thread in self.forum.queue()}
+        self.assertIn(archived_resolved["id"], reactivated_queue_ids)
+        self.assertEqual(archived_resolved["applied_tags"], [RESOLVED_TAG_ID])
 
     def test_explicit_thread_scan_exposes_closed_locked_resolution_metadata(self):
         self.discord.thread["thread_metadata"] = {

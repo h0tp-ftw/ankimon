@@ -648,11 +648,7 @@ class Forum:
         return self.is_archived(thread) and self.has_resolved_tag(thread)
 
     def is_replyable(self, thread):
-        return (
-            self.is_scoped(thread)
-            and not self.is_locked(thread)
-            and not self.is_completed(thread)
-        )
+        return self.is_scoped(thread) and not self.is_locked(thread)
 
     def tag_id(self, tag_name):
         if not isinstance(tag_name, str) or tag_name not in self.tags_by_name:
@@ -1012,7 +1008,7 @@ class Forum:
         parts = split_reply_content(content) if ping_message_id is None else None
         thread = self.discord.request(f"/channels/{thread_id}")
         if not self.is_replyable(thread):
-            raise DiscordError("This thread is outside the configured forum, locked, or already completed.")
+            raise DiscordError("This thread is outside the configured forum or locked.")
         messages, history_incomplete = self.read(thread)
         target = self.candidate(
             messages, thread_id=thread_id, history_incomplete=history_incomplete
