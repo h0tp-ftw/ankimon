@@ -129,6 +129,7 @@ class FakeDiscord:
         self.request_calls = []
         self.patches = []
         self.fail_patch_at = None
+        self.omit_applied_tags_on_patch_response = False
         self.on_reopen = None
         self.on_patch_failure = None
 
@@ -192,6 +193,10 @@ class FakeDiscord:
                     if body.get("archived") is False and self.on_reopen is not None:
                         on_reopen, self.on_reopen = self.on_reopen, None
                         on_reopen()
+                    if self.omit_applied_tags_on_patch_response and "applied_tags" in body:
+                        response = dict(thread)
+                        response.pop("applied_tags", None)
+                        return response
                     return thread
                 if "/messages" not in thread_id:
                     return thread
@@ -1056,8 +1061,12 @@ class DiscordHelpTests(unittest.TestCase):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
         view = self.forum.view(self.discord.thread, 3500)
 
-        self.forum.tag(THREAD, view["snapshot"], "Bug report")
+        result = self.forum.tag(THREAD, view["snapshot"], "Bug report")
 
+        self.assertEqual(
+            result,
+            {"thread_id": THREAD, "tagged": "Bug report", "already_present": False},
+        )
         self.assertEqual(len(self.discord.patches), 1)
         self.assertEqual(self.discord.patches[0]["thread_id"], THREAD)
         self.assertEqual(
@@ -1065,6 +1074,84 @@ class DiscordHelpTests(unittest.TestCase):
             {"applied_tags": [QUESTION_TAG_ID, BUG_TAG_ID]},
         )
         self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID, BUG_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_bulk_tag_replaces_multiple_tags_at_capacity_and_preserves_tag_order(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID, "4", "5", "6"]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(
+            THREAD,
+            view["snapshot"],
+            add=("Resolved", "Solved", "Resolved"),
+            remove=("Bug report", "Account", "Account"),
+        )
+
+        expected_tag_ids = [QUESTION_TAG_ID, "5", "6", RESOLVED_TAG_ID, SOLVED_TAG_ID]
+        expected_tag_names = ["Question", "Installation", "Gameplay", "Resolved", "Solved"]
+        self.assertEqual(len(self.discord.patches), 1)
+        self.assertEqual(
+            self.discord.patches[0],
+            {"thread_id": THREAD, "body": {"applied_tags": expected_tag_ids}},
+        )
+        self.assertEqual(self.discord.thread["applied_tags"], expected_tag_ids)
+        self.assertEqual(result["thread_id"], THREAD)
+        self.assertEqual(set(result["added"]), {"Resolved", "Solved"})
+        self.assertEqual(len(result["added"]), 2)
+        self.assertEqual(set(result["removed"]), {"Bug report", "Account"})
+        self.assertEqual(len(result["removed"]), 2)
+        self.assertEqual(result["tags"], expected_tag_names)
+        self.assertEqual(self.discord.posts, [])
+
+    def test_bulk_tag_rejects_empty_overlap_and_unknown_names_without_patching(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        invalid_changes = (
+            {},
+            {"add": ("Question", "Resolved"), "remove": ("Question",)},
+            {"add": ("Resolved",), "remove": ("Not a forum tag",)},
+        )
+        for change in invalid_changes:
+            with self.subTest(change=change), self.assertRaises(help_cli.DiscordError):
+                self.forum.tag(THREAD, view["snapshot"], **change)
+
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.thread.get("applied_tags", []), [])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_bulk_tag_idempotent_add_and_remove_does_not_patch(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(
+            THREAD,
+            view["snapshot"],
+            add=("Question",),
+            remove=("Bug report",),
+        )
+
+        self.assertEqual(result["thread_id"], THREAD)
+        self.assertEqual(result["added"], [])
+        self.assertEqual(result["removed"], [])
+        self.assertEqual(result["tags"], ["Question"])
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
+        self.assertEqual(self.discord.posts, [])
+
+    def test_bulk_tag_can_remove_last_tag_when_patch_response_omits_empty_tags(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.omit_applied_tags_on_patch_response = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(THREAD, view["snapshot"], remove=("Question",))
+
+        self.assertEqual(
+            self.discord.patches,
+            [{"thread_id": THREAD, "body": {"applied_tags": []}}],
+        )
+        self.assertEqual(self.discord.thread["applied_tags"], [])
+        self.assertEqual(result["added"], [])
+        self.assertEqual(result["removed"], ["Question"])
+        self.assertEqual(result["tags"], [])
         self.assertEqual(self.discord.posts, [])
 
     def test_tag_archived_thread_reopens_then_restores_archive_state(self):
@@ -1251,6 +1338,19 @@ class DiscordHelpTests(unittest.TestCase):
 
         self.assertEqual((tag_args.command, tag_args.thread, tag_args.tag), ("tag", THREAD, "Question"))
         self.assertEqual((close_args.command, close_args.thread), ("close", THREAD))
+
+    def test_bulk_tag_cli_accepts_repeated_add_remove_and_legacy_tag(self):
+        args = help_cli.parser().parse_args([
+            "tag", "--thread", THREAD, "--snapshot", "snapshot",
+            "--add", "Resolved", "--add", "Solved",
+            "--remove", "Question", "--remove", "Bug report",
+            "--tag", "Account",
+        ])
+
+        self.assertEqual(args.command, "tag")
+        self.assertEqual(args.add, ["Resolved", "Solved"])
+        self.assertEqual(args.remove, ["Question", "Bug report"])
+        self.assertEqual(args.tag, "Account")
 
     def test_plain_replies_do_not_reference_the_question_and_are_not_duplicated(self):
         view = self.forum.view(self.discord.thread, 3500)

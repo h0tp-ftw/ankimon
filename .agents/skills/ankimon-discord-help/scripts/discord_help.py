@@ -1099,7 +1099,7 @@ class Forum:
     def _confirm_thread_update(
         self, updated, *, expected_tags, archived, locked, action, reference_thread=None
     ):
-        actual_tags = updated.get("applied_tags") if isinstance(updated, dict) else None
+        actual_tags = updated.get("applied_tags", []) if isinstance(updated, dict) else None
         if (
             not self.is_scoped(updated)
             or not isinstance(actual_tags, list)
@@ -1287,22 +1287,57 @@ class Forum:
             ) from exc
         return False
 
-    def tag(self, thread_id, snapshot, tag_name):
-        tag_id = self.tag_id(tag_name)
+    def tag(self, thread_id, snapshot, tag_name=None, *, add=(), remove=()):
+        legacy_single = tag_name is not None and not add and not remove
+        add_names = ([] if tag_name is None else [tag_name]) + list(add)
+        remove_names = list(remove)
+        if not add_names and not remove_names:
+            raise DiscordError("Provide at least one forum tag to add or remove.")
+
+        add_ids = list(dict.fromkeys(self.tag_id(name) for name in add_names))
+        remove_ids = list(dict.fromkeys(self.tag_id(name) for name in remove_names))
+        if set(add_ids) & set(remove_ids):
+            raise DiscordError("The same forum tag cannot be added and removed in one operation.")
+
         thread, messages = self._fresh_snapshot_thread(thread_id, snapshot)
         applied = self._applied_tags(thread)
-        if tag_id in applied:
+        removed_ids = [tag_id for tag_id in remove_ids if tag_id in applied]
+        added_ids = [tag_id for tag_id in add_ids if tag_id not in applied]
+        final_tags = [tag_id for tag_id in applied if tag_id not in remove_ids] + added_ids
+
+        if legacy_single and not added_ids and not removed_ids:
             return {"thread_id": thread_id, "tagged": tag_name, "already_present": True}
-        if len(applied) >= 5:
+        if len(final_tags) > 5:
             raise DiscordError("Discord forum posts can have at most five tags; remove one before adding another.")
-        recovered = self._apply_tags(
-            thread,
-            messages,
-            [*applied, tag_id],
-            archive_after=False,
-            action="tag",
-        )
-        result = {"thread_id": thread_id, "tagged": tag_name, "already_present": False}
+
+        final_names = [self.tags_by_id.get(tag_id, tag_id) for tag_id in final_tags]
+        if not legacy_single and not added_ids and not removed_ids:
+            return {
+                "thread_id": thread_id,
+                "added": [],
+                "removed": [],
+                "tags": final_names,
+            }
+
+        recovered = False
+        if added_ids or removed_ids:
+            recovered = self._apply_tags(
+                thread,
+                messages,
+                final_tags,
+                archive_after=False,
+                action="tag",
+            )
+
+        if legacy_single:
+            result = {"thread_id": thread_id, "tagged": tag_name, "already_present": False}
+        else:
+            result = {
+                "thread_id": thread_id,
+                "added": [self.tags_by_id[tag_id] for tag_id in added_ids],
+                "removed": [self.tags_by_id[tag_id] for tag_id in removed_ids],
+                "tags": final_names,
+            }
         if recovered:
             result["recovered"] = True
         return result
@@ -1478,10 +1513,18 @@ def parser():
     screenshot.add_argument("--thread", type=snowflake, required=True)
     screenshot.add_argument("--message", type=snowflake, required=True)
     screenshot.add_argument("--attachment", type=snowflake, required=True)
-    tag = commands.add_parser("tag", help="Add one existing forum tag to a verified post.")
+    tag = commands.add_parser("tag", help="Add or remove existing forum tags on a verified post.")
     tag.add_argument("--thread", type=snowflake, required=True)
     tag.add_argument("--snapshot", required=True)
-    tag.add_argument("--tag", required=True, help="Existing tag name from this forum.")
+    tag.add_argument("--tag", help="Legacy single-tag add; use --add to add one or more tags.")
+    tag.add_argument(
+        "--add", action="append", default=[], metavar="TAG",
+        help="Existing forum tag name to add; repeat to add several.",
+    )
+    tag.add_argument(
+        "--remove", action="append", default=[], metavar="TAG",
+        help="Existing forum tag name to remove; repeat to remove several.",
+    )
     close = commands.add_parser("close", help="Add the resolved tag and archive a verified post.")
     close.add_argument("--thread", type=snowflake, required=True)
     close.add_argument("--snapshot", required=True)
@@ -1500,6 +1543,8 @@ def main():
         not isinstance(args.order_token, str) or not re.fullmatch(r"[0-9a-f]{64}", args.order_token)
     ):
         cli.error("Use --order-token returned by a fresh scan when --offset is greater than zero.")
+    if args.command == "tag" and args.tag is None and not args.add and not args.remove:
+        cli.error("Provide --tag, --add, or --remove.")
     if args.command in ("reply", "tag", "close") and not re.fullmatch(r"[0-9a-f]{64}", args.snapshot):
         cli.error("Use a snapshot returned by scan.")
     try:
@@ -1527,7 +1572,7 @@ def main():
                 ping_message_id=args.ping,
             )
         elif args.command == "tag":
-            result = forum.tag(args.thread, args.snapshot, args.tag)
+            result = forum.tag(args.thread, args.snapshot, args.tag, add=args.add, remove=args.remove)
         elif args.command == "close":
             result = forum.close(args.thread, args.snapshot)
         else:

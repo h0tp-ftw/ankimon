@@ -17,7 +17,7 @@ Scan once for the batch, then handle the returned threads one at a time in scan 
 
 Send through the helper with the scanned `thread_id`, `reply_to`, and `snapshot`. Supply the full answer as UTF-8 on stdin to `python .agents/skills/ankimon-discord-help/scripts/discord_help.py reply --thread THREAD_ID --message REPLY_TO --snapshot SNAPSHOT`. The helper posts ordinary messages in the thread and splits long answers into up to four messages. Use a literal string or a UTF-8 file as input. On Windows PowerShell, set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` before piping text. If the snapshot is stale or the first post's outcome is uncertain, rescan just that thread before trying again. Set it aside if there is too little history budget for a rescan. If `delivery_error` reports an incomplete answer, include the confirmed links and tell the maintainer the send stopped partway through.
 
-For a live run, return every confirmed reply link in `posted_parts` when present, or the single `posted` link. Include confirmed tag changes and closed posts. For a dry run, return the verified answers, essential clarification drafts, and proposed closures together. In either mode, summarize skipped threads that need maintainer input. If the bot cannot authenticate or read the forum, report the failure and refer the maintainer to the [setup guide](references/setup.md).
+For a live run, return every confirmed reply link in `posted_parts` when present, or the single `posted` link. Include confirmed tag changes and closed posts. For a dry run, return the verified answers, essential clarification drafts, and proposed tag changes and closures together. In either mode, summarize skipped threads that need maintainer input. If the bot cannot authenticate or read the forum, report the failure and refer the maintainer to the [setup guide](references/setup.md).
 
 ## Completing a post
 
@@ -25,7 +25,7 @@ Choose closure when the conversation shows that every substantive question has b
 
 On a live run, close a complete post with `python .agents/skills/ankimon-discord-help/scripts/discord_help.py close --thread THREAD_ID --snapshot SNAPSHOT`. The helper adds `resolved` and archives the post together. It keeps existing tags and the current lock state. Close directly when no further support reply is needed. If a verified reply fully answers an informational question, get a fresh snapshot after sending it before closing. Leave troubleshooting open when the poster still needs to try a fix. On a dry run, show the proposed closure and the evidence that supports it.
 
-Add other existing forum tags only on explicit maintainer direction in the invoking session. Use `python .agents/skills/ankimon-discord-help/scripts/discord_help.py tag --thread THREAD_ID --snapshot SNAPSHOT --tag TAG`. Use a fresh scan before editing a post whose message or thread state has changed. Report any tag limit or permission error to the maintainer.
+For manual tag edits, take explicit direction from the maintainer in the invoking session. Use one `tag --thread THREAD_ID --snapshot SNAPSHOT` command per post with a repeatable `--add TAG` or `--remove TAG` for each requested change. On a dry run, preview the changes. Use a fresh scan before editing a post whose message or thread state has changed. Report any tag limit or permission error to the maintainer.
 
 ## Targeted pings
 

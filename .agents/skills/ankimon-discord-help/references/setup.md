@@ -83,7 +83,13 @@ To notify one participant in a live reply, add `--ping MESSAGE_ID` using a messa
 
 The default queue includes active and archived posts. It excludes posts whose archive state and `resolved` tag both indicate completion. Use `scan --tag TAG` to inspect a particular tag, including matching completed posts. A reopened post with `resolved` returns to the default queue. The helper filters other bots and webhooks out of the conversation history. It offers a reply only for an eligible human message and checks the latest thread state before acting. Sending a reply to an unlocked post archived by inactivity reopens it in Discord. Closure preserves the existing lock state.
 
-On a live run, the `close` command adds `resolved` and archives a post once the conversation shows the support issue is complete. The `tag` command adds an existing forum tag on explicit maintainer direction. Both preserve current tags, require a fresh scan snapshot, and use the bot's **Manage Threads** permission. Discord requires reopening archived posts before editing their tags. The helper checks for new activity after reopening and archives the post again when it can apply the change safely. [Discord thread editing](https://docs.discord.com/developers/topics/threads#editing--deleting-threads)
+On a live run, the `close` command adds `resolved` and archives a post once the conversation shows the support issue is complete. The `tag` command adds or removes existing forum tags on explicit maintainer direction. Both require a fresh scan snapshot and use the bot's **Manage Threads** permission. Discord requires reopening archived posts before editing their tags. The helper checks for new activity after reopening and archives the post again when it can apply the change safely. [Discord thread editing](https://docs.discord.com/developers/topics/threads#editing--deleting-threads)
+
+Use repeatable `--add TAG` and `--remove TAG` options to make several changes on one post. The helper keeps tags outside the request and checks Discord's five-tag limit against the final set. Removing `resolved` from an archived post puts it back in the default queue. [Discord thread settings](https://docs.discord.com/developers/resources/channel#modify-channel)
+
+```shell
+python .agents/skills/ankimon-discord-help/scripts/discord_help.py tag --thread THREAD_ID --snapshot SNAPSHOT --add bug --add critical --remove question --remove not-working
+```
 
 ## Inspect screenshots
 
