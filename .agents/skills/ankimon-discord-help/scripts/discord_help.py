@@ -869,12 +869,14 @@ class Forum:
             {key: metadata[key] for key in sorted(metadata)},
         )
 
-    def candidate(self, messages, *, thread_id, history_incomplete):
+    def candidate(self, messages, *, thread_id, history_incomplete, allow_bot_head=False):
         for message in reversed(messages):
             if history_incomplete and message["id"] == thread_id:
                 continue
             author = message.get("author", {})
             if author.get("id") == self.bot_id:
+                if allow_bot_head:
+                    continue
                 return None
             if author.get("id") and not author.get("bot") and not message.get("webhook_id"):
                 if message.get("type") in (0, 19, 20):
@@ -1001,7 +1003,7 @@ class Forum:
         result["messages"].sort(key=lambda message: int(message["id"]))
         return result if size(result) + 1 <= budget else None
 
-    def reply(self, thread_id, message_id, snapshot, content, *, ping_message_id=None):
+    def reply(self, thread_id, message_id, snapshot, content, *, ping_message_id=None, allow_followup=False):
         # Keep the default path's full preflight before any network activity. A ping
         # needs fresh history to resolve its recipient, so split that variant after
         # the stale-snapshot check but still before the first Discord write.
@@ -1011,7 +1013,8 @@ class Forum:
             raise DiscordError("This thread is outside the configured forum or locked.")
         messages, history_incomplete = self.read(thread)
         target = self.candidate(
-            messages, thread_id=thread_id, history_incomplete=history_incomplete
+            messages, thread_id=thread_id, history_incomplete=history_incomplete,
+            allow_bot_head=allow_followup,
         )
         if target is None or target["id"] != message_id or self.snapshot(thread, messages) != snapshot:
             raise DiscordError("The thread changed or already has a bot reply. Rescan before posting.")
@@ -1029,7 +1032,10 @@ class Forum:
         posted_parts = []
         delivery_error = None
         for part_index, part in enumerate(parts):
-            nonce = message_id if part_index == 0 else f"{message_id}-{part_index}"
+            if allow_followup:
+                nonce = f"{message_id}-{snapshot[:3]}{part_index}"
+            else:
+                nonce = message_id if part_index == 0 else f"{message_id}-{part_index}"
             allowed_mentions = (
                 {"users": [ping_user_id], "replied_user": False}
                 if ping_user_id is not None and part_index == 0
@@ -1505,6 +1511,11 @@ def parser():
         type=snowflake,
         help="Mention the author of a message in the thread's fresh history.",
     )
+    reply.add_argument(
+        "--allow-followup",
+        action="store_true",
+        help="Allow posting a follow-up or correction even when the bot's own reply is already the latest message.",
+    )
     screenshot = commands.add_parser("screenshot", help="Fetch one verified thread attachment as a normalized temporary PNG.")
     screenshot.add_argument("--thread", type=snowflake, required=True)
     screenshot.add_argument("--message", type=snowflake, required=True)
@@ -1566,6 +1577,7 @@ def main():
                 args.snapshot,
                 content,
                 ping_message_id=args.ping,
+                allow_followup=args.allow_followup,
             )
         elif args.command == "tag":
             result = forum.tag(args.thread, args.snapshot, args.tag, add=args.add, remove=args.remove)
