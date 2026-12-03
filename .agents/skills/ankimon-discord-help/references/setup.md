@@ -75,7 +75,7 @@ By default, a run inspects up to eight queued posts in recent activity order and
 
 After the initial scan, Codex handles each post in turn. It aims to answer open questions fully in one reply and close posts whose support issue is clearly complete. A live run sends each verified answer or essential clarification as soon as it is ready. A dry run presents the drafts and proposed closures together. Threads that require further investigation or encounter a thread-specific error are set aside so the rest of the batch can continue.
 
-Scan output uses speaker labels such as `original poster` and `member 1` in place of Discord account names. It also labels staff using the configured admin account ID and Discord's current server role assignments. GitHub actions require a separate request from the maintainer running the batch.
+Scan output uses speaker labels such as `original poster` and `member 1` in place of Discord account names. It also labels staff using the configured admin account ID and Discord's current server role assignments. GitHub issue and pull request creation is permitted during a live run when authorized by the maintainer in the invoking session (checking for duplicates first, branching off `main`, and running relevant checks before opening a PR).
 
 The `reply` command posts ordinary messages in the original thread. It takes a full answer and splits it into up to four messages of at most 2,000 UTF-16 code units each. If sending stops partway, the helper reports the confirmed links and the delivery error so the maintainer can see what reached the thread.
 
