@@ -48,10 +48,19 @@ def apply_condition_evolution_readiness(pokemon, readiness):
         )
 
     result = dict(readiness)
-    result["ready"] = bool(readiness.get("ready")) and remaining_uses == 0
+    move_not_known = current_status == f"Needs to learn {required_move} to evolve"
+    result["ready"] = remaining_uses == 0 and (
+        bool(readiness.get("ready")) or move_not_known
+    )
     result["condition_status_text"] = condition_text
     if condition_text:
         result["status_text"] = condition_text
+    elif move_not_known and result["ready"]:
+        result["status_text"] = (
+            "Evolution rejected — tap Evolve now to override"
+            if result.get("rejected")
+            else f"Ready to evolve into {result.get('evo_name') or 'the next form'}!"
+        )
     return result
 
 

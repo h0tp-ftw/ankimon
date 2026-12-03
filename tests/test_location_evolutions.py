@@ -233,7 +233,7 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     stantler = {
         "id": 234,
         "level": 21,
-        "attacks": ["Psyshield Bash"],
+        "attacks": [],
         "evo_condition": 19,
         "evolution_rejected": True,
     }
@@ -252,6 +252,9 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     condition_result = apply_condition_evolution_readiness(stantler, result)
     assert condition_result["ready"] is True
     assert condition_result["evo_id"] == 899
+    assert condition_result["status_text"] == (
+        "Evolution rejected — tap Evolve now to override"
+    )
 
 
 # --------------------------------------------------------------------------- #

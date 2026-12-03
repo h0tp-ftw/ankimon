@@ -263,6 +263,7 @@ def test_wyrdeer_requires_twenty_recorded_move_uses():
     assert evo_window.calls == []
 
     services.db.get_pokemon.return_value["evo_condition"] = 20
+    services.db.get_pokemon.return_value["attacks"] = []
     assert pf.check_evolution_for_pokemon(
         "stantler-uuid", 234, 21, evo_window, current_attacks=[]
     ) == 899
