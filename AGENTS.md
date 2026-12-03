@@ -283,6 +283,10 @@ The integrity test skips these modules (they require full Anki runtime):
 
 If you add a new module that crashes during import without Anki, add it to `ignore_modules` in `test_addon_integrity.py` AND explain why.
 
+## Discord help forum
+
+When a maintainer asks to run the Ankimon Discord help batch, follow `.agents/skills/ankimon-discord-help/SKILL.md`. Connection checks and dry runs are read-only.
+
 ## External Repos
 
 - `h0tp-ftw/ankimon-sprites` — Sprite assets. GitHub Action auto-builds ZIP + syncs to HuggingFace.
