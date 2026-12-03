@@ -229,7 +229,7 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
         apply_condition_evolution_readiness,
     )
 
-    _set_region("Hisui")
+    _set_region("hisui")
     stantler = {
         "id": 234,
         "level": 21,
@@ -255,6 +255,22 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     assert condition_result["status_text"] == (
         "Evolution rejected — tap Evolve now to override"
     )
+
+    _set_region("No Region")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == "Bring Stantler to Hisui!"
+
+    _set_region("Hisui")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert apply_condition_evolution_readiness(stantler, result)["ready"] is True
+
+    _set_region("galar")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == "Bring Stantler to Hisui!"
 
 
 # --------------------------------------------------------------------------- #

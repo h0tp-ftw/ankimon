@@ -31,6 +31,16 @@ def apply_condition_evolution_readiness(pokemon, readiness):
     current_uses = max(0, current_uses)
     remaining_uses = max(0, required_uses - current_uses)
 
+    required_region = target_data.get("evoRegion")
+    active_region = (
+        services.settings.get("misc.active_region") if services.settings else None
+    )
+    region_ok = (
+        not required_region
+        or str(required_region).strip().casefold()
+        == str(active_region or "").strip().casefold()
+    )
+
     condition_text = ""
     current_status = str(readiness.get("status_text") or "")
     has_higher_priority_gate = (
@@ -38,18 +48,31 @@ def apply_condition_evolution_readiness(pokemon, readiness):
         or current_status.startswith("Needs to be ")
         or "gender requirement" in current_status
     )
-    if remaining_uses and not has_higher_priority_gate:
+    if not has_higher_priority_gate and remaining_uses:
         use_label = "time" if remaining_uses == 1 else "times"
-        region = target_data.get("evoRegion")
-        region_text = f" in {region}" if region else ""
+        region_text = f" in {required_region}" if required_region else ""
         condition_text = (
             f"Need to use {required_move} {remaining_uses} more {use_label}"
             f"{region_text} to evolve (current: {current_uses}/{required_uses})"
         )
+    elif not has_higher_priority_gate and not region_ok:
+        if isinstance(pokemon, dict):
+            pokemon_name = pokemon.get("name")
+            pokemon_id = pokemon.get("id")
+        else:
+            pokemon_name = getattr(pokemon, "name", None)
+            pokemon_id = getattr(pokemon, "id", None)
+        source_name = (
+            target_data.get("prevo")
+            or pokemon_name
+            or search_pokedex_by_id(pokemon_id)
+            or "Pokémon"
+        )
+        condition_text = f"Bring {str(source_name).title()} to {required_region}!"
 
     result = dict(readiness)
     move_not_known = current_status == f"Needs to learn {required_move} to evolve"
-    result["ready"] = remaining_uses == 0 and (
+    result["ready"] = region_ok and remaining_uses == 0 and (
         bool(readiness.get("ready")) or move_not_known
     )
     result["condition_status_text"] = condition_text
