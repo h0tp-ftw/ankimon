@@ -517,7 +517,7 @@ def on_review_card(*args):
                 try:
                     move_use_count = record_stantler_move_use(main_pokemon, user_attack)
                 except Exception as error:
-                    logger.error(f"Could not record Stantler move use: {error}")
+                    logger.log("error", f"Could not record Stantler move use: {error}")
                     move_use_count = None
                 stantler_evolution_ready = (
                     move_use_count is not None
