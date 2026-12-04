@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 # They are shown in this order.
 PRESENCE_BUTTONS = [
     {
-        "label": "Get the Add-On",
+        "label": "Get the add-on",
         "url": "https://github.com/h0tp-ftw/ankimon/releases/latest",
     },
     {
