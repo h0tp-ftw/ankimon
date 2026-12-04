@@ -1233,6 +1233,59 @@ class AnkimonDB:
                 "error", f"Failed to run base_stats normalization on startup: {e}"
             )
 
+        # One-time rewrite of legacy `tier` values. A Pokemon's tier is stored in
+        # its own row, so records caught before a tier existed (or before a
+        # species moved tiers) stay stale and disappear from that tier's filter.
+        try:
+            cursor.execute("SELECT value FROM metadata WHERE key = 'tier_wiring'")
+            marker = cursor.fetchone()
+            if marker is None or marker[0] != "true":
+                self._normalize_pokemon_tiers()
+                cursor.execute(
+                    "INSERT OR REPLACE INTO metadata (key, value) "
+                    "VALUES ('tier_wiring', 'true')"
+                )
+                conn.commit()
+        except Exception as e:
+            self._log("error", f"Failed to run tier wiring on startup: {e}")
+
+    def _normalize_pokemon_tiers(self):
+        """Rewire every stored record's `tier` to the canonical tier tables.
+
+        Only rows missing a tier their species belongs to are rewritten, so
+        historical classifications keep whatever extra memberships they carry.
+        """
+        # Imported lazily: utils pulls Qt-adjacent modules that this module's
+        # own import path (and its headless tests) must not depend on.
+        from ..utils import repair_pokemon_tier
+
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT individual_id, data FROM captured_pokemon")
+        rows = cursor.fetchall()
+
+        updates = []
+        for ind_id, obfuscated_data in rows:
+            pokemon_data = self._deobfuscate(obfuscated_data)
+            if not isinstance(pokemon_data, dict):
+                continue
+            tier = repair_pokemon_tier(pokemon_data)
+            if tier is None:
+                continue
+            pokemon_data["tier"] = tier
+            updates.append((self._obfuscate(pokemon_data), ind_id))
+
+        if updates:
+            self._log(
+                "info",
+                f"Rewiring tiers for {len(updates)} legacy pokemon records...",
+            )
+            cursor.executemany(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?", updates
+            )
+            conn.commit()
+            self._clear_reviewer_ownership_cache()
+
     def _normalize_pokemon_base_stats(self):
         """Sweeps all captured pokemon to ensure base_stats is populated (for older databases)."""
         conn = self._get_connection()

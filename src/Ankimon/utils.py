@@ -1087,6 +1087,96 @@ def scale_ev_spread_to_level(ev: dict[str, int], level: int) -> dict[str, int]:
     return {k: min(252, int(max(0, int(v)) * scale)) for k, v in ev.items()}
 
 
+# A Pokémon can belong to more than one encounter tier. Paradox Legendaries
+# (Walking Wake, Iron Leaves, Gouging Fire, Raging Bolt, Iron Boulder, Iron
+# Crown) are both Paradox and Legendary, so their single stored ``tier`` field
+# holds every tier they belong to, joined by this separator (e.g.
+# "Paradox, Legendary"). Never compare a stored tier with ``==``: split it or
+# use ``has_tier`` so an overlap-aware check sees both memberships.
+TIER_SEPARATOR = ", "
+
+
+def split_tiers(value) -> list[str]:
+    """Return the tier names held by a stored/wild ``tier`` value.
+
+    Accepts the persisted string form (``"Paradox, Legendary"``), a list, or
+    ``None``. Duplicates are dropped while keeping the original order.
+    """
+    if not value:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        parts = [str(item) for item in value]
+    else:
+        parts = str(value).split(",")
+
+    tiers = []
+    for part in parts:
+        name = part.strip()
+        if name and name.lower() not in (t.lower() for t in tiers):
+            tiers.append(name)
+    return tiers
+
+
+def format_tiers(tiers) -> str:
+    """Join tier name(s) into the stored ``tier`` field form."""
+    return TIER_SEPARATOR.join(split_tiers(tiers))
+
+
+def has_tier(value, tier: str) -> bool:
+    """Whether ``value`` carries ``tier`` (case-insensitive, overlap-aware)."""
+    wanted = str(tier).strip().lower()
+    return any(name.lower() == wanted for name in split_tiers(value))
+
+
+def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> str:
+    """SQL predicate (one ``?`` bind) matching a tier inside a stored field.
+
+    The stored ``tier`` may hold several memberships (``"Paradox, Legendary"``),
+    so an equality test hides every Paradox Legendary from both filters. This
+    compares against each comma-separated name instead.
+    """
+    return (
+        f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
+    )
+
+
+def missing_tiers(stored, canonical) -> list[str]:
+    """Tier names in ``canonical`` that ``stored`` does not already carry."""
+    held = {name.lower() for name in split_tiers(stored)}
+    return [name for name in split_tiers(canonical) if name.lower() not in held]
+
+
+def repair_pokemon_tier(pokemon: dict) -> Optional[str]:
+    """Return the ``tier`` a stored Pokémon record should carry, or ``None``.
+
+    A Pokémon's tier is persisted inside its own row (``data.tier``) when it is
+    caught, so records written before a tier existed - or before a species moved
+    tiers (e.g. Paradox Pokémon saved while they were still Normal, or Paradox
+    Legendaries saved as Legendary only) - keep the old value forever. Those
+    rows are invisible to the matching tier filter.
+
+    Returns the canonical tier string when the record is missing a tier its
+    species belongs to, and ``None`` when it already carries all of them (so
+    unrelated historical classifications are left untouched).
+    """
+    if not isinstance(pokemon, dict):
+        return None
+    try:
+        pokemon_id = int(pokemon.get("id"))
+    except (TypeError, ValueError):
+        return None
+
+    canonical = get_tier_by_id(pokemon_id)
+    if not canonical or not has_tier(canonical, "Paradox"):
+        # Only Paradox wiring is repaired here: every other tier a species may
+        # overlap with (e.g. wild starters also being listed as "Starter") was
+        # assigned by the pool it was actually caught from and must not move.
+        return None
+    if missing_tiers(pokemon.get("tier"), canonical):
+        return canonical
+    return None
+
+
 def get_tier_by_id(pokemon_id: int) -> Optional[str]:
     """
     Determines the tier category of a Pokémon based on its ID.
@@ -1095,18 +1185,29 @@ def get_tier_by_id(pokemon_id: int) -> Optional[str]:
     (Normal, Legendary, Mythical, Ultra, Paradox, Fossil, Hisuian, Starter, Baby) to find the tier corresponding
     to the given Pokémon ID.
 
+    A species that belongs to Paradox and another tier (Paradox Legendaries are
+    both Paradox and Legendary) returns every membership joined by
+    ``TIER_SEPARATOR``, with Paradox first. Any other cross-tier overlap keeps
+    its original first-listed tier.
+
     Args:
         pokemon_id (int): The unique identifier of the Pokémon.
 
     Returns:
-        str | None: The tier name as a string if the Pokémon ID is found
-        in one of the tier lists; otherwise, None.
+        str | None: The tier name (or names) as a string if the Pokémon ID is
+        found in one of the tier lists; otherwise, None.
     """
 
-    for tier, ids in POKEMON_TIERS.items():
-        if pokemon_id in ids:
-            return tier
-    return None
+    matches = [tier for tier, ids in POKEMON_TIERS.items() if pokemon_id in ids]
+    if not matches:
+        return None
+    if "Paradox" in matches:
+        # A Paradox Legendary reads "Paradox, Legendary": the encounter family
+        # first, the rarity it is also sorted under second.
+        matches.remove("Paradox")
+        matches.insert(0, "Paradox")
+        return TIER_SEPARATOR.join(matches)
+    return matches[0]
 
 
 def safe_get_random_move(

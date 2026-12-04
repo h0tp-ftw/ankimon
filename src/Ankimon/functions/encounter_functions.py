@@ -48,6 +48,8 @@ from ..functions.drawing_utils import tooltipWithColour
 from ..move_names import format_move_name
 from ..utils import (
     get_ev_spread,
+    get_tier_by_id,
+    has_tier,
     is_alive,
     limit_ev_yield,
     load_collected_pokemon_ids,
@@ -1168,6 +1170,15 @@ def generate_random_pokemon(
                 f"[Ankimon] Warning: Error updating pity trackers in generate_random_pokemon: {e}"
             )
 
+    # Paradox species can belong to two tiers at once (a Paradox Legendary is
+    # both Paradox and Legendary). Persist and announce both memberships so the
+    # collection filters and every always-catch toggle see either one; the
+    # rolled tier above still drives pity bookkeeping, and every other species
+    # keeps the tier of the pool it was actually drawn from.
+    canonical_tier = get_tier_by_id(pokemon_id)
+    if canonical_tier and has_tier(canonical_tier, "Paradox"):
+        tier = canonical_tier
+
     name = search_pokedex_by_id(pokemon_id)
 
     # Now we get all necessary information about the chosen pokemon.
@@ -1405,7 +1416,9 @@ def new_pokemon(
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if pokemon.shiny or pokemon.tier in RARE_ENCOUNTER_TIERS:
+        if pokemon.shiny or any(
+            has_tier(pokemon.tier, rare_tier) for rare_tier in RARE_ENCOUNTER_TIERS
+        ):
             if pokemon.shiny:
                 msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
             else:
@@ -1949,23 +1962,23 @@ def save_caught_pokemon(
     # Create a dictionary to store the Pokémon's data
     # add all new values like hp as max_hp, evolution_data, description and growth rate
     if enemy_pokemon.tier is not None and achievements is not None:
-        if enemy_pokemon.tier == "Normal":
+        if has_tier(enemy_pokemon.tier, "Normal"):
             check = check_for_badge(achievements, 17)
             if check is False:
                 achievements = receive_badge(17, achievements)
-        elif enemy_pokemon.tier == "Baby":
+        elif has_tier(enemy_pokemon.tier, "Baby"):
             check = check_for_badge(achievements, 18)
             if check is False:
                 achievements = receive_badge(18, achievements)
-        elif enemy_pokemon.tier == "Ultra":
+        elif has_tier(enemy_pokemon.tier, "Ultra"):
             check = check_for_badge(achievements, 8)
             if check is False:
                 achievements = receive_badge(8, achievements)
-        elif enemy_pokemon.tier == "Legendary":
+        elif has_tier(enemy_pokemon.tier, "Legendary"):
             check = check_for_badge(achievements, 9)
             if check is False:
                 achievements = receive_badge(9, achievements)
-        elif enemy_pokemon.tier == "Mythical":
+        elif has_tier(enemy_pokemon.tier, "Mythical"):
             check = check_for_badge(achievements, 10)
             if check is False:
                 achievements = receive_badge(10, achievements)
@@ -2094,11 +2107,13 @@ def _enemy_protected_by_auto_catch(enemy_pokemon: PokemonObject) -> bool:
     is_mega = enemy_pokemon.id in encounter_data.MEGA
     is_gmax = enemy_pokemon.id in encounter_data.GMAX
     is_regional = enemy_pokemon.id in encounter_data.REGIONAL_FORM_REGION
-    is_legendary = enemy_pokemon.tier == "Legendary"
-    is_mythical = enemy_pokemon.tier == "Mythical"
-    is_ultra = enemy_pokemon.tier == "Ultra"
-    is_paradox = enemy_pokemon.tier == "Paradox"
-    is_starter = enemy_pokemon.tier == "Starter"
+    # Overlap-aware: a Paradox Legendary answers True to both Paradox and
+    # Legendary, so either tier's toggle protects it from being defeated.
+    is_legendary = has_tier(enemy_pokemon.tier, "Legendary")
+    is_mythical = has_tier(enemy_pokemon.tier, "Mythical")
+    is_ultra = has_tier(enemy_pokemon.tier, "Ultra")
+    is_paradox = has_tier(enemy_pokemon.tier, "Paradox")
+    is_starter = has_tier(enemy_pokemon.tier, "Starter")
 
     return (
         (is_legendary and settings_obj.get("battle.auto_catch_legendary", True))

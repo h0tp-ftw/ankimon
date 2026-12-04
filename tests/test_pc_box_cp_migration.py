@@ -132,6 +132,7 @@ def pc_box():
         "Ankimon.utils": {
             "load_custom_font": lambda *a, **k: mock.MagicMock(),
             "get_tier_by_id": lambda *a, **k: "Normal",
+            "repair_pokemon_tier": lambda *a, **k: None,
             "is_alive": lambda obj: obj is not None,
             "format_move_name": lambda s: str(s).replace("-", " ").title(),
             "format_pokemon_name": lambda s: str(s).title(),

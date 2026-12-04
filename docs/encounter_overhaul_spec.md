@@ -66,7 +66,7 @@ $$Rate_i(EP) = Base_i \times \left( \frac{Max_i}{Base_i} \right)^{\frac{EP}{100}
 | **Normal** | 96.78% | 82.70% | Compresses smoothly to make room for rare categories. |
 | **Baby** | 2.30% | 3.00% | Slightly expands, maintaining a steady early/late-game presence. |
 | **Ultra Beast** | 0.35% | 4.50% | The most accessible high-tier rare group. |
-| **Paradox** | 0.20% | 2.00% | Ancient/future Paradox Pokémon; Paradox Legendaries stay in the Legendary tier. |
+| **Paradox** | 0.20% | 2.00% | Ancient/future Paradox Pokémon; Paradox Legendaries belong to both Paradox and Legendary. |
 | **Gmax** | 0.15% | 2.50% | Highly coveted boss forms. |
 | **Starter** | 0.10% | 1.80% | Locked to 0% in active code (activated via comment toggle). |
 | **Mega** | 0.05% | 1.50% | Endgame standard legendary tier scaling. |

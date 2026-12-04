@@ -183,8 +183,14 @@ ULTRA = [
 PARADOX = [
     # Generation 9 — ancient/future Paradox Pokémon.
     # Paradox Legendaries (Walking Wake, Iron Leaves, Gouging Fire, Raging Bolt,
-    # Iron Boulder, Iron Crown) are intentionally NOT here: they belong to
-    # LEGENDARY above.
+    # Iron Boulder, Iron Crown) are listed BOTH here and in LEGENDARY above:
+    # they are Paradox and Legendary, so either tier can roll/catch them.
+    1009,
+    1010,  # walking-wake, iron-leaves
+    1020,
+    1021,
+    1022,
+    1023,  # gouging-fire, raging-bolt, iron-boulder, iron-crown
     984,
     985,
     986,  # great-tusk, scream-tail, brute-bonnet

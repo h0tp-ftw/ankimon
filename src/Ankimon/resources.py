@@ -483,8 +483,16 @@ POKEMON_TIERS = {
 ,
   "Paradox": [
   # Gen 9 Paradox Pokémon. Paradox Legendaries (Walking Wake, Iron Leaves,
-  # Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown) are classified under
-  # "Legendary" instead, and are intentionally absent here.
+  # Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown) belong to BOTH tiers:
+  # they are listed here and under "Legendary" below, so their stored tier is
+  # "Paradox, Legendary" and every Paradox/Legendary filter and always-catch
+  # toggle recognizes them.
+  1009,  # walking-wake
+  1010,  # iron-leaves
+  1020,  # gouging-fire
+  1021,  # raging-bolt
+  1022,  # iron-boulder
+  1023,  # iron-crown
   984,   # great-tusk
   985,   # scream-tail
   986,   # brute-bonnet
@@ -498,7 +506,7 @@ POKEMON_TIERS = {
   994,   # iron-moth
   995,   # iron-thorns
   1005,  # roaring-moon
-  1006   # iron-valiant
+  1006,  # iron-valiant
 ]
 ,
   "Fossil": [

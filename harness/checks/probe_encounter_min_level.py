@@ -16,7 +16,8 @@ from harness.bootstrap import bootstrap
 # from PR #928's base fb7708be77f68c0440ddad70282cb2a8c707ca9a on its unchanged cache.
 # Re-generated for the Paradox tier: its 14 species moved out of NORMAL into
 # PARADOX, which raises their encounter floor from 1 to 55 (Paradox Legendaries
-# stay in LEGENDARY at 50). That is the only expected deviation.
+# are in both tiers but Legendary's 50 floor wins). That is the only expected
+# deviation.
 # SHA256 covers JSON [[canonical_name, minimum], ...], sorted by name, with
 # separators=(",", ":") and ensure_ascii=True. CI requires neither Git nor a
 # second copy of the algorithm; any species/form minimum change needs review.
@@ -99,7 +100,7 @@ def _cached_species(encounters, driver):
         "Articuno": 50,
         "Venusaur-Mega": 60,
         "Great-Tusk": 55,  # Paradox tier floor.
-        "Walking-Wake": 50,  # Paradox Legendary: stays in the Legendary tier.
+        "Walking-Wake": 50,  # Paradox Legendary: Legendary's floor wins.
         "Charizard-Gmax": 65,
         # Preserve existing alias fallback too: the hyphenated name can read
         # Pikachu's evoType; canonical final-id selection reads the form's data.
@@ -226,6 +227,9 @@ def _encounters(encounters, driver):
         ("Articuno", 50, "Legendary"),
         ("Venusaur-Mega", 60, "Mega"),
         ("Great-Tusk", 55, "Paradox"),
+        # Rolled from the Legendary pool, but it is in BOTH tiers: the encounter
+        # must carry both names so either tier's filter and always-catch toggle
+        # sees it (asserted below via the canonical label).
         ("Walking-Wake", 50, "Legendary"),
         ("Charizard-Gmax", 65, "Gmax"),
         ("Mew", 75, "Mythical"),
@@ -236,7 +240,19 @@ def _encounters(encounters, driver):
             result, _ = _generate(encounters, driver, target, wild_level, tier)
             expected = 19 if wild_level < minimum else target
             assert result[1] == expected, (name, wild_level, expected, result[:3])
-            assert result[14] == ("Normal" if expected == 19 else tier)
+            # The pool the encounter was rolled from, except that a species
+            # belonging to several tiers carries every membership (a Paradox
+            # Legendary is "Paradox, Legendary", not just "Legendary").
+            expected_tier = tier
+            canonical_tier = encounters.get_tier_by_id(target)
+            if canonical_tier and "," in canonical_tier:
+                expected_tier = canonical_tier
+            assert result[14] == ("Normal" if expected == 19 else expected_tier), (
+                name,
+                wild_level,
+                expected_tier,
+                result[14],
+            )
             cases += 1
     result, _ = _generate(encounters, driver, 19, 1)
     assert result[1] == 19
@@ -278,39 +294,47 @@ def _regional(encounters, driver):
 def run_proof(section="all"):
     blocker = _NoQt()
     sys.meta_path.insert(0, blocker)
+    driver = None
     try:
         with tempfile.TemporaryDirectory(prefix="ankimon-min-level-") as profile:
-            bootstrap(user_path=profile)
-            from Ankimon.functions import encounter_functions as encounters
+            try:
+                bootstrap(user_path=profile)
+                from Ankimon.functions import encounter_functions as encounters
 
-            checks = {
-                "ancestry": _ancestry,
-                "cached": _cached_species,
-                "encounters": _encounters,
-                "regional": _regional,
-            }
-            selected = checks if section == "all" else {section: checks[section]}
-            driver = None
-            if set(selected) & {"encounters", "regional"}:
-                from harness.driver import Driver
+                checks = {
+                    "ancestry": _ancestry,
+                    "cached": _cached_species,
+                    "encounters": _encounters,
+                    "regional": _regional,
+                }
+                selected = checks if section == "all" else {section: checks[section]}
+                if set(selected) & {"encounters", "regional"}:
+                    from harness.driver import Driver
 
-                driver = Driver(
-                    user_path=profile,
-                    first_encounter=False,
-                    settings_overrides={f"misc.gen{i}": True for i in range(1, 10)},
-                )
-            for name, check in selected.items():
-                print(f"  {name}: {check(encounters, driver)} cases OK")
-            if driver:
-                assert not [e for e in driver.drain_events() if e["type"] == "error"]
-                # Windows locks the SQLite file while the handle is open, which
-                # makes TemporaryDirectory.cleanup() raise PermissionError and
-                # fail an otherwise green run. Closing the connection first is a
-                # no-op on Linux/macOS (CI) and fixes the gate on Windows.
-                try:
-                    driver.services.db.close()
-                except Exception:
-                    pass
+                    driver = Driver(
+                        user_path=profile,
+                        first_encounter=False,
+                        settings_overrides={
+                            f"misc.gen{i}": True for i in range(1, 10)
+                        },
+                    )
+                for name, check in selected.items():
+                    print(f"  {name}: {check(encounters, driver)} cases OK")
+                if driver:
+                    assert not [
+                        e for e in driver.drain_events() if e["type"] == "error"
+                    ]
+            finally:
+                if driver:
+                    # Windows locks the SQLite file while the handle is open,
+                    # which makes TemporaryDirectory.cleanup() raise
+                    # PermissionError and mask the real assertion (or fail an
+                    # otherwise green run). Closing first is a no-op on
+                    # Linux/macOS (CI).
+                    try:
+                        driver.services.db.close()
+                    except Exception:
+                        pass
     finally:
         sys.meta_path.remove(blocker)
     print(f"probe_encounter_min_level: {section} OK")

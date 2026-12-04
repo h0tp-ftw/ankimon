@@ -420,8 +420,11 @@ class PokemonObject:
             "name": self.name,
             "nickname": self.nickname,
             "level": self.level,
-            "gender": self.gender,
             "id": self.id,
+            # ``tier`` sits right after ``id``: it is derived from the species
+            # id, and can hold several memberships ("Paradox, Legendary").
+            "tier": self.tier,
+            "gender": self.gender,
             "ability": self.ability,
             "type": self.type,
             "base_stats": self.base_stats,
@@ -444,7 +447,6 @@ class PokemonObject:
             "hp": self.hp,  # Current HP
             "friendship": self.friendship,
             "pokemon_defeated": self.pokemon_defeated,
-            "tier": self.tier,  # Added tier
             "is_favorite": getattr(self, "is_favorite", False),  # Added with default
             # Additional fields from your example
             "current_hp": getattr(self, "current_hp", self.hp),
