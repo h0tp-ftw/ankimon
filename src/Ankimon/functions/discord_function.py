@@ -27,7 +27,7 @@ PRESENCE_BUTTONS = [
     },
     {
         "label": "Join our Discord",
-        "url": "https://discord.gg/Vvj2qFtrCy",
+        "url": "https://discord.gg/BDF9XJ2mqa",
     },
 ]
 
