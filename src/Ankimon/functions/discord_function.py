@@ -18,6 +18,21 @@ if TYPE_CHECKING:
     from ..pyobj.ankimon_tracker import AnkimonTracker
 
 
+# Discord renders at most two activity buttons and rejects the whole activity
+# if more are sent, so this list must stay at two. Shown in this order.
+# Feel free to reorder the buttons if priorities change anytime soon!
+PRESENCE_BUTTONS = [
+    {
+        "label": "Get the Add-On ⚡",
+        "url": "https://github.com/h0tp-ftw/ankimon/releases/latest",
+    },
+    {
+        "label": "Join our Discord! 💖",
+        "url": "https://discord.gg/Vvj2qFtrCy",
+    },
+]
+
+
 def _show_discord_error(message: str) -> None:
     events.emit("tooltip", message=message)
     try:
@@ -282,7 +297,8 @@ class DiscordPresence:
                     self.RPC.update(
                         state = random.choice(self.quotes) if int(self.settings.get("misc.discord_rich_presence_text")) == 1 else random.choice(self._get_special_quotes()),
                         large_image=self.large_image_url,
-                        start=self.start_time
+                        start=self.start_time,
+                        buttons=PRESENCE_BUTTONS
                     )
             except PipeClosed:
                 self.logger_obj.log(
@@ -383,6 +399,7 @@ class DiscordPresence:
             lambda rpc: rpc.update(
                 state="Break time! You’ve earned it.",
                 large_image=self.large_image_url,
+                buttons=PRESENCE_BUTTONS,
             ),
             "Error stopping Discord Rich Presence",
             "Error stopping Discord Rich Presence. Please check Logger for info.",
