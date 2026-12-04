@@ -18,16 +18,15 @@ if TYPE_CHECKING:
     from ..pyobj.ankimon_tracker import AnkimonTracker
 
 
-# Discord renders at most two activity buttons and rejects the whole activity
-# if more are sent, so this list must stay at two. Shown in this order.
-# Feel free to reorder the buttons if priorities change anytime soon!
+# Discord renders at most two activity buttons, so this list must stay at two;
+# They are shown in this order.
 PRESENCE_BUTTONS = [
     {
-        "label": "Get the Add-On ⚡",
+        "label": "Get the Add-On",
         "url": "https://github.com/h0tp-ftw/ankimon/releases/latest",
     },
     {
-        "label": "Join our Discord! 💖",
+        "label": "Join our Discord",
         "url": "https://discord.gg/Vvj2qFtrCy",
     },
 ]
