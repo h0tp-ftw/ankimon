@@ -224,6 +224,55 @@ def test_mrmime_evolution_distinction():
     assert "Mr. Rime" in result_galar["evo_name"]
 
 
+def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
+    from Ankimon.functions.condition_evolutions import (
+        apply_condition_evolution_readiness,
+    )
+
+    _set_region("hisui")
+    stantler = {
+        "id": 234,
+        "level": 21,
+        "attacks": [],
+        "evo_condition": 19,
+        "evolution_rejected": True,
+    }
+
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["evolvable"] is True
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == (
+        "Need to use Psyshield Bash 1 more time in Hisui to evolve "
+        "(current: 19/20)"
+    )
+
+    stantler["evo_condition"] = 20
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is True
+    assert condition_result["evo_id"] == 899
+    assert condition_result["status_text"] == (
+        "Evolution rejected — tap Evolve now to override"
+    )
+
+    _set_region("No Region")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == "Bring Stantler to Hisui!"
+
+    _set_region("Hisui")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert apply_condition_evolution_readiness(stantler, result)["ready"] is True
+
+    _set_region("galar")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    condition_result = apply_condition_evolution_readiness(stantler, result)
+    assert condition_result["ready"] is False
+    assert condition_result["status_text"] == "Bring Stantler to Hisui!"
+
+
 # --------------------------------------------------------------------------- #
 # Region-aware AUTOMATIC evolution (F17 — pokedex_functions; deferred/skipped)
 # --------------------------------------------------------------------------- #

@@ -37,6 +37,10 @@ from .functions.hp_recovery import (
 )
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
+from .functions.condition_evolutions import (
+    STANTLER_MOVE_USE_REQUIREMENT,
+    record_stantler_move_use,
+)
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -306,6 +310,7 @@ def on_review_card(*args):
     """Process a review event and advance the current battle state."""
     global _state
     s = _state
+    stantler_evolution_ready = False
 
     try:
         battle_sounds = settings_obj.get("audio.battle_sounds")
@@ -476,6 +481,17 @@ def on_review_card(*args):
             if true_dmg_from_user_move < 0:
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
+
+            if true_dmg_from_user_move > 0:
+                try:
+                    move_use_count = record_stantler_move_use(main_pokemon, user_attack)
+                except Exception as error:
+                    logger.log("error", f"Could not record Stantler move use: {error}")
+                    move_use_count = None
+                stantler_evolution_ready = (
+                    move_use_count is not None
+                    and move_use_count >= STANTLER_MOVE_USE_REQUIREMENT
+                )
 
             main_pokemon.hp = s.new_state.user.active.hp
             main_pokemon.current_hp = s.new_state.user.active.hp
@@ -739,6 +755,28 @@ def on_review_card(*args):
                 )
             except RuntimeError:
                 pass
+
+        if stantler_evolution_ready:
+            from .functions.pokedex_functions import check_evolution_for_pokemon
+
+            evo_window = services.evo_window
+            evo_id = check_evolution_for_pokemon(
+                main_pokemon.individual_id,
+                main_pokemon.id,
+                main_pokemon.level,
+                evo_window if is_alive(evo_window) else None,
+                getattr(main_pokemon, "everstone", False),
+                getattr(main_pokemon, "evolution_rejected", False),
+                current_attacks=main_pokemon.attacks,
+                gender=getattr(main_pokemon, "gender", None),
+            )
+            if evo_id is not None:
+                events.emit(
+                    "evolution_offered",
+                    pokemon=main_pokemon.name,
+                    trigger="move_use",
+                    evo_id=evo_id,
+                )
     except Exception as e:
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"

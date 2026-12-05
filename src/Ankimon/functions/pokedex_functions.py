@@ -1718,8 +1718,23 @@ def check_evolution_for_pokemon(
                             not in ("useItem", "trade", "levelFriendship")
                         )
 
-                        # Move-based level-up evolution (e.g. Wyrdeer, Mr. Mime-Galar).
-                        if target_data.get("evoType") == "levelMove":
+                        # Move-use evolutions count uses on the individual Pokemon
+                        # record; unlike ordinary levelMove evolutions, they no
+                        # longer depend on the move remaining in its moveset.
+                        required_move_uses = safe_int(
+                            target_data.get("evoMoveUses")
+                        )
+                        if required_move_uses > 0:
+                            pkmn_data = services.db.get_pokemon(individual_id)
+                            if (
+                                pkmn_data
+                                and safe_int(pkmn_data.get("evo_condition"))
+                                >= required_move_uses
+                            ):
+                                is_level_evo = True
+
+                        # Move-based level-up evolution (e.g. Mr. Mime-Galar).
+                        elif target_data.get("evoType") == "levelMove":
                             required_move = target_data.get("evoMove")
                             knows_move = False
 

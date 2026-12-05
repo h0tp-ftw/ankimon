@@ -44,6 +44,7 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
+from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -1675,7 +1676,9 @@ class PokemonPC(QDialog):
 
                 # Overlays (Heart for BFF, Star for Shiny, Evolution indicators)
                 badge_tooltips = []
-                readiness = evolution_readiness(pokemon)
+                readiness = apply_condition_evolution_readiness(
+                    pokemon, evolution_readiness(pokemon)
+                )
 
                 if is_bff:
                     heart_badge = QLabel("💖", self.grid_container)
@@ -2046,6 +2049,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.friendship') as friendship, "
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
+            "json_extract(data, '$.evo_condition') as evo_condition, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2176,6 +2180,7 @@ class PokemonPC(QDialog):
                     "friendship": int(row["friendship"] or 0),
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
+                    "evo_condition": int(row["evo_condition"] or 0),
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
@@ -2377,7 +2382,9 @@ class PokemonPC(QDialog):
 
         def trigger_evo(method):
             """Manual evolution trigger from the PC Details panel."""
-            readiness = evolution_readiness(pokemon)
+            readiness = apply_condition_evolution_readiness(
+                pokemon, evolution_readiness(pokemon)
+            )
             if readiness["ready"]:
                 evo_window = EvoWindow(
                     self.logger,
@@ -2410,6 +2417,7 @@ class PokemonPC(QDialog):
             nickname=pokemon.get("nickname"),
             individual_id=pokemon.get("individual_id"),
             pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+            evo_condition=pokemon.get("evo_condition", 0),
             everstone=pokemon.get("everstone", False),
             captured_date=pokemon.get("captured_date", "Missing"),
             language=int(self.settings.get("misc.language")),

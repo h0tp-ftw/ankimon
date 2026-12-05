@@ -53,6 +53,7 @@ from ..functions.pokedex_functions import (
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.pokemon_functions import find_experience_for_level
 from ..functions.friendship_evolution import evolution_readiness
+from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
@@ -115,6 +116,7 @@ def PokemonCollectionDetailsSplit(
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
+    evo_condition: int = 0,
     evolution_rejected: bool = False,
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
@@ -143,12 +145,15 @@ def PokemonCollectionDetailsSplit(
             "everstone": everstone,
             "attacks": attacks,
             "pokemon_defeated": pokemon_defeated,
+            "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
             # Salazzle): without it this panel's status line would silently skip
             # a gate the PC grid and the automatic level-up path both enforce.
             "gender": gender,
         }
-        readiness = evolution_readiness(pkmn_data_stub)
+        readiness = apply_condition_evolution_readiness(
+            pkmn_data_stub, evolution_readiness(pkmn_data_stub)
+        )
 
         # For Mega/Gmax and Regional forms, the species CSV often has no entry
         # or is hyphenated — use the pretty pokedex name instead.
@@ -473,13 +478,17 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
+        condition_status_text = readiness.get("condition_status_text")
         if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
-            evolution_req_label = QLabel(readiness["status_text"])
+            evolution_req_label = QLabel(
+                condition_status_text or readiness["status_text"]
+            )
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
             evolution_req_label.setFixedWidth(230)
             evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            evolution_req_label.setStyleSheet("color: #FF69B4;")
+            status_color = "#008000" if condition_status_text else "#FF69B4"
+            evolution_req_label.setStyleSheet(f"color: {status_color};")
             evolution_req_widget = evolution_req_label
 
         first_layout = QHBoxLayout()
@@ -655,12 +664,16 @@ def PokemonCollectionDetailsSplit(
                     item_hint_label.setStyleSheet("color: #FF69B4;")
                     TopR_layout_Box.addWidget(item_hint_label)
             elif readiness.get("status_text"):
-                evolution_req_label = QLabel(readiness["status_text"])
+                condition_status_text = readiness.get("condition_status_text")
+                evolution_req_label = QLabel(
+                    condition_status_text or readiness["status_text"]
+                )
                 evolution_req_label.setFont(custom_font)
                 evolution_req_label.setWordWrap(True)
                 evolution_req_label.setFixedWidth(230)
                 evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                evolution_req_label.setStyleSheet("color: #FF69B4;")
+                status_color = "#008000" if condition_status_text else "#FF69B4"
+                evolution_req_label.setStyleSheet(f"color: {status_color};")
                 TopR_layout_Box.addWidget(evolution_req_label)
 
         TopR_widget = QWidget()
