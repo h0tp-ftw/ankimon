@@ -93,6 +93,20 @@ def mobile_db(tmp_path):
             pass
 
 
+def test_mobile_turn_moves_reuse_charges_until_battle_resets():
+    companion = types.SimpleNamespace(name="Diglett", attacks=["tackle"])
+    enemy = types.SimpleNamespace(attacks=["splash"])
+    user = types.SimpleNamespace(id="diglett", forced_move=lambda: "dig")
+    opponent = types.SimpleNamespace(forced_move=lambda: "dive")
+    state = types.SimpleNamespace(
+        user=types.SimpleNamespace(active=user),
+        opponent=types.SimpleNamespace(active=opponent),
+    )
+
+    assert ms._mobile_turn_moves(companion, enemy, state, 0) == ("dig", "dive")
+    assert ms._mobile_turn_moves(companion, enemy, state, 1) == ("tackle", "splash")
+
+
 # --- DB mobile accessors ----------------------------------------------------
 
 def test_watermark_get_set_defaults_to_zero(mobile_db):
