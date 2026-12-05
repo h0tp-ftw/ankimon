@@ -182,9 +182,12 @@ ULTRA = [
 
 PARADOX = [
     # Generation 9 — ancient/future Paradox Pokémon.
-    # Paradox Legendaries (Walking Wake, Iron Leaves, Gouging Fire, Raging Bolt,
-    # Iron Boulder, Iron Crown) are listed BOTH here and in LEGENDARY above:
-    # they are Paradox and Legendary, so either tier can roll/catch them.
+    # Paradox Legendaries (Koraidon, Miraidon, Walking Wake, Iron Leaves,
+    # Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown) are listed BOTH here
+    # and in LEGENDARY above: they are Paradox and Legendary, so either tier can
+    # roll/catch them.
+    1007,
+    1008,  # koraidon, miraidon
     1009,
     1010,  # walking-wake, iron-leaves
     1020,

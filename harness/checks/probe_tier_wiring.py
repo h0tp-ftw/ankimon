@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from harness.bootstrap import bootstrap
 
 PARADOX_SPECIES = (984, 995, 1005, 1006)
-PARADOX_LEGENDARIES = (1009, 1010, 1020, 1021, 1022, 1023)
+PARADOX_LEGENDARIES = (1007, 1008, 1009, 1010, 1020, 1021, 1022, 1023)
 
 
 def _table_membership(resources, encounter_data):
@@ -38,12 +38,21 @@ def _table_membership(resources, encounter_data):
 
 
 def _tier_labels(utils):
-    assert utils.get_tier_by_id(1009) == "Paradox, Legendary"
-    assert utils.get_tier_by_id(1023) == "Paradox, Legendary"
+    # Every Paradox Legendary carries both memberships, Koraidon/Miraidon included.
+    for pid in PARADOX_LEGENDARIES:
+        assert utils.get_tier_by_id(pid) == "Paradox, Legendary", (
+            pid,
+            utils.get_tier_by_id(pid),
+        )
+    assert utils.get_tier_by_id(1007) == "Paradox, Legendary"  # Koraidon
+    assert utils.get_tier_by_id(1008) == "Paradox, Legendary"  # Miraidon
     assert utils.get_tier_by_id(984) == "Paradox"
     assert utils.get_tier_by_id(144) == "Legendary"  # Articuno
     # Unrelated overlaps keep their original first-listed tier.
     assert utils.get_tier_by_id(6) == "Starter"  # Charizard
+    # Koraidon/Miraidon are not in the Normal pool: their Paradox membership is
+    # an addition, not a relocation.
+    assert not utils.has_tier(utils.get_tier_by_id(1007), "Normal")
 
     assert utils.split_tiers("Paradox, Legendary") == ["Paradox", "Legendary"]
     assert utils.has_tier("Paradox, Legendary", "Paradox")
@@ -67,6 +76,8 @@ def _stored_tier_repair(utils, db):
 
     # Caught before the Paradox tier existed / as single-tier Legendaries.
     save(984, "Normal")  # Great Tusk
+    save(1007, "Legendary")  # Koraidon
+    save(1008, "Legendary")  # Miraidon
     save(1009, "Legendary")  # Walking Wake
     save(6, "Normal")  # wild Charizard: not a Paradox membership
 
@@ -74,6 +85,8 @@ def _stored_tier_repair(utils, db):
     db._normalize_pokemon_tiers()
 
     assert db.get_pokemon("tier-wiring-984")["tier"] == "Paradox"
+    assert db.get_pokemon("tier-wiring-1007")["tier"] == "Paradox, Legendary"
+    assert db.get_pokemon("tier-wiring-1008")["tier"] == "Paradox, Legendary"
     assert db.get_pokemon("tier-wiring-1009")["tier"] == "Paradox, Legendary"
     # The migration only repairs Paradox wiring; the pool a Pokemon was caught
     # from must not be rewritten (wild starters are in the Normal pool).
