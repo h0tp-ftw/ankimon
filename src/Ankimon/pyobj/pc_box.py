@@ -48,6 +48,8 @@ from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
     get_tier_by_id,
+    repair_pokemon_tier,
+    sql_tier_membership_clause,
     is_alive,
     format_move_name,
     format_pokemon_name,
@@ -1217,6 +1219,7 @@ class PokemonPC(QDialog):
                 "Starter",
                 "Mega",
                 "Gmax",
+                "Paradox",
             ]
         )
         self.tier_combo.setCurrentIndex(prev_idx)
@@ -2068,10 +2071,12 @@ class PokemonPC(QDialog):
             query_parts.append("AND json_extract(data, '$.type') LIKE ?")
             params.append(type_text)
 
-        # Tier filtering
+        # Tier filtering. A Pokémon can hold several tiers at once (a Paradox
+        # Legendary stores "Paradox, Legendary"), so match membership inside the
+        # comma-separated field instead of comparing the whole string.
         if self.tier_combo is not None and self.tier_combo.currentIndex() != 0:
-            query_parts.append("AND json_extract(data, '$.tier') = ?")
-            params.append(self.tier_combo.currentText())
+            query_parts.append("AND " + sql_tier_membership_clause())
+            params.append(self.tier_combo.currentText().replace(" ", ""))
 
         # Favorites filtering
         if self.filter_favorites is not None and self.filter_favorites.isChecked():
@@ -2813,6 +2818,7 @@ class PokemonPC(QDialog):
         is_migration_needed = any(
             any(key not in pokemon for key in default_keys)
             or pokemon_cp_is_stale(pokemon)
+            or repair_pokemon_tier(pokemon) is not None
             for pokemon in pokemon_list
             if isinstance(pokemon, dict)
         )
@@ -2839,7 +2845,10 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: get_tier_by_id(p.get("id", 0)) or "Normal",
+            "tier": lambda p: repair_pokemon_tier(p)
+            or p.get("tier")
+            or get_tier_by_id(p.get("id", 0))
+            or "Normal",
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),
@@ -2860,6 +2869,15 @@ class PokemonPC(QDialog):
             if old_cp != new_cp:
                 needs_update = True
                 pokemon_list[i]["cp"] = new_cp
+
+            # A row can carry a stale tier even when the key exists: Paradox
+            # Pokémon caught before the tier existed still say "Normal", which
+            # hides them from the Paradox filter. Rewire to the canonical
+            # (possibly multi-tier) value.
+            repaired_tier = repair_pokemon_tier(pokemon)
+            if repaired_tier is not None:
+                needs_update = True
+                pokemon_list[i]["tier"] = repaired_tier
 
             for key, default_generator in default_values.items():
                 if key not in pokemon:
