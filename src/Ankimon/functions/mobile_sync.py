@@ -278,6 +278,21 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
     return ease
 
 
+def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
+    from .ankimon_hooks_to_poke_engine import pending_two_turn_moves
+
+    def pick_move(pokemon, forced):
+        if forced:
+            return forced
+        attacks = getattr(pokemon, "attacks", None)
+        if isinstance(attacks, (list, tuple)) and attacks:
+            return random.choice(attacks)
+        return "splash"
+
+    user_forced, enemy_forced = pending_two_turn_moves(state, companion, mutator_full_reset)
+    return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
+
+
 def multiplier_from_reviews(reviews, settings_obj) -> float:
     """Same points scale as the desktop tracker (Again 0, Hard 5, Good 10, Easy 20)."""
     ignore = _ignore_learning_cards(settings_obj)
@@ -1169,20 +1184,9 @@ def _run_mobile_battles_impl(
             enemy_max_hp = getattr(current_enemy_pokemon, "max_hp", 100)
 
             # Select moves
-            main_attacks = getattr(main_pokemon_clone, "attacks", None)
-            if isinstance(main_attacks, (list, tuple)) and len(main_attacks) > 0:
-                user_attack = random.choice(main_attacks)
-            else:
-                user_attack = "splash"
-
-            enemy_attacks_list = getattr(current_enemy_pokemon, "attacks", None)
-            if (
-                isinstance(enemy_attacks_list, (list, tuple))
-                and len(enemy_attacks_list) > 0
-            ):
-                enemy_attack = random.choice(enemy_attacks_list)
-            else:
-                enemy_attack = "splash"
+            user_attack, enemy_attack = _mobile_turn_moves(
+                main_pokemon_clone, current_enemy_pokemon, engine_state, mutator_full_reset
+            )
 
             turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
 
@@ -1757,20 +1761,9 @@ def _run_mobile_battles_impl(
                     engine_state = None
 
                 # Turn simulation
-                main_attacks = getattr(main_pokemon_clone, "attacks", None)
-                if isinstance(main_attacks, (list, tuple)) and len(main_attacks) > 0:
-                    user_attack = random.choice(main_attacks)
-                else:
-                    user_attack = "splash"
-
-                enemy_attacks_list = getattr(current_enemy_pokemon, "attacks", None)
-                if (
-                    isinstance(enemy_attacks_list, (list, tuple))
-                    and len(enemy_attacks_list) > 0
-                ):
-                    enemy_attack = random.choice(enemy_attacks_list)
-                else:
-                    enemy_attack = "splash"
+                user_attack, enemy_attack = _mobile_turn_moves(
+                    main_pokemon_clone, current_enemy_pokemon, engine_state, mutator_full_reset
+                )
 
                 turn_multiplier = multiplier_from_reviews(
                     current_turn_reviews, settings_obj
