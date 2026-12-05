@@ -173,6 +173,16 @@ def _main_faint_pending_for(main_pokemon, individual_id):
     )
 
 
+def _active_forced_move(state, side_attr: str):
+    """Return the pending two-turn forced move for ``side_attr`` on ``state``, if any."""
+    if state is None:
+        return None
+    side = getattr(state, side_attr, None)
+    active = getattr(side, "active", None)
+    forced_fn = getattr(active, "forced_move", None)
+    return forced_fn() if callable(forced_fn) else None
+
+
 def _defer_main_faint_until_enemy_resolved(
     main_pokemon, enemy_pokemon, reviewer_obj, translator
 ):
@@ -411,7 +421,29 @@ def on_review_card(*args):
             multiplier = ankimon_tracker_obj.multiplier
             _credit_rest_to_active(main_pokemon, s.new_state)
 
+            opponent_forced = (
+                _active_forced_move(s.new_state, "opponent")
+                if s.mutator_full_reset == 0
+                else None
+            )
+            user_forced = (
+                _active_forced_move(s.new_state, "user")
+                if s.mutator_full_reset == 0
+                else None
+            )
+
             if (
+                ankimon_tracker_obj.pokemon_encounter > 0
+                and enemy_pokemon.hp > 0
+                and opponent_forced
+            ):
+                # Two-turn semi-invulnerable moves (Dig, Fly, Bounce, Dive,
+                # Phantom Force, Shadow Force) must execute their second turn
+                # even when a correct card review would otherwise negate the
+                # enemy's move to Splash, otherwise the volatile status never
+                # clears and the Pokémon stays invulnerable.
+                enemy_attack = opponent_forced
+            elif (
                 ankimon_tracker_obj.pokemon_encounter > 0
                 and enemy_pokemon.hp > 0
                 and multiplier < 1
@@ -436,6 +468,8 @@ def on_review_card(*args):
                     # The swap costs this round's attack (see below), so there
                     # is no move to pick.
                     pass
+                elif user_forced:
+                    user_attack = user_forced
                 elif smart_battle_enabled(settings_obj):
                     # Smart Battle: use the strongest move of the active
                     # Pokémon's own moveset instead of a random one. Takes
@@ -562,7 +596,7 @@ def on_review_card(*args):
                 multiplier=multiplier,
             )
 
-            if true_dmg_from_enemy_move > 0 and multiplier < 1:
+            if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable("animate_time")
                 tooltipWithColour(f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200)
                 play_effect_sound(settings_obj, "HurtNormal")
