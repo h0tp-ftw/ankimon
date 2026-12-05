@@ -133,6 +133,7 @@ def pc_box():
             "load_custom_font": lambda *a, **k: mock.MagicMock(),
             "get_tier_by_id": lambda *a, **k: "Normal",
             "repair_pokemon_tier": lambda *a, **k: None,
+            "sql_tier_membership_clause": lambda *a, **k: "data LIKE ?",
             "is_alive": lambda obj: obj is not None,
             "format_move_name": lambda s: str(s).replace("-", " ").title(),
             "format_pokemon_name": lambda s: str(s).title(),
@@ -157,6 +158,11 @@ def pc_box():
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",
+            # utils.py imports these at module level; the conftest restore
+            # re-executes it, so the stub must satisfy that import too.
+            "items_cost_index_for": lambda *a, **k: None,
+            "normalize_item_identifier": lambda s: s,
+            "search_pokedex": lambda *a, **k: [],
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
