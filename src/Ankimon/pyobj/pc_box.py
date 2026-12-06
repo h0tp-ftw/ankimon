@@ -2832,7 +2832,6 @@ class PokemonPC(QDialog):
             return  # All Pokémon are up-to-date, exit early.
 
         # --- FULL MIGRATION (only if needed) ---
-        needs_update = False
         default_values = {
             "nickname": "",
             "gender": "N",
@@ -2859,9 +2858,9 @@ class PokemonPC(QDialog):
             "cp": lambda p: calculate_cp_from_dict(p),
         }
 
-        for i, pokemon in enumerate(pokemon_list):
-            if not isinstance(pokemon, dict):
-                continue
+        def repair_row(pokemon: dict) -> bool:
+            """Apply the sweep's repairs in place; return whether anything changed."""
+            changed = False
 
             # Always recalculate CP to ensure it matches the current formula in business.py.
             # This runs for every row on PC-box open, so a single malformed
@@ -2872,8 +2871,8 @@ class PokemonPC(QDialog):
             except Exception:
                 new_cp = old_cp
             if old_cp != new_cp:
-                needs_update = True
-                pokemon_list[i]["cp"] = new_cp
+                pokemon["cp"] = new_cp
+                changed = True
 
             # A row can carry a stale tier even when the key exists: Paradox
             # Pokémon caught before the tier existed still say "Normal", which
@@ -2881,21 +2880,49 @@ class PokemonPC(QDialog):
             # (possibly multi-tier) value.
             repaired_tier = repair_pokemon_tier(pokemon)
             if repaired_tier is not None:
-                needs_update = True
-                pokemon_list[i]["tier"] = repaired_tier
+                pokemon["tier"] = repaired_tier
+                changed = True
 
             for key, default_generator in default_values.items():
                 if key not in pokemon:
-                    needs_update = True
                     if callable(default_generator):
                         value = default_generator(pokemon)
                     else:
                         value = default_generator
-                    pokemon_list[i][key] = value
+                    pokemon[key] = value
+                    changed = True
 
-        if needs_update:
-            for pokemon in pokemon_list:
-                services.db.save_pokemon(pokemon)
+            return changed
+
+        for pokemon in pokemon_list:
+            if not isinstance(pokemon, dict):
+                continue
+
+            # Decide from the scan snapshot, so an up-to-date collection takes
+            # no write intent at all. The snapshot itself is never written back.
+            if not repair_row(pokemon):
+                continue
+            individual_id = pokemon.get("individual_id")
+            if not individual_id:
+                continue
+
+            # Repair one row at a time under write intent, re-reading it inside
+            # its own transaction (the ``pokemon_reward_transaction`` pattern).
+            # The scan above can be stale: another writer -- a mobile reward
+            # committed while this sweep runs, for example -- may have changed
+            # this row or a neighbouring one since, and writing our snapshot
+            # back would restore the old values over that committed work.
+            repaired_id = None
+            with services.db.pokemon_reward_transaction(individual_id) as fresh:
+                if fresh is not None and repair_row(fresh):
+                    repaired_id = fresh.get("id")
+
+            # Same Pokedex bookkeeping the former whole-collection save did.
+            if repaired_id:
+                try:
+                    services.db.mark_as_caught(int(repaired_id))
+                except Exception:
+                    pass
 
     def on_window_close(self):
         if self.pokemon_details_layout is not None:

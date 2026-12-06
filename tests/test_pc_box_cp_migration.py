@@ -15,6 +15,7 @@ considers CP staleness.
 against a fake ``services.db`` seam — no Qt widget is constructed.
 """
 
+import contextlib
 import importlib.util
 import sys
 import types
@@ -223,12 +224,31 @@ def pc_box():
                 sys.modules[name] = val
 
 
-def _run_integrity(pc_box, rows):
-    """Drive ensure_data_integrity unbound against a fake db seam."""
+def _run_integrity(pc_box, rows, fresh_rows=None):
+    """Drive ensure_data_integrity unbound against a fake db seam.
+
+    ``rows`` is the sweep's opening snapshot; ``fresh_rows`` (defaulting to the
+    same rows) is what a write-intent re-read of a row sees afterwards.
+    """
     saved_rows = []
+    rows_by_id = {
+        row["individual_id"]: row
+        for row in (rows if fresh_rows is None else fresh_rows)
+        if isinstance(row, dict) and row.get("individual_id")
+    }
+
+    @contextlib.contextmanager
+    def pokemon_reward_transaction(individual_id):
+        """Re-read the single row being repaired, as the real WriteIntent DB does."""
+        row = rows_by_id.get(individual_id)
+        yield row
+        if row is not None:
+            saved_rows.append(row)
+
     pc_box._services_obj.db = types.SimpleNamespace(
         get_all_pokemon=lambda: rows,
-        save_pokemon=saved_rows.append,
+        pokemon_reward_transaction=pokemon_reward_transaction,
+        mark_as_caught=lambda _pokemon_id: None,
     )
     # ensure_data_integrity touches no self state, so a dummy receiver is fine.
     pc_box.PokemonPC.ensure_data_integrity(object())
@@ -277,6 +297,28 @@ def test_malformed_row_does_not_raise(pc_box):
     bad = _complete_row(stats="not-a-dict", iv=None, level="???")
 
     _run_integrity(pc_box, [bad])  # must not raise
+
+
+def test_repair_writes_only_the_row_that_needs_it(pc_box):
+    """A reward committed to another row during the sweep must survive.
+
+    Regression: the sweep saved every row from its opening snapshot, so a
+    mobile reward committed to a different row while it ran was replaced with
+    the older values. Each repaired row is now re-read under write intent and
+    only that row is written.
+    """
+    repaired = _complete_row(individual_id="repaired", cp=1460)
+    rewarded_stale = _complete_row(individual_id="rewarded", xp=0)
+    rewarded_fresh = _complete_row(individual_id="rewarded", xp=999999)
+    for row in (rewarded_stale, rewarded_fresh):
+        row["cp"] = pc_box._business.calculate_cp_from_dict(row)
+
+    saved = _run_integrity(
+        pc_box, [repaired, rewarded_stale], fresh_rows=[repaired, rewarded_fresh]
+    )
+
+    assert [row["individual_id"] for row in saved] == ["repaired"]
+    assert rewarded_fresh["xp"] == 999999
 
 
 def test_placeholder_prompt_is_hidden_when_sprites_are_disabled(pc_box):
