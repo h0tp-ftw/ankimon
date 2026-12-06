@@ -31,6 +31,7 @@ def test_random_item_returns_none_when_no_eligible_sprites_exist(monkeypatch, tm
     import Ankimon.utils as utils
 
     (tmp_path / "master-ball.png").write_bytes(b"")
+    (tmp_path / "fresh-start-mochi.png").touch()
     (tmp_path / "readme.txt").write_text("not a sprite", encoding="utf-8")
     granted = []
     monkeypatch.setattr(utils, "items_path", tmp_path)

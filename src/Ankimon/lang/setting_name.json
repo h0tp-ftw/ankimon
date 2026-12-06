@@ -1,5 +1,7 @@
 {
     "battle.automatic_battle": "Automatic Battle",
+    "battle.smart_battle": "Smart Battle",
+    "battle.team_level_gap": "Team Level Gap",
     "battle.auto_catch_wishlist": "Always Catch Wishlist",
     "battle.auto_catch_legendary": "Always Catch: Legendary",
     "battle.auto_catch_mythical": "Always Catch: Mythical",
@@ -14,6 +16,8 @@
     "battle.card_max_time": "Card Max Time",
     "battle.review_based_damage": "Review Based Damage",
     "battle.ignore_learning_cards": "Ignore Learning Cards",
+    "battle.heal_on_swap": "Heal on Swap",
+    "battle.hp_regeneration": "HP Regeneration",
 
     "evolution.friendship_time_enabled": "Friendship & Time Evolution",
     "evolution.timezone_auto": "Auto-detect Time Zone",
@@ -35,6 +39,7 @@
     "gui.pop_up_dialog_message_on_item": "Pop-Up on Item Receive",
     "gui.review_hp_bar_thickness": "HP Bar Thickness",
     "gui.reviewer_image_gif": "Reviewer Image as GIF",
+    "gui.show_reviewer_popups": "Show Reviewer Pop-Ups",
     "gui.reviewer_text_message_box": "Show Text Message Box in Reviewer",
     "gui.reviewer_text_message_box_time": "Message Box Display Time",
     "gui.show_mainpkmn_in_reviewer": "Show Main Pokémon in Reviewer",

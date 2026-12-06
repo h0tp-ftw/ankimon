@@ -4,9 +4,16 @@ import shutil
 from pathlib import Path
 from ..resources import user_path
 from ..services import services
+from ..functions.hp_recovery import regenerates
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
+    # Smart Battle: strongest move + best team member per new wild Pokémon.
+    # Applies the same 50% XP penalty as Allow Choosing Moves.
+    "battle.smart_battle": False,
+    # Smart Battle level balancing: only send out team members within this
+    # many levels of the lowest one. 0 = off.
+    "battle.team_level_gap": 5,
     "battle.auto_catch_legendary": True,
     "battle.auto_catch_mythical": True,
     "battle.auto_catch_ultra": True,
@@ -21,6 +28,8 @@ DEFAULT_CONFIG = {
     "battle.card_max_time": 60,
     "battle.review_based_damage": True,
     "battle.ignore_learning_cards": False,
+    "battle.heal_on_swap": False,
+    "battle.hp_regeneration": True,
     "evolution.friendship_time_enabled": True,
     "evolution.day_start_hour": 6,
     "evolution.night_start_hour": 18,
@@ -43,6 +52,7 @@ DEFAULT_CONFIG = {
     "gui.pop_up_dialog_message_on_item": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
+    "gui.show_reviewer_popups": True,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
@@ -222,15 +232,13 @@ class Settings:
         # would flag the config as modified (and rewrite it to the DB) on
         # every single load.
         legacy_sprite_mode_migrated = (
-            "ankidex.spriteMode" not in config
-            and "pokedex_v2.spriteMode" in config
+            "ankidex.spriteMode" not in config and "pokedex_v2.spriteMode" in config
         )
         if legacy_sprite_mode_migrated:
             config["ankidex.spriteMode"] = config["pokedex_v2.spriteMode"]
 
         gif_mode_override_migrated = (
-            "gui.gif_mode_override" not in config
-            and "ankidex.spriteMode" in config
+            "gui.gif_mode_override" not in config and "ankidex.spriteMode" in config
         )
         if gif_mode_override_migrated:
             config["gui.gif_mode_override"] = True
@@ -242,9 +250,8 @@ class Settings:
         )
         # A profile that stored the collection GIF choice but never a reviewer
         # one must not pick up the (now True) reviewer default against it.
-        if (
-            config.get("gui.reviewer_image_gif") is None
-            and isinstance(config.get("gui.gif_in_collection"), bool)
+        if config.get("gui.reviewer_image_gif") is None and isinstance(
+            config.get("gui.gif_in_collection"), bool
         ):
             config["gui.reviewer_image_gif"] = config["gui.gif_in_collection"]
             modified = True
@@ -293,6 +300,7 @@ class Settings:
         """Apply type coercion to config values that need to be integers."""
         keys_to_coerce_to_int = [
             "battle.automatic_battle",
+            "battle.team_level_gap",
             "battle.daily_average",
             "gui.reviewer_text_message_box_time",
             "gui.xp_bar_location",
@@ -367,9 +375,8 @@ class Settings:
         animated_mode = "animated" if current_value else "static"
         changed_keys = []
         for key in GIF_TOGGLE_AUTO_SYNC_KEYS:
-            if (
-                key == "ankidex.spriteMode"
-                and config.get("gui.gif_mode_override", False)
+            if key == "ankidex.spriteMode" and config.get(
+                "gui.gif_mode_override", False
             ):
                 continue
             if key in explicit_overrides:
@@ -381,19 +388,33 @@ class Settings:
 
         return changed_keys
 
+    def _restart_rest_clocks_if_toggled(self, was_regenerating):
+        """Restart every rest clock when HP regeneration is turned on or off.
+
+        A benched Pokémon's clock only settles at startup or when it becomes
+        active, so without this, turning regeneration back on would credit it
+        with the time regeneration was off.
+        """
+        if was_regenerating == regenerates(self.config) or services.db is None:
+            return
+        try:
+            services.db.regenerate_pokemon_hp(heal=False)
+        except Exception as e:
+            print(f"Ankimon: Failed to restart HP regeneration clocks: {e}")
+
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True
     ):
         previous_value = None
         previous_gif_value = None
+        was_regenerating = None
         if hasattr(self, "config") and self.config is not None:
             previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
             previous_gif_value = self.config.get("gui.gif_in_collection", True)
+            was_regenerating = regenerates(self.config)
 
         if apply_visibility_autosync:
-            self._apply_hud_toggle_autosync(
-                config, previous_value, explicit_overrides
-            )
+            self._apply_hud_toggle_autosync(config, previous_value, explicit_overrides)
             self._apply_gif_toggle_autosync(
                 config, previous_gif_value, explicit_overrides
             )
@@ -415,6 +436,8 @@ class Settings:
             self.config.update(config)
         self._save_legacy_obf_if_present()
         self.compute_gui_config()
+        if was_regenerating is not None:
+            self._restart_rest_clocks_if_toggled(was_regenerating)
 
     def _save_legacy_obf_if_present(self):
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -451,6 +474,7 @@ class Settings:
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
         previous_gif_value = self.config.get("gui.gif_in_collection", True)
         previous_sprite_mode = self.config.get("ankidex.spriteMode")
+        was_regenerating = regenerates(self.config)
         self.config[key] = value
         changed_keys = []
         if key == "ankidex.spriteMode" and value != previous_sprite_mode:
@@ -486,6 +510,7 @@ class Settings:
             return
         self._save_legacy_obf_if_present()
         self.compute_gui_config()
+        self._restart_rest_clocks_if_toggled(was_regenerating)
 
     def compute_gui_config(self):
         # Manage conditional GUI settings

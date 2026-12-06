@@ -41,6 +41,8 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                 ],
                 "chip_group": {
@@ -68,6 +70,8 @@ GROUPS = [
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
                     "Friendship & Time Evolution",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
@@ -84,8 +88,14 @@ GROUPS = [
                         ),
                         "type": "select",
                         "options": [
-                            {"value": "classic", "label": "Classic (50/50 split, choose a holder)"},
-                            {"value": "oras", "label": "ORAS-Style (whole team, full XP)"},
+                            {
+                                "value": "classic",
+                                "label": "Classic (50/50 split, choose a holder)",
+                            },
+                            {
+                                "value": "oras",
+                                "label": "ORAS-Style (whole team, full XP)",
+                            },
                         ],
                     },
                 ],
@@ -123,6 +133,7 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Show Reviewer Pop-Ups",
             "Message Box Display Time",
             "HP Bar Thickness",
             "Reviewer Image as GIF",
@@ -220,19 +231,15 @@ GROUPS = [
                 "type": "select",
                 "options": [
                     {"value": "manual", "label": "Manual"},
-                    {"value": "auto", "label": "Auto-Resolve"}
-                ]
-            }
-        ]
+                    {"value": "auto", "label": "Auto-Resolve"},
+                ],
+            },
+        ],
     },
     {
         "label": "Leaderboard",
-        "settings": [
-            "Enable Leaderboard Sync",
-            "Username",
-            "API Key"
-        ]
-    }
+        "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+    },
 ]
 
 

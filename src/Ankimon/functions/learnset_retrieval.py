@@ -232,6 +232,10 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
         if moves:
             break
 
+    # Ankimon encounters Mega Zygarde as a separate form. Its signature move
+    # takes Core Enforcer's slot at the same learn level in the inherited pool.
+    if generation >= 9 and norm_name == "zygardemega" and "coreenforcer" in moves:
+        moves["nihillight"] = moves.pop("coreenforcer")
     return moves
 
 

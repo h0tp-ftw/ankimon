@@ -46,9 +46,9 @@ from pathlib import Path
 from typing import Callable, Any
 
 from aqt import mw, gui_hooks
-from aqt.utils import tooltip
 
 from ..resources import user_path
+from ..reviewer_notifications import reviewer_tooltip as tooltip
 from ..save_import import (
     _FILE_LOCK_RETRY_DELAYS as _SYNC_LOCK_RETRY_DELAYS,
     _FILE_LOCK_WINERRORS as _SYNC_LOCK_WINERRORS,  # noqa: F401 -- tests classify with it

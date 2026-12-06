@@ -309,13 +309,17 @@ class MoveManagerWidget(QWidget):
             row = cursor.fetchone()
             if row:
                 data = json.loads(row[0])
-                # Ensure all_attacks is fetched
-                if "all_attacks" not in data:
-                    from ..functions.pokedex_functions import get_all_pokemon_moves
-
-                    data["all_attacks"] = get_all_pokemon_moves(
-                        data.get("name"), data.get("level")
-                    )
+                # Older PC versions saved all_attacks with the equipped moves.
+                # Prefer the current learnset when the saved species/level resolves.
+                name = data.get("name") or search_pokedex_by_id(self.pkmn_id)
+                try:
+                    level = int(data.get("level"))
+                except (TypeError, ValueError, OverflowError):
+                    return data
+                if isinstance(name, str):
+                    moves = get_all_pokemon_moves(name, level)
+                    if moves:
+                        data["all_attacks"] = moves
                 return data
         except Exception:
             pass
@@ -359,6 +363,7 @@ class MoveManagerWidget(QWidget):
                 m_type = move_data.get("type", "Normal")
                 color = MOVE_TYPE_COLORS.get(m_type, "#777")
                 from ..localized_text import type_name as _type_name
+
                 slot["type_chip"].setText(_type_name(m_type, m_type).upper())
                 slot["type_chip"].setStyleSheet(
                     f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
