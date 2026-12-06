@@ -249,6 +249,12 @@ def _ignore_learning_cards(settings_obj) -> bool:
         return False
 
 
+def _mobile_review_grade(review):
+    return {1: "again", 2: "hard", 3: "good", 4: "easy"}.get(
+        ease_for_multiplier(review, False)
+    )
+
+
 def ease_for_multiplier(review, ignore_learning: bool) -> int:
     """Ease that feeds the battle-damage multiplier.
 
@@ -276,6 +282,23 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
         except (TypeError, ValueError):
             pass
     return ease
+
+
+def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
+    from .ankimon_hooks_to_poke_engine import pending_two_turn_moves
+
+    def pick_move(pokemon, forced):
+        if forced:
+            return forced
+        attacks = getattr(pokemon, "attacks", None)
+        if isinstance(attacks, (list, tuple)) and attacks:
+            return random.choice(attacks)
+        return "splash"
+
+    user_forced, enemy_forced = pending_two_turn_moves(
+        state, companion, mutator_full_reset
+    )
+    return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
 
 
 def multiplier_from_reviews(reviews, settings_obj) -> float:
@@ -684,6 +707,16 @@ def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> 
     return [heal_clone(c) for c in clones]
 
 
+def _companion_details(companion):
+    """Snapshot the selected battler for replay, rewards and history."""
+    return {
+        "companion_id": companion.individual_id,
+        "companion_name": companion.display_name,
+        "companion_level": companion.level,
+        "companion_shiny": bool(companion.shiny),
+    }
+
+
 def select_best_companion(team_clones: list, enemy_pokemon) -> object:
     """
     Pick the team member with the highest estimated damage output against this enemy.
@@ -705,7 +738,8 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
     except Exception:
         moves_data = {}
 
-    def get_real_move_effectiveness(move_type: str, defender_types: list[str]) -> float:
+    def get_real_move_effectiveness(move: dict, defender_types: list[str]) -> float:
+        move_type = move.get("type", "Normal")
         chart = _load_type_chart()
         if not chart:
             from ..business import type_compatibility_multiplier
@@ -717,8 +751,14 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
         atk_row = chart.get(move_type.capitalize())
         if not atk_row:
             return 1.0
+        # Showdown's per-type override lets Nihil Light hit Fairy and
+        # Thousand Arrows hit Flying. The other defending type still counts.
+        override = move.get("ignoreImmunity")
+        bypass_immunity = isinstance(override, dict) and override.get(move_type)
         for dfn in defender_types:
             val = atk_row.get(dfn.capitalize())
+            if val == 0 and bypass_immunity:
+                continue
             if val is not None:
                 mult *= float(val)
         return mult
@@ -799,7 +839,7 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
             stat_val = spa if category == "Special" else atk
 
             # Move type compatibility against the enemy (multiplied for dual types, real multipliers)
-            move_type_mult = get_real_move_effectiveness(move_type, enemy_type)
+            move_type_mult = get_real_move_effectiveness(move, enemy_type)
 
             # STAB (1.5x if move matches companion's type)
             stab = 1.5 if move_type in c_type else 1.0
@@ -1169,20 +1209,12 @@ def _run_mobile_battles_impl(
             enemy_max_hp = getattr(current_enemy_pokemon, "max_hp", 100)
 
             # Select moves
-            main_attacks = getattr(main_pokemon_clone, "attacks", None)
-            if isinstance(main_attacks, (list, tuple)) and len(main_attacks) > 0:
-                user_attack = random.choice(main_attacks)
-            else:
-                user_attack = "splash"
-
-            enemy_attacks_list = getattr(current_enemy_pokemon, "attacks", None)
-            if (
-                isinstance(enemy_attacks_list, (list, tuple))
-                and len(enemy_attacks_list) > 0
-            ):
-                enemy_attack = random.choice(enemy_attacks_list)
-            else:
-                enemy_attack = "splash"
+            user_attack, enemy_attack = _mobile_turn_moves(
+                main_pokemon_clone,
+                current_enemy_pokemon,
+                engine_state,
+                mutator_full_reset,
+            )
 
             turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
 
@@ -1200,6 +1232,7 @@ def _run_mobile_battles_impl(
                     enemy_attack,
                     mutator_full_reset,
                     engine_state,
+                    _mobile_review_grade(chunk[-1]),
                 )
                 engine_state, mutator_full_reset = results[1], results[4]
             except Exception:
@@ -1277,6 +1310,7 @@ def _run_mobile_battles_impl(
             else "png"
         )
 
+        companion_details = _companion_details(main_pokemon_clone)
         last_result_data = {
             "done": False,
             "enemy_name": current_enemy_pokemon.display_name,
@@ -1292,20 +1326,14 @@ def _run_mobile_battles_impl(
                 sprite_format,
             ),
             "ease": first_review.get("ease", 3),
-            "companion_name": main_pokemon_clone.display_name
-            if main_pokemon_clone
-            else "Companion",
-            "companion_level": main_pokemon_clone.level if main_pokemon_clone else 5,
+            **companion_details,
             "companion_sprite": get_relative_sprite_path(
                 main_pokemon_clone.id,
                 main_pokemon_clone.shiny,
                 (getattr(main_pokemon_clone, "gender", "N") or "N"),
                 main_pokemon_clone.name,
                 sprite_format,
-            )
-            if main_pokemon_clone
-            else "",
-            "companion_id": getattr(main_pokemon_clone, "individual_id", ""),
+            ),
             "xp_gained": battle_xp,
             "turns": turns_log,
             "language": _mobile_battle_language(),
@@ -1318,9 +1346,7 @@ def _run_mobile_battles_impl(
             "total_xp": battle_xp,
             "accumulated_evs": accumulated_evs,
             "total_trainer_xp": total_trainer_xp,
-            "companion_id": getattr(main_pokemon_clone, "individual_id", ""),
-            "companion_name": getattr(main_pokemon_clone, "display_name", "Companion"),
-            "companion_level": getattr(main_pokemon_clone, "level", 5),
+            **companion_details,
             "review_ids": [r["id"] for r in reviews_list],
             "companion_fainted": (comp_hp_after <= 0),
             "gained_cash": gained_cash,
@@ -1757,20 +1783,12 @@ def _run_mobile_battles_impl(
                     engine_state = None
 
                 # Turn simulation
-                main_attacks = getattr(main_pokemon_clone, "attacks", None)
-                if isinstance(main_attacks, (list, tuple)) and len(main_attacks) > 0:
-                    user_attack = random.choice(main_attacks)
-                else:
-                    user_attack = "splash"
-
-                enemy_attacks_list = getattr(current_enemy_pokemon, "attacks", None)
-                if (
-                    isinstance(enemy_attacks_list, (list, tuple))
-                    and len(enemy_attacks_list) > 0
-                ):
-                    enemy_attack = random.choice(enemy_attacks_list)
-                else:
-                    enemy_attack = "splash"
+                user_attack, enemy_attack = _mobile_turn_moves(
+                    main_pokemon_clone,
+                    current_enemy_pokemon,
+                    engine_state,
+                    mutator_full_reset,
+                )
 
                 turn_multiplier = multiplier_from_reviews(
                     current_turn_reviews, settings_obj
@@ -1790,6 +1808,7 @@ def _run_mobile_battles_impl(
                         enemy_attack,
                         mutator_full_reset,
                         engine_state,
+                        _mobile_review_grade(current_turn_reviews[-1]),
                     )
                     engine_state, mutator_full_reset = results[1], results[4]
                 except Exception:
@@ -1950,15 +1969,7 @@ def _run_mobile_battles_impl(
                                     "enemy_name": current_enemy_pokemon.display_name,
                                     "enemy_level": current_enemy_pokemon.level,
                                     "enemy_shiny": current_enemy_pokemon.shiny,
-                                    "companion_name": main_pokemon_clone.display_name
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_level": main_pokemon_clone.level
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_id": main_pokemon_clone.individual_id
-                                    if main_pokemon_clone
-                                    else None,
+                                    **_companion_details(main_pokemon_clone),
                                     "ev_yield": current_enemy_pokemon.ev_yield.copy()
                                     if (
                                         last_outcome == "defeated"
@@ -2001,15 +2012,7 @@ def _run_mobile_battles_impl(
                                     "enemy_name": current_enemy_pokemon.display_name,
                                     "enemy_level": current_enemy_pokemon.level,
                                     "enemy_shiny": current_enemy_pokemon.shiny,
-                                    "companion_name": main_pokemon_clone.display_name
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_level": main_pokemon_clone.level
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_id": main_pokemon_clone.individual_id
-                                    if main_pokemon_clone
-                                    else None,
+                                    **_companion_details(main_pokemon_clone),
                                     "outcome": "lost",
                                     "xp_gained": 0,
                                     "trainer_xp_gained": 0,
@@ -2040,15 +2043,7 @@ def _run_mobile_battles_impl(
                         "enemy_name": current_enemy_pokemon.display_name,
                         "enemy_level": current_enemy_pokemon.level,
                         "enemy_shiny": current_enemy_pokemon.shiny,
-                        "companion_name": main_pokemon_clone.display_name
-                        if main_pokemon_clone
-                        else None,
-                        "companion_level": main_pokemon_clone.level
-                        if main_pokemon_clone
-                        else None,
-                        "companion_id": main_pokemon_clone.individual_id
-                        if main_pokemon_clone
-                        else None,
+                        **_companion_details(main_pokemon_clone),
                         "outcome": "escaped",
                         "xp_gained": 0,
                         "trainer_xp_gained": 0,
@@ -2663,6 +2658,7 @@ def commit_replay_outcome(
                 try:
                     comp_name = outcome_data.get("companion_name")
                     comp_level = outcome_data.get("companion_level")
+                    comp_shiny = outcome_data.get("companion_shiny", False)
                     if not comp_name:
                         comp_name = "Companion"
                         comp_level = 5
@@ -2675,6 +2671,7 @@ def commit_replay_outcome(
                                 active_comp, "display_name", "Companion"
                             )
                             comp_level = getattr(active_comp, "level", 5)
+                            comp_shiny = getattr(active_comp, "shiny", False)
 
                     outcome_val = "caught" if choice == "catch" else "defeated"
                     if outcome_data.get("companion_fainted", False):
@@ -2688,6 +2685,7 @@ def commit_replay_outcome(
                             "enemy_level": enemy_pokemon.level,
                             "enemy_shiny": enemy_pokemon.shiny,
                             "companion_name": comp_name,
+                            "companion_shiny": bool(comp_shiny),
                             "companion_level": comp_level,
                             "outcome": outcome_val,
                             "xp_gained": battle_xp if outcome_val == "defeated" else 0,

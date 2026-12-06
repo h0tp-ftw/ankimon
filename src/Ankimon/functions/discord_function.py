@@ -18,13 +18,27 @@ if TYPE_CHECKING:
     from ..pyobj.ankimon_tracker import AnkimonTracker
 
 
+# Discord renders at most two activity buttons, so this list must stay at two;
+# They are shown in this order.
+PRESENCE_BUTTONS = [
+    {
+        "label": "Get the add-on",
+        "url": "https://github.com/h0tp-ftw/ankimon/releases/latest",
+    },
+    {
+        "label": "Join our Discord",
+        "url": "https://discord.gg/BDF9XJ2mqa",
+    },
+]
+
+
 def _show_discord_error(message: str) -> None:
     events.emit("tooltip", message=message)
     try:
         from aqt import mw
-        from aqt.utils import tooltip
+        from ..reviewer_notifications import reviewer_tooltip
 
-        mw.taskman.run_on_main(lambda: tooltip(message))
+        mw.taskman.run_on_main(lambda: reviewer_tooltip(message))
     except Exception:
         # The notification is best-effort during headless runs and shutdown.
         return
@@ -99,7 +113,7 @@ class DiscordPresence:
             "It’s dangerous to go alone—take your Ankimon deck!",
             "A wild Flashcard appeared! What will you do?",
             "Evolve your knowledge—level up with every session!",
-            "Gotta review ‘em all, Ankimon style!"
+            "Gotta review ‘em all, Ankimon style!",
         ]
         self.state = random.choice(self.quotes)
         self._client_id = client_id
@@ -181,8 +195,11 @@ class DiscordPresence:
         try:
             conflicting_addons = check_conflicting_discord_addons()
             if conflicting_addons:
-                conflict_list = ', '.join(conflicting_addons)
-                self.logger_obj.log_and_showinfo("warning", f"⚠️ Conflicting Discord Rich Presence addons detected: \n{conflict_list}\n\nPlease remove them to avoid issues with Ankimon's Discord status, or turn off Discord Rich Presence in Ankimon settings :) ")
+                conflict_list = ", ".join(conflicting_addons)
+                self.logger_obj.log_and_showinfo(
+                    "warning",
+                    f"⚠️ Conflicting Discord Rich Presence addons detected: \n{conflict_list}\n\nPlease remove them to avoid issues with Ankimon's Discord status, or turn off Discord Rich Presence in Ankimon settings :) ",
+                )
         except Exception as e:
             self.logger_obj.log(
                 "error", f"Error warning about conflicting Discord addons: {e}"
@@ -217,9 +234,7 @@ class DiscordPresence:
         means we skip the call rather than stall the UI behind a round-trip.
         """
         if not self._rpc_lock.acquire(timeout=self.RPC_LOCK_TIMEOUT):
-            self.logger_obj.log(
-                "info", f"{log_prefix}: presence worker busy, skipped"
-            )
+            self.logger_obj.log("info", f"{log_prefix}: presence worker busy, skipped")
             return
         try:
             if self.RPC is None:
@@ -248,13 +263,11 @@ class DiscordPresence:
             f"The stakes are high! {self.ankimon_tracker.main_pokemon.name.capitalize()} needs your help to win this fight!",
             f"Victory is within reach for {self.ankimon_tracker.main_pokemon.nickname or self.ankimon_tracker.main_pokemon.name.capitalize()}!",
             f"{self.ankimon_tracker.main_pokemon.name.capitalize()} is determined to show its strength!",
-
             f"Keep your guard up! {self.ankimon_tracker.enemy_pokemon.name.capitalize()} is no pushover.",
             f"Strategy is key! Plan your moves wisely against {self.ankimon_tracker.enemy_pokemon.name.capitalize()}!",
             f"Currently battling {self.ankimon_tracker.enemy_pokemon.name.capitalize()} Lvl {self.ankimon_tracker.enemy_pokemon.level}",
             f"The opponent {self.ankimon_tracker.enemy_pokemon.name.capitalize()} seems tough—stay sharp!",
             f"Level up and take down {self.ankimon_tracker.enemy_pokemon.name.capitalize()}!",
-
             f"Total reviews completed: {self.ankimon_tracker.get_total_reviews()}",
             f"{self.ankimon_tracker.card_ratings_count['good']} good reviews so far—keep it up!",
             f"You've marked {self.ankimon_tracker.card_ratings_count['again']} cards as Again—let's focus and improve!",
@@ -280,13 +293,18 @@ class DiscordPresence:
                     if self.RPC is None:
                         break
                     self.RPC.update(
-                        state = random.choice(self.quotes) if int(self.settings.get("misc.discord_rich_presence_text")) == 1 else random.choice(self._get_special_quotes()),
+                        state=random.choice(self.quotes)
+                        if int(self.settings.get("misc.discord_rich_presence_text"))
+                        == 1
+                        else random.choice(self._get_special_quotes()),
                         large_image=self.large_image_url,
-                        start=self.start_time
+                        start=self.start_time,
+                        buttons=PRESENCE_BUTTONS,
                     )
             except PipeClosed:
                 self.logger_obj.log(
-                    "warning", "Discord pipe was closed during update. Stopping rich presence loop."
+                    "warning",
+                    "Discord pipe was closed during update. Stopping rich presence loop.",
                 )
                 self.loop = False
                 self._drop_connection(close=True)
@@ -336,7 +354,7 @@ class DiscordPresence:
             self.thread.start()
         except Exception as e:
             self.loop = False
-            self.logger_obj.log("error",f"Error starting Discord Rich Presence: {e}")
+            self.logger_obj.log("error", f"Error starting Discord Rich Presence: {e}")
             _show_discord_error(
                 "Error starting Discord Rich Presence. Is Discord running?"
             )
@@ -348,9 +366,7 @@ class DiscordPresence:
             if self._connect():
                 self.update_presence()
         except Exception as e:
-            self.logger_obj.log(
-                "error", f"Error in Discord Rich Presence worker: {e}"
-            )
+            self.logger_obj.log("error", f"Error in Discord Rich Presence worker: {e}")
         finally:
             # Never leave a dead worker looking like a running one.
             self.loop = False
@@ -383,10 +399,12 @@ class DiscordPresence:
             lambda rpc: rpc.update(
                 state="Break time! You’ve earned it.",
                 large_image=self.large_image_url,
+                buttons=PRESENCE_BUTTONS,
             ),
             "Error stopping Discord Rich Presence",
             "Error stopping Discord Rich Presence. Please check Logger for info.",
         )
+
 
 def check_conflicting_discord_addons():
     """
@@ -403,9 +421,9 @@ def check_conflicting_discord_addons():
         # Known conflicting addon identifiers and names
         conflicting_addons = {
             # Known AnkiCord and Discord addon IDs
-            '933207442': 'AnkiCord - Discord Rich Presence (Customized by Shigeඞ)',
-            '1133851639': 'AnkiDiscord - Discord integration for Anki',
-            '1828536813': 'Ankicord - Discord Rich Presence',
+            "933207442": "AnkiCord - Discord Rich Presence (Customized by Shigeඞ)",
+            "1133851639": "AnkiDiscord - Discord integration for Anki",
+            "1828536813": "Ankicord - Discord Rich Presence",
             # Add more known conflicting addon IDs as discovered
         }
 
@@ -426,24 +444,32 @@ def check_conflicting_discord_addons():
                 # Check addon metadata for potential Discord-related conflicts
                 addon_meta = addon_manager.addonMeta(addon_id)
                 if addon_meta:
-                    addon_name = addon_meta.get('name', '').lower()
-                    addon_description = addon_meta.get('description', '').lower()
+                    addon_name = addon_meta.get("name", "").lower()
+                    addon_description = addon_meta.get("description", "").lower()
 
                     # Keywords that indicate Discord Rich Presence functionality
                     discord_keywords = [
-                        'discord', 'ankicord', 'rich presence', 'discord rpc',
-                        'discord status'
+                        "discord",
+                        "ankicord",
+                        "rich presence",
+                        "discord rpc",
+                        "discord status",
                     ]
 
                     # Check if addon name or description contains Discord-related keywords
-                    if any(keyword in addon_name for keyword in discord_keywords) or \
-                    any(keyword in addon_description for keyword in discord_keywords):
-                        display_name = addon_meta.get('name', f'Unknown addon ({addon_id})')
+                    if any(
+                        keyword in addon_name for keyword in discord_keywords
+                    ) or any(
+                        keyword in addon_description for keyword in discord_keywords
+                    ):
+                        display_name = addon_meta.get(
+                            "name", f"Unknown addon ({addon_id})"
+                        )
                         found_conflicts.append(display_name)
 
             except Exception as e:
                 # Log but don't fail on individual addon checks
-                if hasattr(mw, 'logger') and mw.logger:
+                if hasattr(mw, "logger") and mw.logger:
                     mw.logger.log("debug", f"Error checking addon {addon_id}: {e}")
                 continue
 

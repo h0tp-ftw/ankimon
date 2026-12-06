@@ -9,6 +9,7 @@ Run after sourcing the base Tier-2 environment::
 from __future__ import annotations
 
 import gc
+from unittest.mock import Mock, patch
 
 from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 from PyQt6.QtTest import QTest
@@ -26,6 +27,7 @@ def _custom_labels(app: QApplication):
 def check_reviewer_position(driver):
     from Ankimon.functions.drawing_utils import tooltipWithColour
     from Ankimon.pyobj.reviewer_messages import BattleMessage, ReviewerMessages
+    from Ankimon.reviewer_notifications import reviewer_tooltip, show_battle_info
 
     mw = driver.aqt.mw
     mw.state = "review"
@@ -88,6 +90,28 @@ def check_reviewer_position(driver):
 
     driver.set_setting("gui.reviewer_text_message_box", True)
     driver.set_setting("gui.reviewer_text_message_box_time", 3)
+    driver.set_setting("gui.show_reviewer_popups", False)
+    tooltipWithColour("Muted battle log", "#F0B27A")
+    tooltipWithColour("Muted floating label", "#F06060", parent=mw)
+    assert row.isHidden() and not row.columns
+    assert not _custom_labels(QApplication.instance())
+
+    logger = Mock()
+    with patch("aqt.utils.tooltip") as tooltip:
+        reviewer_tooltip("Switched!")
+        show_battle_info(logger, "Caught!")
+        tooltip.assert_not_called()
+        logger.log_and_showinfo.assert_not_called()
+        logger.log.assert_called_once_with("info", "Caught!")
+
+        mw.state = "overview"
+        reviewer_tooltip("Outside review")
+        show_battle_info(logger, "Outside review")
+        tooltip.assert_called_once_with("Outside review")
+        logger.log_and_showinfo.assert_called_once_with("info", "Outside review")
+        mw.state = "review"
+
+    driver.set_setting("gui.show_reviewer_popups", True)
     tooltipWithColour("End of session", "#F0B27A")
     battle_window = driver.services.test_window
     battle_window.show()

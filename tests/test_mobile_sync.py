@@ -93,6 +93,20 @@ def mobile_db(tmp_path):
             pass
 
 
+def test_mobile_turn_moves_reuse_charges_until_battle_resets():
+    companion = types.SimpleNamespace(name="Diglett", attacks=["tackle"])
+    enemy = types.SimpleNamespace(attacks=["splash"])
+    user = types.SimpleNamespace(id="diglett", forced_move=lambda: "dig")
+    opponent = types.SimpleNamespace(forced_move=lambda: "dive")
+    state = types.SimpleNamespace(
+        user=types.SimpleNamespace(active=user),
+        opponent=types.SimpleNamespace(active=opponent),
+    )
+
+    assert ms._mobile_turn_moves(companion, enemy, state, 0) == ("dig", "dive")
+    assert ms._mobile_turn_moves(companion, enemy, state, 1) == ("tackle", "splash")
+
+
 # --- DB mobile accessors ----------------------------------------------------
 
 def test_watermark_get_set_defaults_to_zero(mobile_db):
@@ -189,10 +203,38 @@ def test_history_add_get_clear_and_none_safety(mobile_db):
     hist = db.get_mobile_history()
     assert len(hist) == 1
     assert hist[0]["enemy_name"] == "Pikachu"
+    assert hist[0]["companion_shiny"] is False
     assert hist[0]["enemy_shiny"] is True
     assert hist[0]["xp_gained"] == 0
     assert db.clear_mobile_history() is True
     assert db.get_mobile_history() == []
+
+
+def test_legacy_mobile_history_keeps_rows_after_upgrade(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("""
+            CREATE TABLE mobile_battle_history (
+                id INTEGER PRIMARY KEY, timestamp INTEGER, enemy_id INTEGER,
+                enemy_name TEXT, enemy_level INTEGER, enemy_shiny INTEGER,
+                companion_name TEXT, companion_level INTEGER, outcome TEXT,
+                xp_gained INTEGER, trainer_xp_gained INTEGER, cash_gained INTEGER
+            )
+        """)
+        conn.execute("""
+            INSERT INTO mobile_battle_history VALUES
+                (1, 10, 25, 'Pikachu', 5, 1, 'Eevee', 6, 'caught', 0, 0, 0)
+        """)
+    for _ in range(2):
+        db = AnkimonDB(_Logger(), db_path=str(path))
+        try:
+            row, = db.get_mobile_history()
+            assert (row["companion_name"], row["companion_shiny"]) == ("Eevee", False)
+            assert row["enemy_shiny"] is True
+        finally:
+            db.close()
 
 
 def test_history_trims_to_500(mobile_db):
@@ -784,10 +826,10 @@ def friendship_companion(tmp_path, monkeypatch):
         db = database.AnkimonDB(_Logger(), db_path=str(tmp_path / "ankimon.db"))
         registry.populate(db=db, logger=_Logger(), settings=_Settings())
 
-        def create(individual_id="COMP", friendship=255, held_item=None, active=False):
+        def create(individual_id="COMP", friendship=255, held_item=None, active=False, shiny=False):
             pokemon = PokemonObject(
                 individual_id=individual_id, name="pikachu", id=25, level=50,
-                type=["Electric"], ability="static", shiny=False, gender="M",
+                type=["Electric"], ability="static", shiny=shiny, gender="M",
                 growth_rate="medium-fast", tier="Normal", captured_date=None,
                 base_stats={"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90},
                 attacks=["thundershock"], friendship=friendship, held_item=held_item,
@@ -804,6 +846,34 @@ def friendship_companion(tmp_path, monkeypatch):
             yield types.SimpleNamespace(create=create, db=db, sync=sync, services=registry)
         finally:
             db.close()
+
+
+@pytest.mark.parametrize("shiny", [False, True])
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny):
+    state = friendship_companion
+    main = state.create(active=True, shiny=not shiny)
+    selected = state.create(individual_id="OTHER", shiny=shiny)
+    state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
+    state.db.queue_mobile_battles([{"id": 100, "cid": 10, "ease": 3, "time": 5000, "type": 1}])
+    host = types.ModuleType("aqt")
+    host.mw = None
+    monkeypatch.setitem(sys.modules, "aqt", host)
+    encounter = main.to_dict()
+    encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    settings = _Settings({"battle.cards_per_round": 1})
+    replay = state.sync.resolve_next(
+        selected.individual_id, state.db, settings, None, None, main, day_cutoff=1,
+    )
+    assert replay["result"]["companion_id"] == selected.individual_id
+    assert replay["result"]["companion_shiny"] is shiny
+    result = state.sync.commit_replay_outcome(
+        "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
+    )
+    assert result.get("success"), result
+    row, = state.db.get_mobile_history()
+    assert row["companion_shiny"] is shiny
+    assert state.db.get_pending_mobile_count() == 0
 
 
 @pytest.mark.parametrize("active", [False, True])
@@ -936,7 +1006,7 @@ def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
 
     state = friendship_companion
     db = state.db
-    companion = state.create()
+    companion = state.create(shiny=True)
     target = state.create(individual_id="TARGET", friendship=900, held_item="soothe-bell")
     db.save_team([
         {"individual_id": companion.individual_id}, {"individual_id": target.individual_id},
@@ -953,7 +1023,7 @@ def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
     # Fix only encounter selection and battle outcome; exercise the production
     # history aggregation, share routing, friendship awards and SQLite writes.
     encounter = companion.to_dict()
-    encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
+    encounter.update(shiny=False, base_experience=7, battle_status="fighting", ev_yield={})
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a, **k: encounter.copy())
     monkeypatch.setattr(state.sync, "select_best_companion", lambda team, enemy: team[0])
 
@@ -989,6 +1059,7 @@ def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
 
     assert result["success"] is True, result
     assert result["resolved"] == 2
+    assert [row["companion_shiny"] for row in db.get_mobile_history()] == [True, True]
     assert db.get_pending_mobile_count() == 0
     assert db.get_pokemon(companion.individual_id)["friendship"] == 262
     assert db.get_pokemon(target.individual_id)["friendship"] == 903

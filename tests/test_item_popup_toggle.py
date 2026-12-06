@@ -64,14 +64,14 @@ def _subrun(body):
     )
     for line in proc.stdout.splitlines():
         if line.startswith(_MARKER):
-            return json.loads(line[len(_MARKER):])
+            return json.loads(line[len(_MARKER) :])
     raise AssertionError(
         "child produced no result marker\nSTDOUT:\n%s\nSTDERR:\n%s"
         % (proc.stdout, proc.stderr)
     )
 
 
-def _scenario(popup_enabled):
+def _scenario(popup_enabled, reviewer_popups=True):
     """Run the item-reward scenario with the popup enabled or disabled."""
     return _subrun(
         _SPY_WINDOW
@@ -79,6 +79,7 @@ def _scenario(popup_enabled):
         + "d = Driver(settings_overrides={\n"
         + "    'battle.cards_per_round': 1,\n"
         + "    'gui.pop_up_dialog_message_on_item': %r,\n" % bool(popup_enabled)
+        + "    'gui.show_reviewer_popups': %r,\n" % reviewer_popups
         + "})\n"
         # Driver() runs harness bootstrap(), which is what makes the top-level
         # ``Ankimon`` package importable — so this import must come after it.
@@ -139,6 +140,13 @@ def test_item_popup_enabled_shows_dialog():
     )
 
 
+def test_muted_reviewer_still_grants_one_item():
+    r = _scenario(popup_enabled=True, reviewer_popups=False)
+    assert r["errors"] == 0, r["first_error"]
+    assert r["display_item_calls"] == 0
+    assert r["total_qty"] == 1
+
+
 def test_item_popup_setting_is_registered_everywhere():
     """The key must exist in the defaults AND be reachable from both settings
     surfaces. Both UIs resolve entries by *display name* via setting_name.json,
@@ -166,10 +174,7 @@ def test_item_popup_setting_is_registered_everywhere():
     schema = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(schema)
     web_labels = [
-        s
-        for g in schema.GROUPS
-        for s in g.get("settings", [])
-        if isinstance(s, str)
+        s for g in schema.GROUPS for s in g.get("settings", []) if isinstance(s, str)
     ] + [
         s
         for g in schema.GROUPS
