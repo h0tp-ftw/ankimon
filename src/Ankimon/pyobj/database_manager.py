@@ -1511,12 +1511,19 @@ class AnkimonDB:
                 enemy_shiny       INTEGER NOT NULL,
                 companion_name    TEXT,
                 companion_level   INTEGER,
+                companion_shiny   INTEGER NOT NULL DEFAULT 0,
                 outcome           TEXT NOT NULL,
                 xp_gained         INTEGER DEFAULT 0,
                 trainer_xp_gained INTEGER DEFAULT 0,
                 cash_gained       INTEGER DEFAULT 0
             )
         """)
+        history_columns = cursor.execute("PRAGMA table_info(mobile_battle_history)")
+        if "companion_shiny" not in {row[1] for row in history_columns}:
+            cursor.execute(
+                "ALTER TABLE mobile_battle_history "
+                "ADD COLUMN companion_shiny INTEGER NOT NULL DEFAULT 0"
+            )
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_history_timestamp ON mobile_battle_history(timestamp)"
         )
@@ -3583,9 +3590,9 @@ class AnkimonDB:
                 conn.executemany(
                     """INSERT INTO mobile_battle_history (
                         timestamp, enemy_id, enemy_name, enemy_level, enemy_shiny,
-                        companion_name, companion_level, outcome, xp_gained,
+                        companion_name, companion_level, companion_shiny, outcome, xp_gained,
                         trainer_xp_gained, cash_gained
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     [
                         (
                             _clean_val(entry.get("timestamp"), 0),
@@ -3595,6 +3602,7 @@ class AnkimonDB:
                             1 if entry.get("enemy_shiny") else 0,
                             str(_clean_val(entry.get("companion_name"), "")),
                             _clean_val(entry.get("companion_level"), 0),
+                            bool(entry.get("companion_shiny")),
                             str(_clean_val(entry.get("outcome"), "")),
                             _clean_val(entry.get("xp_gained"), 0),
                             _clean_val(entry.get("trainer_xp_gained"), 0),
@@ -3621,7 +3629,7 @@ class AnkimonDB:
         try:
             rows = self.execute(
                 """SELECT id, timestamp, enemy_id, enemy_name, enemy_level, enemy_shiny,
-                          companion_name, companion_level, outcome, xp_gained,
+                          companion_name, companion_level, companion_shiny, outcome, xp_gained,
                           trainer_xp_gained, cash_gained
                    FROM mobile_battle_history
                    ORDER BY timestamp DESC, id DESC
@@ -3637,6 +3645,7 @@ class AnkimonDB:
                 "enemy_shiny",
                 "companion_name",
                 "companion_level",
+                "companion_shiny",
                 "outcome",
                 "xp_gained",
                 "trainer_xp_gained",
@@ -3646,6 +3655,7 @@ class AnkimonDB:
             for r in rows:
                 item = dict(zip(keys, r))
                 item["enemy_shiny"] = bool(item["enemy_shiny"])
+                item["companion_shiny"] = bool(item["companion_shiny"])
                 result.append(item)
             return result
         except Exception as e:

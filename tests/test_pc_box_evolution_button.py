@@ -151,6 +151,8 @@ def pc_box(qapp):
             "addon_dir": Path("/nonexistent/addon"),
         },
         "Ankimon.business": {"calculate_cp_from_dict": lambda *a, **k: 0},
+        "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
+        "Ankimon.localized_text": {"type_name": lambda name, fallback: fallback},
         "Ankimon.functions.pokedex_functions": {
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
@@ -349,3 +351,5 @@ def test_move_manager_reads_moves_via_services_db(pc_box):
     assert widget.slots[0]["move"] == "tackle"
     assert widget.slots[1]["move"] == "growl"
     assert widget.slots[2]["move"] is None
+    # When the resolver has no learnset, the legacy saved list stays usable.
+    assert widget.full_data["all_attacks"] == stored["all_attacks"]

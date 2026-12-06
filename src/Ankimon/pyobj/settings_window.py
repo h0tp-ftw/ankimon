@@ -440,6 +440,7 @@ class SettingsWindow(QMainWindow):
                     "Show Main Pokémon in Reviewer",
                     "Hide HUD on Reviewer Startup",
                     "Show Pokémon Buttons",
+                    "Show Reviewer Pop-Ups",
                     "Message Box Display Time",
                     "HP Bar Thickness",
                     "Reviewer Image as GIF",
@@ -470,7 +471,7 @@ class SettingsWindow(QMainWindow):
                             "Styling",
                         ]
                     }
-                }
+                },
             },
             "Sound": {
                 "settings": [
@@ -650,9 +651,7 @@ class SettingsWindow(QMainWindow):
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):
-                show_sprites = self.config.get(
-                    "gui.show_sprites_across_ankimon", True
-                )
+                show_sprites = self.config.get("gui.show_sprites_across_ankimon", True)
                 # The web shell exposes refresh_content() to rebuild its UI
                 # based on the current sprite setting.
                 if hasattr(items_web, "refresh_content"):
@@ -985,6 +984,7 @@ class SettingsWindow(QMainWindow):
             # Emit a shared settings-change notification for diagnostics only.
             try:
                 from ..events import events
+
                 # Pass a detached copy so buffered events retain values from each save
                 events.emit("settings_changed", config=dict(self.config))
             except Exception as e:
@@ -1024,7 +1024,9 @@ class SettingsWindow(QMainWindow):
                     [f"{key}: {value}" for key, value in friendly_changed.items()]
                 )
                 QMessageBox.information(
-                    self, "Settings Saved", "Your settings have been saved successfully."
+                    self,
+                    "Settings Saved",
+                    "Your settings have been saved successfully.",
                 )
                 QMessageBox.information(
                     self, "Config changes", f"Changed settings:\n{changed_message}"

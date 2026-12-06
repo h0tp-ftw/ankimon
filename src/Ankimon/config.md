@@ -64,6 +64,7 @@ The reviewer is the screen where you study cards. Its HUD shows your Pokémon an
 
 ### Messages
 
+- `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.pop_up_dialog_message_on_defeat` [true/false]: Show Anki popups when a wild Pokémon is defeated or your Pokémon levels up.

@@ -51,6 +51,7 @@ DEFAULT_CONFIG = {
     "gui.pop_up_dialog_message_on_item": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
+    "gui.show_reviewer_popups": True,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
@@ -230,15 +231,13 @@ class Settings:
         # would flag the config as modified (and rewrite it to the DB) on
         # every single load.
         legacy_sprite_mode_migrated = (
-            "ankidex.spriteMode" not in config
-            and "pokedex_v2.spriteMode" in config
+            "ankidex.spriteMode" not in config and "pokedex_v2.spriteMode" in config
         )
         if legacy_sprite_mode_migrated:
             config["ankidex.spriteMode"] = config["pokedex_v2.spriteMode"]
 
         gif_mode_override_migrated = (
-            "gui.gif_mode_override" not in config
-            and "ankidex.spriteMode" in config
+            "gui.gif_mode_override" not in config and "ankidex.spriteMode" in config
         )
         if gif_mode_override_migrated:
             config["gui.gif_mode_override"] = True
@@ -250,9 +249,8 @@ class Settings:
         )
         # A profile that stored the collection GIF choice but never a reviewer
         # one must not pick up the (now True) reviewer default against it.
-        if (
-            config.get("gui.reviewer_image_gif") is None
-            and isinstance(config.get("gui.gif_in_collection"), bool)
+        if config.get("gui.reviewer_image_gif") is None and isinstance(
+            config.get("gui.gif_in_collection"), bool
         ):
             config["gui.reviewer_image_gif"] = config["gui.gif_in_collection"]
             modified = True
@@ -376,9 +374,8 @@ class Settings:
         animated_mode = "animated" if current_value else "static"
         changed_keys = []
         for key in GIF_TOGGLE_AUTO_SYNC_KEYS:
-            if (
-                key == "ankidex.spriteMode"
-                and config.get("gui.gif_mode_override", False)
+            if key == "ankidex.spriteMode" and config.get(
+                "gui.gif_mode_override", False
             ):
                 continue
             if key in explicit_overrides:
@@ -416,9 +413,7 @@ class Settings:
             was_regenerating = regenerates(self.config)
 
         if apply_visibility_autosync:
-            self._apply_hud_toggle_autosync(
-                config, previous_value, explicit_overrides
-            )
+            self._apply_hud_toggle_autosync(config, previous_value, explicit_overrides)
             self._apply_gif_toggle_autosync(
                 config, previous_gif_value, explicit_overrides
             )
