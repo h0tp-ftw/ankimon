@@ -1,6 +1,7 @@
 import random
 from collections import defaultdict
 import copy
+import itertools
 import traceback
 from typing import Union
 
@@ -112,7 +113,7 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # how a Cell Battery holder would sit through a whole session doing nothing after an
 # update, since the item registration below would still stash a payload that the
 # older wrapper does not know how to read.
-_DAMAGE_WRAPPER_VERSION = 2
+_DAMAGE_WRAPPER_VERSION = 3
 
 
 def _damage_wrapper_version(fn):
@@ -166,6 +167,21 @@ if (
         # among them) hand this wrapper an opaque instruction stand-in.
         on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
         first_added = len(instruction.instructions) if on_hit_boosts else 0
+        if (
+            defender == constants.OPPONENT
+            and attacking_move.get(_ME_FIRST_BOOST_KEY)
+            and damage is not None
+        ):
+            # Me First's 1.5x boost lands here, after the engine has resolved
+            # any dynamic base power (Electro Ball, Low Kick, Grass Knot and the
+            # rest live in modify_move and replace the stored base power of 0
+            # during damage generation). Rewriting BASE_POWER on the copy would
+            # give those moves a near-zero power instead.
+            boost = attacking_move[_ME_FIRST_BOOST_KEY]
+            if damage > 0:
+                damage = max(1, math.floor(damage * boost))
+            else:
+                damage = math.floor(damage * boost)
         if (
             defender == constants.OPPONENT
             and hasattr(mutator, "review_based_damage_multiplier")
@@ -815,83 +831,251 @@ def sync_active_pokemon_stats(state, main_pokemon):
     return True
 
 
-_ME_FIRST_TEMP_KEY = "__ankimon_mefirst_copy__"
+# Me First copies the opponent's move under a temporary key in the engine's
+# shared ``all_move_json`` table. The key is unique per simulation: a desktop
+# review and a background mobile turn can run at the same time, and one shared key
+# let the two overwrite or remove each other's entry mid-turn.
+_ME_FIRST_TEMP_KEY_PREFIX = "__ankimon_mefirst_copy__"
+_me_first_temp_keys = itertools.count()
+# Set on the copied move dict and consumed by the damage wrapper above. The 1.5x
+# boost lands after the engine resolves dynamic base power instead of on a stored
+# base power, which several damaging moves do not have.
+_ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
+_ME_FIRST_BOOST = 1.5
+_ME_FIRST_DISPLAY_KEY = "_ankimon_mefirst_display"
 
 
-def _resolve_me_first_move(state, main_move_normalized, enemy_move_normalized):
-    """Return a 1.5x-power copy of ``enemy_move_normalized`` when Me First succeeds, else None."""
+def _is_powder_or_ground_immunity(move_data, defending_pokemon):
+    """Whether the engine froze this move because it simply cannot affect the target.
+
+    Mirrors the two checks at the end of the engine's
+    ``get_instructions_from_statuses_that_freeze_the_state``: a powder move
+    against Grass/Overcoat, and an Electric move against a Grounded target. Those
+    freeze the state exactly like a prevented action, but the move is still used
+    and announced -- so they must not be reported as "can't move".
+    """
+    if move_data is None:
+        return False
+    if constants.POWDER in move_data.get(constants.FLAGS, {}) and (
+        "grass" in defending_pokemon.types
+        or defending_pokemon.ability == "overcoat"
+    ):
+        return True
+    return (
+        move_data.get(constants.TYPE) == "electric"
+        and "ground" in defending_pokemon.types
+    )
+
+
+def sample_me_first_copy_source(enemy_pokemon, user_move):
+    """A damaging move from ``enemy_pokemon``'s moveset for Me First to copy.
+
+    Only used when the opponent's action is suppressed: the battle loop passes
+    "splash" instead of a chosen move on Good/Easy rounds, so there is nothing
+    to peek at. A genuine Splash (or any other status move) still makes Me
+    First fail when no copy source is supplied.
+    """
+    if normalize_name(str(user_move)) != "mefirst":
+        return None
+    from ..poke_engine.find_state_instructions import lookup_move
+
+    candidates = []
+    for attack in getattr(enemy_pokemon, "attacks", None) or []:
+        try:
+            move = lookup_move(normalize_name(attack))
+        except KeyError:
+            continue
+        if (
+            move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
+            and "failmefirst" not in move.get(constants.FLAGS, {})
+        ):
+            candidates.append(attack)
+    return random.choice(candidates) if candidates else None
+
+
+def _resolve_me_first_move(
+    state, main_move_normalized, enemy_move_normalized, copy_source=None
+):
+    """Return the move Me First copies this turn, or None when it fails.
+
+    ``copy_source`` is only supplied when the opponent's action is suppressed
+    (the battle loop passes "splash" on Good/Easy rounds): there is no chosen
+    move to peek at, so a damaging move is copied from the opponent's own
+    moveset instead. With no copy source a genuine Splash or any other status
+    move still makes Me First fail, as it does in the games.
+    """
     if main_move_normalized != "mefirst":
         return None
-    from ..poke_engine.find_state_instructions import lookup_move, user_moves_first
+    from ..poke_engine.find_state_instructions import (
+        get_effective_priority,
+        lookup_move,
+        user_moves_first,
+    )
 
     try:
         mefirst_data = lookup_move("mefirst")
         enemy_move_data = lookup_move(enemy_move_normalized)
     except KeyError:
         return None
+    # The priority that decides whether Me First may act first, ability and
+    # terrain included (Prankster lifts this status move by one).
+    mefirst_priority = get_effective_priority(state.user, mefirst_data, state.field)
     if not user_moves_first(state, mefirst_data, enemy_move_data):
         return None
-    if enemy_move_data.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES:
-        return None
-    if "failmefirst" in enemy_move_data.get(constants.FLAGS, {}):
-        return None
 
-    copied = dict(enemy_move_data)
-    copied[constants.BASE_POWER] = int(enemy_move_data.get(constants.BASE_POWER, 0) * 1.5)
-    copied[constants.PRIORITY] = mefirst_data.get(constants.PRIORITY, 0)
+    candidate = enemy_move_data
+    display = enemy_move_normalized
+    if (
+        candidate.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES
+        or "failmefirst" in candidate.get(constants.FLAGS, {})
+    ):
+        if copy_source is None:
+            return None
+        try:
+            candidate = lookup_move(normalize_name(copy_source))
+        except KeyError:
+            return None
+        if (
+            candidate.get(constants.CATEGORY) not in constants.DAMAGING_CATEGORIES
+            or "failmefirst" in candidate.get(constants.FLAGS, {})
+        ):
+            return None
+        display = normalize_name(copy_source)
+
+    copied = dict(candidate)
+    copied[_ME_FIRST_DISPLAY_KEY] = display
+    # The copy is a damaging move, so it gets none of Me First's ability priority
+    # on its own; keep it at the effective priority that made Me First eligible.
+    # Otherwise a Prankster user passes eligibility at +1 and the copy falls back
+    # to the raw 0, letting a faster opponent slip in first.
+    copied[constants.PRIORITY] = mefirst_priority
+    copied[_ME_FIRST_BOOST_KEY] = _ME_FIRST_BOOST
     return copied
 
 
-def _has_user_move_effect(instructions):
-    """Return True if ``instructions`` contains an effect attributable to the user's move."""
-    for instr in instructions:
-        if not instr:
-            continue
-        kind = instr[0]
-        target = instr[1] if len(instr) > 1 else None
-        if kind == constants.MUTATOR_DAMAGE and target == constants.OPPONENT:
-            return True
-        if kind in (
-            constants.MUTATOR_APPLY_STATUS,
-            constants.MUTATOR_APPLY_VOLATILE_STATUS,
-            constants.MUTATOR_UNBOOST,
-        ) and target == constants.OPPONENT:
-            return True
-        if kind in (
-            constants.MUTATOR_BOOST,
-            constants.MUTATOR_HEAL,
-            constants.MUTATOR_SIDE_START,
-        ) and target == constants.USER:
-            return True
-        if kind in (
-            constants.MUTATOR_WEATHER_START,
-            constants.MUTATOR_FIELD_START,
-            constants.MUTATOR_TOGGLE_TRICKROOM,
-        ):
-            return True
-    return False
+# Literal engine ids rather than constants attributes: this module is reloaded
+# against stand-in modules that only provide the handful of constants a reload
+# test exercises, and resolving them here would break that reload.
+_USER_PREVENTING_STATUSES = ("slp", "frz", "par")
 
 
-def _determine_user_immobilized(
-    user_status_before,
-    user_moved_first,
-    chosen_outcome,
-    new_state,
-    main_move_normalized,
-    dmg_from_user_move,
-):
-    """Return True iff the user's Pokémon was unable to act this turn due to status."""
-    if user_status_before == constants.SLEEP:
-        return new_state.user.active.status == constants.SLEEP
-    if user_status_before == constants.FROZEN:
-        return new_state.user.active.status == constants.FROZEN
-    if user_status_before == constants.PARALYZED:
-        if not user_moved_first:
-            return bool(chosen_outcome.frozen)
-        if dmg_from_user_move > 0 or _has_user_move_effect(chosen_outcome.instructions):
-            return False
-        return main_move_normalized != "splash"
-    return False
+def _status_prevented(frozen, status, flinched):
+    """Whether a freeze flag means the user could not move at all.
+
+    The engine sets ``frozen`` for an immobilizing status, but also later in damage
+    generation for a missed attack, an immune hit and a blow that faints the
+    target -- none of which is a prevented action. The status (or a flinch) the
+    user had when its action resolved is what separates the two.
+    """
+    return bool(frozen) and (
+        status in _USER_PREVENTING_STATUSES or bool(flinched)
+    )
+
+
+def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
+    """The engine's turn outcomes, each tagged with whether the user's action was prevented.
+
+    Mirrors poke_engine.find_state_instructions.get_all_state_instructions, which
+    drops the freeze flag of the first mover: the second move's generation resets
+    ``instructions.frozen`` on the set it is handed. That flag is exactly the
+    engine's own answer to "was this action prevented by status?", and it is
+    captured here before the reset. Deriving the answer from the final
+    instructions instead cannot work: the opponent's Substitute HP cost and other
+    self-directed effects look like the user's own effects, and a successful
+    Splash emits no instructions at all, so it looks like a prevented action.
+
+    Equivalent outcomes are merged as the engine merges them, except that two
+    outcomes whose prevention flags differ are kept apart -- that is what keeps a
+    fully paralysed Splash distinguishable from a Splash that was used.
+    """
+    from ..poke_engine.find_state_instructions import (
+        end_of_turn_triggered,
+        get_state_instructions_from_move,
+        lookup_move,
+        user_moves_first,
+    )
+    from ..poke_engine.instruction_generator import get_end_of_turn_instructions
+    from ..poke_engine.objects import TransposeInstruction
+
+    user_move = lookup_move(user_move_string)
+    opponent_move = lookup_move(opponent_move_string)
+    bot_moves_first = user_moves_first(mutator.state, user_move, opponent_move)
+    instructions = TransposeInstruction(1.0, [], False)
+
+    tagged = []
+    if bot_moves_first:
+        # The user acts before anything else can change its status.
+        user_status = mutator.state.user.active.status
+        user_flinched = constants.FLINCH in mutator.state.user.active.volatile_status
+        user_outcomes = get_state_instructions_from_move(
+            mutator, user_move, opponent_move,
+            constants.USER, constants.OPPONENT, True, instructions,
+        )
+        for user_outcome in user_outcomes:
+            prevented = _status_prevented(
+                getattr(user_outcome, "frozen", False), user_status, user_flinched
+            )
+            if prevented and _is_powder_or_ground_immunity(
+                user_move, mutator.state.opponent.active
+            ):
+                prevented = False
+            for final in get_state_instructions_from_move(
+                mutator, opponent_move, user_move,
+                constants.OPPONENT, constants.USER, False, user_outcome,
+            ):
+                tagged.append((final, prevented))
+    else:
+        opponent_outcomes = get_state_instructions_from_move(
+            mutator, opponent_move, user_move,
+            constants.OPPONENT, constants.USER, True, instructions,
+        )
+        for opponent_outcome in opponent_outcomes:
+            # Status the faster opponent inflicted this turn counts: read the
+            # user's status at the point its own action actually resolves.
+            mutator.apply(opponent_outcome.instructions)
+            try:
+                user_status = mutator.state.user.active.status
+                user_flinched = (
+                    constants.FLINCH in mutator.state.user.active.volatile_status
+                )
+            finally:
+                mutator.reverse(opponent_outcome.instructions)
+            for final in get_state_instructions_from_move(
+                mutator, user_move, opponent_move,
+                constants.USER, constants.OPPONENT, False, opponent_outcome,
+            ):
+                # The user is the last mover in this order, so the surviving
+                # flag is the user's own action.
+                prevented = _status_prevented(
+                    getattr(final, "frozen", False), user_status, user_flinched
+                )
+                if prevented and _is_powder_or_ground_immunity(
+                    user_move, mutator.state.opponent.active
+                ):
+                    prevented = False
+                tagged.append((final, prevented))
+
+    if end_of_turn_triggered(user_move_string, opponent_move_string):
+        after_end_of_turn = []
+        for instruction_set, prevented in tagged:
+            for final in get_end_of_turn_instructions(
+                mutator, instruction_set, user_move, opponent_move, bot_moves_first
+            ):
+                after_end_of_turn.append((final, prevented))
+        tagged = after_end_of_turn
+
+    merged = []
+    for instruction_set, prevented in tagged:
+        for index, (existing, existing_prevented) in enumerate(merged):
+            if (
+                prevented == existing_prevented
+                and instruction_set.has_same_instructions_as(existing)
+            ):
+                existing.percentage += instruction_set.percentage
+                break
+        else:
+            merged.append((instruction_set, prevented))
+    return merged
 
 
 def simulate_battle_with_poke_engine(
@@ -901,6 +1085,7 @@ def simulate_battle_with_poke_engine(
     enemy_move: str,
     mutator_full_reset: int,
     state: Union[State, None] = None,
+    mefirst_copy_source: Union[str, None] = None,
 ):
     """
     Simulates a battle between two Pokémon using the poke-engine if available.
@@ -1057,48 +1242,44 @@ def simulate_battle_with_poke_engine(
             main_move_normalized = normalize_name(main_move)
             enemy_move_normalized = normalize_name(enemy_move)
 
-        user_status_before = state.user.active.status
-        try:
-            from ..poke_engine.find_state_instructions import (
-                lookup_move,
-                user_moves_first,
-            )
-
-            user_moved_first = user_moves_first(
-                state, lookup_move(main_move_normalized), lookup_move(enemy_move_normalized)
-            )
-        except (ImportError, KeyError):
-            user_moved_first = True
-
         mefirst_copied_move = None
         engine_main_move = main_move_normalized
         copied_move_dict = _resolve_me_first_move(
-            state, main_move_normalized, enemy_move_normalized
+            state, main_move_normalized, enemy_move_normalized, mefirst_copy_source
         )
         if copied_move_dict is not None:
-            mefirst_copied_move = enemy_move
-            engine_main_move = _ME_FIRST_TEMP_KEY
+            mefirst_copied_move = copied_move_dict.get(_ME_FIRST_DISPLAY_KEY)
 
-        # Get all possible outcomes
+        # Every possible outcome, each tagged with whether the user's action was
+        # prevented by status this turn.
         if copied_move_dict is not None:
             from ..poke_engine.data import all_move_json
 
-            all_move_json[_ME_FIRST_TEMP_KEY] = copied_move_dict
+            engine_main_move = (
+                f"{_ME_FIRST_TEMP_KEY_PREFIX}{next(_me_first_temp_keys)}"
+            )
+            all_move_json[engine_main_move] = copied_move_dict
             try:
-                transpose_instructions = get_all_state_instructions(
+                tagged_outcomes = _tagged_state_instructions(
                     mutator, engine_main_move, enemy_move_normalized
                 )
             finally:
-                all_move_json.pop(_ME_FIRST_TEMP_KEY, None)
+                all_move_json.pop(engine_main_move, None)
         else:
-            transpose_instructions = get_all_state_instructions(
+            tagged_outcomes = _tagged_state_instructions(
                 mutator, engine_main_move, enemy_move_normalized
             )
+        transpose_instructions = [outcome for outcome, _ in tagged_outcomes]
 
         # Randomly select ONE outcome from possible outcomes, using probability weights for the outcomes in actual Pokemon battles
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
         weights = [outcome.percentage for outcome in transpose_instructions]
         chosen_outcome = random.choices(transpose_instructions, weights=weights, k=1)[0]
+        user_immobilized = next(
+            prevented
+            for outcome, prevented in tagged_outcomes
+            if outcome is chosen_outcome
+        )
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
             instrs = []
@@ -1209,15 +1390,6 @@ def simulate_battle_with_poke_engine(
         battle_effects = []
         for instr in instrs:
             battle_effects.append(list(instr))  # Convert tuples to lists
-
-        user_immobilized = _determine_user_immobilized(
-            user_status_before,
-            user_moved_first,
-            chosen_outcome,
-            new_state,
-            engine_main_move,
-            dmg_from_user_move,
-        )
 
         battle_info = {
             "battle_header": battle_header,

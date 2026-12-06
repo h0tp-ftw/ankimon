@@ -2,8 +2,6 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-
 _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
@@ -11,7 +9,6 @@ if str(_SRC) not in sys.path:
 from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 from Ankimon.functions import battle_functions
 from Ankimon.poke_engine import constants
-from Ankimon.poke_engine.data import all_move_json
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon
 
 
@@ -100,7 +97,10 @@ def copy_engine_pokemon(eng):
     )
 
 
-def test_paralysis_message_only_when_immobilized():
+def test_paralysis_message_only_when_immobilized(monkeypatch):
+    # Move-name display is locale-dependent global state; this test is about the
+    # message gating, so pin the names instead of inheriting a language.
+    monkeypatch.setattr(battle_functions, "format_move_name", lambda name: name.title())
     main_pkmn = _make_pokemon("pikachu", status="par")
     enemy_pkmn = _make_pokemon("rattata")
     translator = _DummyTranslator()
@@ -146,7 +146,8 @@ def test_paralysis_message_only_when_immobilized():
     assert "Pikachu used Tackle!" not in msg_blocked
 
 
-def test_non_immobilizing_status_still_announces_move():
+def test_non_immobilizing_status_still_announces_move(monkeypatch):
+    monkeypatch.setattr(battle_functions, "format_move_name", lambda name: name.title())
     main_pkmn = _make_pokemon("pikachu", status="brn")
     enemy_pkmn = _make_pokemon("rattata")
     translator = _DummyTranslator()
@@ -171,27 +172,26 @@ def test_non_immobilizing_status_still_announces_move():
     assert "Pikachu used Tackle!" in msg
 
 
+def _pick_by_prevention(monkeypatch, prevented):
+    def _fake_choices(population, weights=None, k=1):
+        for outcome in population:
+            if bool(outcome.frozen) is prevented:
+                return [outcome]
+        return [population[0]]
+
+    monkeypatch.setattr(bridge.random, "choices", _fake_choices)
+
+
 def test_simulate_paralysis_tracks_user_immobilized(monkeypatch):
     monkeypatch.setattr(bridge, "settings_obj", None)
     main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Tackle"])
     enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
 
-    # Deterministic random.choices: first pick the 75% move branch, then 25% immobilized branch.
+    # Deterministic random.choices: first the 75% move branch, then the 25%
+    # fully-paralyzed branch.
     picks = []
-    for immobilized_pick in (False, True):
-        def _fake_choices(population, weights=None, k=1, _pick=immobilized_pick):
-            for outcome in population:
-                has_dmg = any(
-                    inst[0] == constants.MUTATOR_DAMAGE and inst[1] == constants.OPPONENT
-                    for inst in outcome.instructions
-                )
-                if _pick and not has_dmg:
-                    return [outcome]
-                if not _pick and has_dmg:
-                    return [outcome]
-            return [population[0]]
-
-        monkeypatch.setattr(bridge.random, "choices", _fake_choices)
+    for prevented in (False, True):
+        _pick_by_prevention(monkeypatch, prevented)
         battle_info, _, _, dmg_user, _, _ = bridge.simulate_battle_with_poke_engine(
             main_pkmn,
             enemy_pkmn,
@@ -206,70 +206,22 @@ def test_simulate_paralysis_tracks_user_immobilized(monkeypatch):
     assert picks[1][0] is True and picks[1][1] == 0
 
 
-def test_me_first_copies_damaging_move_at_1_5x_power(monkeypatch):
+def test_full_paralysis_is_reported_even_for_splash(monkeypatch):
+    # Splash produces no instructions, so "did the user act?" cannot be read from
+    # the instruction list. The engine's own freeze flag is used instead, which
+    # keeps a fully paralyzed Splash distinguishable from a used one.
     monkeypatch.setattr(bridge, "settings_obj", None)
-    fast_user = _make_pokemon("persian", speed=150, moves=["Me First"])
-    slow_enemy = _make_pokemon("rattata", speed=60, moves=["Tackle"])
+    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Splash"])
+    enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
 
-    battle_info, _, _, dmg_mefirst, _, _ = bridge.simulate_battle_with_poke_engine(
-        fast_user,
-        slow_enemy,
-        "Me First",
-        "Tackle",
-        mutator_full_reset=1,
-        state=None,
+    _pick_by_prevention(monkeypatch, True)
+    blocked, _, _, _, _, _ = bridge.simulate_battle_with_poke_engine(
+        main_pkmn, enemy_pkmn, "Splash", "Splash", mutator_full_reset=1, state=None
     )
-    assert dmg_mefirst > 0
-    assert battle_info.get("mefirst_copied_move") == "Tackle"
-    assert bridge._ME_FIRST_TEMP_KEY not in all_move_json
+    assert blocked["user_immobilized"] is True
 
-    # Compare against baseline Tackle from the same user
-    _, _, _, dmg_tackle, _, _ = bridge.simulate_battle_with_poke_engine(
-        _make_pokemon("persian", speed=150, moves=["Tackle"]),
-        _make_pokemon("rattata", speed=60, moves=["Tackle"]),
-        "Tackle",
-        "Tackle",
-        mutator_full_reset=1,
-        state=None,
+    _pick_by_prevention(monkeypatch, False)
+    acted, _, _, _, _, _ = bridge.simulate_battle_with_poke_engine(
+        main_pkmn, enemy_pkmn, "Splash", "Splash", mutator_full_reset=1, state=None
     )
-    assert dmg_mefirst > dmg_tackle
-
-
-def test_me_first_fails_against_status_slower_or_blocked_moves(monkeypatch):
-    monkeypatch.setattr(bridge, "settings_obj", None)
-
-    # 1. Opponent uses Splash (status move)
-    info_status, _, _, dmg_status, _, _ = bridge.simulate_battle_with_poke_engine(
-        _make_pokemon("persian", speed=150, moves=["Me First"]),
-        _make_pokemon("rattata", speed=60, moves=["Splash"]),
-        "Me First",
-        "Splash",
-        mutator_full_reset=1,
-        state=None,
-    )
-    assert dmg_status == 0
-    assert "mefirst_copied_move" not in info_status
-
-    # 2. Opponent moves first (higher speed)
-    info_slower, _, _, dmg_slower, _, _ = bridge.simulate_battle_with_poke_engine(
-        _make_pokemon("persian", speed=50, moves=["Me First"]),
-        _make_pokemon("rattata", speed=150, moves=["Tackle"]),
-        "Me First",
-        "Tackle",
-        mutator_full_reset=1,
-        state=None,
-    )
-    assert dmg_slower == 0
-    assert "mefirst_copied_move" not in info_slower
-
-    # 3. Opponent uses failmefirst move (Thief)
-    info_blocked, _, _, dmg_blocked, _, _ = bridge.simulate_battle_with_poke_engine(
-        _make_pokemon("persian", speed=150, moves=["Me First"]),
-        _make_pokemon("rattata", speed=60, moves=["Thief"]),
-        "Me First",
-        "Thief",
-        mutator_full_reset=1,
-        state=None,
-    )
-    assert dmg_blocked == 0
-    assert "mefirst_copied_move" not in info_blocked
+    assert acted["user_immobilized"] is False

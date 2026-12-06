@@ -25,6 +25,7 @@ from .utils import (
     random_item,
 )
 from .functions.ankimon_hooks_to_poke_engine import (
+    sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
@@ -403,6 +404,7 @@ def on_review_card(*args):
         formatted_battle_log = None
         true_dmg_from_user_move = 0
         true_dmg_from_enemy_move = 0
+        mefirst_copy_source = None
 
         if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
             ankimon_tracker_obj.cards_battle_round = 0
@@ -426,6 +428,13 @@ def on_review_card(*args):
                     color = "#F0B27A"
             else:
                 enemy_attack = "splash"
+                # On Good/Easy rounds the opponent's action is suppressed
+                # (it would only use Splash), so Me First has no chosen move
+                # to peek at. Hand it a damaging move from the opponent's own
+                # moveset instead, so the copy works on every round.
+                mefirst_copy_source = sample_me_first_copy_source(
+                    enemy_pokemon, user_attack
+                )
 
             if (
                 ankimon_tracker_obj.pokemon_encounter > 0
@@ -477,6 +486,7 @@ def on_review_card(*args):
                 enemy_attack,
                 s.mutator_full_reset,
                 s.new_state,
+                mefirst_copy_source=mefirst_copy_source,
             )
 
             battle_info = results[0]
