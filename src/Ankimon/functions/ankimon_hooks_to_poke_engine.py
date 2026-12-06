@@ -338,8 +338,15 @@ def _install_two_turn_release():
     if getattr(resolve_move, "_ankimon_two_turn_release", False):
         return
 
-    def resolve_and_release(mutator, attacking_move, defending_move, attacker,
-                            defender, first_move, instructions):
+    def resolve_and_release(
+        mutator,
+        attacking_move,
+        defending_move,
+        attacker,
+        defender,
+        first_move,
+        instructions,
+    ):
         release = None
         if constants.CHARGE in attacking_move.get(constants.FLAGS, {}):
             # The faster actor may have switched the attacker out or changed
@@ -348,12 +355,23 @@ def _install_two_turn_release():
             try:
                 forced = mutator.get_side(attacker).active.forced_move()
                 if forced == attacking_move[constants.ID]:
-                    release = (constants.MUTATOR_REMOVE_VOLATILE_STATUS, attacker, forced)
+                    release = (
+                        constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                        attacker,
+                        forced,
+                    )
             finally:
                 mutator.reverse(instructions.instructions)
 
-        outcomes = resolve_move(mutator, attacking_move, defending_move, attacker,
-                                defender, first_move, instructions)
+        outcomes = resolve_move(
+            mutator,
+            attacking_move,
+            defending_move,
+            attacker,
+            defender,
+            first_move,
+            instructions,
+        )
         if release:
             # The engine's damage handler releases an ordinary hit or miss.
             # Frozen and immune outcomes skip it. Complete those outcomes
@@ -632,9 +650,16 @@ def _install_on_hit_boost_items():
 def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):
     if holder.ability != "leafguard" or holder.item == "utilityumbrella":
         return False
-    if opponent.hp > 0 and opponent.ability in ("airlock", "cloudnine", "neutralizinggas"):
+    if opponent.hp > 0 and opponent.ability in (
+        "airlock",
+        "cloudnine",
+        "neutralizinggas",
+    ):
         return False
-    if opposing_move and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES:
+    if (
+        opposing_move
+        and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
+    ):
         return False
     return weather in (constants.SUN, constants.DESOLATE_LAND)
 
@@ -658,7 +683,9 @@ def _install_leaf_guard_compat():
                 opponent = state.user.active
             # Toxic Spikes passes the holder as both arguments.
             if _leaf_guard_protects(
-                state.weather, defending_pkmn, opponent,
+                state.weather,
+                defending_pkmn,
+                opponent,
                 opposing_move=attacking_pkmn is not defending_pkmn,
             ):
                 return True
@@ -670,18 +697,32 @@ def _install_leaf_guard_compat():
         return original(state, side, holder, other_side, opponent)
 
     def update_attacking_move(
-        attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
-        defending_move, first_move, weather, terrain,
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
     ):
         move = original_move(
-            attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
-            defending_move, first_move, weather, terrain,
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
         )
         # Rest has a separate healing effect and Yawn sets a volatile status.
         # Read the resolved target so Magic Bounce can reflect Yawn.
         if move[constants.ID] in ("rest", "yawn"):
             if move[constants.TARGET] == constants.SELF:
-                protected = _leaf_guard_protects(weather, attacking_pokemon, defending_pokemon)
+                protected = _leaf_guard_protects(
+                    weather, attacking_pokemon, defending_pokemon
+                )
             else:
                 protected = _leaf_guard_protects(
                     weather, defending_pokemon, attacking_pokemon, opposing_move=True
