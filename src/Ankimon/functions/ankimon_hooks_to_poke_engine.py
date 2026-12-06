@@ -341,6 +341,25 @@ def _install_form_tolerant_pokedex():
     damage_calculator.pokedex = view
 
 
+def move_hit_probability(move, attacker, defender):
+    """Chance for a resolved damaging move to hit, using the engine's stages."""
+    accuracy = move.get(constants.ACCURACY, True)
+    if accuracy is True or "glaiverush" in defender.volatile_status:
+        return 1.0
+    if accuracy is False:
+        return 0.0
+    try:
+        accuracy = min(100.0, float(accuracy))
+    except (ValueError, TypeError):
+        return 1.0
+
+    stages = instruction_generator.accuracy_multiplier_lookup
+    accuracy *= stages[attacker.accuracy_boost]
+    if move.get(constants.ID) != "nihillight":
+        accuracy /= stages[defender.evasion_boost]
+    return max(0.0, min(100.0, accuracy)) / 100.0
+
+
 def _install_nihil_light():
     """Register the move and share its effective target between AI and battle."""
     from ..poke_engine import damage_calculator, find_state_instructions
@@ -387,6 +406,14 @@ def _install_nihil_light():
         if is_nihil_light:
             defending_pokemon.special_defense_boost = 0
             move = {**move, _NIHIL_TARGET: defending_pokemon}
+            if (
+                not isinstance(move[constants.ACCURACY], bool)
+                and move_hit_probability(move, attacking_pokemon, defending_pokemon)
+                == 1.0
+            ):
+                # The engine uses True for guaranteed hits. Multiplying and
+                # dividing by evasion can round 100% down to a spurious miss.
+                move[constants.ACCURACY] = True
         return move
 
     def calculate_damage(

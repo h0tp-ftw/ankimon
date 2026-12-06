@@ -1,8 +1,8 @@
-"""Real modal TM learning through both screens, backed by throwaway SQLite.
+"""Real modal TM and level-up move learning, backed by throwaway SQLite.
 
 Run ``python -m harness.checks.probe_real_tm_learnsets``. Optionally set
-ANKIMON_TM_SCREENSHOTS to an artifact directory for Aegislash/Tauros screenshots.
-Only the TM picker's native modal loop is restored; unrelated startup dialogs
+ANKIMON_TM_SCREENSHOTS to an artifact directory for selected move-picker screenshots.
+Only the move picker's native modal loop is restored; unrelated startup dialogs
 keep the harness's non-blocking stub.
 """
 
@@ -109,18 +109,27 @@ class TMLearningTests(unittest.TestCase):
                     dialog.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
                     for row in range(dialog.table.rowCount())
                 ]
-                self.assertEqual(
-                    set(available), set(self.tm._tm_learnsets_cache[table_key]) & OWNED
-                )
+                if table_key is not None:
+                    self.assertEqual(
+                        set(available),
+                        set(self.tm._tm_learnsets_cache[table_key]) & OWNED,
+                    )
                 self.assertIn(target, available)
                 dialog.table.selectRow(available.index(target))
                 self.assertTrue(dialog.learn_btn.isEnabled())
                 artifacts = os.environ.get("ANKIMON_TM_SCREENSHOTS")
-                if artifacts and species_id in (681, 10251) and not cancel:
+                if (
+                    artifacts
+                    and species_id in (681, 10251, 10078, 10301)
+                    and not cancel
+                ):
                     directory = Path(artifacts)
                     directory.mkdir(parents=True, exist_ok=True)
+                    prefix = "tm" if table_key is not None else "relearn"
                     self.assertTrue(
-                        dialog.grab().save(str(directory / f"tm-{species_id}.png"))
+                        dialog.grab().save(
+                            str(directory / f"{prefix}-{species_id}.png")
+                        )
                     )
                 if cancel:
                     QTest.keyClick(dialog, Qt.Key.Key_Escape)
@@ -206,6 +215,41 @@ class TMLearningTests(unittest.TestCase):
         for surface in ("pc", "details"):
             with self.subTest(surface=surface):
                 self._learn(CASES[0], surface, cancel=True)
+
+    def test_pc_relearns_nihil_light_from_a_saved_move_pool(self):
+        from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+        from Ankimon.pyobj.move_picker import MovePickerDialog
+
+        attacks = ["thousandarrows", "coreenforcer", "thousandwaves", "crunch"]
+        pokemon = build_pokemon({"id": 10301, "level": 50, "moves": attacks})
+        row = pokemon.to_dict()
+        # The released 2.3-E PC saved this snapshot after editing a move.
+        row["all_attacks"] = get_all_pokemon_moves("zygarde", 50)
+        self.assertIn("coreenforcer", row["all_attacks"])
+        self.assertNotIn("nihillight", row["all_attacks"])
+        self.db.save_pokemon(row)
+
+        pc = self.driver.services.pokemon_pc
+        self.addCleanup(pc.close)
+        pc.show()
+        selected = {"individual_id": pokemon.individual_id}
+        pc.show_pokemon_details(selected)
+        self.driver.env.app.processEvents()
+        with patch.object(
+            MovePickerDialog,
+            "exec",
+            lambda dialog: self._exec_picker(dialog, 10301, None, "nihillight", False),
+        ):
+            QTest.mouseClick(
+                pc.move_manager.slots[1]["learn_btn"], Qt.MouseButton.LeftButton
+            )
+        expected = ["thousandarrows", "nihillight", "thousandwaves", "crunch"]
+        self.assertEqual(self.calls, 1)
+        self.assertEqual(
+            self.db.get_pokemon(pokemon.individual_id)["attacks"], expected
+        )
+        pc.show_pokemon_details(selected)
+        self.assertEqual([slot["move"] for slot in pc.move_manager.slots], expected)
 
 
 if __name__ == "__main__":

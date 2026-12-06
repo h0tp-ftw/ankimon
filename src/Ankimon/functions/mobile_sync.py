@@ -289,7 +289,9 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
             return random.choice(attacks)
         return "splash"
 
-    user_forced, enemy_forced = pending_two_turn_moves(state, companion, mutator_full_reset)
+    user_forced, enemy_forced = pending_two_turn_moves(
+        state, companion, mutator_full_reset
+    )
     return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
 
 
@@ -720,7 +722,8 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
     except Exception:
         moves_data = {}
 
-    def get_real_move_effectiveness(move_type: str, defender_types: list[str]) -> float:
+    def get_real_move_effectiveness(move: dict, defender_types: list[str]) -> float:
+        move_type = move.get("type", "Normal")
         chart = _load_type_chart()
         if not chart:
             from ..business import type_compatibility_multiplier
@@ -732,8 +735,14 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
         atk_row = chart.get(move_type.capitalize())
         if not atk_row:
             return 1.0
+        # Showdown's per-type override lets Nihil Light hit Fairy and
+        # Thousand Arrows hit Flying. The other defending type still counts.
+        override = move.get("ignoreImmunity")
+        bypass_immunity = isinstance(override, dict) and override.get(move_type)
         for dfn in defender_types:
             val = atk_row.get(dfn.capitalize())
+            if val == 0 and bypass_immunity:
+                continue
             if val is not None:
                 mult *= float(val)
         return mult
@@ -814,7 +823,7 @@ def select_best_companion(team_clones: list, enemy_pokemon) -> object:
             stat_val = spa if category == "Special" else atk
 
             # Move type compatibility against the enemy (multiplied for dual types, real multipliers)
-            move_type_mult = get_real_move_effectiveness(move_type, enemy_type)
+            move_type_mult = get_real_move_effectiveness(move, enemy_type)
 
             # STAB (1.5x if move matches companion's type)
             stab = 1.5 if move_type in c_type else 1.0
@@ -1185,7 +1194,10 @@ def _run_mobile_battles_impl(
 
             # Select moves
             user_attack, enemy_attack = _mobile_turn_moves(
-                main_pokemon_clone, current_enemy_pokemon, engine_state, mutator_full_reset
+                main_pokemon_clone,
+                current_enemy_pokemon,
+                engine_state,
+                mutator_full_reset,
             )
 
             turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
@@ -1762,7 +1774,10 @@ def _run_mobile_battles_impl(
 
                 # Turn simulation
                 user_attack, enemy_attack = _mobile_turn_moves(
-                    main_pokemon_clone, current_enemy_pokemon, engine_state, mutator_full_reset
+                    main_pokemon_clone,
+                    current_enemy_pokemon,
+                    engine_state,
+                    mutator_full_reset,
                 )
 
                 turn_multiplier = multiplier_from_reviews(

@@ -30,6 +30,7 @@ from .error_handler import show_warning_with_traceback
 def _should_use_gif() -> bool:
     try:
         from ..services import services
+
         if services.settings:
             return services.settings.get("gui.gif_in_collection", True)
     except Exception:
@@ -187,14 +188,17 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
     # award's "full" HP can never disagree with its stored max.
     from .database_manager import AnkimonDB
 
-    hp = AnkimonDB._pokemon_max_hp(
-        {
-            "level": level,
-            "base_stats": {"hp": base_stats.get("hp", 1)},
-            "ev": ev,
-            "iv": iv,
-        }
-    ) or 1
+    hp = (
+        AnkimonDB._pokemon_max_hp(
+            {
+                "level": level,
+                "base_stats": {"hp": base_stats.get("hp", 1)},
+                "ev": ev,
+                "iv": iv,
+            }
+        )
+        or 1
+    )
     return {
         "name": pokemon_data["name"],
         "nickname": pokemon_data.get("nickname", ""),
@@ -2486,11 +2490,16 @@ class PokemonTrade:
     def find_move_by_name(self, move_name):
         with open(self.moves_file_path, "r", encoding="utf-8") as file:
             moves_data = json.load(file)
+            name = move_name.lower()
+            move = moves_data.get(name)
+            if move:
+                return move["num"]
+            # Older trades may carry punctuated display names such as King's Shield.
             move = next(
                 (
                     move
                     for move in moves_data.values()
-                    if move.get("name").lower() == move_name.lower()
+                    if move.get("name").lower() == name
                 ),
                 None,
             )

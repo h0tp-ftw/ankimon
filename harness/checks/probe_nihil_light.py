@@ -16,6 +16,8 @@ bootstrap(_PROFILE.name)
 
 from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+from Ankimon.functions.mobile_sync import select_best_companion
+from Ankimon.functions.smart_move_selection import choose_best_move
 from Ankimon.functions.pokedex_functions import find_details_move, search_pokedex_by_id
 from Ankimon.functions.tm_learnset import get_tm_learnset
 from Ankimon.move_names import format_move_name
@@ -115,6 +117,38 @@ class NihilLightTests(unittest.TestCase):
             hits, sum(o.percentage for o in self.outcomes() if did_hit(o))
         )
         self.assertFalse(any(did_hit(o) for o in self.outcomes("protect")))
+
+    def test_evasion_cannot_create_a_miss_on_a_guaranteed_hit(self):
+        for stage in range(-6, 7):
+            self.target.evasion_boost = stage
+            with self.subTest(stage=stage):
+                for outcome in self.outcomes():
+                    self.assertTrue(
+                        any(
+                            i[:2] == ("damage", "opponent")
+                            for i in outcome.instructions
+                        )
+                    )
+
+    def test_smart_battle_can_prefer_nihil_light_over_a_stronger_inaccurate_move(self):
+        zygarde = build_pokemon({"id": 10301, "moves": ["dracometeor", "nihillight"]})
+        mew = build_pokemon({"id": 151, "moves": ["splash"]})
+        self.assertEqual(choose_best_move(zygarde, mew), "dracometeor")
+        mew.stat_stages["evasion"] = 6
+        self.assertEqual(choose_best_move(zygarde, mew), "nihillight")
+
+    def test_mobile_companion_selection_respects_the_targets_second_type(self):
+        zygarde = build_pokemon({"id": 10301, "level": 50, "moves": ["nihillight"]})
+        gengar = build_pokemon({"id": 94, "level": 65, "moves": ["shadowball"]})
+        team = [zygarde, gengar]
+        # Against Klefki (Steel/Fairy), Shadow Ball beats a resisted Nihil Light.
+        # Against Spritzee (Fairy) and Mega Altaria (Dragon/Fairy), Nihil Light wins.
+        for species_id, expected in ((707, gengar), (682, zygarde), (10067, zygarde)):
+            foe = build_pokemon({"id": species_id})
+            with self.subTest(foe=foe.name):
+                self.assertIs(select_best_companion(team, foe), expected)
+        zygarde.attacks = ["coreenforcer"]
+        self.assertIs(select_best_companion(team, foe), gengar)
 
 
 if __name__ == "__main__":
