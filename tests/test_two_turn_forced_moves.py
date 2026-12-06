@@ -204,6 +204,71 @@ def test_swapping_to_same_species_does_not_transfer_the_outgoing_move():
 
 
 @headless_test
+def test_team_switch_preserves_the_wild_pokemon_and_its_pending_move():
+    driver = start(
+        {"species": "Eevee", "moves": ["growl"]},
+        {"species": "Gyarados", "ability": "Intimidate", "moves": ["bounce"]},
+        team=[{"species": "Snorlax", "moves": ["splash"]}],
+    )
+    from Ankimon import battle_loop
+    from Ankimon.ankimon_profile_web.profile_data import ProfileData
+    from Ankimon.functions.smart_move_selection import _build_state
+
+    _, state, _ = review(driver, "again")
+    assert state.user.active.attack_boost == -1
+    assert state.opponent.active.attack_boost == -1
+    _, state, _ = review(driver, "again")
+    assert state.opponent.active.forced_move() == "bounce"
+    wild_attack = state.opponent.active.attack_boost
+
+    services = driver.services
+    ids = [row["individual_id"] for row in services.db.get_team()]
+    profile = ProfileData(None, None, services.settings, services.logger)
+    assert profile.handle_save_team(ids, None, ids[1])["ok"]
+    preview = _build_state(
+        services.main_pokemon, services.enemy_pokemon, state, battle_loop._state.mutator_full_reset
+    )
+    assert preview.user.active.id == "snorlax"
+    assert preview.user.active.attack_boost == 0
+    assert preview.opponent.active.attack_boost == wild_attack
+    assert state.user.active.id == "eevee"
+    turn, state, _ = review(driver, "good")
+    assert (turn["user_move"], turn["enemy_move"]) == ("splash", "bounce")
+    assert state.opponent.active.forced_move() is None
+    assert state.user.active.attack_boost == 0
+    assert state.opponent.active.attack_boost == wild_attack
+
+
+@headless_test
+def test_spent_terrain_seed_stays_spent_until_the_next_encounter():
+    driver = start(
+        {"species": "Pikachu", "held_item": "electric-seed", "moves": ["splash"]},
+        {"species": "Tapukoko", "ability": "Electric Surge", "moves": ["splash"]},
+        team=[{"species": "Pikachu", "held_item": "electric-seed", "moves": ["splash"]}],
+    )
+    from Ankimon import battle_loop
+    from Ankimon.ankimon_profile_web.profile_data import ProfileData
+
+    services = driver.services
+    ids = [row["individual_id"] for row in services.db.get_team()]
+    profile = ProfileData(None, None, services.settings, services.logger)
+    _, state, _ = review(driver, "good")
+    assert state.user.active.defense_boost == 1
+    for individual_id, expected_boost in ((ids[1], 1), (ids[0], 0)):
+        assert profile.handle_save_team(ids, None, individual_id)["ok"]
+        _, state, _ = review(driver, "good")
+        assert state.user.active.item is None
+        assert state.user.active.defense_boost == expected_boost
+        assert state.field == "electricterrain"
+        assert services.db.get_pokemon(individual_id)["held_item"] == "electric-seed"
+
+    # The new encounter has fresh battle items even against the same species.
+    battle_loop._state.new_state = None
+    _, state, _ = review(driver, "good")
+    assert state.user.active.defense_boost == 1
+
+
+@headless_test
 def test_leaf_guard_weather_suppression_and_other_status_sources():
     driver = start(
         {"species": "Jumpluff", "ability": "Leaf Guard", "moves": ["tackle"]},

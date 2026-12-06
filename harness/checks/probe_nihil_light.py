@@ -133,9 +133,15 @@ class NihilLightTests(unittest.TestCase):
     def test_smart_battle_can_prefer_nihil_light_over_a_stronger_inaccurate_move(self):
         zygarde = build_pokemon({"id": 10301, "moves": ["dracometeor", "nihillight"]})
         mew = build_pokemon({"id": 151, "moves": ["splash"]})
-        self.assertEqual(choose_best_move(zygarde, mew), "dracometeor")
         mew.stat_stages["evasion"] = 6
-        self.assertEqual(choose_best_move(zygarde, mew), "nihillight")
+        # A new encounter clears old stages. A boost gained during play is live.
+        self.assertEqual(choose_best_move(zygarde, mew), "dracometeor")
+        state = bridge.prepare_battle_state(zygarde, mew, None, 1)
+        state.opponent.active.evasion_boost = 6
+        self.assertEqual(
+            choose_best_move(zygarde, mew, live_state=state, mutator_full_reset=0),
+            "nihillight",
+        )
 
     def test_mobile_companion_selection_respects_the_targets_second_type(self):
         zygarde = build_pokemon({"id": 10301, "level": 50, "moves": ["nihillight"]})

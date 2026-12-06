@@ -1302,20 +1302,229 @@ def reset_side(pokemon: Pokemon, side_conditions: Union[dict, None] = None) -> S
     return side
 
 
+COMPANION_SWITCH = 2  # Preserve the wild Pokémon and field across a team change.
+
+
+def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):
+    """Prepare a new encounter, a companion switch, or an ordinary review turn."""
+    enemy_key = (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
+    same_encounter = (
+        state is not None and reset in (0, COMPANION_SWITCH)
+        and getattr(state, "_ankimon_enemy_key", None) == enemy_key
+    )
+    if same_encounter and _continues_battle(state, main_pokemon, reset):
+        return state
+
+    player = reset_stat_boosts(main_pokemon.to_poke_engine_Pokemon())
+    equipped_item = player.item
+    if state is not None:
+        player.volatile_status.clear()
+    if same_encounter:
+        # The database tracks equipped items. Keep consumption and item changes
+        # local to this encounter, including when an individual comes back in.
+        previous_id = state._ankimon_main_individual_id
+        bench_items = state._ankimon_bench_items
+        original_item = state._ankimon_equipped_item
+        if previous_id is not None and original_item != state.user.active.item:
+            bench_items[previous_id] = (original_item, state.user.active.item)
+        previous_item = bench_items.pop(getattr(main_pokemon, "individual_id", None), None)
+        if previous_item is not None and previous_item[0] == equipped_item:
+            player.item = previous_item[1]
+        state.user.active = player
+        state._ankimon_booster_sides.discard(constants.USER)
+    else:
+        wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
+        if state is not None:
+            wild.volatile_status.clear()
+        state = _AnkimonEngineState(reset_side(player), reset_side(wild), None, None, False)
+        state._ankimon_bench_items = {}
+        state._ankimon_booster_sides = set()
+        state._ankimon_enemy_key = enemy_key
+
+    state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
+    state._ankimon_main_stats = dict(main_pokemon.stats)
+    state._ankimon_equipped_item = equipped_item
+    before_entry = copy.deepcopy(state) if entry_changes is not None else None
+    _apply_switch_in_effects(StateMutator(state), both_enter=not same_encounter)
+    if before_entry is not None:
+        diff_states(before_entry, state, changes=entry_changes)
+    return state
+
+
+_TERRAIN_SEEDS = {
+    "electricseed": ("electricterrain", "defense"),
+    "grassyseed": ("grassyterrain", "defense"),
+    "mistyseed": ("mistyterrain", "special-defense"),
+    "psychicseed": ("psychicterrain", "special-defense"),
+}
+_PARADOX_ABILITIES = {"protosynthesis", "quarkdrive"}
+
+
+def _apply_entry_item(mutator, side, other):
+    """Apply the holder's entry item. Booster Energy waits for all entry abilities."""
+    holder = mutator.get_side(side).active
+    if holder.hp <= 0 or not holder.item or holder.item == "boosterenergy":
+        return
+    foe = mutator.get_side(other).active
+    ability = None if foe.hp > 0 and foe.ability == "neutralizinggas" else holder.ability
+    if ability == "klutz":
+        return
+    seed = _TERRAIN_SEEDS.get(holder.item)
+    if seed is None:
+        mutator.apply(instruction_generator.item_on_switch_in(
+            holder.item, mutator.state, side, holder, other, foe
+        ) or ())
+        return
+
+    terrain, stat = seed
+    if mutator.state.field != terrain:
+        return
+    delta = -1 if ability == "contrary" else _STAGE_MULTIPLIER_ABILITIES.get(ability, 1)
+    stage = holder.get_boost_from_boost_string(stat)
+    delta = max(-constants.MAX_BOOSTS - stage, min(constants.MAX_BOOSTS - stage, delta))
+    if delta:
+        mutator.apply((
+            (constants.MUTATOR_BOOST, side, stat, delta),
+            (constants.MUTATOR_CHANGE_ITEM, side, None, holder.item),
+        ))
+
+
+def _refresh_booster_energy(mutator):
+    """Refresh Paradox boosts, giving the field priority over a held Booster Energy."""
+    state = mutator.state
+    from_booster = state._ankimon_booster_sides
+    for side, other in ((constants.USER, constants.OPPONENT), (constants.OPPONENT, constants.USER)):
+        holder = mutator.get_side(side).active
+        ability = holder.ability
+        if ability not in _PARADOX_ABILITIES:
+            continue
+        foe = mutator.get_side(other).active
+        foe_ability = foe.ability if foe.hp > 0 else None
+        active_boosts = {flag for flag in holder.volatile_status if flag.startswith(ability)}
+        if holder.hp <= 0 or (foe_ability == "neutralizinggas" and holder.item != "abilityshield"):
+            holder.volatile_status.difference_update(active_boosts)
+            from_booster.discard(side)
+            continue
+        if side in from_booster:
+            continue  # A spent Booster lasts until this holder switches or loses the ability.
+        if ability == "quarkdrive":
+            field_active = state.field == constants.ELECTRIC_TERRAIN
+        else:
+            field_active = (
+                state.weather in (constants.SUN, constants.DESOLATE_LAND)
+                and foe_ability not in ("airlock", "cloudnine")
+            )
+        if field_active and active_boosts:
+            continue  # Keep the stat selected when the field first activated the ability.
+        holder.volatile_status.difference_update(active_boosts)
+        if not field_active:
+            if holder.item != "boosterenergy":
+                continue
+            mutator.apply_one((constants.MUTATOR_CHANGE_ITEM, side, None, holder.item))
+            from_booster.add(side)
+        stats = holder.calculate_boosted_stats()
+        best_stat = max(stats, key=stats.get)
+        holder.volatile_status.add(ability + constants.STAT_ABBREVIATION_REVERSE_LOOKUPS[best_stat])
+
+
+def _track_paradox_field_changes(mutator):
+    """Apply Paradox effects inside each candidate turn and undo them on branch reversal."""
+    state = mutator.state
+    if (
+        state.user.active.ability not in _PARADOX_ABILITIES
+        and state.opponent.active.ability not in _PARADOX_ABILITIES
+    ):
+        return
+    from functools import partial
+
+    holders = [p for p in (state.user.active, state.opponent.active) if p.ability in _PARADOX_ABILITIES]
+    snapshots = []
+
+    def apply_field(apply, *args):
+        snapshots.append((
+            state._ankimon_booster_sides.copy(),
+            [(holder.item, holder.volatile_status.copy()) for holder in holders],
+        ))
+        apply(*args)
+        _refresh_booster_energy(mutator)
+
+    def reverse_field(reverse, *args):
+        reverse(*args)
+        sources, previous = snapshots.pop()
+        state._ankimon_booster_sides = sources
+        for holder, (item, volatiles) in zip(holders, previous):
+            holder.item = item
+            holder.volatile_status = volatiles
+
+    for opcode in (constants.MUTATOR_WEATHER_START, constants.MUTATOR_FIELD_START, constants.MUTATOR_FIELD_END):
+        mutator.apply_instructions[opcode] = partial(apply_field, mutator.apply_instructions[opcode])
+        mutator.reverse_instructions[opcode] = partial(reverse_field, mutator.reverse_instructions[opcode])
+
+
+def _apply_switch_in_effects(mutator, *, both_enter):
+    """Run actual entrants' abilities in Speed order and resolve their held items."""
+    from ..poke_engine.find_state_instructions import get_effective_speed
+
+    state = mutator.state
+    if min(state.user.active.hp, state.opponent.active.hp) <= 0:
+        return
+    entrants = [(constants.USER, constants.OPPONENT)]
+    if both_enter:
+        entrants.append((constants.OPPONENT, constants.USER))
+        # The engine gives Speed ties to the opponent.
+        if get_effective_speed(state, state.opponent) >= get_effective_speed(state, state.user):
+            entrants.reverse()
+    for side, other in entrants:
+        previous_field = state.field
+        _apply_entry_ability(mutator, side, other)
+        _apply_entry_item(mutator, side, other)
+        if state.field != previous_field or (
+            not both_enter and state.user.active.ability == "neutralizinggas"
+        ):
+            _apply_entry_item(mutator, other, side)
+    _refresh_booster_energy(mutator)
+
+
+def _apply_entry_ability(mutator, side, other):
+    """Apply the engine's entry ability with the target's Intimidate modifiers."""
+    entrant = mutator.get_side(side).active
+    foe = mutator.get_side(other).active
+    if entrant.ability == "intimidate":
+        if constants.SUBSTITUTE in foe.volatile_status:
+            return
+        if foe.ability == "contrary":
+            # Reverse before checking the stage cap or Clear Amulet.
+            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1))
+            return
+        if foe.attack_boost == -constants.MAX_BOOSTS:
+            # An ineffective drop cannot trigger Defiant, Competitive or Rattled.
+            return
+        if foe.ability == "guarddog":
+            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1))
+            return
+        if foe.ability == "simple":
+            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, -2))
+            return
+        if foe.ability == "mirrorarmor" and foe.item not in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
+            mutator.boost(side, constants.ATTACK, _effective_boost(entrant, constants.ATTACK, -1))
+            return
+        if foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
+            if foe.ability == "klutz":
+                mutator.boost(other, constants.ATTACK, -1)
+            return
+    mutator.apply(instruction_generator.ability_on_switch_in(
+        entrant.ability, mutator.state, side, entrant, other, foe
+    ) or ())
+
+
 class _AnkimonEngineState(State):
     """Keep the active individual's identity alongside the slotted engine state."""
 
-    __slots__ = ("_ankimon_main_individual_id", "_ankimon_main_stats")
-
-
-def _bind_main_pokemon(state, main_pokemon):
-    if not isinstance(state, _AnkimonEngineState):
-        state = _AnkimonEngineState(
-            state.user, state.opponent, state.weather, state.field, state.trick_room
-        )
-    state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
-    state._ankimon_main_stats = dict(main_pokemon.stats)
-    return state
+    __slots__ = (
+        "_ankimon_main_individual_id", "_ankimon_main_stats",
+        "_ankimon_equipped_item", "_ankimon_bench_items", "_ankimon_enemy_key",
+        "_ankimon_booster_sides",
+    )
 
 
 def sync_active_pokemon_hp(state, main_pokemon):
@@ -1432,7 +1641,7 @@ def sync_active_pokemon_stats(state, main_pokemon):
 
 
 def _continues_battle(state, main_pokemon, mutator_full_reset):
-    """A mid-battle companion change resets both engine sides on their next turn."""
+    """Whether the same active companion continues into this review turn."""
     if state is None or mutator_full_reset != 0:
         return False
     if state.user.active.id != normalize_name(main_pokemon.name):
@@ -1444,9 +1653,12 @@ def _continues_battle(state, main_pokemon, mutator_full_reset):
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
     """Return the player and opponent moves already committed for this round."""
+    if state is None or mutator_full_reset not in (0, COMPANION_SWITCH):
+        return None, None
+    user_move = None
     if _continues_battle(state, main_pokemon, mutator_full_reset):
-        return state.user.active.forced_move(), state.opponent.active.forced_move()
-    return None, None
+        user_move = state.user.active.forced_move()
+    return user_move, state.opponent.active.forced_move()
 
 
 def simulate_battle_with_poke_engine(
@@ -1470,9 +1682,10 @@ def simulate_battle_with_poke_engine(
         enemy_pokemon (Pokemon): The opponent's active Pokémon.
         main_move (str or None): The move chosen by the user's Pokémon. If None, a random move will be selected.
         enemy_move (str or None): The move chosen by the opponent's Pokémon. If None, a random move will be selected.
+        mutator_full_reset (int): 0 continues the battle, 1 starts a new encounter,
+            and COMPANION_SWITCH replaces only the active companion.
+        state (State): The current battle state, including the Pokémon's stats and field conditions.
         review_grade (str or None): Actual grade on the card that triggers this turn.
-        state (State): The current battle state, including the Pokémon's stats, field conditions, etc.
-        mutator_full_reset (int): A flag controlling whether the battle state should be reset.
 
     Returns:
         tuple: A tuple containing:
@@ -1502,9 +1715,6 @@ def simulate_battle_with_poke_engine(
     if not enemy_move:
         enemy_move = "Splash"
 
-    if not _continues_battle(state, main_pokemon, mutator_full_reset):
-        mutator_full_reset = 1
-
     try:
         main_move_normalized = normalize_name(main_move)
         enemy_move_normalized = normalize_name(enemy_move)
@@ -1523,74 +1733,10 @@ def simulate_battle_with_poke_engine(
             },
         }
 
-        # Create Pokemon objects
-        main_pokemon_poke_engine = main_pokemon.to_poke_engine_Pokemon()
-        enemy_pokemon_poke_engine = enemy_pokemon.to_poke_engine_Pokemon()
-
-        # Default side_conditions with all needed keys
-        side_conditions = defaultdict(
-            int,
-            {
-                "stealthrock": 0,
-                "spikes": 0,
-                "toxicspikes": 0,
-                "tailwind": 0,
-                "reflect": 0,
-                "lightscreen": 0,
-                "auroraveil": 0,
-                "protect": 0,
-            },
-        )
-
-        if state is None:
-            state = State(
-                user=reset_side(main_pokemon_poke_engine),
-                opponent=reset_side(enemy_pokemon_poke_engine),
-                weather=None,
-                field=None,
-                trick_room=False,
-            )
-            state = _bind_main_pokemon(state, main_pokemon)
-        else:
-            if mutator_full_reset == 0:  # Combat is ongoing
-                pass
-            elif mutator_full_reset == 1:  # Reset both sides of the fight
-                state.user.active = reset_stat_boosts(state.user.active)
-                state.user = reset_side(main_pokemon_poke_engine)
-                state.opponent = reset_side(enemy_pokemon_poke_engine)
-
-                # Reset battle_status and volatile_status for both engine state Pokémon
-                if hasattr(state.user.active, "battle_status"):
-                    state.user.active.battle_status = "fighting"
-                if hasattr(state.user.active, "volatile_status"):
-                    state.user.active.volatile_status = set()
-                if hasattr(state.opponent.active, "battle_status"):
-                    state.opponent.active.battle_status = "fighting"
-                if hasattr(state.opponent.active, "volatile_status"):
-                    state.opponent.active.volatile_status = set()
-                # Clear Future Sight state on reset - NEW
-                if hasattr(state.user, "future_sight"):
-                    state.user.future_sight = (0, 0)
-                if hasattr(state.opponent, "future_sight"):
-                    state.opponent.future_sight = (0, 0)
-
-                # Also reset the main_pokemon and enemy_pokemon Python objects
-                main_pokemon.battle_status = "fighting"
-                main_pokemon.volatile_status = set()
-                enemy_pokemon.battle_status = "fighting"
-                enemy_pokemon.volatile_status = set()
-
-                state.weather = None  # Reset weather to None
-                state.field = None  # Reset field to None
-                state.trick_room = False  # Reset trick room to None
-                state = _bind_main_pokemon(state, main_pokemon)
-
-            else:
-                raise ValueError(
-                    f"Wrong mutator_full_reset encountered : {mutator_full_reset}"
-                )
-
+        entry_changes = []
+        state = prepare_battle_state(main_pokemon, enemy_pokemon, state, mutator_full_reset, entry_changes)
         mutator = StateMutator(state)
+        _track_paradox_field_changes(mutator)
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
             mutator.review_based_damage_multiplier = (
@@ -1656,7 +1802,7 @@ def simulate_battle_with_poke_engine(
         for side in (mutator.state.user, mutator.state.opponent):
             side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
-        battle_info_changes = diff_states(state_before, state_after)
+        battle_info_changes = diff_states(state_before, state_after, changes=entry_changes)
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp
