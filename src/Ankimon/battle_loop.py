@@ -151,7 +151,9 @@ def _credit_rest_to_active(main_pokemon, state):
             str(individual_id), now=now, heal=regenerates(settings_obj)
         ).get(str(individual_id), 0)
         if isinstance(gained, int) and gained > 0:
-            healed = min(int(main_pokemon.max_hp), int(main_pokemon.current_hp) + gained)
+            healed = min(
+                int(main_pokemon.max_hp), int(main_pokemon.current_hp) + gained
+            )
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
@@ -245,6 +247,8 @@ def _resolve_main_faint_for_enemy(main, enemy):
         reviewer.refresh_hud()
     except Exception:
         pass
+
+
 reviewer_obj = None
 ankimon_tracker_obj = None
 test_window = None
@@ -335,8 +339,8 @@ def on_review_card(*args):
             # never silently dropped; only the popup is skipped.
             item_window = services.test_window
             show_item_popup = settings_obj.get(
-                "gui.pop_up_dialog_message_on_item", True
-            )
+                "gui.show_reviewer_popups", True
+            ) and settings_obj.get("gui.pop_up_dialog_message_on_item", True)
             if show_item_popup and is_alive(item_window):
                 try:
                     item_window.display_item()
@@ -365,27 +369,37 @@ def on_review_card(*args):
             cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
             from datetime import date
+
             today_str = str(date.today())
             last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
             cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
-            
+
             if last_reward_date != today_str:
                 cash_earned_today = 0
                 settings_obj.set("trainer.last_cash_reward_date", today_str)
-            
+
             if cash_earned_today < 400:
                 allowed_amount = min(cash_amount, 400 - cash_earned_today)
                 if allowed_amount > 0:
-                    settings_obj.set("trainer.cash_earned_today", cash_earned_today + allowed_amount)
-                    settings_obj.set("trainer.cash", settings_obj.get("trainer.cash") + allowed_amount)
+                    settings_obj.set(
+                        "trainer.cash_earned_today", cash_earned_today + allowed_amount
+                    )
+                    settings_obj.set(
+                        "trainer.cash",
+                        settings_obj.get("trainer.cash") + allowed_amount,
+                    )
                     trainer_card.cash = settings_obj.get("trainer.cash")
                     try:
                         from .singletons import notify_stats_changed
+
                         notify_stats_changed()
                     except Exception:
                         pass
 
-        if battle_sounds == True and ankimon_tracker_obj.general_card_count_for_battle == 1:
+        if (
+            battle_sounds == True
+            and ankimon_tracker_obj.general_card_count_for_battle == 1
+        ):
             play_sound(enemy_pokemon.id, settings_obj)
 
         # This turn's battle-log line and per-side damage. Only the
@@ -404,18 +418,24 @@ def on_review_card(*args):
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
-            is_review_based_damage_enabled = settings_obj.get("battle.review_based_damage", True)
+            is_review_based_damage_enabled = settings_obj.get(
+                "battle.review_based_damage", True
+            )
             _credit_rest_to_active(main_pokemon, s.new_state)
 
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
             )
 
-            enemy_active = ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
+            enemy_active = (
+                ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
+            )
             enemy_attack = "splash"
             color_move = None
             if enemy_active and (opponent_forced or multiplier < 1):
-                enemy_attack = opponent_forced or random.choice(enemy_pokemon.attacks or ["splash"])
+                enemy_attack = opponent_forced or random.choice(
+                    enemy_pokemon.attacks or ["splash"]
+                )
                 color_move = enemy_attack
 
             lost_turn_to_swap = s.swap_turn_pending
@@ -423,24 +443,36 @@ def on_review_card(*args):
             if lost_turn_to_swap:
                 user_attack = "splash"
             else:
-                user_attack = user_forced or random.choice(main_pokemon.attacks or ["splash"])
+                user_attack = user_forced or random.choice(
+                    main_pokemon.attacks or ["splash"]
+                )
 
             if enemy_active and main_pokemon.hp > 0:
                 if not lost_turn_to_swap and not user_forced:
                     if smart_battle_enabled(settings_obj):
                         user_attack = choose_best_move(
-                            main_pokemon, enemy_pokemon, enemy_attack,
-                            live_state=s.new_state, mutator_full_reset=s.mutator_full_reset,
-                            fallback=user_attack, review_grade=review_grade,
-                            review_multiplier=multiplier if is_review_based_damage_enabled else None,
+                            main_pokemon,
+                            enemy_pokemon,
+                            enemy_attack,
+                            live_state=s.new_state,
+                            mutator_full_reset=s.mutator_full_reset,
+                            fallback=user_attack,
+                            review_grade=review_grade,
+                            review_multiplier=multiplier
+                            if is_review_based_damage_enabled
+                            else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        user_attack = services.ui.choose_move(main_pokemon.attacks) or user_attack
+                        user_attack = (
+                            services.ui.choose_move(main_pokemon.attacks) or user_attack
+                        )
                 color_move = user_attack
 
             color = "#F0B27A"
             if color_move:
-                category = safe_get_random_move([color_move], logger=logger).get("category")
+                category = safe_get_random_move([color_move], logger=logger).get(
+                    "category"
+                )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
             results = simulate_battle_with_poke_engine(
@@ -512,7 +544,9 @@ def on_review_card(*args):
             )
 
             if lost_turn_to_swap:
-                swapped_name = getattr(main_pokemon, "display_name", None) or main_pokemon.name
+                swapped_name = (
+                    getattr(main_pokemon, "display_name", None) or main_pokemon.name
+                )
                 formatted_battle_log = (
                     f"{swapped_name} is switching in and lost its turn!\n"
                     + (formatted_battle_log or "")
@@ -535,12 +569,18 @@ def on_review_card(*args):
             )
 
             if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
-                reviewer_obj.myseconds = settings_obj.compute_special_variable("animate_time")
-                tooltipWithColour(f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200)
+                reviewer_obj.myseconds = settings_obj.compute_special_variable(
+                    "animate_time"
+                )
+                tooltipWithColour(
+                    f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
+                )
                 play_effect_sound(settings_obj, "HurtNormal")
 
             if true_dmg_from_user_move > 0:
-                reviewer_obj.seconds = settings_obj.compute_special_variable("animate_time")
+                reviewer_obj.seconds = settings_obj.compute_special_variable(
+                    "animate_time"
+                )
                 tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
@@ -557,12 +597,16 @@ def on_review_card(*args):
             if int(heals_to_user) != 0:
                 heal_color = "#68FA94" if heals_to_user > 0 else "#F06060"
                 sign = "+" if heals_to_user > 0 else ""
-                tooltipWithColour(f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250)
+                tooltipWithColour(
+                    f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250
+                )
 
             if int(heals_to_opponent) != 0:
                 heal_color = "#68FA94" if heals_to_opponent > 0 else "#F06060"
                 sign = "+" if heals_to_opponent > 0 else ""
-                tooltipWithColour(f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250)
+                tooltipWithColour(
+                    f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250
+                )
 
             encounter_replaced = False
             if enemy_pokemon.hp < 1:
@@ -691,9 +735,7 @@ def on_review_card(*args):
             #
             # Auto modes cannot reach here: they replace the encounter, so
             # encounter_replaced is True by this point.
-            enemy_decision_pending = (
-                not encounter_replaced and enemy_pokemon.hp < 1
-            )
+            enemy_decision_pending = not encounter_replaced and enemy_pokemon.hp < 1
             if enemy_decision_pending and _defer_main_faint_until_enemy_resolved(
                 main_pokemon, enemy_pokemon, reviewer_obj, translator
             ):

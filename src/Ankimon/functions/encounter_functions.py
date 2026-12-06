@@ -8,16 +8,8 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
-# Tooltip import - fallback for headless test environment
-try:
-    from aqt.utils import tooltip
-except (ImportError, ModuleNotFoundError):
-    # Fallback for harness tests (no Qt)
-    def tooltip(msg, period=2000):
-        print(f"[Ankimon Tooltip] {msg}")
-
-
 from ..services import services
+from ..reviewer_notifications import show_battle_info, reviewer_tooltip as tooltip
 from ..events import events
 from ..functions.pokemon_functions import (
     find_experience_for_level,
@@ -300,7 +292,7 @@ def toggle_auto_battle_override(
     # If the same action is already set, clear it (toggle off)
     if _auto_battle_override == action:
         _auto_battle_override = None
-        tooltip(f"Override removed: Auto-battle behavior restored")
+        tooltip("Override removed: Auto-battle behavior restored")
     else:
         # Set the new override
         _auto_battle_override = action
@@ -1364,8 +1356,6 @@ def new_pokemon(
             pass
         if not shown:
             try:
-                from aqt.utils import tooltip
-
                 tooltip(smart_switch_msg)
             except Exception:
                 pass
@@ -1419,7 +1409,7 @@ def new_pokemon(
 
             try:
                 if services.logger:
-                    services.logger.log_and_showinfo("info", msg)
+                    show_battle_info(services.logger, msg)
             except Exception:
                 pass
 
@@ -1553,7 +1543,7 @@ def save_main_pokemon_progress(
             pass
         if not _in_bulk_resolve():
             if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-                logger.log_and_showinfo("info", f"{msg}")
+                show_battle_info(logger, msg)
         main_pokemon.xp = int(max(0, int(main_pokemon.xp) - current_lvl_xp_cost))
 
         if main_pokemon_data:
@@ -1584,7 +1574,7 @@ def save_main_pokemon_progress(
                                 settings_obj.get("gui.pop_up_dialog_message_on_defeat")
                                 is True
                             ):
-                                logger.log_and_showinfo("info", f"{msg}")
+                                show_battle_info(logger, msg)
                     elif new_attack not in attacks:
                         if _in_bulk_resolve():
                             # Never pop a move-replace dialog while replaying a
@@ -1610,19 +1600,17 @@ def save_main_pokemon_progress(
                             # If the attack is found, replace it with 'new_attack'
                             if index_to_replace is not None:
                                 attacks[index_to_replace] = new_attack
-                                logger.log_and_showinfo(
-                                    "info",
+                                show_battle_info(
+                                    logger,
                                     f"Replaced '{selected_attack}' with '{new_attack}'",
                                 )
                             else:
-                                logger.log_and_showinfo(
-                                    "info", f"'{selected_attack}' not found in the list"
+                                show_battle_info(
+                                    logger, f"'{selected_attack}' not found in the list"
                                 )
                         else:
                             # User declined to replace a move; discard the new one.
-                            logger.log_and_showinfo(
-                                "info", f"{new_attack} will be discarded."
-                            )
+                            show_battle_info(logger, f"{new_attack} will be discarded.")
                 mainpkmndata["attacks"] = attacks
 
         # Request to open the pokemon evo window — AFTER the level-up attack
@@ -1654,8 +1642,8 @@ def save_main_pokemon_progress(
                 evo_display_name.capitalize() if evo_display_name else str(evo_id)
             )
             if not _in_bulk_resolve():
-                logger.log_and_showinfo(
-                    "info",
+                show_battle_info(
+                    logger,
                     translator.translate(
                         "pokemon_about_to_evolve",
                         main_pokemon_name=_disp_name(main_pokemon),
@@ -1683,7 +1671,7 @@ def save_main_pokemon_progress(
     if not _in_bulk_resolve():
         tooltipWithColour(msg, color)
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-            logger.log_and_showinfo("info", f"{msg}")
+            show_battle_info(logger, msg)
 
     # Load existing Pokémon data if it exists
     if main_pokemon_data:
@@ -1814,8 +1802,8 @@ def save_main_pokemon_progress(
                     else str(friendship_evo_id)
                 )
                 if not _in_bulk_resolve():
-                    logger.log_and_showinfo(
-                        "info",
+                    show_battle_info(
+                        logger,
                         translator.translate(
                             "pokemon_about_to_evolve_friendship",
                             main_pokemon_name=_disp_name(main_pokemon),
@@ -2064,8 +2052,8 @@ def catch_pokemon(
     ankimon_tracker_obj.caught += 1
     if ankimon_tracker_obj.caught > 1:
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-            logger.log_and_showinfo(
-                "info", translator.translate("already_caught_pokemon")
+            show_battle_info(
+                logger, translator.translate("already_caught_pokemon")
             )  # Display a message when the Pokémon is caught
         return
 
@@ -2095,9 +2083,7 @@ def catch_pokemon(
 
     if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
         if logger is not None:
-            logger.log_and_showinfo(
-                "info", f"{msg}"
-            )  # Display a message when the Pokémon is caught
+            show_battle_info(logger, msg)
 
     color = "#a17cf7"  # 6A4DAC" #pokemon leveling info color for tooltip
     try:
