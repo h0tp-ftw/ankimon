@@ -961,17 +961,12 @@ def _publish_mobile_rewards(db, db_identity, counts, after_commit):
 
 
 @contextmanager
-def _mobile_reward_batch(db, *, atomic=True):
+def _mobile_reward_batch(db):
     from .. import utils
 
     was_bulk = getattr(utils, "in_bulk_resolve", False)
     utils.in_bulk_resolve = True
     try:
-        if not atomic:
-            # Ordinary manual XP-share rewards yield the SQLite writer between
-            # recipients, allowing desktop move choices to commit concurrently.
-            yield
-            return
         conn = db._get_connection()
         conn._disable_commit = True
         try:
@@ -2499,6 +2494,10 @@ def resolve_next(
     )
 
 
+class StaleMobileReplay(ValueError):
+    """The replay's save or queued reviews changed since the preview."""
+
+
 def commit_replay_outcome(
     choice: str,
     outcome_data: dict,
@@ -2508,7 +2507,10 @@ def commit_replay_outcome(
     main_pokemon,
     achievements_dict=None,
     logger=None,
+    *,
+    on_complete=None,
 ) -> dict:
+    """Return a committed result, or dispatch it to on_complete on the GUI thread."""
     try:
         if not outcome_data:
             return {"success": False, "error": "No pending battle to resolve."}
@@ -2522,7 +2524,7 @@ def commit_replay_outcome(
         now_ms = int(time.time() * 1000)
         review_ids = outcome_data.get("review_ids", [])
 
-        # 1. Pre-calculate values for immediate return
+        # Calculate the reward shown after a successful commit.
         gained_cash = 0
         remaining_counter = 0
         if review_ids and settings_obj:
@@ -2560,8 +2562,6 @@ def commit_replay_outcome(
 
             if last_reward_date != today_str:
                 mobile_cash_earned_today = 0
-                settings_obj.set("trainer.last_mobile_cash_reward_date", today_str)
-                settings_obj.set("trainer.mobile_cash_earned_today", 0)
 
             if mobile_cash_earned_today < 400:
                 gained_cash = min(raw_gained_cash, 400 - mobile_cash_earned_today)
@@ -2579,10 +2579,6 @@ def commit_replay_outcome(
         )
         cp_val = calculate_cp_from_dict(enemy_dict)
 
-        # Pre-calculate remaining count
-        current_pending = db.get_pending_mobile_count()
-        remaining = max(0, current_pending - len(review_ids))
-
         # We will split the DB operations (heavy) and the GUI updates.
         # Run DB operations in the background thread:
         db_identity = outcome_data.get("db_identity", db.identity_token())
@@ -2593,19 +2589,22 @@ def commit_replay_outcome(
             nonlocal battle_xp
             revlog_ids = []
             uses = outcome_data.get("stantler_move_uses", 0)
-            with _mobile_reward_batch(db, atomic=bool(uses)):
-                if db.identity_token() != db_identity:
-                    raise ValueError("This mobile replay belongs to a previous save.")
-                if review_ids:
-                    placeholders = ",".join("?" for _ in review_ids)
-                    rows = db.execute(
-                        f"SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0 AND id IN ({placeholders})",
-                        list(review_ids),
-                    ).fetchall()
-                    if len(rows) != len(review_ids):
-                        raise ValueError("This mobile battle is no longer pending.")
-                    revlog_ids = [row[0] for row in rows if row[0]]
+            # The mobile lock serializes queue owners. Read before the reward
+            # transaction so a desktop move choice can commit before our first
+            # write. Recheck the rows in the atomic UPDATE below.
+            if db.identity_token() != db_identity:
+                raise StaleMobileReplay("This mobile replay belongs to a previous save.")
+            if review_ids:
+                placeholders = ",".join("?" for _ in review_ids)
+                rows = db.execute(
+                    f"SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0 AND id IN ({placeholders})",
+                    list(review_ids),
+                ).fetchall()
+                if len(rows) != len(review_ids):
+                    raise StaleMobileReplay("This mobile battle is no longer pending.")
+                revlog_ids = [row[0] for row in rows if row[0]]
 
+            with _mobile_reward_batch(db):
                 # 1. Catch logic
                 if choice == "catch":
                     from .encounter_functions import save_caught_pokemon
@@ -2639,16 +2638,6 @@ def commit_replay_outcome(
                         else (total_xp, {})
                     )
 
-                    if companion_id and (grant_xp > 0 or any(accumulated_evs.values())):
-                        _attribute_xp_and_evs_to_companion(
-                            companion_id,
-                            grant_xp,
-                            accumulated_evs,
-                            settings_obj,
-                            db=db,
-                            logger=logger,
-                            after_commit=active_reward_updates,
-                        )
                     if companion_id:
                         for target_id, amount in share_targets.items():
                             if amount > 0:
@@ -2670,14 +2659,26 @@ def commit_replay_outcome(
                                     xp_share=True,
                                     after_commit=active_reward_updates,
                                 )
+                    if companion_id and (grant_xp > 0 or any(accumulated_evs.values())):
+                        _attribute_xp_and_evs_to_companion(
+                            companion_id,
+                            grant_xp,
+                            accumulated_evs,
+                            settings_obj,
+                            db=db,
+                            logger=logger,
+                            after_commit=active_reward_updates,
+                        )
 
                 # 3. Mark resolved in DB
                 if review_ids:
                     with db._get_connection() as conn:
-                        conn.execute(
-                            f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id IN ({placeholders})",
+                        update = conn.execute(
+                            f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0 AND id IN ({placeholders})",
                             [now_ms] + list(review_ids),
                         )
+                        if update.rowcount != len(review_ids):
+                            raise StaleMobileReplay("This mobile battle is no longer pending.")
                         if uses:
                             from .condition_evolutions import record_stantler_move_uses
 
@@ -2757,19 +2758,23 @@ def commit_replay_outcome(
 
             return revlog_ids
 
-        def do_db_work(col):
+        def do_db_work():
             with _mobile_sync_lock:
                 revlog_ids = apply_replay()
                 if revlog_ids:
                     db.sync_resolutions_to_other_db(revlog_ids, now_ms)
+                return db.get_pending_mobile_count()
 
-        def on_db_work_done(dummy_res):
+        def on_db_work_done(remaining):
             try:
                 if db.identity_token() != db_identity:
-                    return
+                    return {"success": False, "error": "This mobile replay belongs to a previous save.", "stale": True}
                 _publish_mobile_rewards(db, db_identity, resolved_counts, active_reward_updates)
                 # Update mobile reviews payout counter settings
                 if review_ids and settings_obj:
+                    if settings_obj.get("trainer.last_mobile_cash_reward_date", "") != today_str:
+                        settings_obj.set("trainer.last_mobile_cash_reward_date", today_str)
+                        settings_obj.set("trainer.mobile_cash_earned_today", 0)
                     settings_obj.set(
                         "trainer.mobile_reviews_resolved_since_payout",
                         remaining_counter,
@@ -2813,11 +2818,10 @@ def commit_replay_outcome(
                         trainer_card.check_level_up()
 
                 # Update mobile badge
-                remaining_real = db.get_pending_mobile_count()
                 try:
                     from ..menu_buttons import update_mobile_badge
 
-                    update_mobile_badge(remaining_real)
+                    update_mobile_badge(remaining)
                 except Exception:
                     pass
 
@@ -2837,33 +2841,30 @@ def commit_replay_outcome(
                         "error", f"on_db_work_done in commit_replay_outcome failed: {e}"
                     )
 
-        # 3. Schedule or execute work.
-        # Test seam: under the suite aqt.operations is stubbed with a no-op
-        # MagicMock, so QueryOp would never run do_db_work. Execute synchronously
-        # there; production dispatches it off the main thread via QueryOp.
-        import os
+            return {
+                "success": True,
+                "outcome": "caught" if choice == "catch" else "defeated",
+                "xp_gained": battle_xp,
+                "cp": cp_val,
+                "remaining": remaining,
+                "cash_gained": gained_cash,
+            }
 
-        if "PYTEST_CURRENT_TEST" in os.environ:
-            do_db_work(None)
-            on_db_work_done(None)
-        else:
-            from aqt.operations import QueryOp
-            from aqt import mw
+        if on_complete is None:
+            return on_db_work_done(do_db_work())
 
-            QueryOp(
-                parent=mw, op=do_db_work, success=on_db_work_done
-            ).without_collection().run_in_background()
+        from ..background_ops import run_query
 
-        return {
-            "success": True,
-            "outcome": "caught" if choice == "catch" else "defeated",
-            "xp_gained": battle_xp,
-            "cp": cp_val,
-            "remaining": remaining,
-            "cash_gained": gained_cash,
-        }
+        run_query(
+            do_db_work,
+            lambda remaining: on_complete(on_db_work_done(remaining)),
+            lambda error: on_complete({
+                "success": False, "error": str(error), "stale": isinstance(error, StaleMobileReplay)
+            }),
+        )
+        return {"loading": True}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "stale": isinstance(e, StaleMobileReplay)}
 
 
 def _attribute_xp_and_evs_to_companion(

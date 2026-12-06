@@ -403,6 +403,8 @@ class ItemsBridge(QObject):
 class MobileBridge(QObject):
     """Mobile reviews screen — data and actions."""
 
+    replayCommitted = pyqtSignal(str, "QVariant")
+
     def __init__(self, window):
         super().__init__()
         self._w = window
@@ -1005,8 +1007,8 @@ class MobileBridge(QObject):
                 )
             return {"success": False, "error": str(e)}
 
-    @pyqtSlot(str, result="QVariant")
-    def commitReplayOutcome(self, choice: str) -> dict:
+    @pyqtSlot(str, str, result="QVariant")
+    def commitReplayOutcome(self, choice: str, request_id: str) -> dict:
         try:
             # Lazy import: mobile_sync is a later unit — benign error if absent.
             from ..functions.mobile_sync import commit_replay_outcome
@@ -1021,6 +1023,17 @@ class MobileBridge(QObject):
             logger = services.logger
             outcome_data = getattr(self, "_current_pending_outcome", None)
 
+            if getattr(self, "_committing_replay", None) is not None:
+                return {"success": False, "error": "A replay is already being saved."}
+            self._committing_replay = request_id
+
+            def finished(result):
+                self._committing_replay = None
+                if (result.get("success") or result.get("stale")) and self._current_pending_outcome is outcome_data:
+                    self._current_pending_outcome = None
+                if is_alive(self):
+                    self.replayCommitted.emit(request_id, result)
+
             res = commit_replay_outcome(
                 choice=choice,
                 outcome_data=outcome_data,
@@ -1030,11 +1043,13 @@ class MobileBridge(QObject):
                 main_pokemon=main_pokemon,
                 achievements_dict=achievements_dict,
                 logger=logger,
+                on_complete=finished,
             )
-            if res.get("success"):
-                self._current_pending_outcome = None
+            if not res.get("loading"):
+                self._committing_replay = None
             return res
         except Exception as e:
+            self._committing_replay = None
             import traceback
 
             logger = services.logger

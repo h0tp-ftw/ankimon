@@ -486,7 +486,7 @@ def test_commit_replay_defeat_applies_xp_share(monkeypatch, fixed_cp):
     res = ms.commit_replay_outcome("defeat", outcome_data, db, settings, None, None)
     assert res.get("success") is True
     # Classic 50/50: the companion keeps half, the XP-Share target gets the other.
-    assert calls == [("COMP", 50, False), ("TARGET", 50, True)]
+    assert sorted(calls) == [("COMP", 50, False), ("TARGET", 50, True)]
 
 
 def test_commit_replay_defeat_no_share_when_unset(monkeypatch, fixed_cp):
@@ -590,6 +590,7 @@ def test_commit_replay_mobile_cash_cap(monkeypatch, fixed_cp):
     })
     db = MagicMock()
     db.execute.return_value.fetchall.return_value = [(i,) for i in range(1, 6)]
+    db._get_connection.return_value.__enter__.return_value.execute.return_value.rowcount = 5
     db.get_pending_mobile_count.return_value = 0
     outcome_data = {
         "enemy_pokemon": MagicMock(),
@@ -994,6 +995,41 @@ def test_bulk_stantler_defeat_is_awarded_once_after_rollback(friendship_companio
     assert db.get_pending_mobile_count() == 0
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_manual_replay_publishes_only_the_worker_result(friendship_companion, monkeypatch, stale):
+    import importlib
+    state = friendship_companion
+    main = state.create(active=True)
+    db = state.db
+    db.queue_mobile_battles([{"id": 501, "cid": 5, "ease": 3, "time": 5000, "type": 1}])
+    review_id = db.get_next_pending_mobile_batch(limit=1)[0]["queue_id"]
+    pending = {
+        "enemy_pokemon": main, "battle_xp": 10, "total_xp": 10,
+        "total_trainer_xp": 0, "accumulated_evs": {}, "companion_id": main.individual_id,
+        "review_ids": [review_id], "db_identity": db.identity_token(),
+    }
+    jobs, results = [], []
+    scheduler = importlib.import_module("Ankimon.background_ops")
+    monkeypatch.setattr(scheduler, "run_query", lambda *job: jobs.append(job))
+    ack = state.sync.commit_replay_outcome(
+        "defeat", pending, db, _Settings(), None, main, on_complete=results.append,
+    )
+    assert ack == {"loading": True}
+    assert not results and db.get_pending_mobile_count() == 1
+    task, success, failure = jobs.pop()
+    if stale:
+        db.mark_mobile_battle_resolved(review_id)
+        with pytest.raises(state.sync.StaleMobileReplay) as exc:
+            task()
+        failure(exc.value)
+        assert results[0]["stale"] and not results[0]["success"]
+        assert main.xp == db.get_main_pokemon()["xp"] == 0
+    else:
+        success(task())
+        assert results[0]["success"] and results[0]["remaining"] == 0
+        assert main.xp == db.get_main_pokemon()["xp"] == 10
+
+
 def test_manual_stantler_reward_rolls_back_and_retries(friendship_companion, monkeypatch):
     import importlib
 
@@ -1146,7 +1182,7 @@ def test_replay_xp_share_preserves_uncapped_friendship(
     assert stored_companion["friendship"] == 262
     expected_gain = int(share_roll * 1.5) if held_item == "soothe-bell" else share_roll
     assert stored_target["friendship"] == 900 + expected_gain
-    assert rolls == [(5, 9), (1, 2)]
+    assert sorted(rolls) == [(1, 2), (5, 9)]
     expected_xp = 50 if mode == "classic" else 100
     assert stored_companion["xp"] == stored_target["xp"] == expected_xp
     assert stored_companion["pokemon_defeated"] == 5

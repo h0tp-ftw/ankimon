@@ -708,6 +708,7 @@ let _replayRunning = false;
 let _replayTotal = 0;
 let _replayResolved = 0;
 let _currentReplayResult = null;
+let _commitSequence = 0;
 let _replayTimeouts = [];
 
 function clearReplayTimeouts() {
@@ -744,6 +745,7 @@ function startReplay() {
 }
 
 function loadNextBattle() {
+    _currentReplayResult = null;
     if (!mobileBridge || !_replayRunning) return;
     // Disable button while loading
     const btn = document.getElementById('replay-next-btn');
@@ -978,24 +980,32 @@ function chooseOutcome(choice) {
     if (catchBtn) catchBtn.disabled = true;
     if (defeatBtn) defeatBtn.disabled = true;
 
-    mobileBridge.commitReplayOutcome(choice, function(res) {
-        if (res.error) {
+    const battle = _currentReplayResult;
+    const requestId = Date.now() + "-" + (++_commitSequence);
+    function finished(id, res) {
+        if (id !== requestId) return;
+        mobileBridge.replayCommitted.disconnect(finished);
+        if (!_replayRunning || _currentReplayResult !== battle) return;
+        if (!res.success) {
             showAlert("Outcome error: " + res.error);
-            if (catchBtn) catchBtn.disabled = false;
-            if (defeatBtn) defeatBtn.disabled = false;
+            if (res.stale) {
+                pauseReplay();
+            } else {
+                if (catchBtn) catchBtn.disabled = false;
+                if (defeatBtn) defeatBtn.disabled = false;
+            }
             return;
         }
 
         const choiceBox = document.getElementById('replay-choice-controls');
-        if (choiceBox) {
-            choiceBox.classList.add('hidden');
-        }
-
+        if (choiceBox) choiceBox.classList.add('hidden');
         _replayResolved++;
-        if (res && res.success && typeof res.cash_gained !== 'undefined') {
-            _currentReplayResult.cash_gained = res.cash_gained;
-        }
+        battle.cash_gained = res.cash_gained;
         animateResolution(res.outcome, res.xp_gained, res.remaining);
+    }
+    mobileBridge.replayCommitted.connect(finished);
+    mobileBridge.commitReplayOutcome(choice, requestId, function(res) {
+        if (!res.loading) finished(requestId, res);
     });
 }
 
@@ -1052,6 +1062,7 @@ function nextReplayBattle() {
 }
 
 function pauseReplay() {
+    _currentReplayResult = null;
     _replayRunning = false;
     clearReplayTimeouts();
     // Return to pending state (or empty if all resolved)
