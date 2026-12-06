@@ -768,6 +768,17 @@ function loadNextBattle() {
     });
 }
 
+function setReplayName(id, name, shiny) {
+    const label = document.getElementById(id);
+    label.textContent = name;
+    if (shiny) {
+        const badge = document.createElement('span');
+        badge.className = 'shiny-badge';
+        badge.textContent = '✨';
+        label.prepend(badge, ' ');
+    }
+}
+
 function renderReplayBattle(result) {
     _currentReplayResult = result;
     clearReplayTimeouts();
@@ -803,24 +814,10 @@ function renderReplayBattle(result) {
         playerSprite.src = result.companion_sprite;
     }
 
-    const enemyNameEl = document.getElementById('replay-enemy-name');
-    enemyNameEl.textContent = result.enemy_name || '???';
-    if (result.enemy_shiny) {
-        const shinySpan = document.createElement('span');
-        shinySpan.className = 'shiny-badge';
-        shinySpan.textContent = '✨';
-        enemyNameEl.prepend(shinySpan, ' ');
-    }
+    setReplayName('replay-enemy-name', result.enemy_name || '???', result.enemy_shiny);
     document.getElementById('replay-enemy-level').textContent = `Lv.${result.enemy_level}`;
 
-    const playerNameEl = document.getElementById('replay-player-name');
-    playerNameEl.textContent = result.companion_name || 'Companion';
-    if (result.companion_shiny) {
-        const shinySpan = document.createElement('span');
-        shinySpan.className = 'shiny-badge';
-        shinySpan.textContent = '✨';
-        playerNameEl.prepend(shinySpan, ' ');
-    }
+    setReplayName('replay-player-name', result.companion_name || 'Companion', result.companion_shiny);
     document.getElementById('replay-player-level').textContent = `Lv.${result.companion_level}`;
 
     // Render the compact selector

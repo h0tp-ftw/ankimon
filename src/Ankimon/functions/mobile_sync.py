@@ -699,6 +699,16 @@ def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> 
     return [heal_clone(c) for c in clones]
 
 
+def _companion_details(companion):
+    """Snapshot the selected battler for replay, rewards and history."""
+    return {
+        "companion_id": companion.individual_id,
+        "companion_name": companion.display_name,
+        "companion_level": companion.level,
+        "companion_shiny": bool(companion.shiny),
+    }
+
+
 def select_best_companion(team_clones: list, enemy_pokemon) -> object:
     """
     Pick the team member with the highest estimated damage output against this enemy.
@@ -1281,6 +1291,7 @@ def _run_mobile_battles_impl(
             else "png"
         )
 
+        companion_details = _companion_details(main_pokemon_clone)
         last_result_data = {
             "done": False,
             "enemy_name": current_enemy_pokemon.display_name,
@@ -1296,21 +1307,14 @@ def _run_mobile_battles_impl(
                 sprite_format,
             ),
             "ease": first_review.get("ease", 3),
-            "companion_name": main_pokemon_clone.display_name
-            if main_pokemon_clone
-            else "Companion",
-            "companion_shiny": bool(main_pokemon_clone.shiny) if main_pokemon_clone else False,
-            "companion_level": main_pokemon_clone.level if main_pokemon_clone else 5,
+            **companion_details,
             "companion_sprite": get_relative_sprite_path(
                 main_pokemon_clone.id,
                 main_pokemon_clone.shiny,
                 (getattr(main_pokemon_clone, "gender", "N") or "N"),
                 main_pokemon_clone.name,
                 sprite_format,
-            )
-            if main_pokemon_clone
-            else "",
-            "companion_id": getattr(main_pokemon_clone, "individual_id", ""),
+            ),
             "xp_gained": battle_xp,
             "turns": turns_log,
             "language": _mobile_battle_language(),
@@ -1323,9 +1327,7 @@ def _run_mobile_battles_impl(
             "total_xp": battle_xp,
             "accumulated_evs": accumulated_evs,
             "total_trainer_xp": total_trainer_xp,
-            "companion_id": getattr(main_pokemon_clone, "individual_id", ""),
-            "companion_name": getattr(main_pokemon_clone, "display_name", "Companion"),
-            "companion_level": getattr(main_pokemon_clone, "level", 5),
+            **companion_details,
             "review_ids": [r["id"] for r in reviews_list],
             "companion_fainted": (comp_hp_after <= 0),
             "gained_cash": gained_cash,
@@ -1944,18 +1946,7 @@ def _run_mobile_battles_impl(
                                     "enemy_name": current_enemy_pokemon.display_name,
                                     "enemy_level": current_enemy_pokemon.level,
                                     "enemy_shiny": current_enemy_pokemon.shiny,
-                                    "companion_name": main_pokemon_clone.display_name
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_shiny": bool(main_pokemon_clone.shiny)
-                                    if main_pokemon_clone
-                                    else False,
-                                    "companion_level": main_pokemon_clone.level
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_id": main_pokemon_clone.individual_id
-                                    if main_pokemon_clone
-                                    else None,
+                                    **_companion_details(main_pokemon_clone),
                                     "ev_yield": current_enemy_pokemon.ev_yield.copy()
                                     if (
                                         last_outcome == "defeated"
@@ -1998,18 +1989,7 @@ def _run_mobile_battles_impl(
                                     "enemy_name": current_enemy_pokemon.display_name,
                                     "enemy_level": current_enemy_pokemon.level,
                                     "enemy_shiny": current_enemy_pokemon.shiny,
-                                    "companion_name": main_pokemon_clone.display_name
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_shiny": bool(main_pokemon_clone.shiny)
-                                    if main_pokemon_clone
-                                    else False,
-                                    "companion_level": main_pokemon_clone.level
-                                    if main_pokemon_clone
-                                    else None,
-                                    "companion_id": main_pokemon_clone.individual_id
-                                    if main_pokemon_clone
-                                    else None,
+                                    **_companion_details(main_pokemon_clone),
                                     "outcome": "lost",
                                     "xp_gained": 0,
                                     "trainer_xp_gained": 0,
@@ -2040,15 +2020,7 @@ def _run_mobile_battles_impl(
                         "enemy_name": current_enemy_pokemon.display_name,
                         "enemy_level": current_enemy_pokemon.level,
                         "enemy_shiny": current_enemy_pokemon.shiny,
-                        "companion_name": main_pokemon_clone.display_name
-                        if main_pokemon_clone
-                        else None,
-                        "companion_level": main_pokemon_clone.level
-                        if main_pokemon_clone
-                        else None,
-                        "companion_id": main_pokemon_clone.individual_id
-                        if main_pokemon_clone
-                        else None,
+                        **_companion_details(main_pokemon_clone),
                         "outcome": "escaped",
                         "xp_gained": 0,
                         "trainer_xp_gained": 0,

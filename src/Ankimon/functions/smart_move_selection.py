@@ -11,11 +11,9 @@ This only chooses the move. Catching/defeating is untouched.
 """
 
 import copy
-from collections import defaultdict
 
 from ..poke_engine import constants
 from ..poke_engine.helpers import normalize_name
-from ..poke_engine.objects import State
 from ..poke_engine.damage_calculator import (
     calculate_damage,
     get_move,
@@ -94,7 +92,7 @@ def _same_individual(live_state, main_pokemon):
 def _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset):
     """Reuse the ongoing battle state when it belongs to this exact matchup
     (so stat boosts etc. count), otherwise build a fresh one."""
-    from .ankimon_hooks_to_poke_engine import reset_side
+    from .ankimon_hooks_to_poke_engine import new_battle_state
 
     if (
         live_state is not None
@@ -105,13 +103,7 @@ def _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset):
     ):
         return copy.deepcopy(live_state)
 
-    return State(
-        user=reset_side(main_pokemon.to_poke_engine_Pokemon()),
-        opponent=reset_side(enemy_pokemon.to_poke_engine_Pokemon()),
-        weather=None,
-        field=None,
-        trick_room=False,
-    )
+    return new_battle_state(main_pokemon, enemy_pokemon, clear_volatile=live_state is not None)
 
 
 def _resolved_move(state, move_id, enemy_move_id):

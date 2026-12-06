@@ -793,6 +793,54 @@ def reset_side(pokemon: Pokemon, side_conditions: Union[dict, None] = None) -> S
     return side
 
 
+def new_battle_state(main_pokemon, enemy_pokemon, *, clear_volatile=False, entry_changes=None):
+    """Prepare the opening position and optionally record its effects for the HUD."""
+    player = reset_stat_boosts(main_pokemon.to_poke_engine_Pokemon())
+    wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
+    if clear_volatile:
+        player.volatile_status.clear()
+        wild.volatile_status.clear()
+    state = State(
+        user=reset_side(player), opponent=reset_side(wild),
+        weather=None, field=None, trick_room=False,
+    )
+    before_entry = copy.deepcopy(state) if entry_changes is not None else None
+    _apply_switch_in_effects(StateMutator(state))
+    if before_entry is not None:
+        diff_states(before_entry, state, changes=entry_changes)
+    return state
+
+
+def _apply_switch_in_effects(mutator):
+    """Resolve simultaneous entries in Speed order, including terrain-triggered items."""
+    from ..poke_engine.find_state_instructions import get_effective_speed
+
+    state = mutator.state
+    if min(state.user.active.hp, state.opponent.active.hp) <= 0:
+        return
+    # The engine gives Speed ties to the opponent.
+    first, second = constants.OPPONENT, constants.USER
+    if get_effective_speed(state, state.user) > get_effective_speed(state, state.opponent):
+        first, second = second, first
+
+    def apply_item(side, other):
+        holder, foe = mutator.get_side(side).active, mutator.get_side(other).active
+        mutator.apply(instruction_generator.item_on_switch_in(
+            holder.item, state, side, holder, other, foe
+        ) or ())
+
+    for side, other in ((first, second), (second, first)):
+        entrant, foe = mutator.get_side(side).active, mutator.get_side(other).active
+        previous_field = state.field
+        mutator.apply(instruction_generator.ability_on_switch_in(
+            entrant.ability, state, side, entrant, other, foe
+        ) or ())
+        apply_item(side, other)
+        if side == second and state.field != previous_field:
+            # A later terrain setter can activate the first entrant's unspent seed.
+            apply_item(other, side)
+
+
 class _AnkimonEngineState(State):
     """Keep the active individual's identity alongside the slotted engine state."""
 
@@ -1012,90 +1060,18 @@ def simulate_battle_with_poke_engine(
             },
         }
 
-        # Create Pokemon objects
-        main_pokemon_poke_engine = main_pokemon.to_poke_engine_Pokemon()
-        enemy_pokemon_poke_engine = enemy_pokemon.to_poke_engine_Pokemon()
-
-        # Default side_conditions with all needed keys
-        side_conditions = defaultdict(
-            int,
-            {
-                "stealthrock": 0,
-                "spikes": 0,
-                "toxicspikes": 0,
-                "tailwind": 0,
-                "reflect": 0,
-                "lightscreen": 0,
-                "auroraveil": 0,
-                "protect": 0,
-            },
-        )
-
-        if state is None:
-            state = State(
-                user=reset_side(main_pokemon_poke_engine),
-                opponent=reset_side(enemy_pokemon_poke_engine),
-                weather=None,
-                field=None,
-                trick_room=False,
+        entry_changes = []
+        if mutator_full_reset:
+            fresh = new_battle_state(
+                main_pokemon, enemy_pokemon,
+                clear_volatile=state is not None, entry_changes=entry_changes,
             )
-            state = _bind_main_pokemon(state, main_pokemon)
-        else:
-            if mutator_full_reset == 0:  # Combat is ongoing
-                pass
-            elif mutator_full_reset == 1:  # Reset both sides of the fight
-                state.user.active = reset_stat_boosts(state.user.active)
-                state.user = reset_side(main_pokemon_poke_engine)
-                state.opponent = reset_side(enemy_pokemon_poke_engine)
-
-                # Reset battle_status and volatile_status for both engine state Pokémon
-                if hasattr(state.user.active, "battle_status"):
-                    state.user.active.battle_status = "fighting"
-                if hasattr(state.user.active, "volatile_status"):
-                    state.user.active.volatile_status = set()
-                if hasattr(state.opponent.active, "battle_status"):
-                    state.opponent.active.battle_status = "fighting"
-                if hasattr(state.opponent.active, "volatile_status"):
-                    state.opponent.active.volatile_status = set()
-                # Clear Future Sight state on reset - NEW
-                if hasattr(state.user, "future_sight"):
-                    state.user.future_sight = (0, 0)
-                if hasattr(state.opponent, "future_sight"):
-                    state.opponent.future_sight = (0, 0)
-
-                # Also reset the main_pokemon and enemy_pokemon Python objects
-                main_pokemon.battle_status = "fighting"
-                main_pokemon.volatile_status = set()
-                enemy_pokemon.battle_status = "fighting"
-                enemy_pokemon.volatile_status = set()
-
-                state.weather = None  # Reset weather to None
-                state.field = None  # Reset field to None
-                state.trick_room = False  # Reset trick room to None
-                state = _bind_main_pokemon(state, main_pokemon)
-
-            else:
-                raise ValueError(
-                    f"Wrong mutator_full_reset encountered : {mutator_full_reset}"
-                )
-
+            if state is not None:
+                for battler in (main_pokemon, enemy_pokemon):
+                    battler.battle_status = "fighting"
+                    battler.volatile_status = set()
+            state = _bind_main_pokemon(fresh, main_pokemon)
         mutator = StateMutator(state)
-
-        if mutator_full_reset == 1:
-            from ..poke_engine.special_effects.abilities.on_switch_in import ability_on_switch_in
-            from ..poke_engine.special_effects.items.on_switch_in import item_on_switch_in
-
-            for side, active_pkmn, opp_side, opp_pkmn in [
-                (constants.USER, state.user.active, constants.OPPONENT, state.opponent.active),
-                (constants.OPPONENT, state.opponent.active, constants.USER, state.user.active)
-            ]:
-                if active_pkmn:
-                    ab_inst = ability_on_switch_in(active_pkmn.ability, state, side, active_pkmn, opp_side, opp_pkmn)
-                    if ab_inst:
-                        for i in ab_inst: mutator.apply_one(i)
-                    it_inst = item_on_switch_in(active_pkmn.item, state, side, active_pkmn, opp_side, opp_pkmn)
-                    if it_inst:
-                        for i in it_inst: mutator.apply_one(i)
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
             mutator.review_based_damage_multiplier = (
@@ -1160,7 +1136,7 @@ def simulate_battle_with_poke_engine(
         for side in (mutator.state.user, mutator.state.opponent):
             side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
-        battle_info_changes = diff_states(state_before, state_after)
+        battle_info_changes = diff_states(state_before, state_after, changes=entry_changes)
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp
