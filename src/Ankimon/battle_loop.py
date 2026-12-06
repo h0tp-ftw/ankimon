@@ -25,6 +25,7 @@ from .utils import (
     random_item,
 )
 from .functions.ankimon_hooks_to_poke_engine import (
+    pending_two_turn_moves,
     sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
@@ -65,7 +66,7 @@ def _cancel_main_faint_deferral():
 
 
 def mark_swap_turn_lost():
-    """Make a mid-battle swap cost the incoming Pokemon its next attack.
+    """Reset the battle state after a swap and charge its turn cost.
 
     A battle is under way once a round has been fought against a wild Pokemon
     that is still standing; new_pokemon() clears the engine state for each
@@ -73,8 +74,6 @@ def mark_swap_turn_lost():
     (after startup, or right after a catch or defeat) is free, and so is every
     swap under the classic rule (battle.heal_on_swap).
     """
-    if swap_heals(settings_obj):
-        return
     enemy = enemy_pokemon
     try:
         in_battle = (
@@ -85,7 +84,11 @@ def mark_swap_turn_lost():
     except (TypeError, ValueError):
         in_battle = False
     if in_battle:
-        _state.swap_turn_pending = True
+        # Remember the switch even if the player returns to the original
+        # individual before the next review could observe the change.
+        _state.mutator_full_reset = 1
+        if not swap_heals(settings_obj):
+            _state.swap_turn_pending = True
 
 
 def outgoing_hp_for_swap(main_pokemon):
@@ -104,15 +107,11 @@ def outgoing_hp_for_swap(main_pokemon):
 
 
 def publish_active_hp(main_pokemon):
-    """Give the battle under way the HP a swapped-in Pokemon arrives with.
+    """Publish the incoming Pokemon's HP if the engine is still bound to it.
 
-    The engine keeps the active Pokemon's HP between rounds and writes it back
-    after each one. Swapping away and straight back, with no round in between,
-    returns to an engine state still bound to this Pokemon, so the HP it comes
-    back with (rest credited on the bench, or the classic heal-on-swap) must
-    reach that state, or the next round restores the old HP and saves it. Any
-    other swap needs nothing: the state belongs to another individual and the
-    next round rebuilds it. Never raises: the switch is already saved.
+    Switching away and back between reviews can leave an engine snapshot for
+    this same individual until the next round rebuilds it. Keep that snapshot
+    in sync with bench rest or the classic swap heal in the meantime.
     """
     try:
         return sync_active_pokemon_hp(_state.new_state, main_pokemon)
@@ -310,10 +309,6 @@ def on_review_card(*args):
     s = _state
 
     try:
-        multiplier = ankimon_tracker_obj.multiplier
-        user_attack = random.choice(main_pokemon.attacks) if main_pokemon.attacks else "splash"
-        enemy_attack = random.choice(enemy_pokemon.attacks) if enemy_pokemon.attacks else "splash"
-
         battle_sounds = settings_obj.get("audio.battle_sounds")
 
         ankimon_tracker_obj.cards_battle_round += 1
@@ -323,8 +318,6 @@ def on_review_card(*args):
         reviewer_obj.seconds = 0
         reviewer_obj.myseconds = 0
         ankimon_tracker_obj.general_card_count_for_battle += 1
-
-        color = "#F0B27A"
 
         handle_review_count_achievement(total_reviews, achievements)
 
@@ -413,21 +406,37 @@ def on_review_card(*args):
             multiplier = ankimon_tracker_obj.multiplier
             _credit_rest_to_active(main_pokemon, s.new_state)
 
-            if (
-                ankimon_tracker_obj.pokemon_encounter > 0
-                and enemy_pokemon.hp > 0
-                and multiplier < 1
-            ):
-                enemy_move = safe_get_random_move(enemy_pokemon.attacks, logger=logger)
-                enemy_move_category = enemy_move.get("category")
-                if enemy_move_category == "Status":
-                    color = "#F7DC6F"
-                elif enemy_move_category == "Special":
-                    color = "#D2B4DE"
-                else:
-                    color = "#F0B27A"
+            user_forced, opponent_forced = pending_two_turn_moves(
+                s.new_state, main_pokemon, s.mutator_full_reset
+            )
+
+            enemy_active = ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
+            enemy_attack = "splash"
+            color_move = None
+            if enemy_active and (opponent_forced or multiplier < 1):
+                enemy_attack = opponent_forced or random.choice(enemy_pokemon.attacks or ["splash"])
+                color_move = enemy_attack
+
+            lost_turn_to_swap = s.swap_turn_pending
+            s.swap_turn_pending = False
+            if lost_turn_to_swap:
+                user_attack = "splash"
             else:
-                enemy_attack = "splash"
+                user_attack = user_forced or random.choice(main_pokemon.attacks or ["splash"])
+
+            if enemy_active and main_pokemon.hp > 0:
+                if not lost_turn_to_swap and not user_forced:
+                    if smart_battle_enabled(settings_obj):
+                        user_attack = choose_best_move(
+                            main_pokemon, enemy_pokemon, enemy_attack,
+                            live_state=s.new_state, mutator_full_reset=s.mutator_full_reset,
+                            fallback=user_attack,
+                        )
+                    elif settings_obj.get("controls.allow_to_choose_moves") == True:
+                        user_attack = services.ui.choose_move(main_pokemon.attacks) or user_attack
+                color_move = user_attack
+
+            if enemy_active and not (opponent_forced or multiplier < 1):
                 # On Good/Easy rounds the opponent's action is suppressed
                 # (it would only use Splash), so Me First has no chosen move
                 # to peek at. Hand it a damaging move from the opponent's own
@@ -436,48 +445,10 @@ def on_review_card(*args):
                     enemy_pokemon, user_attack
                 )
 
-            if (
-                ankimon_tracker_obj.pokemon_encounter > 0
-                and main_pokemon.hp > 0
-                and enemy_pokemon.hp > 0
-            ):
-                if s.swap_turn_pending:
-                    # The swap costs this round's attack (see below), so there
-                    # is no move to pick.
-                    pass
-                elif smart_battle_enabled(settings_obj):
-                    # Smart Battle: use the strongest move of the active
-                    # Pokémon's own moveset instead of a random one. Takes
-                    # priority over Allow Choosing Moves.
-                    user_attack = choose_best_move(
-                        main_pokemon,
-                        enemy_pokemon,
-                        enemy_attack,
-                        live_state=s.new_state,
-                        mutator_full_reset=s.mutator_full_reset,
-                        fallback=user_attack,
-                    )
-                elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                    # Real dialog under Anki (QtPresenter); scripted/None headless.
-                    chosen = services.ui.choose_move(main_pokemon.attacks)
-                    if chosen:
-                        user_attack = chosen
-
-                # Colour the battle message by the move actually used.
-                move = safe_get_random_move([user_attack], logger=logger)
-                category = move.get("category")
-                if category == "Status":
-                    color = "#F7DC6F"
-                elif category == "Special":
-                    color = "#D2B4DE"
-                else:
-                    color = "#F0B27A"
-
-            # A swap made since the last round costs this round's attack.
-            lost_turn_to_swap = s.swap_turn_pending
-            if lost_turn_to_swap:
-                s.swap_turn_pending = False
-                user_attack = "splash"
+            color = "#F0B27A"
+            if color_move:
+                category = safe_get_random_move([color_move], logger=logger).get("category")
+                color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
@@ -572,7 +543,7 @@ def on_review_card(*args):
                 multiplier=multiplier,
             )
 
-            if true_dmg_from_enemy_move > 0 and multiplier < 1:
+            if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable("animate_time")
                 tooltipWithColour(f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200)
                 play_effect_sound(settings_obj, "HurtNormal")
