@@ -39,6 +39,7 @@ from .functions.hp_recovery import (
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
+    STANTLER_ID,
     STANTLER_MOVE_USE_REQUIREMENT,
     record_stantler_move_use,
 )
@@ -315,7 +316,7 @@ def on_review_card(*args):
     """Process a review event and advance the current battle state."""
     global _state
     s = _state
-    stantler_evolution_ready = False
+    move_evolution_context = None
 
     try:
         battle_sounds = settings_obj.get("audio.battle_sounds")
@@ -519,15 +520,22 @@ def on_review_card(*args):
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
 
-            if true_dmg_from_user_move > 0:
+            count = None
+            if battle_info.get("user_psyshield_bash_landed"):
                 try:
-                    move_use_count = record_stantler_move_use(main_pokemon, user_attack)
+                    count = record_stantler_move_use(main_pokemon, user_attack)
                 except Exception as error:
                     logger.log("error", f"Could not record Stantler move use: {error}")
-                    move_use_count = None
-                stantler_evolution_ready = (
-                    move_use_count is not None
-                    and move_use_count >= STANTLER_MOVE_USE_REQUIREMENT
+
+            # Returning to Hisui can unlock evolution after the move was forgotten.
+            if count == STANTLER_MOVE_USE_REQUIREMENT or (
+                ankimon_tracker_obj.pokemon_encounter == 1
+                and main_pokemon.id in (STANTLER_ID, str(STANTLER_ID))
+                and (getattr(main_pokemon, "evo_condition", 0) or 0)
+                >= STANTLER_MOVE_USE_REQUIREMENT
+            ):
+                move_evolution_context = (
+                    services.db.identity_token(), main_pokemon.individual_id, main_pokemon.level
                 )
 
             main_pokemon.hp = s.new_state.user.active.hp
@@ -801,28 +809,33 @@ def on_review_card(*args):
             except RuntimeError:
                 pass
 
-        if stantler_evolution_ready:
-            from .functions.pokedex_functions import check_evolution_for_pokemon
-
-            evo_window = services.evo_window
-            evo_id = check_evolution_for_pokemon(
-                main_pokemon.individual_id,
-                main_pokemon.id,
-                main_pokemon.level,
-                evo_window if is_alive(evo_window) else None,
-                getattr(main_pokemon, "everstone", False),
-                getattr(main_pokemon, "evolution_rejected", False),
-                current_attacks=main_pokemon.attacks,
-                gender=getattr(main_pokemon, "gender", None),
-            )
-            if evo_id is not None:
-                events.emit(
-                    "evolution_offered",
-                    pokemon=main_pokemon.name,
-                    trigger="move_use",
-                    evo_id=evo_id,
-                )
+        if move_evolution_context:
+            _offer_stantler_evolution(*move_evolution_context)
     except Exception as e:
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
+        )
+
+
+def _offer_stantler_evolution(save_identity, individual_id, previous_level):
+    from .functions.pokedex_functions import check_evolution_for_pokemon
+
+    # Defeat rewards can open a modal, switch the active companion/save, or
+    # already offer this evolution on level-up before the turn finishes.
+    pokemon = services.main_pokemon
+    if (
+        services.db is None or services.db.identity_token() != save_identity
+        or pokemon is None or pokemon.individual_id != individual_id
+        or pokemon.id not in (STANTLER_ID, str(STANTLER_ID))
+        or pokemon.everstone or pokemon.evolution_rejected
+        or (pokemon.level != previous_level and is_alive(services.evo_window))
+    ):
+        return
+    evo_id = check_evolution_for_pokemon(
+        individual_id, pokemon.id, pokemon.level, services.ui.get_evolution_window(),
+        gender=pokemon.gender, move_uses=pokemon.evo_condition,
+    )
+    if evo_id is not None:
+        events.emit(
+            "evolution_offered", pokemon=pokemon.name, trigger="move_use", evo_id=evo_id
         )

@@ -49,6 +49,12 @@ class HeadlessPresenter:
 
     # --- questions (return a value) ---------------------------------------
 
+    def get_evolution_window(self):
+        from .services import services
+        from .utils import is_alive
+
+        return services.evo_window if is_alive(services.evo_window) else None
+
     def confirm_ev_reset(self, pokemon_name: str, evs: dict) -> bool:
         events.emit("dialog", dialog="confirm_ev_reset", pokemon=pokemon_name, evs=evs)
         return False

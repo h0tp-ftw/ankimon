@@ -44,7 +44,6 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
-from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -1681,9 +1680,7 @@ class PokemonPC(QDialog):
 
                 # Overlays (Heart for BFF, Star for Shiny, Evolution indicators)
                 badge_tooltips = []
-                readiness = apply_condition_evolution_readiness(
-                    pokemon, evolution_readiness(pokemon)
-                )
+                readiness = evolution_readiness(pokemon)
 
                 if is_bff:
                     heart_badge = QLabel("💖", self.grid_container)
@@ -2185,7 +2182,7 @@ class PokemonPC(QDialog):
                     "friendship": int(row["friendship"] or 0),
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
-                    "evo_condition": int(row["evo_condition"] or 0),
+                    "evo_condition": row["evo_condition"] or 0,
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
@@ -2387,9 +2384,7 @@ class PokemonPC(QDialog):
 
         def trigger_evo(method):
             """Manual evolution trigger from the PC Details panel."""
-            readiness = apply_condition_evolution_readiness(
-                pokemon, evolution_readiness(pokemon)
-            )
+            readiness = evolution_readiness(pokemon)
             if readiness["ready"]:
                 evo_window = EvoWindow(
                     self.logger,

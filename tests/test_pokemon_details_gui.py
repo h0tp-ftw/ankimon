@@ -307,10 +307,6 @@ def details(qapp, tmp_path):
     fe.evolution_readiness = lambda pokemon, now=None: dict(fe.READINESS)
     sys.modules["Ankimon.functions.friendship_evolution"] = fe
 
-    ec = types.ModuleType("Ankimon.functions.condition_evolutions")
-    ec.apply_condition_evolution_readiness = lambda pokemon, readiness: readiness
-    sys.modules["Ankimon.functions.condition_evolutions"] = ec
-
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()
     gf.move_category_path = lambda c: _NoIconPath()
@@ -582,33 +578,22 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
 
     def readiness(pokemon):
         seen["evo_condition"] = pokemon["evo_condition"]
+        text = "Need to use Psyshield Bash 8 more times to evolve"
         return {
             **_NOT_READY,
             "evolvable": True,
             "method": "level",
-            "status_text": f"Current {pokemon['evo_condition']}/20",
-        }
-
-    details.evolution_readiness = readiness
-
-    def apply_condition_readiness(pokemon, readiness):
-        seen["condition_count"] = pokemon["evo_condition"]
-        text = "Need to use Psyshield Bash 8 more times in Hisui to evolve"
-        return {
-            **readiness,
-            "ready": False,
             "status_text": text,
             "condition_status_text": text,
         }
 
-    details.apply_condition_evolution_readiness = apply_condition_readiness
+    details.evolution_readiness = readiness
     header, _, _, _ = details.PokemonCollectionDetailsSplit(
         **_details_kwargs(id=234, name="stantler", evo_condition=12)
     )
 
     assert seen["evo_condition"] == 12
-    assert seen["condition_count"] == 12
-    assert "Need to use Psyshield Bash 8 more times in Hisui to evolve" in _labels(
+    assert "Need to use Psyshield Bash 8 more times to evolve" in _labels(
         header
     )
     evolution_label = next(

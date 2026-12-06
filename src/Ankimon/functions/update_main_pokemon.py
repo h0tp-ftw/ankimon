@@ -90,8 +90,6 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
             original_current_hp = main_pokemon_data.get("current_hp")
-            if "evo_condition" not in main_pokemon_data:
-                main_pokemon.__dict__.pop("evo_condition", None)
             main_pokemon.update_stats(**main_pokemon_data)
 
             current_hp = _apply_loaded_hp(main_pokemon, main_pokemon_data)

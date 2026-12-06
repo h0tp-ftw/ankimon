@@ -1163,7 +1163,8 @@ def _level_readiness(
 
     # Prefer the regional-form target that matches the active region (falls back
     # to the full set when the region filter would leave nothing).
-    filtered = _filter_evolutions_by_region(level_evos, _active_region())
+    active_region = _active_region()
+    filtered = _filter_evolutions_by_region(level_evos, active_region)
     if filtered:
         level_evos = tuple(filtered)
 
@@ -1226,6 +1227,7 @@ def _level_readiness(
 
     # Move-based (levelMove) and defeat-based (minimumDefeated) gating from the
     # evolved species' pokedex.json data.
+    condition_text = ""
     knows_move = True
     required_move = None
     defeated_ok = True
@@ -1237,7 +1239,14 @@ def _level_readiness(
     if target_data:
         if target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
-            if required_move:
+            required_uses = safe_int(target_data.get("evoMoveUses"))
+            if required_move and required_uses > 0:
+                from .condition_evolutions import move_use_requirement_text
+
+                condition_text = move_use_requirement_text(
+                    pokemon, target_data, required_uses, active_region
+                )
+            elif required_move:
                 knows_move = False
                 attacks = []
                 if isinstance(pokemon, dict):
@@ -1261,7 +1270,7 @@ def _level_readiness(
                     defeated_count = safe_int(getattr(pokemon, "pokemon_defeated", 0))
                 defeated_ok = defeated_count >= required_defeated
 
-    if not knows_move or not defeated_ok:
+    if condition_text or not knows_move or not defeated_ok:
         ready = False
 
     if everstone:
@@ -1281,6 +1290,8 @@ def _level_readiness(
             if required_gender
             else f"{evo_name} has a gender requirement this Pokémon doesn't meet"
         )
+    elif condition_text:
+        status_text = condition_text
     elif not knows_move and required_move:
         status_text = f"Needs to learn {required_move} to evolve"
     elif not defeated_ok and required_defeated:
@@ -1317,6 +1328,7 @@ def _level_readiness(
         "required_time": required_time,
         "time_ok": time_ok,
         "status_text": status_text,
+        "condition_status_text": condition_text if status_text == condition_text else "",
         "bar_max": MAX_FRIENDSHIP,
         "rejected": evolution_rejected,
         # Shape parity with the friendship path. Level evolutions gate on a

@@ -16,6 +16,7 @@ Behaviour under test is BRRRR_Experimental's, re-fit onto main's service seam:
 Runs Qt-free (venv_t1); heavy/aqt dependencies are stubbed in ``sys.modules``.
 """
 
+from copy import copy
 import csv
 import importlib.util
 import json
@@ -148,6 +149,20 @@ def test_stantler_evo_condition_round_trips_in_record_data():
 
     pikachu = _make_pokemon(PokemonObject, evo_condition=19)
     assert "evo_condition" not in pikachu.to_dict()
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [({}, None), ({"evo_condition": "7"}, 7), ({"evo_condition": "bad"}, 0)],
+)
+def test_copying_a_team_member_loads_its_own_counter(stored, expected):
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    outgoing = _make_pokemon(PokemonObject, name="stantler", id=234, evo_condition=19)
+    incoming = copy(outgoing)
+    incoming.update_stats(individual_id="incoming", **stored)
+    assert incoming.evo_condition == expected
+    assert incoming.to_dict().get("evo_condition") == expected
+    assert outgoing.evo_condition == 19
 
 
 @pytest.mark.parametrize("hp", [None, 0, 7])
@@ -647,7 +662,7 @@ def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
         assert is_empty is False
         assert refreshed is main_pokemon
         if stored_count is None:
-            assert not hasattr(main_pokemon, "evo_condition")
+            assert main_pokemon.evo_condition is None
             assert "evo_condition" not in main_pokemon.to_dict()
         else:
             assert main_pokemon.evo_condition == stored_count

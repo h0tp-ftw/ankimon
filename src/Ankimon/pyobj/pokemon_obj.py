@@ -66,11 +66,7 @@ class PokemonObject:
         self.tier = tier
         self.everstone = everstone
         self.evolution_rejected = evolution_rejected
-        if evo_condition is not None:
-            try:
-                self.evo_condition = max(0, int(evo_condition))
-            except (TypeError, ValueError, OverflowError):
-                self.evo_condition = 0
+        self.evo_condition = self._normalize_evo_condition(evo_condition)
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -472,7 +468,7 @@ class PokemonObject:
             is_stantler = int(self.id) == 234
         except (TypeError, ValueError, OverflowError):
             is_stantler = False
-        if is_stantler and hasattr(self, "evo_condition"):
+        if is_stantler and getattr(self, "evo_condition", None) is not None:
             data["evo_condition"] = self.evo_condition
         return data
 
@@ -490,12 +486,21 @@ class PokemonObject:
     _WRITABLE_ATTRS = frozenset({
         "individual_id", "name", "nickname", "shiny", "id", "level", "ability",
         "type", "gender", "tier", "everstone", "evolution_rejected",
-        "evo_condition", "pokemon_defeated", "base_stats", "ev", "iv", "ev_yield", "attacks",
+        "pokemon_defeated", "base_stats", "ev", "iv", "ev_yield", "attacks",
         "moves", "base_experience", "growth_rate", "xp", "friendship",
         "battle_status", "position", "stat_stages", "volatile_status", "nature",
         "held_item", "hp", "current_hp", "is_favorite", "captured_date",
         "mega", "special_form"
     })
+
+    @staticmethod
+    def _normalize_evo_condition(value):
+        if value is None:
+            return None
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     @staticmethod
     def _normalize_battle_status(value):
@@ -534,6 +539,10 @@ class PokemonObject:
 
     def update_stats(self, **kwargs):
         """Update the attributes of the Pokémon object with keyword arguments."""
+        # Switching a copied or shared live object loads a complete individual.
+        # A legacy row with no move-use counter must clear the outgoing value.
+        if "individual_id" in kwargs or "evo_condition" in kwargs:
+            self.evo_condition = self._normalize_evo_condition(kwargs.get("evo_condition"))
         has_hp_kwarg = "hp" in kwargs
         has_current_hp_kwarg = "current_hp" in kwargs
         if has_hp_kwarg or has_current_hp_kwarg:

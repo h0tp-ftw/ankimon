@@ -801,10 +801,7 @@ class EvoWindow(QWidget):
             pokemon["evolution_rejected"] = False
 
             # Commit only after all move dialogs finish.
-            is_stantler_to_wyrdeer = (
-                str(prevo_id) == "234" and str(evo_id) == "899"
-            )
-            if is_stantler_to_wyrdeer:
+            if str(prevo_id) == "234" and str(evo_id) == "899":
                 pokemon.pop("evo_condition", None)
 
             if item_name:
@@ -901,8 +898,6 @@ class EvoWindow(QWidget):
 
         try:  # Update Main Pokemon Object and sync with file
             if main_pokemon is not None and main_pokemon.individual_id == individual_id:
-                if is_stantler_to_wyrdeer and hasattr(main_pokemon, "evo_condition"):
-                    delattr(main_pokemon, "evo_condition")
                 # Update the in-memory main_pokemon object with the evolved data                # Call update_main_pokemon to ensure file and object are in sync (this will also save to disk)
                 main_pokemon, _ = update_main_pokemon(main_pokemon)
 

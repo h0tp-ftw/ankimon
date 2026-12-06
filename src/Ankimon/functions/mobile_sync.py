@@ -7,7 +7,7 @@ import json
 import time
 from datetime import datetime
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 _mobile_sync_lock = threading.Lock()
 
@@ -922,6 +922,67 @@ def _compute_encounter_idx(
     return resolved_count // cards_per_round
 
 
+def _landed_stantler_bash(companion, battle_info):
+    from .condition_evolutions import STANTLER_ID
+
+    return (
+        companion.id in (STANTLER_ID, str(STANTLER_ID))
+        and battle_info.get("user_psyshield_bash_landed", False)
+    )
+
+
+def _publish_stantler_progress(db, db_identity, counts):
+    """Refresh the current companion only after its queue transaction commits."""
+    if not counts:
+        return
+    from ..services import services
+    from .condition_evolutions import STANTLER_ID
+    from .pokedex_functions import safe_int
+
+    def refresh():
+        main = services.main_pokemon
+        if db is not services.db or db.identity_token() != db_identity or main is None:
+            return
+        count = counts.get(main.individual_id)
+        if count is not None and main.id in (STANTLER_ID, str(STANTLER_ID)):
+            # A desktop turn may have advanced the same counter since commit.
+            main.evo_condition = max(count, safe_int(getattr(main, "evo_condition", 0)))
+
+    if threading.current_thread() is threading.main_thread():
+        refresh()
+    else:
+        from aqt import mw
+
+        mw.taskman.run_on_main(refresh)
+
+
+@contextmanager
+def _mobile_reward_batch(db, *, atomic=True):
+    from .. import utils
+
+    was_bulk = getattr(utils, "in_bulk_resolve", False)
+    utils.in_bulk_resolve = True
+    try:
+        if not atomic:
+            # Ordinary manual XP-share rewards yield the SQLite writer between
+            # recipients, allowing desktop move choices to commit concurrently.
+            yield
+            return
+        conn = db._get_connection()
+        conn._disable_commit = True
+        try:
+            db.begin_deferred_mirror_sync()
+            with conn:
+                yield
+            # Propagate resolutions only after the primary commit succeeds.
+            db.flush_deferred_mirror_sync()
+        finally:
+            conn._disable_commit = False
+            db.discard_deferred_mirror_sync()
+    finally:
+        utils.in_bulk_resolve = was_bulk
+
+
 def run_mobile_battles(
     reviews: list[dict] = None,
     *,
@@ -939,27 +1000,35 @@ def run_mobile_battles(
     progress_callback=None,
 ) -> dict:
     with mobile_sync_guard():
-        return _run_mobile_battles_impl(
-            reviews=reviews,
-            commit=commit,
-            db=db,
-            settings_obj=settings_obj,
-            tracker=tracker,
-            trainer_card=trainer_card,
-            main_pokemon=main_pokemon,
-            companion_override_id=companion_override_id,
-            logger=logger,
-            day_cutoff=day_cutoff,
-            limit=limit,
-            mode=mode,
-            progress_callback=progress_callback,
-        )
+        bulk = commit and mode == "all"
+        resolved_counts = {}
+        db_identity = db.identity_token() if bulk else None
+        with _mobile_reward_batch(db) if bulk else nullcontext():
+            result = _run_mobile_battles_impl(
+                reviews=reviews,
+                commit=commit,
+                resolved_counts=resolved_counts,
+                db=db,
+                settings_obj=settings_obj,
+                tracker=tracker,
+                trainer_card=trainer_card,
+                main_pokemon=main_pokemon,
+                companion_override_id=companion_override_id,
+                logger=logger,
+                day_cutoff=day_cutoff,
+                limit=limit,
+                mode=mode,
+                progress_callback=progress_callback,
+            )
+        _publish_stantler_progress(db, db_identity, resolved_counts)
+        return result
 
 
 def _run_mobile_battles_impl(
     reviews: list[dict] = None,
     *,
     commit: bool,
+    resolved_counts,
     db,
     settings_obj,
     tracker,
@@ -978,12 +1047,12 @@ def _run_mobile_battles_impl(
     - Real auto-resolve of pending mobile battles (commit=True, mode="all")
     - Turn-by-turn manual battle simulation (commit=True/False, mode="next")
     """
-    from aqt import mw
-
     if day_cutoff is None:
         # Collection-free workers must never fall back to Anki's scheduler.
         # Capture it on the GUI before dispatch; zero is a valid captured value.
         if threading.current_thread() is threading.main_thread():
+            from aqt import mw
+
             day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
         else:
             day_cutoff = 0
@@ -1183,6 +1252,7 @@ def _run_mobile_battles_impl(
 
         reviews_list = []
         turns_log = []
+        stantler_move_uses = 0
         accumulated_evs = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
         # Read multiplier/boosts settings
@@ -1235,6 +1305,8 @@ def _run_mobile_battles_impl(
                     _mobile_review_grade(chunk[-1]),
                 )
                 engine_state, mutator_full_reset = results[1], results[4]
+                if _landed_stantler_bash(main_pokemon_clone, results[0]):
+                    stantler_move_uses += 1
             except Exception:
                 current_enemy_pokemon.hp = 0
             finally:
@@ -1348,6 +1420,8 @@ def _run_mobile_battles_impl(
             "total_trainer_xp": total_trainer_xp,
             **companion_details,
             "review_ids": [r["id"] for r in reviews_list],
+            "stantler_move_uses": stantler_move_uses,
+            "db_identity": db.identity_token(),
             "companion_fainted": (comp_hp_after <= 0),
             "gained_cash": gained_cash,
         }
@@ -1638,6 +1712,7 @@ def _run_mobile_battles_impl(
     from .ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
 
     history_entries_to_add = []
+    stantler_move_uses_by_id = {}
     encounters_fought = 0
     reviews_spent_for_resolved = 0
     resolved_encounters = 0
@@ -1811,6 +1886,9 @@ def _run_mobile_battles_impl(
                         _mobile_review_grade(current_turn_reviews[-1]),
                     )
                     engine_state, mutator_full_reset = results[1], results[4]
+                    if commit and _landed_stantler_bash(main_pokemon_clone, results[0]):
+                        cid = main_pokemon_clone.individual_id
+                        stantler_move_uses_by_id[cid] = stantler_move_uses_by_id.get(cid, 0) + 1
                 except Exception:
                     current_enemy_pokemon.hp = 0
                 finally:
@@ -2241,6 +2319,11 @@ def _run_mobile_battles_impl(
         if trainer_card and settings_obj:
             trainer_card.cash = settings_obj.get("trainer.cash")
 
+        from .condition_evolutions import record_stantler_move_uses
+
+        for cid, uses in stantler_move_uses_by_id.items():
+            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
+
         # Mark resolved
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
         for rid in res_ids:
@@ -2407,9 +2490,10 @@ def resolve_all(
     limit=None,
     progress_callback=None,
 ) -> dict:
-    return _resolve_internal(
+    return run_mobile_battles(
+        commit=True,
         mode="all",
-        companion_id="",
+        companion_override_id="",
         limit=limit,
         db=db,
         settings_obj=settings_obj,
@@ -2432,9 +2516,10 @@ def resolve_next(
     logger=None,
     day_cutoff=None,
 ) -> dict:
-    return _resolve_internal(
+    return run_mobile_battles(
+        commit=True,
         mode="next",
-        companion_id=companion_id,
+        companion_override_id=companion_id,
         limit=None,
         db=db,
         settings_obj=settings_obj,
@@ -2532,21 +2617,27 @@ def commit_replay_outcome(
 
         # We will split the DB operations (heavy) and the GUI updates.
         # Run DB operations in the background thread:
-        def do_db_work(col):
-            nonlocal battle_xp
-            # Set in_bulk_resolve to avoid tooltips/dialogs in background thread
-            from .. import utils
+        db_identity = outcome_data.get("db_identity", db.identity_token())
+        resolved_counts = {}
+        active_reward_updates = []
 
-            # Serialize against run_mobile_battles (auto-resolve): both mutate the
-            # pending_mobile_battles queue and companion rows, and this body runs
-            # in a QueryOp background thread. Sharing _mobile_sync_lock guarantees
-            # a concurrent auto-resolve can't double-resolve reviews or race writes.
-            _mobile_sync_lock.acquire()
-            # Snapshot the flag only once we own the lock; another operation
-            # may still have it set while this worker waits.
-            orig_in_bulk = getattr(utils, "in_bulk_resolve", False)
-            utils.in_bulk_resolve = True
-            try:
+        def apply_replay():
+            nonlocal battle_xp
+            revlog_ids = []
+            uses = outcome_data.get("stantler_move_uses", 0)
+            with _mobile_reward_batch(db, atomic=bool(uses)):
+                if db.identity_token() != db_identity:
+                    raise ValueError("This mobile replay belongs to a previous save.")
+                if review_ids:
+                    placeholders = ",".join("?" for _ in review_ids)
+                    rows = db.execute(
+                        f"SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0 AND id IN ({placeholders})",
+                        list(review_ids),
+                    ).fetchall()
+                    if len(rows) != len(review_ids):
+                        raise ValueError("This mobile battle is no longer pending.")
+                    revlog_ids = [row[0] for row in rows if row[0]]
+
                 # 1. Catch logic
                 if choice == "catch":
                     from .encounter_functions import save_caught_pokemon
@@ -2588,6 +2679,7 @@ def commit_replay_outcome(
                             settings_obj,
                             db=db,
                             logger=logger,
+                            after_commit=active_reward_updates,
                         )
                     if companion_id:
                         for target_id, amount in share_targets.items():
@@ -2608,28 +2700,21 @@ def commit_replay_outcome(
                                     db=db,
                                     logger=logger,
                                     xp_share=True,
+                                    after_commit=active_reward_updates,
                                 )
 
                 # 3. Mark resolved in DB
                 if review_ids:
-                    placeholders = ",".join("?" for _ in review_ids)
-                    try:
-                        cursor = db.execute(
-                            f"SELECT revlog_id FROM pending_mobile_battles WHERE id IN ({placeholders})",
-                            list(review_ids),
-                        )
-                        revlog_ids = [r[0] for r in cursor.fetchall() if r[0]]
-                    except Exception:
-                        revlog_ids = []
-
-                    with db._get_connection():
-                        db._get_connection().execute(
+                    with db._get_connection() as conn:
+                        conn.execute(
                             f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id IN ({placeholders})",
                             [now_ms] + list(review_ids),
                         )
+                        if uses:
+                            from .condition_evolutions import record_stantler_move_uses
 
-                    if revlog_ids:
-                        db.sync_resolutions_to_other_db(revlog_ids, now_ms)
+                            cid = outcome_data["companion_id"]
+                            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
 
                     try:
                         cursor = db.execute(
@@ -2702,12 +2787,21 @@ def commit_replay_outcome(
                             f"Failed to record manual mobile battle history: {ex}",
                         )
 
-            finally:
-                utils.in_bulk_resolve = orig_in_bulk
-                _mobile_sync_lock.release()
+            return revlog_ids
+
+        def do_db_work(col):
+            with _mobile_sync_lock:
+                revlog_ids = apply_replay()
+                if revlog_ids:
+                    db.sync_resolutions_to_other_db(revlog_ids, now_ms)
 
         def on_db_work_done(dummy_res):
             try:
+                if db.identity_token() != db_identity:
+                    return
+                for refresh in active_reward_updates:
+                    refresh()
+                _publish_stantler_progress(db, db_identity, resolved_counts)
                 # Update mobile reviews payout counter settings
                 if review_ids and settings_obj:
                     settings_obj.set(
@@ -2806,90 +2900,6 @@ def commit_replay_outcome(
         return {"success": False, "error": str(e)}
 
 
-def _resolve_internal(
-    mode="all",
-    companion_id="",
-    limit=None,
-    db=None,
-    settings_obj=None,
-    tracker=None,
-    trainer_card=None,
-    main_pokemon=None,
-    logger=None,
-    day_cutoff=None,
-    progress_callback=None,
-) -> dict:
-    # Take the mobile lock before leasing a connection/transaction. Otherwise
-    # a database switch can hold this lock while waiting for a transaction whose
-    # worker is itself waiting to enter the mobile operation.
-    with mobile_sync_guard():
-        conn = db._get_connection()
-
-        use_transaction = mode == "all"
-        if use_transaction:
-            conn._disable_commit = True
-            # Defer per-battle mirror-DB syncs: sync_resolutions_to_other_db commits on
-            # a separate connection, so firing it inside the outer transaction would
-            # leave the mirror DB resolved=1 even if this transaction later rolls back.
-            db.begin_deferred_mirror_sync()
-            from .. import utils
-
-            utils.in_bulk_resolve = True
-
-        try:
-            if use_transaction:
-                with conn:
-                    result = _run_mobile_battles_impl(
-                        reviews=None,
-                        commit=True,
-                        db=db,
-                        settings_obj=settings_obj,
-                        tracker=tracker,
-                        trainer_card=trainer_card,
-                        main_pokemon=main_pokemon,
-                        companion_override_id=companion_id,
-                        logger=logger,
-                        day_cutoff=day_cutoff,
-                        limit=limit,
-                        mode=mode,
-                        progress_callback=progress_callback,
-                    )
-                # Outer transaction committed successfully — now safe to propagate the
-                # resolutions to the mirror DB.
-                db.flush_deferred_mirror_sync()
-            else:
-                result = _run_mobile_battles_impl(
-                    reviews=None,
-                    commit=True,
-                    db=db,
-                    settings_obj=settings_obj,
-                    tracker=tracker,
-                    trainer_card=trainer_card,
-                    main_pokemon=main_pokemon,
-                    companion_override_id=companion_id,
-                    logger=logger,
-                    day_cutoff=day_cutoff,
-                    limit=limit,
-                    mode=mode,
-                    progress_callback=progress_callback,
-                )
-            return result
-        finally:
-            if use_transaction:
-                conn._disable_commit = False
-                # Drop any mirror resolutions that were not flushed (transaction rolled
-                # back / raised). No-op after a successful flush above.
-                db.discard_deferred_mirror_sync()
-                # Reset the bulk-resolve flag. If this is dropped, in_bulk_resolve
-                # stays True for the rest of the session and silently suppresses
-                # level-up tooltips, evolution prompts and learn-move dialogs in
-                # normal desktop play (encounter_functions / pokedex_functions gate
-                # those on `not in_bulk_resolve`).
-                from .. import utils
-
-                utils.in_bulk_resolve = False
-
-
 def _attribute_xp_and_evs_to_companion(
     companion_id: str,
     xp_gained: int,
@@ -2900,6 +2910,7 @@ def _attribute_xp_and_evs_to_companion(
     logger=None,
     *,
     xp_share=False,
+    after_commit=None,
 ) -> None:
     """Atomically reward the current recipient, then publish UI/live updates."""
     if not companion_id or (
@@ -2971,7 +2982,16 @@ def _attribute_xp_and_evs_to_companion(
     # move choice must not re-heal damage taken since.
     heal_pending = any(kind == "level" for kind, _ in messages)
     if still_active():
-        refresh_active(pokemon)
+        if after_commit is None:
+            refresh_active(pokemon)
+        else:
+            def refresh_committed_reward():
+                if still_active():
+                    latest = db.get_pokemon(companion_id)
+                    if latest is not None:
+                        refresh_active(latest)
+
+            after_commit.append(refresh_committed_reward)
     for kind, message in messages:
         if kind != "level":
             if active_logger:

@@ -14,6 +14,7 @@ from ..poke_engine.helpers import normalize_name
 from ..poke_engine.find_state_instructions import get_all_state_instructions
 from ..poke_engine import instruction_generator
 from ..pyobj.error_handler import show_warning_with_traceback
+from .condition_evolutions import STANTLER_MOVE_ID
 
 # Shared state used as bare module globals below; bound to the live registry
 # objects by core.bind_runtime_globals() after composition.
@@ -32,6 +33,10 @@ _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 
 # Only the resolved move for this action carries the target used for Nihil Light.
 _NIHIL_TARGET = "_ankimon_nihil_target"
+
+# A Substitute can absorb a hit without changing any visible state. Keep the
+# hit and miss branches distinct until the engine selects the actual outcome.
+_BASH_HIT = ("_ankimon_user_psyshield_bash_hit",)
 
 
 def _effective_boost(active, stat, stages):
@@ -115,8 +120,8 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # how a Cell Battery holder would sit through a whole session doing nothing after an
 # update, since the item registration below would still stash a payload that the
 # older wrapper does not know how to read.
-# Version 6 applies Endure to every direct strike after review scaling.
-_DAMAGE_WRAPPER_VERSION = 6
+# Version 7 carries a successful player Psyshield Bash through turn branching.
+_DAMAGE_WRAPPER_VERSION = 7
 
 
 def _damage_wrapper_version(fn):
@@ -204,6 +209,17 @@ if (
             results = resolve_damage(
                 mutator, defender, damage, accuracy, attacking_move, instruction
             )
+
+        if (
+            defender == constants.OPPONENT
+            and attacking_move.get(constants.ID) == STANTLER_MOVE_ID
+            and _BASH_HIT[0] in mutator.apply_instructions
+        ):
+            for outcome in results:
+                # The damage resolver freezes misses, immunities and moves
+                # prevented by flinch/status, even when residual damage follows.
+                if damage is not None and not outcome.frozen:
+                    outcome.add_instruction(_BASH_HIT)
 
         # Reaching this call already establishes what an on-hit item needs: the move
         # survived every ability and item hook as a damaging move, so the Electric
@@ -1752,6 +1768,12 @@ def simulate_battle_with_poke_engine(
             enemy_move_normalized = normalize_name(enemy_move)
 
         # Get all possible outcomes
+        track_bash = main_move_normalized == STANTLER_MOVE_ID
+        if track_bash:
+            # Candidate instructions are copied, applied and reversed as the
+            # engine explores later actions. This marker has no state effect.
+            mutator.apply_instructions[_BASH_HIT[0]] = lambda: None
+            mutator.reverse_instructions[_BASH_HIT[0]] = mutator.apply_instructions[_BASH_HIT[0]]
         mutator.block_player_ohko = review_blocks_ohko(review_grade)
         transpose_instructions = get_all_state_instructions(
             mutator, main_move_normalized, enemy_move_normalized
@@ -1761,6 +1783,9 @@ def simulate_battle_with_poke_engine(
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
         weights = [outcome.percentage for outcome in transpose_instructions]
         chosen_outcome = random.choices(transpose_instructions, weights=weights, k=1)[0]
+        bash_landed = track_bash and _BASH_HIT in chosen_outcome.instructions
+        if bash_landed:
+            chosen_outcome.instructions.remove(_BASH_HIT)
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
             instrs = []
@@ -1875,6 +1900,7 @@ def simulate_battle_with_poke_engine(
         battle_info = {
             "battle_header": battle_header,
             "instructions": battle_effects,
+            "user_psyshield_bash_landed": bash_landed,
             "state": new_state,
         }
 

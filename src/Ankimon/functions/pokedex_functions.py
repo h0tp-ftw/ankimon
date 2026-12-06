@@ -1609,6 +1609,7 @@ def check_evolution_for_pokemon(
     evolution_rejected=False,
     current_attacks=None,
     gender=None,
+    move_uses=None,
 ):
     """
     Check if a Pokémon evolves by a level (or move-based level-up) condition.
@@ -1634,6 +1635,8 @@ def check_evolution_for_pokemon(
             stored moveset from the DB seam. Move-based evolutions evaluate
             against this list so learning the required move on this very level
             triggers the offer on that same event instead of one level late.
+        move_uses (int | None): Committed move-use progress for this individual.
+            Callers without a current count use the stored record.
         gender (str | None): The Pokémon's gender (``"M"``/``"F"``/...). When a
             recognised gender is supplied, CSV ``gender_id`` gates are enforced:
             Vespiquen needs a female Combee, Salazzle a female Salandit,
@@ -1725,13 +1728,14 @@ def check_evolution_for_pokemon(
                             target_data.get("evoMoveUses")
                         )
                         if required_move_uses > 0:
-                            pkmn_data = services.db.get_pokemon(individual_id)
-                            if (
-                                pkmn_data
-                                and safe_int(pkmn_data.get("evo_condition"))
-                                >= required_move_uses
-                            ):
-                                is_level_evo = True
+                            count = move_uses
+                            if count is None:
+                                record = services.db.get_pokemon(individual_id) or {}
+                                count = record.get("evo_condition")
+                            is_level_evo = (
+                                safe_int(count) >= required_move_uses
+                                and level >= min_level
+                            )
 
                         # Move-based level-up evolution (e.g. Mr. Mime-Galar).
                         elif target_data.get("evoType") == "levelMove":

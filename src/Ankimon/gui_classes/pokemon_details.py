@@ -53,7 +53,6 @@ from ..functions.pokedex_functions import (
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.pokemon_functions import find_experience_for_level
 from ..functions.friendship_evolution import evolution_readiness
-from ..functions.condition_evolutions import apply_condition_evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
@@ -116,11 +115,11 @@ def PokemonCollectionDetailsSplit(
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
-    evo_condition: int = 0,
     evolution_rejected: bool = False,
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Build the details panel as split components.
 
@@ -151,9 +150,7 @@ def PokemonCollectionDetailsSplit(
             # a gate the PC grid and the automatic level-up path both enforce.
             "gender": gender,
         }
-        readiness = apply_condition_evolution_readiness(
-            pkmn_data_stub, evolution_readiness(pkmn_data_stub)
-        )
+        readiness = evolution_readiness(pkmn_data_stub)
 
         # For Mega/Gmax and Regional forms, the species CSV often has no entry
         # or is hyphenated — use the pretty pokedex name instead.
@@ -816,6 +813,7 @@ def PokemonCollectionDetails(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Classic single-layout details panel (backward-compatible entrypoint).
 
@@ -859,6 +857,7 @@ def PokemonCollectionDetails(
             friendship_time_enabled=friendship_time_enabled,
             trigger_evo_callback=trigger_evo_callback,
             show_sprites=show_sprites,
+            evo_condition=evo_condition,
         )
     )
     layout = QVBoxLayout()
