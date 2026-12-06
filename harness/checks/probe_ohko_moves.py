@@ -352,6 +352,43 @@ class FixedDamageMoves(unittest.TestCase):
                     result[1].opponent.active.ability, state.opponent.active.ability
                 )
 
+    def test_identified_ghosts_and_other_ohko_immunities(self):
+        from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+            simulate_battle_with_poke_engine,
+        )
+        from Ankimon.poke_engine import constants, damage_calculator
+
+        for setup, species, strike, hits in (
+            ("foresight", "Gengar", "horndrill", True),
+            ("odorsleuth", "Gengar", "guillotine", True),
+            ("splash", "Gengar", "horndrill", False),
+            ("foresight", "Drifblim", "fissure", False),
+            ("odorsleuth", "Froslass", "sheercold", False),
+        ):
+            with self.subTest(setup=setup, species=species, strike=strike):
+                self.driver.set_enemy(species=species, level=100, moves=["splash"])
+                self.enemy.volatile_status = set()
+                self.main.attacks = [setup, strike]
+                state = self.simulate(setup)[1]
+                target = state.opponent.active
+                self.assertEqual(
+                    "foresight" in target.volatile_status, setup != "splash"
+                )
+                hp_before = target.hp
+                damage = hp_before if hits else 0
+                self.assertEqual(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, strike, "splash"
+                    ),
+                    [damage],
+                )
+                turn = simulate_battle_with_poke_engine(
+                    self.main, self.enemy, strike, "splash", 0, state, "good"
+                )
+                self.assertEqual(
+                    (turn[3], self.enemy.current_hp), (damage, hp_before - damage)
+                )
+
     def test_sturdy_bypass_and_ability_absorption(self):
         self.main.ability, self.enemy.ability = "Mold Breaker", "Sturdy"
         self.enemy.hp = self.enemy.current_hp = self.enemy.max_hp

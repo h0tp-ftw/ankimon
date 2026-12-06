@@ -152,9 +152,17 @@ def score_moves(
     live_state=None,
     mutator_full_reset=1,
     review_grade=None,
+    review_multiplier=None,
+    *,
+    tiebreaks=None,
 ):
-    """Return [(move_name, score, is_status)] for each move of main_pokemon."""
-    from .ankimon_hooks_to_poke_engine import move_hit_probability, review_blocks_ohko
+    """Score direct HP damage. Optionally record shield breaks and raw damage for ties."""
+    from .ankimon_hooks_to_poke_engine import (
+        move_hit_probability,
+        review_blocks_ohko,
+        review_scaled_damage,
+        substitute_absorbs_hit,
+    )
 
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
     if not attacks:
@@ -214,8 +222,34 @@ def score_moves(
         # No multi-hit multiplier: Ankimon's engine resolves Rock Blast,
         # Bullet Seed, Population Bomb etc. as a single hit, so the damage
         # calculator's one-hit number is what actually lands.
-        score = damage * accuracy
-        results.append((move_name, score, False))
+        attacker, defender = turn_state.user.active, turn_state.opponent.active
+        scaled_damage = review_scaled_damage(damage, resolved, review_multiplier)
+        hp_damage = min(scaled_damage, defender.hp)
+        break_chance = 0.0
+        if substitute_absorbs_hit(attacker, defender, resolved):
+            hp_damage = 0
+            # The engine removes a Substitute on a single quarter-max-HP hit.
+            # An OHKO always breaks it, even when the owner's HP is lower.
+            if scaled_damage > 0 and (
+                resolved.get("ohko") or scaled_damage >= defender.maxhp / 4
+            ):
+                break_chance = accuracy
+        elif hp_damage > 0:
+            hp_damage = min(
+                hp_damage, resolved.get("_ankimon_endure_damage", hp_damage)
+            )
+            # The native direct-hit path subtracts one from every normal strike
+            # against full-health Sturdy, even if the attacker has Mold Breaker.
+            # OHKOs get their own Sturdy immunity/bypass when the move resolves.
+            if (
+                not resolved.get("ohko")
+                and defender.ability == "sturdy"
+                and defender.hp == defender.maxhp
+            ):
+                hp_damage -= 1
+        if tiebreaks is not None:
+            tiebreaks[move_name] = (break_chance, damage * accuracy)
+        results.append((move_name, hp_damage * accuracy, False))
     return results
 
 
@@ -227,6 +261,7 @@ def choose_best_move(
     mutator_full_reset=1,
     fallback=None,
     review_grade=None,
+    review_multiplier=None,
 ):
     """Name of the strongest move in main_pokemon.attacks.
 
@@ -234,6 +269,7 @@ def choose_best_move(
     no move can deal damage at all (e.g. every move hits an immunity). Returns
     ``fallback`` if nothing usable is found or anything goes wrong.
     """
+    tiebreaks = {}
     try:
         scored = score_moves(
             main_pokemon,
@@ -242,15 +278,25 @@ def choose_best_move(
             live_state,
             mutator_full_reset,
             review_grade,
+            review_multiplier,
+            tiebreaks=tiebreaks,
         )
     except Exception:
         return fallback
     if not scored:
         return fallback
 
-    damaging = [m for m in scored if not m[2] and m[1] > 0]
-    if damaging:
-        return max(damaging, key=lambda m: m[1])[0]
+    # First damage the opponent, then break a Substitute if it blocks every
+    # attack. For equally reliable knockouts keep the stronger strike.
+    ranked = [
+        (name, (score, *tiebreaks.get(name, (0.0, 0.0))))
+        for name, score, is_status in scored
+        if not is_status
+    ]
+    if ranked:
+        best, (hp_damage, break_chance, _) = max(ranked, key=lambda entry: entry[1])
+        if hp_damage > 0 or break_chance > 0:
+            return best
     from .ankimon_hooks_to_poke_engine import review_blocks_ohko
 
     if review_blocks_ohko(review_grade) and any(
