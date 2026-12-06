@@ -150,6 +150,34 @@ def test_me_first_fails_against_status_slower_or_blocked_moves(monkeypatch):
     assert "mefirst_copied_move" not in info_blocked
 
 
+def test_me_first_does_not_boost_a_fixed_damage_move(monkeypatch):
+    # Me First multiplies base power, so a copied move whose damage has its own
+    # rule keeps that rule: a level-50 Seismic Toss deals 50 either way.
+    _, _, _, dmg_copied, _, _ = _me_first_damage(monkeypatch, "Me First", "Seismic Toss")
+    _, _, _, dmg_direct, _, _ = _me_first_damage(
+        monkeypatch, "Seismic Toss", "Seismic Toss"
+    )
+    assert dmg_direct == 50
+    assert dmg_copied == dmg_direct
+
+
+def test_me_first_is_blocked_by_taunt(monkeypatch):
+    # Taunt forbids the selected status move. Me First must fail before the
+    # damaging copy is substituted, or the engine's cannot_use_move check would
+    # pass on the copy and let a Taunted Me First deal damage.
+    monkeypatch.setattr(bridge, "settings_obj", None)
+    main_pkmn = _make_pokemon("persian", speed=150, moves=["Me First"])
+    enemy_pkmn = _make_pokemon("rattata", speed=60, moves=["Tackle"])
+    state = bridge.prepare_battle_state(main_pkmn, enemy_pkmn, None, 1, None)
+    state.user.active.volatile_status.add(constants.TAUNT)
+
+    info, _, _, dmg, _, _ = bridge.simulate_battle_with_poke_engine(
+        main_pkmn, enemy_pkmn, "Me First", "Tackle", mutator_full_reset=0, state=state
+    )
+    assert dmg == 0
+    assert "mefirst_copied_move" not in info
+
+
 def test_me_first_copies_suppressed_opponent_moveset_move(monkeypatch):
     # Good/Easy rounds suppress the opponent's action (Splash) and supply a
     # damaging move from its moveset for Me First to copy instead.

@@ -2,6 +2,7 @@ import random
 from collections import defaultdict
 import copy
 import itertools
+import threading
 import traceback
 from typing import Union
 
@@ -183,6 +184,7 @@ if (
             defender == constants.OPPONENT
             and attacking_move.get(_ME_FIRST_BOOST_KEY)
             and damage is not None
+            and attacking_move.get(constants.ID) not in _me_first_unboosted_moves()
         ):
             # Me First's 1.5x boost lands here, after the engine has resolved
             # any dynamic base power (Electro Ball, Low Kick, Grass Knot and the
@@ -703,7 +705,11 @@ def _install_ohko_reversal_flail_logic():
             # This is the engine's pre-hit failure state, shared by misses and
             # prevented attacks. The next actor starts a fresh action.
             instruction.frozen = True
-        return freeze(mutator, attacker, defender, move, opponent_move, instruction)
+        results = freeze(mutator, attacker, defender, move, opponent_move, instruction)
+        # Tag the outcomes only the status check itself froze, so the caller can
+        # tell a fully paralysed/sleeping action from a miss or an immune hit.
+        _record_status_blocked(mutator, instruction, results)
+        return results
 
     can_apply_volatile = instruction_generator.can_be_volatile_statused
     end_turn = instruction_generator.get_end_of_turn_instructions
@@ -1670,26 +1676,19 @@ _ME_FIRST_BOOST = 1.5
 _ME_FIRST_DISPLAY_KEY = "_ankimon_mefirst_display"
 
 
-def _is_powder_or_ground_immunity(move_data, defending_pokemon):
-    """Whether the engine froze this move because it simply cannot affect the target.
+def _me_first_unboosted_moves():
+    """Moves Me First's base-power boost must not touch.
 
-    Mirrors the two checks at the end of the engine's
-    ``get_instructions_from_statuses_that_freeze_the_state``: a powder move
-    against Grass/Overcoat, and an Electric move against a Grounded target. Those
-    freeze the state exactly like a prevented action, but the move is still used
-    and announced -- so they must not be reported as "can't move".
+    Their damage comes from their own rule (Seismic Toss and Night Shade deal the
+    user's level, Super Fang halves the target's HP, ...), so a level-50 Seismic
+    Toss deals 50 whether it was copied or used directly. Imported lazily because
+    the reload tests replace the engine modules with stand-ins.
     """
-    if move_data is None:
-        return False
-    if constants.POWDER in move_data.get(constants.FLAGS, {}) and (
-        "grass" in defending_pokemon.types
-        or defending_pokemon.ability == "overcoat"
-    ):
-        return True
-    return (
-        move_data.get(constants.TYPE) == "electric"
-        and "ground" in defending_pokemon.types
-    )
+    try:
+        from ..poke_engine.damage_calculator import SPECIAL_LOGIC_MOVES
+    except ImportError:
+        return ()
+    return SPECIAL_LOGIC_MOVES
 
 
 def sample_me_first_copy_source(enemy_pokemon, user_move):
@@ -1732,6 +1731,7 @@ def _resolve_me_first_move(
     if main_move_normalized != "mefirst":
         return None
     from ..poke_engine.find_state_instructions import (
+        cannot_use_move,
         get_effective_priority,
         lookup_move,
         user_moves_first,
@@ -1741,6 +1741,12 @@ def _resolve_me_first_move(
         mefirst_data = lookup_move("mefirst")
         enemy_move_data = lookup_move(enemy_move_normalized)
     except KeyError:
+        return None
+    # Me First itself has to be usable. Checked against the selected move before
+    # the copied attack replaces it: the copied attack is damaging, so the
+    # engine's own cannot_use_move check would let a Taunted Me First deal the
+    # copy's damage, which Taunt must prevent.
+    if cannot_use_move(state.user.active, mefirst_data):
         return None
     # The priority that decides whether Me First may act first, ability and
     # terrain included (Prankster lifts this status move by one).
@@ -1778,36 +1784,105 @@ def _resolve_me_first_move(
     return copied
 
 
-# Literal engine ids rather than constants attributes: this module is reloaded
-# against stand-in modules that only provide the handful of constants a reload
-# test exercises, and resolving them here would break that reload.
-_USER_PREVENTING_STATUSES = ("slp", "frz", "par")
+# The engine's status check (``get_instructions_from_statuses_that_freeze_the
+# state``) is the only place that knows whether the user was actually stopped from
+# acting. Its ``frozen`` flag cannot answer that: damage generation sets the same
+# flag on a missed attack and on an immune hit, which are still attacks. The
+# outcomes are otherwise indistinguishable -- a fully paralysed Tackle and a Tackle
+# that missed are both a frozen set with no damage instruction.
+#
+# So a blocked outcome is tagged from inside the status check with a marker
+# instruction. The marker rides the ``instructions`` list, which every copy in the
+# engine carries along, and the turn's outcomes are read back by looking for it.
+# It is stripped before any instruction set leaves this module. While the engine is
+# still generating, the mutator treats it as a no-op.
+# The marker's opcode is compared by value, not by the tuple's identity: the
+# tagging runs inside the engine patch, which outlives an in-place reload of this
+# module, so the tuple it appends comes from the previous generation of this file.
+_STATUS_BLOCK_OPCODE = "_ankimon_status_blocked"
+_STATUS_BLOCK_INSTRUCTION = (_STATUS_BLOCK_OPCODE,)
 
 
-def _status_prevented(frozen, status, flinched):
-    """Whether a freeze flag means the user could not move at all.
+def _ignore_status_block_instruction(*_args):
+    """No-op handler for the marker; it carries no state change of its own."""
 
-    The engine sets ``frozen`` for an immobilizing status, but also later in damage
-    generation for a missed attack, an immune hit and a blow that faints the
-    target -- none of which is a prevented action. The status (or a flinch) the
-    user had when its action resolved is what separates the two.
+
+def _install_status_block_handlers(mutator):
+    for table in (mutator.apply_instructions, mutator.reverse_instructions):
+        table.setdefault(_STATUS_BLOCK_OPCODE, _ignore_status_block_instruction)
+
+
+def _status_block_record():
+    """Per-thread recording state, kept on the engine module.
+
+    The tagging happens in ``freeze_failed_ohko`` (installed by
+    ``_install_ohko_reversal_flail_logic``), which survives an in-place reload of
+    this module. Storing the record on the engine module means the reloaded caller
+    still reads the runs that wrapper tagged.
     """
-    return bool(frozen) and (
-        status in _USER_PREVENTING_STATUSES or bool(flinched)
+    record = getattr(instruction_generator, "_ankimon_status_block_record", None)
+    if record is None:
+        record = threading.local()
+        instruction_generator._ankimon_status_block_record = record
+    return record
+
+
+def _record_status_blocked(mutator, instruction, results):
+    """Tag the frozen instruction sets the engine's status check created."""
+    if not getattr(_status_block_record(), "recording", False):
+        return
+    # The incoming set is only frozen by the powder/ground immunity check, which
+    # is an attempted attack, not a prevented action.
+    blocked = [
+        outcome
+        for outcome in results
+        if outcome is not instruction and getattr(outcome, "frozen", False)
+    ]
+    if not blocked:
+        return
+    _install_status_block_handlers(mutator)
+    for outcome in blocked:
+        outcome.add_instruction(_STATUS_BLOCK_INSTRUCTION)
+
+
+def _status_blocked(instruction_set):
+    """Whether the engine's status check stopped this outcome's action."""
+    return any(
+        instruction[0] == _STATUS_BLOCK_OPCODE
+        for instruction in instruction_set.instructions
     )
+
+
+def _without_status_block_instructions(instruction_set):
+    instruction_set.instructions = [
+        instruction
+        for instruction in instruction_set.instructions
+        if instruction[0] != _STATUS_BLOCK_OPCODE
+    ]
+    return instruction_set
+
+
+def _status_prevented(frozen, flinched, status_blocked):
+    """Whether the engine stopped the user's action before it could be used.
+
+    ``status_blocked`` is the status check's own answer. A flinch prevents the
+    action too, but not through the status check, so the freeze flag still counts
+    for it. The flag alone is not enough (a miss and an immune hit set it as
+    well), which is why every other frozen outcome is reported as an attack.
+    """
+    return bool(status_blocked) or (bool(frozen) and bool(flinched))
 
 
 def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
     """The engine's turn outcomes, each tagged with whether the user's action was prevented.
 
-    Mirrors poke_engine.find_state_instructions.get_all_state_instructions, which
-    drops the freeze flag of the first mover: the second move's generation resets
-    ``instructions.frozen`` on the set it is handed. That flag is exactly the
-    engine's own answer to "was this action prevented by status?", and it is
-    captured here before the reset. Deriving the answer from the final
-    instructions instead cannot work: the opponent's Substitute HP cost and other
-    self-directed effects look like the user's own effects, and a successful
-    Splash emits no instructions at all, so it looks like a prevented action.
+    Mirrors poke_engine.find_state_instructions.get_all_state_instructions. The
+    prevention flag comes from the engine's status check (see
+    ``_record_status_blocked``), not from the final ``frozen`` flag: a missed
+    attack and an immune hit freeze the state just like a fully paralysed or
+    sleeping user, but the move was still used and must be announced. A
+    successful Splash emits no instructions at all, so "did the user act?" cannot
+    be read from the instruction list either.
 
     Equivalent outcomes are merged as the engine merges them, except that two
     outcomes whose prevention flags differ are kept apart -- that is what keeps a
@@ -1827,58 +1902,60 @@ def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
     bot_moves_first = user_moves_first(mutator.state, user_move, opponent_move)
     instructions = TransposeInstruction(1.0, [], False)
 
-    tagged = []
-    if bot_moves_first:
-        # The user acts before anything else can change its status.
-        user_status = mutator.state.user.active.status
-        user_flinched = constants.FLINCH in mutator.state.user.active.volatile_status
-        user_outcomes = get_state_instructions_from_move(
-            mutator, user_move, opponent_move,
-            constants.USER, constants.OPPONENT, True, instructions,
-        )
-        for user_outcome in user_outcomes:
-            prevented = _status_prevented(
-                getattr(user_outcome, "frozen", False), user_status, user_flinched
+    _status_block_record().recording = True
+    try:
+        tagged = []
+        if bot_moves_first:
+            # The user acts before anything else can change its status.
+            user_flinched = (
+                constants.FLINCH in mutator.state.user.active.volatile_status
             )
-            if prevented and _is_powder_or_ground_immunity(
-                user_move, mutator.state.opponent.active
-            ):
-                prevented = False
-            for final in get_state_instructions_from_move(
-                mutator, opponent_move, user_move,
-                constants.OPPONENT, constants.USER, False, user_outcome,
-            ):
-                tagged.append((final, prevented))
-    else:
-        opponent_outcomes = get_state_instructions_from_move(
-            mutator, opponent_move, user_move,
-            constants.OPPONENT, constants.USER, True, instructions,
-        )
-        for opponent_outcome in opponent_outcomes:
-            # Status the faster opponent inflicted this turn counts: read the
-            # user's status at the point its own action actually resolves.
-            mutator.apply(opponent_outcome.instructions)
-            try:
-                user_status = mutator.state.user.active.status
-                user_flinched = (
-                    constants.FLINCH in mutator.state.user.active.volatile_status
-                )
-            finally:
-                mutator.reverse(opponent_outcome.instructions)
-            for final in get_state_instructions_from_move(
+            user_outcomes = get_state_instructions_from_move(
                 mutator, user_move, opponent_move,
-                constants.USER, constants.OPPONENT, False, opponent_outcome,
-            ):
-                # The user is the last mover in this order, so the surviving
-                # flag is the user's own action.
+                constants.USER, constants.OPPONENT, True, instructions,
+            )
+            for user_outcome in user_outcomes:
+                # Read the user's own outcome before the opponent's generation,
+                # which resets its frozen flag and may hand on a copy of it.
                 prevented = _status_prevented(
-                    getattr(final, "frozen", False), user_status, user_flinched
+                    getattr(user_outcome, "frozen", False),
+                    user_flinched,
+                    _status_blocked(user_outcome),
                 )
-                if prevented and _is_powder_or_ground_immunity(
-                    user_move, mutator.state.opponent.active
+                for final in get_state_instructions_from_move(
+                    mutator, opponent_move, user_move,
+                    constants.OPPONENT, constants.USER, False, user_outcome,
                 ):
-                    prevented = False
-                tagged.append((final, prevented))
+                    tagged.append((final, prevented))
+        else:
+            opponent_outcomes = get_state_instructions_from_move(
+                mutator, opponent_move, user_move,
+                constants.OPPONENT, constants.USER, True, instructions,
+            )
+            for opponent_outcome in opponent_outcomes:
+                # Status the faster opponent inflicted this turn counts: read the
+                # user's status at the point its own action actually resolves.
+                mutator.apply(opponent_outcome.instructions)
+                try:
+                    user_flinched = (
+                        constants.FLINCH in mutator.state.user.active.volatile_status
+                    )
+                finally:
+                    mutator.reverse(opponent_outcome.instructions)
+                for final in get_state_instructions_from_move(
+                    mutator, user_move, opponent_move,
+                    constants.USER, constants.OPPONENT, False, opponent_outcome,
+                ):
+                    # The user is the last mover in this order, so ``final`` is
+                    # the outcome of the user's own action.
+                    prevented = _status_prevented(
+                        getattr(final, "frozen", False),
+                        user_flinched,
+                        _status_blocked(final),
+                    )
+                    tagged.append((final, prevented))
+    finally:
+        _status_block_record().recording = False
 
     if end_of_turn_triggered(user_move_string, opponent_move_string):
         after_end_of_turn = []
@@ -1900,7 +1977,10 @@ def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
                 break
         else:
             merged.append((instruction_set, prevented))
-    return merged
+    return [
+        (_without_status_block_instructions(instruction_set), prevented)
+        for instruction_set, prevented in merged
+    ]
 
 
 def _continues_battle(state, main_pokemon, mutator_full_reset):

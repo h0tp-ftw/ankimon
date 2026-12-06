@@ -206,6 +206,65 @@ def test_simulate_paralysis_tracks_user_immobilized(monkeypatch):
     assert picks[1][0] is True and picks[1][1] == 0
 
 
+def _tagged_for(monkeypatch, main_pkmn, enemy_pkmn, user_move, enemy_move, enemy_types=None):
+    monkeypatch.setattr(bridge, "settings_obj", None)
+    state = bridge.prepare_battle_state(main_pkmn, enemy_pkmn, None, 1, None)
+    if enemy_types is not None:
+        state.opponent.active.types = tuple(enemy_types)
+    return bridge._tagged_state_instructions(
+        bridge.StateMutator(state), user_move, enemy_move
+    )
+
+
+def _damages_opponent(outcome):
+    return any(
+        instr[0] == constants.DAMAGE and instr[1] == constants.OPPONENT
+        for instr in outcome.instructions
+    )
+
+
+def test_paralysed_miss_is_not_reported_as_prevented(monkeypatch):
+    # A paralysed user can pass its paralysis check and then miss. The miss sets
+    # the engine's frozen flag, but the move was used and must be announced.
+    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Stone Edge"])
+    enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
+
+    tagged = _tagged_for(monkeypatch, main_pkmn, enemy_pkmn, "stoneedge", "splash")
+    misses = [
+        outcome
+        for outcome, prevented in tagged
+        if not prevented and not _damages_opponent(outcome)
+    ]
+    assert misses, "a paralysed user that passes its check can still miss"
+
+
+def test_paralysis_is_reported_even_against_an_immune_target(monkeypatch):
+    # The Electric/Ground immunity also freezes the state. A fully paralysed user
+    # must still be reported as prevented, while a user that passed its check and
+    # attacked the immune target is reported as attacking.
+    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Thunderbolt"])
+    enemy_pkmn = _make_pokemon("sandshrew", speed=80, moves=["Splash"])
+
+    tagged = _tagged_for(
+        monkeypatch,
+        main_pkmn,
+        enemy_pkmn,
+        "thunderbolt",
+        "splash",
+        enemy_types=["ground"],
+    )
+    prevented_flags = [prevented for _, prevented in tagged]
+    assert True in prevented_flags
+    assert False in prevented_flags
+    # The internal marker the status check tags its outcomes with must never
+    # reach a caller (battle_info instructions are built from these).
+    assert not any(
+        instruction[0] == bridge._STATUS_BLOCK_OPCODE
+        for outcome, _ in tagged
+        for instruction in outcome.instructions
+    )
+
+
 def test_full_paralysis_is_reported_even_for_splash(monkeypatch):
     # Splash produces no instructions, so "did the user act?" cannot be read from
     # the instruction list. The engine's own freeze flag is used instead, which
