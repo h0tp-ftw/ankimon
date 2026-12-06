@@ -2,6 +2,7 @@ import random
 from collections import defaultdict
 import copy
 import itertools
+import sys
 import threading
 import traceback
 from typing import Union
@@ -708,7 +709,9 @@ def _install_ohko_reversal_flail_logic():
         results = freeze(mutator, attacker, defender, move, opponent_move, instruction)
         # Tag the outcomes only the status check itself froze, so the caller can
         # tell a fully paralysed/sleeping action from a miss or an immune hit.
-        _record_status_blocked(mutator, instruction, results)
+        # The record lives on the module this wrapper was installed on: after a
+        # reload that need not be the module currently in ``sys.modules``.
+        _record_status_blocked(mutator, instruction, results, instruction_generator)
         return results
 
     can_apply_volatile = instruction_generator.can_be_volatile_statused
@@ -810,6 +813,7 @@ def _install_ohko_reversal_flail_logic():
         freeze_failed_ohko
     )
     freeze_failed_ohko._ankimon_ohko = True
+    freeze_failed_ohko._ankimon_status_block_tagging = True
     find_state_instructions.update_attacking_move = prepare_attack
     # The active turn imported the private function by value. The public
     # preview API uses its own module's binding and has a different signature.
@@ -1812,24 +1816,72 @@ def _install_status_block_handlers(mutator):
         table.setdefault(_STATUS_BLOCK_OPCODE, _ignore_status_block_instruction)
 
 
-def _status_block_record():
+def _engine_instruction_generator(find_state_module=None):
+    """The instruction-generator module the engine's turn resolution calls.
+
+    ``find_state_instructions`` holds its own module reference (it calls
+    ``instruction_generator.get_instructions_from_statuses_that_freeze_the_state``
+    as an attribute), so that binding -- not this module's import-time one -- is
+    the module a wrapper has to live on to be reached.
+    """
+    if find_state_module is not None:
+        module = getattr(find_state_module, "instruction_generator", None)
+        if module is not None:
+            return module
+    return sys.modules.get(instruction_generator.__name__, instruction_generator)
+
+
+def _status_block_record(engine_module=None):
     """Per-thread recording state, kept on the engine module.
 
-    The tagging happens in ``freeze_failed_ohko`` (installed by
-    ``_install_ohko_reversal_flail_logic``), which survives an in-place reload of
-    this module. Storing the record on the engine module means the reloaded caller
-    still reads the runs that wrapper tagged.
+    The tagging happens in an engine-side wrapper (``freeze_failed_ohko`` or the
+    one ``_ensure_status_block_tagging`` installs) that outlives an in-place
+    reload of this module, so both the tagging wrapper and this caller must read
+    the record from the module the wrapper was installed on.
     """
-    record = getattr(instruction_generator, "_ankimon_status_block_record", None)
+    module = (
+        engine_module if engine_module is not None else _engine_instruction_generator()
+    )
+    record = getattr(module, "_ankimon_status_block_record", None)
     if record is None:
         record = threading.local()
-        instruction_generator._ankimon_status_block_record = record
+        module._ankimon_status_block_record = record
     return record
 
 
-def _record_status_blocked(mutator, instruction, results):
+def _ensure_status_block_tagging(engine_module):
+    """Guarantee the live status check tags the blocked outcomes it creates.
+
+    ``_install_ohko_reversal_flail_logic`` wraps the status check once, at import.
+    That wrapper lives on the module object it patched; when the engine module is
+    re-imported or reloaded (hot reload, a test that swaps ``sys.modules``, a
+    fresh checkout's import order) the live module hands back its own untagged
+    check, and a fully paralysed or sleeping action is reported as an attack
+    again. Re-install here, on the module the engine will actually call, so the
+    tagging never depends on import order.
+    """
+    installed = engine_module.get_instructions_from_statuses_that_freeze_the_state
+    if getattr(installed, "_ankimon_status_block_tagging", False):
+        return
+
+    def tag_blocked_outcomes(
+        mutator, attacker, defender, move, opponent_move, instruction
+    ):
+        results = installed(
+            mutator, attacker, defender, move, opponent_move, instruction
+        )
+        _record_status_blocked(mutator, instruction, results, engine_module)
+        return results
+
+    tag_blocked_outcomes._ankimon_status_block_tagging = True
+    engine_module.get_instructions_from_statuses_that_freeze_the_state = (
+        tag_blocked_outcomes
+    )
+
+
+def _record_status_blocked(mutator, instruction, results, engine_module=None):
     """Tag the frozen instruction sets the engine's status check created."""
-    if not getattr(_status_block_record(), "recording", False):
+    if not getattr(_status_block_record(engine_module), "recording", False):
         return
     # The incoming set is only frozen by the powder/ground immunity check, which
     # is an attempted attack, not a prevented action.
@@ -1888,6 +1940,7 @@ def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
     outcomes whose prevention flags differ are kept apart -- that is what keeps a
     fully paralysed Splash distinguishable from a Splash that was used.
     """
+    from ..poke_engine import find_state_instructions
     from ..poke_engine.find_state_instructions import (
         end_of_turn_triggered,
         get_state_instructions_from_move,
@@ -1901,8 +1954,10 @@ def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
     opponent_move = lookup_move(opponent_move_string)
     bot_moves_first = user_moves_first(mutator.state, user_move, opponent_move)
     instructions = TransposeInstruction(1.0, [], False)
+    engine_module = _engine_instruction_generator(find_state_instructions)
+    _ensure_status_block_tagging(engine_module)
 
-    _status_block_record().recording = True
+    _status_block_record(engine_module).recording = True
     try:
         tagged = []
         if bot_moves_first:
@@ -1955,7 +2010,7 @@ def _tagged_state_instructions(mutator, user_move_string, opponent_move_string):
                     )
                     tagged.append((final, prevented))
     finally:
-        _status_block_record().recording = False
+        _status_block_record(engine_module).recording = False
 
     if end_of_turn_triggered(user_move_string, opponent_move_string):
         after_end_of_turn = []

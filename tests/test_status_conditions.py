@@ -265,6 +265,45 @@ def test_paralysis_is_reported_even_against_an_immune_target(monkeypatch):
     )
 
 
+def test_status_tagging_survives_an_untagged_live_status_check(monkeypatch):
+    # The tagging wrapper is installed at import, on the engine module object it
+    # patched. A reload / re-import of that module (as can happen from suite-wide
+    # sys.modules churn) leaves the live module with its own untagged check; the
+    # turn resolver must re-install tagging on the module it is about to call,
+    # otherwise a fully paralysed action is reported as an attack again.
+    from Ankimon.poke_engine import instruction_generator
+
+    tagged_check = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
+
+    def untagged_check(*args, **kwargs):
+        results = tagged_check(*args, **kwargs)
+        for outcome in results:
+            outcome.instructions = [
+                instruction
+                for instruction in outcome.instructions
+                if instruction[0] != bridge._STATUS_BLOCK_OPCODE
+            ]
+        return results
+
+    monkeypatch.setattr(
+        instruction_generator,
+        "get_instructions_from_statuses_that_freeze_the_state",
+        untagged_check,
+    )
+    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Thunderbolt"])
+    enemy_pkmn = _make_pokemon("sandshrew", speed=80, moves=["Splash"])
+
+    tagged = _tagged_for(
+        monkeypatch,
+        main_pkmn,
+        enemy_pkmn,
+        "thunderbolt",
+        "splash",
+        enemy_types=["ground"],
+    )
+    assert True in [prevented for _, prevented in tagged]
+
+
 def test_full_paralysis_is_reported_even_for_splash(monkeypatch):
     # Splash produces no instructions, so "did the user act?" cannot be read from
     # the instruction list. The engine's own freeze flag is used instead, which
