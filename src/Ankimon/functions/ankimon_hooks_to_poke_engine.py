@@ -1931,8 +1931,8 @@ def simulate_battle_with_poke_engine(
     enemy_move: str,
     mutator_full_reset: int,
     state: Union[State, None] = None,
-    mefirst_copy_source: Union[str, None] = None,
     review_grade=None,
+    mefirst_copy_source: Union[str, None] = None,
 ):
     """
     Simulates a battle between two Pokémon using the poke-engine if available.
@@ -1950,6 +1950,8 @@ def simulate_battle_with_poke_engine(
             and COMPANION_SWITCH replaces only the active companion.
         state (State): The current battle state, including the Pokémon's stats and field conditions.
         review_grade (str or None): Actual grade on the card that triggers this turn.
+        mefirst_copy_source (str or None): Damaging move Me First copies when the
+            opponent's action is suppressed (Good/Easy rounds pass "splash").
 
     Returns:
         tuple: A tuple containing:

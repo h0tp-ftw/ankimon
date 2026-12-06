@@ -25,6 +25,7 @@ from .utils import (
     random_item,
 )
 from .functions.ankimon_hooks_to_poke_engine import (
+    COMPANION_SWITCH,
     pending_two_turn_moves,
     sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
@@ -86,7 +87,7 @@ def mark_swap_turn_lost():
     if in_battle:
         # Remember the switch even if the player returns to the original
         # individual before the next review could observe the change.
-        _state.mutator_full_reset = 1
+        _state.mutator_full_reset = COMPANION_SWITCH
         if not swap_heals(settings_obj):
             _state.swap_turn_pending = True
 
@@ -335,8 +336,8 @@ def on_review_card(*args):
             # never silently dropped; only the popup is skipped.
             item_window = services.test_window
             show_item_popup = settings_obj.get(
-                "gui.pop_up_dialog_message_on_item", True
-            )
+                "gui.show_reviewer_popups", True
+            ) and settings_obj.get("gui.pop_up_dialog_message_on_item", True)
             if show_item_popup and is_alive(item_window):
                 try:
                     item_window.display_item()
@@ -404,6 +405,10 @@ def on_review_card(*args):
             ankimon_tracker_obj.attack_counter = 0
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
+            review_grade = ankimon_tracker_obj.last_review_grade
+            is_review_based_damage_enabled = settings_obj.get(
+                "battle.review_based_damage", True
+            )
             _credit_rest_to_active(main_pokemon, s.new_state)
 
             user_forced, opponent_forced = pending_two_turn_moves(
@@ -431,6 +436,10 @@ def on_review_card(*args):
                             main_pokemon, enemy_pokemon, enemy_attack,
                             live_state=s.new_state, mutator_full_reset=s.mutator_full_reset,
                             fallback=user_attack,
+                            review_grade=review_grade,
+                            review_multiplier=multiplier
+                            if is_review_based_damage_enabled
+                            else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
                         user_attack = services.ui.choose_move(main_pokemon.attacks) or user_attack
@@ -458,6 +467,7 @@ def on_review_card(*args):
                 s.mutator_full_reset,
                 s.new_state,
                 mefirst_copy_source=mefirst_copy_source,
+                review_grade=review_grade,
             )
 
             battle_info = results[0]
@@ -499,8 +509,6 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
-
-            is_review_based_damage_enabled = settings_obj.get("battle.review_based_damage", True)
 
             formatted_battle_log = process_battle_data(
                 battle_info=battle_info,
