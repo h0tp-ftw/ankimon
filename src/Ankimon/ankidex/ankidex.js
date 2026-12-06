@@ -1475,7 +1475,7 @@ function renderEvolution(p) {
   const findNode = (name) => {
     const norm = name.toLowerCase().replace(/[^a-z0-9]/g, "");
     return state.allPokemon.find(
-      (x) => x.name.toLowerCase().replace(/[^a-z0-9]/g, "") === norm,
+      (x) => (x._enName || x.name).toLowerCase().replace(/[^a-z0-9]/g, "") === norm,
     );
   };
   while (root.prevo) {
@@ -1522,7 +1522,12 @@ function renderEvolution(p) {
             conds.push("Trade");
             break;
           case "levelMove":
-            conds.push(node.evoMove ? `${node.evoMove}` : "Move");
+            if (node.evoMove && node.evoMoveUses > 0) {
+              const unit = node.evoMoveUses === 1 ? "time" : "times";
+              conds.push(`Use ${node.evoMove} ${node.evoMoveUses} ${unit}`);
+            } else {
+              conds.push(node.evoMove || "Move");
+            }
             break;
           case "levelHold":
             conds.push(node.evoItem ? `Hold ${node.evoItem}` : "Hold Item");
@@ -1535,7 +1540,9 @@ function renderEvolution(p) {
       }
       
       if (node.evoRegion) {
-        conds.push(`in ${node.evoRegion}`);
+        conds.push(node.evoMoveUses > 0
+          ? `· Set Active Region to ${node.evoRegion}`
+          : `in ${node.evoRegion}`);
       }
       
       let text = conds.join(" ");

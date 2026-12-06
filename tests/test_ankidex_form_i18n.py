@@ -71,3 +71,32 @@ applyI18nToSpecies();
 assert.strictEqual(state.allPokemon[1].name, 'Méga-Dracaufeu X');
 """
     subprocess.run(["node", "-e", script, str(ANKIDEX_JS)], check=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_wyrdeer_requirements_render_from_bundled_data_with_localized_species():
+    script = r"""
+const fs = require('fs');
+const assert = require('assert');
+const js = fs.readFileSync(process.argv[1], 'utf8');
+const dex = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const state = {allPokemon: [dex.stantler, dex.wyrdeer]};
+dex.stantler._enName = dex.stantler.name;
+dex.stantler.name = 'Cerfrousse';
+dex.wyrdeer._enName = dex.wyrdeer.name;
+dex.wyrdeer.name = 'Cerbyllin';
+const rendered = [];
+const document = {
+  getElementById: () => ({appendChild: el => rendered.push(el.innerHTML)}),
+  createElement: () => ({querySelector: () => ({})}),
+};
+const getVisibilityState = () => 2, getDisplayId = p => p.actual_id;
+const formatLoreName = name => name, getSpritePath = () => '';
+eval(js.slice(js.indexOf('function renderEvolution('), js.indexOf('function toggleDrawer(')));
+renderEvolution(dex.stantler);
+assert.equal(rendered.length, 2);
+assert.ok(rendered[1].includes('Cerbyllin'));
+assert.ok(rendered[1].includes('Use Psyshield Bash 20 times · Set Active Region to Hisui'));
+"""
+    dex = ANKIDEX_JS.parents[1] / "data_files" / "pokedex.json"
+    subprocess.run(["node", "-e", script, str(ANKIDEX_JS), str(dex)], check=True)

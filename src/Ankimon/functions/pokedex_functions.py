@@ -119,12 +119,6 @@ def _load_pokedex_cache():
                     _pokedex_cache["ursaluna"]["evoRegion"] = "Hisui"
                     _pokedex_cache["ursaluna"]["evoType"] = "useItem"
                     _pokedex_cache["ursaluna"]["evoItem"] = "Peat Block"
-
-                # Wyrdeer
-                if "wyrdeer" in _pokedex_cache:
-                    _pokedex_cache["wyrdeer"]["evoRegion"] = "Hisui"
-                    _pokedex_cache["wyrdeer"]["evoType"] = "levelMove"
-                    _pokedex_cache["wyrdeer"]["evoMove"] = "Psyshield Bash"
         except Exception as e:
             print(f"Error loading pokedex cache: {e}")
             _pokedex_cache = {}
