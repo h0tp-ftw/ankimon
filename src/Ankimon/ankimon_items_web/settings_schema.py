@@ -41,6 +41,8 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                 ],
                 "chip_group": {
@@ -67,6 +69,8 @@ GROUPS = [
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
                     "Friendship & Time Evolution",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
@@ -112,7 +116,7 @@ GROUPS = [
         "settings": [
             "Team Overview in Deck Overview",
             "Animate Time",
-            "Show GIFs in Collection",
+            "Show GIFs Across Ankimon",
             "Show Sprites Across Ankimon",
         ],
     },

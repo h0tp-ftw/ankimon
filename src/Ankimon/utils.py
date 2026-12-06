@@ -62,6 +62,8 @@ except Exception:
 
 audio_output = None
 media_player = None
+# True while the updater replaces the add-on's files. See suspend_audio().
+_audio_suspended = False
 
 
 def _audio_thread_ready() -> bool:
@@ -84,7 +86,7 @@ def _audio_thread_ready() -> bool:
 
 def _get_media_player():
     global audio_output, media_player
-    if not _HAVE_AUDIO:
+    if not _HAVE_AUDIO or _audio_suspended:
         return None
     if media_player is None:
         if not _audio_thread_ready():
@@ -99,6 +101,35 @@ def _get_media_player():
             audio_output = None
             media_player = None
     return media_player
+
+
+def suspend_audio() -> None:
+    """Close the sound file the player has loaded and stay silent until resumed.
+
+    The player keeps its last file open after playback ends, and Windows will
+    not delete or rename a file that is held that way. The updater calls this
+    before it replaces the add-on's files, so that one hit sound cannot make
+    the update fail. A sound requested while suspended is skipped, not queued.
+    """
+    global _audio_suspended
+    _audio_suspended = True
+    player = media_player
+    if player is None or not _audio_thread_ready():
+        # No file is open, or this thread may not touch the player.
+        return
+    try:
+        from PyQt6.QtCore import QUrl
+
+        player.setSource(QUrl())
+    except Exception:
+        # Sound is optional. The update reports any file it cannot replace.
+        pass
+
+
+def resume_audio() -> None:
+    """Let sounds play again after ``suspend_audio``. Safe from any thread."""
+    global _audio_suspended
+    _audio_suspended = False
 
 
 def showInfo(message, *args, **kwargs):
@@ -369,11 +400,29 @@ USELESS_ITEMS = {
 }
 
 
-_random_item_cache = None
+# Keep the bundled item names available to the daily shop when downloaded
+# sprites are missing. Review rewards use the same registry when downloaded
+# item sprites are absent.
+_BUNDLED_ITEM_SPRITES = {
+    "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+}
+for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
+    _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
+        addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
+    )
+for _prefix in ("health", "mighty", "tough", "smart", "courage", "quick"):
+    for _suffix in ("", "-l", "-xl"):
+        _BUNDLED_ITEM_SPRITES[f"{_prefix}-candy{_suffix}"] = (
+            addon_dir / "addon_sprites" / "items" / f"{_prefix}-candy{_suffix}.png"
+        )
+del _prefix, _suffix
+
+
+_random_item_cache: Optional[list[str]] = None
 
 
 def clear_utils_caches():
-    """Clear performance caches in utils.py when profile closes."""
+    """Clear utils.py performance caches when a profile closes or assets change."""
     global _random_item_cache
     _random_item_cache = None
 
@@ -381,46 +430,41 @@ def clear_utils_caches():
 def random_item() -> Optional[str]:
     """Grant and return a random item with an available sprite.
 
-    A fresh/partial asset installation may have no item sprite directory, or all
-    present files may be filtered out. In that case there is no renderable reward,
-    so return ``None`` instead of raising from ``os.listdir``/``random.choice``.
+    The downloaded item directory is scanned once and cached. When downloaded
+    item sprites are absent, rewards are limited to available bundled items.
     """
     global _random_item_cache
     if _random_item_cache is None:
         item_names: list[str] = []
+        seen_names = set()
+
+        def add_item(name):
+            if name in seen_names:
+                return
+            seen_names.add(name)
+
+            # The EV reset is sold through the rotating Mart.
+            if name == "fresh-start-mochi" or name in USELESS_ITEMS:
+                return
+            if name.endswith(
+                ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
+            ):
+                return
+
+            item_names.append(name)
 
         try:
             files = os.listdir(items_path)
         except OSError:
-            return None
-
-        # Iterate over each file in the directory
+            files = []
         for file in files:
-            # Check if the file is a .png file
-            if not file.endswith(".png"):
-                continue
+            if file.endswith(".png"):
+                add_item(file[:-4])
 
-            # File name without the .png extension to the list
-            name = file[:-4]
+        for name, sprite_path in _BUNDLED_ITEM_SPRITES.items():
+            if sprite_path.is_file():
+                add_item(name)
 
-            if name in USELESS_ITEMS:
-                continue
-            if name.endswith("-ball"):
-                continue
-            if name.endswith("-repel"):
-                continue
-            if name.endswith("-incense"):
-                continue
-            if name.endswith("-fang"):
-                continue
-            if name.endswith("dust"):
-                continue
-            if name.endswith("-piece"):
-                continue
-            if name.endswith("-nugget"):
-                continue
-
-            item_names.append(name)
         _random_item_cache = item_names
     else:
         item_names = _random_item_cache
@@ -432,25 +476,6 @@ def random_item() -> Optional[str]:
     # add item to item list
     give_item(item_name)
     return item_name
-
-
-# Supply missing icons for older downloaded packs, and for items this add-on
-# implements that were never part of the downloaded sprite pack at all (the
-# effort candies and mochi: placeholder icons, since no official art exists
-# in that pack to fall back to).
-_BUNDLED_ITEM_SPRITES = {
-    "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
-}
-for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift"):
-    _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
-        addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
-    )
-for _prefix in ("health", "mighty", "tough", "smart", "courage", "quick"):
-    for _suffix in ("", "-l", "-xl"):
-        _BUNDLED_ITEM_SPRITES[f"{_prefix}-candy{_suffix}"] = (
-            addon_dir / "addon_sprites" / "items" / f"{_prefix}-candy{_suffix}.png"
-        )
-del _prefix, _suffix
 
 
 # These filenames in the downloaded pack predate the lowercase item identifiers.
@@ -484,7 +509,7 @@ def get_item_sprite_path(item_name):
             return legacy
 
     bundled = _BUNDLED_ITEM_SPRITES.get(identifier)
-    if bundled is not None:
+    if bundled is not None and bundled.is_file():
         return bundled
     return downloaded
 

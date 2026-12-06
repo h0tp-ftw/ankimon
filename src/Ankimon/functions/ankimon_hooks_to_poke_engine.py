@@ -330,6 +330,43 @@ def _install_form_tolerant_pokedex():
     damage_calculator.pokedex = view
 
 
+def _install_two_turn_release():
+    """End semi-invulnerability when the committed attack misses or is interrupted."""
+    from ..poke_engine import find_state_instructions
+
+    resolve_move = find_state_instructions.get_state_instructions_from_move
+    if getattr(resolve_move, "_ankimon_two_turn_release", False):
+        return
+
+    def resolve_and_release(mutator, attacking_move, defending_move, attacker,
+                            defender, first_move, instructions):
+        release = None
+        if constants.CHARGE in attacking_move.get(constants.FLAGS, {}):
+            # The faster actor may have switched the attacker out or changed
+            # its volatiles. Inspect the actual state at this action's start.
+            mutator.apply(instructions.instructions)
+            try:
+                forced = mutator.get_side(attacker).active.forced_move()
+                if forced == attacking_move[constants.ID]:
+                    release = (constants.MUTATOR_REMOVE_VOLATILE_STATUS, attacker, forced)
+            finally:
+                mutator.reverse(instructions.instructions)
+
+        outcomes = resolve_move(mutator, attacking_move, defending_move, attacker,
+                                defender, first_move, instructions)
+        if release:
+            # The engine's damage handler releases an ordinary hit or miss.
+            # Frozen and immune outcomes skip it. Complete those outcomes
+            # here so the next actor sees the attacker back on the field.
+            for outcome in outcomes:
+                if release not in outcome.instructions:
+                    outcome.add_instruction(release)
+        return outcomes
+
+    resolve_and_release._ankimon_two_turn_release = True
+    find_state_instructions.get_state_instructions_from_move = resolve_and_release
+
+
 def _install_stancechange_compat():
     """Support Shield's explicit id and reversible stats for all Aegislash forms.
 
@@ -592,6 +629,74 @@ def _install_on_hit_boost_items():
         modify_attack_against.item_lookup[item_name] = effect
 
 
+def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):
+    if holder.ability != "leafguard" or holder.item == "utilityumbrella":
+        return False
+    if opponent.hp > 0 and opponent.ability in ("airlock", "cloudnine", "neutralizinggas"):
+        return False
+    if opposing_move and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES:
+        return False
+    return weather in (constants.SUN, constants.DESOLATE_LAND)
+
+
+def _install_leaf_guard_compat():
+    """Add sunlight status immunity and cover the engine effects that bypass it."""
+    from functools import partial
+
+    from ..poke_engine import find_state_instructions
+    from ..poke_engine.special_effects.items import end_of_turn
+
+    original_immunity = instruction_generator.immune_to_status
+    if getattr(original_immunity, "_ankimon_leaf_guard", False):
+        return
+    original_move = find_state_instructions.update_attacking_move
+
+    def immune_to_status(state, defending_pkmn, attacking_pkmn, status):
+        if defending_pkmn.ability == "leafguard":
+            opponent = state.opponent.active
+            if defending_pkmn is opponent:
+                opponent = state.user.active
+            # Toxic Spikes passes the holder as both arguments.
+            if _leaf_guard_protects(
+                state.weather, defending_pkmn, opponent,
+                opposing_move=attacking_pkmn is not defending_pkmn,
+            ):
+                return True
+        return original_immunity(state, defending_pkmn, attacking_pkmn, status)
+
+    def status_orb(original, state, side, holder, other_side, opponent):
+        if _leaf_guard_protects(state.weather, holder, opponent):
+            return None
+        return original(state, side, holder, other_side, opponent)
+
+    def update_attacking_move(
+        attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
+        defending_move, first_move, weather, terrain,
+    ):
+        move = original_move(
+            attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
+            defending_move, first_move, weather, terrain,
+        )
+        # Rest has a separate healing effect and Yawn sets a volatile status.
+        # Read the resolved target so Magic Bounce can reflect Yawn.
+        if move[constants.ID] in ("rest", "yawn"):
+            if move[constants.TARGET] == constants.SELF:
+                protected = _leaf_guard_protects(weather, attacking_pokemon, defending_pokemon)
+            else:
+                protected = _leaf_guard_protects(
+                    weather, defending_pokemon, attacking_pokemon, opposing_move=True
+                )
+            if protected:
+                return find_state_instructions.lookup_move(constants.DO_NOTHING_MOVE)
+        return move
+
+    immune_to_status._ankimon_leaf_guard = True
+    instruction_generator.immune_to_status = immune_to_status
+    end_of_turn.flameorb = partial(status_orb, end_of_turn.flameorb)
+    end_of_turn.toxicorb = partial(status_orb, end_of_turn.toxicorb)
+    find_state_instructions.update_attacking_move = update_attacking_move
+
+
 def _apply_engine_patch(patch):
     """Apply one hardening patch, recording a failure without propagating it.
 
@@ -621,9 +726,11 @@ def _apply_engine_patch(patch):
             pass
 
 
+_apply_engine_patch(_install_two_turn_release)
 _apply_engine_patch(_patch_engine_constants)
 _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
+_apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_on_hit_boost_items)
 
 
@@ -700,6 +807,28 @@ def _bind_main_pokemon(state, main_pokemon):
     state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
     state._ankimon_main_stats = dict(main_pokemon.stats)
     return state
+
+
+def sync_active_pokemon_hp(state, main_pokemon):
+    """Publish committed HP to this individual's battle without resetting it."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    try:
+        max_hp = int(main_pokemon.max_hp)
+        current_hp = int(main_pokemon.current_hp)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if max_hp < 1:
+        return False
+    state.user.active.maxhp = max_hp
+    state.user.active.hp = max(0, min(current_hp, max_hp))
+    return True
 
 
 def sync_active_pokemon_stats(state, main_pokemon):
@@ -785,11 +914,30 @@ def sync_active_pokemon_stats(state, main_pokemon):
         for stat, field in stat_fields:
             setattr(active, field, getattr(active, field) + deltas[stat])
     active.maxhp = main_pokemon.max_hp
+    active.hp = min(active.hp, active.maxhp)
     active.level = main_pokemon.level
     active.nature = main_pokemon.nature
     active.evs = new_evs
     state._ankimon_main_stats = new_stats
     return True
+
+
+def _continues_battle(state, main_pokemon, mutator_full_reset):
+    """A mid-battle companion change resets both engine sides on their next turn."""
+    if state is None or mutator_full_reset != 0:
+        return False
+    if state.user.active.id != normalize_name(main_pokemon.name):
+        return False
+    previous_id = getattr(state, "_ankimon_main_individual_id", None)
+    current_id = getattr(main_pokemon, "individual_id", None)
+    return previous_id is None or str(previous_id) == str(current_id)
+
+
+def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
+    """Return the player and opponent moves already committed for this round."""
+    if _continues_battle(state, main_pokemon, mutator_full_reset):
+        return state.user.active.forced_move(), state.opponent.active.forced_move()
+    return None, None
 
 
 def simulate_battle_with_poke_engine(
@@ -843,16 +991,7 @@ def simulate_battle_with_poke_engine(
     if not enemy_move:
         enemy_move = "Splash"
 
-    if (state is not None) and (
-        state.user.active.id != normalize_name(main_pokemon.name)
-        or (
-            getattr(state, "_ankimon_main_individual_id", None) is not None
-            and str(state._ankimon_main_individual_id)
-            != str(getattr(main_pokemon, "individual_id", None))
-        )
-    ):
-        mutator_full_reset = 1  # reset AFTER Pokemon is changed !
-    if mutator_full_reset not in (0, 1):
+    if not _continues_battle(state, main_pokemon, mutator_full_reset):
         mutator_full_reset = 1
 
     try:
@@ -1014,6 +1153,12 @@ def simulate_battle_with_poke_engine(
         # as ``battle_info_changes`` and consumed by battle_loop.
         state_before = copy.deepcopy(mutator.state)
         mutator.apply(instrs)
+        # Recovery can produce fractional HP (e.g. half of an odd maximum).
+        # Publish the integer health used by saves and the HUD into the cached
+        # engine state too, so the next turn cannot resurrect a lost fraction.
+        # Keep native instructions and within-turn calculations unchanged.
+        for side in (mutator.state.user, mutator.state.opponent):
+            side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
         battle_info_changes = diff_states(state_before, state_after)
 

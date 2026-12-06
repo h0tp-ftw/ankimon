@@ -93,6 +93,20 @@ def mobile_db(tmp_path):
             pass
 
 
+def test_mobile_turn_moves_reuse_charges_until_battle_resets():
+    companion = types.SimpleNamespace(name="Diglett", attacks=["tackle"])
+    enemy = types.SimpleNamespace(attacks=["splash"])
+    user = types.SimpleNamespace(id="diglett", forced_move=lambda: "dig")
+    opponent = types.SimpleNamespace(forced_move=lambda: "dive")
+    state = types.SimpleNamespace(
+        user=types.SimpleNamespace(active=user),
+        opponent=types.SimpleNamespace(active=opponent),
+    )
+
+    assert ms._mobile_turn_moves(companion, enemy, state, 0) == ("dig", "dive")
+    assert ms._mobile_turn_moves(companion, enemy, state, 1) == ("tackle", "splash")
+
+
 # --- DB mobile accessors ----------------------------------------------------
 
 def test_watermark_get_set_defaults_to_zero(mobile_db):
@@ -742,6 +756,22 @@ def test_attribute_xp_and_evs_defaults_missing_iv_to_15_and_ev_to_0(mobile_db, m
     updated = db.get_pokemon("TEST")
     assert updated["iv"] == {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15}
     assert updated["ev"] == {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+
+
+def test_mobile_reward_keeps_legacy_hp_when_base_stats_cannot_be_resolved(monkeypatch):
+    """Dropping the legacy ``hp`` key must not drop the HP it held (#975)."""
+    import Ankimon.functions.pokedex_functions as pokedex
+
+    monkeypatch.setattr(pokedex, "search_pokedex", lambda *args, **kwargs: None)
+    record = {
+        "individual_id": "LEGACY", "name": "notapokemon", "id": 99999,
+        "level": 5, "xp": 0, "growth_rate": "medium-fast", "hp": 7,
+    }
+
+    ms._calculate_mobile_reward(record, 0, {}, _Settings(), 1, xp_share=True)
+
+    assert "hp" not in record
+    assert record["current_hp"] == 7
 
 
 @pytest.fixture

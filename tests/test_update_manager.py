@@ -11,12 +11,16 @@ what the services-registry refactor targets.)
 """
 
 import importlib.util
+import io
 import json
 import os
+import stat
 import sys
 import time
 import types
+import urllib.error
 import zipfile
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -34,8 +38,13 @@ def _load_update_manager():
     # (Removing the need for this global stubbing is what the #437 service-registry
     # refactor targets.)
     _keys = (
-        "aqt", "aqt.operations", "Ankimon", "Ankimon.pyobj",
-        "Ankimon.resources", "Ankimon.pyobj.update_manager",
+        "aqt",
+        "aqt.operations",
+        "Ankimon",
+        "Ankimon.pyobj",
+        "Ankimon.resources",
+        "Ankimon.save_import",
+        "Ankimon.pyobj.update_manager",
     )
     _saved = {k: sys.modules.get(k) for k in _keys}
     try:
@@ -63,7 +72,9 @@ def _load_update_manager():
             ("Ankimon.resources", "resources.py"),
             ("Ankimon.pyobj.update_manager", "pyobj/update_manager.py"),
         ]:
-            spec = importlib.util.spec_from_file_location(modname, _SRC / "Ankimon" / relpath)
+            spec = importlib.util.spec_from_file_location(
+                modname, _SRC / "Ankimon" / relpath
+            )
             module = importlib.util.module_from_spec(spec)
             sys.modules[modname] = module
             spec.loader.exec_module(module)
@@ -174,6 +185,7 @@ def test_apply_update_refuses_on_git_clone_and_cleans_zip(tmp_path, monkeypatch)
 
 # --- git helpers fakes -------------------------------------------------------
 
+
 class _FakeProc:
     def __init__(self, returncode=0, stdout="", stderr=""):
         self.returncode = returncode
@@ -183,8 +195,10 @@ class _FakeProc:
 
 def _fake_git(responses):
     """Fake subprocess.run dispatching on the git subcommand (cmd[3])."""
+
     def _run(cmd, **kwargs):
         return responses.get(cmd[3], _FakeProc(0))
+
     return _run
 
 
@@ -307,10 +321,14 @@ def test_git_checkout_source_reports_head_position_if_merge_fails_late(
     monkeypatch.setattr(
         um.subprocess,
         "run",
-        _fake_git({
-            "show-ref": _FakeProc(0, ""),
-            "merge": _FakeProc(1, "", "fatal: Not possible to fast-forward, aborting."),
-        }),
+        _fake_git(
+            {
+                "show-ref": _FakeProc(0, ""),
+                "merge": _FakeProc(
+                    1, "", "fatal: Not possible to fast-forward, aborting."
+                ),
+            }
+        ),
     )
 
     ok, msg = um.git_checkout_source("branch", "main")
@@ -382,18 +400,53 @@ def test_git_checkout_source_reattach_is_atomic_against_real_git(tmp_path, monke
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
     def git(cwd, *args):
-        return sp.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
+        return sp.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True
+        )
 
     canonical = tmp_path / "canonical"
     canonical.mkdir()
     git(canonical, "init", "-q")
     git(canonical, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(canonical, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    git(
+        canonical,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+    )
     clone = tmp_path / "clone"
     git(tmp_path, "clone", "-q", str(canonical), str(clone))
-    git(clone, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "local only")
+    git(
+        clone,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "local only",
+    )
     git(clone, "checkout", "-q", "-b", "feature")
-    git(canonical, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "upstream moved")
+    git(
+        canonical,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "upstream moved",
+    )
 
     monkeypatch.setattr(um, "_git_repo_root", lambda: clone)
     monkeypatch.setattr(um, "GIT_REMOTE_URL", str(canonical))
@@ -407,6 +460,7 @@ def test_git_checkout_source_reattach_is_atomic_against_real_git(tmp_path, monke
 
 # --- pre-v2.0 version filtering ----------------------------------------------
 
+
 def test_version_filter_keeps_2_0_and_above():
     assert um._is_supported_version("2.01-E") is True
     assert um._is_supported_version("2.0-E") is True
@@ -414,26 +468,128 @@ def test_version_filter_keeps_2_0_and_above():
 
 
 def test_version_filter_drops_pre_2_0_and_non_versions():
-    for name in ["1.52-E", "1.931-E", "1.3962-E", "sprites", "nightly-release", "archive/h0tp/x"]:
+    for name in [
+        "1.52-E",
+        "1.931-E",
+        "1.3962-E",
+        "sprites",
+        "nightly-release",
+        "archive/h0tp/x",
+    ]:
         assert um._is_supported_version(name) is False, name
 
 
 def test_fetch_releases_filters_pre_2_0(monkeypatch):
-    monkeypatch.setattr(um, "_api_get", lambda _ep: [
-        {"tag_name": "sprites", "zipball_url": "z", "body": ""},
-        {"tag_name": "2.01-E", "zipball_url": "z", "body": ""},
-        {"tag_name": "1.52-E", "zipball_url": "z", "body": ""},
-    ])
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _ep: [
+            {"tag_name": "sprites", "zipball_url": "z", "body": ""},
+            {"tag_name": "2.01-E", "zipball_url": "z", "body": ""},
+            {"tag_name": "1.52-E", "zipball_url": "z", "body": ""},
+        ],
+    )
     assert [r["name"] for r in um.fetch_releases()] == ["2.01-E"]
 
 
+def test_api_rate_limit_error_is_available_to_the_calling_operation(monkeypatch):
+    headers = Message()
+    headers["X-RateLimit-Remaining"] = "0"
+    error = urllib.error.HTTPError(
+        "https://api.github.com/repos/h0tp-ftw/ankimon/branches/main",
+        403,
+        "rate limited",
+        headers,
+        io.BytesIO(b'{"message":"API rate limit exceeded"}'),
+    )
+
+    def rate_limited_request(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(um.urllib.request, "urlopen", rate_limited_request)
+
+    assert um._api_get("branches/main") is None
+    assert um.consume_api_error() == "rate_limited"
+    assert um.consume_api_error() is None
+
+
+def test_order_tags_by_release_order_matches_release_picker():
+    tags = [
+        {"name": "2.5-E"},
+        {"name": "2.02-E"},
+        {"name": "2.1-E"},
+        {"name": "2.31-E"},
+        {"name": "2.4-E"},
+    ]
+    releases = [
+        {"name": "2.31-E"},
+        {"name": "2.1-E"},
+        {"name": "2.02-E"},
+        {"name": "2.5-E"},
+    ]
+
+    ordered = um.order_tags_by_release_order(tags, releases)
+
+    assert [tag["name"] for tag in ordered] == [
+        "2.31-E",
+        "2.1-E",
+        "2.02-E",
+        "2.5-E",
+        "2.4-E",
+    ]
+
+
 def test_fetch_tags_filters_pre_2_0(monkeypatch):
-    monkeypatch.setattr(um, "_api_get", lambda _ep: [
-        {"name": "nightly-release", "zipball_url": "z"},
-        {"name": "2.0-E", "zipball_url": "z"},
-        {"name": "1.3962-E", "zipball_url": "z"},
-    ])
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _ep: [
+            {"name": "nightly-release", "zipball_url": "z"},
+            {"name": "2.0-E", "zipball_url": "z"},
+            {"name": "1.3962-E", "zipball_url": "z"},
+        ],
+    )
     assert [t["name"] for t in um.fetch_tags()] == ["2.0-E"]
+
+
+def test_fetch_releases_and_tags_can_request_the_latest_100(monkeypatch):
+    endpoints = []
+    monkeypatch.setattr(
+        um, "_api_get", lambda endpoint: endpoints.append(endpoint) or []
+    )
+
+    um.fetch_releases(per_page=100)
+    um.fetch_tags(per_page=100)
+
+    assert endpoints == ["releases?per_page=100", "tags?per_page=100"]
+
+
+def test_fetch_open_prs_requests_100_and_maps_entries(monkeypatch):
+    endpoints = []
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda endpoint: (
+            endpoints.append(endpoint)
+            or [
+                {
+                    "number": 123,
+                    "title": "Example PR",
+                    "head": {"ref": "feature", "sha": "abc123"},
+                },
+            ]
+        ),
+    )
+
+    assert um.fetch_open_prs() == [
+        {
+            "number": 123,
+            "title": "Example PR",
+            "head_ref": "feature",
+            "head_sha": "abc123",
+        },
+    ]
+    assert endpoints == ["pulls?state=open&per_page=100"]
 
 
 # --- dating the installed build ------------------------------------------------
@@ -463,19 +619,36 @@ def test_parse_iso8601_handles_github_timestamps():
 
 
 def test_fetch_releases_keeps_published_at(monkeypatch):
-    monkeypatch.setattr(um, "_api_get", lambda _ep: [
-        {"tag_name": "2.4", "zipball_url": "z", "body": "",
-         "published_at": "2026-08-08T11:02:30Z"},
-    ])
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _ep: [
+            {
+                "tag_name": "2.4",
+                "zipball_url": "z",
+                "body": "",
+                "published_at": "2026-08-08T11:02:30Z",
+            },
+        ],
+    )
     assert um.fetch_releases()[0]["published_at"] == "2026-08-08T11:02:30Z"
 
 
 def test_fetch_releases_falls_back_to_created_at(monkeypatch):
     """A draft promoted later can carry a null published_at."""
-    monkeypatch.setattr(um, "_api_get", lambda _ep: [
-        {"tag_name": "2.4", "zipball_url": "z", "body": "",
-         "published_at": None, "created_at": "2026-07-01T09:00:00Z"},
-    ])
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _ep: [
+            {
+                "tag_name": "2.4",
+                "zipball_url": "z",
+                "body": "",
+                "published_at": None,
+                "created_at": "2026-07-01T09:00:00Z",
+            },
+        ],
+    )
     assert um.fetch_releases()[0]["published_at"] == "2026-07-01T09:00:00Z"
 
 
@@ -514,9 +687,170 @@ def test_fetch_ref_date_resolves_a_tag_name(monkeypatch):
     assert seen == ["commits/2.3-E"]
 
 
+def test_fetch_source_sha_resolves_a_pull_request_head(monkeypatch):
+    seen = []
+
+    def api_get(endpoint):
+        seen.append(endpoint)
+        return {
+            "number": 42,
+            "title": "test PR",
+            "state": "closed",
+            "head": {"ref": "feature/test", "sha": "abc123456789"},
+        }
+
+    monkeypatch.setattr(um, "_api_get", api_get)
+    assert um.fetch_source_sha("pr", "42") == "abc123456789"
+    assert seen == ["pulls/42"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "state", "merged"),
+    (
+        ({"state": "open", "merged": False, "merged_at": None}, "open", False),
+        ({"state": "closed", "merged": False, "merged_at": None}, "closed", False),
+        (
+            {"state": "closed", "merged": True, "merged_at": "2026-11-01T10:00:00Z"},
+            "closed",
+            True,
+        ),
+        # Only merged_at: still merged.
+        ({"state": "closed", "merged_at": "2026-11-01T10:00:00Z"}, "closed", True),
+    ),
+)
+def test_fetch_pull_request_tells_merged_from_closed(
+    monkeypatch, fields, state, merged
+):
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda _endpoint: {
+            "number": 42,
+            "title": "test PR",
+            "head": {"ref": "feature/test", "sha": "abc123456789"},
+            **fields,
+        },
+    )
+    assert um.fetch_pull_request("42") == {
+        "number": 42,
+        "title": "test PR",
+        "head_ref": "feature/test",
+        "head_sha": "abc123456789",
+        "state": state,
+        "merged": merged,
+    }
+
+
+def test_fetch_source_sha_resolves_tag_and_quotes_branch_name(monkeypatch):
+    seen = []
+
+    def api_get(endpoint):
+        seen.append(endpoint)
+        if endpoint == "commits/2.31-E":
+            return {"sha": "tag123456789"}
+        return {"commit": {"sha": "branch123456789"}}
+
+    monkeypatch.setattr(um, "_api_get", api_get)
+    assert um.fetch_source_sha("tag", "2.31-E") == "tag123456789"
+    assert um.fetch_source_sha("branch", "feature/test") == "branch123456789"
+    assert seen == ["commits/2.31-E", "branches/feature%2Ftest"]
+
+
+def test_fetch_commits_between_uses_commit_shas(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        um,
+        "_api_get",
+        lambda endpoint: (
+            seen.append(endpoint)
+            or {
+                "commits": [
+                    {"sha": "newcommit123", "commit": {"message": "new update\nbody"}},
+                    {"sha": "oldcommit123", "commit": {"message": "older update"}},
+                ]
+            }
+        ),
+    )
+    assert um.fetch_commits_between("ba5e1234567", "cafe12345678") == [
+        {"sha": "oldcomm", "message": "older update"},
+        {"sha": "newcomm", "message": "new update"},
+    ]
+    assert seen == ["compare/ba5e1234567...cafe12345678"]
+
+
+def test_save_update_state_preserves_and_advances_main_commit(tmp_path, monkeypatch):
+    state_path = tmp_path / "update_state.json"
+    monkeypatch.setattr(um, "get_update_state_path", lambda: state_path)
+    state_path.write_text(
+        json.dumps(
+            {
+                "source_type": "branch",
+                "source_name": "main",
+                "commit_sha": "main123456",
+                "skip_until": 1234567890,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    um.save_update_state(
+        "pr",
+        "42",
+        "pr123456",
+        commit_date="2026-11-07T08:30:00Z",
+        main_commit_sha="main123456",
+        main_commit_date="2026-11-06T08:30:00Z",
+    )
+    installed_pr = json.loads(state_path.read_text(encoding="utf-8"))
+    assert installed_pr["commit_sha"] == "pr123456"
+    assert installed_pr["commit_date"] == "2026-11-07T08:30:00Z"
+    assert installed_pr["main_commit_sha"] == "main123456"
+    assert installed_pr["main_commit_date"] == "2026-11-06T08:30:00Z"
+    assert installed_pr["skip_until"] == 1234567890
+
+    um.save_update_state(
+        "branch",
+        "main",
+        "main987654",
+        commit_date="2026-11-08T08:30:00Z",
+    )
+    installed_main = json.loads(state_path.read_text(encoding="utf-8"))
+    assert installed_main["commit_sha"] == "main987654"
+    assert installed_main["commit_date"] == "2026-11-08T08:30:00Z"
+    assert installed_main["main_commit_sha"] == "main987654"
+    assert installed_main["main_commit_date"] == "2026-11-08T08:30:00Z"
+
+
+def test_persist_commit_metadata_does_not_change_install_time(tmp_path, monkeypatch):
+    state_path = tmp_path / "update_state.json"
+    monkeypatch.setattr(um, "get_update_state_path", lambda: state_path)
+    original = {
+        "source_type": "pr",
+        "source_name": "42",
+        "commit_sha": "oldsha123456",
+        "installed_at": 123.0,
+    }
+    state_path.write_text(json.dumps(original), encoding="utf-8")
+
+    um.persist_update_state_commit_metadata(
+        commit_sha="newsha123456",
+        commit_date="2026-11-07T08:30:00Z",
+        main_commit_sha="mainsha123456",
+        main_commit_date="2026-11-06T08:30:00Z",
+    )
+
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["commit_sha"] == "newsha123456"
+    assert saved["commit_date"] == "2026-11-07T08:30:00Z"
+    assert saved["main_commit_sha"] == "mainsha123456"
+    assert saved["main_commit_date"] == "2026-11-06T08:30:00Z"
+    assert saved["installed_at"] == 123.0
+
+
 def test_fetch_ref_date_falls_back_to_author_date(monkeypatch):
     monkeypatch.setattr(
-        um, "_api_get",
+        um,
+        "_api_get",
         lambda _ep: {"commit": {"author": {"date": "2026-01-02T03:04:05Z"}}},
     )
     assert um.fetch_ref_date("abc1234def") == "2026-01-02T03:04:05Z"
@@ -565,7 +899,8 @@ def test_resolve_build_mtime_prefers_release_published_at(monkeypatch):
 
 def test_resolve_build_mtime_falls_back_to_commit_date(monkeypatch):
     monkeypatch.setattr(
-        um, "fetch_ref_date",
+        um,
+        "fetch_ref_date",
         lambda ref: "2026-01-02T03:04:05Z" if ref == "abc1234def" else None,
     )
     assert um.resolve_build_mtime("branch", "main", "abc1234def") == 1767323045
@@ -573,7 +908,8 @@ def test_resolve_build_mtime_falls_back_to_commit_date(monkeypatch):
 
 def test_resolve_build_mtime_dates_a_tag_by_its_name(monkeypatch):
     monkeypatch.setattr(
-        um, "fetch_ref_date",
+        um,
+        "fetch_ref_date",
         lambda ref: "2026-01-02T03:04:05Z" if ref == "2.4" else None,
     )
     assert um.resolve_build_mtime("tag", "2.4", None) == 1767323045
@@ -586,7 +922,8 @@ def test_resolve_build_mtime_returns_none_when_unresolvable(monkeypatch):
 
 def test_stamp_addon_mod_writes_when_newer(tmp_path, monkeypatch):
     path = _meta_at(
-        tmp_path, monkeypatch,
+        tmp_path,
+        monkeypatch,
         '{"mod": 100, "config": {"a": 1}, "disabled": false, "name": "Ankimon"}',
     )
     assert um.stamp_addon_mod(500) is True
@@ -823,10 +1160,373 @@ def test_apply_update_does_not_stamp_when_the_install_rolls_back(tmp_path, monke
 
     assert ok is False
     assert pending_mod is None  # nothing for the caller to stamp
-    # The rollback really ran: the previous build's files are back. (It restores
-    # the backup over the top rather than deleting files the update added, so
-    # new.py survives — pre-existing behaviour, not what this test is about.)
-    assert "rolled back" in msg.lower()
+    assert not (addon / "new.py").exists()
+    assert "original code files were restored" in msg.lower()
     assert (addon / "old.py").read_text(encoding="utf-8") == "old"
     # ...and meta.json still describes the build that is actually on disk
     assert json.loads((addon / "meta.json").read_text(encoding="utf-8"))["mod"] == 100
+
+
+def _file_contents(directory):
+    return {
+        path.relative_to(directory).as_posix(): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+def _backups(addon):
+    return list(
+        (addon / "user_files" / "update_backups").glob("ankimon_update_backup_*")
+    )
+
+
+@pytest.fixture
+def recovery_install(tmp_path, monkeypatch):
+    real_save_state = um.save_update_state
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    (addon / "nested").mkdir()
+    (addon / "nested/legacy.py").write_bytes(b"old nested code")
+    # These files must survive every outcome. Try to overwrite them from the
+    # archive as well, including children of directories pruned during backup.
+    preserved = [
+        "user_files/ankimon.db",
+        "user_files/update_backups/previous/old.py",
+        "cache.log/file.py",
+        "another/cache.env/file.py",
+        "HelpInfos.html/file.py",
+    ]
+    with zipfile.ZipFile(archive, "a") as package:
+        for name in preserved:
+            path = addon / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"keep")
+            package.writestr("ankimon-main/src/Ankimon/" + name, b"replacement")
+    monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: ["*.log", "*.env"])
+    monkeypatch.setattr(um, "save_update_state", real_save_state)
+    resources = types.ModuleType("Ankimon.resources")
+    resources.addon_ver = "2.5"
+    monkeypatch.setitem(sys.modules, resources.__name__, resources)
+
+    yield addon, archive
+    assert all((addon / name).read_bytes() == b"keep" for name in preserved)
+    assert not archive.exists()
+
+
+@pytest.mark.parametrize("obstacle", ["user_files", "user_files/update_backups"])
+def test_unavailable_backup_storage_aborts(tmp_path, monkeypatch, obstacle):
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    path = addon / obstacle
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"keep")
+    before = _file_contents(addon)
+    ok, message, _ = um.apply_update(str(archive))
+    assert not ok and "before addon files were changed" in message
+    assert _file_contents(addon) == before and not archive.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows read-only attributes")
+def test_windows_readonly_code_refused_before_backup(recovery_install):
+    addon, archive = recovery_install
+    original = addon / "old.py"
+    before = _file_contents(addon)
+    original.chmod(stat.S_IREAD)
+    try:
+        ok, message, stamp = um.apply_update(str(archive))
+        assert (
+            not ok and stamp is None and "read-only" in message and "old.py" in message
+        )
+        assert _file_contents(addon) == before
+        assert not _backups(addon)
+    finally:
+        original.chmod(stat.S_IWRITE)
+
+
+def test_unreadable_inventory_aborts(recovery_install, monkeypatch):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+
+    def walk(path, *, onerror):
+        onerror(PermissionError("unreadable code directory"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(um.os, "walk", walk)
+        ok, message, _ = um.apply_update(str(archive))
+    assert not ok and "unreadable code directory" in message
+    assert _file_contents(addon) == before
+
+
+@pytest.mark.parametrize("phase", ["backup", "restore"])
+@pytest.mark.parametrize("fault", ["copy error", "short copy", "mkdir"])
+def test_copy_failures_preserve_recoverable_originals(
+    recovery_install, monkeypatch, phase, fault
+):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    backup_root = addon / "user_files/update_backups"
+    real_copy = um.shutil.copy2
+    real_mkdir = Path.mkdir
+
+    def targeted(path):
+        return path.is_relative_to(backup_root) == (phase == "backup")
+
+    def copy(source, destination):
+        if (
+            destination.name == "legacy.py"
+            and targeted(destination)
+            and fault != "mkdir"
+        ):
+            destination.write_bytes(b"short")
+            if fault == "copy error":
+                raise PermissionError("copy blocked")
+            return
+        return real_copy(source, destination)
+
+    def mkdir(path, *args, **kwargs):
+        if fault == "mkdir" and path.name == "nested" and targeted(path):
+            raise PermissionError("mkdir blocked")
+        return real_mkdir(path, *args, **kwargs)
+
+    def status(message):
+        if message == "__PROGRESS__100|100" or message.startswith("Update failed:"):
+            raise RuntimeError("status window closed")
+
+    monkeypatch.setattr(um.shutil, "copy2", copy)
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    ok, message, stamp = um.apply_update(str(archive), status_cb=status)
+    assert not ok and stamp is None
+    if phase == "backup":
+        assert "before addon files were changed" in message
+        assert _file_contents(addon) == before and not _backups(addon)
+    else:
+        (backup,) = _backups(addon)
+        assert "Rollback incomplete" in message and "status window closed" in message
+        assert "nested/legacy.py" in message and str(backup) in message
+        assert _file_contents(backup) == {
+            "old.py": b"old",
+            "nested/legacy.py": b"old nested code",
+        }
+        assert (addon / "old.py").read_bytes() == b"old"
+        if os.name == "posix":
+            assert backup.stat().st_mode & 0o777 == 0o700
+
+
+def test_missing_backup_does_not_prevent_other_restores(recovery_install):
+    addon, archive = recovery_install
+
+    def status(message):
+        if message == "__PROGRESS__100|100":
+            (backup,) = _backups(addon)
+            (backup / "old.py").unlink()
+            raise OSError("install interrupted")
+
+    ok, message, _ = um.apply_update(str(archive), status_cb=status)
+    (backup,) = _backups(addon)
+    assert not ok and "Rollback incomplete" in message and "old.py" in message
+    assert str(backup) in message
+    assert (addon / "nested/legacy.py").read_bytes() == b"old nested code"
+
+
+@pytest.mark.parametrize("fault", [None, "file", "directory"])
+def test_backup_sync_precedes_removal(recovery_install, monkeypatch, fault):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    directories = []
+    files = []
+
+    def sync_file(fd):
+        files.append(fd)
+        assert (addon / "old.py").exists()
+        if fault == "file":
+            raise OSError("file sync failed")
+
+    def sync_directory(path):
+        directories.append(path)
+        assert (addon / "old.py").exists()
+        if fault == "directory" and path == addon:
+            raise OSError("directory sync failed")
+
+    monkeypatch.setattr(os, "fsync", sync_file)
+    monkeypatch.setattr(um, "_fsync_directory", sync_directory)
+    ok, message, _ = um.apply_update(str(archive))
+    assert ok is (fault is None)
+    if fault != "file":
+        backup = directories[0].parent
+        assert len(files) == 2
+        assert directories == [
+            backup / "nested",
+            backup,
+            backup.parent,
+            backup.parent.parent,
+            addon,
+        ]
+    if fault:
+        assert "before addon files were changed" in message
+        assert _file_contents(addon) == before
+
+
+@pytest.mark.parametrize("had_state", [False, True])
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        "Update complete. Installed 2 files.",
+        "__PROGRESS__100|100",
+        "Update complete.",
+    ],
+)
+def test_only_completed_update_publishes_state(
+    recovery_install, monkeypatch, had_state, failure
+):
+    addon, archive = recovery_install
+    state_path = addon / "user_files/update_state.json"
+    if had_state:
+        state_path.write_bytes(b'{"commit_sha":"old-sha","skip_until":123}')
+    before = _file_contents(addon)
+    monkeypatch.setattr(um, "fetch_commit_date", lambda _sha: "2026-11-08")
+
+    def status(message):
+        if message == failure:
+            raise OSError("final status failed")
+
+    ok, message, stamp = um.apply_update(
+        str(archive),
+        "branch",
+        "exp",
+        "new-sha",
+        main_commit_sha="main-sha",
+        main_commit_date="2026-11-06",
+        status_cb=status,
+    )
+    assert not _backups(addon)
+    if failure:
+        assert (
+            not ok and stamp is None and "original code files were restored" in message
+        )
+        assert _file_contents(addon) == before
+    else:
+        assert ok and (addon / "new.py").read_bytes() == b"new"
+        state = json.loads(state_path.read_bytes())
+        assert state.pop("installed_at") > 0
+        if had_state:
+            assert state.pop("skip_until") == 123
+        assert state == dict(
+            source_type="branch",
+            source_name="exp",
+            commit_sha="new-sha",
+            commit_date="2026-11-08",
+            main_commit_sha="main-sha",
+            main_commit_date="2026-11-06",
+            addon_version="2.5",
+        )
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_backup_cleanup_failure_preserves_install_result(
+    recovery_install, monkeypatch, rollback
+):
+    addon, archive = recovery_install
+
+    def status(message):
+        if rollback and message == "__PROGRESS__100|100":
+            raise OSError("install interrupted")
+
+    def blocked(*args, **kwargs):
+        raise PermissionError("cleanup blocked")
+
+    monkeypatch.setattr(um.shutil, "rmtree", blocked)
+    ok, _, _ = um.apply_update(str(archive), status_cb=status)
+    (backup,) = _backups(addon)
+    assert ok is not rollback and (backup / "old.py").read_bytes() == b"old"
+    assert (addon / "old.py").exists() is rollback
+    assert (addon / "new.py").exists() is not rollback
+
+
+@pytest.mark.parametrize(
+    "fault", ["partial engine file", "final callback", "cleanup blocked"]
+)
+def test_rollback_removes_only_files_installed_by_this_attempt(
+    tmp_path, monkeypatch, fault
+):
+    extract = um._download_and_extract_submodule
+    addon, archive = _staged_install(tmp_path, monkeypatch)
+    engine = addon / "poke_engine"
+    engine.mkdir()
+    (engine / "old.py").write_bytes(b"old engine")
+    (engine / "personal.log").write_bytes(b"preserve me")
+    engine_zip = tmp_path / "engine.zip"
+    with zipfile.ZipFile(engine_zip, "w") as package:
+        package.writestr("engine-123/new/module.py", b"engine")
+        package.writestr("engine-123/personal.log", b"replacement")
+    monkeypatch.setattr(um, "_get_gitignore_patterns", lambda: ["*.log"])
+    monkeypatch.setattr(um, "_download_and_extract_submodule", extract)
+    monkeypatch.setattr(um, "_download_zip_to_temp", lambda *a, **k: str(engine_zip))
+
+    new_module = engine / "new" / "module.py"
+    original_copy = um.shutil.copyfileobj
+    original_unlink = Path.unlink
+
+    def copy(source, target):
+        if fault == "partial engine file" and Path(target.name) == new_module:
+            target.write(b"partial")
+            raise OSError("disk full")
+        original_copy(source, target)
+
+    def unlink(path, *args, **kwargs):
+        if fault == "cleanup blocked" and path == new_module:
+            raise PermissionError("locked")
+        return original_unlink(path, *args, **kwargs)
+
+    def status(message):
+        if message == "__PROGRESS__100|100":
+            (addon / "unrelated.py").write_bytes(b"created during install")
+            raise RuntimeError("final callback failed")
+
+    monkeypatch.setattr(um.shutil, "copyfileobj", copy)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    ok, message, stamp = um.apply_update(str(archive), status_cb=status)
+    assert not ok and stamp is None
+    assert (addon / "old.py").read_bytes() == b"old"
+    assert (engine / "old.py").read_bytes() == b"old engine"
+    assert (engine / "personal.log").read_bytes() == b"preserve me"
+    assert not (addon / "new.py").exists()
+    assert (engine / "new").exists() is (fault == "cleanup blocked")
+    if fault != "partial engine file":
+        assert (addon / "unrelated.py").read_bytes() == b"created during install"
+    if fault == "cleanup blocked":
+        assert "Rollback incomplete" in message and "module.py" in message
+        assert list((addon / "user_files" / "update_backups").glob("*/old.py"))
+    else:
+        assert "original code files were restored" in message
+
+
+def test_update_closes_and_reopens_the_sound_player(monkeypatch):
+    calls = []
+    utils = types.ModuleType("Ankimon.utils")
+    utils.suspend_audio = lambda: calls.append("suspend")
+    utils.resume_audio = lambda: calls.append("resume")
+    monkeypatch.setitem(sys.modules, utils.__name__, utils)
+
+    um.pause_sounds_for_update()
+    um.resume_sounds_after_update()
+
+    assert calls == ["suspend", "resume"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "raises"])
+def test_sound_player_trouble_never_stops_an_update(monkeypatch, capsys, fault):
+    utils = types.ModuleType("Ankimon.utils")
+    if fault == "raises":
+
+        def broken():
+            raise RuntimeError("player is gone")
+
+        utils.suspend_audio = utils.resume_audio = broken
+    monkeypatch.setitem(sys.modules, utils.__name__, utils)
+
+    um.pause_sounds_for_update()
+    um.resume_sounds_after_update()
+
+    reported = capsys.readouterr().out
+    assert "Could not close sound files" in reported
+    assert "Could not resume sounds" in reported

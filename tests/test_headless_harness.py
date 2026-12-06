@@ -125,24 +125,18 @@ def test_battle_loop_survives_dead_windows():
     result = _subrun(
         "from collections import Counter\n"
         "from harness.driver import Driver\n"
-        # Deterministic RNG in the child: enemy faints are stochastic
-        # (~1-2 per 60 'good' answers), so an unseeded run can produce zero
-        # faints and flake the gate. seed(0) is verified to exercise the
-        # faint-guard path with zero error events.
-        "import random\n"
-        "random.seed(0)\n"
         "class _DeadWindow:\n"
         "    # Simulates a Qt window whose underlying C++ object was deleted.\n"
         "    def objectName(self):\n"
         "        raise RuntimeError('wrapped C/C++ object of type TestWindow has been deleted')\n"
         "    def __getattr__(self, name):\n"
         "        raise RuntimeError('wrapped C/C++ object of type TestWindow has been deleted')\n"
-        "d = Driver(settings_overrides={'battle.cards_per_round': 1, 'battle.automatic_battle': 1})\n"
+        "d = Driver(seed={'main': {'species': 'Eevee', 'moves': ['swift']}}, first_encounter=False,\n"
+        "           settings_overrides={'battle.cards_per_round': 1, 'battle.automatic_battle': 1})\n"
+        "d.set_enemy(species='Magikarp', hp=1, moves=['splash'])\n"
         "d.services.test_window = _DeadWindow()\n"
         "d.services.evo_window = _DeadWindow()\n"
-        "events = []\n"
-        "for _ in range(60):\n"
-        "    events += d.answer('good')\n"
+        "events = d.answer('good')\n"
         "kinds = Counter(e['type'] for e in events)\n"
         "errs = [e for e in events if e['type'] == 'error']\n"
         "print(%r + json.dumps({\n"
@@ -308,7 +302,6 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
         "stored = db.get_main_pokemon()\n"
         "learned = list(stored.get('attacks') or [])\n"
         "memory = list(main.attacks)\n"
-        "stored['hp'] = 0\n"
         "stored['current_hp'] = 0\n"
         "db.save_main_pokemon(stored)\n"
         "main.hp = 0\n"
@@ -352,7 +345,7 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     assert "confusion" not in result["memory"], result
     assert "confusion" in result["reloaded_attacks"], result
     assert result["current_hp"] == result["max_hp"], result
-    assert result["hp"] == result["max_hp"], result
+    assert result["hp"] is None, result
     assert result["is_main"] == 0, result
     assert result["cleared_hp"] == result["cleared_max"], result
 

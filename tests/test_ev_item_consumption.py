@@ -41,6 +41,10 @@ class _FakeItemDB:
         self.saved_pokemon = []
         self.save_error = None
         self.main_pokemon = None
+        self.generation = 0
+
+    def identity_token(self):
+        return self.generation
 
     def get_main_pokemon(self):
         return copy.deepcopy(self.main_pokemon.to_dict())
@@ -68,8 +72,10 @@ class _FakeItemDB:
         )
 
     def consume_item_and_save_main_pokemon(
-        self, item_name, data, *, expected_pokemon_data=None
+        self, item_name, data, *, expected_pokemon_data=None, expected_db_identity=None
     ):
+        if item_name == "fresh-start-mochi":
+            assert expected_db_identity == self.identity_token()
         if self.save_error is not None:
             raise self.save_error
         if not self.consume_item(item_name):
@@ -212,6 +218,7 @@ def _make_window(mod, db, main_pokemon=None):
     win.evolution_items = {}
     win.ev_items = (
         set(mod.VITAMINS) | set(mod.WINGS) | set(mod.MOCHI) | set(mod.CANDIES)
+        | {mod.FRESH_START_MOCHI}
     )
     win._item_action_in_progress = False
     win._refresh_ev_training_state = MagicMock()
@@ -245,6 +252,44 @@ def test_ev_item_is_refused_when_the_bag_is_empty(item_window_mod):
     assert win._use_ev_item("protein") == (False, 0)
     assert pokemon.ev["atk"] == 0
     assert db.quantity_calls == [("protein", -1)]
+
+
+@pytest.mark.parametrize("outcome", ["cancel", "zero", "new_evs", "new_main", "new_save", "save_error", "reset"])
+def test_fresh_start_mochi_only_spends_for_the_confirmed_spread(item_window_mod, outcome):
+    item = item_window_mod.FRESH_START_MOCHI
+    db = _FakeItemDB({item: 2})
+    pokemon = _FakePokemon()
+    if outcome != "zero":
+        pokemon.ev.update({"hp": 100, "atk": 200, "def": 40, "spa": 70, "spd": 10, "spe": 90})
+    original = pokemon.ev.copy()
+    win = _make_window(item_window_mod, db, pokemon)
+    ui = MagicMock()
+    item_window_mod.services.ui = ui
+
+    def confirm(name, spread):
+        assert name == pokemon.name and spread == original
+        if outcome == "new_evs":
+            pokemon.ev["hp"] -= 1
+        if outcome == "new_main":
+            pokemon.individual_id = "new-companion"
+        if outcome == "new_save":
+            db.generation += 1
+        return outcome != "cancel"
+
+    ui.confirm_ev_reset.side_effect = confirm
+    if outcome == "save_error":
+        db.save_error = RuntimeError("save failed")
+    assert win.dispatch_use(item)["ok"] is (outcome == "reset")
+    if outcome == "reset":
+        assert db.saved_pokemon[0]["ev"] == pokemon.ev == dict.fromkeys(original, 0)
+        assert not win.dispatch_use(item)["ok"]  # a second click spends nothing
+    else:
+        assert not db.saved_pokemon
+        if outcome == "new_evs":
+            original["hp"] -= 1
+        assert pokemon.ev == original
+    assert ui.confirm_ev_reset.call_count == (0 if outcome == "zero" else 1)
+    assert db.inventory[item] == (1 if outcome == "reset" else 2)
 
 
 def test_no_main_pokemon_does_not_burn_an_item(item_window_mod):
