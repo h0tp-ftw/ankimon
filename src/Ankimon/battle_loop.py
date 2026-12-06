@@ -402,6 +402,8 @@ def on_review_card(*args):
             ankimon_tracker_obj.attack_counter = 0
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
+            review_grade = ankimon_tracker_obj.last_review_grade
+            is_review_based_damage_enabled = settings_obj.get("battle.review_based_damage", True)
             _credit_rest_to_active(main_pokemon, s.new_state)
 
             user_forced, opponent_forced = pending_two_turn_moves(
@@ -428,7 +430,8 @@ def on_review_card(*args):
                         user_attack = choose_best_move(
                             main_pokemon, enemy_pokemon, enemy_attack,
                             live_state=s.new_state, mutator_full_reset=s.mutator_full_reset,
-                            fallback=user_attack,
+                            fallback=user_attack, review_grade=review_grade,
+                            review_multiplier=multiplier if is_review_based_damage_enabled else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
                         user_attack = services.ui.choose_move(main_pokemon.attacks) or user_attack
@@ -446,6 +449,7 @@ def on_review_card(*args):
                 enemy_attack,
                 s.mutator_full_reset,
                 s.new_state,
+                review_grade,
             )
 
             battle_info = results[0]
@@ -487,8 +491,6 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
-
-            is_review_based_damage_enabled = settings_obj.get("battle.review_based_damage", True)
 
             formatted_battle_log = process_battle_data(
                 battle_info=battle_info,
