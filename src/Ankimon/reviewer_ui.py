@@ -2,8 +2,9 @@ import copy
 
 from anki.hooks import wrap
 from aqt.reviewer import Reviewer
-from aqt.utils import downArrow, tooltip, tr
+from aqt.utils import downArrow, tr
 
+from .reviewer_notifications import reviewer_tooltip as tooltip
 from .services import services
 from .singletons import (
     enemy_pokemon,

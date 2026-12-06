@@ -4,6 +4,7 @@ from typing import Optional
 
 from ..services import services
 from ..events import events
+from ..reviewer_notifications import reviewer_popups_muted
 from ..pyobj.pokemon_obj import PokemonObject
 
 # Qt is optional so this module imports headless. The painters and the tooltip
@@ -33,6 +34,10 @@ def tooltipWithColour(
 
     settings = services.settings
     reviewer_text_message_box = settings.get("gui.reviewer_text_message_box")
+    if reviewer_popups_muted():
+        if reviewer_text_message_box and services.logger is not None:
+            services.logger.game_log(msg)
+        return
     period = int(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
