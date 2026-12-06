@@ -79,31 +79,17 @@ def _hit_count(move_dict):
     return 1.0
 
 
-def _same_individual(live_state, main_pokemon):
-    """True only if the live battle state belongs to this exact Pokémon, not
-    just the same species (same guard the battle simulator uses)."""
-    state_id = getattr(live_state, "_ankimon_main_individual_id", None)
-    my_id = getattr(main_pokemon, "individual_id", None)
-    if state_id is None or my_id is None:
-        return False
-    return str(state_id) == str(my_id)
-
-
 def _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset):
     """Reuse the ongoing battle state when it belongs to this exact matchup
     (so stat boosts etc. count), otherwise build a fresh one."""
-    from .ankimon_hooks_to_poke_engine import new_battle_state
+    from .ankimon_hooks_to_poke_engine import prepare_battle_state
 
-    if (
-        live_state is not None
-        and mutator_full_reset == 0
-        and _same_individual(live_state, main_pokemon)
-        and live_state.user.active.id == normalize_name(main_pokemon.name)
-        and live_state.opponent.active.id == normalize_name(enemy_pokemon.name)
-    ):
-        return copy.deepcopy(live_state)
-
-    return new_battle_state(main_pokemon, enemy_pokemon, clear_volatile=live_state is not None)
+    # Scoring candidates must never spend an item or apply an entry effect
+    # on the live battle. An unbound preview cannot identify the current team.
+    state = None
+    if getattr(live_state, "_ankimon_main_individual_id", None) is not None:
+        state = copy.deepcopy(live_state)
+    return prepare_battle_state(main_pokemon, enemy_pokemon, state, mutator_full_reset)
 
 
 def _resolved_move(state, move_id, enemy_move_id):

@@ -25,6 +25,7 @@ from .utils import (
     random_item,
 )
 from .functions.ankimon_hooks_to_poke_engine import (
+    COMPANION_SWITCH,
     pending_two_turn_moves,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
@@ -65,7 +66,7 @@ def _cancel_main_faint_deferral():
 
 
 def mark_swap_turn_lost():
-    """Reset the battle state after a swap and charge its turn cost.
+    """Mark the incoming companion and charge the swap turn cost.
 
     A battle is under way once a round has been fought against a wild Pokemon
     that is still standing; new_pokemon() clears the engine state for each
@@ -85,7 +86,7 @@ def mark_swap_turn_lost():
     if in_battle:
         # Remember the switch even if the player returns to the original
         # individual before the next review could observe the change.
-        _state.mutator_full_reset = 1
+        _state.mutator_full_reset = COMPANION_SWITCH
         if not swap_heals(settings_obj):
             _state.swap_turn_pending = True
 

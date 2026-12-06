@@ -77,13 +77,15 @@ def test_choose_best_move_returns_fallback_on_error(monkeypatch):
     assert sms.choose_best_move(None, None, fallback="tackle") == "tackle"
 
 
-def test_live_state_reused_only_for_the_same_individual():
-    state = SimpleNamespace(_ankimon_main_individual_id="abc")
-    assert sms._same_individual(state, SimpleNamespace(individual_id="abc"))
-    # Same species, different individual: must not reuse.
-    assert not sms._same_individual(state, SimpleNamespace(individual_id="xyz"))
-    # A plain engine state carries no identity: never reuse.
-    assert not sms._same_individual(SimpleNamespace(), SimpleNamespace(individual_id="abc"))
+def test_preview_uses_a_copy_of_the_bound_battle(monkeypatch):
+    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+
+    monkeypatch.setattr(bridge, "prepare_battle_state", lambda main, enemy, state, reset: state)
+    live = SimpleNamespace(_ankimon_main_individual_id="lead", field="electricterrain")
+    for selected in ("lead", "bench"):
+        preview = sms._build_state(SimpleNamespace(individual_id=selected), None, live, 0)
+        assert preview is not live and preview.field == live.field
+    assert sms._build_state(None, None, SimpleNamespace(), 0) is None
 
 
 # ---------------------------------------------------------------- team switch

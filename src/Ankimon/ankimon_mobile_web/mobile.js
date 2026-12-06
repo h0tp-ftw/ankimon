@@ -499,9 +499,10 @@ function fillPending(data) {
                     <img class="team-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
                          onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
                 </div>
-                <div class="team-name">${memberName}</div>
+                <div class="team-name"></div>
                 <div class="team-level">Lv.${member.level}</div>
             `;
+            setPokemonName(card.querySelector('.team-name'), member.name, member.shiny);
             teamGrid.appendChild(card);
         });
     }
@@ -730,6 +731,9 @@ function startReplay() {
     clearReplayTimeouts();
     // Get total count from current pending status before starting
     mobileBridge.getMobileStatus(function(status) {
+        _currentMobileStatus = status;
+        // The team may have changed since the previous replay session.
+        document.getElementById('replay-team-selector').replaceChildren();
         _replayTotal = status.battle_count || 0;
         _replayResolved = 0;
         showState('replay');
@@ -768,8 +772,7 @@ function loadNextBattle() {
     });
 }
 
-function setReplayName(id, name, shiny) {
-    const label = document.getElementById(id);
+function setPokemonName(label, name, shiny) {
     label.textContent = name;
     if (shiny) {
         const badge = document.createElement('span');
@@ -814,10 +817,14 @@ function renderReplayBattle(result) {
         playerSprite.src = result.companion_sprite;
     }
 
-    setReplayName('replay-enemy-name', result.enemy_name || '???', result.enemy_shiny);
+    setPokemonName(
+        document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
+    );
     document.getElementById('replay-enemy-level').textContent = `Lv.${result.enemy_level}`;
 
-    setReplayName('replay-player-name', result.companion_name || 'Companion', result.companion_shiny);
+    setPokemonName(
+        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
+    );
     document.getElementById('replay-player-level').textContent = `Lv.${result.companion_level}`;
 
     // Render the compact selector
@@ -1090,9 +1097,10 @@ function renderReplayTeamSelector(activeCompanionId) {
                     <img class="replay-member-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
                          onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
                 </div>
-                <div class="replay-member-name">${memberName}</div>
+                <div class="replay-member-name"></div>
             `;
 
+            setPokemonName(card.querySelector('.replay-member-name'), member.name, member.shiny);
             card.onclick = function() {
                 if (card.classList.contains('active-selected')) return;
 

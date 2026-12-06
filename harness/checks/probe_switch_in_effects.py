@@ -53,6 +53,44 @@ def main():
         assert fast.held_item == seed
 
 
+def check_intimidate():
+    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        _apply_entry_ability, State, StateMutator, reset_side,
+    )
+    from Ankimon.poke_engine import constants
+
+    # The target can already have stat stages or a Substitute when its
+    # opponent switches in. The final two columns are the target/source Attack.
+    for ability, start, item, substitute, expected, reflected in (
+        ("Contrary", -6, "clear-amulet", False, -5, 0),
+        ("Contrary", 6, None, False, 6, 0),
+        ("Simple", 0, None, False, -2, 0),
+        ("Simple", -5, None, False, -6, 0),
+        ("Simple", 0, "clear-amulet", False, 0, 0),
+        ("Klutz", 0, "clear-amulet", False, -1, 0),
+        ("Guard Dog", 0, "clear-amulet", False, 1, 0),
+        ("Guard Dog", -6, None, False, -6, 0),
+        ("Mirror Armor", 0, None, False, 0, -1),
+        ("Mirror Armor", 0, "clear-amulet", False, 0, 0),
+        ("Contrary", 0, None, True, 0, 0),
+        ("Inner Focus", 0, None, False, 0, 0),
+        ("Neutralizing Gas", 0, None, False, 0, 0),
+        ("Competitive", -6, None, False, -6, 0),
+        ("Defiant", -6, None, False, -6, 0),
+        ("Rattled", -6, None, False, -6, 0),
+    ):
+        source = mon("Gyarados", "Intimidate").to_poke_engine_Pokemon()
+        target = mon("Eevee", ability, item).to_poke_engine_Pokemon()
+        target.attack_boost = start
+        if substitute:
+            target.volatile_status.add(constants.SUBSTITUTE)
+        state = State(reset_side(source), reset_side(target), None, None, False)
+        _apply_entry_ability(StateMutator(state), constants.USER, constants.OPPONENT)
+        assert (target.attack_boost, source.attack_boost) == (expected, reflected), ability
+        assert target.special_attack_boost == target.speed_boost == 0, ability
+
+
 if __name__ == "__main__":
     main()
+    check_intimidate()
     print("probe_switch_in_effects: OK")

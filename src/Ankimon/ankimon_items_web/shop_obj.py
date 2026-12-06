@@ -1112,6 +1112,7 @@ class MobileBridge(QObject):
                                 "name": name,
                                 "level": level,
                                 "sprite_path": sprite_path,
+                                "shiny": shiny,
                                 "type": pkmn_type,
                                 "inactive": is_inactive,
                             }
