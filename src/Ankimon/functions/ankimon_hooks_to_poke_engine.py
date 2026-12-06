@@ -30,6 +30,9 @@ settings_obj = None
 _ON_HIT_BOOSTS_KEY = "_ankimon_on_hit_boosts"
 _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 
+# Only the resolved move for this action carries the target used for Nihil Light.
+_NIHIL_TARGET = "_ankimon_nihil_target"
+
 
 def _effective_boost(active, stat, stages):
     """The stage change the engine's boost generator would actually emit.
@@ -112,7 +115,7 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # how a Cell Battery holder would sit through a whole session doing nothing after an
 # update, since the item registration below would still stash a payload that the
 # older wrapper does not know how to read.
-_DAMAGE_WRAPPER_VERSION = 2
+_DAMAGE_WRAPPER_VERSION = 3
 
 
 def _damage_wrapper_version(fn):
@@ -166,6 +169,14 @@ if (
         # among them) hand this wrapper an opaque instruction stand-in.
         on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
         first_added = len(instruction.instructions) if on_hit_boosts else 0
+        nihil_target = attacking_move.get(_NIHIL_TARGET)
+        if nihil_target is not None and not isinstance(accuracy, bool):
+            # The engine divides by the target's evasion after applying this
+            # branch's instructions. Cancel just that factor, preserving the
+            # attacker's accuracy stages, Protect and No Guard.
+            accuracy *= instruction_generator.accuracy_multiplier_lookup[
+                nihil_target.evasion_boost
+            ]
         if (
             defender == constants.OPPONENT
             and hasattr(mutator, "review_based_damage_multiplier")
@@ -328,6 +339,67 @@ def _install_form_tolerant_pokedex():
     view = _FormTolerantPokedex(_engine_pokedex)
     modify_move.pokedex = view
     damage_calculator.pokedex = view
+
+
+def _install_nihil_light():
+    """Register the move and share its effective target between AI and battle."""
+    from ..poke_engine import damage_calculator, find_state_instructions
+    from ..poke_engine.data import all_move_json
+
+    # The two moves have identical turn-based stats and flags. Use the engine's
+    # already-loaded record so bridge initialization needs no Pokédex/GUI imports.
+    move = copy.deepcopy(all_move_json["coreenforcer"])
+    move.update(id="nihillight", name="Nihil Light")
+    all_move_json["nihillight"] = move
+    calculate = damage_calculator._calculate_damage
+    if getattr(calculate, "_ankimon_nihil_light", False):
+        return
+    update = find_state_instructions.update_attacking_move
+
+    def update_move(
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
+    ):
+        is_nihil_light = attacking_move.get(constants.ID) == "nihillight"
+        if is_nihil_light:
+            # Item and ability checks (e.g. Wonder Guard) use the same
+            # matchup as damage. Only Fairy's Dragon immunity is bypassed.
+            defending_pokemon = copy.copy(defending_pokemon)
+            defending_pokemon.types = [
+                t for t in defending_pokemon.types if t != "fairy"
+            ]
+        move = update(
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
+        )
+        if is_nihil_light:
+            defending_pokemon.special_defense_boost = 0
+            move = {**move, _NIHIL_TARGET: defending_pokemon}
+        return move
+
+    def calculate_damage(
+        attacker, defender, move, conditions=None, calc_type="average"
+    ):
+        if isinstance(move, dict):
+            defender = move.get(_NIHIL_TARGET, defender)
+        return calculate(attacker, defender, move, conditions, calc_type)
+
+    calculate_damage._ankimon_nihil_light = True
+    damage_calculator._calculate_damage = calculate_damage
+    find_state_instructions._calculate_damage = calculate_damage
+    find_state_instructions.update_attacking_move = update_move
 
 
 def _install_two_turn_release():
@@ -772,6 +844,7 @@ _apply_engine_patch(_patch_engine_constants)
 _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
+_apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
 
 
