@@ -947,6 +947,53 @@ def test_mobile_stantler_progress_commits_only_selected_hits(
     assert db.get_pokemon(battler.individual_id)["evo_condition"] == 20
 
 
+def test_bulk_stantler_defeat_is_awarded_once_after_rollback(friendship_companion, monkeypatch):
+    import importlib
+    import sqlite3
+
+    state = friendship_companion
+    db = state.db
+    main = state.create(active=True)
+    main.id, main.name, main.evo_condition = 234, "stantler", 19
+    db.save_main_pokemon(main.to_dict())
+    db.save_team([{"individual_id": main.individual_id}])
+    db.queue_mobile_battles([{"id": 501, "cid": 5, "ease": 3, "time": 5000, "type": 1}])
+    encounter = main.to_dict()
+    encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+
+    def win(companion, enemy, *args):
+        enemy.hp = 0
+        return {"user_psyshield_bash_landed": True}, None, 0, 10, 0
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", win)
+    menu = types.ModuleType("Ankimon.menu_buttons")
+    menu.update_mobile_badge = lambda *args: None
+    sys.modules["Ankimon.menu_buttons"] = menu
+    settings = _Settings({"battle.automatic_battle": 2})
+    def resolve():
+        return state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    db.execute("""
+        CREATE TRIGGER fail_bash BEFORE UPDATE ON captured_pokemon
+        WHEN json_extract(new.data, '$.evo_condition') > 19
+        BEGIN SELECT RAISE(ABORT, 'counter write failed'); END
+    """).close()
+    with pytest.raises(sqlite3.IntegrityError, match="counter write failed"):
+        resolve()
+    assert db.get_pending_mobile_count() == 1
+    assert main.xp == db.get_main_pokemon()["xp"] == 0
+    assert main.pokemon_defeated == db.get_main_pokemon()["pokemon_defeated"] == 4
+    db.execute("DROP TRIGGER fail_bash").close()
+    result = resolve()
+    assert result["xp_gained"] > 0
+    assert main.xp == db.get_main_pokemon()["xp"] == result["xp_gained"]
+    assert main.pokemon_defeated == db.get_main_pokemon()["pokemon_defeated"] == 5
+    assert main.evo_condition == db.get_main_pokemon()["evo_condition"] == 20
+    assert db.get_pending_mobile_count() == 0
+
+
 def test_manual_stantler_reward_rolls_back_and_retries(friendship_companion, monkeypatch):
     import importlib
 

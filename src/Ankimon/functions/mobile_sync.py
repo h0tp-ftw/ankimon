@@ -931,9 +931,9 @@ def _landed_stantler_bash(companion, battle_info):
     )
 
 
-def _publish_stantler_progress(db, db_identity, counts):
+def _publish_mobile_rewards(db, db_identity, counts, after_commit):
     """Refresh the current companion only after its queue transaction commits."""
-    if not counts:
+    if not counts and not after_commit:
         return
     from ..services import services
     from .condition_evolutions import STANTLER_ID
@@ -941,7 +941,11 @@ def _publish_stantler_progress(db, db_identity, counts):
 
     def refresh():
         main = services.main_pokemon
-        if db is not services.db or db.identity_token() != db_identity or main is None:
+        if db is not services.db or db.identity_token() != db_identity:
+            return
+        for refresh in after_commit:
+            refresh()
+        if main is None:
             return
         count = counts.get(main.individual_id)
         if count is not None and main.id in (STANTLER_ID, str(STANTLER_ID)):
@@ -1002,12 +1006,14 @@ def run_mobile_battles(
     with mobile_sync_guard():
         bulk = commit and mode == "all"
         resolved_counts = {}
+        after_commit = []
         db_identity = db.identity_token() if bulk else None
         with _mobile_reward_batch(db) if bulk else nullcontext():
             result = _run_mobile_battles_impl(
                 reviews=reviews,
                 commit=commit,
                 resolved_counts=resolved_counts,
+                after_commit=after_commit,
                 db=db,
                 settings_obj=settings_obj,
                 tracker=tracker,
@@ -1020,7 +1026,7 @@ def run_mobile_battles(
                 mode=mode,
                 progress_callback=progress_callback,
             )
-        _publish_stantler_progress(db, db_identity, resolved_counts)
+        _publish_mobile_rewards(db, db_identity, resolved_counts, after_commit)
         return result
 
 
@@ -1029,6 +1035,7 @@ def _run_mobile_battles_impl(
     *,
     commit: bool,
     resolved_counts,
+    after_commit,
     db,
     settings_obj,
     tracker,
@@ -1602,15 +1609,10 @@ def _run_mobile_battles_impl(
 
     collected_ids = set(load_collected_pokemon_ids())
 
-    from .encounter_functions import (
-        generate_random_pokemon,
-        save_caught_pokemon,
-        save_main_pokemon_progress,
-    )
+    from .encounter_functions import save_caught_pokemon
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
-    from ..singletons import get_evo_window
 
     initial_reviews = _compute_initial_reviews(db, tracker, day_cutoff)
     temp_tracker = TempTracker(initial_reviews + resolved_count)
@@ -2201,45 +2203,10 @@ def _run_mobile_battles_impl(
                     xp_share_pending.get(target_id, 0) + amount
                 )
             if grant_xp > 0 or any(evs_gained.values()) or battles_fought > 0:
-                if main_pokemon and cid == main_pokemon.individual_id:
-
-                    class DummyEnemy:
-                        def __init__(self, ev_yield):
-                            self.ev_yield = ev_yield
-
-                    from ..services import services
-
-                    save_main_pokemon_progress(
-                        main_pokemon,
-                        DummyEnemy(evs_gained),
-                        grant_xp,
-                        services.achievements,
-                        logger,
-                        get_evo_window(),
-                    )
-                    # Apply additional battles fought to main_pokemon.pokemon_defeated
-                    if battles_fought > 1:
-                        extra = battles_fought - 1
-                        main_pokemon.pokemon_defeated += extra
-                        try:
-                            mp_data = db.get_main_pokemon()
-                            if mp_data:
-                                mp_data["pokemon_defeated"] = (
-                                    main_pokemon.pokemon_defeated
-                                )
-                                db.save_main_pokemon(mp_data)
-                        except Exception:
-                            pass
-                else:
-                    _attribute_xp_and_evs_to_companion(
-                        cid,
-                        grant_xp,
-                        evs_gained,
-                        settings_obj,
-                        battles_fought=battles_fought,
-                        db=db,
-                        logger=logger,
-                    )
+                _attribute_xp_and_evs_to_companion(
+                    cid, grant_xp, evs_gained, settings_obj, battles_fought=battles_fought,
+                    db=db, logger=logger, after_commit=after_commit,
+                )
 
         # Grant the accumulated XP-Share amount to each target Pokémon.
         for target_id, pending_amount in xp_share_pending.items():
@@ -2253,7 +2220,13 @@ def _run_mobile_battles_impl(
                     db=db,
                     logger=logger,
                     xp_share=True,
+                    after_commit=after_commit,
                 )
+
+        from .condition_evolutions import record_stantler_move_uses
+
+        for cid, uses in stantler_move_uses_by_id.items():
+            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
 
         total_trainer_xp = 0
         from ..pyobj.trainer_card import POKEMON_TIERS
@@ -2318,11 +2291,6 @@ def _run_mobile_battles_impl(
                 )
         if trainer_card and settings_obj:
             trainer_card.cash = settings_obj.get("trainer.cash")
-
-        from .condition_evolutions import record_stantler_move_uses
-
-        for cid, uses in stantler_move_uses_by_id.items():
-            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
 
         # Mark resolved
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
@@ -2799,9 +2767,7 @@ def commit_replay_outcome(
             try:
                 if db.identity_token() != db_identity:
                     return
-                for refresh in active_reward_updates:
-                    refresh()
-                _publish_stantler_progress(db, db_identity, resolved_counts)
+                _publish_mobile_rewards(db, db_identity, resolved_counts, active_reward_updates)
                 # Update mobile reviews payout counter settings
                 if review_ids and settings_obj:
                     settings_obj.set(
@@ -2967,8 +2933,9 @@ def _attribute_xp_and_evs_to_companion(
             main.update_stats(current_hp=record["current_hp"])
             try:
                 from ..battle_loop import _state
-                from .ankimon_hooks_to_poke_engine import sync_active_pokemon_hp
+                from .ankimon_hooks_to_poke_engine import sync_active_pokemon_hp, sync_active_pokemon_stats
 
+                sync_active_pokemon_stats(_state.new_state, main)
                 sync_active_pokemon_hp(_state.new_state, main)
             except Exception as error:
                 if active_logger:
@@ -2981,6 +2948,14 @@ def _attribute_xp_and_evs_to_companion(
     # Apply the level-up heal to the live Pokemon once; a later refresh after a
     # move choice must not re-heal damage taken since.
     heal_pending = any(kind == "level" for kind, _ in messages)
+    if heal_pending and after_commit is not None and still_active() and not xp_share:
+        from .badges_functions import check_for_badge, receive_badge
+
+        def award_level_badge():
+            if services.achievements is not None and not check_for_badge(services.achievements, 5):
+                receive_badge(5, services.achievements)
+
+        after_commit.append(award_level_badge)
     if still_active():
         if after_commit is None:
             refresh_active(pokemon)
