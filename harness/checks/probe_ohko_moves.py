@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -55,6 +56,19 @@ class FixedDamageMoves(unittest.TestCase):
             grade,
         )
 
+    def simulate_outcome(self, index, *args, **kwargs):
+        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+
+        chances = []
+
+        def choose(outcomes, weights, k):
+            self.assertEqual(k, 1)
+            chances.extend(weights)
+            return [outcomes[index]]
+
+        with patch.object(bridge.random, "choices", choose):
+            return self.simulate(*args, **kwargs), chances
+
     def test_actual_review_buttons(self):
         from Ankimon import battle_loop
 
@@ -92,6 +106,25 @@ class FixedDamageMoves(unittest.TestCase):
                         self.assertNotIn("fainted", log.lower())
                         self.assertNotIn("one-hit", log.lower())
 
+    def test_smart_battle_selects_a_move_that_can_hit_on_this_rating(self):
+        from Ankimon import battle_loop
+
+        self.driver.services.settings.set("battle.smart_battle", True)
+        self.main.attacks = ["strength", "fissure"]
+        self.enemy.attacks = ["splash"]
+        for grade, expected in (
+            ("again", "strength"),
+            ("hard", "strength"),
+            ("good", "fissure"),
+            ("easy", "fissure"),
+        ):
+            with self.subTest(grade=grade):
+                self.reset_hp()
+                battle_loop._state.mutator_full_reset = 1
+                events = self.driver.answer(grade)
+                (turn,) = (event for event in events if event["type"] == "battle")
+                self.assertEqual(turn["user_move"], expected)
+
     def test_fixed_and_ordinary_damage_scaling(self):
         from Ankimon.poke_engine.config import ShowdownConfig
 
@@ -114,8 +147,14 @@ class FixedDamageMoves(unittest.TestCase):
                 self.assertEqual(self.simulate("tackle")[3], int(raw * multiplier))
 
     def test_each_ohko_uses_the_defenders_remaining_hp(self):
+        from Ankimon.poke_engine import constants, damage_calculator
         from Ankimon.poke_engine.data import all_move_json
 
+        state = self.simulate("splash")[1]
+        with self.assertRaises(ValueError):
+            damage_calculator.calculate_damage(
+                state, constants.USER, "fissure", "splash", "invalid-roll"
+            )
         moves = [move_id for move_id, move in all_move_json.items() if move.get("ohko")]
         self.assertEqual(
             set(moves), {"fissure", "guillotine", "horndrill", "sheercold"}
@@ -157,25 +196,25 @@ class FixedDamageMoves(unittest.TestCase):
         self.assertEqual(state.opponent.active.moves, [{"id": "fissure"}])
 
     def test_accuracy_immunities_and_protection(self):
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon.functions.smart_move_selection import score_moves
 
-        self.main.ability = "Guts"
         self.main.stat_stages["accuracy"] = -4
         self.enemy.stat_stages["evasion"] = 3
-        for grade in ("good", "easy"):
-            # Select each genuine engine branch and assert its exact weight.
+        self.main.held_item = "blunder-policy"
+        for ability, grade in (("Compound Eyes", "good"), ("Hustle", "easy")):
+            self.main.ability = ability
             for index, expected_hp in ((0, 0), (1, 300)):
                 self.reset_hp()
-
-                def choose(outcomes, weights, k):
-                    self.assertEqual(k, 1)
-                    self.assertAlmostEqual(weights[0], 0.80)  # 30 + (100 - 50)
-                    self.assertAlmostEqual(weights[1], 0.20)
-                    return [outcomes[index]]
-
-                with patch.object(bridge.random, "choices", choose):
-                    self.simulate(grade=grade)
+                (score,) = score_moves(self.main, self.enemy)
+                self.assertEqual(score[1], 240)  # 300 HP times an 80% OHKO chance
+                result, chances = self.simulate_outcome(index, grade=grade)
+                self.assertAlmostEqual(chances[0], 0.8)
+                self.assertAlmostEqual(chances[1], 0.2)
                 self.assertEqual(self.enemy.current_hp, expected_hp)
+                if index == 1:
+                    self.assertEqual(
+                        result[0]["instructions"], []
+                    )  # no Blunder Policy boost
         self.main.ability = "No Guard"
         for move, types, ability, item, level, volatile in (
             ("fissure", ["normal"], None, None, 101, set()),
@@ -206,16 +245,9 @@ class FixedDamageMoves(unittest.TestCase):
                 self.assertEqual(self.simulate(move)[3], 0)
 
     def test_sturdy_bypass_and_ability_absorption(self):
-        # No Guard on the defender is unnecessary here: select a real hit
-        # and verify both fainting and restoration of the bypassed ability.
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
-
         self.main.ability, self.enemy.ability = "Mold Breaker", "Sturdy"
         self.enemy.hp = self.enemy.current_hp = self.enemy.max_hp
-        with patch.object(
-            bridge.random, "choices", side_effect=lambda outcomes, **kw: outcomes[:1]
-        ):
-            _, state, _, damage, *_ = self.simulate()
+        (_, state, _, damage, *_), _ = self.simulate_outcome(0)
         self.assertEqual((damage, self.enemy.hp), (self.enemy.max_hp, 0))
         self.assertEqual(state.opponent.active.ability, "sturdy")
 
@@ -227,15 +259,68 @@ class FixedDamageMoves(unittest.TestCase):
         self.simulate(grade="good")
         self.assertGreater(self.enemy.current_hp, 300)
 
-    def test_mobile_uses_the_pressed_rating_for_learning_cards(self):
-        from Ankimon.functions.mobile_sync import (
-            _mobile_review_grade,
-            ease_for_multiplier,
-        )
+    def test_scrappy_and_semi_invulnerable_targets(self):
+        self.main.ability = "Scrappy"
+        self.enemy.type = ["ghost", "flying"]
+        self.assertEqual(self.simulate_outcome(0)[0][3], 0)
+        self.enemy.type, self.enemy.ability = ["ghost"], "Levitate"
+        self.assertEqual(self.simulate_outcome(0)[0][3], 0)
+        self.assertEqual(self.simulate_outcome(0, "guillotine")[0][3], 300)
 
-        learning = {"ease": 2, "review_type": 0}
-        self.assertEqual(ease_for_multiplier(learning, True), 3)
-        self.assertEqual(_mobile_review_grade(learning), "hard")
+        self.enemy.type, self.enemy.ability = ["normal"], "Vital Spirit"
+        for volatile in ("phantomforce", "shadowforce"):
+            self.reset_hp()
+            self.enemy.volatile_status = {volatile}
+            self.assertEqual(self.simulate()[3], 0)
+            self.main.ability = "No Guard"
+            self.assertEqual(self.simulate()[3], 300)
+            self.main.ability = "Scrappy"
+
+    def test_low_hp_substitute_and_infiltrator(self):
+        self.enemy.current_hp = self.enemy.hp = 17
+        self.enemy.volatile_status = {"substitute"}
+        info, state, _, damage, *_ = self.simulate()
+        self.assertEqual(damage, 0)
+        self.assertEqual(
+            info["instructions"], [["remove_volatile_status", "opponent", "substitute"]]
+        )
+        self.assertNotIn("substitute", state.opponent.active.volatile_status)
+        self.enemy.volatile_status = {"substitute"}
+        self.main.ability = "Infiltrator"
+        (_, state, _, damage, *_), _ = self.simulate_outcome(0)
+        self.assertEqual(damage, 17)
+        self.assertIn("substitute", state.opponent.active.volatile_status)
+
+    def test_mobile_learning_round_uses_last_pressed_rating(self):
+        from Ankimon.functions import mobile_sync
+
+        services = self.driver.services
+        services.settings.set("battle.cards_per_round", 2)
+        services.settings.set("battle.ignore_learning_cards", True)
+        services.db.save_team([{"individual_id": self.main.individual_id}])
+        services.db.queue_mobile_battles(
+            [
+                {"id": i, "cid": i, "time": 1000, "type": 0, "ease": rating}
+                for i, rating in enumerate((4, 2, 1, 3), start=1)
+            ]
+        )
+        encounter = self.enemy.to_dict()
+        encounter.update(attacks=["splash"], ev_yield={}, battle_status="fighting")
+        with (
+            patch.dict(sys.modules, aqt=SimpleNamespace(mw=None)),
+            patch.object(mobile_sync, "_generate_encounter", return_value=encounter),
+        ):
+            result = mobile_sync.run_mobile_battles(
+                mode="next",
+                commit=False,
+                db=services.db,
+                settings_obj=services.settings,
+                tracker=services.tracker,
+                trainer_card=services.trainer_card,
+                main_pokemon=self.main,
+            )
+        turns = result["result"]["turns"]
+        self.assertEqual([turn["enemy_hp_pct"] for turn in turns], [100, 0])
 
     def test_unrelated_damage_in_the_same_turn(self):
         self.driver.services.settings.set("battle.review_based_damage", True)

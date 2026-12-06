@@ -155,8 +155,10 @@ def _fallback_score(move_dict, attacker, defender):
 
 
 def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
-                live_state=None, mutator_full_reset=1):
+                live_state=None, mutator_full_reset=1, review_grade=None):
     """Return [(move_name, score, is_status)] for each move of main_pokemon."""
+    from .ankimon_hooks_to_poke_engine import review_blocks_ohko
+
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
     if not attacks:
         return []
@@ -183,6 +185,9 @@ def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
         )
         if is_status:
             results.append((move_name, 0.0, True))
+            continue
+        if move_dict.get("ohko") and review_blocks_ohko(review_grade):
+            results.append((move_name, 0.0, False))
             continue
 
         turn_state = copy.deepcopy(state)
@@ -216,7 +221,7 @@ def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
 
 
 def choose_best_move(main_pokemon, enemy_pokemon, enemy_move="splash",
-                     live_state=None, mutator_full_reset=1, fallback=None):
+                     live_state=None, mutator_full_reset=1, fallback=None, review_grade=None):
     """Name of the strongest move in main_pokemon.attacks.
 
     Damaging moves always win over status moves; a status move is only used if
@@ -225,7 +230,7 @@ def choose_best_move(main_pokemon, enemy_pokemon, enemy_move="splash",
     """
     try:
         scored = score_moves(
-            main_pokemon, enemy_pokemon, enemy_move, live_state, mutator_full_reset
+            main_pokemon, enemy_pokemon, enemy_move, live_state, mutator_full_reset, review_grade
         )
     except Exception:
         return fallback
