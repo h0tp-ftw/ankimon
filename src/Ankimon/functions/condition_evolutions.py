@@ -1,5 +1,8 @@
 """Helpers for persistence and readiness of condition-based evolutions."""
 
+import sqlite3
+import time
+
 from ..services import services
 
 STANTLER_ID = 234
@@ -30,19 +33,13 @@ def move_use_requirement_text(pokemon, target_data, required_uses, active_region
     return ""
 
 
-def _normalize_move_id(move_name):
-    return "".join(
-        character
-        for character in str(move_name).lower()
-        if character.isalnum()
-    )
-
-
-def record_stantler_move_uses(db, individual_id, uses):
+def record_stantler_move_uses(db, individual_id, uses, *, expected_db_identity=None):
     """Increment the stored Stantler under write intent, alongside other rewards."""
     if uses <= 0:
         return None
-    with db.pokemon_reward_transaction(individual_id) as record:
+    with db.pokemon_reward_transaction(
+        individual_id, expected_db_identity=expected_db_identity
+    ) as record:
         if record is None:
             return None
         try:
@@ -71,26 +68,57 @@ def record_stantler_move_uses(db, individual_id, uses):
         return count
 
 
-def record_stantler_move_use(pokemon, move_name):
-    """Persist one successful Psyshield Bash use for this Stantler instance."""
-    try:
-        pokemon_id = int(getattr(pokemon, "id", 0))
-    except (TypeError, ValueError):
-        return None
-    if (
-        pokemon_id != STANTLER_ID
-        or _normalize_move_id(move_name) != STANTLER_MOVE_ID
-    ):
-        return None
+# Owned by the review thread. A busy save needs only one worker per individual.
+_queued_uses = {}
 
-    individual_id = getattr(pokemon, "individual_id", None)
-    if not individual_id:
-        raise ValueError("Stantler is missing its individual_id")
 
-    db = services.db
-    if db is None:
-        raise RuntimeError("Cannot record Stantler move use without a database")
-    count = record_stantler_move_uses(db, individual_id, 1)
-    if count is not None:
-        pokemon.evo_condition = count
-    return count
+def queue_stantler_move_use(db, identity, individual_id, on_threshold):
+    key = (db, identity, individual_id)
+    if key in _queued_uses:
+        _queued_uses[key] += 1
+        return
+    _queued_uses[key] = 1
+
+    def submit():
+        uses = _queued_uses[key]
+        _queued_uses[key] = 0
+
+        def persist():
+            while services.db is db and db.identity_token() == identity:
+                try:
+                    return record_stantler_move_uses(
+                        db, individual_id, uses, expected_db_identity=identity
+                    )
+                except sqlite3.OperationalError as error:
+                    if "locked" not in str(error).lower() and "busy" not in str(error).lower():
+                        raise
+                    # SQLite already waited on this worker. Leave the GUI free
+                    # and reacquire a lease against the original save on retry.
+                    time.sleep(0.1)
+            return None
+
+        def completed(count):
+            try:
+                main = services.main_pokemon
+                if (count is not None and services.db is db and db.identity_token() == identity
+                        and main is not None and main.individual_id == individual_id
+                        and main.id in (STANTLER_ID, str(STANTLER_ID))):
+                    main.evo_condition = max(count, main.evo_condition or 0)
+                    if count - uses < STANTLER_MOVE_USE_REQUIREMENT <= count:
+                        on_threshold(identity, individual_id)
+            finally:
+                if _queued_uses[key] and count is not None:
+                    submit()
+                else:
+                    del _queued_uses[key]
+
+        def failed(error):
+            _queued_uses.pop(key, None)
+            services.logger.log("error", f"Could not record Stantler move use: {error}")
+
+        try:
+            services.ui.run_background(persist, completed, failed)
+        except Exception as error:
+            failed(error)
+
+    submit()

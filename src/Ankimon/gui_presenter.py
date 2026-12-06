@@ -25,6 +25,11 @@ from .pyobj.error_handler import show_warning_with_traceback
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
+    def run_background(self, task, success, failure):
+        from .background_ops import run_query
+
+        run_query(task, success, failure)
+
     def get_evolution_window(self):
         from .singletons import get_evo_window
 

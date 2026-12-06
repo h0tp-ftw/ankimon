@@ -41,7 +41,7 @@ from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
     STANTLER_ID,
     STANTLER_MOVE_USE_REQUIREMENT,
-    record_stantler_move_use,
+    queue_stantler_move_use,
 )
 from .pyobj.error_handler import show_warning_with_traceback
 
@@ -317,6 +317,7 @@ def on_review_card(*args):
     global _state
     s = _state
     move_evolution_context = None
+    landed_bash = None
 
     try:
         battle_sounds = settings_obj.get("audio.battle_sounds")
@@ -520,23 +521,16 @@ def on_review_card(*args):
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
 
-            count = None
-            if battle_info.get("user_psyshield_bash_landed"):
-                try:
-                    count = record_stantler_move_use(main_pokemon, user_attack)
-                except Exception as error:
-                    logger.log("error", f"Could not record Stantler move use: {error}")
-
-            # Returning to Hisui can unlock evolution after the move was forgotten.
-            if count == STANTLER_MOVE_USE_REQUIREMENT or (
-                ankimon_tracker_obj.pokemon_encounter == 1
-                and main_pokemon.id in (STANTLER_ID, str(STANTLER_ID))
-                and (getattr(main_pokemon, "evo_condition", 0) or 0)
-                >= STANTLER_MOVE_USE_REQUIREMENT
-            ):
-                move_evolution_context = (
-                    services.db.identity_token(), main_pokemon.individual_id, main_pokemon.level
-                )
+            if main_pokemon.id in (STANTLER_ID, str(STANTLER_ID)):
+                if battle_info.get("user_psyshield_bash_landed"):
+                    landed_bash = (services.db, services.db.identity_token(), main_pokemon.individual_id)
+                if (
+                    ankimon_tracker_obj.pokemon_encounter == 1
+                    and (main_pokemon.evo_condition or 0) >= STANTLER_MOVE_USE_REQUIREMENT
+                ):
+                    move_evolution_context = (
+                        services.db.identity_token(), main_pokemon.individual_id, main_pokemon.level
+                    )
 
             main_pokemon.hp = s.new_state.user.active.hp
             main_pokemon.current_hp = s.new_state.user.active.hp
@@ -815,9 +809,14 @@ def on_review_card(*args):
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
         )
+    finally:
+        # Submit after any defeat/level-up saves on this turn. Keep the battle's
+        # original recipient even if a reward dialog changed the active companion.
+        if landed_bash:
+            queue_stantler_move_use(*landed_bash, _offer_stantler_evolution)
 
 
-def _offer_stantler_evolution(save_identity, individual_id, previous_level):
+def _offer_stantler_evolution(save_identity, individual_id, previous_level=None):
     from .functions.pokedex_functions import check_evolution_for_pokemon
 
     # Defeat rewards can open a modal, switch the active companion/save, or
@@ -828,7 +827,7 @@ def _offer_stantler_evolution(save_identity, individual_id, previous_level):
         or pokemon is None or pokemon.individual_id != individual_id
         or pokemon.id not in (STANTLER_ID, str(STANTLER_ID))
         or pokemon.everstone or pokemon.evolution_rejected
-        or (pokemon.level != previous_level and is_alive(services.evo_window))
+        or (previous_level is not None and pokemon.level != previous_level and is_alive(services.evo_window))
     ):
         return
     evo_id = check_evolution_for_pokemon(

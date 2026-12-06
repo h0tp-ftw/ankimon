@@ -49,6 +49,14 @@ class HeadlessPresenter:
 
     # --- questions (return a value) ---------------------------------------
 
+    def run_background(self, task, success, failure):
+        try:
+            result = task()
+        except Exception as error:
+            failure(error)
+        else:
+            success(result)
+
     def get_evolution_window(self):
         from .services import services
         from .utils import is_alive

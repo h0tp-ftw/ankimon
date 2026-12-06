@@ -1625,6 +1625,9 @@ def save_main_pokemon_progress(
             getattr(main_pokemon, "evolution_rejected", False),
             current_attacks=attacks if stored_row_is_main_pokemon else None,
             gender=getattr(main_pokemon, "gender", None),
+            # A background Bash may have committed while its GUI callback is
+            # still pending. That callback owns the offer on crossing 20.
+            move_uses=getattr(main_pokemon, "evo_condition", None) or 0,
         )
         if evo_id is not None:
             evolution_prompted = True

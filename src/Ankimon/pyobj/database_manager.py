@@ -1604,6 +1604,24 @@ class AnkimonDB:
 
     # --- Captured Pokemon Operations ---
 
+    def _carry_stantler_progress(self, cursor, pokemon_data):
+        """A whole-row save can have been prepared before a Bash worker committed."""
+        if str(pokemon_data.get("id")) != "234":
+            return pokemon_data
+        # Acquire write intent before reading, including on the ordinary PC save
+        # path where the first statement would otherwise be a SELECT.
+        cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+        cursor.execute("SELECT data FROM captured_pokemon WHERE individual_id = ?",
+                       (pokemon_data["individual_id"],))
+        row = cursor.fetchone()
+        existing = self._deobfuscate(row["data"]) if row else None
+        if isinstance(existing, dict) and str(existing.get("id")) == "234":
+            previous = self._hp_integer(existing.get("evo_condition"))
+            incoming = self._hp_integer(pokemon_data.get("evo_condition"))
+            if previous is not None and (incoming is None or previous > incoming):
+                return dict(pokemon_data, evo_condition=previous)
+        return pokemon_data
+
     def _carry_rest_clock(self, cursor, pokemon_data):
         """Keep the saved rest clock when a wounded record arrives without one.
 
@@ -1652,6 +1670,7 @@ class AnkimonDB:
         cursor = conn.cursor()
 
         try:
+            pokemon_data = self._carry_stantler_progress(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
             # Check if pokemon already exists to preserve is_main flag
@@ -2085,6 +2104,7 @@ class AnkimonDB:
         try:
             cursor.execute(f"SAVEPOINT {savepoint}")
             savepoint_active = True
+            pokemon_data = self._carry_stantler_progress(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
             cursor.execute("UPDATE captured_pokemon SET is_main = 0 WHERE is_main = 1")
