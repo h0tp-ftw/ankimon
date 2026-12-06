@@ -13,17 +13,13 @@ This only chooses the move. Catching/defeating is untouched.
 import copy
 from collections import defaultdict
 
-from ..poke_engine import constants
+from ..poke_engine import constants, find_state_instructions
 from ..poke_engine.helpers import normalize_name
 from ..poke_engine.objects import State
 from ..poke_engine.damage_calculator import (
     calculate_damage,
     get_move,
     type_effectiveness_modifier,
-)
-from ..poke_engine.find_state_instructions import (
-    update_attacking_move,
-    user_moves_first,
 )
 
 
@@ -32,9 +28,16 @@ from ..poke_engine.find_state_instructions import (
 # Mind Blown, Chloroblast and Steel Beam cost half the user's max HP per use,
 # so picking them every turn faints the user on the second turn.
 SELF_KO_MOVES = {
-    "finalgambit", "explosion", "selfdestruct", "mistyexplosion",
-    "memento", "healingwish", "lunardance", "mindblown",
-    "chloroblast", "steelbeam",
+    "finalgambit",
+    "explosion",
+    "selfdestruct",
+    "mistyexplosion",
+    "memento",
+    "healingwish",
+    "lunardance",
+    "mindblown",
+    "chloroblast",
+    "steelbeam",
 }
 
 
@@ -55,18 +58,6 @@ def has_damaging_move(attacks):
         ):
             return True
     return False
-
-
-def _accuracy_factor(move_dict):
-    acc = move_dict.get(constants.ACCURACY, True)
-    if acc is True or acc is None:
-        return 1.0
-    if acc is False:
-        return 0.0
-    try:
-        return max(0.0, min(float(acc), 100.0)) / 100.0
-    except (TypeError, ValueError):
-        return 1.0
 
 
 def _hit_count(move_dict):
@@ -126,14 +117,14 @@ def _resolved_move(state, move_id, enemy_move_id):
     """
     attacking = get_move(move_id)
     defending = get_move(enemy_move_id)
-    first = user_moves_first(state, attacking, defending)
+    first = find_state_instructions.user_moves_first(state, attacking, defending)
     flags = attacking.get(constants.FLAGS) or {}
     if constants.CHARGE in flags:
         attacking = dict(attacking)
         attacking[constants.FLAGS] = {
             k: v for k, v in flags.items() if k != constants.CHARGE
         }
-    return update_attacking_move(
+    return find_state_instructions.update_attacking_move(
         state.user,
         state.user.active,
         state.opponent.active,
@@ -154,10 +145,16 @@ def _fallback_score(move_dict, attacker, defender):
     return power * eff * stab
 
 
-def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
-                live_state=None, mutator_full_reset=1, review_grade=None):
+def score_moves(
+    main_pokemon,
+    enemy_pokemon,
+    enemy_move="splash",
+    live_state=None,
+    mutator_full_reset=1,
+    review_grade=None,
+):
     """Return [(move_name, score, is_status)] for each move of main_pokemon."""
-    from .ankimon_hooks_to_poke_engine import review_blocks_ohko
+    from .ankimon_hooks_to_poke_engine import move_hit_probability, review_blocks_ohko
 
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
     if not attacks:
@@ -192,18 +189,20 @@ def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
 
         turn_state = copy.deepcopy(state)
         try:
-            dmg = calculate_damage(
-                turn_state, constants.USER, move_id, enemy_move_id
-            )
+            dmg = calculate_damage(turn_state, constants.USER, move_id, enemy_move_id)
             damage = float(dmg[0]) if dmg else 0.0
         except Exception:
-            damage = _fallback_score(move_dict, state.user.active, state.opponent.active)
+            damage = _fallback_score(
+                move_dict, state.user.active, state.opponent.active
+            )
         try:
             # turn_state is a throwaway copy, so no second deepcopy is needed.
             resolved = _resolved_move(turn_state, move_id, enemy_move_id)
         except Exception:
             resolved = move_dict
-        accuracy = _accuracy_factor(resolved)
+        accuracy = move_hit_probability(
+            resolved, turn_state.user.active, turn_state.opponent.active
+        )
         # The engine's type chart gives immunities 1/8, and the damage
         # calculator returns that, but the battle engine deals nothing for an
         # Electric move into a Ground type (instruction_generator freezes it).
@@ -220,8 +219,15 @@ def score_moves(main_pokemon, enemy_pokemon, enemy_move="splash",
     return results
 
 
-def choose_best_move(main_pokemon, enemy_pokemon, enemy_move="splash",
-                     live_state=None, mutator_full_reset=1, fallback=None, review_grade=None):
+def choose_best_move(
+    main_pokemon,
+    enemy_pokemon,
+    enemy_move="splash",
+    live_state=None,
+    mutator_full_reset=1,
+    fallback=None,
+    review_grade=None,
+):
     """Name of the strongest move in main_pokemon.attacks.
 
     Damaging moves always win over status moves; a status move is only used if
@@ -230,7 +236,12 @@ def choose_best_move(main_pokemon, enemy_pokemon, enemy_move="splash",
     """
     try:
         scored = score_moves(
-            main_pokemon, enemy_pokemon, enemy_move, live_state, mutator_full_reset, review_grade
+            main_pokemon,
+            enemy_pokemon,
+            enemy_move,
+            live_state,
+            mutator_full_reset,
+            review_grade,
         )
     except Exception:
         return fallback
@@ -240,6 +251,20 @@ def choose_best_move(main_pokemon, enemy_pokemon, enemy_move="splash",
     damaging = [m for m in scored if not m[2] and m[1] > 0]
     if damaging:
         return max(damaging, key=lambda m: m[1])[0]
+    from .ankimon_hooks_to_poke_engine import review_blocks_ohko
+
+    if review_blocks_ohko(review_grade) and any(
+        (get_move(normalize_name(name)) or {}).get("ohko")
+        for name, _, is_status in scored
+        if not is_status
+    ):
+        status_moves = [
+            name
+            for name, score, is_status in scored
+            if is_status and score >= 0 and normalize_name(name) not in SELF_KO_MOVES
+        ]
+        if status_moves:
+            return fallback if fallback in status_moves else status_moves[0]
     # Nothing does damage: keep the original (random) pick, unless that pick
     # is a self-KO move and something safer is available.
     if fallback is not None and normalize_name(fallback) in SELF_KO_MOVES:

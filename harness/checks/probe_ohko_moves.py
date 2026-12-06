@@ -125,6 +125,28 @@ class FixedDamageMoves(unittest.TestCase):
                 (turn,) = (event for event in events if event["type"] == "battle")
                 self.assertEqual(turn["user_move"], expected)
 
+    def test_smart_battle_prefers_rest_to_a_blocked_ohko(self):
+        from Ankimon.functions.smart_move_selection import choose_best_move
+
+        self.main.attacks = ["fissure", "explosion", "rest"]
+        self.main.hp = self.main.current_hp = self.main.max_hp // 2
+        for grade in ("again", "hard", "good", "easy"):
+            for fallback in self.main.attacks:
+                with self.subTest(grade=grade, fallback=fallback):
+                    self.assertEqual(
+                        choose_best_move(
+                            self.main, self.enemy, fallback=fallback, review_grade=grade
+                        ),
+                        "rest" if grade in ("again", "hard") else "fissure",
+                    )
+        self.main.attacks = ["fissure"]
+        self.assertEqual(
+            choose_best_move(
+                self.main, self.enemy, fallback="fissure", review_grade="hard"
+            ),
+            "fissure",
+        )
+
     def test_fixed_and_ordinary_damage_scaling(self):
         from Ankimon.poke_engine.config import ShowdownConfig
 
@@ -243,6 +265,92 @@ class FixedDamageMoves(unittest.TestCase):
                 )
                 self.enemy.level, self.enemy.volatile_status = level, volatile
                 self.assertEqual(self.simulate(move)[3], 0)
+
+    def test_endure_stops_the_strike_for_one_turn(self):
+        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+
+        for hp in (300, 1):
+            with self.subTest(hp=hp):
+                self.enemy.hp = self.enemy.current_hp = hp
+                self.enemy.ability = "Rough Skin"
+                self.main.attacks = ["guillotine"]
+                info, state, incoming, outgoing, *_ = self.simulate(
+                    "guillotine", "endure"
+                )
+                self.assertIn(
+                    ["apply_volatile_status", "opponent", "endure"],
+                    info["instructions"],
+                )
+                self.assertNotIn("endure", state.opponent.active.volatile_status)
+                self.assertEqual((outgoing, self.enemy.hp), (hp - 1, 1))
+                self.assertGreater(incoming, 0)  # even at 1 HP this was a contact hit
+                # Endure shares Protect's consecutive-use rule in the engine.
+                self.assertEqual(state.opponent.side_conditions["protect"], 1)
+                next_turn = bridge.simulate_battle_with_poke_engine(
+                    self.main,
+                    self.enemy,
+                    "guillotine",
+                    "endure" if hp == 1 else "splash",
+                    0,
+                    state,
+                    "good",
+                )
+                self.assertEqual((next_turn[3], self.enemy.current_hp), (1, 0))
+
+    def test_endure_preserves_misses_and_residual_damage(self):
+        self.main.ability = "Guts"
+        (_, state, _, damage, *_), chances = self.simulate_outcome(
+            1, "fissure", "endure"
+        )
+        self.assertAlmostEqual(chances[1], 0.2)
+        self.assertEqual((damage, state.opponent.active.hp), (0, 300))
+        self.assertNotIn("endure", state.opponent.active.volatile_status)
+        self.main.ability = "No Guard"
+        self.enemy.battle_status = "brn"
+        info, _, *_ = self.simulate("fissure", "endure")
+        self.assertEqual(
+            [i[2] for i in info["instructions"] if i[:2] == ["damage", "opponent"]],
+            [299, 1],
+        )
+
+    def test_fissure_observes_grounding_from_previous_turn(self):
+        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon.functions.smart_move_selection import score_moves
+
+        for setup, species, ability, expected_hit in (
+            ("telekinesis", "Vigoroth", "Vital Spirit", False),
+            ("smackdown", "Skarmory", "Keen Eye", True),
+            ("smackdown", "Flygon", "Levitate", True),
+            ("smackdown", "Skarmory", "Sturdy", False),
+        ):
+            with self.subTest(setup=setup, species=species, ability=ability):
+                self.driver.set_enemy(
+                    species=species, level=100, moves=["splash"], ability=ability
+                )
+                self.enemy.volatile_status = set()
+                self.main.attacks = [setup, "fissure"]
+                self.enemy.hp = self.enemy.current_hp = self.enemy.max_hp = 800
+                info, state, *_ = self.simulate(setup)
+                self.assertIn(
+                    ["apply_volatile_status", "opponent", setup], info["instructions"]
+                )
+                hp_before = self.enemy.hp
+                saved_types = tuple(state.opponent.active.types)
+                scores = score_moves(
+                    self.main, self.enemy, live_state=state, mutator_full_reset=0
+                )
+                self.assertEqual(
+                    dict((name, value) for name, value, _ in scores)["fissure"],
+                    hp_before if expected_hit else 0,
+                )
+                result = bridge.simulate_battle_with_poke_engine(
+                    self.main, self.enemy, "fissure", "splash", 0, state, "good"
+                )
+                self.assertEqual(self.enemy.hp, 0 if expected_hit else hp_before)
+                self.assertEqual(tuple(result[1].opponent.active.types), saved_types)
+                self.assertEqual(
+                    result[1].opponent.active.ability, state.opponent.active.ability
+                )
 
     def test_sturdy_bypass_and_ability_absorption(self):
         self.main.ability, self.enemy.ability = "Mold Breaker", "Sturdy"

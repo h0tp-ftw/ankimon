@@ -30,6 +30,9 @@ settings_obj = None
 _ON_HIT_BOOSTS_KEY = "_ankimon_on_hit_boosts"
 _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 
+# Only the resolved move for this action carries the target used for Nihil Light.
+_NIHIL_TARGET = "_ankimon_nihil_target"
+
 
 def _effective_boost(active, stat, stages):
     """The stage change the engine's boost generator would actually emit.
@@ -112,7 +115,8 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # how a Cell Battery holder would sit through a whole session doing nothing after an
 # update, since the item registration below would still stash a payload that the
 # older wrapper does not know how to read.
-_DAMAGE_WRAPPER_VERSION = 4
+# Version 5 combines Nihil Light accuracy with OHKO and Endure resolution.
+_DAMAGE_WRAPPER_VERSION = 5
 
 
 def _damage_wrapper_version(fn):
@@ -166,6 +170,14 @@ if (
         # among them) hand this wrapper an opaque instruction stand-in.
         on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
         first_added = len(instruction.instructions) if on_hit_boosts else 0
+        nihil_target = attacking_move.get(_NIHIL_TARGET)
+        if nihil_target is not None and not isinstance(accuracy, bool):
+            # The engine divides by the target's evasion after applying this
+            # branch's instructions. Cancel just that factor, preserving the
+            # attacker's accuracy stages, Protect and No Guard.
+            accuracy *= instruction_generator.accuracy_multiplier_lookup[
+                nihil_target.evasion_boost
+            ]
         if (
             defender == constants.OPPONENT
             and hasattr(mutator, "review_based_damage_multiplier")
@@ -333,6 +345,97 @@ def _install_form_tolerant_pokedex():
     damage_calculator.pokedex = view
 
 
+def move_hit_probability(move, attacker, defender):
+    """Chance for a resolved damaging move to hit, using the engine's stages."""
+    accuracy = move.get(constants.ACCURACY, True)
+    if accuracy is False:
+        return 0.0
+    if accuracy is True or "glaiverush" in defender.volatile_status:
+        return 1.0
+    try:
+        accuracy = min(100.0, float(accuracy))
+    except (ValueError, TypeError):
+        return 1.0
+
+    if move.get("ohko"):
+        return max(0.0, accuracy) / 100.0
+
+    stages = instruction_generator.accuracy_multiplier_lookup
+    accuracy *= stages[attacker.accuracy_boost]
+    if move.get(constants.ID) != "nihillight":
+        accuracy /= stages[defender.evasion_boost]
+    return max(0.0, min(100.0, accuracy)) / 100.0
+
+
+def _install_nihil_light():
+    """Register the move and share its effective target between AI and battle."""
+    from ..poke_engine import damage_calculator, find_state_instructions
+    from ..poke_engine.data import all_move_json
+
+    # The two moves have identical turn-based stats and flags. Use the engine's
+    # already-loaded record so bridge initialization needs no Pokédex/GUI imports.
+    move = copy.deepcopy(all_move_json["coreenforcer"])
+    move.update(id="nihillight", name="Nihil Light")
+    all_move_json["nihillight"] = move
+    calculate = damage_calculator._calculate_damage
+    if getattr(calculate, "_ankimon_nihil_light", False):
+        return
+    update = find_state_instructions.update_attacking_move
+
+    def update_move(
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
+    ):
+        is_nihil_light = attacking_move.get(constants.ID) == "nihillight"
+        if is_nihil_light:
+            # Item and ability checks (e.g. Wonder Guard) use the same
+            # matchup as damage. Only Fairy's Dragon immunity is bypassed.
+            defending_pokemon = copy.copy(defending_pokemon)
+            defending_pokemon.types = [
+                t for t in defending_pokemon.types if t != "fairy"
+            ]
+        move = update(
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
+        )
+        if is_nihil_light:
+            defending_pokemon.special_defense_boost = 0
+            move = {**move, _NIHIL_TARGET: defending_pokemon}
+            if (
+                not isinstance(move[constants.ACCURACY], bool)
+                and move_hit_probability(move, attacking_pokemon, defending_pokemon)
+                == 1.0
+            ):
+                # The engine uses True for guaranteed hits. Multiplying and
+                # dividing by evasion can round 100% down to a spurious miss.
+                move[constants.ACCURACY] = True
+        return move
+
+    def calculate_damage(
+        attacker, defender, move, conditions=None, calc_type="average"
+    ):
+        if isinstance(move, dict):
+            defender = move.get(_NIHIL_TARGET, defender)
+        return calculate(attacker, defender, move, conditions, calc_type)
+
+    calculate_damage._ankimon_nihil_light = True
+    damage_calculator._calculate_damage = calculate_damage
+    find_state_instructions._calculate_damage = calculate_damage
+    find_state_instructions.update_attacking_move = update_move
+
+
 def _reversal_power(
     side, move, other_move, attacker, defender, first, weather, terrain
 ):
@@ -347,6 +450,28 @@ def review_blocks_ohko(grade):
     return grade in ("again", "hard")
 
 
+def _fissure_target(attacker, defender):
+    """Apply grounding to the target seen by type, item and ability checks for this hit."""
+    volatile = defender.volatile_status
+    grounded = bool(volatile.intersection(("smackdown", "ingrain"))) or (
+        defender.item == "ironball"
+        and (defender.ability != "klutz" or attacker.ability == "neutralizinggas")
+    )
+    if not grounded and not (
+        constants.ROOST in volatile and "flying" in defender.types
+    ):
+        return defender
+    target = copy.copy(defender)
+    target.types = [t for t in defender.types if t != "flying"]
+    if grounded:
+        target.volatile_status = volatile.difference(("magnetrise", "telekinesis"))
+        if target.ability == "levitate":
+            target.ability = None
+        if target.item == "airballoon":
+            target.item = None
+    return target
+
+
 def _ohko_damage_outcomes(mutator, defender, damage, accuracy, move, instruction):
     """Roll the level-based OHKO chance once. An OHKO miss cannot trigger Blunder Policy."""
     miss = None
@@ -358,6 +483,14 @@ def _ohko_damage_outcomes(mutator, defender, damage, accuracy, move, instruction
         miss.update_percentage(1 - accuracy / 100)
         instruction.update_percentage(accuracy / 100)
 
+    damage = move.get(
+        "_ankimon_endure_damage", max(damage, move.get("_ankimon_substitute_hp", 0))
+    )
+    if damage == 0:
+        # Endure at 1 HP is still a hit. A native zero-damage instruction
+        # would freeze the branch and suppress contact effects.
+        return [instruction] if miss is None else [instruction, miss]
+
     # The native hit handles Substitute, knockout boosts and subsequent effects.
     # It always subtracts 1 HP for full-health Sturdy, even after Mold Breaker
     # bypassed it. Hide that ability for this hit only and restore it on exit.
@@ -368,7 +501,7 @@ def _ohko_damage_outcomes(mutator, defender, damage, accuracy, move, instruction
         results = _original_get_instructions_from_damage(
             mutator,
             defender,
-            max(damage, move.get("_ankimon_substitute_hp", 0)),
+            damage,
             True,
             move,
             instruction,
@@ -388,70 +521,64 @@ def _install_ohko_reversal_flail_logic():
 
     modify_move.move_lookup.update(reversal=_reversal_power, flail=_reversal_power)
     native_calculate = damage_calculator._calculate_damage
-    if getattr(native_calculate, "_ankimon_ohko", False):
+    freeze = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
+    if getattr(freeze, "_ankimon_ohko", False):
         return
 
-    apply_ability = find_state_instructions.ability_modify_attack_being_used
+    update_move = find_state_instructions.update_attacking_move
 
     def prepare_attack(
-        ability_name,
-        attacking_move,
-        defending_move,
-        attacking_pokemon,
-        defending_pokemon,
-        first_move,
-        weather,
+        side, attacker, defender, move, other_move, first, weather, terrain
     ):
-        ohko = attacking_move.get("ohko")
-        if ohko:
-            attacker, defender = attacking_pokemon, defending_pokemon
-            level_bonus = attacker.level - defender.level
-            immune_type = ohko.lower() if isinstance(ohko, str) else None
-            if (
-                level_bonus < 0
-                or immune_type in defender.types
-                or (
-                    defender.ability == "sturdy"
-                    and not _ability_suppressed(attacker, defender)
-                )
-            ):
-                return {**attacking_move, "_ankimon_ohko_failed": True}
+        ohko = move.get("ohko")
+        if not ohko:
+            return update_move(
+                side, attacker, defender, move, other_move, first, weather, terrain
+            )
 
-            chance = attacking_move[constants.ACCURACY] + level_bonus
-            if immune_type and immune_type not in attacker.types:
-                chance -= 10
-            attacking_move = {
-                **attacking_move,
-                constants.BASE_POWER: defender.hp,  # native item/ability hooks can zero it
-            }
-            if defender.ability == "sturdy":
-                attacking_move["_ankimon_bypassed_sturdy"] = defender
-            if (
-                constants.SUBSTITUTE in defender.volatile_status
-                and attacker.ability != "infiltrator"
-            ):
-                attacking_move["_ankimon_substitute_hp"] = defender.maxhp / 4
+        level_bonus = attacker.level - defender.level
+        immune_type = ohko.lower() if isinstance(ohko, str) else None
+        if (
+            level_bonus < 0
+            or immune_type in defender.types
+            or (
+                defender.ability == "sturdy"
+                and not _ability_suppressed(attacker, defender)
+            )
+        ):
+            return {**move, "_ankimon_ohko_failed": True}
 
-            # The engine makes every Scrappy move typeless against a Ghost.
-            # Keep Fissure Ground so the downstream Flying/Levitate checks work.
-            if ability_name == "scrappy" and attacking_move[constants.TYPE] not in (
-                "normal",
-                "fighting",
-            ):
-                ability_name = None
+        chance = move[constants.ACCURACY] + level_bonus
+        if immune_type and immune_type not in attacker.types:
+            chance -= 10
+        move = {**move, constants.BASE_POWER: defender.hp}
+        if defender.ability == "sturdy":
+            move["_ankimon_bypassed_sturdy"] = defender
+        if (
+            constants.SUBSTITUTE in defender.volatile_status
+            and attacker.ability != "infiltrator"
+        ):
+            move["_ankimon_substitute_hp"] = defender.maxhp / 4
+        elif constants.VOLATILE_ENDURE in defender.volatile_status:
+            move["_ankimon_endure_damage"] = max(0, defender.hp - 1)
 
-        resolved = apply_ability(
-            ability_name,
-            attacking_move,
-            defending_move,
-            attacking_pokemon,
-            defending_pokemon,
-            first_move,
-            weather,
+        if move[constants.TYPE] == "ground":
+            ground_target = _fissure_target(attacker, defender)
+            if ground_target is not defender:
+                defender = ground_target
+                move["_ankimon_ground_target"] = defender
+        # Scrappy bypasses Ghost immunity for Normal and Fighting attacks only.
+        if attacker.ability == "scrappy" and move[constants.TYPE] not in (
+            "normal",
+            "fighting",
+        ):
+            attacker = copy.copy(attacker)
+            attacker.ability = None
+
+        resolved = update_move(
+            side, attacker, defender, move, other_move, first, weather, terrain
         )
-        if ohko and not isinstance(resolved[constants.ACCURACY], bool):
-            # Preserve always-hit/blocked abilities. Ordinary numeric modifiers
-            # such as Compound Eyes and Hustle do not affect an OHKO roll.
+        if not isinstance(resolved[constants.ACCURACY], bool):
             resolved[constants.ACCURACY] = (
                 True if "glaiverush" in defender.volatile_status else min(100, chance)
             )
@@ -476,18 +603,12 @@ def _install_ohko_reversal_flail_logic():
         ):
             return [0]
         move_type = move[constants.TYPE]
+        defender = move.get("_ankimon_ground_target", defender)
         matchups = chart.get(move_type.capitalize(), {})
-        immune = any(
-            matchups.get(t.capitalize()) == 0
-            for t in defender.types
-            if not (
-                t == "flying"
-                and move_type == "ground"
-                and constants.ROOST in defender.volatile_status
-            )
-        )
-        if immune or (
-            move_type == "ground" and "magnetrise" in defender.volatile_status
+        if any(matchups.get(t.capitalize()) == 0 for t in defender.types):
+            return [0]
+        if move_type == "ground" and defender.volatile_status.intersection(
+            ("magnetrise", "telekinesis")
         ):
             return [0]
         # No Guard can reach a target even during Phantom Force or Shadow Force.
@@ -502,8 +623,6 @@ def _install_ohko_reversal_flail_logic():
         ):
             return [0]
         return [defender.hp]
-
-    freeze = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
 
     def freeze_failed_ohko(
         mutator, attacker, defender, move, opponent_move, instruction
@@ -520,11 +639,65 @@ def _install_ohko_reversal_flail_logic():
             instruction.frozen = True
         return freeze(mutator, attacker, defender, move, opponent_move, instruction)
 
+    can_apply_volatile = instruction_generator.can_be_volatile_statused
+    end_turn = instruction_generator.get_end_of_turn_instructions
+
+    def can_apply_with_endure(side, volatile_status, first_move):
+        # Use the same first-move and consecutive-use checks as Protect.
+        if volatile_status == constants.VOLATILE_ENDURE:
+            volatile_status = constants.PROTECT
+        return can_apply_volatile(side, volatile_status, first_move)
+
+    def end_turn_with_endure(
+        mutator, instruction, bot_move, opponent_move, bot_moves_first
+    ):
+        # The pinned engine emits Endure as a volatile but never expires it.
+        # Read the branch after both actions, including misses and switches.
+        if (
+            bot_move.get(constants.ID) != "endure"
+            and opponent_move.get(constants.ID) != "endure"
+            and "endure" not in mutator.state.user.active.volatile_status
+            and "endure" not in mutator.state.opponent.active.volatile_status
+        ):
+            return end_turn(
+                mutator, instruction, bot_move, opponent_move, bot_moves_first
+            )
+
+        mutator.apply(instruction.instructions)
+        try:
+            enduring_sides = [
+                side
+                for side in (constants.USER, constants.OPPONENT)
+                if constants.VOLATILE_ENDURE
+                in mutator.get_side(side).active.volatile_status
+            ]
+        finally:
+            mutator.reverse(instruction.instructions)
+        for side in enduring_sides:
+            instruction.add_instruction(
+                (
+                    constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                    side,
+                    constants.VOLATILE_ENDURE,
+                )
+            )
+        outcomes = end_turn(
+            mutator, instruction, bot_move, opponent_move, bot_moves_first
+        )
+        for outcome in outcomes:
+            for side in enduring_sides:
+                outcome.add_instruction(
+                    (constants.MUTATOR_SIDE_START, side, constants.PROTECT, 1)
+                )
+        return outcomes
+
+    instruction_generator.can_be_volatile_statused = can_apply_with_endure
+    instruction_generator.get_end_of_turn_instructions = end_turn_with_endure
     instruction_generator.get_instructions_from_statuses_that_freeze_the_state = (
         freeze_failed_ohko
     )
-    find_state_instructions.ability_modify_attack_being_used = prepare_attack
-    calculate._ankimon_ohko = True
+    freeze_failed_ohko._ankimon_ohko = True
+    find_state_instructions.update_attacking_move = prepare_attack
     # The active turn imported the private function by value. The public
     # preview API uses its own module's binding and has a different signature.
     damage_calculator._calculate_damage = find_state_instructions._calculate_damage = (
@@ -540,8 +713,15 @@ def _install_two_turn_release():
     if getattr(resolve_move, "_ankimon_two_turn_release", False):
         return
 
-    def resolve_and_release(mutator, attacking_move, defending_move, attacker,
-                            defender, first_move, instructions):
+    def resolve_and_release(
+        mutator,
+        attacking_move,
+        defending_move,
+        attacker,
+        defender,
+        first_move,
+        instructions,
+    ):
         release = None
         if constants.CHARGE in attacking_move.get(constants.FLAGS, {}):
             # The faster actor may have switched the attacker out or changed
@@ -550,12 +730,23 @@ def _install_two_turn_release():
             try:
                 forced = mutator.get_side(attacker).active.forced_move()
                 if forced == attacking_move[constants.ID]:
-                    release = (constants.MUTATOR_REMOVE_VOLATILE_STATUS, attacker, forced)
+                    release = (
+                        constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                        attacker,
+                        forced,
+                    )
             finally:
                 mutator.reverse(instructions.instructions)
 
-        outcomes = resolve_move(mutator, attacking_move, defending_move, attacker,
-                                defender, first_move, instructions)
+        outcomes = resolve_move(
+            mutator,
+            attacking_move,
+            defending_move,
+            attacker,
+            defender,
+            first_move,
+            instructions,
+        )
         if release:
             # The engine's damage handler releases an ordinary hit or miss.
             # Frozen and immune outcomes skip it. Complete those outcomes
@@ -834,9 +1025,16 @@ def _install_on_hit_boost_items():
 def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):
     if holder.ability != "leafguard" or holder.item == "utilityumbrella":
         return False
-    if opponent.hp > 0 and opponent.ability in ("airlock", "cloudnine", "neutralizinggas"):
+    if opponent.hp > 0 and opponent.ability in (
+        "airlock",
+        "cloudnine",
+        "neutralizinggas",
+    ):
         return False
-    if opposing_move and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES:
+    if (
+        opposing_move
+        and opponent.ability in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
+    ):
         return False
     return weather in (constants.SUN, constants.DESOLATE_LAND)
 
@@ -860,7 +1058,9 @@ def _install_leaf_guard_compat():
                 opponent = state.user.active
             # Toxic Spikes passes the holder as both arguments.
             if _leaf_guard_protects(
-                state.weather, defending_pkmn, opponent,
+                state.weather,
+                defending_pkmn,
+                opponent,
                 opposing_move=attacking_pkmn is not defending_pkmn,
             ):
                 return True
@@ -872,18 +1072,32 @@ def _install_leaf_guard_compat():
         return original(state, side, holder, other_side, opponent)
 
     def update_attacking_move(
-        attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
-        defending_move, first_move, weather, terrain,
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
     ):
         move = original_move(
-            attacking_side, attacking_pokemon, defending_pokemon, attacking_move,
-            defending_move, first_move, weather, terrain,
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
         )
         # Rest has a separate healing effect and Yawn sets a volatile status.
         # Read the resolved target so Magic Bounce can reflect Yawn.
         if move[constants.ID] in ("rest", "yawn"):
             if move[constants.TARGET] == constants.SELF:
-                protected = _leaf_guard_protects(weather, attacking_pokemon, defending_pokemon)
+                protected = _leaf_guard_protects(
+                    weather, attacking_pokemon, defending_pokemon
+                )
             else:
                 protected = _leaf_guard_protects(
                     weather, defending_pokemon, attacking_pokemon, opposing_move=True
@@ -934,6 +1148,7 @@ _apply_engine_patch(_patch_engine_constants)
 _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
+_apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
 
 
