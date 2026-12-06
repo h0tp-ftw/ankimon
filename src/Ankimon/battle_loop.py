@@ -446,6 +446,7 @@ def on_review_card(*args):
                 enemy_attack,
                 s.mutator_full_reset,
                 s.new_state,
+                ankimon_tracker_obj.last_review_grade,
             )
 
             battle_info = results[0]

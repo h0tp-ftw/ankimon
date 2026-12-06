@@ -249,6 +249,12 @@ def _ignore_learning_cards(settings_obj) -> bool:
         return False
 
 
+def _mobile_review_grade(review):
+    return {1: "again", 2: "hard", 3: "good", 4: "easy"}.get(
+        ease_for_multiplier(review, False)
+    )
+
+
 def ease_for_multiplier(review, ignore_learning: bool) -> int:
     """Ease that feeds the battle-damage multiplier.
 
@@ -1204,6 +1210,7 @@ def _run_mobile_battles_impl(
                     enemy_attack,
                     mutator_full_reset,
                     engine_state,
+                    _mobile_review_grade(chunk[-1]),
                 )
                 engine_state, mutator_full_reset = results[1], results[4]
             except Exception:
@@ -1783,6 +1790,7 @@ def _run_mobile_battles_impl(
                         enemy_attack,
                         mutator_full_reset,
                         engine_state,
+                        _mobile_review_grade(current_turn_reviews[-1]),
                     )
                     engine_state, mutator_full_reset = results[1], results[4]
                 except Exception:
