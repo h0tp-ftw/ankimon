@@ -226,13 +226,15 @@ def test_switch_does_not_pass_the_outgoing_status_to_the_incoming_pokemon():
     """)
 
 
+# Pikachu needs a move that can hit Shedinja through Wonder Guard. Otherwise
+# a random Shedinja leaves neither low-level teammate able to fight.
 _LEVEL_ROLL = """
 from harness.driver import Driver
 SMART = {smart}
 driver = Driver(
     seed={{
         "main": {{"species": "Dragonite", "level": 80, "moves": ["outrage", "dragonclaw"]}},
-        "team": [{{"species": "Pikachu", "level": 20, "moves": ["thunderbolt", "quickattack"]}},
+        "team": [{{"species": "Pikachu", "level": 20, "moves": ["thunderbolt", "quickattack", "knockoff"]}},
                  {{"species": "Bulbasaur", "level": 21, "moves": ["vinewhip", "tackle"]}}],
     }},
     first_encounter=False,
@@ -247,7 +249,10 @@ print("ENCOUNTER", s.enemy_pokemon.level, s.main_pokemon.name, s.main_pokemon.le
 def _first_encounter(smart):
     result = subprocess.run(
         [sys.executable, "-c", _LEVEL_ROLL.format(smart=smart)],
-        cwd=_ROOT, capture_output=True, text=True, timeout=120,
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     line = [l for l in result.stdout.splitlines() if l.startswith("ENCOUNTER")][-1]

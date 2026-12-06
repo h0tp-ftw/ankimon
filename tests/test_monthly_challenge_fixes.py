@@ -29,6 +29,33 @@ spec.loader.exec_module(pokemon_trade_module)
 check_and_award_monthly_pokemon = pokemon_trade_module.check_and_award_monthly_pokemon
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize(
+    "attacks",
+    [
+        ["nihillight", "heatcrash", "kingsshield"],
+        ["Nihil Light", "Heat Crash", "King's Shield"],
+    ],
+)
+def test_trade_codes_preserve_form_moves(legacy, attacks):
+    trade = pokemon_trade_module.PokemonTrade.__new__(pokemon_trade_module.PokemonTrade)
+    trade.moves_file_path = _src / "Ankimon" / "data_files" / "moves.json"
+    trade.attacks = attacks
+    fields = [10301, 50, 0, 0, *([0] * 6), *([31] * 6)]
+    if not legacy:
+        fields = [-200, *fields, 12]
+    code = ",".join([*map(str, fields), trade.attack_ids()])
+    canonical = pokemon_trade_module.parse_to_canonical(code)
+    move_ids = [int(value) for value in canonical.split(",")[-4:]]
+    assert move_ids == [920, 535, 588, 33]
+    assert [trade.find_move_by_num(n)["name"] for n in move_ids[:3]] == [
+        "Nihil Light",
+        "Heat Crash",
+        "King's Shield",
+    ]
+    assert trade.find_move_by_name("missing move") == 33
+
+
 class MockLogger:
     def log(self, level, message):
         print(f"[{level}] {message}")
