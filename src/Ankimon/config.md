@@ -62,6 +62,14 @@ The reviewer is the screen where you study cards. Its HUD shows your Pokémon an
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
 - `gui.show_sprites_across_ankimon` [true/false] (default: true): Show sprites, GIFs, and HP/XP bars across Ankimon. Disable for a text-based presentation; the Ankimon Window (Ctrl+Shift +P) is excluded.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7b2cf85308cc5aee9fc2abb95a322f6f058758f6a51fbdce027bf1eb5d419dce -->
+
+When animated sprites are off and sprites are shown, the PC box Pokémon details view scales static PNG sprites to fit within 150 × 150 pixels while preserving their aspect ratio.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
