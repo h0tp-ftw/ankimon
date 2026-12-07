@@ -1220,11 +1220,11 @@ class PokemonPC(QDialog):
                 "Mythical",
                 "Baby",
                 "Ultra",
+                "Paradox",
                 "Fossil",
                 "Starter",
                 "Mega",
                 "Gmax",
-                "Paradox",
             ]
         )
         self.tier_combo.setCurrentIndex(prev_idx)
