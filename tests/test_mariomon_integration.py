@@ -1,0 +1,2093 @@
+import csv
+import json
+import sys
+import types
+from pathlib import Path
+from unittest.mock import MagicMock
+
+ANKIMON_SRC = Path(__file__).resolve().parent.parent / "src"
+ANKIMON_DIR = ANKIMON_SRC / "Ankimon"
+DATA_DIR = ANKIMON_DIR / "data_files"
+SPRITES_DIR = ANKIMON_DIR / "user_files" / "sprites"
+BUNDLED_ITEMS_DIR = ANKIMON_DIR / "addon_sprites" / "items"
+
+
+try:
+    import pytest
+
+    @pytest.fixture(autouse=True)
+    def _isolate_sys_modules():
+        """Snapshot and restore sys.modules so this suite never leaks or inherits mocks."""
+        saved = dict(sys.modules)
+        for mod_name in list(sys.modules):
+            if mod_name == "Ankimon" or mod_name.startswith("Ankimon."):
+                sys.modules.pop(mod_name, None)
+        try:
+            yield
+        finally:
+            for key in list(sys.modules):
+                if key not in saved:
+                    sys.modules.pop(key, None)
+            sys.modules.update(saved)
+except ImportError:
+    pass
+
+
+def _ensure_mock_ankimon_env():
+    def mock_pkg(name):
+        if name not in sys.modules:
+            m = MagicMock()
+            m.__path__ = []
+            sys.modules[name] = m
+
+    for mod in (
+        "aqt",
+        "aqt.utils",
+        "aqt.gui_hooks",
+        "aqt.qt",
+        "aqt.webview",
+        "aqt.theme",
+        "markdown",
+        "requests",
+        "PyQt6",
+        "PyQt6.QtCore",
+        "PyQt6.QtGui",
+        "PyQt6.QtWidgets",
+        "PyQt6.QtMultimedia",
+        "anki",
+        "anki.buildinfo",
+        "anki.hooks",
+        "anki.utils",
+    ):
+        mock_pkg(mod)
+    aqt_mod = sys.modules["aqt"]
+    if not hasattr(getattr(aqt_mod, "mw", None), "pm"):
+        aqt_mod.mw = MagicMock()
+    aqt_mod.mw.pm.name = "test_profile"
+    if str(ANKIMON_SRC) not in sys.path:
+        sys.path.insert(0, str(ANKIMON_SRC))
+    if "Ankimon" not in sys.modules:
+        pkg = types.ModuleType("Ankimon")
+        pkg.__path__ = [str(ANKIMON_DIR)]
+        sys.modules["Ankimon"] = pkg
+
+
+def test_default_flag_and_schema():
+    cfg = json.loads((ANKIMON_DIR / "config.json").read_text("utf-8"))
+    assert cfg.get("misc.mariomon") is False
+
+    settings_src = (ANKIMON_DIR / "pyobj" / "settings.py").read_text("utf-8")
+    assert '"misc.mariomon": False' in settings_src
+
+    schema_src = (ANKIMON_DIR / "ankimon_items_web" / "settings_schema.py").read_text(
+        "utf-8"
+    )
+    assert '("misc.mariomon", "Mariomon")' in schema_src
+
+
+def test_data_files_and_moves_integrity():
+    pdex = json.loads((DATA_DIR / "pokedex.json").read_text("utf-8"))
+    ls = json.loads((DATA_DIR / "learnsets.json").read_text("utf-8"))
+    mv = json.loads((DATA_DIR / "moves.json").read_text("utf-8"))
+    flavor = json.loads(
+        (ANKIMON_DIR / "ankidex" / "pokedex_flavor.json").read_text("utf-8")
+    )
+
+    mariomon_by_id = {
+        v["actual_id"]: k
+        for k, v in pdex.items()
+        if isinstance(v.get("actual_id"), int) and 20001 <= v["actual_id"] <= 20162
+    }
+    assert len(mariomon_by_id) == 162
+    assert "hammerthrow" in mv
+
+    for aid in range(20001, 20163):
+        key = mariomon_by_id[aid]
+        assert key in ls
+        assert str(aid) in flavor and flavor[str(aid)]
+        for move_key in ls[key]["learnset"]:
+            assert move_key in mv, f"Missing move {move_key} in data_files/moves.json"
+
+    for csv_name, col in (
+        ("pokemon.csv", "id"),
+        ("pokemon_stats.csv", "pokemon_id"),
+        ("pokemon_species_names.csv", "pokemon_species_id"),
+        ("pokemon_species_flavor_text.csv", "species_id"),
+    ):
+        with open(DATA_DIR / csv_name, "r", encoding="utf-8") as f:
+            ids = {int(r[col]) for r in csv.DictReader(f) if r[col].isdigit()}
+        for aid in range(20001, 20163):
+            assert aid in ids, f"Missing {aid} in {csv_name}"
+
+    with open(DATA_DIR / "pokemon_species.csv", "r", encoding="utf-8") as f:
+        species_ids = {int(r["id"]) for r in csv.DictReader(f) if r["id"].isdigit()}
+    for aid in range(20001, 20153):
+        assert aid in species_ids, f"Missing {aid} in pokemon_species.csv"
+
+    with open(DATA_DIR / "items.csv", "r", encoding="utf-8") as f:
+        item_ids = {
+            int(r["id"]): r["identifier"]
+            for r in csv.DictReader(f)
+            if r["id"].isdigit()
+        }
+    expected_items = (
+        (30001, "red-shell"),
+        (30002, "blue-shell"),
+        (30003, "yellow-shell"),
+        (30004, "green-shell"),
+        (30005, "star-bits"),
+        (30006, "mushroom"),
+        (30007, "nut"),
+        (30008, "super-nut"),
+        (30009, "yoshi-cookie"),
+        (30010, "super-shroom"),
+        (30011, "ultra-nut"),
+        (30012, "max-nut"),
+        (30013, "ultra-shroom"),
+        (30014, "max-mushroom"),
+        (30015, "golden-shroom"),
+        (30016, "1-up-mushroom"),
+        (30017, "1-up-dx"),
+        (30018, "plumber-cap"),
+        (30019, "baseball-cap"),
+        (30020, "helmet-cap"),
+        (30021, "crown-cap"),
+        (30022, "employee-cap"),
+        (30023, "chef-cap"),
+        (30024, "pirate-cap"),
+        (30025, "party-cap"),
+        (30026, "scuba-cap"),
+        (30027, "fedora-cap"),
+        (30028, "sombrero-cap"),
+        (30029, "football-cap"),
+        (30030, "cowboy-cap"),
+        (30031, "top-cap"),
+        (30032, "explorer-cap"),
+        (30033, "legacy-cap"),
+        (30034, "warp-pipe"),
+        (30035, "hp-bean"),
+        (30036, "atk-bean"),
+        (30037, "def-bean"),
+        (30038, "spa-bean"),
+        (30039, "spd-bean"),
+        (30040, "speed-bean"),
+    )
+    items_json = json.loads(
+        (ANKIMON_DIR / "addon_files" / "items.json").read_text("utf-8")
+    )
+    with open(DATA_DIR / "item_names.csv", "r", encoding="utf-8") as f:
+        name_ids = {
+            int(r["item_id"]) for r in csv.DictReader(f) if r["item_id"].isdigit()
+        }
+    with open(DATA_DIR / "item_flavor_text.csv", "r", encoding="utf-8") as f:
+        flavor_ids = {
+            int(r["item_id"]) for r in csv.DictReader(f) if r["item_id"].isdigit()
+        }
+    for iid, ident in expected_items:
+        assert item_ids.get(iid) == ident
+        assert iid in name_ids, f"Missing {iid} in item_names.csv"
+        assert iid in flavor_ids, f"Missing {iid} in item_flavor_text.csv"
+        assert f"{ident}.png" in items_json, f"Missing {ident}.png in items.json"
+        assert (BUNDLED_ITEMS_DIR / f"{ident}.png").is_file()
+
+
+def test_tiers_consistent_between_encounter_data_and_resources():
+    _ensure_mock_ankimon_env()
+    from Ankimon.functions import encounter_data
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "res_probe", ANKIMON_DIR / "resources.py"
+    )
+    res = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(res)
+
+    all_mariomon = set(range(20001, 20163))
+    battle_only = {20153, 20154, 20155, 20156, 20157, 20158, 20159, 20162}
+    wild_mariomon = all_mariomon - battle_only
+    ed_sets = {
+        "Normal": set(encounter_data.NORMAL) & all_mariomon,
+        "Baby": set(encounter_data.BABY) & all_mariomon,
+        "Legendary": set(encounter_data.LEGENDARY) & all_mariomon,
+        "Mythical": set(encounter_data.MYTHICAL) & all_mariomon,
+    }
+    res_sets = {
+        k: set(res.POKEMON_TIERS[k]) & all_mariomon
+        for k in ("Normal", "Baby", "Legendary", "Mythical")
+    }
+    assert ed_sets == res_sets
+    assert battle_only.issubset(set(encounter_data.UNAVAILABLE))
+    union = set().union(*ed_sets.values())
+    assert union == wild_mariomon
+    assert sum(len(v) for v in ed_sets.values()) == 154
+
+
+def test_name_normalization_and_evolutions():
+    _ensure_mock_ankimon_env()
+    for sub in (
+        "Ankimon.services",
+        "Ankimon.poke_engine",
+        "Ankimon.poke_engine.objects",
+        "Ankimon.pyobj.pokemon_obj",
+        "Ankimon.pyobj.error_handler",
+        "Ankimon.pyobj.translator",
+    ):
+        if sub not in sys.modules:
+            sys.modules[sub] = MagicMock()
+
+    from Ankimon.functions.learnset_retrieval import get_random_moves_for_pokemon
+    from Ankimon.functions.pokedex_functions import (
+        check_evolution_by_item,
+        search_pokedex,
+    )
+    from Ankimon.functions.pokemon_functions import pick_random_gender
+
+    for display_name in (
+        "Piranha Plant",
+        "King Bob-Omb",
+        "Mr. Blizzard",
+        "Elite X-Naut",
+        "Super Sonic",
+        "Rex (Squished)",
+    ):
+        assert search_pokedex(display_name, "actual_id") >= 20001
+        assert pick_random_gender(display_name) in ("M", "F", "N")
+        moves = get_random_moves_for_pokemon(display_name, 50)
+        assert len(moves) >= 1
+
+    assert (
+        check_evolution_by_item(20038, 30001) == 20040
+    )  # Yoshi + Red Shell -> Red Yoshi
+    assert (
+        check_evolution_by_item(20038, 30002) == 20041
+    )  # Yoshi + Blue Shell -> Blue Yoshi
+    assert (
+        check_evolution_by_item(20038, 30003) == 20042
+    )  # Yoshi + Yellow Shell -> Yellow Yoshi
+    assert (
+        check_evolution_by_item(20044, 30004) == 20045
+    )  # Crazee Dayzee + Green Shell -> Amazy Dayzee
+    assert check_evolution_by_item(20109, 30005) == 20110  # Luma + Star Bits -> Lubba
+    assert check_evolution_by_item(20075, 30001) == 20076  # Mollusque-Lanceur
+    assert check_evolution_by_item(20123, 30002) == 20124  # Mr. Blizzard
+    assert check_evolution_by_item(20131, 30003) == 20132  # Spindrift
+    assert check_evolution_by_item(20001, 30001) is None
+
+
+def test_encounter_toggle_sprites_and_credits():
+    _ensure_mock_ankimon_env()
+    for sub in (
+        "Ankimon.singletons",
+        "Ankimon.services",
+        "Ankimon.pyobj.ankimon_tracker",
+        "Ankimon.pyobj.pokemon_obj",
+        "Ankimon.pyobj.reviewer_obj",
+        "Ankimon.pyobj.test_window",
+        "Ankimon.pyobj.trainer_card",
+        "Ankimon.pyobj.InfoLogger",
+        "Ankimon.pyobj.evolution_window",
+        "Ankimon.pyobj.attack_dialog",
+        "Ankimon.pyobj.translator",
+        "Ankimon.functions.trainer_functions",
+        "Ankimon.functions.badges_functions",
+        "Ankimon.functions.drawing_utils",
+        "Ankimon.business",
+        "Ankimon.utils",
+    ):
+        if sub not in sys.modules:
+            sys.modules[sub] = MagicMock()
+
+    from Ankimon.functions import encounter_functions
+
+    orig_settings = encounter_functions.settings_obj
+    try:
+        encounter_functions.settings_obj = {"misc.mariomon": False}
+        assert encounter_functions.check_id_ok(20001) is False
+        assert encounter_functions.check_id_ok(20162) is False
+        encounter_functions.settings_obj = {"misc.mariomon": True}
+        assert encounter_functions.check_id_ok(20001) is True
+        assert encounter_functions.check_id_ok(20162) is True
+    finally:
+        encounter_functions.settings_obj = orig_settings
+
+    # Local sprites downloaded/dumped for dev testing (gitignored in repo)
+    if (SPRITES_DIR / "front_default" / "20001.png").is_file():
+        assert (SPRITES_DIR / "front_default" / "female" / "20099.png").is_file()
+        assert (SPRITES_DIR / "front_default" / "shiny" / "20162.png").is_file()
+        assert (SPRITES_DIR / "front_default" / "20152.png").is_file()
+        assert (SPRITES_DIR / "front_default" / "shiny" / "20152.png").is_file()
+        assert (SPRITES_DIR / "back_default" / "20152.png").is_file()
+        assert (SPRITES_DIR / "back_default" / "shiny" / "20152.png").is_file()
+
+    credits_html = (ANKIMON_DIR / "credits.html").read_text("utf-8")
+    assert "Jordanos" in credits_html
+    assert "Too Many Productions" in credits_html
+
+
+def test_ankidex_gating_and_config_docs():
+    _ensure_mock_ankimon_env()
+    import sqlite3
+    import tempfile
+
+    # Import ankidex_data cleanly (uses Ankimon.functions.encounter_data only at top level).
+    from Ankimon.ankidex import ankidex_data
+
+    assert ankidex_data._empty_payload()["mariomonEnabled"] is False
+
+    # Build a minimal SQLite DB stub matching get_ankidex_data expectations.
+    class _FakeDB:
+        def __init__(self):
+            self.conn = sqlite3.connect(":memory:")
+            self.conn.execute(
+                "CREATE TABLE captured_pokemon (pokedex_id INTEGER, shiny INTEGER)"
+            )
+            self.conn.execute("CREATE TABLE pokemon_history (data TEXT)")
+
+        def execute(self, sql, *args):
+            return self.conn.execute(sql, *args)
+
+        def get_caught_ids(self):
+            return set()
+
+        def get_seen_ids(self):
+            return set()
+
+    with tempfile.TemporaryDirectory(prefix="ankimon_dex_probe_") as tmpdir:
+        del tmpdir
+        fake_db = _FakeDB()
+        orig_build = ankidex_data.build_encounterable_ids
+        orig_i18n = ankidex_data._ankidex_i18n
+        try:
+            ankidex_data.build_encounterable_ids = lambda _settings: set()
+            ankidex_data._ankidex_i18n = lambda _settings, _ids=None: {}
+            payload_off = ankidex_data.get_ankidex_data(
+                fake_db, {"misc.mariomon": False}
+            )
+            assert payload_off["mariomonEnabled"] is False
+
+            payload_on = ankidex_data.get_ankidex_data(fake_db, {"misc.mariomon": True})
+            assert payload_on["mariomonEnabled"] is True
+        finally:
+            ankidex_data.build_encounterable_ids = orig_build
+            ankidex_data._ankidex_i18n = orig_i18n
+            fake_db.conn.close()
+
+    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+    for token in (
+        "shouldShowMariomon",
+        "rebuildVisibleCatalog",
+        "mariomonEnabled",
+        "lastGlobalTotal",
+    ):
+        assert token in ankidex_js, f"Missing {token} in ankidex.js"
+
+    config_md = (ANKIMON_DIR / "config.md").read_text("utf-8")
+    assert "`misc.mariomon`" in config_md
+
+
+def test_poke_engine_hammerthrow_registration():
+    if not (ANKIMON_DIR / "poke_engine" / "objects.py").is_file():
+        return
+    _ensure_mock_ankimon_env()
+    # Ensure we test the real poke_engine even if an earlier test mocked submodules.
+    saved = {}
+    for mod_name in list(sys.modules):
+        if mod_name == "Ankimon.poke_engine" or mod_name.startswith(
+            "Ankimon.poke_engine."
+        ):
+            mod = sys.modules[mod_name]
+            if isinstance(mod, MagicMock):
+                saved[mod_name] = sys.modules.pop(mod_name)
+    try:
+        import importlib
+
+        hooks = importlib.import_module(
+            "Ankimon.functions.ankimon_hooks_to_poke_engine"
+        )
+        from Ankimon.poke_engine.data import all_move_json
+
+        if "hammerthrow" not in all_move_json:
+            hooks._install_mariomon_moves()
+        assert "hammerthrow" in all_move_json
+        assert all_move_json["hammerthrow"]["basePower"] == 25
+        assert all_move_json["hammerthrow"]["multihit"] == [2, 5]
+    finally:
+        # Leave real poke_engine in place (no need to re-inject mocks).
+        saved.clear()
+
+
+def test_mariomon_items_functionality_and_battle_scenes():
+    _ensure_mock_ankimon_env()
+    import importlib
+    import struct
+
+    for mod_name in ("Ankimon.utils", "Ankimon.services", "Ankimon.events"):
+        if isinstance(sys.modules.get(mod_name), MagicMock):
+            sys.modules.pop(mod_name, None)
+
+    utils = importlib.import_module("Ankimon.utils")
+    from Ankimon.functions.ev_items import (
+        BEANS,
+        apply_ev_item,
+        ev_item_stat,
+    )
+    from Ankimon.functions.hp_recovery import HEAL_ITEMS, heal_item_amount
+    from Ankimon.pyobj.ankimon_shop import MARIOMON_ITEM_NAMES
+    from Ankimon.services import services
+
+    assert len(MARIOMON_ITEM_NAMES) == 42
+    for name in MARIOMON_ITEM_NAMES:
+        assert name in utils._BUNDLED_ITEM_SPRITES
+        assert utils._BUNDLED_ITEM_SPRITES[name].is_file()
+    assert {"goomba-boots", "sturdy-shell"} <= MARIOMON_ITEM_NAMES
+
+    # All 12 ROM healing mushrooms, nuts & cookie scale monotonically
+    for h_item in (
+        "mushroom",
+        "nut",
+        "super-nut",
+        "yoshi-cookie",
+        "super-shroom",
+        "ultra-nut",
+        "max-nut",
+        "ultra-shroom",
+        "max-mushroom",
+        "golden-shroom",
+        "1-up-mushroom",
+        "1-up-dx",
+    ):
+        assert h_item in HEAL_ITEMS
+        assert heal_item_amount(h_item, 300) >= 20
+
+    # All 6 EV Beans (+10 each)
+    assert len(BEANS) == 6
+    for item_name, stat in BEANS.items():
+        assert ev_item_stat(item_name) == stat
+        updated, granted = apply_ev_item(
+            {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}, item_name
+        )
+        assert updated[stat] == 10 and granted == 10
+
+    # 10 ROM battle scenes present in both battle_scenes/ (556x371) and without_dialog (555x258)
+    expected_scenes = (
+        "mariomon_world1_pkmnbattlescene.png",
+        "mariomon_peachcastle_pkmnbattlescene.png",
+        "mariomon_mushroom_pkmnbattlescene.png",
+        "mariomon_desert_pkmnbattlescene.png",
+        "mariomon_rainbow_pkmnbattlescene.png",
+        "mariomon_snow_pkmnbattlescene.png",
+        "mariomon_newdonk_pkmnbattlescene.png",
+        "mariomon_smb3_pkmnbattlescene.png",
+        "mariomon_casino_pkmnbattlescene.png",
+        "mariomon_cave_pkmnbattlescene.png",
+    )
+    for fname in expected_scenes:
+        p1 = ANKIMON_DIR / "addon_sprites" / "battle_scenes" / fname
+        p2 = ANKIMON_DIR / "addon_sprites" / "battle_scenes_without_dialog" / fname
+        assert p1.is_file() and p2.is_file()
+        w1, h1 = struct.unpack(">II", p1.read_bytes()[16:24])
+        w2, h2 = struct.unpack(">II", p2.read_bytes()[16:24])
+        assert (w1, h1) == (556, 371)
+        assert (w2, h2) == (555, 258)
+
+    orig_settings = getattr(services, "settings", None)
+    try:
+        services.settings = {"misc.mariomon": False}
+        for _ in range(30):
+            chosen = utils.random_battle_scene(enemy_id=20001)
+            assert not chosen.startswith("mariomon_")
+
+        services.settings = {"misc.mariomon": True}
+        for _ in range(20):
+            chosen = utils.random_battle_scene(enemy_id=20001)
+            assert chosen.startswith("mariomon_")
+    finally:
+        services.settings = orig_settings
+
+
+def test_mariomon_trainer_sprites_and_profile_gating():
+    _ensure_mock_ankimon_env()
+    import importlib
+    import struct
+
+    expected_trainers = (
+        "mario-mariomon",
+        "luigi-mariomon",
+        "peach-mariomon",
+        "daisy-mariomon",
+        "rosalina-mariomon",
+        "pauline-mariomon",
+        "toad-mariomon",
+        "captaintoad-mariomon",
+        "toadette-mariomon",
+        "bowser-mariomon",
+        "bowserjr-mariomon",
+        "kamek-mariomon",
+        "wario-mariomon",
+        "waluigi-mariomon",
+        "donkeykong-mariomon",
+        "egadd-mariomon",
+        "mrl-mariomon",
+        "ashley-mariomon",
+        "lakitu-mariomon",
+        "rawkhawk-mariomon",
+    )
+    trainers_dir = ANKIMON_DIR / "addon_sprites" / "trainers"
+    for slug in expected_trainers:
+        p = trainers_dir / f"{slug}.png"
+        assert p.is_file(), f"Missing trainer sprite: {p}"
+        w, h = struct.unpack(">II", p.read_bytes()[16:24])
+        assert (w, h) == (80, 80)
+
+    for mod_name in (
+        "Ankimon.utils",
+        "Ankimon.services",
+        "Ankimon.ankimon_profile_web.profile_data",
+    ):
+        if isinstance(sys.modules.get(mod_name), MagicMock):
+            sys.modules.pop(mod_name, None)
+
+    profile_data_mod = importlib.import_module(
+        "Ankimon.ankimon_profile_web.profile_data"
+    )
+    pd_off = profile_data_mod.ProfileData(
+        ANKIMON_DIR, None, {"misc.mariomon": False, "trainer.sprite": "red"}, None
+    )
+    off_names = {s["name"] for s in pd_off.get_sprite_data()["sprites"]}
+    assert not any(n.endswith("-mariomon") for n in off_names)
+
+    # Equipped Mariomon sprite remains visible even when the flag is off
+    pd_eq = profile_data_mod.ProfileData(
+        ANKIMON_DIR,
+        None,
+        {"misc.mariomon": False, "trainer.sprite": "mario-mariomon"},
+        None,
+    )
+    eq_names = {s["name"] for s in pd_eq.get_sprite_data()["sprites"]}
+    assert "mario-mariomon" in eq_names
+
+    pd_on = profile_data_mod.ProfileData(
+        ANKIMON_DIR, None, {"misc.mariomon": True, "trainer.sprite": "red"}, None
+    )
+    by_name = {s["name"]: s for s in pd_on.get_sprite_data()["sprites"]}
+    assert set(expected_trainers) <= set(by_name)
+    assert by_name["mario-mariomon"]["label"] == "Mario"
+    assert by_name["mario-mariomon"]["sublabel"] == "Mariomon"
+    assert by_name["captaintoad-mariomon"]["label"] == "Captain Toad"
+    assert by_name["bowserjr-mariomon"]["label"] == "Bowser Jr."
+    assert by_name["egadd-mariomon"]["label"] == "Prof. E. Gadd"
+
+
+def test_mariomon_held_items_and_poke_engine_effects():
+    _ensure_mock_ankimon_env()
+    import importlib
+    from types import SimpleNamespace
+
+    with open(
+        ANKIMON_DIR / "data_files" / "items.csv", newline="", encoding="utf-8"
+    ) as f:
+        items_by_id = {int(r["id"]): r for r in csv.DictReader(f)}
+    assert items_by_id[30041]["identifier"] == "goomba-boots"
+    assert items_by_id[30041]["category_id"] == "12"
+    assert items_by_id[30042]["identifier"] == "sturdy-shell"
+    assert items_by_id[30042]["category_id"] == "12"
+
+    items_json = json.loads((ANKIMON_DIR / "addon_files" / "items.json").read_text())
+    assert "goomba-boots.png" in items_json
+    assert "sturdy-shell.png" in items_json
+
+    for key in list(sys.modules):
+        if key == "Ankimon.poke_engine" or key.startswith("Ankimon.poke_engine."):
+            if isinstance(sys.modules.get(key), MagicMock):
+                sys.modules.pop(key, None)
+    for key in (
+        "Ankimon.functions.ankimon_hooks_to_poke_engine",
+        "Ankimon.services",
+        "Ankimon.pyobj.error_handler",
+    ):
+        if isinstance(sys.modules.get(key), MagicMock):
+            sys.modules.pop(key, None)
+
+    hooks = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    hooks._install_mariomon_held_items()
+
+    from Ankimon.poke_engine import constants
+    from Ankimon.poke_engine.find_state_instructions import get_effective_speed
+    from Ankimon.poke_engine.special_effects.items.modify_attack_against import (
+        item_modify_attack_against,
+    )
+
+    def _side(mon_id, item, ability="runaway", speed=100):
+        mon = SimpleNamespace(
+            id=mon_id,
+            item=item,
+            ability=ability,
+            status=None,
+            volatile_status=set(),
+            calculate_boosted_stats=lambda: {constants.SPEED: speed},
+        )
+        return SimpleNamespace(active=mon, side_conditions={constants.TAILWIND: False})
+
+    state = SimpleNamespace(weather=None, field=None)
+    assert get_effective_speed(state, _side("goomba", "goombaboots")) == 200
+    assert get_effective_speed(state, _side("goombastack", "goombaboots")) == 200
+    assert (
+        get_effective_speed(state, _side("goomba", "goombaboots", ability="klutz"))
+        == 100
+    )
+    assert get_effective_speed(state, _side("pikachu", "goombaboots")) == 100
+
+    phys_move = {constants.CATEGORY: constants.PHYSICAL, constants.BASE_POWER: 90}
+    spec_move = {constants.CATEGORY: constants.SPECIAL, constants.BASE_POWER: 90}
+    attacker = SimpleNamespace(id="goomba")
+
+    koopa_mod = item_modify_attack_against(
+        "sturdyshell", phys_move, attacker, SimpleNamespace(id="koopatroopa")
+    )
+    assert abs(koopa_mod[constants.BASE_POWER] - 60.0) < 1e-6
+
+    koopa_spec = item_modify_attack_against(
+        "sturdyshell", spec_move, attacker, SimpleNamespace(id="drybones")
+    )
+    assert koopa_spec[constants.BASE_POWER] == 90
+
+    non_koopa = item_modify_attack_against(
+        "sturdyshell", phys_move, attacker, SimpleNamespace(id="pikachu")
+    )
+    assert non_koopa[constants.BASE_POWER] == 90
+
+
+def test_mushroom_kingdom_region_boost_and_badges():
+    _ensure_mock_ankimon_env()
+    import importlib
+
+    for mod_name in (
+        "Ankimon.functions.encounter_functions",
+        "Ankimon.functions.badges_functions",
+        "Ankimon.ankimon_items_web.settings_schema",
+        "Ankimon.ankidex.ankidex_data",
+        "Ankimon.ankimon_profile_web.profile_data",
+        "Ankimon.services",
+    ):
+        if isinstance(sys.modules.get(mod_name), MagicMock):
+            sys.modules.pop(mod_name, None)
+
+    ef = importlib.import_module("Ankimon.functions.encounter_functions")
+    assert ef.get_boosted_gens_for_region("mushroom_kingdom") == [200]
+    assert ef.get_base_species_gen(20001) == 200
+    assert ef.get_base_species_gen(20162) == 200
+    assert ef.get_base_species_gen(1) == 1
+    assert ef.get_base_species_gen(1025) == 9
+
+    schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+    assert any(
+        opt.get("value") == "mushroom_kingdom" for opt in schema.ACTIVE_REGION_OPTIONS
+    )
+
+    ankidex_data = importlib.import_module("Ankimon.ankidex.ankidex_data")
+    orig_ef_settings = ef.settings_obj
+    try:
+        mock_settings = {
+            "misc.mariomon": True,
+            **{f"misc.gen{i}": True for i in range(1, 10)},
+        }
+        ef.settings_obj = mock_settings
+        payload = ankidex_data.get_ankidex_data(
+            settings=mock_settings,
+            db=MagicMock(
+                get_all_pokemon_ids=MagicMock(return_value=set()),
+                get_caught_ids=MagicMock(return_value=set()),
+                execute=MagicMock(
+                    return_value=MagicMock(fetchall=MagicMock(return_value=[]))
+                ),
+            ),
+        )
+    finally:
+        ef.settings_obj = orig_ef_settings
+    assert payload["regional_data"]["boosts"]["mushroom_kingdom"] == [200]
+
+    badges_json = json.loads((ANKIMON_DIR / "addon_files" / "badges.json").read_text())
+    assert badges_json["21"] == "changed"
+    assert badges_json["22"] == "changed"
+    assert badges_json["201"] == "Caught first Mariomon"
+    assert badges_json["202"] == "Caught a Mushroom Kingdom Legend"
+
+    import struct
+
+    for bid in (201, 202):
+        badge_png = ANKIMON_DIR / "addon_sprites" / "badges" / f"{bid}.png"
+        assert badge_png.is_file(), badge_png
+        w, h = struct.unpack(">II", badge_png.read_bytes()[16:24])
+        assert (w, h) == (96, 96)
+
+    profile_data_mod = importlib.import_module(
+        "Ankimon.ankimon_profile_web.profile_data"
+    )
+    card_none = MagicMock(badges=[])
+    grid_off = profile_data_mod.ProfileData(
+        ANKIMON_DIR, card_none, {"misc.mariomon": False}, None
+    )._badge_grid()
+    assert {201, 202}.isdisjoint({b["id"] for b in grid_off})
+
+    card_one = MagicMock(badges=[201])
+    grid_unlocked = profile_data_mod.ProfileData(
+        ANKIMON_DIR, card_one, {"misc.mariomon": False}, None
+    )._badge_grid()
+    assert 201 in {b["id"] for b in grid_unlocked}
+
+    grid_on = profile_data_mod.ProfileData(
+        ANKIMON_DIR, card_none, {"misc.mariomon": True}, None
+    )._badge_grid()
+    by_id = {b["id"]: b for b in grid_on}
+    assert {201, 202} <= set(by_id)
+    assert by_id[201]["url"] == "../addon_sprites/badges/201.png"
+    assert by_id[202]["url"] == "../addon_sprites/badges/202.png"
+
+    from Ankimon.functions import badges_functions as bf
+    from Ankimon.services import services as _srv
+
+    saved_badges = []
+    orig_db = _srv.db
+    _srv.db = MagicMock(
+        get_all_badges=MagicMock(return_value=[]),
+        save_badge=lambda k, v: saved_badges.append((k, v)),
+    )
+    try:
+        ach = {"1": True, "201": False}
+        bf.receive_badge(201, ach)
+        assert ach["201"] is True
+        assert ("201", {"id": 201, "achieved": True}) in saved_badges
+    finally:
+        _srv.db = orig_db
+
+
+def test_mariomon_local_back_and_gif_sprites():
+    sprites_dir = ANKIMON_DIR / "user_files" / "sprites"
+    sample = sprites_dir / "back_default" / "20001.png"
+    if not sample.is_file():
+        return
+    for pid in range(20001, 20163):
+        assert (sprites_dir / "back_default" / f"{pid}.png").is_file()
+        assert (sprites_dir / "back_default" / "shiny" / f"{pid}.png").is_file()
+        assert (sprites_dir / "front_default_gif" / f"{pid}.gif").is_file()
+        assert (sprites_dir / "front_default_gif" / "shiny" / f"{pid}.gif").is_file()
+
+
+def test_mariomon_metadata_ankidex_and_disable_sync():
+    _ensure_mock_ankimon_env()
+    import importlib
+
+    pd = json.loads((ANKIMON_DIR / "data_files" / "pokedex.json").read_text())
+    for k, entry in pd.items():
+        if isinstance(entry, dict) and 20001 <= entry.get("actual_id", 0) <= 20162:
+            for eg in entry.get("eggGroups", []):
+                assert not str(eg).isdigit() and eg != "---", (k, eg)
+    for k in (
+        "tiptron",
+        "exor",
+        "antasma",
+        "madpiano",
+        "hooktail",
+        "spoiler",
+        "supersonic",
+    ):
+        assert pd[k]["eggGroups"] == ["Undiscovered"]
+    for k in ("tiptron", "exor"):
+        assert pd[k]["gender"] == "N"
+        assert "genderRatio" not in pd[k]
+
+    move_names = json.loads(
+        (ANKIMON_DIR / "data_files" / "move_names.json").read_text()
+    )
+    assert move_names["hammerthrow"] == "Hammer Throw"
+
+    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text()
+    assert "getDiscoveredMariomonSpecies" in ankidex_js
+
+    schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+    out_off, adj_off = schema.validate_and_clamp(
+        {"misc.mariomon": False, "misc.active_region": "mushroom_kingdom"}
+    )
+    assert out_off["misc.active_region"] is None
+    assert adj_off
+
+    out_on, adj_on = schema.validate_and_clamp(
+        {"misc.mariomon": True, "misc.active_region": "mushroom_kingdom"}
+    )
+    assert out_on["misc.active_region"] == "mushroom_kingdom"
+    assert not adj_on
+
+
+def test_mariomon_mid_battle_form_abilities():
+    _ensure_mock_ankimon_env()
+    import importlib
+
+    for key in list(sys.modules):
+        if key == "Ankimon.poke_engine" or key.startswith("Ankimon.poke_engine."):
+            if isinstance(sys.modules.get(key), MagicMock):
+                sys.modules.pop(key, None)
+    for key in (
+        "Ankimon.functions.ankimon_hooks_to_poke_engine",
+        "Ankimon.services",
+        "Ankimon.pyobj.error_handler",
+    ):
+        if isinstance(sys.modules.get(key), MagicMock):
+            sys.modules.pop(key, None)
+
+    hooks = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    hooks._install_mariomon_form_abilities()
+
+    from Ankimon.poke_engine import constants
+    from Ankimon.poke_engine.find_state_instructions import (
+        get_state_instructions_from_move,
+    )
+    from Ankimon.poke_engine.objects import (
+        Pokemon,
+        Side,
+        State,
+        StateMutator,
+        TransposeInstruction,
+    )
+    from Ankimon.poke_engine.special_effects.abilities.before_move import (
+        ability_before_move,
+    )
+    from Ankimon.poke_engine.special_effects.abilities.on_switch_in import (
+        ability_on_switch_in,
+    )
+
+    def _make_mon(
+        mon_id,
+        level=50,
+        types=None,
+        hp=200,
+        maxhp=200,
+        ability="runaway",
+        stats=(100, 100, 100, 100, 100),
+    ):
+        atk, df, spa, spd, spe = stats
+        return Pokemon(
+            mon_id,
+            level,
+            types or ["normal"],
+            hp,
+            maxhp,
+            ability,
+            None,
+            atk,
+            df,
+            spa,
+            spd,
+            spe,
+            "serious",
+            (85, 85, 85, 85, 85, 85),
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+            [{"id": "tackle", "disabled": False, "current_pp": 35}],
+        )
+
+    def _make_state(user_mon, opp_mon, weather=None):
+        from collections import defaultdict
+
+        return State(
+            Side(user_mon, {}, (0, None), defaultdict(int), (0, None)),
+            Side(opp_mon, {}, (0, None), defaultdict(int), (0, None)),
+            weather,
+            None,
+            False,
+        )
+
+    # 1. Schooling: Fuzzy -> Fuzzy Swarm at >25% HP (Lv >= 20), back to Fuzzy at <=25% HP
+    fuzzy = _make_mon(
+        "fuzzy",
+        level=50,
+        types=["bug", "dark"],
+        hp=120,
+        maxhp=120,
+        ability="schooling",
+        stats=(30, 35, 30, 40, 60),
+    )
+    foe = _make_mon("goomba")
+    st_school = _make_state(fuzzy, foe)
+    mut = StateMutator(st_school)
+    instrs = ability_on_switch_in(
+        "schooling", st_school, constants.USER, fuzzy, constants.OPPONENT, foe
+    )
+    assert instrs is not None
+    mut.apply(instrs)
+    assert fuzzy.attack > 100 and fuzzy.defense > 100 and fuzzy.maxhp == 120
+    mut.reverse(instrs)
+    assert (fuzzy.attack, fuzzy.defense) == (30, 35)
+
+    fuzzy_low = _make_mon(
+        "fuzzy",
+        level=50,
+        types=["bug", "dark"],
+        hp=20,
+        maxhp=120,
+        ability="schooling",
+        stats=(140, 145, 140, 145, 60),
+    )
+    st_low = _make_state(fuzzy_low, foe)
+    instrs_low = ability_before_move(
+        "schooling",
+        st_low,
+        constants.USER,
+        {"id": "bite", "category": "physical"},
+        fuzzy_low,
+        foe,
+    )
+    assert instrs_low is not None
+    StateMutator(st_low).apply(instrs_low)
+    assert fuzzy_low.attack < 60 and fuzzy_low.defense < 65
+
+    fuzzy_lvl10 = _make_mon("fuzzy", level=10, hp=40, maxhp=40, ability="schooling")
+    assert (
+        ability_on_switch_in(
+            "schooling",
+            _make_state(fuzzy_lvl10, foe),
+            constants.USER,
+            fuzzy_lvl10,
+            constants.OPPONENT,
+            foe,
+        )
+        is None
+    )
+
+    # 2. Power Construct: Spoiler -> Super Sonic at <=50% HP once per battle
+    spoiler_hi = _make_mon(
+        "spoiler", level=50, hp=150, maxhp=150, ability="powerconstruct"
+    )
+    assert (
+        ability_before_move(
+            "powerconstruct",
+            _make_state(spoiler_hi, foe),
+            constants.USER,
+            {"id": "tackle", "category": "physical"},
+            spoiler_hi,
+            foe,
+        )
+        is None
+    )
+    spoiler_lo = _make_mon(
+        "spoiler",
+        level=50,
+        hp=70,
+        maxhp=150,
+        ability="powerconstruct",
+        stats=(150, 60, 140, 60, 230),
+    )
+    st_pc = _make_state(spoiler_lo, foe)
+    pc_instrs = ability_before_move(
+        "powerconstruct",
+        st_pc,
+        constants.USER,
+        {"id": "tackle", "category": "physical"},
+        spoiler_lo,
+        foe,
+    )
+    assert pc_instrs is not None
+    mut_pc = StateMutator(st_pc)
+    mut_pc.apply(pc_instrs)
+    assert "powerconstruct_transformed" in spoiler_lo.volatile_status
+    assert spoiler_lo.maxhp > 150 and spoiler_lo.hp > 70
+    assert (
+        ability_before_move(
+            "powerconstruct",
+            st_pc,
+            constants.USER,
+            {"id": "tackle", "category": "physical"},
+            spoiler_lo,
+            foe,
+        )
+        is None
+    )
+    mut_pc.reverse(pc_instrs)
+    assert spoiler_lo.maxhp == 150 and spoiler_lo.hp == 70
+    assert "powerconstruct_transformed" not in spoiler_lo.volatile_status
+
+    # 3. Forecast: Hammer Bro adapts types to Sun/Snow/Rain/Clear
+    hb = _make_mon("hammerbro", types=["normal"], ability="forecast")
+    for w, exp in (
+        (constants.SUN, ["fire"]),
+        (constants.SNOW, ["ice"]),
+        (constants.RAIN, ["flying"]),
+        (None, ["normal"]),
+    ):
+        st_fc = _make_state(hb, foe, weather=w)
+        fc_instrs = ability_on_switch_in(
+            "forecast", st_fc, constants.USER, hb, constants.OPPONENT, foe
+        )
+        if exp != hb.types:
+            assert fc_instrs is not None
+            StateMutator(st_fc).apply(fc_instrs)
+        assert hb.types == exp
+
+    # 4. Disguise on Uproot: absorbs first damaging hit with 1/8 maxHP chip
+    uproot = _make_mon(
+        "uproot", types=["grass", "dark"], hp=160, maxhp=160, ability="disguise"
+    )
+    attacker = _make_mon("goomba", types=["fire"], stats=(120, 80, 80, 80, 80))
+    fire_move = {
+        constants.ID: "flamethrower",
+        constants.NAME: "Flamethrower",
+        constants.TYPE: "fire",
+        constants.CATEGORY: constants.SPECIAL,
+        constants.BASE_POWER: 90,
+        constants.ACCURACY: 100,
+        constants.PRIORITY: 0,
+        constants.FLAGS: {},
+        constants.SECONDARY: None,
+        constants.TARGET: "normal",
+    }
+    st_dis = _make_state(attacker, uproot)
+    mut_dis = StateMutator(st_dis)
+    first_outcomes = get_state_instructions_from_move(
+        mut_dis,
+        fire_move,
+        {"id": "tackle", "category": "physical"},
+        constants.USER,
+        constants.OPPONENT,
+        True,
+        TransposeInstruction(1.0, [], False),
+    )
+    assert len(first_outcomes) == 1
+    mut_dis.apply(first_outcomes[0].instructions)
+    assert uproot.hp == 140  # 160 - 160 // 8
+    assert "disguise_busted" in uproot.volatile_status
+
+    # Second hit deals full damage (no longer blocked)
+    second_outcomes = get_state_instructions_from_move(
+        mut_dis,
+        fire_move,
+        {"id": "tackle", "category": "physical"},
+        constants.USER,
+        constants.OPPONENT,
+        True,
+        TransposeInstruction(1.0, [], False),
+    )
+    assert any(
+        instr[0] == constants.MUTATOR_DAMAGE and instr[2] > 20
+        for instr in second_outcomes[0].instructions
+    )
+
+    # Mold Breaker bypasses intact Disguise
+    uproot_fresh = _make_mon(
+        "uproot", types=["grass", "dark"], hp=160, maxhp=160, ability="disguise"
+    )
+    mb_atk = _make_mon(
+        "bowser", types=["fire"], ability="moldbreaker", stats=(120, 80, 80, 80, 80)
+    )
+    mb_outcomes = get_state_instructions_from_move(
+        StateMutator(_make_state(mb_atk, uproot_fresh)),
+        fire_move,
+        {"id": "tackle", "category": "physical"},
+        constants.USER,
+        constants.OPPONENT,
+        True,
+        TransposeInstruction(1.0, [], False),
+    )
+    assert any(
+        instr[0] == constants.MUTATOR_DAMAGE and instr[2] > 20
+        for instr in mb_outcomes[0].instructions
+    )
+
+    # Status move (e.g. Growl) does NOT bust Disguise
+    uproot_status = _make_mon(
+        "uproot", types=["grass", "dark"], hp=160, maxhp=160, ability="disguise"
+    )
+    status_move = dict(
+        fire_move,
+        **{
+            constants.ID: "growl",
+            constants.NAME: "Growl",
+            constants.TYPE: "normal",
+            constants.CATEGORY: constants.STATUS,
+            constants.BASE_POWER: 0,
+        },
+    )
+    status_outcomes = get_state_instructions_from_move(
+        StateMutator(_make_state(attacker, uproot_status)),
+        status_move,
+        {"id": "tackle", "category": "physical"},
+        constants.USER,
+        constants.OPPONENT,
+        True,
+        TransposeInstruction(1.0, [], False),
+    )
+    assert all("disguise_busted" not in str(o.instructions) for o in status_outcomes)
+
+
+def _with_clean_modules(fn):
+    """Run ``fn`` against a clean sys.modules snapshot so real imports never leak."""
+    saved = dict(sys.modules)
+    try:
+        return fn()
+    finally:
+        for key in list(sys.modules):
+            if key not in saved:
+                sys.modules.pop(key, None)
+        sys.modules.update(saved)
+
+
+def _install_web_shell_stubs(mock_pokemon_obj=True, mock_starter_window=True):
+    """Install minimal Qt/aqt stubs so item_window/shop_obj/pokemon_obj load headlessly."""
+    for mod_name in list(sys.modules):
+        if mod_name == "Ankimon" or mod_name.startswith("Ankimon."):
+            sys.modules.pop(mod_name, None)
+
+    for pkg in (
+        "Ankimon",
+        "Ankimon.functions",
+        "Ankimon.pyobj",
+        "Ankimon.ankimon_items_web",
+        "Ankimon.ankimon_profile_web",
+        "Ankimon.ankimon_sync",
+        "Ankimon.ankidex",
+        "Ankimon.classes",
+        "Ankimon.gui_classes",
+        "Ankimon.pokedex",
+    ):
+        mod = types.ModuleType(pkg)
+        mod.__path__ = [str(ANKIMON_SRC / pkg.replace(".", "/"))]
+        mod.__package__ = pkg
+        sys.modules[pkg] = mod
+
+    aqt = types.ModuleType("aqt")
+    aqt.__path__ = []
+    for cls_name in ("QDialog", "QVBoxLayout", "QWebEngineView", "QWebEnginePage"):
+        setattr(aqt, cls_name, type(cls_name, (), {}))
+    aqt.mw = MagicMock()
+
+    def _stub_qt_getattr(name):
+        if name[:1] == "Q":
+            return type(name, (), {})
+        return MagicMock()
+
+    aqt_qt = types.ModuleType("aqt.qt")
+    for name in (
+        "Qt",
+        "QUrl",
+        "QFrame",
+        "QWebEngineProfile",
+        "QGridLayout",
+        "QPixmap",
+    ):
+        setattr(aqt_qt, name, MagicMock())
+    aqt_qt.__getattr__ = _stub_qt_getattr
+    aqt_utils = types.ModuleType("aqt.utils")
+    aqt_utils.tooltip = MagicMock()
+    aqt_utils.showInfo = MagicMock()
+    aqt_utils.showWarning = MagicMock()
+    aqt_ops = types.ModuleType("aqt.operations")
+    aqt_ops.QueryOp = MagicMock()
+    sys.modules["aqt"] = aqt
+    sys.modules["aqt.qt"] = aqt_qt
+    sys.modules["aqt.utils"] = aqt_utils
+    sys.modules["aqt.operations"] = aqt_ops
+    sys.modules["aqt.gui_hooks"] = MagicMock()
+    sys.modules["aqt.theme"] = MagicMock()
+
+    pyqt6 = types.ModuleType("PyQt6")
+    pyqt6.__path__ = []
+    qt_core = types.ModuleType("PyQt6.QtCore")
+    qt_core.QObject = type("QObject", (), {})
+    qt_core.pyqtSignal = lambda *a, **k: MagicMock()
+
+    def _slot(*a, **k):
+        return lambda f: f
+
+    qt_core.pyqtSlot = _slot
+    qt_core.QTimer = MagicMock()
+    qt_core.QByteArray = MagicMock()
+    qt_core.QVariant = MagicMock()
+    qt_core.Qt = MagicMock()
+    qt_core.QUrl = MagicMock()
+    qt_core.__getattr__ = _stub_qt_getattr
+    qt_core.__all__ = []
+
+    qt_gui = types.ModuleType("PyQt6.QtGui")
+    for name in ("QColor", "QDesktopServices", "QIcon"):
+        setattr(qt_gui, name, MagicMock())
+    qt_gui.__getattr__ = _stub_qt_getattr
+    qt_gui.__all__ = []
+
+    qt_wc = types.ModuleType("PyQt6.QtWebChannel")
+    qt_wc.QWebChannel = MagicMock()
+
+    qt_widgets = types.ModuleType("PyQt6.QtWidgets")
+    for name in (
+        "QStackedWidget",
+        "QLabel",
+        "QPushButton",
+        "QVBoxLayout",
+        "QWidget",
+        "QHBoxLayout",
+        "QComboBox",
+        "QLineEdit",
+        "QScrollArea",
+        "QInputDialog",
+    ):
+        setattr(qt_widgets, name, type(name, (), {}))
+    qt_widgets.__getattr__ = _stub_qt_getattr
+    qt_widgets.__all__ = []
+
+    sys.modules["PyQt6"] = pyqt6
+    sys.modules["PyQt6.QtCore"] = qt_core
+    sys.modules["PyQt6.QtGui"] = qt_gui
+    sys.modules["PyQt6.QtWebChannel"] = qt_wc
+    sys.modules["PyQt6.QtWidgets"] = qt_widgets
+    sys.modules["PyQt6.QtMultimedia"] = MagicMock()
+    siblings = [
+        "Ankimon.pyobj.evolution_window",
+        "Ankimon.pyobj.pc_box",
+        "Ankimon.pyobj.InfoLogger",
+        "Ankimon.pyobj.error_handler",
+        "Ankimon.pyobj.settings",
+    ]
+    if mock_starter_window:
+        siblings.append("Ankimon.pyobj.starter_window")
+    if mock_pokemon_obj:
+        siblings.append("Ankimon.pyobj.pokemon_obj")
+    for sib in siblings:
+        if sib not in sys.modules:
+            sys.modules[sib] = MagicMock()
+
+
+def test_web_bag_escape_categorization():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        shop_obj = importlib.import_module("Ankimon.ankimon_items_web.shop_obj")
+        stub = types.SimpleNamespace(
+            item_window=types.SimpleNamespace(
+                hp_heal_items={"mushroom": 25},
+                fossil_pokemon={},
+                escape_items={
+                    "warp-pipe": True,
+                    "poke-doll": True,
+                    "smoke-ball": True,
+                    "fluffy-tail": True,
+                },
+                pokeball_chances={"smoke-ball": 1, "plumber-cap": 8},
+                evolution_items={"red-shell"},
+                ev_items={"hp-bean"},
+            )
+        )
+        cat = shop_obj.AnkimonItemsWeb._categorize
+        assert cat(stub, "warp-pipe", False) == "escape"
+        assert cat(stub, "poke-doll", False) == "escape"
+        assert cat(stub, "smoke-ball", False) == "escape"
+        assert cat(stub, "fluffy-tail", False) == "escape"
+        assert cat(stub, "plumber-cap", False) == "pokeball"
+        assert cat(stub, "red-shell", False) == "evolution"
+        assert cat(stub, "hp-bean", False) == "ev"
+        assert cat(stub, "goomba-boots", False) == "other"
+
+    _with_clean_modules(_run)
+    shop_js = (ANKIMON_DIR / "ankimon_items_web" / "shop.js").read_text("utf-8")
+    assert "escape: 'Escape'" in shop_js
+    assert "case 'escape': return 'Escape from Battle';" in shop_js
+    assert (
+        "item.category === 'escape'"
+        not in shop_js.split("function onUse", 1)[1].split("openPicker", 1)[0]
+    )
+
+
+def test_odyssey_capture_cap_bonuses():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        iw = importlib.import_module("Ankimon.pyobj.item_window")
+        fn = iw.ItemWindow.modified_pokeball_chances
+        db_stub = types.SimpleNamespace(get_all_pokemon_ids=lambda: {20010})
+        orig_db = iw.services.db
+        iw.services.db = db_stub
+        try:
+
+            def _win(enemy):
+                return types.SimpleNamespace(enemy_pokemon=enemy, logger=MagicMock())
+
+            water_bug = types.SimpleNamespace(
+                id=20015, type=["Water"], level=25, hp=50, max_hp=100
+            )
+            fire_hi = types.SimpleNamespace(
+                id=25, type=["Fire"], level=50, hp=100, max_hp=100
+            )
+            rock_lo = types.SimpleNamespace(
+                id=20010, type=["Rock"], level=20, hp=30, max_hp=100
+            )
+            dark_half = types.SimpleNamespace(
+                id=20050, type=["Dark"], level=40, hp=40, max_hp=100
+            )
+
+            assert fn(_win(water_bug), "pirate-cap", 12) == 22
+            assert fn(_win(fire_hi), "pirate-cap", 12) == 12
+            assert fn(_win(water_bug), "scuba-cap", 11) == 21
+            assert fn(_win(rock_lo), "scuba-cap", 11) == 11
+            assert fn(_win(water_bug), "party-cap", 12) == 22
+            assert fn(_win(fire_hi), "party-cap", 12) == 12
+            assert fn(_win(fire_hi), "football-cap", 13) == 23
+            assert fn(_win(water_bug), "football-cap", 13) == 13
+            assert fn(_win(dark_half), "sombrero-cap", 13) == 23
+            assert fn(_win(fire_hi), "sombrero-cap", 13) == 13
+            assert fn(_win(rock_lo), "explorer-cap", 10) == 20
+            assert fn(_win(fire_hi), "explorer-cap", 10) == 10
+            assert fn(_win(rock_lo), "cowboy-cap", 12) == 22
+            assert fn(_win(fire_hi), "cowboy-cap", 12) == 12
+            assert fn(_win(water_bug), "legacy-cap", 12) == 22
+            assert fn(_win(fire_hi), "legacy-cap", 12) == 12
+            assert fn(_win(dark_half), "fedora-cap", 11) == 21
+        finally:
+            iw.services.db = orig_db
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_mid_battle_form_sprite_resolution():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs(mock_pokemon_obj=False)
+        hooks = importlib.import_module(
+            "Ankimon.functions.ankimon_hooks_to_poke_engine"
+        )
+        pokemon_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+        resolve = hooks.resolve_mariomon_battle_form
+
+        # Schooling
+        assert resolve(
+            types.SimpleNamespace(
+                id="fuzzy",
+                ability="schooling",
+                level=30,
+                attack=95,
+                nature="serious",
+                evs=(0, 0, 0, 0, 0, 0),
+                volatile_status=set(),
+                types=["bug", "dark"],
+            )
+        ) == (20153, "fuzzyswarm")
+        assert resolve(
+            types.SimpleNamespace(
+                id="fuzzyswarm",
+                ability="schooling",
+                level=30,
+                attack=20,
+                nature="serious",
+                evs=(0, 0, 0, 0, 0, 0),
+                volatile_status=set(),
+                types=["bug", "dark"],
+            )
+        ) == (20023, "fuzzy")
+        # Power Construct & Disguise & Forecast
+        assert resolve(
+            types.SimpleNamespace(
+                id="spoiler",
+                ability="powerconstruct",
+                volatile_status={"powerconstruct_transformed"},
+            )
+        ) == (20162, "supersonic")
+        assert resolve(
+            types.SimpleNamespace(
+                id="uproot",
+                ability="disguise",
+                volatile_status={"disguise_busted"},
+            )
+        ) == (20158, "uprootnaked")
+        assert resolve(
+            types.SimpleNamespace(id="hammerbro", ability="forecast", types=["fire"])
+        ) == (20156, "hammerbrofire")
+        assert resolve(
+            types.SimpleNamespace(id="hammerbro", ability="forecast", types=["ice"])
+        ) == (20157, "hammerbroice")
+        assert resolve(
+            types.SimpleNamespace(id="hammerbro", ability="forecast", types=["flying"])
+        ) == (20155, "hammerbroboomerang")
+        assert (
+            resolve(
+                types.SimpleNamespace(
+                    id="hammerbro", ability="forecast", types=["normal"]
+                )
+            )
+            is None
+        )
+
+        captured_calls = []
+
+        def _fake_get_sprite_path(
+            side, stype, pkmn_id, shiny, gender, pokemon_name=None
+        ):
+            captured_calls.append((side, stype, pkmn_id, pokemon_name))
+            return f"/fake/{side}/{pkmn_id}.{stype}"
+
+        pokemon_mod.get_sprite_path = _fake_get_sprite_path
+        mon = pokemon_mod.PokemonObject(
+            type=["Grass", "Dark"],
+            name="Uproot",
+            id=20080,
+            shiny=False,
+            level=35,
+            ability="Disguise",
+            gender="M",
+            growth_rate="medium",
+            captured_date=None,
+            tier="Normal",
+            individual_id="test-uproot-1",
+        )
+        assert mon.get_sprite_path("front", "png") == "/fake/front/20080.png"
+        mon.battle_form_id = 20158
+        mon.battle_form_name = "uprootnaked"
+        assert mon.get_sprite_path("front", "png") == "/fake/front/20158.png"
+        assert captured_calls[-1] == ("front", "png", 20158, "uprootnaked")
+        mon.clear_battle_form()
+        assert mon.get_sprite_path("front", "png") == "/fake/front/20080.png"
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_missing_sprite_notice_and_settings_data():
+    import importlib
+    import tempfile
+
+    def _run():
+        _install_web_shell_stubs()
+        shop_obj = importlib.import_module("Ankimon.ankimon_items_web.shop_obj")
+        with tempfile.TemporaryDirectory(prefix="ankimon_sprite_notice_") as tmp:
+            fake_front = Path(tmp) / "front_default"
+            fake_front.mkdir(parents=True)
+            orig_front = shop_obj.resources.frontdefault
+            shop_obj.resources.frontdefault = fake_front
+            try:
+                assert shop_obj._has_mariomon_sprites() is False
+
+                saved_configs = []
+
+                class _SettingsStub:
+                    def __init__(self):
+                        self.config = {"misc.mariomon": False}
+
+                    def load_config(self):
+                        return dict(self.config)
+
+                    def set(self, k, v, overrides=None):
+                        self.config[k] = v
+
+                    def save_config(self, cfg, overrides=None):
+                        saved_configs.append(dict(cfg))
+
+                settings_stub = _SettingsStub()
+                win = types.SimpleNamespace(
+                    shop_manager=types.SimpleNamespace(settings_obj=settings_stub),
+                    _load_lang_json=lambda _name: {},
+                    _serialize_settings_list=lambda *a, **k: [],
+                    _serialize_chip_group=lambda *a, **k: {},
+                    _coerce_incoming=lambda old, new: bool(new),
+                    _apply_sprite_visibility=lambda _show: None,
+                    _refresh_reviewer_hotkeys=lambda _cfg: None,
+                    _refresh_native_windows=lambda: None,
+                )
+                data_missing = shop_obj.AnkimonItemsWeb.get_settings_data(win)
+                assert data_missing["mariomon_sprites_present"] is False
+
+                res = shop_obj.AnkimonItemsWeb.handle_save_settings(
+                    win,
+                    {"misc.mariomon": True},
+                )
+                assert res["ok"] is True
+                assert any("20001.png" in msg for msg in res.get("adjustments", []))
+
+                # Once 20001.png exists, flag flips True and no warning fires
+                (fake_front / "20001.png").write_bytes(b"png")
+                settings_stub.config["misc.mariomon"] = False
+                data_present = shop_obj.AnkimonItemsWeb.get_settings_data(win)
+                assert data_present["mariomon_sprites_present"] is True
+                res2 = shop_obj.AnkimonItemsWeb.handle_save_settings(
+                    win,
+                    {"misc.mariomon": True},
+                )
+                assert res2["ok"] is True
+                assert not res2.get("adjustments")
+            finally:
+                shop_obj.resources.frontdefault = orig_front
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_only_runs_starters_and_settings_guard():
+    import importlib
+
+    settings_src = (ANKIMON_DIR / "pyobj" / "settings_window.py").read_text("utf-8")
+    schema_src = (ANKIMON_DIR / "ankimon_items_web" / "settings_schema.py").read_text(
+        "utf-8"
+    )
+    assert "all_gen_setting_keys" in settings_src
+    assert "all_gen_setting_keys" in schema_src
+
+    def _run():
+        _install_web_shell_stubs(mock_starter_window=False)
+        ef = importlib.import_module("Ankimon.functions.encounter_functions")
+        sw = importlib.import_module("Ankimon.pyobj.starter_window")
+
+        orig_settings = ef.settings_obj
+        try:
+            ef.settings_obj = {
+                **{f"misc.gen{i}": False for i in range(1, 10)},
+                "misc.mariomon": True,
+            }
+            assert ef.check_id_ok(19) is False
+            assert ef.check_id_ok(20010) is True
+        finally:
+            ef.settings_obj = orig_settings
+
+        fake_sw = types.SimpleNamespace(
+            settings_obj={
+                **{f"misc.gen{i}": False for i in range(1, 10)},
+                "misc.mariomon": True,
+            },
+            current_gen=0,
+        )
+        fake_sw._is_starter_gen_enabled = lambda sid: (
+            sw.StarterWindow._is_starter_gen_enabled(fake_sw, sid)
+        )
+        water, fire, grass = sw.StarterWindow.get_starters_of_gen(fake_sw)
+        assert (water, fire, grass) == ("blooper", "bobomb", "piranhaplant")
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_signature_abilities_and_rex_wiggler_forms():
+    import importlib
+
+    pdex = json.loads((DATA_DIR / "pokedex.json").read_text("utf-8"))
+    assert pdex["antasma"]["abilities"] == {"0": "Bad Dreams"}
+
+    def _run():
+        _install_web_shell_stubs()
+        for k in list(sys.modules):
+            if k == "Ankimon.poke_engine" or k.startswith("Ankimon.poke_engine."):
+                sys.modules.pop(k, None)
+        hooks = importlib.import_module(
+            "Ankimon.functions.ankimon_hooks_to_poke_engine"
+        )
+        hooks._install_mariomon_form_abilities()
+
+        from Ankimon.poke_engine import constants
+        from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
+        from Ankimon.poke_engine.special_effects.abilities.before_move import (
+            ability_before_move,
+        )
+        from Ankimon.poke_engine.special_effects.abilities.end_of_turn import (
+            ability_end_of_turn,
+        )
+        from Ankimon.poke_engine.special_effects.abilities.modify_attack_being_used import (
+            ability_modify_attack_being_used,
+        )
+
+        # 1. Transmutate: Normal -> Psychic with 1.2x power
+        toady = Pokemon(
+            "toady",
+            50,
+            ["psychic", "flying"],
+            100,
+            100,
+            "transmutate",
+            None,
+            50,
+            60,
+            85,
+            80,
+            60,
+            "serious",
+            (0,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+        )
+        foe = Pokemon(
+            "goomba",
+            50,
+            ["normal"],
+            160,
+            160,
+            "runaway",
+            None,
+            80,
+            80,
+            80,
+            80,
+            80,
+            "serious",
+            (0,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+        )
+        normal_mv = {
+            constants.ID: "tackle",
+            constants.NAME: "Tackle",
+            constants.TYPE: "normal",
+            constants.CATEGORY: constants.PHYSICAL,
+            constants.BASE_POWER: 100,
+        }
+        mod_mv = ability_modify_attack_being_used(
+            "transmutate", normal_mv, normal_mv, toady, foe, True, None
+        )
+        assert mod_mv[constants.TYPE] == "psychic"
+        assert mod_mv[constants.BASE_POWER] == 120
+
+        # 2. Bad Dreams: 1/8 maxHP damage to sleeping foe (ignored if awake or Magic Guard)
+        antasma = Pokemon(
+            "antasma",
+            50,
+            ["dark"],
+            150,
+            150,
+            "baddreams",
+            None,
+            60,
+            70,
+            120,
+            70,
+            110,
+            "serious",
+            (0,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+        )
+        sleep_foe = Pokemon(
+            "goomba",
+            50,
+            ["normal"],
+            160,
+            160,
+            "runaway",
+            None,
+            80,
+            80,
+            80,
+            80,
+            80,
+            "serious",
+            (0,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            constants.SLEEP,
+            False,
+            set(),
+        )
+        from collections import defaultdict
+
+        st_bd = State(
+            Side(antasma, {}, (0, None), defaultdict(int), (0, None)),
+            Side(sleep_foe, {}, (0, None), defaultdict(int), (0, None)),
+            None,
+            None,
+            False,
+        )
+        bd_instr = ability_end_of_turn(
+            "baddreams", st_bd, constants.USER, antasma, constants.OPPONENT, sleep_foe
+        )
+        assert bd_instr == (constants.MUTATOR_DAMAGE, constants.OPPONENT, 20)
+        awake_foe = Pokemon(
+            "goomba",
+            50,
+            ["normal"],
+            160,
+            160,
+            "runaway",
+            None,
+            80,
+            80,
+            80,
+            80,
+            80,
+            "serious",
+            (0,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+        )
+        assert (
+            ability_end_of_turn(
+                "baddreams",
+                st_bd,
+                constants.USER,
+                antasma,
+                constants.OPPONENT,
+                awake_foe,
+            )
+            is None
+        )
+
+        # 3. Chaos Emeralds alias triggers Spoiler -> Super Sonic
+        spoiler = Pokemon(
+            "spoiler",
+            50,
+            ["electric", "fighting"],
+            70,
+            150,
+            "chaosemeralds",
+            None,
+            100,
+            70,
+            100,
+            70,
+            120,
+            "serious",
+            (85,) * 6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            False,
+            set(),
+        )
+        st_ce = State(
+            Side(spoiler, {}, (0, None), defaultdict(int), (0, None)),
+            Side(foe, {}, (0, None), defaultdict(int), (0, None)),
+            None,
+            None,
+            False,
+        )
+        ce_instrs = ability_before_move(
+            "chaosemeralds", st_ce, constants.USER, normal_mv, spoiler, foe
+        )
+        assert ce_instrs is not None
+        StateMutator(st_ce).apply(ce_instrs)
+        assert hooks.resolve_mariomon_battle_form(spoiler) == (20162, "supersonic")
+
+        # 4. Rex (Defeatist) & Wiggler (Anger Point) battle form resolution
+        assert hooks.resolve_mariomon_battle_form(
+            types.SimpleNamespace(id="rex", ability="defeatist", hp=50, maxhp=100)
+        ) == (20154, "rexsquished")
+        assert (
+            hooks.resolve_mariomon_battle_form(
+                types.SimpleNamespace(id="rex", ability="defeatist", hp=51, maxhp=100)
+            )
+            is None
+        )
+        assert hooks.resolve_mariomon_battle_form(
+            types.SimpleNamespace(
+                id="wiggler", ability="angerpoint", hp=100, maxhp=100, attack_boost=6
+            )
+        ) == (20159, "wigglerangry")
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_cries_and_discovery_map_prerequisites():
+    _ensure_mock_ankimon_env()
+    from Ankimon.functions.encounter_data import PREREQUISITES
+
+    # 1. Verify strict DAG across all PREREQUISITES (zero cycles) and Mariomon chains
+    assert PREREQUISITES[20146] == {20003, 20006, 20009}
+    assert PREREQUISITES[20149] == {20147, 20148}
+    assert PREREQUISITES[20150] == {20033, 20094}
+    assert PREREQUISITES[20152] == {20146, 20149, 20150, 20151}
+    for node_id in (20146, 20149, 20150, 20152):
+        assert node_id in PREREQUISITES
+
+    visiting = set()
+    visited = set()
+
+    def _dfs(nid):
+        if nid in visited:
+            return
+        assert nid not in visiting, f"Cycle detected at {nid}"
+        visiting.add(nid)
+        reqs = PREREQUISITES.get(nid)
+        if reqs:
+            deps = reqs[1] if isinstance(reqs, tuple) and reqs[0] == "OR" else reqs
+            for dep in deps:
+                _dfs(dep)
+        visiting.remove(nid)
+        visited.add(nid)
+
+    for key in PREREQUISITES:
+        _dfs(key)
+
+    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+    assert "MARIOMON_APEX_IDS" in ankidex_js
+    assert "MARIOMON_TARGET_IDS" in ankidex_js
+
+    # 2. If ROM cries were dumped locally, validate all 162 Ogg Vorbis files
+    sounds_dir = SPRITES_DIR / "sounds"
+    if (sounds_dir / "20001.ogg").is_file():
+        for pid in range(20001, 20163):
+            ogg = sounds_dir / f"{pid}.ogg"
+            assert ogg.is_file(), ogg
+            raw = ogg.read_bytes()
+            assert raw[:4] == b"OggS" and len(raw) > 1000, ogg
+
+
+def test_mariomon_flavor_text_cleanups_and_dex_denominator_gating():
+    flav = json.loads(
+        (ANKIMON_DIR / "ankidex" / "pokedex_flavor.json").read_text("utf-8")
+    )
+    for pid in range(20001, 20163):
+        txt = flav[str(pid)]
+        for bad in ("Mariomon Mariomon", "Theiving", "World 4 -1", "  "):
+            assert bad not in txt, f"{pid} still has {bad!r}: {txt}"
+
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        ef = importlib.import_module("Ankimon.functions.encounter_functions")
+        sim = importlib.import_module("Ankimon.pyobj.encounter_simulator_dialog")
+
+        fake_db = MagicMock(
+            get_all_pokemon_ids=MagicMock(return_value={1, 25}),
+            get_all_pokemon=MagicMock(return_value=[]),
+        )
+        orig_ef_db, orig_ef_settings = ef.services.db, ef.settings_obj
+        orig_sim_db, orig_sim_settings = sim.services.db, sim.services.settings
+        orig_tc, orig_tr, orig_mp = (
+            sim.services.trainer_card,
+            sim.services.tracker,
+            sim.services.main_pokemon,
+        )
+        try:
+            ef.services.db = fake_db
+            ef.settings_obj = {"misc.mariomon": False}
+            ep_off = ef.calculate_mastery_index_ep(0, 100, 1)
+
+            ef.settings_obj = {"misc.mariomon": True}
+            ep_on = ef.calculate_mastery_index_ep(0, 100, 1)
+            # With 2 vanilla caught: 2/1025 > 2/1177 -> higher EP when Mariomon is off
+            assert ep_off > ep_on
+
+            sim.services.db = fake_db
+            sim.services.trainer_card = types.SimpleNamespace(level=10)
+            sim.services.tracker = types.SimpleNamespace(get_total_reviews=lambda: 50)
+            sim.services.main_pokemon = types.SimpleNamespace(level=20)
+            sim.services.settings = {
+                "misc.mariomon": False,
+                "battle.daily_average": 100,
+                "misc.active_region": None,
+            }
+            bridge = sim.SimulatorBridge(None)
+            st_off = json.loads(bridge.get_initial_state())
+            assert st_off["mariomon_enabled"] is False
+            assert st_off["species_count_vanilla"] == 1025
+            assert st_off["species_count_mariomon"] == 1177
+            assert st_off["dex_completion"] == st_off["dex_completion_vanilla"]
+        finally:
+            ef.services.db, ef.settings_obj = orig_ef_db, orig_ef_settings
+            sim.services.db, sim.services.settings = orig_sim_db, orig_sim_settings
+            (
+                sim.services.trainer_card,
+                sim.services.tracker,
+                sim.services.main_pokemon,
+            ) = (
+                orig_tc,
+                orig_tr,
+                orig_mp,
+            )
+
+    _with_clean_modules(_run)
+
+
+def test_reviewer_hud_mariomon_gen_label_and_web_settings_gen_guard():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        rev = importlib.import_module("Ankimon.pyobj.reviewer_obj")
+        schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+
+        assert rev._format_generation_badge(20010, 9) == "(Mariomon)"
+        assert rev._format_generation_badge(20023, 9) == "(Mariomon)"
+        assert rev._format_generation_badge(25, 1) == "(Gen 1)"
+
+        all_off = {f"misc.gen{i}": False for i in range(1, 10)} | {
+            "misc.mariomon": False
+        }
+        orig_gen1 = {f"misc.gen{i}": (i == 1) for i in range(1, 10)} | {
+            "misc.mariomon": False
+        }
+        reverted, adj_reverted = schema.validate_and_clamp(dict(all_off), orig_gen1)
+        assert reverted["misc.gen1"] is True
+        assert any("At least one generation" in m for m in adj_reverted)
+
+        fallback, adj_fallback = schema.validate_and_clamp(dict(all_off), None)
+        assert fallback["misc.gen1"] is True
+        assert any("At least one generation" in m for m in adj_fallback)
+
+        mariomon_only = {f"misc.gen{i}": False for i in range(1, 10)} | {
+            "misc.mariomon": True
+        }
+        kept, adj_kept = schema.validate_and_clamp(dict(mariomon_only), orig_gen1)
+        assert kept["misc.mariomon"] is True
+        assert all(kept[f"misc.gen{i}"] is False for i in range(1, 10))
+        assert adj_kept == []
+
+    _with_clean_modules(_run)
+
+
+def test_play_sound_user_path_and_legacy_pokedex_mariomon():
+    import importlib
+    import tempfile
+
+    def _run():
+        _install_web_shell_stubs()
+        utils = importlib.import_module("Ankimon.utils")
+        ev_mod = importlib.import_module("Ankimon.events")
+        bus = ev_mod.events
+
+        with tempfile.TemporaryDirectory() as td:
+            sounds_dir = Path(td) / "sounds"
+            sounds_dir.mkdir(parents=True, exist_ok=True)
+            (sounds_dir / "20010.ogg").write_bytes(b"OggS-test")
+
+            orig_folder = utils.pkmnimgfolder
+            utils.pkmnimgfolder = Path(td)
+            bus.drain()
+            bus.enable()
+            try:
+                settings = {"audio.sounds": True, "audio.volume": 50}
+                utils.play_sound(20010, settings)
+                emitted = bus.drain()
+                assert any(
+                    e.get("type") == "sound"
+                    and e.get("kind") == "cry"
+                    and e.get("pokemon_id") == 20010
+                    for e in emitted
+                ), emitted
+
+                utils.play_sound(20999, settings)
+                assert bus.drain() == []
+            finally:
+                utils.pkmnimgfolder = orig_folder
+                bus.disable()
+                bus.drain()
+
+        names = json.loads(
+            (ANKIMON_DIR / "pokedex" / "pokemon_names.json").read_text("utf-8")
+        )
+        assert len(names) == 1177
+        assert names["20001"] == "Piranha Plant"
+        assert names["20010"] == "Goomba"
+        assert names["20152"] == "Tiptron"
+
+        pokedex_html = (ANKIMON_DIR / "pokedex" / "pokedex.html").read_text("utf-8")
+        assert 'urlParams.get("mariomon")' in pokedex_html
+        assert "20152" in pokedex_html
+
+        pokedex_obj_src = (ANKIMON_DIR / "pokedex" / "pokedex_obj.py").read_text(
+            "utf-8"
+        )
+        assert 'query.addQueryItem("mariomon"' in pokedex_obj_src
+
+    _with_clean_modules(_run)
+
+
+def test_mariomon_non_english_fallback_and_legacy_achievements_badges():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        pf = importlib.import_module("Ankimon.functions.pokedex_functions")
+
+        assert pf.get_pokemon_diff_lang_name(20010, 1) == "Goomba"
+        assert pf.get_pokemon_diff_lang_name(20153, 7) == "Fuzzy Swarm"
+        assert pf.get_pokemon_descriptions(20010, 5) != "Description not found."
+        assert (
+            pf.get_pokemon_diff_lang_name(999999, 1)
+            == "No Translation in this language"
+        )
+        assert pf.get_pokemon_descriptions(999999, 5) == "Description not found."
+
+        ach_html = (ANKIMON_DIR / "achievements" / "achievements.html").read_text(
+            "utf-8"
+        )
+        assert "../addon_sprites/badges/" in ach_html
+        assert "triedBundled" in ach_html
+
+        pdex = json.loads((DATA_DIR / "pokedex.json").read_text("utf-8"))
+        assert pdex["mawmaw"]["abilities"]["H"] == "Dragon's Maw"
+        assert pdex["strollinstu"]["name"] == "Strollin' Stu"
+        legacy_names = json.loads(
+            (ANKIMON_DIR / "pokedex" / "pokemon_names.json").read_text("utf-8")
+        )
+        assert legacy_names["20082"] == "Strollin' Stu"
+
+    _with_clean_modules(_run)
+
+
+if __name__ == "__main__":
+    _ensure_mock_ankimon_env()
+    test_default_flag_and_schema()
+    test_data_files_and_moves_integrity()
+    test_tiers_consistent_between_encounter_data_and_resources()
+    test_name_normalization_and_evolutions()
+    test_encounter_toggle_sprites_and_credits()
+    test_ankidex_gating_and_config_docs()
+    test_poke_engine_hammerthrow_registration()
+    test_mariomon_items_functionality_and_battle_scenes()
+    test_mariomon_trainer_sprites_and_profile_gating()
+    test_mariomon_held_items_and_poke_engine_effects()
+    test_mushroom_kingdom_region_boost_and_badges()
+    test_mariomon_local_back_and_gif_sprites()
+    test_mariomon_metadata_ankidex_and_disable_sync()
+    test_mariomon_mid_battle_form_abilities()
+    test_web_bag_escape_categorization()
+    test_odyssey_capture_cap_bonuses()
+    test_mariomon_mid_battle_form_sprite_resolution()
+    test_mariomon_missing_sprite_notice_and_settings_data()
+    test_mariomon_only_runs_starters_and_settings_guard()
+    test_mariomon_signature_abilities_and_rex_wiggler_forms()
+    test_mariomon_cries_and_discovery_map_prerequisites()
+    test_mariomon_flavor_text_cleanups_and_dex_denominator_gating()
+    test_reviewer_hud_mariomon_gen_label_and_web_settings_gen_guard()
+    test_play_sound_user_path_and_legacy_pokedex_mariomon()
+    test_mariomon_non_english_fallback_and_legacy_achievements_badges()
+    print("ALL MARIOMON INTEGRATION TESTS PASSED")

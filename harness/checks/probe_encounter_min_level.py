@@ -71,11 +71,26 @@ def _ancestry(encounters, driver):
     return 14
 
 
+def _is_mariomon_entry(entry):
+    sid = entry.get("species_id") or 0
+    aid = entry.get("actual_id") or 0
+    return (20001 <= sid <= 20162) or (20001 <= aid <= 20162)
+
+
 def _cached_species(encounters, driver):
     from Ankimon.functions.pokedex_functions import _load_pokedex_cache
 
     pokedex = _load_pokedex_cache()
-    assert len(pokedex) == BASELINE_SPECIES_COUNT, "Bundled Pokédex baseline changed"
+    vanilla_pokedex = {
+        name: entry for name, entry in pokedex.items() if not _is_mariomon_entry(entry)
+    }
+    mariomon_pokedex = {
+        name: entry for name, entry in pokedex.items() if _is_mariomon_entry(entry)
+    }
+    assert len(vanilla_pokedex) == BASELINE_SPECIES_COUNT, (
+        "Bundled Pokédex baseline changed"
+    )
+    assert len(mariomon_pokedex) == 162, "Mariomon Pokédex count changed"
     expected = {
         "Rattata": 1,
         "Pichu": 1,
@@ -111,8 +126,11 @@ def _cached_species(encounters, driver):
             assert actual == minimum, (name, minimum, actual)
         minimums = [
             [name, encounters.check_min_generate_level(name)]
-            for name in sorted(pokedex)
+            for name in sorted(vanilla_pokedex)
         ]
+        for name in sorted(mariomon_pokedex):
+            min_lv = encounters.check_min_generate_level(name)
+            assert isinstance(min_lv, int) and 1 <= min_lv <= 100, (name, min_lv)
     serialized = json.dumps(minimums, separators=(",", ":"), ensure_ascii=True).encode()
     digest = hashlib.sha256(serialized).hexdigest()
     assert digest == BASELINE_MINIMUMS_SHA256, (
