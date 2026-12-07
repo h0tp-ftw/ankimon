@@ -77,11 +77,18 @@ class CursorWrapper:
         return False
 
     def execute(self, *args, **kwargs):
-        self._cursor.execute(*args, **kwargs)
-        return self
+        return self._run("execute", args, kwargs)
 
     def executemany(self, *args, **kwargs):
-        self._cursor.executemany(*args, **kwargs)
+        return self._run("executemany", args, kwargs)
+
+    def _run(self, method, args, kwargs):
+        was_in_transaction = self._conn_wrapper._in_transaction()
+        try:
+            getattr(self._cursor, method)(*args, **kwargs)
+        except sqlite3.OperationalError as error:
+            self._conn_wrapper._drop_busy_implicit_transaction(was_in_transaction, error)
+            raise
         return self
 
     def __iter__(self):
@@ -92,6 +99,13 @@ class CursorWrapper:
 
     def __getattr__(self, name):
         return getattr(self._cursor, name)
+
+
+def _is_busy(error):
+    text = str(error).lower()
+    return isinstance(error, sqlite3.OperationalError) and (
+        "locked" in text or "busy" in text
+    )
 
 
 def _is_corruption(error):
@@ -280,11 +294,40 @@ class ConnectionWrapper:
                 fresh = self._db_mgr._get_connection()
             return fresh._leased_cursor(method, args, kwargs)
 
+    def _in_transaction(self):
+        try:
+            return self._conn.in_transaction
+        except sqlite3.Error:
+            return True  # Unknown state: leave it to the owner.
+
+    def _drop_busy_implicit_transaction(self, was_in_transaction, error):
+        """Roll back the transaction Python opened for a write that found the
+        save busy. Nothing ran in it, but in rollback-journal mode it keeps
+        the read lock its statement took, so another writer's commit (a
+        mobile Resolve All on its worker) would wait on it until that failed
+        too. A transaction someone else owns is left alone."""
+        if (
+            not was_in_transaction
+            and not self._txn_depth
+            and not self._disable_commit
+            and _is_busy(error)
+            and self._in_transaction()
+        ):
+            self._rollback_after_failure()
+
+    def _run_statement(self, method, args, kwargs):
+        was_in_transaction = self._in_transaction()
+        try:
+            return self._run_cursor_method(method, args, kwargs)
+        except sqlite3.OperationalError as error:
+            self._drop_busy_implicit_transaction(was_in_transaction, error)
+            raise
+
     def execute(self, *args, **kwargs):
-        return self._run_cursor_method("execute", args, kwargs)
+        return self._run_statement("execute", args, kwargs)
 
     def executemany(self, *args, **kwargs):
-        return self._run_cursor_method("executemany", args, kwargs)
+        return self._run_statement("executemany", args, kwargs)
 
     def cursor(self, *args, **kwargs):
         return self._run_cursor_method("cursor", args, kwargs)
@@ -1634,6 +1677,42 @@ class AnkimonDB:
             pokemon_data = dict(pokemon_data, hp_regen_at=clock)
         return pokemon_data
 
+    def _carry_evo_condition(self, cursor, pokemon_data):
+        """Never let a whole-record save lower a move-use evolution count.
+
+        Desktop turns and mobile replays add to the saved count in place, while
+        most saves write back a copy of the record taken earlier. When the saved
+        row is the same species and has counted further, keep its count; an
+        evolution changes the species and so still clears it. Write intent is
+        taken before the read, so no writer can commit in between and the read
+        never has to upgrade to a write lock. Only species that have a move-use
+        evolution pay for this.
+        """
+        try:
+            from ..functions.condition_evolutions import move_use_evolution
+
+            evolution = move_use_evolution(pokemon_data.get("id"))
+        except Exception:
+            return pokemon_data
+        if not isinstance(evolution, tuple):
+            return pokemon_data
+        cursor.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+        cursor.execute(
+            "SELECT data FROM captured_pokemon WHERE individual_id = ?",
+            (pokemon_data.get("individual_id"),),
+        )
+        row = cursor.fetchone()
+        stored = self._deobfuscate(row["data"]) if row else None
+        if not isinstance(stored, dict) or stored.get("evo_condition") is None:
+            return pokemon_data
+        count = self._evo_condition_count
+        if count(stored.get("id")) != count(pokemon_data.get("id")):
+            return pokemon_data
+        saved = count(stored["evo_condition"])
+        if saved > count(pokemon_data.get("evo_condition")):
+            pokemon_data = dict(pokemon_data, evo_condition=saved)
+        return pokemon_data
+
     def save_pokemon(
         self, pokemon_data: Dict[str, Any], *, accept_monthly_challenge=False
     ):
@@ -1652,6 +1731,7 @@ class AnkimonDB:
         cursor = conn.cursor()
 
         try:
+            pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
             # Check if pokemon already exists to preserve is_main flag
@@ -1738,9 +1818,11 @@ class AnkimonDB:
                     # evolution) would see a non-canonical stored row and
                     # reject an unchanged Pokémon.
                     pokemon = self._canonicalize_pokemon_hp(pokemon)
+                # individual_id is TEXT in the schema, but legacy records can
+                # hold it as a number inside their JSON.
                 if (
                     not isinstance(pokemon, dict)
-                    or pokemon.get("individual_id") != individual_id
+                    or str(pokemon.get("individual_id")) != str(individual_id)
                 ):
                     pokemon = None
                 yield pokemon
@@ -1786,7 +1868,7 @@ class AnkimonDB:
         """
         if (
             not individual_id
-            or expected_pokemon.get("individual_id") != individual_id
+            or str(expected_pokemon.get("individual_id")) != str(individual_id)
             or not isinstance(attacks, list)
             or len(attacks) > 4
             or not all(isinstance(move, str) for move in attacks)
@@ -1836,7 +1918,7 @@ class AnkimonDB:
                             stored_attacks = None
                     if (
                         current
-                        and current.get("individual_id") == individual_id
+                        and str(current.get("individual_id")) == str(individual_id)
                         and current.get("id") == expected_pokemon.get("id")
                         and canonical_pokemon_name(current.get("name"))
                         == canonical_pokemon_name(expected_pokemon.get("name"))
@@ -2085,6 +2167,7 @@ class AnkimonDB:
         try:
             cursor.execute(f"SAVEPOINT {savepoint}")
             savepoint_active = True
+            pokemon_data = self._carry_evo_condition(cursor, pokemon_data)
             pokemon_data = self._carry_rest_clock(cursor, pokemon_data)
             obfuscated_data = self._obfuscate(pokemon_data)
             cursor.execute("UPDATE captured_pokemon SET is_main = 0 WHERE is_main = 1")
@@ -2158,6 +2241,85 @@ class AnkimonDB:
         if hp is None:
             raise ValueError("current_hp must be an integer")
 
+        def patch(data):
+            data = self._canonicalize_pokemon_hp(data)
+            max_hp = self._derived_max_hp(data)
+            data["current_hp"] = max(0, hp if max_hp is None else min(hp, max_hp))
+            if max_hp is not None:
+                # A Pokémon starts resting when it is first hurt;
+                # regenerate_pokemon_hp() credits the time from here.
+                from ..functions.hp_recovery import keep_rest_clock
+
+                keep_rest_clock(data, max_hp)
+            return data
+
+        return isinstance(
+            self._patch_pokemon(individual_id, patch, wait_ms=wait_ms), dict
+        )
+
+    @staticmethod
+    def _evo_condition_count(value) -> int:
+        if isinstance(value, bool):
+            return 0
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    @classmethod
+    def add_evo_condition_to_record(cls, record, species_id, uses, *, limit=None):
+        """Add move uses to a record of ``species_id``; the new count or None.
+
+        A record of another species (it evolved, or the id was reused) is left
+        alone. ``limit`` caps the count, but never lowers a stored one.
+        """
+        if not isinstance(record, dict) or cls._evo_condition_count(
+            record.get("id")
+        ) != cls._evo_condition_count(species_id):
+            return None
+        stored = cls._evo_condition_count(record.get("evo_condition"))
+        count = stored + cls._evo_condition_count(uses)
+        if limit is not None:
+            count = max(stored, min(count, cls._evo_condition_count(limit)))
+        record["evo_condition"] = count
+        return count
+
+    def add_pokemon_evo_condition(
+        self, individual_id: str, species_id, uses: int, *, limit=None
+    ):
+        """Add move-use evolution progress without ever waiting.
+
+        Returns the saved count; ``None`` when there is no record of that
+        species to count against; ``False`` when the database is busy or a
+        transaction is open, so the caller can retry the same uses later.
+        """
+        result = {}
+
+        def patch(data):
+            count = self.add_evo_condition_to_record(
+                data, species_id, uses, limit=limit
+            )
+            if count is None:
+                return None
+            result["count"] = count
+            return data
+
+        patched = self._patch_pokemon(individual_id, patch)
+        if patched is False:
+            return False
+        return result.get("count") if isinstance(patched, dict) else None
+
+    def _patch_pokemon(self, individual_id, patch, *, wait_ms: int = 0):
+        """Apply ``patch(data) -> data`` to one saved Pokémon under write intent.
+
+        Returns the saved record. Returns ``None`` when there is no such record
+        or ``patch`` declines by returning None, and ``False`` (refused) rather
+        than waiting longer than ``wait_ms`` on a busy database or writing
+        inside a caller-owned transaction.
+        """
+        if not isinstance(individual_id, str) or not individual_id:
+            return None
+
         with self.lease_connection() as conn:
             raw = conn._conn
             if raw.in_transaction or conn._disable_commit:
@@ -2174,30 +2336,22 @@ class AnkimonDB:
                         (individual_id,),
                     ).fetchone()
                     if row is None:
-                        return False
+                        return None
                     data = self._deobfuscate(row["data"])
                     if not isinstance(data, dict):
                         raise ValueError(
                             f"Invalid saved Pokémon data for {individual_id}"
                         )
-                    data = self._canonicalize_pokemon_hp(data)
-                    max_hp = self._derived_max_hp(data)
-                    data["current_hp"] = max(
-                        0, hp if max_hp is None else min(hp, max_hp)
-                    )
-                    if max_hp is not None:
-                        # A Pokémon starts resting when it is first hurt;
-                        # regenerate_pokemon_hp() credits the time from here.
-                        from ..functions.hp_recovery import keep_rest_clock
-
-                        keep_rest_clock(data, max_hp)
+                    data = patch(data)
+                    if data is None:
+                        return None
                     cursor.execute(
                         "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
                         (self._obfuscate(data), individual_id),
                     )
                 raw.commit()
                 started = False
-                return True
+                return data
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return False

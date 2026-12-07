@@ -2051,6 +2051,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.friendship') as friendship, "
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
+            "json_extract(data, '$.evo_condition') as evo_condition, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2181,6 +2182,7 @@ class PokemonPC(QDialog):
                     "friendship": int(row["friendship"] or 0),
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
+                    "evo_condition": row["evo_condition"] or 0,
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
@@ -2415,6 +2417,7 @@ class PokemonPC(QDialog):
             nickname=pokemon.get("nickname"),
             individual_id=pokemon.get("individual_id"),
             pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+            evo_condition=pokemon.get("evo_condition", 0),
             everstone=pokemon.get("everstone", False),
             captured_date=pokemon.get("captured_date", "Missing"),
             language=int(self.settings.get("misc.language")),

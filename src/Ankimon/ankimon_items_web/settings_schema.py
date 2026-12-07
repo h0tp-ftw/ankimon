@@ -72,6 +72,7 @@ GROUPS = [
                     "Heal on Swap",
                     "HP Regeneration",
                     "Friendship & Time Evolution",
+                    "Count Misses for Move Evolutions",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
                     {

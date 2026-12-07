@@ -16,6 +16,7 @@ Behaviour under test is BRRRR_Experimental's, re-fit onto main's service seam:
 Runs Qt-free (venv_t1); heavy/aqt dependencies are stubbed in ``sys.modules``.
 """
 
+from copy import copy
 import csv
 import importlib.util
 import json
@@ -129,6 +130,39 @@ def _make_pokemon(PokemonObject, **overrides):
     )
     base.update(overrides)
     return PokemonObject(**base)
+
+
+def test_evo_condition_round_trips_in_record_data():
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    stantler = _make_pokemon(
+        PokemonObject, name="stantler", id=234, evo_condition=19
+    )
+
+    record = stantler.to_dict()
+    assert record["evo_condition"] == 19
+    assert list(record)[-1] == "evo_condition"
+    assert PokemonObject.from_dict(record).to_dict()["evo_condition"] == 19
+
+    refreshed = _make_pokemon(PokemonObject, name="stantler", id=234)
+    refreshed.update_stats(evo_condition=19)
+    assert refreshed.to_dict()["evo_condition"] == 19
+
+    # Only a Pokémon that has started counting carries the key at all.
+    assert "evo_condition" not in _make_pokemon(PokemonObject).to_dict()
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [({}, None), ({"evo_condition": "7"}, 7), ({"evo_condition": "bad"}, 0)],
+)
+def test_copying_a_team_member_loads_its_own_counter(stored, expected):
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    outgoing = _make_pokemon(PokemonObject, name="stantler", id=234, evo_condition=19)
+    incoming = copy(outgoing)
+    incoming.update_stats(individual_id="incoming", **stored)
+    assert incoming.evo_condition == expected
+    assert incoming.to_dict().get("evo_condition") == expected
+    assert outgoing.evo_condition == 19
 
 
 @pytest.mark.parametrize("hp", [None, 0, 7])
@@ -592,6 +626,46 @@ def test_update_main_pokemon_falls_back_to_id_lookup():
     try:
         ump.update_main_pokemon()
         assert calls["by_id"] == 1  # id-based lookup used as fallback
+    finally:
+        services.reset()
+
+
+@pytest.mark.parametrize("stored_count", [None, 7])
+def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
+    record = {
+        "id": 234,
+        "name": "stantler",
+        "individual_id": "incoming-stantler",
+        "level": 21,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    if stored_count is not None:
+        record["evo_condition"] = stored_count
+
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="stantler"
+    )
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    main_pokemon = _make_pokemon(
+        PokemonObject,
+        name="stantler",
+        id=234,
+        individual_id="previous-stantler",
+        evo_condition=19,
+    )
+
+    try:
+        refreshed, is_empty = ump.update_main_pokemon(main_pokemon)
+
+        assert is_empty is False
+        assert refreshed is main_pokemon
+        if stored_count is None:
+            assert main_pokemon.evo_condition is None
+            assert "evo_condition" not in main_pokemon.to_dict()
+        else:
+            assert main_pokemon.evo_condition == stored_count
     finally:
         services.reset()
 
