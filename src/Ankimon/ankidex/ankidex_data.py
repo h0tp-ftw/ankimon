@@ -138,6 +138,7 @@ def _empty_payload():
         "shinies": [],
         "seen": [],
         "encounterable": [],
+        "starters": [],
         "prerequisites": {},
         "prefs": {
             "viewMode": "grid",
@@ -266,6 +267,9 @@ def get_ankidex_data(db, settings, tracker=None):
         "shinies": shiny_owned_ids,
         "seen": list(seen_ids),
         "encounterable": list(encounterable_ids),
+        # Species the game treats as starters (base forms + evolutions); the
+        # Ankidex "Exclude Starters from progress" toggle filters these out.
+        "starters": list(encounter_data.STARTERS),
         "prerequisites": prereqs,
         "prefs": _prefs(settings),
         "i18n": _ankidex_i18n(

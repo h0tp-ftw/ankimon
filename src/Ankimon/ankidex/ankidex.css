@@ -2372,3 +2372,66 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 .detail-panel .hidden + .detail-close-global {
     display: none; /* Hide if no content is visible? No, we handle this in JS visibility */
 }
+
+/* "Exclude Starters from progress" toggle (Scope nav group) */
+.progress-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    background: transparent;
+    border: none;
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: var(--transition-fast);
+}
+
+.progress-toggle:hover {
+    background: var(--bg-card);
+    color: var(--text-bright);
+}
+
+.progress-toggle-label {
+    flex: 1;
+    line-height: 1.25;
+}
+
+.progress-toggle-track {
+    position: relative;
+    flex-shrink: 0;
+    width: 34px;
+    height: 20px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border-main);
+    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.progress-toggle-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.progress-toggle[aria-checked="true"] .progress-toggle-track {
+    background: var(--accent-blue);
+    border-color: var(--accent-blue);
+    box-shadow: 0 0 10px rgba(88, 166, 255, 0.35);
+}
+
+.progress-toggle[aria-checked="true"] .progress-toggle-knob {
+    transform: translateX(14px);
+    background: #fff;
+}

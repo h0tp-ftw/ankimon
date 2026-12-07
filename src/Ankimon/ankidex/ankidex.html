@@ -29,7 +29,7 @@
         }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ankidex.css?v=20260531">
+    <link rel="stylesheet" href="ankidex.css?v=20261207">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20260633">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -112,8 +112,12 @@
 
                 <div class="nav-group">
                     <label>Scope</label>
+                    <button id="exclude-starters" class="progress-toggle" type="button" role="switch" aria-checked="false" title="Exclude Starter Pokémon from all progress totals">
+                        <span class="progress-toggle-track"><span class="progress-toggle-knob"></span></span>
+                        <span class="progress-toggle-label">Exclude Starters from progress</span>
+                    </button>
                     <button class="nav-item active" data-scope="national">
-                        <img src="../user_files/sprites/items/poke-ball.png" class="nav-item-icon"> National Dex
+                        National Dex
                     </button>
                     <div id="gen-filters" class="sub-nav">
                         <!-- Gen items will be injected here -->

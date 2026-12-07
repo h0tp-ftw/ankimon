@@ -26,6 +26,7 @@ const state = {
     activeMode: "collection", // 'collection' or 'discovery'
     panelMode: "briefing", // 'details' or 'briefing'
     zoomLevel: 1, // Map zoom level
+    excludeStarters: false, // Exclude starters from all progress (Scope toggle)
   },
   visibleIds: [], // Currently filtered and sorted IDs
   counts: {
@@ -40,6 +41,7 @@ const state = {
     forms: {},
   },
   fullSpeciesMap: {}, // actual_id -> all species objects
+  starters: new Set(), // Species ids treated as starters (from encounter_data.STARTERS)
   mapDirty: false, // Flag to force map refresh
   isInitializing: false, // Guard against concurrent initializations
   mapRendered: false, // Track if map has been rendered at least once
@@ -85,6 +87,7 @@ window.initializeAnkidex = async function (data) {
   state.collection.shinies = new Set(data.shinies);
   state.collection.seen = new Set(data.seen);
   state.collection.encounterable = new Set(data.encounterable || []);
+  state.starters = new Set(data.starters || []);
   // Localized in-game text for the current language (empty for English).
   // { names:{id:str}, types:{English:str}, abilities:{slug:str},
   //   abilityDesc:{slug:str}, flavor:{speciesId:str} }
@@ -381,6 +384,27 @@ function setupEventListeners() {
     });
   });
 
+  const starterToggle = document.getElementById("exclude-starters");
+  if (starterToggle) {
+    starterToggle.addEventListener("click", () => {
+      state.ui.excludeStarters = !state.ui.excludeStarters;
+      starterToggle.setAttribute(
+        "aria-checked",
+        state.ui.excludeStarters ? "true" : "false",
+      );
+      refreshGenProgress();
+      // Drop the memoized values so both progress readouts recompute.
+      lastGlobalPct = -1;
+      lastGlobalCaught = -1;
+      lastGlobalSeen = -1;
+      lastMapPct = -1;
+      lastMapCaught = -1;
+      updateGlobalProgress();
+      state.mapDirty = true;
+      applyFiltersAndRender();
+    });
+  }
+
   document.getElementById("sort-mode").addEventListener("change", (e) => {
     state.ui.sortMode = e.target.value;
     applyFiltersAndRender();
@@ -650,6 +674,53 @@ function applyMapFilter() {
   });
 }
 
+// ---- Starter exclusion (Scope > "Exclude Starters from progress") ----
+// state.starters holds the species ids the game treats as starters (base forms
+// and their evolutions, from encounter_data.STARTERS).
+function isStarterSpecies(speciesId) {
+  return state.ui.excludeStarters && state.starters.has(speciesId);
+}
+
+function getGenProgress(gen) {
+  const total = new Set();
+  state.allPokemon.forEach((p) => {
+    if (p.species_id < gen.start || p.species_id > gen.end) return;
+    if (isStarterSpecies(p.species_id)) return;
+    total.add(p.species_id);
+  });
+  const caught = new Set();
+  state.collection.owned.forEach((id) => {
+    const p = state.speciesMap[id];
+    if (!p) return;
+    if (p.species_id < gen.start || p.species_id > gen.end) return;
+    if (isStarterSpecies(p.species_id)) return;
+    caught.add(p.species_id);
+  });
+  return { caught: caught.size, total: total.size };
+}
+
+function refreshGenProgress() {
+  document.querySelectorAll("#gen-filters .nav-item").forEach((btn) => {
+    const gen = GEN_RANGES.find((g) => g.id === parseInt(btn.dataset.scope, 10));
+    if (!gen) return;
+    const { caught, total } = getGenProgress(gen);
+    const pct = total > 0 ? (caught / total) * 100 : 0;
+    const countEl = btn.querySelector(".gen-count-mini");
+    const fillEl = btn.querySelector(".gen-progress-mini-fill");
+    if (countEl) countEl.textContent = `${caught}/${total}`;
+    if (fillEl) fillEl.style.width = `${pct}%`;
+  });
+}
+
+function getRegistryTotal() {
+  if (!state.ui.excludeStarters) return state.counts.total;
+  const excluded = new Set();
+  state.allPokemon.forEach((p) => {
+    if (state.starters.has(p.species_id)) excluded.add(p.species_id);
+  });
+  return Math.max(0, state.counts.total - excluded.size);
+}
+
 function renderSidebarFilters() {
   const genContainer = document.getElementById("gen-filters");
   genContainer.innerHTML = "";
@@ -692,6 +763,8 @@ function renderSidebarFilters() {
     genContainer.appendChild(btn);
   });
 
+  refreshGenProgress();
+
   const typeContainer = document.getElementById("type-filters");
   typeContainer.innerHTML = "";
   TYPES.forEach((type) => {
@@ -719,16 +792,16 @@ let lastGlobalCaught = -1;
 let lastGlobalSeen = -1;
 
 function updateGlobalProgress() {
-  const total = state.counts.total;
+  const total = getRegistryTotal();
   const caughtSpecies = new Set();
   const seenSpecies = new Set();
   state.collection.owned.forEach((id) => {
     const p = state.speciesMap[id];
-    if (p) caughtSpecies.add(p.species_id);
+    if (p && !isStarterSpecies(p.species_id)) caughtSpecies.add(p.species_id);
   });
   state.collection.seen.forEach((id) => {
     const p = state.allPokemon.find((x) => x.actual_id === id);
-    if (p) seenSpecies.add(p.species_id);
+    if (p && !isStarterSpecies(p.species_id)) seenSpecies.add(p.species_id);
   });
   const caughtCount = caughtSpecies.size;
   const seenCount = seenSpecies.size;
@@ -2176,6 +2249,7 @@ function updateMapProgress(nodes, chains, finalTargets) {
   // 1. Calculate node-based completion (the bar)
   Object.keys(nodes).forEach((idStr) => {
     const id = parseInt(idStr);
+    if (isStarterSpecies(id)) return;
     totalNodes++;
     if (state.collection.owned.has(resolveActualId(id))) caughtNodes++;
   });
