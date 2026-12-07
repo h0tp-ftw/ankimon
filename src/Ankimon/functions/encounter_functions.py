@@ -1272,6 +1272,7 @@ def new_pokemon(
         if _pkmn is not None:
             _pkmn.battle_form_id = None
             _pkmn.battle_form_name = None
+            _pkmn.battle_max_hp = None
 
     # Force HUD update on next card/refresh via the HUD leaf's public
     # invalidation method, so this call site never has to track the leaf's

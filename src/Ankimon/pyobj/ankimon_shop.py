@@ -144,19 +144,45 @@ class PokemonShopManager:
         return rng.sample(tm_pool, num_tms)
 
     def get_tm_pool(self) -> list[dict]:
-        # Cached: pokemon_tm_learnset.json is immutable at runtime, and this
-        # is on the hot path of the Items window's data fetch.
-        cached = getattr(self, "_tm_pool_cache", None)
-        if cached is not None:
-            return cached
+        # Cached per Mariomon setting: pokemon_tm_learnset.json is immutable at
+        # runtime, and this is on the hot path of the Items window's data fetch.
+        mariomon_on = (
+            bool(self.settings_obj.get("misc.mariomon"))
+            if getattr(self, "settings_obj", None) is not None
+            else False
+        )
+        cache = getattr(self, "_tm_pool_cache", None)
+        if not isinstance(cache, dict):
+            cache = {}
+            self._tm_pool_cache = cache
+        if mariomon_on in cache:
+            return cache[mariomon_on]
 
         with open(pokemon_tm_learnset_path, "r") as f:
             pokemon_tm_learnset = json.load(f)
 
+        mariomon_keys: set[str] = set()
+        if not mariomon_on:
+            from ..const import MARIOMON_MAX_ID, MARIOMON_MIN_ID
+            from ..functions.pokedex_functions import _load_pokedex_cache
+
+            pokedex = _load_pokedex_cache()
+            mariomon_keys = {
+                key
+                for key, entry in pokedex.items()
+                if isinstance(entry, dict)
+                and isinstance(entry.get("species_id"), int)
+                and MARIOMON_MIN_ID <= entry["species_id"] <= MARIOMON_MAX_ID
+            }
+
         def flatten(xss):
             return [x for xs in xss for x in xs]
 
-        all_tms = flatten(pokemon_tm_learnset.values())
+        all_tms = flatten(
+            moves
+            for species_key, moves in pokemon_tm_learnset.items()
+            if species_key not in mariomon_keys
+        )
         all_tms = set(all_tms)
         all_tms = list(
             {
@@ -171,5 +197,5 @@ class PokemonShopManager:
         # Ensure deterministic order
         all_tms.sort(key=lambda tm: tm["name"])
 
-        self._tm_pool_cache = all_tms
+        cache[mariomon_on] = all_tms
         return all_tms

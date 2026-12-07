@@ -477,26 +477,27 @@ def move_hit_probability(move, attacker, defender):
 def _install_mariomon_moves():
     """Register Mariomon-specific moves into the vendored poke_engine move table."""
     from ..poke_engine.data import all_move_json
+    from ..poke_engine.special_effects.moves import modify_move
 
-    if "hammerthrow" in all_move_json:
-        return
-    base = all_move_json.get("tailslap")
-    move = copy.deepcopy(base) if base is not None else {}
-    move.update(
-        id="hammerthrow",
-        name="Hammer Throw",
-        accuracy=85,
-        basePower=25,
-        category="physical",
-        flags={"protect": 1, "mirror": 1},
-        multihit=[2, 5],
-        pp=20,
-        priority=0,
-        secondary=None,
-        target="normal",
-        type="normal",
-    )
-    all_move_json["hammerthrow"] = move
+    if "hammerthrow" not in all_move_json:
+        base = all_move_json.get("tailslap")
+        move = copy.deepcopy(base) if base is not None else {}
+        move.update(
+            id="hammerthrow",
+            name="Hammer Throw",
+            accuracy=85,
+            basePower=25,
+            category="physical",
+            flags={"protect": 1, "mirror": 1},
+            multihit=[2, 5],
+            pp=20,
+            priority=0,
+            secondary=None,
+            target="normal",
+            type="normal",
+        )
+        all_move_json["hammerthrow"] = move
+    modify_move.move_lookup.setdefault("hammerthrow", modify_move.tailslap)
 
 
 _GOOMBA_BOOTS_HOLDERS = frozenset({"goomba", "goombastack"})
@@ -567,6 +568,30 @@ _MARIOMON_FORECAST_IDS = frozenset(
 )
 
 
+def extract_ivs_tuple(mon):
+    """Extract a 6-tuple of integer IVs from a ``PokemonObject`` or engine mon."""
+    raw_ivs = getattr(mon, "ivs", None)
+    if isinstance(raw_ivs, (tuple, list)) and len(raw_ivs) == 6:
+        return tuple(int(v) for v in raw_ivs)
+    iv_map = getattr(mon, "iv", None)
+    if isinstance(iv_map, dict):
+        return tuple(
+            31 if iv_map.get(stat) is None else int(iv_map.get(stat))
+            for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        )
+    return (31, 31, 31, 31, 31, 31)
+
+
+def _side_ivs_from_state(state, side, pokemon):
+    raw_ivs = getattr(pokemon, "ivs", None)
+    if isinstance(raw_ivs, (tuple, list)) and len(raw_ivs) == 6:
+        return tuple(int(v) for v in raw_ivs)
+    side_ivs = getattr(state, "_ankimon_side_ivs", None)
+    if isinstance(side_ivs, dict) and side in side_ivs:
+        return side_ivs[side]
+    return (31, 31, 31, 31, 31, 31)
+
+
 def _mariomon_schooling_forms():
     return {
         "fuzzy": {
@@ -634,6 +659,7 @@ def _install_mariomon_form_abilities():
         new_stats = calculate_stats(
             _MARIOMON_SCHOOLING_FORMS[target_form],
             pokemon.level,
+            ivs=_side_ivs_from_state(state, side, pokemon),
             nature=pokemon.nature,
             evs=pokemon.evs,
         )
@@ -670,6 +696,7 @@ def _install_mariomon_form_abilities():
         new_stats = calculate_stats(
             _MARIOMON_SUPERSONIC_BASE_STATS,
             pokemon.level,
+            ivs=_side_ivs_from_state(state, side, pokemon),
             nature=pokemon.nature,
             evs=pokemon.evs,
         )
@@ -868,31 +895,65 @@ def _install_mariomon_form_abilities():
                 return outcomes
 
             prefix_len = len(instructions.instructions)
+            blocked_defender_mutators = {
+                constants.MUTATOR_DAMAGE,
+                constants.MUTATOR_APPLY_STATUS,
+                constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                constants.MUTATOR_BOOST,
+                constants.MUTATOR_UNBOOST,
+                constants.MUTATOR_CHANGE_ITEM,
+                constants.MUTATOR_CHANGE_TYPE,
+            }
             patched = []
-            busted_pct = 0.0
+            disguise_outcomes = []
             for outcome in outcomes:
+                post = outcome.instructions[prefix_len:]
                 hit_defender = any(
                     instr[0] == constants.MUTATOR_DAMAGE
                     and instr[1] == defender
                     and instr[2] > 0
-                    for instr in outcome.instructions[prefix_len:]
+                    for instr in post
                 )
                 if not hit_defender:
                     patched.append(outcome)
                     continue
-                busted_pct += outcome.percentage
-            if busted_pct > 0.0:
-                new_instrs = list(instructions.instructions)
-                new_instrs.append((constants.MUTATOR_DAMAGE, defender, chip))
-                new_instrs.append(
-                    (
-                        constants.MUTATOR_APPLY_VOLATILE_STATUS,
-                        defender,
-                        "disguise_busted",
+                kept_post = [
+                    instr
+                    for instr in post
+                    if not (
+                        len(instr) >= 2
+                        and instr[1] == defender
+                        and instr[0] in blocked_defender_mutators
                     )
+                ]
+                new_instrs = (
+                    list(instructions.instructions)
+                    + kept_post
+                    + [
+                        (constants.MUTATOR_DAMAGE, defender, chip),
+                        (
+                            constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                            defender,
+                            "disguise_busted",
+                        ),
+                    ]
                 )
-                patched.insert(0, TransposeInstruction(busted_pct, new_instrs, False))
-            return patched
+                merged = False
+                for existing in disguise_outcomes:
+                    if (
+                        existing.frozen == outcome.frozen
+                        and existing.instructions == new_instrs
+                    ):
+                        existing.percentage += outcome.percentage
+                        merged = True
+                        break
+                if not merged:
+                    disguise_outcomes.append(
+                        TransposeInstruction(
+                            outcome.percentage, new_instrs, outcome.frozen
+                        )
+                    )
+            return disguise_outcomes + patched
 
         resolve_with_uproot_disguise._ankimon_uproot_disguise = True
         find_state_instructions.get_state_instructions_from_move = (
@@ -900,7 +961,7 @@ def _install_mariomon_form_abilities():
         )
 
 
-def resolve_mariomon_battle_form(engine_mon):
+def resolve_mariomon_battle_form(engine_mon, ivs=None):
     """Return ``(dex_id, identifier)`` if ``engine_mon`` is in a Mariomon battle form."""
     if engine_mon is None:
         return None
@@ -924,9 +985,15 @@ def resolve_mariomon_battle_form(engine_mon):
     ):
         from ..poke_engine.helpers import calculate_stats
 
+        resolved_ivs = (
+            tuple(int(v) for v in ivs)
+            if isinstance(ivs, (tuple, list)) and len(ivs) == 6
+            else extract_ivs_tuple(engine_mon)
+        )
         solo_atk = calculate_stats(
             _mariomon_schooling_forms()["fuzzy"],
             engine_mon.level,
+            ivs=resolved_ivs,
             nature=getattr(engine_mon, "nature", "serious"),
             evs=getattr(engine_mon, "evs", (0, 0, 0, 0, 0, 0)),
         )[constants.ATTACK]
@@ -1938,6 +2005,11 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     state._ankimon_main_individual_id = getattr(main_pokemon, "individual_id", None)
     state._ankimon_main_stats = dict(main_pokemon.stats)
     state._ankimon_equipped_item = equipped_item
+    side_ivs = dict(getattr(state, "_ankimon_side_ivs", None) or {})
+    side_ivs[constants.USER] = extract_ivs_tuple(main_pokemon)
+    if not same_encounter or constants.OPPONENT not in side_ivs:
+        side_ivs[constants.OPPONENT] = extract_ivs_tuple(enemy_pokemon)
+    state._ankimon_side_ivs = side_ivs
     before_entry = copy.deepcopy(state) if entry_changes is not None else None
     _apply_switch_in_effects(StateMutator(state), both_enter=not same_encounter)
     if before_entry is not None:
@@ -2117,7 +2189,7 @@ class _AnkimonEngineState(State):
     __slots__ = (
         "_ankimon_main_individual_id", "_ankimon_main_stats",
         "_ankimon_equipped_item", "_ankimon_bench_items", "_ankimon_enemy_key",
-        "_ankimon_booster_sides",
+        "_ankimon_booster_sides", "_ankimon_side_ivs",
     )
 
 
@@ -2138,8 +2210,21 @@ def sync_active_pokemon_hp(state, main_pokemon):
         return False
     if max_hp < 1:
         return False
-    state.user.active.maxhp = max_hp
-    state.user.active.hp = max(0, min(current_hp, max_hp))
+    effective_max_hp = max_hp
+    if "powerconstruct_transformed" in getattr(
+        state.user.active, "volatile_status", ()
+    ):
+        battle_max = getattr(main_pokemon, "battle_max_hp", None)
+        candidates = [max_hp, int(state.user.active.maxhp)]
+        if (
+            isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > 0
+        ):
+            candidates.append(battle_max)
+        effective_max_hp = max(candidates)
+    state.user.active.maxhp = effective_max_hp
+    state.user.active.hp = max(0, min(current_hp, effective_max_hp))
     return True
 
 
@@ -2225,7 +2310,10 @@ def sync_active_pokemon_stats(state, main_pokemon):
                 break
         for stat, field in stat_fields:
             setattr(active, field, getattr(active, field) + deltas[stat])
-    active.maxhp = main_pokemon.max_hp
+    if "powerconstruct_transformed" in active.volatile_status:
+        active.maxhp = max(main_pokemon.max_hp, int(getattr(active, "maxhp", 0) or 0))
+    else:
+        active.maxhp = main_pokemon.max_hp
     active.hp = min(active.hp, active.maxhp)
     active.level = main_pokemon.level
     active.nature = main_pokemon.nature

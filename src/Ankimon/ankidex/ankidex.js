@@ -193,6 +193,7 @@ window.initializeAnkidex = async function (data) {
     await loadSpeciesData();
     await loadFlavorData();
     await loadAbilityData();
+    rebuildVisibleCatalog();
     setupEventListeners();
     applyInitialUIState();
   } else {
@@ -1554,7 +1555,11 @@ function renderEvolution(p) {
   let root = p;
   const findNode = (name) => {
     const norm = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return state.allPokemon.find(
+    const source =
+      state.rawAllPokemon && state.rawAllPokemon.length > 0
+        ? state.rawAllPokemon
+        : state.allPokemon;
+    return source.find(
       (x) => (x._enName || x.name).toLowerCase().replace(/[^a-z0-9]/g, "") === norm,
     );
   };
@@ -2285,7 +2290,7 @@ function updateMapProgress(nodes, chains, finalTargets) {
   // We count the actual number of visual groups created by the layout engine.
   // This reliably gives us the 17 distinct chains visible on the map.
   const visualChains = Object.keys(chains).filter((gk) => gk !== "independent");
-  const totalChains = 17;
+  const totalChains = visualChains.length;
 
   // For completion, we count how many of these groups have their target caught.
   let completedChains = 0;
@@ -2293,7 +2298,10 @@ function updateMapProgress(nodes, chains, finalTargets) {
     const groupIds = chains[gk].ids;
     const isDone = groupIds.some(
       (id) =>
-        (APEX_IDS.has(id) || TARGET_IDS.has(id)) &&
+        (APEX_IDS.has(id) ||
+          TARGET_IDS.has(id) ||
+          (state.mariomonEnabled &&
+            (MARIOMON_APEX_IDS.has(id) || MARIOMON_TARGET_IDS.has(id)))) &&
         state.collection.owned.has(resolveActualId(id)),
     );
     if (isDone) completedChains++;

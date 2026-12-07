@@ -26,6 +26,7 @@ from .utils import (
 )
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
+    extract_ivs_tuple,
     pending_two_turn_moves,
     resolve_mariomon_battle_form,
     simulate_battle_with_poke_engine,
@@ -158,9 +159,11 @@ def _credit_rest_to_active(main_pokemon, state):
             str(individual_id), now=now, heal=regenerates(settings_obj)
         ).get(str(individual_id), 0)
         if isinstance(gained, int) and gained > 0:
-            healed = min(
-                int(main_pokemon.max_hp), int(main_pokemon.current_hp) + gained
+            effective_max = max(
+                int(main_pokemon.max_hp),
+                int(getattr(main_pokemon, "battle_max_hp", None) or 0),
             )
+            healed = min(effective_max, int(main_pokemon.current_hp) + gained)
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
@@ -454,6 +457,7 @@ def on_review_card(*args):
             if lost_turn_to_swap:
                 main_pokemon.battle_form_id = None
                 main_pokemon.battle_form_name = None
+                main_pokemon.battle_max_hp = None
                 user_attack = "splash"
             else:
                 user_attack = user_forced or random.choice(
@@ -551,9 +555,13 @@ def on_review_card(*args):
                 (main_pokemon, s.new_state.user.active),
                 (enemy_pokemon, s.new_state.opponent.active),
             ):
-                _form = resolve_mariomon_battle_form(_eng)
+                _form = resolve_mariomon_battle_form(_eng, ivs=extract_ivs_tuple(_mon))
                 _mon.battle_form_id = _form[0] if _form else None
                 _mon.battle_form_name = _form[1] if _form else None
+                if "powerconstruct_transformed" in getattr(_eng, "volatile_status", ()):
+                    _mon.battle_max_hp = int(_eng.maxhp)
+                else:
+                    _mon.battle_max_hp = None
 
             enemy_status_changed, main_status_changed = update_pokemon_battle_status(
                 battle_info, enemy_pokemon, main_pokemon

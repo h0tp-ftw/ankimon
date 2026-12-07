@@ -1198,34 +1198,8 @@ class PokemonPC(QDialog):
         self.type_combo.setCurrentIndex(prev_idx)
         self.type_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
         # Generation filtering
-        prev_idx = (
-            self.generation_combo.currentIndex()
-            if self.generation_combo is not None
-            else 0
-        )
         self.generation_combo = QComboBox()
-        self.generation_combo.addItem("All gens")
-        show_mariomon_gen = bool(self.settings.get("misc.mariomon", False))
-        if not show_mariomon_gen and services.db is not None:
-            try:
-                row = services.db.execute(
-                    "SELECT 1 FROM captured_pokemon WHERE pokedex_id BETWEEN 20001 AND 20162 LIMIT 1"
-                ).fetchone()
-                show_mariomon_gen = row is not None
-            except Exception:
-                pass
-        raw_gen_ids = _const_gen_ids if isinstance(_const_gen_ids, dict) else {}
-        gen_items = (
-            [f"Gen {k.split('_')[1]}" for k in raw_gen_ids]
-            if raw_gen_ids
-            else [f"Gen {i}" for i in range(1, 10, 1)]
-        )
-        if show_mariomon_gen:
-            gen_items.append("Mariomon")
-        self.generation_combo.addItems(gen_items)
-        if prev_idx >= self.generation_combo.count():
-            prev_idx = 0
-        self.generation_combo.setCurrentIndex(prev_idx)
+        self._populate_generation_combo()
         self.generation_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
         # Tier filtering
         prev_idx = self.tier_combo.currentIndex() if self.tier_combo is not None else 0
@@ -1486,6 +1460,9 @@ class PokemonPC(QDialog):
         """
         if not is_alive(self.pokemon_grid):
             return
+
+        if is_alive(self.generation_combo):
+            self._populate_generation_combo()
 
         self._pokemon_cache = None  # Invalidate database cache
         clear_layout(self.pokemon_grid)
@@ -1921,6 +1898,44 @@ class PokemonPC(QDialog):
         new_rows = max(1, (vh + spacing) // (slot + spacing))
 
         return int(new_cols), int(new_rows)
+
+    def _populate_generation_combo(self):
+        """Sync generation filter options with settings and caught Mariomon."""
+        if self.generation_combo is None:
+            return
+        show_mariomon_gen = bool(self.settings.get("misc.mariomon", False))
+        if not show_mariomon_gen and services.db is not None:
+            try:
+                row = services.db.execute(
+                    "SELECT 1 FROM captured_pokemon WHERE pokedex_id BETWEEN 20001 AND 20162 LIMIT 1"
+                ).fetchone()
+                show_mariomon_gen = row is not None
+            except Exception:
+                pass
+        raw_gen_ids = _const_gen_ids if isinstance(_const_gen_ids, dict) else {}
+        gen_items = (
+            [f"Gen {k.split('_')[1]}" for k in raw_gen_ids]
+            if raw_gen_ids
+            else [f"Gen {i}" for i in range(1, 10, 1)]
+        )
+        desired_items = ["All gens"] + gen_items + (["Mariomon"] if show_mariomon_gen else [])
+        existing_items = [
+            self.generation_combo.itemText(i)
+            for i in range(self.generation_combo.count())
+        ]
+        if existing_items == desired_items:
+            return
+        selected_text = self.generation_combo.currentText()
+        self.generation_combo.blockSignals(True)
+        try:
+            self.generation_combo.clear()
+            self.generation_combo.addItems(desired_items)
+            if selected_text in desired_items:
+                self.generation_combo.setCurrentIndex(desired_items.index(selected_text))
+            else:
+                self.generation_combo.setCurrentIndex(0)
+        finally:
+            self.generation_combo.blockSignals(False)
 
     def refresh_gui(self):
         """

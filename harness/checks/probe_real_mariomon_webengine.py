@@ -19,6 +19,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from unittest.mock import patch
 
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 os.environ.setdefault(
@@ -202,7 +203,9 @@ def _run(tmp_path: Path) -> int:
             iv={"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
         )
         driver.services.tracker.battlescene_file = "mariomon_world1_pkmnbattlescene.png"
-        driver.answer("good")
+        turn_events = driver.answer("good")
+        turn_errors = [e for e in turn_events if e.get("type") == "error"]
+        assert not turn_errors, turn_errors
         assert main_mon.battle_form_id == 20153, main_mon.battle_form_id
         assert str(main_mon.get_sprite_path("back", "png")).endswith("20153.png")
 
@@ -270,7 +273,31 @@ def _run(tmp_path: Path) -> int:
         )
         assert bag_shot is not None
 
-        # 6. AnkiDex: verify Mariomon tab renders entries
+        prev_enemy_token = getattr(enemy_mon, "_ankimon_encounter_token", None)
+        driver.drain_events()
+        with patch.object(driver.services.logger, "log_and_showinfo") as escape_logged:
+            _run_javascript(
+                items_page,
+                "document.querySelector('.det-action-btn.use').click()",
+            )
+            assert _wait_until(
+                lambda: (
+                    (driver.services.db.get_item("warp-pipe") or {}).get(
+                        "quantity", 0
+                    )
+                    == 0
+                    and getattr(enemy_mon, "_ankimon_encounter_token", None)
+                    is not prev_enemy_token
+                )
+            )
+        assert escape_logged.called
+        assert "escaped" in escape_logged.call_args[0][1].lower()
+        escape_events = driver.drain_events()
+        assert any(e.get("type") == "encounter" for e in escape_events), escape_events
+        escape_errors = [e for e in escape_events if e.get("type") == "error"]
+        assert not escape_errors, escape_errors
+
+        # 6. AnkiDex: verify Mariomon tab renders Mariomon entries and excludes vanilla
         window.load_screen(SCREEN_ANKIDEX)
         _capture_js_errors()
         dex_page = window.webview_ankidex.page()
@@ -290,7 +317,15 @@ def _run(tmp_path: Path) -> int:
             lambda: bool(
                 _run_javascript(
                     dex_page,
-                    "document.querySelectorAll('#pokemon-grid .pokemon-card').length > 0",
+                    """
+                    (() => {
+                        const cards = Array.from(document.querySelectorAll('#pokemon-grid .pokemon-card'));
+                        if (!cards.length) return false;
+                        const hasPiranha = cards.some(c => Number(c.dataset.id) === 20001);
+                        const allMariomon = cards.every(c => Number(c.dataset.id) >= 20001);
+                        return hasPiranha && allMariomon;
+                    })()
+                    """,
                 )
             )
         )
@@ -364,7 +399,12 @@ def _run(tmp_path: Path) -> int:
                     (() => {
                         const chip = document.querySelector('.setting-chip[data-key="misc.mariomon"]');
                         const opt = document.querySelector('.setting-row[data-key="misc.active_region"] option[value="mushroom_kingdom"]');
-                        return Boolean(chip && chip.classList.contains('active') && opt && !opt.disabled);
+                        const sel = opt && opt.closest('select');
+                        return Boolean(
+                            chip && chip.classList.contains('active')
+                            && opt && !opt.disabled
+                            && sel && sel.value === 'mushroom_kingdom'
+                        );
                     })()
                     """,
                 )

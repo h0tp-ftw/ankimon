@@ -535,8 +535,13 @@ class ItemWindow(QWidget):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
-                self.Handle_Pokeball(name)
-                return {"ok": True, "message": f"Threw {name}."}
+                target_name = getattr(self.enemy_pokemon, "name", "Pokémon")
+                if self.Handle_Pokeball(name):
+                    return {"ok": True, "message": f"Caught {target_name} with {name}!"}
+                return {
+                    "ok": False,
+                    "message": f"Could not catch {target_name} with {name}.",
+                }
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(name)
                 return {"ok": True, "message": ""}
@@ -843,29 +848,95 @@ class ItemWindow(QWidget):
         )
         return True
 
-    def Handle_Pokeball(self, item_name: str):
-        # Check if the item exists in the pokeball chances
-        if item_name in self.pokeball_chances:
-            catch_chance = self.pokeball_chances[item_name]
-            catch_chance = self.modified_pokeball_chances(item_name, catch_chance)
-
-            # Simulate catching the Pokémon based on the catch chance
-            if random.randint(1, 100) <= catch_chance:
-                # Pokémon caught successfully
-                self.logger.log_and_showinfo(
-                    "info", f"{item_name} successfully caught the Pokémon!"
-                )
-                self.delete_item(item_name)  # Delete the Poké Ball after use
-            else:
-                # Pokémon was not caught
-                self.logger.log_and_showinfo(
-                    "info", f"{item_name} failed to catch the Pokémon."
-                )
-                self.delete_item(item_name)  # Still delete the Poké Ball after use
-        else:
+    def Handle_Pokeball(self, item_name: str) -> bool:
+        """Consume one ball/cap and attempt to recruit the active wild encounter."""
+        if item_name not in self.pokeball_chances:
             self.logger.log_and_showinfo(
                 "error", f"{item_name} is not a valid Poké Ball!"
             )
+            return False
+
+        if self._item_action_in_progress:
+            return False
+
+        tracker = services.tracker
+        db = services.db
+        enemy = getattr(self, "enemy_pokemon", None)
+        if enemy is None or tracker is None or db is None:
+            self.logger.log_and_showinfo(
+                "error", "No active encounter is available to catch."
+            )
+            return False
+
+        if getattr(tracker, "caught", 0) > 0:
+            self.logger.log_and_showinfo(
+                "info", "This wild Pokémon was already caught."
+            )
+            return False
+
+        from ..functions.encounter_functions import catch_pokemon, new_pokemon
+        from ..battle_loop import _resolve_main_faint_for_enemy
+
+        self._item_action_in_progress = True
+        try:
+            item = db.get_item(item_name)
+            if not item or not self._consume_one(item_name):
+                return False
+
+            catch_chance = self.pokeball_chances[item_name]
+            catch_chance = self.modified_pokeball_chances(item_name, catch_chance)
+
+            if random.randint(1, 100) <= catch_chance:
+                caught_before = getattr(tracker, "caught", 0)
+                target_name = getattr(enemy, "name", "Pokémon")
+                try:
+                    catch_pokemon(
+                        enemy,
+                        tracker,
+                        logger=self.logger,
+                        achievements=self.achievements,
+                    )
+                    _resolve_main_faint_for_enemy(self.main_pokemon, enemy)
+                except Exception as exc:
+                    if getattr(tracker, "caught", 0) == caught_before:
+                        try:
+                            db.refund_item(item)
+                        except Exception as refund_exc:
+                            self.logger.log(
+                                "error",
+                                f"Could not return {item_name} after catch failure: {refund_exc}",
+                            )
+                    self.logger.log("error", f"Could not catch with {item_name}: {exc}")
+                    self._refresh_bag()
+                    return False
+
+                try:
+                    new_pokemon(
+                        enemy,
+                        services.test_window,
+                        tracker,
+                        services.reviewer,
+                        update_hud=True,
+                    )
+                except Exception as exc:
+                    self.logger.log(
+                        "warning",
+                        f"Caught with {item_name}, but failed to start next encounter: {exc}",
+                    )
+
+                self._refresh_bag()
+                self.logger.log_and_showinfo(
+                    "info", f"{item_name} successfully caught {target_name}!"
+                )
+                return True
+
+            self._refresh_bag()
+            self.logger.log_and_showinfo(
+                "info", f"{item_name} failed to catch the Pokémon."
+            )
+            return False
+        finally:
+            self._item_action_in_progress = False
 
     def _refresh_bag(self):
         """Redraw the bag grid, absorbing any failure while doing so.
@@ -1009,25 +1080,38 @@ class ItemWindow(QWidget):
             )
             return False
         current_hp = max(0, min(current_hp, max_hp))
-        if current_hp == 0:
+        battle_max = getattr(self.main_pokemon, "battle_max_hp", None)
+        effective_max_hp = (
+            max(max_hp, battle_max)
+            if isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > max_hp
+            else max_hp
+        )
+        start_hp = current_hp
+        if effective_max_hp > max_hp:
+            live_hp = getattr(self.main_pokemon, "current_hp", None)
+            if isinstance(live_hp, int) and not isinstance(live_hp, bool) and live_hp > max_hp:
+                start_hp = min(live_hp, effective_max_hp)
+        if start_hp == 0:
             self.logger.log_and_showinfo(
                 "info", f"{prevo_name} has fainted and cannot use a potion."
             )
             return False
-        if current_hp >= max_hp:
+        if start_hp >= effective_max_hp:
             self.logger.log_and_showinfo("info", f"{prevo_name} is already at full HP.")
             return False
 
-        heal_points = heal_item_amount(item_name, max_hp, flat=heal_points)
-        healed_hp = min(current_hp + heal_points, max_hp)
-        actual_heal = healed_hp - current_hp
+        heal_points = heal_item_amount(item_name, effective_max_hp, flat=heal_points)
+        healed_hp = min(start_hp + heal_points, effective_max_hp)
+        actual_heal = healed_hp - start_hp
         if actual_heal <= 0:
             self.logger.log_and_showinfo("info", f"{prevo_name} cannot be healed.")
             return False
 
         updated = dict(expected)
         updated.pop("hp", None)
-        updated["current_hp"] = healed_hp
+        updated["current_hp"] = min(healed_hp, max_hp)
         try:
             saved = db.consume_item_and_save_main_pokemon(
                 item_name, updated, expected_pokemon_data=expected

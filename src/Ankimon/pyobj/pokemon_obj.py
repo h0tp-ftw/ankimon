@@ -163,6 +163,7 @@ class PokemonObject:
         self.captured_date = captured_date
         self.battle_form_id = None
         self.battle_form_name = None
+        self.battle_max_hp = None
 
     @property
     def display_name(self) -> str:
@@ -581,6 +582,7 @@ class PokemonObject:
         """Clear transient mid-battle form sprite overrides."""
         self.battle_form_id = None
         self.battle_form_name = None
+        self.battle_max_hp = None
 
     def reset_stats(self):
         """Reset temporary battle state without restoring lost HP."""

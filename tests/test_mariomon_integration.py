@@ -59,10 +59,19 @@ def _ensure_mock_ankimon_env():
         "anki.hooks",
         "anki.utils",
     ):
-        mock_pkg(mod)
+        if mod.startswith("aqt"):
+            # Never mutate a preloaded aqt module from another test: replace
+            # it with a scoped stub that _isolate_sys_modules / _with_clean_modules restores.
+            existing = sys.modules.get(mod)
+            if not getattr(existing, "_mariomon_test_stub", False):
+                m = MagicMock()
+                m.__path__ = []
+                m._mariomon_test_stub = True
+                sys.modules[mod] = m
+        else:
+            mock_pkg(mod)
     aqt_mod = sys.modules["aqt"]
-    if not hasattr(getattr(aqt_mod, "mw", None), "pm"):
-        aqt_mod.mw = MagicMock()
+    aqt_mod.mw = MagicMock()
     aqt_mod.mw.pm.name = "test_profile"
     if str(ANKIMON_SRC) not in sys.path:
         sys.path.insert(0, str(ANKIMON_SRC))
@@ -388,32 +397,47 @@ def test_ankidex_gating_and_config_docs():
 def test_poke_engine_hammerthrow_registration():
     if not (ANKIMON_DIR / "poke_engine" / "objects.py").is_file():
         return
-    _ensure_mock_ankimon_env()
-    # Ensure we test the real poke_engine even if an earlier test mocked submodules.
-    saved = {}
-    for mod_name in list(sys.modules):
-        if mod_name == "Ankimon.poke_engine" or mod_name.startswith(
-            "Ankimon.poke_engine."
-        ):
-            mod = sys.modules[mod_name]
-            if isinstance(mod, MagicMock):
-                saved[mod_name] = sys.modules.pop(mod_name)
-    try:
+
+    def _run():
+        _ensure_mock_ankimon_env()
+        # Pop mocked or previously imported Ankimon/poke_engine modules so importing
+        # the bridge tests genuine startup registration without calling _install_*.
+        for mod_name in list(sys.modules):
+            if mod_name == "Ankimon.poke_engine" or mod_name.startswith(
+                "Ankimon.poke_engine."
+            ) or mod_name == "Ankimon.functions.ankimon_hooks_to_poke_engine":
+                sys.modules.pop(mod_name, None)
+
         import importlib
 
-        hooks = importlib.import_module(
-            "Ankimon.functions.ankimon_hooks_to_poke_engine"
-        )
+        from Ankimon.poke_engine import constants
         from Ankimon.poke_engine.data import all_move_json
+        from Ankimon.poke_engine.special_effects.moves import modify_move
 
-        if "hammerthrow" not in all_move_json:
-            hooks._install_mariomon_moves()
+        all_move_json.pop("hammerthrow", None)
+        modify_move.move_lookup.pop("hammerthrow", None)
+
+        importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+
         assert "hammerthrow" in all_move_json
         assert all_move_json["hammerthrow"]["basePower"] == 25
         assert all_move_json["hammerthrow"]["multihit"] == [2, 5]
-    finally:
-        # Leave real poke_engine in place (no need to re-inject mocks).
-        saved.clear()
+        assert "hammerthrow" in modify_move.move_lookup
+
+        move_copy = dict(all_move_json["hammerthrow"])
+        regular_atk = types.SimpleNamespace(ability="runaway")
+        scaled = modify_move.move_lookup["hammerthrow"](
+            constants.USER, move_copy, {}, regular_atk, {}, True, None, None
+        )
+        assert scaled[constants.BASE_POWER] == 25 * 3.2
+
+        skilllink_atk = types.SimpleNamespace(ability="skilllink")
+        unscaled = modify_move.move_lookup["hammerthrow"](
+            constants.USER, dict(all_move_json["hammerthrow"]), {}, skilllink_atk, {}, True, None, None
+        )
+        assert unscaled[constants.BASE_POWER] == 25
+
+    _with_clean_modules(_run)
 
 
 def test_mariomon_items_functionality_and_battle_scenes():
@@ -2063,31 +2087,359 @@ def test_mariomon_non_english_fallback_and_legacy_achievements_badges():
     _with_clean_modules(_run)
 
 
+def test_coderabbit_crown_cap_recruitment_and_tm_pool_gating():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs()
+        services_mod = importlib.import_module("Ankimon.services")
+        iw_mod = importlib.import_module("Ankimon.pyobj.item_window")
+        shop_mod = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+        enc_mod = importlib.import_module("Ankimon.functions.encounter_functions")
+        bl_mod = importlib.import_module("Ankimon.battle_loop")
+
+        class _BagDB:
+            def __init__(self, stock):
+                self.stock = dict(stock)
+
+            def get_item(self, name):
+                qty = self.stock.get(name, 0)
+                return {"item": name, "quantity": qty} if qty > 0 else None
+
+            def consume_item(self, name):
+                if self.stock.get(name, 0) > 0:
+                    self.stock[name] -= 1
+                    return True
+                return False
+
+            def refund_item(self, item):
+                name = item["item"]
+                self.stock[name] = self.stock.get(name, 0) + 1
+                return True
+
+        fake_db = _BagDB({"crown-cap": 1})
+        tracker = types.SimpleNamespace(caught=0)
+        enemy = types.SimpleNamespace(
+            id=20010, name="goomba", level=10, hp=30, max_hp=30, type=["Normal"]
+        )
+        main = types.SimpleNamespace(
+            id=20001, name="piranhaplant", level=20, hp=50, current_hp=50, max_hp=50
+        )
+        fake_logger = MagicMock()
+        services_mod.services.populate(
+            db=fake_db,
+            tracker=tracker,
+            logger=fake_logger,
+            main_pokemon=main,
+            enemy_pokemon=enemy,
+            settings=MagicMock(),
+            test_window=None,
+            reviewer=None,
+        )
+
+        # Build a lightweight ItemWindow instance bypassing Qt widget setup
+        bag = iw_mod.ItemWindow.__new__(iw_mod.ItemWindow)
+        bag.logger = fake_logger
+        bag.settings_obj = services_mod.services.settings
+        bag.main_pokemon = main
+        bag.enemy_pokemon = enemy
+        bag.achievements = {}
+        bag._item_action_in_progress = False
+        bag._refresh_bag = MagicMock()
+        bag.hp_heal_items = {}
+        bag.fossil_pokemon = {}
+        bag.escape_items = {}
+        bag.pokeball_chances = {"crown-cap": 100}
+
+        captured_calls = []
+        resolved_calls = []
+        spawned_calls = []
+        orig_catch = enc_mod.catch_pokemon
+        orig_new = enc_mod.new_pokemon
+        orig_resolve = bl_mod._resolve_main_faint_for_enemy
+
+        def _fake_catch(ep, trk, **kwargs):
+            trk.caught += 1
+            captured_calls.append(ep.id)
+
+        enc_mod.catch_pokemon = _fake_catch
+        enc_mod.new_pokemon = lambda *a, **k: spawned_calls.append(a[0].id)
+        bl_mod._resolve_main_faint_for_enemy = lambda m, e: resolved_calls.append(e.id)
+        try:
+            # Successful crown-cap throw consumes 1 cap, recruits target, settles & respawns
+            res = bag.dispatch_use("crown-cap")
+            assert res["ok"] is True
+            assert fake_db.stock["crown-cap"] == 0
+            assert captured_calls == [20010]
+            assert resolved_calls == [20010]
+            assert spawned_calls == [20010]
+
+            # Empty bag must NOT recruit or report success
+            tracker.caught = 0
+            res_empty = bag.dispatch_use("crown-cap")
+            assert res_empty["ok"] is False
+            assert captured_calls == [20010]
+        finally:
+            enc_mod.catch_pokemon = orig_catch
+            enc_mod.new_pokemon = orig_new
+            bl_mod._resolve_main_faint_for_enemy = orig_resolve
+
+        # Daily TM pool must exclude Mariomon-only moves (moonblast) when Mariomon is off
+        class _SettingsObj:
+            def __init__(self, flag):
+                self.flag = flag
+
+            def get(self, key, default=None):
+                if key == "misc.mariomon":
+                    return self.flag
+                return default
+
+        shop_obj = shop_mod.PokemonShopManager.__new__(shop_mod.PokemonShopManager)
+        shop_obj.tm_price = 1000
+        shop_obj.settings_obj = _SettingsObj(False)
+        pool_off = {tm["name"] for tm in shop_obj.get_tm_pool()}
+        assert "moonblast" not in pool_off
+
+        shop_obj.settings_obj = _SettingsObj(True)
+        pool_on = {tm["name"] for tm in shop_obj.get_tm_pool()}
+        assert "moonblast" in pool_on
+
+    _with_clean_modules(_run)
+
+
+def test_coderabbit_sniffit_evo_moves_and_minion_flavor():
+    import importlib
+
+    def _run():
+        _ensure_mock_ankimon_env()
+        lr = importlib.import_module("Ankimon.functions.learnset_retrieval")
+        lv1_moves = lr._get_learnset_moves("sniffit", 1, generation=9)
+        assert "mirrorshot" in lv1_moves and "lockon" in lv1_moves
+        evo_moves = lr.get_evolution_moves_for_pokemon("sniffit", 26, generation=9)
+        assert "mirrorshot" in evo_moves and "lockon" in evo_moves
+
+        flavor_json = json.loads(
+            (ANKIMON_DIR / "ankidex" / "pokedex_flavor.json").read_text("utf-8")
+        )
+        assert "2026-12-06" not in flavor_json["20098"]
+        assert ".Gift" not in flavor_json["20098"]
+        assert "Shiny Minion Gift" in flavor_json["20098"]
+
+        with open(DATA_DIR / "pokemon_species_flavor_text.csv", encoding="utf-8") as f:
+            rows = {r[0]: r[3] for r in csv.reader(f) if r and r[0] == "20098"}
+        assert "20098" in rows
+        assert "2026-12-06" not in rows["20098"]
+        assert ".Gift" not in rows["20098"]
+        assert "Shiny Minion Gift" in rows["20098"]
+
+    _with_clean_modules(_run)
+
+
+def test_coderabbit_form_ivs_powerconstruct_hp_and_disguise_fly():
+    if not (ANKIMON_DIR / "poke_engine" / "objects.py").is_file():
+        return
+    import importlib
+
+    def _run():
+        _ensure_mock_ankimon_env()
+        for mod_name in list(sys.modules):
+            if mod_name == "Ankimon.poke_engine" or mod_name.startswith(
+                "Ankimon.poke_engine."
+            ) or mod_name == "Ankimon.functions.ankimon_hooks_to_poke_engine":
+                sys.modules.pop(mod_name, None)
+
+        hooks = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+        from Ankimon.poke_engine import constants
+        from Ankimon.poke_engine.find_state_instructions import (
+            get_state_instructions_from_move,
+        )
+        from Ankimon.poke_engine.helpers import calculate_stats
+        from Ankimon.poke_engine.objects import Pokemon, Side, StateMutator, TransposeInstruction
+        from Ankimon.poke_engine.special_effects.abilities import before_move
+
+        # 1. Schooling & Power Construct preserve side IVs (0 IV != 31 IV)
+        fuzzy_zero_atk = calculate_stats(
+            hooks._mariomon_schooling_forms()["fuzzy"],
+            50,
+            ivs=(0, 0, 0, 0, 0, 0),
+            evs=(0, 0, 0, 0, 0, 0),
+            nature="serious",
+        )[constants.ATTACK]
+        fuzzy_perf_atk = calculate_stats(
+            hooks._mariomon_schooling_forms()["fuzzy"],
+            50,
+            ivs=(31, 31, 31, 31, 31, 31),
+            evs=(0, 0, 0, 0, 0, 0),
+            nature="serious",
+        )[constants.ATTACK]
+        assert fuzzy_zero_atk < fuzzy_perf_atk
+
+        fuzzy_eng = Pokemon("fuzzy", 50, ["dark"], 10, 100, "schooling", None, 200, 100, 100, 100, 50, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "bite"}])
+        foe = Pokemon("goomba", 50, ["normal"], 100, 100, "runaway", None, 50, 50, 50, 50, 50, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        st_school = hooks._AnkimonEngineState(
+            Side(fuzzy_eng, {}, (0, 0), {}, (0, 0)),
+            Side(foe, {}, (0, 0), {}, (0, 0)),
+            None,
+            None,
+            False,
+        )
+        st_school._ankimon_side_ivs = {constants.USER: (0, 0, 0, 0, 0, 0), constants.OPPONENT: (31,) * 6}
+        instrs = before_move.schooling(st_school, constants.USER, {"id": "bite"}, fuzzy_eng, foe)
+        assert instrs and instrs[0][2][1] == fuzzy_zero_atk
+
+        spoiler_eng = Pokemon("spoiler", 50, ["electric"], 40, 140, "powerconstruct", None, 100, 80, 100, 80, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        st_pc = hooks._AnkimonEngineState(
+            Side(spoiler_eng, {}, (0, 0), {}, (0, 0)),
+            Side(foe, {}, (0, 0), {}, (0, 0)),
+            None,
+            None,
+            False,
+        )
+        st_pc._ankimon_side_ivs = {constants.USER: (0, 0, 0, 0, 0, 0), constants.OPPONENT: (31,) * 6}
+        st_pc._ankimon_main_individual_id = "pc-ind-1"
+        pc_instrs = before_move.powerconstruct(st_pc, constants.USER, {"id": "tackle"}, spoiler_eng, foe)
+        expected_sonic = calculate_stats(
+            {
+                constants.HITPOINTS: 124,
+                constants.ATTACK: 153,
+                constants.DEFENSE: 75,
+                constants.SPECIAL_ATTACK: 143,
+                constants.SPECIAL_DEFENSE: 75,
+                constants.SPEED: 230,
+            },
+            50,
+            ivs=(0, 0, 0, 0, 0, 0),
+            evs=(0, 0, 0, 0, 0, 0),
+            nature="serious",
+        )
+        assert pc_instrs[0][2][1] == expected_sonic[constants.ATTACK]
+        assert pc_instrs[0][2][0] == expected_sonic[constants.HITPOINTS]
+
+        # 2. sync_active_pokemon_hp preserves transformed maxhp after potion heal
+        spoiler_eng.volatile_status.add("powerconstruct_transformed")
+        spoiler_eng.maxhp = expected_sonic[constants.HITPOINTS]
+        spoiler_eng.hp = 100
+        main_stub = types.SimpleNamespace(
+            individual_id="pc-ind-1",
+            max_hp=140,
+            current_hp=160,
+            battle_max_hp=expected_sonic[constants.HITPOINTS],
+        )
+        assert hooks.sync_active_pokemon_hp(st_pc, main_stub) is True
+        assert spoiler_eng.maxhp == expected_sonic[constants.HITPOINTS]
+        assert spoiler_eng.hp == 160
+
+        # 3. Disguise preserves two-turn Fly cleanup (MUTATOR_REMOVE_VOLATILE_STATUS)
+        fly_atk = Pokemon("pidgeot", 50, ["normal", "flying"], 150, 150, "keeneye", None, 100, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), volatile_status={"fly"}, moves=[{"id": "fly"}])
+        uproot_def = Pokemon("uproot", 50, ["grass", "dark"], 160, 160, "disguise", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        st_fly = hooks._AnkimonEngineState(
+            hooks.reset_side(fly_atk),
+            hooks.reset_side(uproot_def),
+            None,
+            None,
+            False,
+        )
+        fly_move = {
+            constants.ID: "fly",
+            constants.NAME: "Fly",
+            constants.TYPE: "flying",
+            constants.CATEGORY: constants.PHYSICAL,
+            constants.BASE_POWER: 90,
+            constants.ACCURACY: 100,
+            constants.PP: 15,
+            constants.PRIORITY: 0,
+            constants.FLAGS: {"charge": 1, "contact": 1, "protect": 1, "mirror": 1},
+            constants.SECONDARY: None,
+            constants.TARGET: "normal",
+        }
+        fly_outcomes = get_state_instructions_from_move(
+            StateMutator(st_fly),
+            fly_move,
+            {"id": "tackle", "category": "physical"},
+            constants.USER,
+            constants.OPPONENT,
+            True,
+            TransposeInstruction(1.0, [], False),
+        )
+        busted = [o for o in fly_outcomes if "disguise_busted" in str(o.instructions)]
+        assert busted, fly_outcomes
+        assert (constants.MUTATOR_REMOVE_VOLATILE_STATUS, constants.USER, "fly") in busted[0].instructions
+
+    _with_clean_modules(_run)
+
+
+def test_coderabbit_ui_starter_ankidex_and_simulator_fixes():
+    import importlib
+
+    def _run():
+        _install_web_shell_stubs(mock_starter_window=False)
+        sw_mod = importlib.import_module("Ankimon.pyobj.starter_window")
+
+        class _SettingsObj:
+            def __init__(self, overrides):
+                self.overrides = overrides
+
+            def get(self, key, default=True):
+                return self.overrides.get(key, default)
+
+        win = sw_mod.StarterWindow.__new__(sw_mod.StarterWindow)
+        win.current_gen = 0
+        # Default misc.gen9=False and misc.mariomon=False -> 8 groups wrapping cleanly
+        win.settings_obj = _SettingsObj({"misc.gen9": False, "misc.mariomon": False})
+        groups_8 = win._enabled_starter_groups()
+        assert [g[0] for g in groups_8] == [f"Gen {i}" for i in range(1, 9)]
+        win.current_gen = 7  # On Gen 8 -> next group wraps to Gen 1, not Gen 9
+        assert groups_8[(win.current_gen + 1) % len(groups_8)][0] == "Gen 1"
+
+        # All vanilla + Mariomon -> after Gen 9 comes Mariomon, then Gen 1
+        win.settings_obj = _SettingsObj({"misc.mariomon": True})
+        groups_all = win._enabled_starter_groups()
+        assert [g[0] for g in groups_all] == [f"Gen {i}" for i in range(1, 10)] + ["Mariomon"]
+        assert groups_all[(8 + 1) % len(groups_all)][0] == "Mariomon"
+        assert groups_all[(9 + 1) % len(groups_all)][0] == "Gen 1"
+
+        ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+        assert "state.rawAllPokemon && state.rawAllPokemon.length > 0" in ankidex_js
+        assert "const totalChains = visualChains.length;" in ankidex_js
+        assert "MARIOMON_APEX_IDS.has(id) || MARIOMON_TARGET_IDS.has(id)" in ankidex_js
+        sim_js = (ANKIMON_DIR / "encounter_simulator" / "simulator.js").read_text("utf-8")
+        assert "Mushroom Kingdom +30% boost" not in sim_js
+        assert "includes Mariomon dex denominator" in sim_js
+
+    _with_clean_modules(_run)
+
+
 if __name__ == "__main__":
-    _ensure_mock_ankimon_env()
-    test_default_flag_and_schema()
-    test_data_files_and_moves_integrity()
-    test_tiers_consistent_between_encounter_data_and_resources()
-    test_name_normalization_and_evolutions()
-    test_encounter_toggle_sprites_and_credits()
-    test_ankidex_gating_and_config_docs()
-    test_poke_engine_hammerthrow_registration()
-    test_mariomon_items_functionality_and_battle_scenes()
-    test_mariomon_trainer_sprites_and_profile_gating()
-    test_mariomon_held_items_and_poke_engine_effects()
-    test_mushroom_kingdom_region_boost_and_badges()
-    test_mariomon_local_back_and_gif_sprites()
-    test_mariomon_metadata_ankidex_and_disable_sync()
-    test_mariomon_mid_battle_form_abilities()
-    test_web_bag_escape_categorization()
-    test_odyssey_capture_cap_bonuses()
-    test_mariomon_mid_battle_form_sprite_resolution()
-    test_mariomon_missing_sprite_notice_and_settings_data()
-    test_mariomon_only_runs_starters_and_settings_guard()
-    test_mariomon_signature_abilities_and_rex_wiggler_forms()
-    test_mariomon_cries_and_discovery_map_prerequisites()
-    test_mariomon_flavor_text_cleanups_and_dex_denominator_gating()
-    test_reviewer_hud_mariomon_gen_label_and_web_settings_gen_guard()
-    test_play_sound_user_path_and_legacy_pokedex_mariomon()
-    test_mariomon_non_english_fallback_and_legacy_achievements_badges()
+    for _fn in (
+        test_default_flag_and_schema,
+        test_data_files_and_moves_integrity,
+        test_tiers_consistent_between_encounter_data_and_resources,
+        test_name_normalization_and_evolutions,
+        test_encounter_toggle_sprites_and_credits,
+        test_ankidex_gating_and_config_docs,
+        test_poke_engine_hammerthrow_registration,
+        test_mariomon_items_functionality_and_battle_scenes,
+        test_mariomon_trainer_sprites_and_profile_gating,
+        test_mariomon_held_items_and_poke_engine_effects,
+        test_mushroom_kingdom_region_boost_and_badges,
+        test_mariomon_local_back_and_gif_sprites,
+        test_mariomon_metadata_ankidex_and_disable_sync,
+        test_mariomon_mid_battle_form_abilities,
+        test_web_bag_escape_categorization,
+        test_odyssey_capture_cap_bonuses,
+        test_mariomon_mid_battle_form_sprite_resolution,
+        test_mariomon_missing_sprite_notice_and_settings_data,
+        test_mariomon_only_runs_starters_and_settings_guard,
+        test_mariomon_signature_abilities_and_rex_wiggler_forms,
+        test_mariomon_cries_and_discovery_map_prerequisites,
+        test_mariomon_flavor_text_cleanups_and_dex_denominator_gating,
+        test_reviewer_hud_mariomon_gen_label_and_web_settings_gen_guard,
+        test_play_sound_user_path_and_legacy_pokedex_mariomon,
+        test_mariomon_non_english_fallback_and_legacy_achievements_badges,
+        test_coderabbit_crown_cap_recruitment_and_tm_pool_gating,
+        test_coderabbit_sniffit_evo_moves_and_minion_flavor,
+        test_coderabbit_form_ivs_powerconstruct_hp_and_disguise_fly,
+        test_coderabbit_ui_starter_ankidex_and_simulator_fixes,
+    ):
+        _with_clean_modules(_fn)
     print("ALL MARIOMON INTEGRATION TESTS PASSED")

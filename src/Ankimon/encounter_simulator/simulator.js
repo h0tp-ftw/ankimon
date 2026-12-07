@@ -802,7 +802,7 @@
                         const mCount = state.species_count_mariomon || 1177;
                         if (mariomonNote) {
                             mariomonNote.innerText = enabled
-                                ? `${mCount.toLocaleString()} species (Mushroom Kingdom +30% boost)`
+                                ? `${mCount.toLocaleString()} species (includes Mariomon dex denominator)`
                                 : `${vCount.toLocaleString()} vanilla species`;
                         }
                     };

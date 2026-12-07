@@ -71,19 +71,40 @@ def main():
 
     seen_species = set()
     resolutions = 0
+    catches = 0
+    defeats = 0
     errors = []
 
     st0 = d.get_state()
     seen_species.add(st0["enemy"]["id"])
 
-    for i in range(120):
+    for _i in range(120):
         evts = d.answer("good")
         st = d.get_state()
         for who in ("main", "enemy"):
             mon = st[who]
             assert 0 <= mon["hp"] <= mon["max_hp"], f"{who} HP out of range: {mon}"
         if st["enemy"]["hp"] == 0:
-            evts += d.catch() if (i % 2 == 0) else d.defeat()
+            fainted_id = st["enemy"]["id"]
+            if catches <= defeats:
+                res_evts = d.catch()
+                expected_type = "catch"
+            else:
+                res_evts = d.defeat()
+                expected_type = "defeat"
+            evts += res_evts
+            matched = any(
+                e.get("type") == expected_type and e.get("id") == fainted_id
+                for e in res_evts
+            )
+            assert matched, (
+                f"Expected {expected_type} event for fainted species {fainted_id}, "
+                f"got {res_evts}"
+            )
+            if expected_type == "catch":
+                catches += 1
+            else:
+                defeats += 1
             resolutions += 1
             st = d.get_state()
         seen_species.add(st["enemy"]["id"])
@@ -95,13 +116,16 @@ def main():
 
     assert not errors, f"Unexpected errors during Mariomon play: {errors}"
     assert resolutions >= 5, f"Too few battle resolutions: {resolutions}"
+    assert catches > 0 and defeats > 0, (
+        f"Both resolution paths must run: catches={catches}, defeats={defeats}"
+    )
     assert all(20001 <= sid <= 20162 for sid in seen_species), seen_species
     assert not (seen_species & _BATTLE_ONLY_MARIOMON), (
         seen_species & _BATTLE_ONLY_MARIOMON
     )
     print(
-        f"probe_mariomon_play: OK (120 turns, {resolutions} resolutions, "
-        f"{len(seen_species)} Mariomon species, 0 errors)"
+        f"probe_mariomon_play: OK (120 turns, {resolutions} resolutions "
+        f"[{catches} catch, {defeats} defeat], {len(seen_species)} Mariomon species, 0 errors)"
     )
 
 

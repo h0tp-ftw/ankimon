@@ -2896,8 +2896,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
         result = self.item_window.dispatch_use(item_name, item_type)
-        # Fossils + healing main can change team data (new entry / hp).
-        if item.get("category") in ("fossil", "heal"):
+        # Fossils, balls/caps, + healing main can change team data (new entry / hp).
+        if item.get("category") in ("fossil", "heal", "pokeball"):
             self._invalidate_pokemon_cache()
         return result
 

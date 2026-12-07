@@ -131,6 +131,11 @@ def _cached_species(encounters, driver):
         for name in sorted(mariomon_pokedex):
             min_lv = encounters.check_min_generate_level(name)
             assert isinstance(min_lv, int) and 1 <= min_lv <= 100, (name, min_lv)
+            entry = mariomon_pokedex[name]
+            if entry.get("evoType") == "useItem" and not entry.get("evoLevel"):
+                assert min_lv == 100, (
+                    f"Mariomon item-evo target {name} must require level 100, got {min_lv}"
+                )
     serialized = json.dumps(minimums, separators=(",", ":"), ensure_ascii=True).encode()
     digest = hashlib.sha256(serialized).hexdigest()
     assert digest == BASELINE_MINIMUMS_SHA256, (

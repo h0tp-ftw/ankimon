@@ -316,8 +316,16 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
+        enemy_battle_max = getattr(self.enemy_pokemon, "battle_max_hp", None)
+        enemy_display_max = (
+            enemy_battle_max
+            if isinstance(enemy_battle_max, int)
+            and not isinstance(enemy_battle_max, bool)
+            and enemy_battle_max > 0
+            else self.enemy_pokemon.max_hp
+        )
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+            self.enemy_pokemon.hp, enemy_display_max
         )
 
         individual_id = getattr(self.main_pokemon, "individual_id", None)
@@ -359,6 +367,15 @@ class Reviewer_Manager:
         if main_max < 1:
             main_max = 1
 
+        battle_max = getattr(self.main_pokemon, "battle_max_hp", None)
+        display_max = (
+            max(main_max, battle_max)
+            if isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > 0
+            else main_max
+        )
+
         live_hp = getattr(self.main_pokemon, "current_hp", None)
         if live_hp is None:
             live_hp = getattr(self.main_pokemon, "hp", None)
@@ -376,7 +393,7 @@ class Reviewer_Manager:
             return
 
         try:
-            main_hp = max(0, min(int(live_hp), main_max))
+            main_hp = max(0, min(int(live_hp), display_max))
         except (TypeError, ValueError, OverflowError):
             if services.logger is not None:
                 services.logger.log(
@@ -393,7 +410,9 @@ class Reviewer_Manager:
         self.main_pokemon.current_hp = main_hp
 
         if saved and individual_id:
-            persisted = self._persist_live_hp(individual_id, saved, main_hp, main_max)
+            persisted = self._persist_live_hp(
+                individual_id, saved, min(main_hp, main_max), main_max
+            )
             # Keyed after the write, so the write itself does not invalidate it.
             self._hp_sync_key = (
                 self._live_hp_sync_key(individual_id) if persisted else None
@@ -407,7 +426,7 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
+        main_hp, main_max_hp = self._safe_hp_pair(main_hp, display_max)
 
         # The Pokeball records a previous catch, including released or evolved
         # Pokemon. Keep exact form IDs and cache the result for this encounter.
