@@ -8,6 +8,8 @@ single-valued:
 
 * Paradox Legendaries are listed in BOTH tier tables (they are Paradox and
   Legendary), and ``get_tier_by_id`` returns both memberships.
+* Wild rolls draw Paradox Legendaries from the Legendary pool only: the
+  Paradox pool excludes them, so their encounter rarity is a Legendary's.
 * Legacy rows (caught before a tier existed, or before a species moved) are
   rewired by the DB migration, without moving unrelated classifications.
 * The PC Box filter predicate matches a tier inside a multi-tier field.
@@ -34,6 +36,19 @@ def _table_membership(resources, encounter_data):
         assert pid in encounter_data.PARADOX, pid
         assert pid in encounter_data.LEGENDARY, pid
     assert 1009 not in resources.POKEMON_TIERS["Normal"]
+    return len(PARADOX_LEGENDARIES)
+
+
+def _encounter_pools(encounter_functions):
+    paradox_pool = encounter_functions.get_all_pokemon_in_tier("Paradox")
+    legendary_pool = encounter_functions.get_all_pokemon_in_tier("Legendary")
+    # A Paradox roll must not surface a Paradox Legendary; only the Legendary
+    # roll can, at the same odds as any other Legendary in that pool.
+    for pid in PARADOX_LEGENDARIES:
+        assert pid not in paradox_pool, pid
+        assert pid in legendary_pool, pid
+    for pid in PARADOX_SPECIES:
+        assert pid in paradox_pool, pid
     return len(PARADOX_LEGENDARIES)
 
 
@@ -128,12 +143,13 @@ def run_probe():
         bootstrap(user_path=profile)
         from harness.driver import Driver
         from Ankimon import utils, resources
-        from Ankimon.functions import encounter_data
+        from Ankimon.functions import encounter_data, encounter_functions
 
         driver = Driver(user_path=profile, first_encounter=False)
         db = driver.services.db
         try:
             print(f"  tables: {_table_membership(resources, encounter_data)} OK")
+            print(f"  pools: {_encounter_pools(encounter_functions)} OK")
             print(f"  labels: {_tier_labels(utils)} OK")
             print(f"  repair: {_stored_tier_repair(utils, db)} OK")
             print(f"  filter: {_pc_filter_predicate(utils)} OK")

@@ -184,8 +184,10 @@ PARADOX = [
     # Generation 9 — ancient/future Paradox Pokémon.
     # Paradox Legendaries (Koraidon, Miraidon, Walking Wake, Iron Leaves,
     # Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown) are listed BOTH here
-    # and in LEGENDARY above: they are Paradox and Legendary, so either tier can
-    # roll/catch them.
+    # and in LEGENDARY above: they are Paradox and Legendary, so either tier's
+    # filters/auto-catch match them. Wild rolls are Legendary-only, though:
+    # ``get_all_pokemon_in_tier("Paradox")`` drops anything in LEGENDARY, so
+    # their encounter rarity is exactly a Legendary's.
     1007,
     1008,  # koraidon, miraidon
     1009,

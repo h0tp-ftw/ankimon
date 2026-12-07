@@ -896,7 +896,14 @@ def get_all_pokemon_in_tier(tier: str) -> list[int]:
     if tier == "Gmax":
         return encounter_data.GMAX
     if tier == "Paradox":
-        return encounter_data.PARADOX
+        # Paradox Legendaries are Legendary rarity, not Paradox rarity: they
+        # only surface when the Legendary tier rolls (they are listed in
+        # LEGENDARY too, at the same odds as any other Legendary). Excluding
+        # them here keeps the Paradox roll — and the pity/percentage bookkeeping
+        # driven by it — from being an extra, easier path to them. Their
+        # Paradox membership still drives filters and auto-catch.
+        legendary = set(encounter_data.LEGENDARY)
+        return [pid for pid in encounter_data.PARADOX if pid not in legendary]
     # if tier == "Starter": return encounter_data.STARTERS #Uncomment to activate starters
     if tier == "Starter":
         return []
