@@ -688,7 +688,6 @@ def process_battle_data(
     dmg_from_enemy_move: int,
     user_hp_after: int,
     opponent_hp_after: int,
-    battle_status: str,
     pokemon_encounter: int,
     translator,
     changes,
@@ -731,28 +730,24 @@ def process_battle_data(
 
         # 3. User attack section
         if user_attack and user_attack != constants.DO_NOTHING_MOVE:
-            # Handle special battle statuses first.
-            #
-            # "fainted" is excluded for the same reason _process_battle_effects
-            # excludes it: there is no status_fainted_* / pokemon_is_fainted
-            # key, so it fell through to the generic "pokemon_special_condition"
-            # template and printed "X is affected by Fainted!" — and it is the
-            # PRIMARY producer of that line, not the status-diff path.
-            # battle_loop.py sets battle_status from validate_pokemon_status(),
-            # which returns "fainted" for any hp <= 0, so this fired on every
-            # single turn the player's Pokemon went down. Fainting already has
-            # its own dedicated message (player_pokemon_fainted, raised by
-            # handle_main_pokemon_faint), so skip the special-status branch and
-            # let the normal "X used Y!" announcement print instead.
-            if battle_status and battle_status not in (FIGHTING, FAINTED):
+            # When full paralysis, sleep, freeze or a flinch stopped the move,
+            # report that instead of announcing it. The simulation names the
+            # cause; the status the Pokemon is left with is no guide (a burned
+            # or poisoned Pokemon still acts, a paralysed one usually does, and
+            # a fainted one gets its own message from handle_main_pokemon_faint).
+            immobilized_by = battle_info.get("user_immobilized_by")
+            if immobilized_by:
                 status_msg = _handle_special_battle_status(
-                    main_pokemon, battle_status, translator
+                    main_pokemon, immobilized_by, translator
                 )
                 if status_msg:
                     message_parts.append(status_msg)
             else:
                 # --- NEW: Format user move name ---
                 formatted_user_attack = format_move_name(user_attack)
+                copied_move = battle_info.get("mefirst_copied_move")
+                if copied_move:
+                    formatted_user_attack += f" -> {format_move_name(copied_move)}"
 
                 # Normal attack resolution
                 user_attack_msg = translator.translate(

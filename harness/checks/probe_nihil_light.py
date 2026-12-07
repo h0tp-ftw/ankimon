@@ -24,6 +24,7 @@ from Ankimon.move_names import format_move_name
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.damage_calculator import calculate_damage
 from Ankimon.poke_engine.data import all_move_json
+from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 
 
 class NihilLightTests(unittest.TestCase):
@@ -73,7 +74,7 @@ class NihilLightTests(unittest.TestCase):
         ShowdownConfig.damage_calc_type = "average"
 
     def outcomes(self, defending_move="splash"):
-        return bridge.get_all_state_instructions(
+        return get_all_state_instructions(
             bridge.StateMutator(self.state), "nihillight", defending_move
         )
 

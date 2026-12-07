@@ -96,7 +96,7 @@ class EVBattleStatsTests(unittest.TestCase):
         self.assertEqual(active.attack, 209)
 
         seen = []
-        original = self.bridge.get_all_state_instructions
+        original = self.bridge._tagged_state_instructions
 
         def observe(mutator, *args):
             seen.append(
@@ -104,11 +104,11 @@ class EVBattleStatsTests(unittest.TestCase):
             )
             return original(mutator, *args)
 
-        self.bridge.get_all_state_instructions = observe
+        self.bridge._tagged_state_instructions = observe
         try:
             result = self.driver.answer("good")
         finally:
-            self.bridge.get_all_state_instructions = original
+            self.bridge._tagged_state_instructions = original
         self.assertEqual(seen, [(209, 274)])
         self.assertTrue(any(event["type"] == "battle" for event in result), result)
         self.assertFalse(any(event["type"] == "error" for event in result), result)

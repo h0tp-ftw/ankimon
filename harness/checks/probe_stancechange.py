@@ -24,6 +24,7 @@ from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 from Ankimon.poke_engine.battle import Pokemon as BattlePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.data import all_move_json
+from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.special_effects.abilities import before_move
 
 
@@ -77,7 +78,7 @@ class StanceChangeTests(unittest.TestCase):
                             moves = ("shadowball", opposing_move)
                             if side == "opponent":
                                 moves = moves[::-1]
-                            outcomes = bridge.get_all_state_instructions(
+                            outcomes = get_all_state_instructions(
                                 bridge.StateMutator(state), *moves
                             )
                             self.assertGreater(len(outcomes), 1)

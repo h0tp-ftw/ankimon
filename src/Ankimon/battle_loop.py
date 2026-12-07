@@ -27,6 +27,7 @@ from .utils import (
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
     pending_two_turn_moves,
+    sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
@@ -475,6 +476,15 @@ def on_review_card(*args):
                 )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
+            # Good/Easy rounds suppress the opponent's action (it uses Splash),
+            # which leaves Me First nothing to copy. Let it copy a damaging move
+            # from the opponent's moveset instead.
+            mefirst_copy_source = None
+            if enemy_active and not opponent_forced and multiplier >= 1:
+                mefirst_copy_source = sample_me_first_copy_source(
+                    enemy_pokemon, user_attack
+                )
+
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
                 enemy_pokemon,
@@ -483,6 +493,7 @@ def on_review_card(*args):
                 s.mutator_full_reset,
                 s.new_state,
                 review_grade,
+                mefirst_copy_source=mefirst_copy_source,
             )
 
             battle_info = results[0]
@@ -536,7 +547,6 @@ def on_review_card(*args):
                 dmg_from_enemy_move=true_dmg_from_enemy_move,
                 user_hp_after=main_pokemon.hp,
                 opponent_hp_after=enemy_pokemon.hp,
-                battle_status=main_pokemon.battle_status,
                 pokemon_encounter=ankimon_tracker_obj.pokemon_encounter,
                 translator=translator,
                 changes=current_battle_info_changes,

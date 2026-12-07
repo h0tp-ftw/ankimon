@@ -83,8 +83,15 @@ def spy(monkeypatch):
     """Redirect the installed wrapper's delegated original to a recording spy.
 
     The wrapper resolves ``_original_get_instructions_from_damage`` as a module
-    global of ``hook`` at call time, so patching that global intercepts the call
-    without needing a real poke-engine ``State``.
+    global at call time, so patching that global intercepts the call without
+    needing a real poke-engine ``State``.
+
+    Which globals those are depends on test order: another test module (e.g.
+    ``test_status_conditions``) may have imported the bridge normally first, in
+    which case the installed wrapper belongs to that module instance and
+    delegates through ITS globals -- this file's fresh copy then never wraps
+    anything. Patch the installed wrapper's own globals so the spy is always the
+    function actually called.
     """
     calls = {}
 
@@ -93,7 +100,10 @@ def spy(monkeypatch):
         calls["defender"] = defender
         return ["SENTINEL"]
 
-    monkeypatch.setattr(hook, "_original_get_instructions_from_damage", _spy)
+    installed = instruction_generator.get_instructions_from_damage
+    monkeypatch.setitem(
+        installed.__globals__, "_original_get_instructions_from_damage", _spy
+    )
     return calls
 
 
