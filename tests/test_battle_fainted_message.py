@@ -151,16 +151,16 @@ def test_process_battle_data_does_not_announce_a_fainted_special_condition():
 
 
 def test_process_battle_data_still_announces_a_real_special_condition():
-    """Sanity check: a genuine status still routes through the status path."""
+    """Sanity check: a status that stopped the move still routes through the status path."""
     from Ankimon.functions.battle_functions import process_battle_data
 
     main_pokemon = _FakePokemon("Pikachu")
     enemy_pokemon = _FakePokemon("Rattata")
     translator = _translator_spy()
 
-    process_battle_data(
-        **_battle_data_kwargs("slp", translator, main_pokemon, enemy_pokemon)
-    )
+    kwargs = _battle_data_kwargs("slp", translator, main_pokemon, enemy_pokemon)
+    kwargs["battle_info"] = {"instructions": [], "user_immobilized_by": "slp"}
+    process_battle_data(**kwargs)
 
     requested_keys = [call.args[0] for call in translator.translate.call_args_list]
     assert "pokemon_is_sleeping" in requested_keys

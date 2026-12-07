@@ -1,6 +1,10 @@
+"""When a status stops the user's move, and what the battle log says about it."""
+
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
@@ -19,196 +23,99 @@ class _DummyTranslator:
             "enemy_attack_announcement": "{pokemon_name} used {attack_name}!",
             "player_attack_announcement": "{pokemon_name} used {attack_name}!",
             "pokemon_is_paralyzed": "{pokemon_name} is paralyzed! It can't move!",
-            "pokemon_is_burned": "{pokemon_name} is burned!",
+            "pokemon_flinched": "{pokemon_name} flinched and couldn't move!",
         }
         tpl = templates.get(key, f"{key}:{kwargs}")
         return tpl.format(**kwargs)
 
 
-def _make_pokemon(name, level=50, speed=100, status=None, moves=None):
-    eng = EnginePokemon(
-        identifier=name,
-        level=level,
-        types=("normal",),
-        hp=150,
-        maxhp=150,
-        ability="static",
-        item=None,
-        attack=100,
-        defense=100,
-        special_attack=100,
-        special_defense=100,
-        speed=speed,
-        status=status,
-    )
+def _battler(name, speed=100, status=None, moves=("Tackle",)):
+    def engine_pokemon():
+        return EnginePokemon(
+            identifier=name,
+            level=50,
+            types=("normal",),
+            hp=150,
+            maxhp=150,
+            ability="runaway",
+            item=None,
+            attack=100,
+            defense=100,
+            special_attack=100,
+            special_defense=100,
+            speed=speed,
+            status=status,
+        )
 
     return SimpleNamespace(
         name=name,
         display_name=name.title(),
-        level=level,
-        hp=eng.hp,
-        current_hp=eng.hp,
-        max_hp=eng.maxhp,
-        attacks=moves or ["Tackle"],
-        ability="static",
-        type=["Normal"],
-        gender="M",
-        shiny=False,
-        individual_id=f"id-{name}",
+        level=50,
+        hp=150,
+        current_hp=150,
+        max_hp=150,
+        attacks=list(moves),
         battle_status=status or "fighting",
-        volatile_status=set(),
-        stat_stages={
-            "atk": 0,
-            "def": 0,
-            "spa": 0,
-            "spd": 0,
-            "spe": 0,
-            "accuracy": 0,
-            "evasion": 0,
-        },
-        stats={
-            "hp": eng.maxhp,
-            "atk": eng.attack,
-            "def": eng.defense,
-            "spa": eng.special_attack,
-            "spd": eng.special_defense,
-            "spe": speed,
-        },
-        ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
-        to_poke_engine_Pokemon=lambda: copy_engine_pokemon(eng),
+        stats={"hp": 150, "atk": 100, "def": 100, "spa": 100, "spd": 100, "spe": speed},
+        to_poke_engine_Pokemon=engine_pokemon,
     )
 
 
-def copy_engine_pokemon(eng):
-    return EnginePokemon(
-        identifier=eng.id,
-        level=eng.level,
-        types=eng.types,
-        hp=eng.hp,
-        maxhp=eng.maxhp,
-        ability=eng.ability,
-        item=eng.item,
-        attack=eng.attack,
-        defense=eng.defense,
-        special_attack=eng.special_attack,
-        special_defense=eng.special_defense,
-        speed=eng.speed,
-        status=eng.status,
-    )
+# --- The battle log -----------------------------------------------------------
 
 
-def test_paralysis_message_only_when_immobilized(monkeypatch):
-    # Move-name display is locale-dependent global state; this test is about the
-    # message gating, so pin the names instead of inheriting a language.
+def _battle_log(monkeypatch, battle_info, status):
+    # Move-name display is locale-dependent global state; pin it.
     monkeypatch.setattr(battle_functions, "format_move_name", lambda name: name.title())
-    main_pkmn = _make_pokemon("pikachu", status="par")
-    enemy_pkmn = _make_pokemon("rattata")
-    translator = _DummyTranslator()
-
-    msg_acted = battle_functions.process_battle_data(
-        battle_info={"instructions": [], "user_immobilized": False},
+    return battle_functions.process_battle_data(
+        battle_info=battle_info,
         multiplier=1.0,
-        main_pokemon=main_pkmn,
-        enemy_pokemon=enemy_pkmn,
-        user_attack="tackle",
-        enemy_attack="splash",
-        dmg_from_user_move=10,
-        dmg_from_enemy_move=0,
-        user_hp_after=main_pkmn.hp,
-        opponent_hp_after=enemy_pkmn.hp - 10,
-        battle_status="par",
-        pokemon_encounter=1,
-        translator=translator,
-        changes=[],
-        review_based_damage=False,
-    )
-    assert "Pikachu used Tackle!" in msg_acted
-    assert "paralyzed! It can't move!" not in msg_acted
-
-    msg_blocked = battle_functions.process_battle_data(
-        battle_info={"instructions": [], "user_immobilized": True},
-        multiplier=1.0,
-        main_pokemon=main_pkmn,
-        enemy_pokemon=enemy_pkmn,
+        main_pokemon=_battler("pikachu", status=status),
+        enemy_pokemon=_battler("rattata"),
         user_attack="tackle",
         enemy_attack="splash",
         dmg_from_user_move=0,
         dmg_from_enemy_move=0,
-        user_hp_after=main_pkmn.hp,
-        opponent_hp_after=enemy_pkmn.hp,
-        battle_status="par",
+        user_hp_after=150,
+        opponent_hp_after=150,
+        battle_status=status,
         pokemon_encounter=1,
-        translator=translator,
+        translator=_DummyTranslator(),
         changes=[],
         review_based_damage=False,
     )
-    assert "Pikachu is paralyzed! It can't move!" in msg_blocked
-    assert "Pikachu used Tackle!" not in msg_blocked
 
 
-def test_non_immobilizing_status_still_announces_move(monkeypatch):
-    monkeypatch.setattr(battle_functions, "format_move_name", lambda name: name.title())
-    main_pkmn = _make_pokemon("pikachu", status="brn")
-    enemy_pkmn = _make_pokemon("rattata")
-    translator = _DummyTranslator()
-
-    msg = battle_functions.process_battle_data(
-        battle_info={"instructions": []},
-        multiplier=1.0,
-        main_pokemon=main_pkmn,
-        enemy_pokemon=enemy_pkmn,
-        user_attack="tackle",
-        enemy_attack="splash",
-        dmg_from_user_move=10,
-        dmg_from_enemy_move=0,
-        user_hp_after=main_pkmn.hp,
-        opponent_hp_after=enemy_pkmn.hp - 10,
-        battle_status="brn",
-        pokemon_encounter=1,
-        translator=translator,
-        changes=[],
-        review_based_damage=False,
-    )
-    assert "Pikachu used Tackle!" in msg
+@pytest.mark.parametrize("status", ["par", "brn"])
+def test_a_user_that_acted_has_its_move_announced(monkeypatch, status):
+    # Burn never stops a move and paralysis usually does not; neither may hide
+    # the move the user actually used.
+    log = _battle_log(monkeypatch, {"instructions": [], "user_immobilized_by": None}, status)
+    assert "Pikachu used Tackle!" in log
+    assert "can't move" not in log
 
 
-def _pick_by_prevention(monkeypatch, prevented):
-    def _fake_choices(population, weights=None, k=1):
-        for outcome in population:
-            if bool(outcome.frozen) is prevented:
-                return [outcome]
-        return [population[0]]
+@pytest.mark.parametrize(
+    "cause, message",
+    [
+        ("par", "Pikachu is paralyzed! It can't move!"),
+        ("flinch", "Pikachu flinched and couldn't move!"),
+    ],
+)
+def test_a_stopped_user_reports_the_cause_not_its_status(monkeypatch, cause, message):
+    # The cause comes from the simulation. A burned Pokemon that flinched must
+    # say it flinched, not that it is burned.
+    log = _battle_log(monkeypatch, {"instructions": [], "user_immobilized_by": cause}, "brn")
+    assert message in log
+    assert "Pikachu used Tackle!" not in log
 
-    monkeypatch.setattr(bridge.random, "choices", _fake_choices)
+
+# --- What stopped the user, per simulated outcome -----------------------------
 
 
-def test_simulate_paralysis_tracks_user_immobilized(monkeypatch):
+def _outcomes(monkeypatch, user, enemy, user_move, enemy_move, enemy_types=None):
     monkeypatch.setattr(bridge, "settings_obj", None)
-    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Tackle"])
-    enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
-
-    # Deterministic random.choices: first the 75% move branch, then the 25%
-    # fully-paralyzed branch.
-    picks = []
-    for prevented in (False, True):
-        _pick_by_prevention(monkeypatch, prevented)
-        battle_info, _, _, dmg_user, _, _ = bridge.simulate_battle_with_poke_engine(
-            main_pkmn,
-            enemy_pkmn,
-            "Tackle",
-            "Splash",
-            mutator_full_reset=1,
-            state=None,
-        )
-        picks.append((battle_info["user_immobilized"], dmg_user))
-
-    assert picks[0][0] is False and picks[0][1] > 0
-    assert picks[1][0] is True and picks[1][1] == 0
-
-
-def _tagged_for(monkeypatch, main_pkmn, enemy_pkmn, user_move, enemy_move, enemy_types=None):
-    monkeypatch.setattr(bridge, "settings_obj", None)
-    state = bridge.prepare_battle_state(main_pkmn, enemy_pkmn, None, 1, None)
+    state = bridge.prepare_battle_state(user, enemy, None, 1, None)
     if enemy_types is not None:
         state.opponent.active.types = tuple(enemy_types)
     return bridge._tagged_state_instructions(
@@ -216,110 +123,129 @@ def _tagged_for(monkeypatch, main_pkmn, enemy_pkmn, user_move, enemy_move, enemy
     )
 
 
-def _damages_opponent(outcome):
+def _hits_opponent(outcome):
     return any(
         instr[0] == constants.DAMAGE and instr[1] == constants.OPPONENT
         for instr in outcome.instructions
     )
 
 
-def test_paralysed_miss_is_not_reported_as_prevented(monkeypatch):
-    # A paralysed user can pass its paralysis check and then miss. The miss sets
-    # the engine's frozen flag, but the move was used and must be announced.
-    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Stone Edge"])
-    enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
+@pytest.mark.parametrize(
+    "status, chance_stopped",
+    [
+        ("par", constants.FULLY_PARALYZED_PERCENT),
+        ("slp", 1 - constants.WAKE_UP_PERCENT),
+        ("frz", 1 - constants.THAW_PERCENT),
+    ],
+)
+@pytest.mark.parametrize("user_speed", [300, 60], ids=["user-first", "opponent-first"])
+def test_status_that_stops_the_user_is_reported(
+    monkeypatch, status, chance_stopped, user_speed
+):
+    outcomes = _outcomes(
+        monkeypatch,
+        _battler("pikachu", speed=user_speed, status=status),
+        _battler("rattata", speed=80),
+        "tackle",
+        "splash",
+    )
+    stopped = [outcome for outcome, cause in outcomes if cause == status]
+    assert sum(outcome.percentage for outcome in stopped) == pytest.approx(chance_stopped)
+    assert not any(_hits_opponent(outcome) for outcome in stopped)
+    assert {cause for _, cause in outcomes} == {status, None}
 
-    tagged = _tagged_for(monkeypatch, main_pkmn, enemy_pkmn, "stoneedge", "splash")
-    misses = [
-        outcome
-        for outcome, prevented in tagged
-        if not prevented and not _damages_opponent(outcome)
-    ]
-    assert misses, "a paralysed user that passes its check can still miss"
+
+@pytest.mark.parametrize("enemy_status", ["par", "slp"])
+def test_the_opponents_status_never_stops_the_user(monkeypatch, enemy_status):
+    # The faster opponent can be fully paralysed or stay asleep. That stops its
+    # action, not the user's: a burned user must not be told "X is burned!"
+    # instead of having its move announced.
+    outcomes = _outcomes(
+        monkeypatch,
+        _battler("pikachu", speed=50, status="brn"),
+        _battler("rattata", speed=300, status=enemy_status),
+        "tackle",
+        "tackle",
+    )
+    assert {cause for _, cause in outcomes} == {None}
+
+
+def test_a_flinch_from_a_faster_opponent_is_reported(monkeypatch):
+    outcomes = _outcomes(
+        monkeypatch,
+        _battler("pikachu", speed=50),
+        _battler("rattata", speed=80),
+        "tackle",
+        "headbutt",
+    )
+    flinched = [outcome for outcome, cause in outcomes if cause == constants.FLINCH]
+    assert flinched
+    assert not any(_hits_opponent(outcome) for outcome in flinched)
+
+
+def test_a_paralysed_user_that_misses_still_acted(monkeypatch):
+    # A miss freezes the state just like full paralysis, but the move was used.
+    outcomes = _outcomes(
+        monkeypatch,
+        _battler("pikachu", speed=300, status="par"),
+        _battler("rattata", speed=80),
+        "stoneedge",
+        "splash",
+    )
+    assert any(
+        cause is None and not _hits_opponent(outcome) for outcome, cause in outcomes
+    )
 
 
 def test_paralysis_is_reported_even_against_an_immune_target(monkeypatch):
-    # The Electric/Ground immunity also freezes the state. A fully paralysed user
-    # must still be reported as prevented, while a user that passed its check and
-    # attacked the immune target is reported as attacking.
-    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Thunderbolt"])
-    enemy_pkmn = _make_pokemon("sandshrew", speed=80, moves=["Splash"])
-
-    tagged = _tagged_for(
+    # The Electric/Ground immunity freezes the state as well. A fully paralysed
+    # user is still stopped; one that passed its check attacked the immune target.
+    outcomes = _outcomes(
         monkeypatch,
-        main_pkmn,
-        enemy_pkmn,
+        _battler("pikachu", speed=300, status="par"),
+        _battler("sandshrew", speed=80),
         "thunderbolt",
         "splash",
         enemy_types=["ground"],
     )
-    prevented_flags = [prevented for _, prevented in tagged]
-    assert True in prevented_flags
-    assert False in prevented_flags
-    # The internal marker the status check tags its outcomes with must never
-    # reach a caller (battle_info instructions are built from these).
+    assert {cause for _, cause in outcomes} == {"par", None}
+    # The internal marker never reaches a caller.
     assert not any(
-        instruction[0] == bridge._STATUS_BLOCK_OPCODE
-        for outcome, _ in tagged
-        for instruction in outcome.instructions
+        instr[0] == bridge._STATUS_BLOCK_OPCODE
+        for outcome, _ in outcomes
+        for instr in outcome.instructions
     )
 
 
-def test_status_tagging_survives_an_untagged_live_status_check(monkeypatch):
-    # The tagging wrapper is installed at import, on the engine module object it
-    # patched. A reload / re-import of that module (as can happen from suite-wide
-    # sys.modules churn) leaves the live module with its own untagged check; the
-    # turn resolver must re-install tagging on the module it is about to call,
-    # otherwise a fully paralysed action is reported as an attack again.
-    from Ankimon.poke_engine import instruction_generator
-
-    tagged_check = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
-
-    def untagged_check(*args, **kwargs):
-        results = tagged_check(*args, **kwargs)
-        for outcome in results:
-            outcome.instructions = [
-                instruction
-                for instruction in outcome.instructions
-                if instruction[0] != bridge._STATUS_BLOCK_OPCODE
-            ]
-        return results
-
-    monkeypatch.setattr(
-        instruction_generator,
-        "get_instructions_from_statuses_that_freeze_the_state",
-        untagged_check,
-    )
-    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Thunderbolt"])
-    enemy_pkmn = _make_pokemon("sandshrew", speed=80, moves=["Splash"])
-
-    tagged = _tagged_for(
+def test_full_paralysis_is_kept_apart_from_a_used_splash(monkeypatch):
+    # Splash adds no instructions whether it is used or not, so the two outcomes
+    # must not be merged into one.
+    outcomes = _outcomes(
         monkeypatch,
-        main_pkmn,
-        enemy_pkmn,
-        "thunderbolt",
+        _battler("pikachu", speed=300, status="par", moves=("Splash",)),
+        _battler("rattata", speed=80, moves=("Splash",)),
         "splash",
-        enemy_types=["ground"],
+        "splash",
     )
-    assert True in [prevented for _, prevented in tagged]
+    assert sorted(cause or "acted" for _, cause in outcomes) == ["acted", "par"]
 
 
-def test_full_paralysis_is_reported_even_for_splash(monkeypatch):
-    # Splash produces no instructions, so "did the user act?" cannot be read from
-    # the instruction list. The engine's own freeze flag is used instead, which
-    # keeps a fully paralyzed Splash distinguishable from a used one.
+@pytest.mark.parametrize("cause", ["par", None])
+def test_simulation_reports_the_chosen_outcomes_cause(monkeypatch, cause):
     monkeypatch.setattr(bridge, "settings_obj", None)
-    main_pkmn = _make_pokemon("pikachu", speed=120, status=constants.PARALYZED, moves=["Splash"])
-    enemy_pkmn = _make_pokemon("rattata", speed=80, moves=["Splash"])
-
-    _pick_by_prevention(monkeypatch, True)
-    blocked, _, _, _, _, _ = bridge.simulate_battle_with_poke_engine(
-        main_pkmn, enemy_pkmn, "Splash", "Splash", mutator_full_reset=1, state=None
+    every_outcome = bridge._tagged_state_instructions
+    monkeypatch.setattr(
+        bridge,
+        "_tagged_state_instructions",
+        lambda *args: [pair for pair in every_outcome(*args) if pair[1] == cause],
     )
-    assert blocked["user_immobilized"] is True
-
-    _pick_by_prevention(monkeypatch, False)
-    acted, _, _, _, _, _ = bridge.simulate_battle_with_poke_engine(
-        main_pkmn, enemy_pkmn, "Splash", "Splash", mutator_full_reset=1, state=None
+    battle_info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
+        _battler("pikachu", speed=300, status="par"),
+        _battler("rattata", speed=80),
+        "Tackle",
+        "Splash",
+        mutator_full_reset=1,
+        state=None,
     )
-    assert acted["user_immobilized"] is False
+    assert battle_info["user_immobilized_by"] == cause
+    assert (dmg_to_opponent > 0) is (cause is None)

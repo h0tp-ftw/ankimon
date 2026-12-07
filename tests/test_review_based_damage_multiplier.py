@@ -86,10 +86,10 @@ def spy(monkeypatch):
     global at call time, so patching that global intercepts the call without
     needing a real poke-engine ``State``.
 
-    Which globals those are depends on test order: another module (e.g.
-    ``test_paralysis_msg_and_me_first``) may have imported the bridge normally
-    first, in which case the installed wrapper belongs to that module instance
-    and delegates through ITS globals -- this file's fresh copy then never wraps
+    Which globals those are depends on test order: another test module (e.g.
+    ``test_status_conditions``) may have imported the bridge normally first, in
+    which case the installed wrapper belongs to that module instance and
+    delegates through ITS globals -- this file's fresh copy then never wraps
     anything. Patch the installed wrapper's own globals so the spy is always the
     function actually called.
     """
