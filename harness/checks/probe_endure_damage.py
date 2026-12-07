@@ -20,8 +20,12 @@ class EndureDamage(unittest.TestCase):
         driver.set_enemy(species="Vigoroth", level=100)
         from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
         from Ankimon.poke_engine.config import ShowdownConfig
+        from Ankimon.poke_engine.find_state_instructions import (
+            get_all_state_instructions,
+        )
 
         self.bridge = bridge
+        self.get_all_state_instructions = get_all_state_instructions
         self.services = driver.services
         self.state = bridge.State(
             bridge.reset_side(driver.services.main_pokemon.to_poke_engine_Pokemon()),
@@ -41,7 +45,7 @@ class EndureDamage(unittest.TestCase):
         self.addCleanup(calc.stop)
 
     def turns(self, attack):
-        return self.bridge.get_all_state_instructions(self.mutator, attack, "endure")
+        return self.get_all_state_instructions(self.mutator, attack, "endure")
 
     def test_scaled_hits_and_damage_dependent_effects(self):
         self.mutator.review_based_damage_multiplier = 2
@@ -115,7 +119,7 @@ class EndureDamage(unittest.TestCase):
 
     def test_delayed_future_sight_uses_endure_at_impact(self):
         for attack in ("futuresight", "splash"):
-            (outcome,) = self.bridge.get_all_state_instructions(
+            (outcome,) = self.get_all_state_instructions(
                 self.mutator, attack, "splash"
             )
             self.mutator.apply(outcome.instructions)
@@ -149,7 +153,7 @@ class EndureDamage(unittest.TestCase):
         # One point of overkill previously left negative HP, allowing recovery.
         self.defender.hp = raw_damage // 2 - 1
         self.defender.item = "leftovers"
-        (outcome,) = self.bridge.get_all_state_instructions(
+        (outcome,) = self.get_all_state_instructions(
             self.mutator, "splash", "splash"
         )
         self.assertIn(("damage", "opponent", self.defender.hp), outcome.instructions)

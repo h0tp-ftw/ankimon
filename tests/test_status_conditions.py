@@ -78,7 +78,6 @@ def _battle_log(monkeypatch, battle_info, status):
         dmg_from_enemy_move=0,
         user_hp_after=150,
         opponent_hp_after=150,
-        battle_status=status,
         pokemon_encounter=1,
         translator=_DummyTranslator(),
         changes=[],

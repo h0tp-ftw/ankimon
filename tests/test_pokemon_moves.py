@@ -177,7 +177,6 @@ def test_the_battle_log_names_the_copied_move(monkeypatch):
         dmg_from_enemy_move=0,
         user_hp_after=150,
         opponent_hp_after=120,
-        battle_status="fighting",
         pokemon_encounter=1,
         translator=translator,
         changes=[],

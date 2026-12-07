@@ -547,7 +547,6 @@ def on_review_card(*args):
                 dmg_from_enemy_move=true_dmg_from_enemy_move,
                 user_hp_after=main_pokemon.hp,
                 opponent_hp_after=enemy_pokemon.hp,
-                battle_status=main_pokemon.battle_status,
                 pokemon_encounter=ankimon_tracker_obj.pokemon_encounter,
                 translator=translator,
                 changes=current_battle_info_changes,

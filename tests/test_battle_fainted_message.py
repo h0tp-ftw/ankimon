@@ -109,13 +109,14 @@ def test_status_transition_to_a_real_status_still_emits_a_message():
 # that straight into _handle_special_battle_status -> the generic
 # "pokemon_special_condition" template. So the line survived on every turn the
 # player's Pokemon actually went down, even with the _process_battle_effects
-# fix in place.
+# fix in place. The gate now reads only what the simulation reports stopped the
+# move (battle_info["user_immobilized_by"]), which is never "fainted".
 # ---------------------------------------------------------------------------
 
 
-def _battle_data_kwargs(battle_status, translator, main_pokemon, enemy_pokemon):
+def _battle_data_kwargs(translator, main_pokemon, enemy_pokemon, immobilized_by=None):
     return dict(
-        battle_info={"instructions": []},
+        battle_info={"instructions": [], "user_immobilized_by": immobilized_by},
         multiplier=1.0,
         main_pokemon=main_pokemon,
         enemy_pokemon=enemy_pokemon,
@@ -125,7 +126,6 @@ def _battle_data_kwargs(battle_status, translator, main_pokemon, enemy_pokemon):
         dmg_from_enemy_move=12,
         user_hp_after=0,
         opponent_hp_after=5,
-        battle_status=battle_status,
         pokemon_encounter=1,
         translator=translator,
         changes=[],
@@ -136,11 +136,12 @@ def test_process_battle_data_does_not_announce_a_fainted_special_condition():
     from Ankimon.functions.battle_functions import process_battle_data
 
     main_pokemon = _FakePokemon("Pikachu")
+    main_pokemon.battle_status = "fainted"
     enemy_pokemon = _FakePokemon("Rattata")
     translator = _translator_spy()
 
     message = process_battle_data(
-        **_battle_data_kwargs("fainted", translator, main_pokemon, enemy_pokemon)
+        **_battle_data_kwargs(translator, main_pokemon, enemy_pokemon)
     )
 
     requested_keys = [call.args[0] for call in translator.translate.call_args_list]
@@ -158,9 +159,9 @@ def test_process_battle_data_still_announces_a_real_special_condition():
     enemy_pokemon = _FakePokemon("Rattata")
     translator = _translator_spy()
 
-    kwargs = _battle_data_kwargs("slp", translator, main_pokemon, enemy_pokemon)
-    kwargs["battle_info"] = {"instructions": [], "user_immobilized_by": "slp"}
-    process_battle_data(**kwargs)
+    process_battle_data(
+        **_battle_data_kwargs(translator, main_pokemon, enemy_pokemon, "slp")
+    )
 
     requested_keys = [call.args[0] for call in translator.translate.call_args_list]
     assert "pokemon_is_sleeping" in requested_keys

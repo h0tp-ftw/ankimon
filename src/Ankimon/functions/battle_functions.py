@@ -688,7 +688,6 @@ def process_battle_data(
     dmg_from_enemy_move: int,
     user_hp_after: int,
     opponent_hp_after: int,
-    battle_status: str,
     pokemon_encounter: int,
     translator,
     changes,

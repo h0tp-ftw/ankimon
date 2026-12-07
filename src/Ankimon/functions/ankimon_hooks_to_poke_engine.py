@@ -11,8 +11,6 @@ import math
 from ..poke_engine.battle import Move
 from ..poke_engine.objects import Pokemon, State, StateMutator, Side
 from ..poke_engine.helpers import normalize_name
-# Unused here since _tagged_state_instructions; harness probes call it through the bridge.
-from ..poke_engine.find_state_instructions import get_all_state_instructions  # noqa: F401
 from ..poke_engine import instruction_generator
 from ..pyobj.error_handler import show_warning_with_traceback
 

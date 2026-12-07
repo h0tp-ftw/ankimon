@@ -118,6 +118,7 @@ def check_weather_move_order():
     from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
     from Ankimon.poke_engine import constants
     from Ankimon.poke_engine.config import ShowdownConfig
+    from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 
     ShowdownConfig.damage_calc_type = "average"
 
@@ -128,7 +129,7 @@ def check_weather_move_order():
         state = prepare(mon("Greattusk", "Protosynthesis"), mon("Ninetales", setter))
         mutator = bridge.StateMutator(state)
         bridge._track_paradox_field_changes(mutator)
-        outcomes = bridge.get_all_state_instructions(mutator, "bodyslam", move)
+        outcomes = get_all_state_instructions(mutator, "bodyslam", move)
         result = max(outcomes, key=lambda branch: branch.percentage)
         return next(step[2] for step in result.instructions if step[:2] == ("damage", "opponent"))
 
@@ -152,7 +153,7 @@ def check_weather_move_order():
 
     original = field_snapshot()
     assert original[2:] == ("boosterenergy", {"protosynthesisatk"}, set())
-    outcomes = bridge.get_all_state_instructions(mutator, "stoneedge", "raindance")
+    outcomes = get_all_state_instructions(mutator, "stoneedge", "raindance")
     assert len(outcomes) > 1
     assert {any(step[0] == "damage" for step in branch.instructions) for branch in outcomes} == {True, False}
     assert field_snapshot() == original
