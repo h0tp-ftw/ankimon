@@ -2409,6 +2409,60 @@ def test_coderabbit_ui_starter_ankidex_and_simulator_fixes():
     _with_clean_modules(_run)
 
 
+def test_mariomon_type_badges_in_ankidex_and_pc_box():
+    _ensure_mock_ankimon_env()
+    from Ankimon.functions.gui_functions import type_icon_path
+
+    expected_types = (
+        "normal",
+        "fire",
+        "water",
+        "grass",
+        "electric",
+        "ice",
+        "fighting",
+        "poison",
+        "ground",
+        "flying",
+        "psychic",
+        "bug",
+        "rock",
+        "ghost",
+        "dragon",
+        "dark",
+        "steel",
+        "fairy",
+    )
+    mariomon_types_dir = ANKIMON_DIR / "addon_sprites" / "Types" / "mariomon"
+    for t_name in expected_types:
+        asset = mariomon_types_dir / f"{t_name}.png"
+        assert asset.is_file(), f"Missing Mariomon type asset: {asset}"
+        assert asset.stat().st_size > 0
+        m_path = Path(str(type_icon_path(t_name.capitalize(), mariomon=True)))
+        v_path = Path(str(type_icon_path(t_name.capitalize())))
+        assert m_path.name == f"{t_name}.png"
+        assert m_path.parent.name == "mariomon"
+        assert v_path.parent.name == "Types"
+
+    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+    assert "MARIOMON_TYPE_ABBR" in ankidex_js
+    assert "function renderTypeFilters()" in ankidex_js
+    assert "function useMariomonTypesForSpecies(p)" in ankidex_js
+
+    ankidex_css = (ANKIMON_DIR / "ankidex" / "ankidex.css").read_text("utf-8")
+    assert ".mariomon-type-badge" in ankidex_css
+    assert ".mini-type.mariomon-type" in ankidex_css
+
+    details_src = (ANKIMON_DIR / "gui_classes" / "pokemon_details.py").read_text(
+        "utf-8"
+    )
+    assert "mariomon=True" in details_src
+    assert "MARIOMON_MIN_ID <= _tid <= MARIOMON_MAX_ID" in details_src
+
+    pc_box_src = (ANKIMON_DIR / "pyobj" / "pc_box.py").read_text("utf-8")
+    assert "type_icon_path(m_type.lower(), mariomon=True)" in pc_box_src
+
+
 if __name__ == "__main__":
     for _fn in (
         test_default_flag_and_schema,
@@ -2440,6 +2494,7 @@ if __name__ == "__main__":
         test_coderabbit_sniffit_evo_moves_and_minion_flavor,
         test_coderabbit_form_ivs_powerconstruct_hp_and_disguise_fly,
         test_coderabbit_ui_starter_ankidex_and_simulator_fixes,
+        test_mariomon_type_badges_in_ankidex_and_pc_box,
     ):
         _with_clean_modules(_fn)
     print("ALL MARIOMON INTEGRATION TESTS PASSED")

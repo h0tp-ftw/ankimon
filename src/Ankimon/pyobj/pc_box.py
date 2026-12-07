@@ -363,10 +363,43 @@ class MoveManagerWidget(QWidget):
                 color = MOVE_TYPE_COLORS.get(m_type, "#777")
                 from ..localized_text import type_name as _type_name
 
-                slot["type_chip"].setText(_type_name(m_type, m_type).upper())
-                slot["type_chip"].setStyleSheet(
-                    f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
+                try:
+                    _mid = int(self.pkmn_id)
+                    _is_mariomon = 20001 <= _mid <= 20162
+                except (TypeError, ValueError):
+                    _is_mariomon = False
+                _settings = getattr(services, "settings", None)
+                _show_sprites = (
+                    _settings.get("gui.show_sprites_across_ankimon", True)
+                    if _settings is not None
+                    else True
                 )
+                _used_badge = False
+                if _is_mariomon and _show_sprites:
+                    badge_path = type_icon_path(m_type.lower(), mariomon=True)
+                    pix = QPixmap(str(badge_path))
+                    if not pix.isNull():
+                        slot["type_chip"].setText("")
+                        slot["type_chip"].setFixedSize(44, 22)
+                        slot["type_chip"].setStyleSheet("background: transparent; border: none;")
+                        slot["type_chip"].setPixmap(
+                            pix.scaled(
+                                44,
+                                22,
+                                Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.FastTransformation,
+                            )
+                        )
+                        slot["type_chip"].setToolTip(m_type)
+                        _used_badge = True
+                if not _used_badge:
+                    slot["type_chip"].setPixmap(QPixmap())
+                    slot["type_chip"].setFixedSize(42, 18)
+                    slot["type_chip"].setToolTip("")
+                    slot["type_chip"].setText(_type_name(m_type, m_type).upper())
+                    slot["type_chip"].setStyleSheet(
+                        f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
+                    )
                 slot["type_chip"].show()
             else:
                 slot["move"] = None

@@ -323,9 +323,44 @@ def _run(tmp_path: Path) -> int:
                         if (!cards.length) return false;
                         const hasPiranha = cards.some(c => Number(c.dataset.id) === 20001);
                         const allMariomon = cards.every(c => Number(c.dataset.id) >= 20001);
-                        return hasPiranha && allMariomon;
+                        const typeImgs = Array.from(document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge'));
+                        const typesLoaded = (
+                            typeImgs.length === 18
+                            && typeImgs.every(img => img.src.includes('addon_sprites/Types/mariomon/') && img.complete && img.naturalWidth > 0)
+                        );
+                        return hasPiranha && allMariomon && typesLoaded;
                     })()
                     """,
+                )
+            )
+        )
+        # Verify switching back to National restores vanilla pill filters, then return to Mariomon
+        _run_javascript(
+            dex_page,
+            "document.querySelector('.nav-item[data-scope=\"national\"]').click()",
+        )
+        assert _wait_until(
+            lambda: bool(
+                _run_javascript(
+                    dex_page,
+                    """
+                    (() => {
+                        const filters = Array.from(document.querySelectorAll('#type-filters .type-filter'));
+                        return filters.length === 18 && filters.every(b => !b.classList.contains('mariomon-type-filter'));
+                    })()
+                    """,
+                )
+            )
+        )
+        _run_javascript(
+            dex_page,
+            "document.querySelector('.nav-item[data-scope=\"200\"]').click()",
+        )
+        assert _wait_until(
+            lambda: bool(
+                _run_javascript(
+                    dex_page,
+                    "document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18",
                 )
             )
         )

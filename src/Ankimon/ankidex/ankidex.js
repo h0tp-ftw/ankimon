@@ -147,6 +147,73 @@ const TYPES = [
   "Fairy",
 ];
 
+const MARIOMON_TYPE_ABBR = {
+  Normal: "NML",
+  Fire: "FIR",
+  Water: "WTR",
+  Grass: "GRS",
+  Electric: "ELC",
+  Ice: "ICE",
+  Fighting: "FHT",
+  Poison: "PSN",
+  Ground: "GRD",
+  Flying: "FLY",
+  Psychic: "PSY",
+  Bug: "BUG",
+  Rock: "RCK",
+  Ghost: "GHO",
+  Dragon: "DGN",
+  Dark: "DRK",
+  Steel: "STL",
+  Fairy: "FAI",
+};
+
+function mariomonTypeIconSrc(typeName) {
+  return `../addon_sprites/Types/mariomon/${String(typeName || "").toLowerCase()}.png`;
+}
+
+function useMariomonTypesForSpecies(p) {
+  return (
+    state.ui.currentScope === MARIOMON_GEN_ID ||
+    Boolean(p && isMariomonId(p.id))
+  );
+}
+
+function buildMariomonTypeImage(typeName, imgClass, label) {
+  const img = document.createElement("img");
+  img.className = imgClass;
+  img.src = mariomonTypeIconSrc(typeName);
+  img.alt = label;
+  img.title = label;
+  img.draggable = false;
+  return img;
+}
+
+function renderTypeBadgeList(container, p, types) {
+  const useMariomon = useMariomonTypesForSpecies(p);
+  types.forEach((t, i) => {
+    const label = localTypeLabel(p, t, i);
+    const shortLabel = MARIOMON_TYPE_ABBR[t] || label.substring(0, 3);
+    const badge = document.createElement("span");
+    badge.className = "mini-type";
+    badge.title = label;
+    if (useMariomon) {
+      badge.classList.add("mariomon-type");
+      const img = buildMariomonTypeImage(t, "mini-type-img", label);
+      img.onerror = () => {
+        badge.classList.remove("mariomon-type");
+        badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
+        badge.textContent = shortLabel;
+      };
+      badge.appendChild(img);
+    } else {
+      badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
+      badge.textContent = label.substring(0, 3);
+    }
+    container.appendChild(badge);
+  });
+}
+
 // Entry point called from Python
 window.initializeAnkidex = async function (data) {
   state.collection.owned = new Set(data.owned);
@@ -443,6 +510,7 @@ function setupEventListeners() {
         document
           .querySelectorAll(".nav-item[data-scope]")
           .forEach((b) => b.classList.remove("active"));
+        renderTypeFilters();
       }
       if (filter) {
         state.ui.activeFilter = filter;
@@ -507,6 +575,7 @@ function setupEventListeners() {
     document
       .querySelectorAll(".type-filter")
       .forEach((b) => b.classList.remove("active"));
+    renderTypeFilters();
     applyFiltersAndRender();
   });
 
@@ -762,19 +831,42 @@ function renderSidebarFilters() {
         .querySelectorAll(".nav-item[data-scope]")
         .forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      renderTypeFilters();
       applyFiltersAndRender();
     };
     genContainer.appendChild(btn);
   });
 
+  renderTypeFilters();
+}
+
+function renderTypeFilters() {
   const typeContainer = document.getElementById("type-filters");
+  if (!typeContainer) return;
   typeContainer.innerHTML = "";
+  const useMariomon = state.ui.currentScope === MARIOMON_GEN_ID;
   TYPES.forEach((type) => {
     const btn = document.createElement("div");
     btn.className = "type-filter";
-    btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
-    btn.textContent = type.substring(0, 3);
+    btn.dataset.type = type;
     btn.title = type;
+    if (state.ui.selectedTypes.has(type)) {
+      btn.classList.add("active");
+    }
+    if (useMariomon) {
+      btn.classList.add("mariomon-type-filter");
+      const abbr = MARIOMON_TYPE_ABBR[type] || type.substring(0, 3);
+      const img = buildMariomonTypeImage(type, "mariomon-type-badge", type);
+      img.onerror = () => {
+        btn.classList.remove("mariomon-type-filter");
+        btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
+        btn.textContent = abbr;
+      };
+      btn.appendChild(img);
+    } else {
+      btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
+      btn.textContent = type.substring(0, 3);
+    }
     btn.onclick = () => {
       if (state.ui.selectedTypes.has(type)) {
         state.ui.selectedTypes.delete(type);
@@ -1091,13 +1183,7 @@ function renderGrid() {
 
       const typeContainer = card.querySelector(".card-types");
       if (visState >= 1) {
-        p.types.forEach((t, i) => {
-          const badge = document.createElement("span");
-          badge.className = "mini-type";
-          badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-          badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-          typeContainer.appendChild(badge);
-        });
+        renderTypeBadgeList(typeContainer, p, p.types);
       }
 
       card.addEventListener("click", () => {
@@ -1159,13 +1245,7 @@ function selectPokemon(id, cardElement = null) {
   const typeContainer = document.getElementById("det-types");
   typeContainer.innerHTML = "";
   if (visState >= 1) {
-    types.forEach((t, i) => {
-      const badge = document.createElement("span");
-      badge.className = "mini-type";
-      badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-      badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-      typeContainer.appendChild(badge);
-    });
+    renderTypeBadgeList(typeContainer, p, types);
   }
   const statsContainer = document.getElementById("det-stats");
   statsContainer.innerHTML = "";

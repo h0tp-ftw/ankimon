@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QSizePolicy,
 )
 
+from ..const import MARIOMON_MAX_ID, MARIOMON_MIN_ID
 from ..services import services
 from ..business import (
     calculate_pokemon_go_cp,
@@ -207,17 +208,31 @@ def PokemonCollectionDetailsSplit(
 
             pkmnimage_label.setPixmap(pkmnpixmap)
 
-        # Load and set type icons
-        typeimage_file = f"{type[0].lower()}.png"
-        typeimage_path = addon_dir / "addon_sprites" / "Types" / typeimage_file
+        # Load and set type icons (swap to Mariomon pixel badges for Mariomon species)
+        try:
+            _tid = int(id)
+            is_mariomon = MARIOMON_MIN_ID <= _tid <= MARIOMON_MAX_ID
+        except (TypeError, ValueError):
+            is_mariomon = False
+
+        type_w, type_h = (72, 36) if is_mariomon else (50, 50)
+        scale_mode = (
+            Qt.TransformationMode.FastTransformation
+            if is_mariomon
+            else Qt.TransformationMode.SmoothTransformation
+        )
+        typeimage_path = (
+            type_icon_path(type[0].lower(), mariomon=True)
+            if is_mariomon
+            else type_icon_path(type[0].lower())
+        )
         pkmntype_label = QLabel()
         pkmntypepixmap = QPixmap()
         if not show_sprites:
-            pkmntype_label.setFixedSize(50, 50)
+            pkmntype_label.setFixedSize(type_w, type_h)
         elif pkmntypepixmap.load(str(typeimage_path)):
-            # Optional: Scale type icon to a fixed size (e.g., 50x50) to fit nicely
             pkmntypepixmap = pkmntypepixmap.scaled(
-                50, 50, Qt.AspectRatioMode.KeepAspectRatio
+                type_w, type_h, Qt.AspectRatioMode.KeepAspectRatio, scale_mode
             )
             pkmntype_label.setPixmap(pkmntypepixmap)
         else:
@@ -226,16 +241,18 @@ def PokemonCollectionDetailsSplit(
             )
 
         if len(type) > 1:
-            type_image_file2 = f"{type[1].lower()}.png"
-            typeimage_path2 = addon_dir / "addon_sprites" / "Types" / type_image_file2
+            typeimage_path2 = (
+                type_icon_path(type[1].lower(), mariomon=True)
+                if is_mariomon
+                else type_icon_path(type[1].lower())
+            )
             pkmntype_label2 = QLabel()
             pkmntypepixmap2 = QPixmap()
             if not show_sprites:
-                pkmntype_label2.setFixedSize(50, 50)
+                pkmntype_label2.setFixedSize(type_w, type_h)
             elif pkmntypepixmap2.load(str(typeimage_path2)):
-                # Optional: Scale second type icon similarly
                 pkmntypepixmap2 = pkmntypepixmap2.scaled(
-                    50, 50, Qt.AspectRatioMode.KeepAspectRatio
+                    type_w, type_h, Qt.AspectRatioMode.KeepAspectRatio, scale_mode
                 )
                 pkmntype_label2.setPixmap(pkmntypepixmap2)
             else:
