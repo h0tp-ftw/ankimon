@@ -56,11 +56,27 @@ GROUPS = [
                         ("battle.auto_catch_legendary", "Legendary"),
                         ("battle.auto_catch_mythical", "Mythical"),
                         ("battle.auto_catch_ultra", "Ultra Beast"),
-                        ("battle.auto_catch_starter", "Starter"),
                         ("battle.auto_catch_mega", "Mega"),
                         ("battle.auto_catch_gmax", "Gigantamax"),
                         ("battle.auto_catch_regional", "Regional Form"),
+                        # Starter is event-exclusive only: the chip stays last and
+                        # never toggles (see settings.js event-exclusive chips).
+                        ("battle.auto_catch_starter", "Starter"),
                     ],
+                    # Always-visible hint under the chip row (info icon + text).
+                    "note": {
+                        "icon_label": "About Starter encounters",
+                        "html": (
+                            "Starters are currently event-exclusive and unavailable "
+                            "in wild encounters! Look out for events in the "
+                            '<a href="https://discord.gg/BDF9XJ2mqa" '
+                            'class="settings-note-link" '
+                            'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a>, '
+                            "especially giveaway pings in #announcements and keep an "
+                            "eye out on the many other channels for active community "
+                            "activities, e.g. #count-to-1m!"
+                        ),
+                    },
                 },
             },
             {
