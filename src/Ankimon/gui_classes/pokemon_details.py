@@ -172,6 +172,7 @@ def PokemonCollectionDetailsSplit(
         description = lang_desc
         typelayout = QHBoxLayout()
         # Display the Pokémon image
+        sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
             "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
@@ -179,10 +180,11 @@ def PokemonCollectionDetailsSplit(
 
         if not show_sprites:
             # Keep the image area and surrounding layout stable for focus mode.
-            pkmnimage_label.setFixedSize(150, 150)
+            pkmnimage_label.setFixedSize(sprite_size, sprite_size)
         elif gif_in_collection:
             pkmnimage_label = MovieSplashLabel(pkmnimage_path)
         else:
+            pkmnimage_label.setFixedHeight(sprite_size)
             cache_key = (str(pkmnimage_path), shiny, gender)
             if cache_key in _SCALED_PIXMAP_CACHE:
                 pkmnpixmap = _SCALED_PIXMAP_CACHE[cache_key]
@@ -192,15 +194,10 @@ def PokemonCollectionDetailsSplit(
                     logger.log_and_showinfo(
                         "warning", f"Failed to load Pokémon image: {pkmnimage_path}"
                     )
-                max_width = 150
-                original_width = pkmnpixmap.width()
-                if original_width > 0:
-                    original_height = pkmnpixmap.height()
-                    new_width = max_width
-                    new_height = (original_height * max_width) // original_width
+                else:
                     pkmnpixmap = pkmnpixmap.scaled(
-                        new_width,
-                        new_height,
+                        sprite_size,
+                        sprite_size,
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation,
                     )
@@ -385,8 +382,6 @@ def PokemonCollectionDetailsSplit(
         pokemon_defeated_label.setFont(custom_font)
         captured_date_label.setFont(custom_font)
 
-        if gif_in_collection is False:
-            pkmnimage_label.setFixedHeight(150)
         pkmnimage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
