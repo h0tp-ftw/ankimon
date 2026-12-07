@@ -5,7 +5,8 @@ name: Harness
 #   tier1 — fast logic gate + a functionality sweep that drives many parts of the game and
 #           fails on any crash (an `error` event). No Qt.
 #   tier2 — boots and *plays* the REAL add-on with offscreen Qt (WebEngine may be stubbed).
-#   tier2_webengine — exercises Settings and reviewer HUD styling in real Chromium.
+#   tier2_webengine — exercises Settings, reviewer HUD styling and the mobile
+#                     replay in real Chromium.
 # (The harness core needs only `requests` beyond stdlib; Tier 2 uses harness requirements.)
 
 on:
@@ -117,3 +118,4 @@ jobs:
           xvfb-run -a python3 -m harness.checks.probe_real_hud_css
           xvfb-run -a python3 -m harness.checks.probe_real_caught_history
           xvfb-run -a python3 -m harness.checks.probe_real_backup_manager
+          xvfb-run -a python3 -m harness.checks.probe_real_mobile_replay

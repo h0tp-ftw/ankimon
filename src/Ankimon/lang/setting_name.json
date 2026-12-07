@@ -19,6 +19,7 @@
     "battle.hp_regeneration": "HP Regeneration",
 
     "evolution.friendship_time_enabled": "Friendship & Time Evolution",
+    "evolution.count_missed_move_uses": "Count Misses for Move Evolutions",
     "evolution.timezone_auto": "Auto-detect Time Zone",
     "evolution.timezone_offset": "Time Zone UTC Offset",
 

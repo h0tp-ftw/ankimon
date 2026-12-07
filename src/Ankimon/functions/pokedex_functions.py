@@ -1603,7 +1603,6 @@ def check_evolution_for_pokemon(
     evolution_rejected=False,
     current_attacks=None,
     gender=None,
-    move_uses=None,
 ):
     """
     Check if a Pokémon evolves by a level (or move-based level-up) condition.
@@ -1629,8 +1628,6 @@ def check_evolution_for_pokemon(
             stored moveset from the DB seam. Move-based evolutions evaluate
             against this list so learning the required move on this very level
             triggers the offer on that same event instead of one level late.
-        move_uses (int | None): Committed move-use progress for this individual.
-            Callers without a current count use the stored record.
         gender (str | None): The Pokémon's gender (``"M"``/``"F"``/...). When a
             recognised gender is supplied, CSV ``gender_id`` gates are enforced:
             Vespiquen needs a female Combee, Salazzle a female Salandit,
@@ -1715,19 +1712,21 @@ def check_evolution_for_pokemon(
                             not in ("useItem", "trade", "levelFriendship")
                         )
 
-                        # Move-use evolutions count uses on the individual Pokemon
-                        # record; unlike ordinary levelMove evolutions, they no
-                        # longer depend on the move remaining in its moveset.
+                        # Move-use evolutions (e.g. Wyrdeer) count uses on the
+                        # individual's record (see condition_evolutions); unlike
+                        # plain levelMove ones, the move need not still be known.
                         required_move_uses = safe_int(
                             target_data.get("evoMoveUses")
                         )
                         if required_move_uses > 0:
-                            count = move_uses
-                            if count is None:
-                                record = services.db.get_pokemon(individual_id) or {}
-                                count = record.get("evo_condition")
+                            from .condition_evolutions import recorded_move_uses
+
+                            record = services.db.get_pokemon(individual_id) or {}
                             is_level_evo = (
-                                safe_int(count) >= required_move_uses
+                                recorded_move_uses(
+                                    individual_id, record.get("evo_condition")
+                                )
+                                >= required_move_uses
                                 and level >= min_level
                             )
 

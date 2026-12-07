@@ -238,7 +238,7 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     assert result["evolvable"] is True
     assert result["ready"] is False
     assert result["status_text"] == (
-        "Need to use Psyshield Bash 1 more time to evolve "
+        "Need to land Psyshield Bash 1 more time to evolve "
         "(current: 19/20)"
     )
 

@@ -153,8 +153,16 @@ def _empty_payload():
 def _prefs(settings):
     """Read the Ankidex view prefs, falling back to the legacy pokedex_v2 keys."""
     if settings is None:
-        return {"viewMode": "grid", "sortMode": "id-asc", "spriteMode": "static"}
+        return {
+            "viewMode": "grid",
+            "sortMode": "id-asc",
+            "spriteMode": "static",
+            "countMissedMoveUses": False,
+        }
     return {
+        "countMissedMoveUses": bool(
+            settings.get("evolution.count_missed_move_uses", False)
+        ),
         "viewMode": settings.get(
             "ankidex.viewMode", settings.get("pokedex_v2.viewMode", "grid")
         ),

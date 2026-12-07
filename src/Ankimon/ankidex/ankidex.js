@@ -101,6 +101,7 @@ window.initializeAnkidex = async function (data) {
     state.ui.viewMode = data.prefs.viewMode || "grid";
     state.ui.sortMode = data.prefs.sortMode || "id-asc";
     state.ui.spriteMode = data.prefs.spriteMode || "static";
+    state.ui.countMissedMoveUses = !!data.prefs.countMissedMoveUses;
   }
 
   // Update collection hash to detect status changes
@@ -1524,7 +1525,8 @@ function renderEvolution(p) {
           case "levelMove":
             if (node.evoMove && node.evoMoveUses > 0) {
               const unit = node.evoMoveUses === 1 ? "time" : "times";
-              conds.push(`Use ${node.evoMove} ${node.evoMoveUses} ${unit}`);
+              const verb = state.ui.countMissedMoveUses ? "Use" : "Land";
+              conds.push(`${verb} ${node.evoMove} ${node.evoMoveUses} ${unit}`);
             } else {
               conds.push(node.evoMove || "Move");
             }

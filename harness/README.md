@@ -127,6 +127,7 @@ export LD_LIBRARY_PATH="$PWD/.tier2/we-libs/extract/usr/lib/$(uname -m)-linux-gn
 python -m harness.checks.probe_real_webengine  # real Chromium Settings page + DOM save
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
+python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
 ```
 
 Drive it from Python (same action surface as Tier 1, via real hooks/windows):

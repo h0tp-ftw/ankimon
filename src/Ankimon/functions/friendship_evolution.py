@@ -1239,12 +1239,11 @@ def _level_readiness(
     if target_data:
         if target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
-            required_uses = safe_int(target_data.get("evoMoveUses"))
-            if required_move and required_uses > 0:
+            if required_move and safe_int(target_data.get("evoMoveUses")) > 0:
                 from .condition_evolutions import move_use_requirement_text
 
                 condition_text = move_use_requirement_text(
-                    pokemon, target_data, required_uses, active_region
+                    pokemon, target_data, active_region
                 )
             elif required_move:
                 knows_move = False
@@ -1328,7 +1327,8 @@ def _level_readiness(
         "required_time": required_time,
         "time_ok": time_ok,
         "status_text": status_text,
-        "condition_status_text": condition_text if status_text == condition_text else "",
+        # Move-use progress (e.g. "12/20") reads green rather than pink.
+        "move_use_progress": bool(condition_text) and status_text == condition_text,
         "bar_max": MAX_FRIENDSHIP,
         "rejected": evolution_rejected,
         # Shape parity with the friendship path. Level evolutions gate on a

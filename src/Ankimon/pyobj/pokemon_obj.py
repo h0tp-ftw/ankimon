@@ -464,11 +464,8 @@ class PokemonObject:
             "current_hp": getattr(self, "current_hp", self.hp),
             "held_item": self.held_item,
         }
-        try:
-            is_stantler = int(self.id) == 234
-        except (TypeError, ValueError, OverflowError):
-            is_stantler = False
-        if is_stantler and getattr(self, "evo_condition", None) is not None:
+        # Only Pokémon working toward a move-use evolution carry a count.
+        if getattr(self, "evo_condition", None) is not None:
             data["evo_condition"] = self.evo_condition
         return data
 

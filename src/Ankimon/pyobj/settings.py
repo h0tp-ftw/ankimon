@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
     "evolution.friendship_time_enabled": True,
+    "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,

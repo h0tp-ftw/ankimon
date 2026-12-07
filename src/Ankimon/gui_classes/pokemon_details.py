@@ -475,16 +475,13 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
-        condition_status_text = readiness.get("condition_status_text")
+        status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
         if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
-            evolution_req_label = QLabel(
-                condition_status_text or readiness["status_text"]
-            )
+            evolution_req_label = QLabel(readiness["status_text"])
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
             evolution_req_label.setFixedWidth(230)
             evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            status_color = "#008000" if condition_status_text else "#FF69B4"
             evolution_req_label.setStyleSheet(f"color: {status_color};")
             evolution_req_widget = evolution_req_label
 
@@ -661,15 +658,11 @@ def PokemonCollectionDetailsSplit(
                     item_hint_label.setStyleSheet("color: #FF69B4;")
                     TopR_layout_Box.addWidget(item_hint_label)
             elif readiness.get("status_text"):
-                condition_status_text = readiness.get("condition_status_text")
-                evolution_req_label = QLabel(
-                    condition_status_text or readiness["status_text"]
-                )
+                evolution_req_label = QLabel(readiness["status_text"])
                 evolution_req_label.setFont(custom_font)
                 evolution_req_label.setWordWrap(True)
                 evolution_req_label.setFixedWidth(230)
                 evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                status_color = "#008000" if condition_status_text else "#FF69B4"
                 evolution_req_label.setStyleSheet(f"color: {status_color};")
                 TopR_layout_Box.addWidget(evolution_req_label)
 

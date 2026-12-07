@@ -578,13 +578,13 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
 
     def readiness(pokemon):
         seen["evo_condition"] = pokemon["evo_condition"]
-        text = "Need to use Psyshield Bash 8 more times to evolve"
+        text = "Need to land Psyshield Bash 8 more times to evolve"
         return {
             **_NOT_READY,
             "evolvable": True,
             "method": "level",
             "status_text": text,
-            "condition_status_text": text,
+            "move_use_progress": True,
         }
 
     details.evolution_readiness = readiness
@@ -593,13 +593,13 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
     )
 
     assert seen["evo_condition"] == 12
-    assert "Need to use Psyshield Bash 8 more times to evolve" in _labels(
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
         header
     )
     evolution_label = next(
         label
         for label in header.findChildren(QLabel)
-        if "Need to use Psyshield Bash" in label.text()
+        if "Need to land Psyshield Bash" in label.text()
     )
     assert "#008000" in evolution_label.styleSheet()
 

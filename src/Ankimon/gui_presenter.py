@@ -25,15 +25,14 @@ from .pyobj.error_handler import show_warning_with_traceback
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
-    def run_background(self, task, success, failure):
-        from .background_ops import run_query
-
-        run_query(task, success, failure)
-
     def get_evolution_window(self):
         from .singletons import get_evo_window
 
         return get_evo_window()
+
+    def run_on_main(self, callback):
+        """Run ``callback`` on the GUI thread (e.g. after a worker commits)."""
+        mw.taskman.run_on_main(callback)
 
     def confirm_ev_reset(self, pokemon_name, evs):
         from aqt.qt import QApplication, QMessageBox, Qt

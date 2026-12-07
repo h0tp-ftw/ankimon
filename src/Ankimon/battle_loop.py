@@ -1,7 +1,7 @@
 import copy
 import random
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from .services import services
 from .events import events
@@ -39,9 +39,10 @@ from .functions.hp_recovery import (
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
-    STANTLER_ID,
-    STANTLER_MOVE_USE_REQUIREMENT,
-    queue_stantler_move_use,
+    flush_unsaved_move_uses,
+    move_use_evolution_due,
+    record_move_use,
+    tracked_move,
 )
 from .pyobj.error_handler import show_warning_with_traceback
 
@@ -316,10 +317,12 @@ def on_review_card(*args):
     """Process a review event and advance the current battle state."""
     global _state
     s = _state
-    move_evolution_context = None
-    landed_bash = None
+    # The Pokémon a move-use evolution is due for this turn, if any.
+    move_use_offer = None
 
     try:
+        # Uses a busy database refused on earlier turns.
+        flush_unsaved_move_uses()
         battle_sounds = settings_obj.get("audio.battle_sounds")
 
         ankimon_tracker_obj.cards_battle_round += 1
@@ -490,6 +493,7 @@ def on_review_card(*args):
                 s.mutator_full_reset,
                 s.new_state,
                 review_grade,
+                track_move=tracked_move(main_pokemon.id),
             )
 
             battle_info = results[0]
@@ -521,16 +525,20 @@ def on_review_card(*args):
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
 
-            if main_pokemon.id in (STANTLER_ID, str(STANTLER_ID)):
-                if battle_info.get("user_psyshield_bash_landed"):
-                    landed_bash = (services.db, services.db.identity_token(), main_pokemon.individual_id)
-                if (
-                    ankimon_tracker_obj.pokemon_encounter == 1
-                    and (main_pokemon.evo_condition or 0) >= STANTLER_MOVE_USE_REQUIREMENT
-                ):
-                    move_evolution_context = (
-                        services.db.identity_token(), main_pokemon.individual_id, main_pokemon.level
-                    )
+            # Count a landed use toward a move-use evolution (e.g. Stantler ->
+            # Wyrdeer). Offer it on the use that completes it, and again at the
+            # start of each battle while it stays due (say, until the player
+            # travels to the required region).
+            if record_move_use(main_pokemon, battle_info) or (
+                ankimon_tracker_obj.pokemon_encounter == 1
+                and move_use_evolution_due(main_pokemon)
+            ):
+                move_use_offer = _MoveUseOffer(
+                    main_pokemon.individual_id,
+                    main_pokemon.id,
+                    main_pokemon.level,
+                    getattr(main_pokemon, "gender", None),
+                )
 
             main_pokemon.hp = s.new_state.user.active.hp
             main_pokemon.current_hp = s.new_state.user.active.hp
@@ -803,38 +811,63 @@ def on_review_card(*args):
             except RuntimeError:
                 pass
 
-        if move_evolution_context:
-            _offer_stantler_evolution(*move_evolution_context)
+        if move_use_offer is not None:
+            _offer_move_use_evolution(move_use_offer)
     except Exception as e:
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
         )
-    finally:
-        # Submit after any defeat/level-up saves on this turn. Keep the battle's
-        # original recipient even if a reward dialog changed the active companion.
-        if landed_bash:
-            queue_stantler_move_use(*landed_bash, _offer_stantler_evolution)
 
 
-def _offer_stantler_evolution(save_identity, individual_id, previous_level=None):
-    from .functions.pokedex_functions import check_evolution_for_pokemon
+class _MoveUseOffer(NamedTuple):
+    """The Pokémon a move-use evolution became due for, as it was that turn."""
 
-    # Defeat rewards can open a modal, switch the active companion/save, or
-    # already offer this evolution on level-up before the turn finishes.
-    pokemon = services.main_pokemon
-    if (
-        services.db is None or services.db.identity_token() != save_identity
-        or pokemon is None or pokemon.individual_id != individual_id
-        or pokemon.id not in (STANTLER_ID, str(STANTLER_ID))
-        or pokemon.everstone or pokemon.evolution_rejected
-        or (previous_level is not None and pokemon.level != previous_level and is_alive(services.evo_window))
-    ):
+    individual_id: str
+    id: int
+    level: int
+    gender: Optional[str]
+
+
+def _offer_move_use_evolution(offer):
+    """Offer the evolution to the Pokémon that earned it this turn.
+
+    A faint or a reward this turn can switch the active companion, so the offer
+    goes to the individual that made the use, wherever it now is. A level-up of
+    that individual this turn has already run the evolution check, and an
+    evolution has changed its species; either way there is nothing to offer.
+    """
+    from .functions.pokedex_functions import check_evolution_for_pokemon, safe_int
+
+    if getattr(main_pokemon, "individual_id", None) == offer.individual_id:
+        pokemon = main_pokemon
+        species, level = pokemon.id, pokemon.level
+        everstone = pokemon.everstone
+        rejected = getattr(pokemon, "evolution_rejected", False)
+        name = pokemon.name
+    else:
+        record = services.db.get_pokemon(offer.individual_id)
+        if not record:
+            return
+        species, level = record.get("id"), record.get("level")
+        everstone = record.get("everstone", False)
+        rejected = record.get("evolution_rejected", False)
+        name = record.get("name")
+    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
         return
     evo_id = check_evolution_for_pokemon(
-        individual_id, pokemon.id, pokemon.level, services.ui.get_evolution_window(),
-        gender=pokemon.gender, move_uses=pokemon.evo_condition,
+        offer.individual_id,
+        offer.id,
+        offer.level,
+        services.ui.get_evolution_window(),
+        everstone,
+        rejected,
+        gender=offer.gender,
     )
     if evo_id is not None:
         events.emit(
-            "evolution_offered", pokemon=pokemon.name, trigger="move_use", evo_id=evo_id
+            "evolution_offered",
+            pokemon=name,
+            individual_id=offer.individual_id,
+            trigger="move_use",
+            evo_id=evo_id,
         )

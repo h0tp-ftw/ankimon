@@ -7,7 +7,7 @@ import json
 import time
 from datetime import datetime
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 
 _mobile_sync_lock = threading.Lock()
 
@@ -922,64 +922,118 @@ def _compute_encounter_idx(
     return resolved_count // cards_per_round
 
 
-def _landed_stantler_bash(companion, battle_info):
-    from .condition_evolutions import STANTLER_ID
-
-    return (
-        companion.id in (STANTLER_ID, str(STANTLER_ID))
-        and battle_info.get("user_psyshield_bash_landed", False)
-    )
-
-
-def _publish_mobile_rewards(db, db_identity, counts, after_commit):
-    """Refresh the current companion only after its queue transaction commits."""
-    if not counts and not after_commit:
-        return
-    from ..services import services
-    from .condition_evolutions import STANTLER_ID
-    from .pokedex_functions import safe_int
-
-    def refresh():
-        main = services.main_pokemon
-        if db is not services.db or db.identity_token() != db_identity:
-            return
-        for refresh in after_commit:
-            refresh()
-        if main is None:
-            return
-        count = counts.get(main.individual_id)
-        if count is not None and main.id in (STANTLER_ID, str(STANTLER_ID)):
-            # A desktop turn may have advanced the same counter since commit.
-            main.evo_condition = max(count, safe_int(getattr(main, "evo_condition", 0)))
-
-    if threading.current_thread() is threading.main_thread():
-        refresh()
-    else:
-        from aqt import mw
-
-        mw.taskman.run_on_main(refresh)
+class StaleMobileReplay(ValueError):
+    """The replay's save or queued reviews changed since it was simulated."""
 
 
 @contextmanager
-def _mobile_reward_batch(db):
+def _mobile_transaction(db):
+    """One transaction for a mobile operation's queue, rewards and move uses.
+
+    Every reward helper writes through a savepoint inside it, per-battle
+    mirror-DB resolutions wait until it commits, and evolution prompts and
+    tooltips stay suppressed meanwhile. A failure anywhere rolls all of it back,
+    so a retry can never award a battle twice. Callers hold the mobile lock.
+    """
     from .. import utils
 
+    conn = db._get_connection()
+    conn._disable_commit = True
+    # sync_resolutions_to_other_db commits on a separate connection, so firing
+    # it inside this transaction would leave the mirror DB resolved=1 even if
+    # this transaction later rolls back.
+    db.begin_deferred_mirror_sync()
     was_bulk = getattr(utils, "in_bulk_resolve", False)
     utils.in_bulk_resolve = True
     try:
-        conn = db._get_connection()
-        conn._disable_commit = True
-        try:
-            db.begin_deferred_mirror_sync()
-            with conn:
-                yield
-            # Propagate resolutions only after the primary commit succeeds.
-            db.flush_deferred_mirror_sync()
-        finally:
-            conn._disable_commit = False
-            db.discard_deferred_mirror_sync()
+        with conn:
+            yield conn
+        db.flush_deferred_mirror_sync()
     finally:
+        conn._disable_commit = False
+        # Drop mirror resolutions that were not flushed (rolled back).
+        db.discard_deferred_mirror_sync()
+        # Left set, it would silently suppress level-up tooltips, evolution
+        # prompts and learn-move dialogs in normal desktop play.
         utils.in_bulk_resolve = was_bulk
+
+
+def _run_after_commit(callbacks, logger=None):
+    """Publish committed mobile rewards to the live game, on the GUI thread."""
+    if not callbacks:
+        return
+    pending = list(callbacks)
+    callbacks.clear()
+
+    def publish():
+        for callback in pending:
+            try:
+                callback()
+            except Exception as error:
+                if logger:
+                    logger.log("warning", f"Could not refresh a mobile reward: {error}")
+
+    from ..utils import is_main_thread
+
+    if is_main_thread():
+        publish()
+        return
+    from ..services import services
+
+    run_on_main = getattr(services.ui, "run_on_main", None)
+    if callable(run_on_main):
+        run_on_main(publish)
+    else:
+        from aqt import mw
+
+        mw.taskman.run_on_main(publish)
+
+
+def _publish_mobile_queue(db, logger=None):
+    """Refresh the pending-battle badge and every screen showing stats."""
+    try:
+        from ..menu_buttons import update_mobile_badge
+
+        update_mobile_badge(db.get_pending_mobile_count())
+    except Exception:
+        pass
+    try:
+        from ..events import events
+
+        events.emit("stats_changed")
+        from ..singletons import notify_stats_changed
+
+        notify_stats_changed()
+    except Exception:
+        pass
+
+
+def _count_move_use(move_uses, companion, battle_info):
+    """Count a landed evolution-move use (see condition_evolutions) per companion."""
+    from .condition_evolutions import counts_as_use
+
+    if counts_as_use(companion.id, battle_info) is None:
+        return False
+    entry = move_uses.setdefault(companion.individual_id, [companion.id, 0])
+    entry[1] += 1
+    return True
+
+
+def _commit_move_uses(db, move_uses, after_commit):
+    """Add counted uses inside the caller's transaction; refresh after commit."""
+    from functools import partial
+
+    from .condition_evolutions import add_move_uses, refresh_live_move_uses
+
+    identity = db.identity_token()
+    for individual_id, (species_id, uses) in move_uses.items():
+        if add_move_uses(db, individual_id, species_id, uses) is None:
+            continue
+        refresh = partial(refresh_live_move_uses, db, identity, individual_id)
+        if after_commit is None:
+            refresh()
+        else:
+            after_commit.append(refresh)
 
 
 def run_mobile_battles(
@@ -999,38 +1053,27 @@ def run_mobile_battles(
     progress_callback=None,
 ) -> dict:
     with mobile_sync_guard():
-        bulk = commit and mode == "all"
-        resolved_counts = {}
-        after_commit = []
-        db_identity = db.identity_token() if bulk else None
-        with _mobile_reward_batch(db) if bulk else nullcontext():
-            result = _run_mobile_battles_impl(
-                reviews=reviews,
-                commit=commit,
-                resolved_counts=resolved_counts,
-                after_commit=after_commit,
-                db=db,
-                settings_obj=settings_obj,
-                tracker=tracker,
-                trainer_card=trainer_card,
-                main_pokemon=main_pokemon,
-                companion_override_id=companion_override_id,
-                logger=logger,
-                day_cutoff=day_cutoff,
-                limit=limit,
-                mode=mode,
-                progress_callback=progress_callback,
-            )
-        _publish_mobile_rewards(db, db_identity, resolved_counts, after_commit)
-        return result
+        return _run_mobile_battles_impl(
+            reviews=reviews,
+            commit=commit,
+            db=db,
+            settings_obj=settings_obj,
+            tracker=tracker,
+            trainer_card=trainer_card,
+            main_pokemon=main_pokemon,
+            companion_override_id=companion_override_id,
+            logger=logger,
+            day_cutoff=day_cutoff,
+            limit=limit,
+            mode=mode,
+            progress_callback=progress_callback,
+        )
 
 
 def _run_mobile_battles_impl(
     reviews: list[dict] = None,
     *,
     commit: bool,
-    resolved_counts,
-    after_commit,
     db,
     settings_obj,
     tracker,
@@ -1042,12 +1085,16 @@ def _run_mobile_battles_impl(
     limit=None,
     mode="all",
     progress_callback=None,
+    after_commit=None,
 ) -> dict:
     """
     Unified engine for:
     - Dry-run simulation of pending mobile battles (commit=False, mode="all")
     - Real auto-resolve of pending mobile battles (commit=True, mode="all")
     - Turn-by-turn manual battle simulation (commit=True/False, mode="next")
+
+    With ``after_commit`` (a list), a committing bulk run leaves its live-game
+    refreshes there for the caller to run once its transaction commits.
     """
     if day_cutoff is None:
         # Collection-free workers must never fall back to Anki's scheduler.
@@ -1137,6 +1184,7 @@ def _run_mobile_battles_impl(
         from ..pyobj.pokemon_obj import PokemonObject
         from ..business import calc_experience
         from .ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
+        from .condition_evolutions import tracked_move
 
         cards_per_round, _ = _parse_cards_per_round(settings_obj)
 
@@ -1254,7 +1302,7 @@ def _run_mobile_battles_impl(
 
         reviews_list = []
         turns_log = []
-        stantler_move_uses = 0
+        move_uses = {}
         accumulated_evs = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
         # Read multiplier/boosts settings
@@ -1296,6 +1344,11 @@ def _run_mobile_battles_impl(
                 orig_multiplier = tracker.multiplier
                 tracker.multiplier = turn_multiplier
 
+            # Track the move-use evolution's move in previews, estimates and
+            # bulk runs alike: tracking reshapes the engine's outcome list, and
+            # a seeded battle must play out the same way in each of them.
+            track_move = tracked_move(main_pokemon_clone.id)
+            battle_info = None
             try:
                 results = simulate_battle_with_poke_engine(
                     main_pokemon_clone,
@@ -1305,15 +1358,16 @@ def _run_mobile_battles_impl(
                     mutator_full_reset,
                     engine_state,
                     _mobile_review_grade(chunk[-1]),
+                    track_move=track_move,
                 )
                 engine_state, mutator_full_reset = results[1], results[4]
-                if _landed_stantler_bash(main_pokemon_clone, results[0]):
-                    stantler_move_uses += 1
+                battle_info = results[0]
             except Exception:
                 current_enemy_pokemon.hp = 0
             finally:
                 if has_tracker:
                     tracker.multiplier = orig_multiplier
+            _count_move_use(move_uses, main_pokemon_clone, battle_info)
 
             comp_hp_val = getattr(main_pokemon_clone, "hp", 0)
             enemy_hp_val = getattr(current_enemy_pokemon, "hp", 0)
@@ -1422,10 +1476,12 @@ def _run_mobile_battles_impl(
             "total_trainer_xp": total_trainer_xp,
             **companion_details,
             "review_ids": [r["id"] for r in reviews_list],
-            "stantler_move_uses": stantler_move_uses,
-            "db_identity": db.identity_token(),
             "companion_fainted": (comp_hp_after <= 0),
             "gained_cash": gained_cash,
+            # Landed uses of a move-use evolution's move ({individual_id:
+            # [species, uses]}), and the save they were simulated against.
+            "move_uses": move_uses,
+            "db_identity": db.identity_token(),
         }
 
         pending_total_at_start = len(all_unresolved)
@@ -1608,6 +1664,7 @@ def _run_mobile_battles_impl(
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
+    from .condition_evolutions import tracked_move
 
     initial_reviews = _compute_initial_reviews(db, tracker, day_cutoff)
     temp_tracker = TempTracker(initial_reviews + resolved_count)
@@ -1709,7 +1766,7 @@ def _run_mobile_battles_impl(
     from .ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
 
     history_entries_to_add = []
-    stantler_move_uses_by_id = {}
+    move_uses = {}
     encounters_fought = 0
     reviews_spent_for_resolved = 0
     resolved_encounters = 0
@@ -1872,6 +1929,9 @@ def _run_mobile_battles_impl(
                     orig_multiplier = tracker.multiplier
                     tracker.multiplier = turn_multiplier
 
+                # Tracked for estimates too, so they play what a commit will.
+                track_move = tracked_move(main_pokemon_clone.id)
+                battle_info = None
                 try:
                     results = simulate_battle_with_poke_engine(
                         main_pokemon_clone,
@@ -1881,17 +1941,18 @@ def _run_mobile_battles_impl(
                         mutator_full_reset,
                         engine_state,
                         _mobile_review_grade(current_turn_reviews[-1]),
+                        track_move=track_move,
                     )
                     engine_state, mutator_full_reset = results[1], results[4]
-                    if commit and _landed_stantler_bash(main_pokemon_clone, results[0]):
-                        cid = main_pokemon_clone.individual_id
-                        stantler_move_uses_by_id[cid] = stantler_move_uses_by_id.get(cid, 0) + 1
+                    battle_info = results[0]
                 except Exception:
                     current_enemy_pokemon.hp = 0
                 finally:
                     if has_tracker:
                         tracker.multiplier = orig_multiplier
                     current_turn_reviews = []
+                if commit:
+                    _count_move_use(move_uses, main_pokemon_clone, battle_info)
 
                 enemy_hp = getattr(current_enemy_pokemon, "hp", 100)
                 companion_hp = getattr(main_pokemon_clone, "hp", 100)
@@ -2198,9 +2259,19 @@ def _run_mobile_battles_impl(
                     xp_share_pending.get(target_id, 0) + amount
                 )
             if grant_xp > 0 or any(evs_gained.values()) or battles_fought > 0:
+                # The live main Pokémon too: its record is rewarded inside this
+                # run's transaction, and the live object only changes after the
+                # commit (after_commit). Mutating it first would survive a
+                # rollback and be saved, and awarded again, by the retry.
                 _attribute_xp_and_evs_to_companion(
-                    cid, grant_xp, evs_gained, settings_obj, battles_fought=battles_fought,
-                    db=db, logger=logger, after_commit=after_commit,
+                    cid,
+                    grant_xp,
+                    evs_gained,
+                    settings_obj,
+                    battles_fought=battles_fought,
+                    db=db,
+                    logger=logger,
+                    after_commit=after_commit,
                 )
 
         # Grant the accumulated XP-Share amount to each target Pokémon.
@@ -2218,10 +2289,7 @@ def _run_mobile_battles_impl(
                     after_commit=after_commit,
                 )
 
-        from .condition_evolutions import record_stantler_move_uses
-
-        for cid, uses in stantler_move_uses_by_id.items():
-            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
+        _commit_move_uses(db, move_uses, after_commit)
 
         total_trainer_xp = 0
         from ..pyobj.trainer_card import POKEMON_TIERS
@@ -2236,17 +2304,6 @@ def _run_mobile_battles_impl(
             if allow_to_choose_move:
                 txp *= 0.5
             total_trainer_xp += txp
-
-        if total_trainer_xp > 0 and trainer_card:
-            new_txp = int(settings_obj.get("trainer.xp", 0) + total_trainer_xp)
-            settings_obj.set("trainer.xp", new_txp)
-            settings_obj.set(
-                "trainer.total_xp",
-                int(settings_obj.get("trainer.total_xp", 0) + total_trainer_xp),
-            )
-            trainer_card.xp = new_txp
-            trainer_card.total_xp = settings_obj.get("trainer.total_xp")
-            trainer_card.check_level_up()
 
         # Cash Reward — credited off the same carryover the per-encounter
         # history counter (payout_start) was seeded from, so the wallet credit
@@ -2271,21 +2328,41 @@ def _run_mobile_battles_impl(
 
         gained_cash = accumulated_cash_earned_this_batch
         remaining_counter = new_counter % ci
-        if settings_obj:
-            settings_obj.set(
-                "trainer.mobile_reviews_resolved_since_payout", remaining_counter
-            )
-            if gained_cash > 0:
+
+        def pay_trainer():
+            # Config and the trainer card sit outside the save's transaction,
+            # so they change only once it commits: a rolled-back run that is
+            # retried pays its trainer XP and cash exactly once.
+            if total_trainer_xp > 0 and trainer_card:
+                new_txp = int(settings_obj.get("trainer.xp", 0) + total_trainer_xp)
+                settings_obj.set("trainer.xp", new_txp)
                 settings_obj.set(
-                    "trainer.mobile_cash_earned_today",
-                    mobile_cash_earned_today + gained_cash,
+                    "trainer.total_xp",
+                    int(settings_obj.get("trainer.total_xp", 0) + total_trainer_xp),
                 )
+                trainer_card.xp = new_txp
+                trainer_card.total_xp = settings_obj.get("trainer.total_xp")
+                trainer_card.check_level_up()
+            if settings_obj:
                 settings_obj.set(
-                    "trainer.cash",
-                    int(settings_obj.get("trainer.cash", 0) + gained_cash),
+                    "trainer.mobile_reviews_resolved_since_payout", remaining_counter
                 )
-        if trainer_card and settings_obj:
-            trainer_card.cash = settings_obj.get("trainer.cash")
+                if gained_cash > 0:
+                    settings_obj.set(
+                        "trainer.mobile_cash_earned_today",
+                        mobile_cash_earned_today + gained_cash,
+                    )
+                    settings_obj.set(
+                        "trainer.cash",
+                        int(settings_obj.get("trainer.cash", 0) + gained_cash),
+                    )
+            if trainer_card and settings_obj:
+                trainer_card.cash = settings_obj.get("trainer.cash")
+
+        if after_commit is None:
+            pay_trainer()
+        else:
+            after_commit.append(pay_trainer)
 
         # Mark resolved
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
@@ -2316,20 +2393,10 @@ def _run_mobile_battles_impl(
             except Exception:
                 pass
 
-        remaining = db.get_pending_mobile_count()
-        from ..menu_buttons import update_mobile_badge
-
-        update_mobile_badge(remaining)
-
-        try:
-            from ..events import events
-
-            events.emit("stats_changed")
-            from ..singletons import notify_stats_changed
-
-            notify_stats_changed()
-        except Exception:
-            pass
+        if after_commit is None:
+            _publish_mobile_queue(db, logger)
+        else:
+            after_commit.append(lambda: _publish_mobile_queue(db, logger))
         return {
             "success": True,
             "resolved": encounters_fought,
@@ -2453,10 +2520,9 @@ def resolve_all(
     limit=None,
     progress_callback=None,
 ) -> dict:
-    return run_mobile_battles(
-        commit=True,
+    return _resolve_internal(
         mode="all",
-        companion_override_id="",
+        companion_id="",
         limit=limit,
         db=db,
         settings_obj=settings_obj,
@@ -2479,10 +2545,9 @@ def resolve_next(
     logger=None,
     day_cutoff=None,
 ) -> dict:
-    return run_mobile_battles(
-        commit=True,
+    return _resolve_internal(
         mode="next",
-        companion_override_id=companion_id,
+        companion_id=companion_id,
         limit=None,
         db=db,
         settings_obj=settings_obj,
@@ -2492,10 +2557,6 @@ def resolve_next(
         logger=logger,
         day_cutoff=day_cutoff,
     )
-
-
-class StaleMobileReplay(ValueError):
-    """The replay's save or queued reviews changed since the preview."""
 
 
 def commit_replay_outcome(
@@ -2510,7 +2571,17 @@ def commit_replay_outcome(
     *,
     on_complete=None,
 ) -> dict:
-    """Return a committed result, or dispatch it to on_complete on the GUI thread."""
+    """Commit a previewed replay battle (``resolve_next``) exactly once.
+
+    The battle's rewards, its move-use progress, its history entry and marking
+    its reviews resolved commit together in one transaction, or not at all. A
+    preview whose reviews were already resolved (committed twice, or resolved
+    by a bulk run since) or that belongs to another save is refused as stale.
+
+    Without ``on_complete`` this runs here and returns the result. With it, the
+    database work runs on a background worker, ``on_complete(result)`` gets the
+    result on the GUI thread, and this returns ``{"loading": True}``.
+    """
     try:
         if not outcome_data:
             return {"success": False, "error": "No pending battle to resolve."}
@@ -2522,9 +2593,14 @@ def commit_replay_outcome(
         total_trainer_xp = outcome_data["total_trainer_xp"]
 
         now_ms = int(time.time() * 1000)
-        review_ids = outcome_data.get("review_ids", [])
+        review_ids = list(outcome_data.get("review_ids", []))
+        db_identity = outcome_data.get("db_identity") or db.identity_token()
 
-        # Calculate the reward shown after a successful commit.
+        # 1. The reward shown once the commit succeeds. Settings change only
+        # then (on_db_work_done), so a refused commit leaves them as they were.
+        from datetime import date
+
+        today_str = str(date.today())
         gained_cash = 0
         remaining_counter = 0
         if review_ids and settings_obj:
@@ -2550,16 +2626,12 @@ def commit_replay_outcome(
             remaining_counter = new_counter % ci
 
             # Enforce daily mobile cash cap
-            from datetime import date
-
-            today_str = str(date.today())
             last_reward_date = settings_obj.get(
                 "trainer.last_mobile_cash_reward_date", ""
             )
             mobile_cash_earned_today = settings_obj.get(
                 "trainer.mobile_cash_earned_today", 0
             )
-
             if last_reward_date != today_str:
                 mobile_cash_earned_today = 0
 
@@ -2579,197 +2651,183 @@ def commit_replay_outcome(
         )
         cp_val = calculate_cp_from_dict(enemy_dict)
 
-        # We will split the DB operations (heavy) and the GUI updates.
-        # Run DB operations in the background thread:
-        db_identity = outcome_data.get("db_identity", db.identity_token())
-        resolved_counts = {}
-        active_reward_updates = []
+        companion_id = outcome_data.get("companion_id", "")
+        if not companion_id and main_pokemon:
+            companion_id = getattr(main_pokemon, "individual_id", "")
+        move_uses = outcome_data.get("move_uses") or {}
+        after_commit = []
+        placeholders = ",".join("?" for _ in review_ids)
 
-        def apply_replay():
-            nonlocal battle_xp
-            revlog_ids = []
-            uses = outcome_data.get("stantler_move_uses", 0)
-            # The mobile lock serializes queue owners. Read before the reward
-            # transaction so a desktop move choice can commit before our first
-            # write. Recheck the rows in the atomic UPDATE below.
+        def read_pending():
+            """Everything read before the transaction begins.
+
+            Reading inside it would hold a shared lock that a desktop write
+            would have to wait out while this commit waits on that write.
+            """
             if db.identity_token() != db_identity:
                 raise StaleMobileReplay("This mobile replay belongs to a previous save.")
+            revlog_ids = []
             if review_ids:
-                placeholders = ",".join("?" for _ in review_ids)
                 rows = db.execute(
-                    f"SELECT revlog_id FROM pending_mobile_battles WHERE resolved=0 AND id IN ({placeholders})",
+                    "SELECT revlog_id FROM pending_mobile_battles "
+                    f"WHERE resolved = 0 AND id IN ({placeholders})",
                     list(review_ids),
                 ).fetchall()
                 if len(rows) != len(review_ids):
                     raise StaleMobileReplay("This mobile battle is no longer pending.")
                 revlog_ids = [row[0] for row in rows if row[0]]
+            # XP-Share (desktop parity): the manual replay-resolve path must
+            # split the battling companion's XP with the configured
+            # trainer.xp_share target too, exactly like the bulk-resolve commit
+            # block and desktop encounter_functions.kill_pokemon.
+            share = (
+                _xp_share_split(total_xp, companion_id, settings_obj, db=db)
+                if choice == "defeat" and companion_id
+                else (total_xp, {})
+            )
+            return revlog_ids, share
 
-            with _mobile_reward_batch(db):
-                # 1. Catch logic
-                if choice == "catch":
-                    from .encounter_functions import save_caught_pokemon
+        def apply_replay(conn, share):
+            nonlocal battle_xp
+            grant_xp, share_targets = share
+            # 1. Catch logic
+            if choice == "catch":
+                from .encounter_functions import save_caught_pokemon
 
-                    capture_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    enemy_pokemon.captured_date = capture_time
-                    save_caught_pokemon(
-                        enemy_pokemon, nickname=None, achievements=achievements_dict
-                    )
-                    battle_xp = 0
+                # Write intent first, so the save's own reads never have to
+                # upgrade a shared lock while another writer waits on it.
+                conn.execute("UPDATE captured_pokemon SET data = data WHERE 0")
+                capture_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                enemy_pokemon.captured_date = capture_time
+                save_caught_pokemon(
+                    enemy_pokemon, nickname=None, achievements=achievements_dict
+                )
+                battle_xp = 0
 
-                # 2. Defeat logic
-                elif choice == "defeat":
-                    companion_id = outcome_data.get("companion_id", "")
-                    if not companion_id and main_pokemon:
-                        companion_id = getattr(main_pokemon, "individual_id", "")
-
-                    # XP-Share (desktop parity): the manual replay-resolve path
-                    # must split the battling companion's XP 50/50 with the
-                    # configured trainer.xp_share target too, exactly like the
-                    # bulk-resolve commit block above and desktop
-                    # encounter_functions.kill_pokemon. Without this, XP-Share is
-                    # still 100% bypassed for every single-battle replay defeat
-                    # (total_xp here is the full, un-split battle XP built in the
-                    # replay prep). Runs on this QueryOp background thread under
-                    # _mobile_sync_lock via the mobile attribution path, so no
-                    # evo-window / tooltip Qt work happens here.
-                    grant_xp, share_targets = (
-                        _xp_share_split(total_xp, companion_id, settings_obj, db=db)
-                        if companion_id
-                        else (total_xp, {})
-                    )
-
-                    if companion_id:
-                        for target_id, amount in share_targets.items():
-                            if amount > 0:
-                                _attribute_xp_and_evs_to_companion(
-                                    str(target_id),
-                                    amount,
-                                    {
-                                        "hp": 0,
-                                        "atk": 0,
-                                        "def": 0,
-                                        "spa": 0,
-                                        "spd": 0,
-                                        "spe": 0,
-                                    },
-                                    settings_obj,
-                                    battles_fought=0,
-                                    db=db,
-                                    logger=logger,
-                                    xp_share=True,
-                                    after_commit=active_reward_updates,
-                                )
-                    if companion_id and (grant_xp > 0 or any(accumulated_evs.values())):
+            # 2. Defeat logic. The XP-Share rewards are this transaction's
+            # first write, as a desktop reward made meanwhile expects.
+            elif choice == "defeat" and companion_id:
+                for target_id, amount in share_targets.items():
+                    if amount > 0:
                         _attribute_xp_and_evs_to_companion(
-                            companion_id,
-                            grant_xp,
-                            accumulated_evs,
+                            str(target_id),
+                            amount,
+                            {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
                             settings_obj,
+                            battles_fought=0,
                             db=db,
                             logger=logger,
-                            after_commit=active_reward_updates,
+                            xp_share=True,
+                            after_commit=after_commit,
                         )
-
-                # 3. Mark resolved in DB
-                if review_ids:
-                    with db._get_connection() as conn:
-                        update = conn.execute(
-                            f"UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0 AND id IN ({placeholders})",
-                            [now_ms] + list(review_ids),
-                        )
-                        if update.rowcount != len(review_ids):
-                            raise StaleMobileReplay("This mobile battle is no longer pending.")
-                        if uses:
-                            from .condition_evolutions import record_stantler_move_uses
-
-                            cid = outcome_data["companion_id"]
-                            resolved_counts[cid] = record_stantler_move_uses(db, cid, uses)
-
-                    try:
-                        cursor = db.execute(
-                            "SELECT value FROM metadata WHERE key = 'mobile_resolved_encounters_count'"
-                        )
-                        row = cursor.fetchone()
-                        if row is not None:
-                            new_count_meta = int(row[0]) + 1
-                        else:
-                            cursor = db.execute(
-                                "SELECT COUNT(*) FROM pending_mobile_battles WHERE resolved = 1"
-                            )
-                            resolved_reviews = cursor.fetchone()[0]
-                            cards_per_round, _ = _parse_cards_per_round(settings_obj)
-                            new_count_meta = resolved_reviews // cards_per_round
-
-                        with db._get_connection():
-                            db._get_connection().execute(
-                                "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_resolved_encounters_count', ?)",
-                                (str(new_count_meta),),
-                            )
-                    except Exception:
-                        pass
-
-                # 4. Save to mobile history
-                try:
-                    comp_name = outcome_data.get("companion_name")
-                    comp_level = outcome_data.get("companion_level")
-                    comp_shiny = outcome_data.get("companion_shiny", False)
-                    if not comp_name:
-                        comp_name = "Companion"
-                        comp_level = 5
-                        active_comp = None
-                        if choice == "defeat" and main_pokemon:
-                            active_comp = main_pokemon
-
-                        if active_comp:
-                            comp_name = getattr(
-                                active_comp, "display_name", "Companion"
-                            )
-                            comp_level = getattr(active_comp, "level", 5)
-                            comp_shiny = getattr(active_comp, "shiny", False)
-
-                    outcome_val = "caught" if choice == "catch" else "defeated"
-                    if outcome_data.get("companion_fainted", False):
-                        outcome_val = "lost"
-
-                    db.add_mobile_history_entry(
-                        {
-                            "timestamp": now_ms,
-                            "enemy_id": enemy_pokemon.id,
-                            "enemy_name": enemy_pokemon.display_name,
-                            "enemy_level": enemy_pokemon.level,
-                            "enemy_shiny": enemy_pokemon.shiny,
-                            "companion_name": comp_name,
-                            "companion_shiny": bool(comp_shiny),
-                            "companion_level": comp_level,
-                            "outcome": outcome_val,
-                            "xp_gained": battle_xp if outcome_val == "defeated" else 0,
-                            "trainer_xp_gained": total_trainer_xp
-                            if outcome_val == "defeated"
-                            else 0,
-                            "cash_gained": gained_cash,
-                        }
+                if grant_xp > 0 or any(accumulated_evs.values()):
+                    _attribute_xp_and_evs_to_companion(
+                        companion_id,
+                        grant_xp,
+                        accumulated_evs,
+                        settings_obj,
+                        db=db,
+                        logger=logger,
+                        after_commit=after_commit,
                     )
-                except Exception as ex:
-                    if logger:
-                        logger.log(
-                            "error",
-                            f"Failed to record manual mobile battle history: {ex}",
-                        )
 
-            return revlog_ids
+            # 3. Move-use progress, won, caught or lost alike.
+            _commit_move_uses(db, move_uses, after_commit)
+
+            # 4. Mark resolved, exactly the reviews this preview fought.
+            if review_ids:
+                update = conn.execute(
+                    "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? "
+                    f"WHERE resolved = 0 AND id IN ({placeholders})",
+                    [now_ms] + list(review_ids),
+                )
+                if update.rowcount != len(review_ids):
+                    raise StaleMobileReplay("This mobile battle is no longer pending.")
+
+                try:
+                    cursor = conn.execute(
+                        "SELECT value FROM metadata WHERE key = 'mobile_resolved_encounters_count'"
+                    )
+                    row = cursor.fetchone()
+                    if row is not None:
+                        new_count_meta = int(row[0]) + 1
+                    else:
+                        cursor = conn.execute(
+                            "SELECT COUNT(*) FROM pending_mobile_battles WHERE resolved = 1"
+                        )
+                        resolved_reviews = cursor.fetchone()[0]
+                        cards_per_round, _ = _parse_cards_per_round(settings_obj)
+                        new_count_meta = resolved_reviews // cards_per_round
+                    conn.execute(
+                        "INSERT OR REPLACE INTO metadata (key, value) VALUES ('mobile_resolved_encounters_count', ?)",
+                        (str(new_count_meta),),
+                    )
+                except (TypeError, ValueError) as error:
+                    if logger:
+                        logger.log("warning", f"Mobile encounter counter not updated: {error}")
+
+            # 5. Save to mobile history
+            comp_name = outcome_data.get("companion_name")
+            comp_level = outcome_data.get("companion_level")
+            comp_shiny = outcome_data.get("companion_shiny", False)
+            if not comp_name:
+                comp_name = "Companion"
+                comp_level = 5
+                if choice == "defeat" and main_pokemon:
+                    comp_name = getattr(main_pokemon, "display_name", "Companion")
+                    comp_level = getattr(main_pokemon, "level", 5)
+                    comp_shiny = getattr(main_pokemon, "shiny", False)
+
+            outcome_val = "caught" if choice == "catch" else "defeated"
+            if outcome_data.get("companion_fainted", False):
+                outcome_val = "lost"
+
+            db.add_mobile_history_entry(
+                {
+                    "timestamp": now_ms,
+                    "enemy_id": enemy_pokemon.id,
+                    "enemy_name": enemy_pokemon.display_name,
+                    "enemy_level": enemy_pokemon.level,
+                    "enemy_shiny": enemy_pokemon.shiny,
+                    "companion_name": comp_name,
+                    "companion_shiny": bool(comp_shiny),
+                    "companion_level": comp_level,
+                    "outcome": outcome_val,
+                    "xp_gained": battle_xp if outcome_val == "defeated" else 0,
+                    "trainer_xp_gained": total_trainer_xp
+                    if outcome_val == "defeated"
+                    else 0,
+                    "cash_gained": gained_cash,
+                }
+            )
 
         def do_db_work():
-            with _mobile_sync_lock:
-                revlog_ids = apply_replay()
+            # Serialize against bulk resolve: both mutate the pending queue and
+            # companion rows. Workers wait for the lock; the GUI never does.
+            with mobile_sync_guard():
+                revlog_ids, share = read_pending()
+                with _mobile_transaction(db) as conn:
+                    apply_replay(conn, share)
                 if revlog_ids:
                     db.sync_resolutions_to_other_db(revlog_ids, now_ms)
                 return db.get_pending_mobile_count()
 
         def on_db_work_done(remaining):
+            """Publish a committed replay on the GUI thread; always a result."""
+            result = {
+                "success": True,
+                "outcome": "caught" if choice == "catch" else "defeated",
+                "xp_gained": battle_xp,
+                "cp": cp_val,
+                "remaining": remaining,
+                "cash_gained": gained_cash,
+            }
+            if db.identity_token() != db_identity:
+                # Committed to the save that was open; the one open now (and
+                # its settings) is untouched.
+                return result
             try:
-                if db.identity_token() != db_identity:
-                    return {"success": False, "error": "This mobile replay belongs to a previous save.", "stale": True}
-                _publish_mobile_rewards(db, db_identity, resolved_counts, active_reward_updates)
+                _run_after_commit(after_commit, logger)
                 # Update mobile reviews payout counter settings
                 if review_ids and settings_obj:
                     if settings_obj.get("trainer.last_mobile_cash_reward_date", "") != today_str:
@@ -2817,37 +2875,21 @@ def commit_replay_outcome(
                         trainer_card.total_xp = settings_obj.get("trainer.total_xp")
                         trainer_card.check_level_up()
 
-                # Update mobile badge
-                try:
-                    from ..menu_buttons import update_mobile_badge
-
-                    update_mobile_badge(remaining)
-                except Exception:
-                    pass
-
-                # Trigger sync notification to refresh UI
-                try:
-                    from ..events import events
-
-                    events.emit("stats_changed")
-                    from ..singletons import notify_stats_changed
-
-                    notify_stats_changed()
-                except Exception:
-                    pass
+                _publish_mobile_queue(db, logger)
             except Exception as e:
+                # The battle is committed; a refresh failure must not make it
+                # look unprocessed to the replay.
                 if logger:
                     logger.log(
                         "error", f"on_db_work_done in commit_replay_outcome failed: {e}"
                     )
+            return result
 
+        def failed(error):
             return {
-                "success": True,
-                "outcome": "caught" if choice == "catch" else "defeated",
-                "xp_gained": battle_xp,
-                "cp": cp_val,
-                "remaining": remaining,
-                "cash_gained": gained_cash,
+                "success": False,
+                "error": str(error),
+                "stale": isinstance(error, StaleMobileReplay),
             }
 
         if on_complete is None:
@@ -2855,16 +2897,64 @@ def commit_replay_outcome(
 
         from ..background_ops import run_query
 
-        run_query(
-            do_db_work,
-            lambda remaining: on_complete(on_db_work_done(remaining)),
-            lambda error: on_complete({
-                "success": False, "error": str(error), "stale": isinstance(error, StaleMobileReplay)
-            }),
-        )
+        def deliver(remaining):
+            try:
+                result = on_db_work_done(remaining)
+            except Exception as error:
+                result = failed(error)
+            on_complete(result)
+
+        run_query(do_db_work, deliver, lambda error: on_complete(failed(error)))
         return {"loading": True}
     except Exception as e:
-        return {"success": False, "error": str(e), "stale": isinstance(e, StaleMobileReplay)}
+        return {
+            "success": False,
+            "error": str(e),
+            "stale": isinstance(e, StaleMobileReplay),
+        }
+
+
+def _resolve_internal(
+    mode="all",
+    companion_id="",
+    limit=None,
+    db=None,
+    settings_obj=None,
+    tracker=None,
+    trainer_card=None,
+    main_pokemon=None,
+    logger=None,
+    day_cutoff=None,
+    progress_callback=None,
+) -> dict:
+    # Take the mobile lock before leasing a connection/transaction. Otherwise
+    # a database switch can hold this lock while waiting for a transaction whose
+    # worker is itself waiting to enter the mobile operation.
+    with mobile_sync_guard():
+        options = dict(
+            reviews=None,
+            commit=True,
+            db=db,
+            settings_obj=settings_obj,
+            tracker=tracker,
+            trainer_card=trainer_card,
+            main_pokemon=main_pokemon,
+            companion_override_id=companion_id,
+            logger=logger,
+            day_cutoff=day_cutoff,
+            limit=limit,
+            mode=mode,
+            progress_callback=progress_callback,
+        )
+        if mode != "all":
+            # A replay preview writes nothing; commit_replay_outcome commits it.
+            return _run_mobile_battles_impl(**options)
+        after_commit = []
+        with _mobile_transaction(db):
+            result = _run_mobile_battles_impl(after_commit=after_commit, **options)
+        # Only a committed run reaches the live game.
+        _run_after_commit(after_commit, logger)
+        return result
 
 
 def _attribute_xp_and_evs_to_companion(
@@ -2879,7 +2969,12 @@ def _attribute_xp_and_evs_to_companion(
     xp_share=False,
     after_commit=None,
 ) -> None:
-    """Atomically reward the current recipient, then publish UI/live updates."""
+    """Atomically reward the current recipient, then publish UI/live updates.
+
+    Inside a caller's transaction pass ``after_commit`` (a list): the live
+    Pokémon is then refreshed from the committed record by a callback the
+    caller runs once its transaction commits, never before.
+    """
     if not companion_id or (
         xp_gained <= 0 and not any(ev_yield_gained.values()) and battles_fought <= 0
     ):
@@ -2926,6 +3021,8 @@ def _attribute_xp_and_evs_to_companion(
         main.pokemon_defeated = record["pokemon_defeated"]
         if isinstance(record.get("attacks"), list):
             main.attacks = list(record["attacks"])
+        if "evo_condition" in record:
+            main.evo_condition = record["evo_condition"]
         main.invalidate_cp_cache()
         if heal_pending and record.get("current_hp") is not None:
             heal_pending = False
@@ -2934,8 +3031,12 @@ def _attribute_xp_and_evs_to_companion(
             main.update_stats(current_hp=record["current_hp"])
             try:
                 from ..battle_loop import _state
-                from .ankimon_hooks_to_poke_engine import sync_active_pokemon_hp, sync_active_pokemon_stats
+                from .ankimon_hooks_to_poke_engine import (
+                    sync_active_pokemon_hp,
+                    sync_active_pokemon_stats,
+                )
 
+                # The new level's stats too, as the desktop level-up does.
                 sync_active_pokemon_stats(_state.new_state, main)
                 sync_active_pokemon_hp(_state.new_state, main)
             except Exception as error:
@@ -2949,25 +3050,28 @@ def _attribute_xp_and_evs_to_companion(
     # Apply the level-up heal to the live Pokemon once; a later refresh after a
     # move choice must not re-heal damage taken since.
     heal_pending = any(kind == "level" for kind, _ in messages)
-    if heal_pending and after_commit is not None and still_active() and not xp_share:
-        from .badges_functions import check_for_badge, receive_badge
+    if after_commit is not None:
+        if heal_pending and not xp_share and still_active():
+            # The desktop reward path awards this badge for a level-up.
+            def award_level_badge():
+                from .badges_functions import check_for_badge, receive_badge
 
-        def award_level_badge():
-            if services.achievements is not None and not check_for_badge(services.achievements, 5):
-                receive_badge(5, services.achievements)
+                if services.achievements is not None and not check_for_badge(
+                    services.achievements, 5
+                ):
+                    receive_badge(5, services.achievements)
 
-        after_commit.append(award_level_badge)
-    if still_active():
-        if after_commit is None:
-            refresh_active(pokemon)
-        else:
-            def refresh_committed_reward():
-                if still_active():
-                    latest = db.get_pokemon(companion_id)
-                    if latest is not None:
-                        refresh_active(latest)
+            after_commit.append(award_level_badge)
 
-            after_commit.append(refresh_committed_reward)
+        def refresh_committed_reward():
+            if still_active():
+                committed = db.get_pokemon(companion_id)
+                if committed is not None:
+                    refresh_active(committed)
+
+        after_commit.append(refresh_committed_reward)
+    elif still_active():
+        refresh_active(pokemon)
     for kind, message in messages:
         if kind != "level":
             if active_logger:

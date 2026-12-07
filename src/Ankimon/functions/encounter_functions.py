@@ -4,6 +4,7 @@ import json
 import math
 import os
 import random
+import sqlite3
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
@@ -1416,6 +1417,38 @@ def new_pokemon(
     return pokemon
 
 
+# Defeat rewards a busy save could not take (another writer held it past the
+# busy timeout), as {(save file, individual_id): [(exp, ev_yield), ...]}. The
+# next defeat saves them along with its own. Only the GUI thread's review turns
+# touch this.
+_unsaved_defeat_rewards = {}
+
+
+def _is_lock_error(error) -> bool:
+    text = str(error).lower()
+    return "locked" in text or "busy" in text
+
+
+def _refresh_live_progress(main_pokemon, record, levels_gained):
+    """Make the live Pokémon mirror the progress just committed for it."""
+    main_pokemon.xp = int(record.get("xp") or 0)
+    main_pokemon.level = int(record.get("level") or main_pokemon.level)
+    if isinstance(record.get("ev"), dict):
+        main_pokemon.ev = dict(record["ev"])
+    main_pokemon.friendship = int(record.get("friendship") or 0)
+    main_pokemon.pokemon_defeated = int(record.get("pokemon_defeated") or 0)
+    if isinstance(record.get("attacks"), list):
+        # Moves learned on this level-up are usable right away.
+        main_pokemon.attacks = list(record["attacks"])
+    main_pokemon.invalidate_cp_cache()
+    main_pokemon.update_stats()
+    if levels_gained > 0:
+        # Levelling up fully heals the Pokemon to its new max HP.
+        main_pokemon.hp = main_pokemon.current_hp = main_pokemon.max_hp
+        if getattr(main_pokemon, "battle_status", None) == "fainted":
+            main_pokemon.battle_status = "fighting"
+
+
 def save_main_pokemon_progress(
     main_pokemon: PokemonObject,
     enemy_pokemon: PokemonObject,
@@ -1424,210 +1457,177 @@ def save_main_pokemon_progress(
     logger: ShowInfoLogger,
     evo_window: EvoWindow,
 ):
-    if settings_obj.get("misc.remove_level_cap") is True:
-        main_pokemon.xp += exp
-        level_cap = None
-    elif main_pokemon.level != 100:
-        main_pokemon.xp += exp
-        level_cap = 100
-    else:
-        # Cap is on AND the main is already level 100: no XP is granted, but
-        # level_cap must still be defined or the while-loop condition below
-        # raises NameError and crashes every post-cap defeat (upstream #402).
-        level_cap = 100
+    """Reward the active Pokémon for a defeat; return its level.
+
+    The reward is added to the saved record inside one write transaction with
+    no UI in it (the same rules a mobile reward uses), the live Pokémon is
+    refreshed from what was committed, and only then do the tooltips, the
+    move-replacement prompt and the evolution checks run. A mobile Resolve All
+    committing on another thread is therefore added to, never overwritten by
+    the live object's older values. A save busy past the timeout keeps the
+    reward for the next defeat instead of losing it.
+    """
+    from .mobile_sync import _calculate_mobile_reward
+
+    db = services.db
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    key = (str(getattr(db, "db_path", "")), individual_id)
+    # Rewards parked by an earlier busy save leave the store only once a
+    # save has committed them.
+    rewards = list(_unsaved_defeat_rewards.get(key, [])) + [
+        (exp, dict(getattr(enemy_pokemon, "ev_yield", None) or {}))
+    ]
+    notes, learned, pending = [], [], []
+    saved_level = None
+    record = None
     try:
-        db = services.db
-        main_pokemon_data = db.get_main_pokemon()
-        if not main_pokemon_data:
-            services.ui.warn(translator.translate("missing_mainpokemon_data"))
-        else:
-            # Persist the defeat count BEFORE the level-up loop so
-            # defeat-count evolution conditions (minimumDefeated —
-            # Pawmo/Rellor) already see this battle when
-            # check_evolution_for_pokemon runs below.
-            main_pokemon.pokemon_defeated += 1
-            main_pokemon_data["pokemon_defeated"] = main_pokemon.pokemon_defeated
-            db.save_main_pokemon(main_pokemon_data)
+        with db.pokemon_reward_transaction(
+            individual_id, expected_db_identity=db.identity_token()
+        ) as stored:
+            if stored is not None:
+                record = stored
+                saved_level = int(record.get("level") or 1)
+                record.setdefault("growth_rate", main_pokemon.growth_rate)
+                # This battle's wounds; a level-up in the reward heals them.
+                record["current_hp"] = int(main_pokemon.hp)
+                for reward_exp, ev_yield in rewards:
+                    reward_notes, reward_learned, reward_pending = _calculate_mobile_reward(
+                        record, reward_exp, ev_yield, settings_obj, 1, xp_share=False
+                    )
+                    notes += reward_notes
+                    learned += [m for m in reward_learned if m not in learned]
+                    pending += [m for m in reward_pending if m not in pending]
+                keep_rest_clock(record, db._derived_max_hp(record))
+    except sqlite3.OperationalError as error:
+        if not _is_lock_error(error):
+            raise
+        _unsaved_defeat_rewards[key] = rewards
+        logger.log(
+            "warning",
+            "The save is busy; this defeat's reward will be saved with the next one.",
+        )
+        return main_pokemon.level
     except Exception as e:
-        services.logger.log("error", f"Error loading main pokemon data: {str(e)}")
+        services.logger.log("error", f"Error saving main pokemon progress: {str(e)}")
         show_warning_with_traceback(
             exception=e, message="Error loading main pokemon data."
         )
-        return
+        return main_pokemon.level
+    if record is None:
+        services.ui.warn(translator.translate("missing_mainpokemon_data"))
+        return main_pokemon.level
+    _unsaved_defeat_rewards.pop(key, None)
 
-    # Moveset both evolution checks below evaluate. Seeded from the record
-    # loaded above — normally the SAME captured_pokemon row the checkers would
-    # re-read for themselves (get_main_pokemon() selects is_main = 1,
-    # get_pokemon() selects that row by individual_id), so the seed is identical
-    # to their fallback's result while sparing the review path one query on
-    # every no-level-up victory. The level-up merge below rebinds this to the
-    # live mainpkmndata["attacks"] list, so moves learned on THIS level are seen
-    # too. This is NOT main_pokemon.attacks — see the note at the friendship
-    # check.
-    #
-    # "Normally" is why the identity is CHECKED below rather than assumed.
-    # is_main carries no uniqueness constraint (db_diagnostics.py exists to hunt
-    # for duplicate rows) and get_main_pokemon() fetchone()s whatever it finds,
-    # so the stored main row and the in-memory main_pokemon can name different
-    # Pokemon — the level-up merge below guards itself against exactly that, by
-    # name, before touching the moveset. Handing a mismatched row's moves to the
-    # checkers would evaluate a levelMove or known_move_type gate against ANOTHER
-    # Pokemon, and unlike the merge they have no guard of their own. Passing None
-    # on a mismatch costs one query and restores each checker's
-    # get_pokemon(individual_id) lookup, which is keyed correctly by
-    # construction — the same fallback a wholly missing record already takes.
-    attacks = (
-        list(main_pokemon_data.get("attacks") or []) if main_pokemon_data else None
-    )
-    # Compared as strings because individual_id is TEXT in the schema but has
-    # reached this code as an int from callers; a genuine match must not be
-    # declined over the type alone. Two missing ids are NOT a match — with
-    # nothing to compare the identity is unverified, which is the case this
-    # exists to refuse.
-    _main_individual_id = getattr(main_pokemon, "individual_id", None)
-    stored_row_is_main_pokemon = (
-        bool(main_pokemon_data)
-        and _main_individual_id is not None
-        and main_pokemon_data.get("individual_id") is not None
-        and str(main_pokemon_data.get("individual_id")) == str(_main_individual_id)
-    )
-    evolution_prompted = False
-    levels_gained = 0
-    while int(
-        find_experience_for_level(
-            main_pokemon.growth_rate,
-            main_pokemon.level,
-            settings_obj.get("misc.remove_level_cap"),
-        )
-    ) < int(main_pokemon.xp) and (level_cap is None or main_pokemon.level < level_cap):
-        if levels_gained >= 10:
-            logger.log(
-                "error",
-                f"Level-up loop exceeded safety cap of 10 for {main_pokemon.name}",
-            )
-            next_level_cost = int(
-                find_experience_for_level(
-                    main_pokemon.growth_rate,
-                    main_pokemon.level,
-                    settings_obj.get("misc.remove_level_cap"),
-                )
-            )
-            main_pokemon.xp = max(0, next_level_cost - 1)
-            break
-        levels_gained += 1
-        current_lvl_xp_cost = int(
-            find_experience_for_level(
-                main_pokemon.growth_rate,
-                main_pokemon.level,
-                settings_obj.get("misc.remove_level_cap"),
-            )
-        )
-        main_pokemon.level += 1
+    levels_gained = int(record["level"]) - saved_level
+    in_bulk = _in_bulk_resolve()
+    popups = settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
+
+    def notify(msg, color="#6A4DAC"):
+        if not in_bulk:
+            tooltipWithColour(msg, color)
+            if popups:
+                show_battle_info(logger, msg)
+
+    for level in range(saved_level + 1, int(record["level"]) + 1):
+        # Step the live Pokémon through each level, so whatever observes a
+        # level-up sees that level's stats and full heal.
+        main_pokemon.level = level
         main_pokemon.update_stats()
-        # Levelling up fully heals the Pokemon to its new max HP.
         main_pokemon.hp = main_pokemon.current_hp = main_pokemon.max_hp
         if getattr(main_pokemon, "battle_status", None) == "fainted":
             main_pokemon.battle_status = "fighting"
-        events.emit("levelup", pokemon=main_pokemon.name, level=main_pokemon.level)
-        msg = ""
-        msg += f"Your {main_pokemon.name} is now level {main_pokemon.level} !"
-        color = "#6A4DAC"  # pokemon leveling info color for tooltip
-        check = check_for_badge(achievements, 5)
-        if check is False:
+        events.emit("levelup", pokemon=main_pokemon.name, level=level)
+        if check_for_badge(achievements, 5) is False:
             achievements = receive_badge(5, achievements)
+        msg = f"Your {main_pokemon.name} is now level {level} !"
         try:
             services.logger.game_log(f"Level Up: {msg}")
-            if not _in_bulk_resolve():
-                tooltipWithColour(msg, color)
-        except:
+            notify(msg)
+        except Exception:
             pass
-        if not _in_bulk_resolve():
-            if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-                show_battle_info(logger, msg)
-        main_pokemon.xp = int(max(0, int(main_pokemon.xp) - current_lvl_xp_cost))
+    for kind, message in notes:
+        if kind != "level":
+            logger.log(kind, message)
+    _refresh_live_progress(main_pokemon, record, levels_gained)
 
-        if main_pokemon_data:
-            mainpkmndata = main_pokemon_data
-            if mainpkmndata["name"] == main_pokemon.name.capitalize():
-                attacks = mainpkmndata["attacks"]
-                new_attacks = get_levelup_move_for_pokemon(
-                    main_pokemon.name.lower(), int(main_pokemon.level)
+    if learned:
+        notify(
+            translator.translate(
+                "mainpokemon_can_learn_new_attack",
+                main_pokemon_name=_disp_name(main_pokemon),
+            )
+            + "".join(
+                translator.translate(
+                    "mainpokemon_learned_new_attack",
+                    new_attack_name=format_move_name(new_attack),
+                    main_pokemon_name=_disp_name(main_pokemon),
                 )
-                if new_attacks:
-                    msg = ""
-                    msg += translator.translate(
-                        "mainpokemon_can_learn_new_attack",
-                        main_pokemon_name=_disp_name(main_pokemon),
-                    )
-                for new_attack in new_attacks:
-                    if len(attacks) < 4 and new_attack not in attacks:
-                        attacks.append(new_attack)
-                        msg += translator.translate(
-                            "mainpokemon_learned_new_attack",
-                            new_attack_name=format_move_name(new_attack),
-                            main_pokemon_name=_disp_name(main_pokemon),
-                        )
-                        color = "#6A4DAC"
-                        if not _in_bulk_resolve():
-                            tooltipWithColour(msg, color)
-                            if (
-                                settings_obj.get("gui.pop_up_dialog_message_on_defeat")
-                                is True
-                            ):
-                                show_battle_info(logger, msg)
-                    elif new_attack not in attacks:
-                        if _in_bulk_resolve():
-                            # Never pop a move-replace dialog while replaying a
-                            # bulk backlog; log and discard instead.
-                            try:
-                                logger.log(
-                                    "info",
-                                    f"[Bulk Resolve] Discarded learning new move {new_attack} on {main_pokemon.name}.",
-                                )
-                            except Exception:
-                                pass
-                            continue
-                        # Ask via the UI port (real dialog under Anki; scripted
-                        # choice headless). None => discard the new move.
-                        selected_attack = services.ui.choose_attack_to_replace(
-                            attacks, new_attack
-                        )
-                        if selected_attack is not None:
-                            index_to_replace = None
-                            for index, attack in enumerate(attacks):
-                                if attack == selected_attack:
-                                    index_to_replace = index
-                            # If the attack is found, replace it with 'new_attack'
-                            if index_to_replace is not None:
-                                attacks[index_to_replace] = new_attack
-                                show_battle_info(
-                                    logger,
-                                    f"Replaced '{selected_attack}' with '{new_attack}'",
-                                )
-                            else:
-                                show_battle_info(
-                                    logger, f"'{selected_attack}' not found in the list"
-                                )
-                        else:
-                            # User declined to replace a move; discard the new one.
-                            show_battle_info(logger, f"{new_attack} will be discarded.")
-                mainpkmndata["attacks"] = attacks
+                for new_attack in learned
+            )
+        )
 
-        # Request to open the pokemon evo window — AFTER the level-up attack
-        # merge above, so a move-based (levelMove) evolution sees moves learned
-        # on this very level and fires on that event instead of one level late.
+    # Moves to swap in are asked after the commit, then saved by a patch that
+    # only applies to the moveset the prompt was shown (another writer may
+    # have rewarded the Pokémon meanwhile; that reward is kept).
+    attacks = list(record.get("attacks") or [])
+    # Taken before any prompt opens, so a save switched meanwhile is refused.
+    save_identity = db.identity_token()
+    for new_attack in pending:
+        if in_bulk:
+            logger.log(
+                "info",
+                f"[Bulk Resolve] Discarded learning new move {new_attack} on {main_pokemon.name}.",
+            )
+            continue
+        # Ask via the UI port (real dialog under Anki; scripted choice
+        # headless). None => discard the new move.
+        selected_attack = services.ui.choose_attack_to_replace(attacks, new_attack)
+        if selected_attack is None:
+            show_battle_info(logger, f"{new_attack} will be discarded.")
+            continue
+        if selected_attack not in attacks:
+            show_battle_info(logger, f"'{selected_attack}' not found in the list")
+            continue
+        chosen = list(attacks)
+        chosen[chosen.index(selected_attack)] = new_attack
+        updated = db.update_pokemon_attacks(
+            individual_id, record, chosen, expected_db_identity=save_identity
+        )
+        if updated is None:
+            # The moves changed while the prompt was open: keep what is saved.
+            show_battle_info(
+                logger,
+                f"Could not teach {format_move_name(new_attack)}: "
+                f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
+            )
+            current = (
+                db.get_pokemon(individual_id)
+                if db.identity_token() == save_identity
+                else None
+            )
+            if isinstance(current, dict) and isinstance(current.get("attacks"), list):
+                attacks = list(current["attacks"])
+                main_pokemon.attacks = list(attacks)
+            break
+        record = updated
+        attacks = list(updated.get("attacks") or chosen)
+        main_pokemon.attacks = list(attacks)
+        show_battle_info(logger, f"Replaced '{selected_attack}' with '{new_attack}'")
+
+    # Evolution checks see the committed level, defeat count and the moveset
+    # including any move just learned, so a move-based (levelMove) evolution
+    # fires on this level-up rather than one level late.
+    evolution_prompted = False
+    if levels_gained > 0:
         evo_id = check_evolution_for_pokemon(
-            main_pokemon.individual_id,
+            individual_id,
             main_pokemon.id,
             main_pokemon.level,
             evo_window,
             main_pokemon.everstone,
             getattr(main_pokemon, "evolution_rejected", False),
-            current_attacks=attacks if stored_row_is_main_pokemon else None,
+            current_attacks=attacks,
             gender=getattr(main_pokemon, "gender", None),
-            # A background Bash may have committed while its GUI callback is
-            # still pending. That callback owns the offer on crossing 20.
-            move_uses=getattr(main_pokemon, "evo_condition", None) or 0,
         )
         if evo_id is not None:
             evolution_prompted = True
@@ -1637,14 +1637,12 @@ def save_main_pokemon_progress(
                 trigger="level",
                 evo_id=evo_id,
             )
-            # None-safe: return_name_for_id can return None for an unknown id, so
-            # fall back to the numeric id instead of crashing on .capitalize()
-            # (mirrors the friendship-evolution path below).
+            # None-safe: return_name_for_id can return None for an unknown id.
             evo_display_name = return_name_for_id(evo_id)
             evo_display_name = (
                 evo_display_name.capitalize() if evo_display_name else str(evo_id)
             )
-            if not _in_bulk_resolve():
+            if not in_bulk:
                 show_battle_info(
                     logger,
                     translator.translate(
@@ -1662,172 +1660,63 @@ def save_main_pokemon_progress(
             settings_obj.get("misc.remove_level_cap"),
         )
     )
-    msg = ""
-    msg += translator.translate(
-        "mainpokemon_gained_xp",
-        main_pokemon_name=_disp_name(main_pokemon),
-        exp=exp,
-        experience_till_next_level=experience_till_next_level,
-        main_pokemon_xp=main_pokemon.xp,
+    notify(
+        translator.translate(
+            "mainpokemon_gained_xp",
+            main_pokemon_name=_disp_name(main_pokemon),
+            exp=exp,
+            experience_till_next_level=experience_till_next_level,
+            main_pokemon_xp=main_pokemon.xp,
+        ),
+        "#a17cf7",
     )
-    color = "#a17cf7"  # pokemon leveling info color for tooltip
-    if not _in_bulk_resolve():
-        tooltipWithColour(msg, color)
-        if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-            show_battle_info(logger, msg)
 
-    # Load existing Pokémon data if it exists
-    if main_pokemon_data:
-        mainpkmndata = main_pokemon_data
-        mainpkmndata["xp"] = int(main_pokemon.xp)
-        mainpkmndata["level"] = int(main_pokemon.level)
-        # Clone raw EV yield to avoid mutating the in-memory enemy template
-        raw_ev_yield = enemy_pokemon.ev_yield.copy()
-
-        # Normalize keys to the standard long form expected by limit_ev_yield
-        normalized_yield = {
-            "hp": raw_ev_yield.get("hp", 0),
-            "attack": raw_ev_yield.get("attack", 0) + raw_ev_yield.get("atk", 0),
-            "defense": raw_ev_yield.get("defense", 0) + raw_ev_yield.get("def", 0),
-            "special-attack": raw_ev_yield.get("special-attack", 0)
-            + raw_ev_yield.get("spa", 0),
-            "special-defense": raw_ev_yield.get("special-defense", 0)
-            + raw_ev_yield.get("spd", 0),
-            "speed": raw_ev_yield.get("speed", 0) + raw_ev_yield.get("spe", 0),
-        }
-
-        held_item = mainpkmndata.get("held_item", main_pokemon.held_item)
-
-        # Apply EV-boosting held items
-        if held_item == "macho-brace":
-            for stat in normalized_yield:
-                normalized_yield[stat] *= 2
-        else:
-            power_item_mapping = {
-                "power-weight": "hp",
-                "power-bracer": "attack",
-                "power-belt": "defense",
-                "power-lens": "special-attack",
-                "power-band": "special-defense",
-                "power-anklet": "speed",
-            }
-            if held_item in power_item_mapping:
-                stat_to_boost = power_item_mapping[held_item]
-                normalized_yield[stat_to_boost] += 8
-
-        ev_yield = limit_ev_yield(mainpkmndata["ev"], normalized_yield)
-        mainpkmndata["ev"]["hp"] += ev_yield["hp"]
-        mainpkmndata["ev"]["atk"] += ev_yield["attack"]
-        mainpkmndata["ev"]["def"] += ev_yield["defense"]
-        mainpkmndata["ev"]["spa"] += ev_yield["special-attack"]
-        mainpkmndata["ev"]["spd"] += ev_yield["special-defense"]
-        mainpkmndata["ev"]["spe"] += ev_yield["speed"]
-        # Mirror EV gain onto the in-memory object so CP/stats reads
-        # stay consistent with the persisted dict until next restart.
-        # Dict-item mutation doesn't fire __setattr__, so invalidate
-        # the CP cache explicitly.
-        main_pokemon.ev["hp"] += ev_yield["hp"]
-        main_pokemon.ev["atk"] += ev_yield["attack"]
-        main_pokemon.ev["def"] += ev_yield["defense"]
-        main_pokemon.ev["spa"] += ev_yield["special-attack"]
-        main_pokemon.ev["spd"] += ev_yield["special-defense"]
-        main_pokemon.ev["spe"] += ev_yield["speed"]
-        main_pokemon.invalidate_cp_cache()
-        # Include this defeat's EVs, even when no level was gained. Keep the
-        # cached HP used by battles/HUD and the saved stats in sync.
-        main_pokemon.update_stats()
-        if levels_gained > 0:
-            # Re-apply the level-up full heal: this defeat's HP EVs can raise
-            # max HP after the heal inside the level-up loop.
-            main_pokemon.hp = main_pokemon.current_hp = main_pokemon.max_hp
-        mainpkmndata["stats"] = main_pokemon.stats
-        mainpkmndata["current_hp"] = int(main_pokemon.hp)
-        mainpkmndata.pop("hp", None)
-        # This save can be the first to record a wound from the final round.
-        keep_rest_clock(mainpkmndata, getattr(main_pokemon, "max_hp", None))
-        # Friendship is uncapped — it keeps climbing past MAX_FRIENDSHIP (400) so
-        # players can flex a super-bonded Pokémon. The progress bar still fills at
-        # MAX_FRIENDSHIP; the raw number above it is what keeps growing.
-        friendship_gain = random.randint(5, 9)
-        if getattr(main_pokemon, "held_item", None) == "soothe-bell":
-            friendship_gain = int(friendship_gain * 1.5)
-        main_pokemon.friendship += friendship_gain
-        mainpkmndata["friendship"] = main_pokemon.friendship
-        # Skip the friendship-evolution offer when the evo window is dead/None
-        # (F31 lazy singletons can leave services.evo_window None):
-        # check_friendship_evolution_for_pokemon calls evo_window.ask_pokemon_evo(...)
-        # unguarded, and an AttributeError here would abort save_main_pokemon_progress
-        # before the final ankimon_db.save_main_pokemon(...) below — silently
-        # discarding this defeat's level/xp/EV/friendship persistence.
-        if not evolution_prompted and evo_window is not None:
-            friendship_evo_id = check_friendship_evolution_for_pokemon(
-                main_pokemon.individual_id,
-                main_pokemon.id,
-                evo_window,
-                main_pokemon.everstone,
-                main_pokemon.friendship,
-                getattr(main_pokemon, "evolution_rejected", False),
-                # The stored moveset, refreshed by the level-up merge above
-                # when this defeat produced one. Do NOT "optimize" this into
-                # `main_pokemon.attacks` (reverted once already, 9a54562f): the
-                # merge writes the learned move to mainpkmndata (the DB dict)
-                # only, so the in-memory PokemonObject's moveset goes stale on
-                # the first level-up and never re-syncs for the rest of the
-                # session (update_main_pokemon only runs at boot / on an
-                # evolution / from the profile+shop screens). Feeding that stale
-                # list to the CSV known_move_type gate stops offering Sylveon to
-                # an Eevee that HAS learned a Fairy move — and flip-flops, since
-                # the rarer level-up defeats still pass the fresh list. The
-                # stored record is safe where the object is not: it is the very
-                # row this checker's own fallback would re-read — as long as it
-                # really is this Pokemon's row, which is what the flag checks.
-                attacks=attacks if stored_row_is_main_pokemon else None,
-                # The defeat count, unlike the moveset, IS accurate in memory —
-                # it was incremented for this battle a few lines above — so pass
-                # it and spare the checker that half of the lookup.
-                pokemon_defeated=main_pokemon.pokemon_defeated,
+    # Skip the friendship-evolution offer when the evo window is dead/None
+    # (F31 lazy singletons can leave services.evo_window None):
+    # check_friendship_evolution_for_pokemon calls evo_window.ask_pokemon_evo
+    # unguarded.
+    if not evolution_prompted and evo_window is not None:
+        friendship_evo_id = check_friendship_evolution_for_pokemon(
+            individual_id,
+            main_pokemon.id,
+            evo_window,
+            main_pokemon.everstone,
+            main_pokemon.friendship,
+            getattr(main_pokemon, "evolution_rejected", False),
+            # The committed moveset, which includes moves learned just now.
+            attacks=attacks,
+            pokemon_defeated=main_pokemon.pokemon_defeated,
+        )
+        if friendship_evo_id is not None:
+            events.emit(
+                "evolution_offered",
+                pokemon=main_pokemon.name,
+                trigger="friendship",
+                evo_id=friendship_evo_id,
             )
-            if friendship_evo_id is not None:
-                evolution_prompted = True
-                events.emit(
-                    "evolution_offered",
-                    pokemon=main_pokemon.name,
-                    trigger="friendship",
-                    evo_id=friendship_evo_id,
-                )
-                # return_name_for_id can return None (and pop a spurious warning)
-                # if the evolved id is missing from the name CSV; guard the
-                # .capitalize() so a data gap can't crash the defeat flow.
-                friendship_evo_name = return_name_for_id(friendship_evo_id)
-                friendship_evo_name = (
-                    friendship_evo_name.capitalize()
-                    if friendship_evo_name
-                    else str(friendship_evo_id)
-                )
-                if not _in_bulk_resolve():
-                    show_battle_info(
-                        logger,
-                        translator.translate(
-                            "pokemon_about_to_evolve_friendship",
-                            main_pokemon_name=_disp_name(main_pokemon),
-                            evo_pokemon_name=_evo_display_name(
-                                friendship_evo_id, friendship_evo_name
-                            ),
+            # return_name_for_id can return None for an id missing from the CSV.
+            friendship_evo_name = return_name_for_id(friendship_evo_id)
+            friendship_evo_name = (
+                friendship_evo_name.capitalize()
+                if friendship_evo_name
+                else str(friendship_evo_id)
+            )
+            if not in_bulk:
+                show_battle_info(
+                    logger,
+                    translator.translate(
+                        "pokemon_about_to_evolve_friendship",
+                        main_pokemon_name=_disp_name(main_pokemon),
+                        evo_pokemon_name=_evo_display_name(
+                            friendship_evo_id, friendship_evo_name
                         ),
-                    )
-        mainpkmndata["pokemon_defeated"] = main_pokemon.pokemon_defeated
-        if hasattr(main_pokemon, "tier"):
-            mainpkmndata["tier"] = main_pokemon.tier
-        if hasattr(main_pokemon, "is_favorite"):
-            mainpkmndata["is_favorite"] = main_pokemon.is_favorite
-
-        # Save to database (replaces JSON file I/O for performance)
-        ankimon_db.save_main_pokemon(mainpkmndata)
+                    ),
+                )
 
     if levels_gained > 0:
-        # Callers outside the defeat path (mobile Resolve All) keep the current
-        # encounter, so push the level-up stats and heal into its cached engine
-        # state; otherwise the next turn writes the pre-level-up HP back.
+        # Callers outside the defeat path keep the current encounter, so push
+        # the level-up stats and heal into its cached engine state; otherwise
+        # the next turn writes the pre-level-up HP back.
         try:
             from ..battle_loop import _state
             from .ankimon_hooks_to_poke_engine import (
