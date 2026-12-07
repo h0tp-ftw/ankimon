@@ -474,6 +474,503 @@ def move_hit_probability(move, attacker, defender):
     return max(0.0, min(100.0, accuracy)) / 100.0
 
 
+def _install_mariomon_moves():
+    """Register Mariomon-specific moves into the vendored poke_engine move table."""
+    from ..poke_engine.data import all_move_json
+
+    if "hammerthrow" in all_move_json:
+        return
+    base = all_move_json.get("tailslap")
+    move = copy.deepcopy(base) if base is not None else {}
+    move.update(
+        id="hammerthrow",
+        name="Hammer Throw",
+        accuracy=85,
+        basePower=25,
+        category="physical",
+        flags={"protect": 1, "mirror": 1},
+        multihit=[2, 5],
+        pp=20,
+        priority=0,
+        secondary=None,
+        target="normal",
+        type="normal",
+    )
+    all_move_json["hammerthrow"] = move
+
+
+_GOOMBA_BOOTS_HOLDERS = frozenset({"goomba", "goombastack"})
+_KOOPA_SHELL_HOLDERS = frozenset(
+    {
+        "koopatroopa",
+        "paratroopa",
+        "drybones",
+        "buzzybeetle",
+        "spiketop",
+        "spiny",
+        "lakitu",
+        "hammerbro",
+        "hammerbroboomerang",
+        "hammerbrofire",
+        "hammerbroice",
+        "sumobro",
+        "mechakoopa",
+    }
+)
+
+
+def _install_mariomon_held_items():
+    """Register Super Mariomon signature held items in poke_engine.
+
+    - ``sturdyshell``: reduces incoming physical move basePower by /1.5 for Koopa holders
+      (mirrors ``eviolite`` / ``assaultvest``).
+    - ``goombaboots``: doubles effective Speed in battle for Goomba / Goomba Stack
+      (suppressed by Klutz).
+    """
+    from ..poke_engine import battle_modifier, find_state_instructions
+    from ..poke_engine.special_effects.items import modify_attack_against
+
+    def sturdyshell(attacking_move, attacking_pokemon, defending_pokemon):
+        if (
+            defending_pokemon.id in _KOOPA_SHELL_HOLDERS
+            and attacking_move[constants.CATEGORY] == constants.PHYSICAL
+        ):
+            attacking_move = attacking_move.copy()
+            attacking_move[constants.BASE_POWER] /= 1.5
+        return attacking_move
+
+    if "sturdyshell" not in modify_attack_against.item_lookup:
+        modify_attack_against.item_lookup["sturdyshell"] = sturdyshell
+
+    orig_speed = find_state_instructions.get_effective_speed
+    if not getattr(orig_speed, "_ankimon_mariomon_speed_wrapped", False):
+
+        def _mariomon_get_effective_speed(state, side):
+            speed = orig_speed(state, side)
+            active = side.active
+            if (
+                active.item == "goombaboots"
+                and active.id in _GOOMBA_BOOTS_HOLDERS
+                and active.ability != "klutz"
+            ):
+                return int(speed * 2)
+            return speed
+
+        _mariomon_get_effective_speed._ankimon_mariomon_speed_wrapped = True
+        find_state_instructions.get_effective_speed = _mariomon_get_effective_speed
+        if hasattr(battle_modifier, "get_effective_speed"):
+            battle_modifier.get_effective_speed = _mariomon_get_effective_speed
+
+
+_MARIOMON_FORECAST_IDS = frozenset(
+    {"hammerbro", "hammerbrofire", "hammerbroice", "hammerbroboomerang"}
+)
+
+
+def _mariomon_schooling_forms():
+    return {
+        "fuzzy": {
+            constants.HITPOINTS: 40,
+            constants.ATTACK: 20,
+            constants.DEFENSE: 25,
+            constants.SPECIAL_ATTACK: 20,
+            constants.SPECIAL_DEFENSE: 30,
+            constants.SPEED: 50,
+        },
+        "fuzzyswarm": {
+            constants.HITPOINTS: 40,
+            constants.ATTACK: 130,
+            constants.DEFENSE: 135,
+            constants.SPECIAL_ATTACK: 130,
+            constants.SPECIAL_DEFENSE: 135,
+            constants.SPEED: 50,
+        },
+    }
+
+
+def _install_mariomon_form_abilities():
+    """Register Mariomon mid-battle form-change abilities in poke_engine.
+
+    - ``schooling``: Fuzzy <-> Fuzzy Swarm above/below 25% HP (Lv >= 20).
+    - ``powerconstruct``: Spoiler (Sonic) -> Super Sonic at <= 50% HP once per battle.
+    - ``forecast``: Hammer Bro type adaptation to Sun/Snow/Rain/Clear weather.
+    - ``disguise``: Uproot absorbs the first damaging hit (1/8 max HP chip, once per battle).
+    """
+    from ..poke_engine import find_state_instructions
+    from ..poke_engine.helpers import calculate_stats
+    from ..poke_engine.objects import TransposeInstruction
+    from ..poke_engine.special_effects.abilities import (
+        before_move,
+        end_of_turn,
+        modify_attack_being_used,
+        on_switch_in,
+    )
+
+    _MARIOMON_SCHOOLING_FORMS = _mariomon_schooling_forms()
+    _MARIOMON_SUPERSONIC_BASE_STATS = {
+        constants.HITPOINTS: 124,
+        constants.ATTACK: 153,
+        constants.DEFENSE: 75,
+        constants.SPECIAL_ATTACK: 143,
+        constants.SPECIAL_DEFENSE: 75,
+        constants.SPEED: 230,
+    }
+
+    def _gas_active(state):
+        return (
+            state.user.active.ability == "neutralizinggas"
+            or state.opponent.active.ability == "neutralizinggas"
+        )
+
+    def _schooling_instructions(state, side, pokemon):
+        if (
+            _gas_active(state)
+            or pokemon.id not in _MARIOMON_SCHOOLING_FORMS
+            or pokemon.ability != "schooling"
+            or pokemon.level < 20
+        ):
+            return None
+        target_form = "fuzzyswarm" if pokemon.hp > pokemon.maxhp * 0.25 else "fuzzy"
+        new_stats = calculate_stats(
+            _MARIOMON_SCHOOLING_FORMS[target_form],
+            pokemon.level,
+            nature=pokemon.nature,
+            evs=pokemon.evs,
+        )
+        new_tuple = (
+            pokemon.maxhp,
+            new_stats[constants.ATTACK],
+            new_stats[constants.DEFENSE],
+            new_stats[constants.SPECIAL_ATTACK],
+            new_stats[constants.SPECIAL_DEFENSE],
+            new_stats[constants.SPEED],
+        )
+        old_tuple = (
+            pokemon.maxhp,
+            pokemon.attack,
+            pokemon.defense,
+            pokemon.special_attack,
+            pokemon.special_defense,
+            pokemon.speed,
+        )
+        if new_tuple == old_tuple:
+            return None
+        return [(constants.MUTATOR_CHANGE_STATS, side, new_tuple, old_tuple)]
+
+    def _powerconstruct_instructions(state, side, pokemon):
+        if (
+            _gas_active(state)
+            or pokemon.id != "spoiler"
+            or pokemon.ability not in ("powerconstruct", "chaosemeralds")
+            or pokemon.hp <= 0
+            or pokemon.hp > pokemon.maxhp * 0.5
+            or "powerconstruct_transformed" in pokemon.volatile_status
+        ):
+            return None
+        new_stats = calculate_stats(
+            _MARIOMON_SUPERSONIC_BASE_STATS,
+            pokemon.level,
+            nature=pokemon.nature,
+            evs=pokemon.evs,
+        )
+        new_maxhp = max(pokemon.maxhp, new_stats[constants.HITPOINTS])
+        new_tuple = (
+            new_maxhp,
+            new_stats[constants.ATTACK],
+            new_stats[constants.DEFENSE],
+            new_stats[constants.SPECIAL_ATTACK],
+            new_stats[constants.SPECIAL_DEFENSE],
+            new_stats[constants.SPEED],
+        )
+        old_tuple = (
+            pokemon.maxhp,
+            pokemon.attack,
+            pokemon.defense,
+            pokemon.special_attack,
+            pokemon.special_defense,
+            pokemon.speed,
+        )
+        instrs = [
+            (constants.MUTATOR_CHANGE_STATS, side, new_tuple, old_tuple),
+            (
+                constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                side,
+                "powerconstruct_transformed",
+            ),
+        ]
+        if new_maxhp > pokemon.maxhp:
+            instrs.append((constants.MUTATOR_HEAL, side, new_maxhp - pokemon.maxhp))
+        return instrs
+
+    def _forecast_instructions(state, side, pokemon):
+        if (
+            _gas_active(state)
+            or pokemon.id not in _MARIOMON_FORECAST_IDS
+            or pokemon.ability != "forecast"
+        ):
+            return None
+        if state.weather in (constants.SUN, constants.DESOLATE_LAND):
+            target_types = ["fire"]
+        elif state.weather in constants.HAIL_OR_SNOW:
+            target_types = ["ice"]
+        elif state.weather in (constants.RAIN, constants.HEAVY_RAIN):
+            target_types = ["flying"]
+        else:
+            target_types = ["normal"]
+        old_types = list(pokemon.types)
+        if target_types == old_types:
+            return None
+        return [(constants.MUTATOR_CHANGE_TYPE, side, target_types, old_types)]
+
+    if not hasattr(before_move, "schooling"):
+
+        def schooling(
+            state, attacking_side, attacking_move, attacking_pokemon, defending_pokemon
+        ):
+            return _schooling_instructions(state, attacking_side, attacking_pokemon)
+
+        before_move.schooling = schooling
+
+    if "schooling" not in on_switch_in.ability_lookup:
+
+        def schooling_on_switch_in(
+            state, attacking_side, attacking_pokemon, defending_side, defending_pokemon
+        ):
+            return _schooling_instructions(state, attacking_side, attacking_pokemon)
+
+        on_switch_in.ability_lookup["schooling"] = schooling_on_switch_in
+
+    if not hasattr(before_move, "powerconstruct"):
+
+        def powerconstruct(
+            state, attacking_side, attacking_move, attacking_pokemon, defending_pokemon
+        ):
+            return _powerconstruct_instructions(
+                state, attacking_side, attacking_pokemon
+            )
+
+        before_move.powerconstruct = powerconstruct
+
+    if not hasattr(before_move, "chaosemeralds"):
+        before_move.chaosemeralds = before_move.powerconstruct
+
+    if not hasattr(end_of_turn, "baddreams"):
+
+        def _mariomon_baddreams(
+            state,
+            attacking_side,
+            attacking_pokemon,
+            defending_side,
+            defending_pokemon,
+        ):
+            if (
+                defending_pokemon.status == constants.SLEEP
+                and defending_pokemon.hp > 0
+                and defending_pokemon.ability != "magicguard"
+            ):
+                return (
+                    constants.MUTATOR_DAMAGE,
+                    defending_side,
+                    min(
+                        defending_pokemon.hp,
+                        max(1, round(0.125 * defending_pokemon.maxhp)),
+                    ),
+                )
+            return None
+
+        end_of_turn.baddreams = _mariomon_baddreams
+        end_of_turn.baddream = _mariomon_baddreams
+
+    if "transmutate" not in modify_attack_being_used.ability_lookup:
+
+        def _mariomon_transmutate(
+            attacking_move,
+            defending_move,
+            attacking_pokemon,
+            defending_pokemon,
+            first_move,
+            weather,
+        ):
+            if attacking_move.get(constants.TYPE) == "normal":
+                attacking_move = attacking_move.copy()
+                attacking_move[constants.BASE_POWER] = int(
+                    attacking_move[constants.BASE_POWER] * 1.2
+                )
+                attacking_move[constants.TYPE] = "psychic"
+            return attacking_move
+
+        modify_attack_being_used.ability_lookup["transmutate"] = _mariomon_transmutate
+
+    if not hasattr(before_move, "forecast"):
+
+        def forecast(
+            state, attacking_side, attacking_move, attacking_pokemon, defending_pokemon
+        ):
+            return _forecast_instructions(state, attacking_side, attacking_pokemon)
+
+        before_move.forecast = forecast
+
+    if "forecast" not in on_switch_in.ability_lookup:
+
+        def forecast_on_switch_in(
+            state, attacking_side, attacking_pokemon, defending_side, defending_pokemon
+        ):
+            return _forecast_instructions(state, attacking_side, attacking_pokemon)
+
+        on_switch_in.ability_lookup["forecast"] = forecast_on_switch_in
+
+    resolve_move = find_state_instructions.get_state_instructions_from_move
+    if not getattr(resolve_move, "_ankimon_uproot_disguise", False):
+
+        def resolve_with_uproot_disguise(
+            mutator,
+            attacking_move,
+            defending_move,
+            attacker,
+            defender,
+            first_move,
+            instructions,
+        ):
+            outcomes = resolve_move(
+                mutator,
+                attacking_move,
+                defending_move,
+                attacker,
+                defender,
+                first_move,
+                instructions,
+            )
+            if (
+                attacking_move.get(constants.CATEGORY)
+                not in constants.DAMAGING_CATEGORIES
+            ):
+                return outcomes
+
+            mutator.apply(instructions.instructions)
+            try:
+                atk_mon = mutator.get_side(attacker).active
+                def_mon = mutator.get_side(defender).active
+                can_bust = (
+                    def_mon.id == "uproot"
+                    and def_mon.ability == "disguise"
+                    and def_mon.hp > 0
+                    and "disguise_busted" not in def_mon.volatile_status
+                    and constants.SUBSTITUTE not in def_mon.volatile_status
+                    and atk_mon.ability != "neutralizinggas"
+                    and atk_mon.ability
+                    not in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
+                )
+                chip = min(def_mon.hp, max(1, def_mon.maxhp // 8)) if can_bust else 0
+            finally:
+                mutator.reverse(instructions.instructions)
+
+            if not can_bust:
+                return outcomes
+
+            prefix_len = len(instructions.instructions)
+            patched = []
+            busted_pct = 0.0
+            for outcome in outcomes:
+                hit_defender = any(
+                    instr[0] == constants.MUTATOR_DAMAGE
+                    and instr[1] == defender
+                    and instr[2] > 0
+                    for instr in outcome.instructions[prefix_len:]
+                )
+                if not hit_defender:
+                    patched.append(outcome)
+                    continue
+                busted_pct += outcome.percentage
+            if busted_pct > 0.0:
+                new_instrs = list(instructions.instructions)
+                new_instrs.append((constants.MUTATOR_DAMAGE, defender, chip))
+                new_instrs.append(
+                    (
+                        constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                        defender,
+                        "disguise_busted",
+                    )
+                )
+                patched.insert(0, TransposeInstruction(busted_pct, new_instrs, False))
+            return patched
+
+        resolve_with_uproot_disguise._ankimon_uproot_disguise = True
+        find_state_instructions.get_state_instructions_from_move = (
+            resolve_with_uproot_disguise
+        )
+
+
+def resolve_mariomon_battle_form(engine_mon):
+    """Return ``(dex_id, identifier)`` if ``engine_mon`` is in a Mariomon battle form."""
+    if engine_mon is None:
+        return None
+    mon_id = str(getattr(engine_mon, "id", "") or "").lower()
+    ability = str(getattr(engine_mon, "ability", "") or "").lower()
+    volatiles = getattr(engine_mon, "volatile_status", None) or ()
+
+    if "powerconstruct_transformed" in volatiles and mon_id in (
+        "spoiler",
+        "supersonic",
+    ):
+        return (20162, "supersonic")
+
+    if "disguise_busted" in volatiles and mon_id in ("uproot", "uprootnaked"):
+        return (20158, "uprootnaked")
+
+    if (
+        mon_id in ("fuzzy", "fuzzyswarm")
+        and ability == "schooling"
+        and (getattr(engine_mon, "level", 1) or 1) >= 20
+    ):
+        from ..poke_engine.helpers import calculate_stats
+
+        solo_atk = calculate_stats(
+            _mariomon_schooling_forms()["fuzzy"],
+            engine_mon.level,
+            nature=getattr(engine_mon, "nature", "serious"),
+            evs=getattr(engine_mon, "evs", (0, 0, 0, 0, 0, 0)),
+        )[constants.ATTACK]
+        if (getattr(engine_mon, "attack", 0) or 0) > solo_atk:
+            return (20153, "fuzzyswarm")
+        if mon_id == "fuzzyswarm":
+            return (20023, "fuzzy")
+        return None
+
+    if mon_id in _MARIOMON_FORECAST_IDS and ability == "forecast":
+        types = [str(t).lower() for t in (getattr(engine_mon, "types", None) or [])]
+        if "fire" in types:
+            return (20156, "hammerbrofire")
+        if "ice" in types:
+            return (20157, "hammerbroice")
+        if "flying" in types:
+            return (20155, "hammerbroboomerang")
+        if mon_id != "hammerbro":
+            return (20072, "hammerbro")
+        return None
+
+    if mon_id in ("rex", "rexsquished") and ability == "defeatist":
+        maxhp = getattr(engine_mon, "maxhp", 0) or 0
+        hp = getattr(engine_mon, "hp", 0) or 0
+        if maxhp > 0 and hp <= maxhp * 0.5:
+            return (20154, "rexsquished")
+        if mon_id == "rexsquished":
+            return (20036, "rex")
+        return None
+
+    if mon_id in ("wiggler", "wigglerangry") and ability == "angerpoint":
+        maxhp = getattr(engine_mon, "maxhp", 0) or 0
+        hp = getattr(engine_mon, "hp", 0) or 0
+        if (getattr(engine_mon, "attack_boost", 0) or 0) > 0 or (
+            maxhp > 0 and hp <= maxhp * 0.5
+        ):
+            return (20159, "wigglerangry")
+        if mon_id == "wigglerangry":
+            return (20088, "wiggler")
+        return None
+
+    return None
+
+
 def _install_nihil_light():
     """Register the move and share its effective target between AI and battle."""
     from ..poke_engine import damage_calculator, find_state_instructions
@@ -1333,6 +1830,9 @@ _apply_engine_patch(_patch_engine_constants)
 _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
+_apply_engine_patch(_install_mariomon_moves)
+_apply_engine_patch(_install_mariomon_held_items)
+_apply_engine_patch(_install_mariomon_form_abilities)
 _apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
 

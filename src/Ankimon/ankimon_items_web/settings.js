@@ -11,6 +11,7 @@
         explicitGifOverrides: new Set(),
         search: '',
         activeGroup: null,    // currently scrolled-into-view group label
+        mariomonSpritesPresent: true,
     };
 
     let bridge = null;
@@ -51,6 +52,9 @@
         state.edits = {};  // fresh data resets dirty state
         state.explicitHudOverrides.clear();
         state.explicitGifOverrides.clear();
+        state.mariomonSpritesPresent = data && data.mariomon_sprites_present !== undefined
+            ? !!data.mariomon_sprites_present
+            : true;
         renderAll();
     };
 
@@ -575,6 +579,16 @@
                 if (chip.key === 'gui.hud_styling') {
                     updateHudStylingDependentUi();
                 }
+                if (chip.key === 'misc.mariomon') {
+                    syncMariomonRegionOption();
+                    if (now && !state.mariomonSpritesPresent) {
+                        showToast(
+                            "Mariomon sprites aren't installed yet — encounters will show a placeholder until you update your sprite pack.",
+                            false,
+                            true
+                        );
+                    }
+                }
                 updateDirtyUI();
                 markChipRowDirty(setting.key);
             });
@@ -628,6 +642,16 @@
                 updateToggleButtons(wrap, setting.key);
                 if (setting.key === 'gui.hud_styling') {
                     updateHudStylingDependentUi();
+                }
+                if (setting.key === 'misc.mariomon') {
+                    syncMariomonRegionOption();
+                    if (nextValue && !state.mariomonSpritesPresent) {
+                        showToast(
+                            "Mariomon sprites aren't installed yet — encounters will show a placeholder until you update your sprite pack.",
+                            false,
+                            true
+                        );
+                    }
                 }
                 updateDirtyUI();
                 markRowDirty(setting.key);
@@ -689,14 +713,36 @@
         });
     }
 
+    function syncMariomonRegionOption() {
+        const sel = document.querySelector(
+            '.setting-row[data-key="misc.active_region"] select.setting-select'
+        );
+        if (!sel) return;
+        const mariomonOn = !!getSettingValue('misc.mariomon');
+        const marioOpt = Array.from(sel.options).find((o) => o.value === 'mushroom_kingdom');
+        if (marioOpt) {
+            marioOpt.disabled = !mariomonOn;
+        }
+        if (!mariomonOn && getSettingValue('misc.active_region') === 'mushroom_kingdom') {
+            sel.value = '__null__';
+            setEdit('misc.active_region', null);
+            markRowDirty('misc.active_region');
+            updateDirtyUI();
+        }
+    }
+
     function buildSelect(setting) {
         const sel = document.createElement('select');
         sel.className = 'setting-select';
         const current = currentValue(setting);
+        const mariomonOn = !!getSettingValue('misc.mariomon');
         (setting.options || []).forEach((opt, i) => {
             const o = document.createElement('option');
             o.value = (opt.value === null || opt.value === undefined) ? '__null__' : String(opt.value);
             o.textContent = opt.label;
+            if (setting.key === 'misc.active_region' && opt.value === 'mushroom_kingdom') {
+                o.disabled = !mariomonOn;
+            }
             if (opt.value === current) o.selected = true;
             sel.appendChild(o);
         });

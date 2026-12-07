@@ -38,6 +38,7 @@ from .resources import (
     ownhplow_sound_path,
     fainted_sound_path,
     addon_dir,
+    pkmnimgfolder,
     POKEMON_TIERS,
     pokedex_path,
 )
@@ -278,16 +279,36 @@ def read_html_file(file_path):
         return file.read()
 
 
-def random_battle_scene():
-    # TODO: choice?
-    # TODO: merge with random_berries and
-    battle_scenes = {}
-    for index, filename in enumerate(os.listdir(battlescene_path)):
-        if filename.endswith(".png"):
-            battle_scenes[index + 1] = filename
-    # Get the corresponding file name
-    battlescene_file = battle_scenes.get(random.randint(1, len(battle_scenes)))
-    return battlescene_file
+def _is_mariomon_enabled() -> bool:
+    settings = getattr(services, "settings", None)
+    if settings is None:
+        return False
+    try:
+        val = settings.get("misc.mariomon", False)
+    except Exception:
+        return False
+    return bool(val) if isinstance(val, (bool, int)) else False
+
+
+def random_battle_scene(enemy_id: Optional[int] = None):
+    all_scenes = sorted(
+        filename
+        for filename in os.listdir(battlescene_path)
+        if filename.endswith(".png")
+    )
+    if not all_scenes:
+        return "pkmnbattlescene.png"
+    mariomon_scenes = [f for f in all_scenes if f.startswith("mariomon_")]
+    vanilla_scenes = [f for f in all_scenes if not f.startswith("mariomon_")]
+    mariomon_enabled = _is_mariomon_enabled()
+
+    if not mariomon_enabled:
+        pool = vanilla_scenes or all_scenes
+    elif isinstance(enemy_id, int) and 20001 <= enemy_id <= 20162 and mariomon_scenes:
+        pool = mariomon_scenes
+    else:
+        pool = all_scenes
+    return random.choice(pool)
 
 
 def random_berries():
@@ -403,9 +424,56 @@ USELESS_ITEMS = {
 # Keep the bundled item names available to the daily shop when downloaded
 # sprites are missing. Review rewards use the same registry when downloaded
 # item sprites are absent.
+_MARIOMON_BUNDLED_ITEMS = (
+    "red-shell",
+    "blue-shell",
+    "yellow-shell",
+    "green-shell",
+    "star-bits",
+    "mushroom",
+    "nut",
+    "super-nut",
+    "yoshi-cookie",
+    "super-shroom",
+    "ultra-nut",
+    "max-nut",
+    "ultra-shroom",
+    "max-mushroom",
+    "golden-shroom",
+    "1-up-mushroom",
+    "1-up-dx",
+    "plumber-cap",
+    "baseball-cap",
+    "helmet-cap",
+    "crown-cap",
+    "employee-cap",
+    "chef-cap",
+    "pirate-cap",
+    "party-cap",
+    "scuba-cap",
+    "fedora-cap",
+    "sombrero-cap",
+    "football-cap",
+    "cowboy-cap",
+    "top-cap",
+    "explorer-cap",
+    "legacy-cap",
+    "warp-pipe",
+    "hp-bean",
+    "atk-bean",
+    "def-bean",
+    "spa-bean",
+    "spd-bean",
+    "speed-bean",
+    "goomba-boots",
+    "sturdy-shell",
+)
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
 }
+for _item_name in _MARIOMON_BUNDLED_ITEMS:
+    _BUNDLED_ITEM_SPRITES[_item_name] = addon_dir / "addon_sprites" / "items" / f"{_item_name}.png"
+del _item_name
 for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
     _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
         addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
@@ -447,7 +515,16 @@ def random_item() -> Optional[str]:
             if name == "fresh-start-mochi" or name in USELESS_ITEMS:
                 return
             if name.endswith(
-                ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
+                (
+                    "-ball",
+                    "-cap",
+                    "-repel",
+                    "-incense",
+                    "-fang",
+                    "dust",
+                    "-piece",
+                    "-nugget",
+                )
             ):
                 return
 
@@ -468,6 +545,10 @@ def random_item() -> Optional[str]:
         _random_item_cache = item_names
     else:
         item_names = _random_item_cache
+
+    if not _is_mariomon_enabled():
+        mariomon_set = set(_MARIOMON_BUNDLED_ITEMS)
+        item_names = [n for n in item_names if n not in mariomon_set]
 
     if not item_names:
         return None
@@ -939,7 +1020,7 @@ def get_main_pokemon_data():
 def play_sound(enemy_pokemon_id: int, settings_obj: Settings):
     if settings_obj.get("audio.sounds"):
         file_name = f"{enemy_pokemon_id}.ogg"
-        audio_path = addon_dir / "user_files" / "sprites" / "sounds" / file_name
+        audio_path = pkmnimgfolder / "sounds" / file_name
         if audio_path.is_file():
             events.emit("sound", kind="cry", pokemon_id=enemy_pokemon_id)
             if not _HAVE_AUDIO:

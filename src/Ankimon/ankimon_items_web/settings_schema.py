@@ -5,6 +5,23 @@ so users see the same groups in the same order, but exposed as data so the
 web shell can render it.
 """
 
+
+def _gen_setting_keys():
+    # settings_schema.py is sometimes loaded standalone via spec_from_file_location
+    # in tests with no parent package; keep the const import lazy and guarded.
+    if __package__:
+        try:
+            from .. import const as _const_mod
+
+            fn = getattr(_const_mod, "all_gen_setting_keys", None)
+            keys = fn() if callable(fn) else None
+            if isinstance(keys, list) and keys:
+                return keys
+        except Exception:
+            pass
+    return [f"misc.gen{i}" for i in range(1, 10)] + ["misc.mariomon"]
+
+
 # Two-level group structure. Each group has a friendly-name list of settings
 # (matched against lang/setting_name.json) and optional subgroups.
 GROUPS = [
@@ -208,6 +225,7 @@ GROUPS = [
                 ("misc.gen7", "Gen 7"),
                 ("misc.gen8", "Gen 8"),
                 ("misc.gen9", "Gen 9"),
+                ("misc.mariomon", "Mariomon"),
             ],
         },
     },
@@ -282,6 +300,7 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "galar", "label": "Galar (Gen 8)"},
     {"value": "hisui", "label": "Hisui (Gen 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
+    {"value": "mushroom_kingdom", "label": "Mushroom Kingdom (Mariomon)"},
 ]
 
 
@@ -328,6 +347,27 @@ def validate_and_clamp(config, original=None):
                     f"Reward Amount adjusted to {new_amt}¥ (range 10–2000)."
                 )
             config["trainer.cash_reward_amount"] = new_amt
+
+    gen_keys = _gen_setting_keys()
+    if any(k in config for k in gen_keys) and all(
+        config.get(k, original.get(k, k != "misc.mariomon")) is False for k in gen_keys
+    ):
+        for k in gen_keys:
+            if k in config or k in original:
+                config[k] = original.get(k, k != "misc.mariomon")
+        if all(config.get(k, False) is False for k in gen_keys):
+            config["misc.gen1"] = True
+        adjustments.append(
+            "At least one generation must remain enabled. Reverted generation toggles."
+        )
+
+    if config.get("misc.active_region") == "mushroom_kingdom" and not config.get(
+        "misc.mariomon", False
+    ):
+        config["misc.active_region"] = None
+        adjustments.append(
+            "Active Region reset to No Region because Mariomon encounters are disabled."
+        )
 
     return config, adjustments
 

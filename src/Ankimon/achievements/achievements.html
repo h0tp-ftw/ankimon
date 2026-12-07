@@ -146,6 +146,10 @@
             return `../user_files/sprites/badges/${badgeId}.png`;
         }
 
+        function badgeBundledImgPath(badgeId) {
+            return `../addon_sprites/badges/${badgeId}.png`;
+        }
+
         function badgeDefaultImgPath() {
             return `../user_files/sprites/badges/default.png`;
         }
@@ -165,6 +169,7 @@
             const displayName = name;
             const grayscaleClass = isUnlocked ? "" : "grayscale";
             const imgSrc = badgeImgPath(badgeId);
+            const bundledImgSrc = badgeBundledImgPath(badgeId);
             const defaultImgSrc = badgeDefaultImgPath();
 
             const badgeHtml = `
@@ -172,7 +177,7 @@
                     <img src="${imgSrc}" 
                          class="badge-icon ${grayscaleClass}" 
                          alt="${displayName}"
-                         onerror="this.onerror=null;this.src='${defaultImgSrc}';">
+                         onerror="if(!this.dataset.triedBundled){this.dataset.triedBundled='1';this.src='${bundledImgSrc}';}else{this.onerror=null;this.src='${defaultImgSrc}';}">
                     <div class="tooltip">${displayName}</div>
                 </div>
             `;

@@ -7,7 +7,14 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
+from .. import const as _const_mod
 from ..functions import encounter_data
+
+_MARIOMON_GEN_ID = (
+    _const_mod.MARIOMON_GEN_ID
+    if isinstance(getattr(_const_mod, "MARIOMON_GEN_ID", None), int)
+    else 200
+)
 
 
 def _ankidex_i18n(settings, flavor_species_ids=None):
@@ -147,6 +154,7 @@ def _empty_payload():
         "i18n": {},
         "regional_data": {"boosts": {}, "forms": {}},
         "evolutionNote": "",
+        "mariomonEnabled": False,
     }
 
 
@@ -291,8 +299,14 @@ def get_ankidex_data(db, settings, tracker=None):
                 "galar": [8],
                 "paldea": [9],
                 "hisui": [4, 8],
+                "mushroom_kingdom": [_MARIOMON_GEN_ID],
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
+        "mariomonEnabled": (
+            bool(settings.get("misc.mariomon", False))
+            if settings is not None
+            else False
+        ),
     }

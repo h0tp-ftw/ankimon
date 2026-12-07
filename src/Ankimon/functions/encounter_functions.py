@@ -48,7 +48,14 @@ from ..utils import (
     scale_ev_spread_to_level,
 )
 from ..business import calc_experience, calculate_cp_from_dict
+from .. import const as _const_mod
 from ..const import gen_ids
+
+_MARIOMON_GEN_ID = (
+    _const_mod.MARIOMON_GEN_ID
+    if isinstance(getattr(_const_mod, "MARIOMON_GEN_ID", None), int)
+    else 200
+)
 from .hp_recovery import keep_rest_clock
 from . import encounter_data
 
@@ -343,10 +350,19 @@ def calculate_mastery_index_ep(total_reviews, daily_average, trainer_level):
                 else:
                     caught_species.add(pid)
 
+            mariomon_enabled = bool(
+                settings_obj.get("misc.mariomon", False)
+                if settings_obj is not None
+                else False
+            )
             unique_species_in_game = {
                 safe_int(v.get("species_id"))
                 for v in pokedex_data.values()
                 if v.get("species_id")
+                and (
+                    mariomon_enabled
+                    or not (20001 <= safe_int(v.get("species_id")) <= 20162)
+                )
             }
             unique_species_in_game.discard(0)
             total_species_count = (
@@ -778,6 +794,9 @@ def check_id_ok(id_num: Union[int, list[int]]):
     if not isinstance(id_num, int):
         return False
 
+    if 20001 <= id_num <= 20162:
+        return bool(settings_obj.get("misc.mariomon"))
+
     # Mega/Gmax forms have actual_ids >= 10000, which fall outside
     # the normal gen ranges. Resolve to base species for generation check.
     if id_num >= 10000:
@@ -786,7 +805,6 @@ def check_id_ok(id_num: Union[int, list[int]]):
             return True  # fallback
 
         species_id = safe_int(search_pokedex(name, "species_id"))
-        gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
 
         # Check base species generation
         base_gen = 0
@@ -796,7 +814,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
                 break
         if base_gen == 0:
             return True  # fallback
-        if not gen_config[base_gen - 1]:
+        if not settings_obj.get(f"misc.gen{base_gen}"):
             return False  # base gen disabled
 
         # For regional forms, also require the form's intro gen to be enabled
@@ -808,7 +826,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
                     intro_gen = g
                     break
 
-            if intro_gen and not gen_config[intro_gen - 1]:
+            if intro_gen and not settings_obj.get(f"misc.gen{intro_gen}"):
                 return False  # regional form's intro gen disabled
 
         return True
@@ -817,9 +835,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
     for gen, max_id in gen_ids.items():
         if id_num <= max_id:
             generation = int(gen.split("_")[1])
-
-            gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
-            return gen_config[generation - 1]
+            return settings_obj.get(f"misc.gen{generation}")
 
     return False
 
@@ -836,6 +852,7 @@ def get_boosted_gens_for_region(region: str) -> list[int]:
         "galar": [8],
         "paldea": [9],
         "hisui": [4, 8],
+        "mushroom_kingdom": [_MARIOMON_GEN_ID],
     }
     return mapping.get(region, [])
 
@@ -845,6 +862,8 @@ def get_boosted_pool_chance(region: str) -> float:
 
 
 def get_base_species_gen(actual_id: int) -> int:
+    if 20001 <= actual_id <= 20162:
+        return _MARIOMON_GEN_ID
     species_id = actual_id
     if actual_id >= 10000:
         name = search_pokedex_by_id(actual_id)
@@ -1068,7 +1087,9 @@ def generate_random_pokemon(
 
     # Final fallback if somehow everything failed (e.g. settings restrict all IDs)
     if not selected_pokemon_id:
-        selected_pokemon_id = 19  # Rattata
+        selected_pokemon_id = (
+            20010 if (not check_id_ok(19) and check_id_ok(20010)) else 19
+        )
         selected_tier = "Normal"
         warn_msg = (
             "Failed to generate a valid Pokémon. Please ensure at least one "
@@ -1247,6 +1268,10 @@ def new_pokemon(
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
         main_pokemon.volatile_status = set()
+    for _pkmn in (main_pokemon, pokemon):
+        if _pkmn is not None:
+            _pkmn.battle_form_id = None
+            _pkmn.battle_form_name = None
 
     # Force HUD update on next card/refresh via the HUD leaf's public
     # invalidation method, so this call site never has to track the leaf's
@@ -1924,6 +1949,17 @@ def save_caught_pokemon(
         check = check_for_badge(achievements, 7)
         if check is False:
             achievements = receive_badge(7, achievements)
+        try:
+            caught_id = int(enemy_pokemon.id)
+        except (TypeError, ValueError):
+            caught_id = 0
+        if 20001 <= caught_id <= 20162:
+            if not check_for_badge(achievements, 201):
+                achievements = receive_badge(201, achievements)
+            if enemy_pokemon.tier in ("Legendary", "Mythical") and not check_for_badge(
+                achievements, 202
+            ):
+                achievements = receive_badge(202, achievements)
 
     try:
         from ..singletons import notify_stats_changed

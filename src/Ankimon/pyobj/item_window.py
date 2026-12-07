@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime
 import random
 import csv
 import time
@@ -43,7 +44,7 @@ from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.ev_items import (
-    VITAMINS, WINGS, MOCHI, CANDIES, FRESH_START_MOCHI, apply_ev_item,
+    BEANS, CANDIES, FRESH_START_MOCHI, MOCHI, VITAMINS, WINGS, apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
@@ -93,10 +94,10 @@ class ItemWindow(QWidget):
             "plume-fossil": 566,
         }
 
-        # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
+        # Vitamins/beans/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"
         # branch below.
-        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
+        self.ev_items = set(VITAMINS) | set(BEANS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
 
         self.pokeball_chances = {
             "dive-ball": 11,  # Increased chance when fishing or underwater
@@ -117,12 +118,30 @@ class ItemWindow(QWidget):
             "smoke-ball": 1,  # Used to flee from wild battles, no catch chance
             "timer-ball": 13,  # Higher chance the longer the battle goes
             "ultra-ball": 13,  # Increased catch rate (original was 10, now 13)
+            # Mariomon Capture Caps
+            "plumber-cap": 8,
+            "baseball-cap": 12,
+            "helmet-cap": 13,
+            "crown-cap": 100,
+            "employee-cap": 8,
+            "chef-cap": 12,
+            "pirate-cap": 12,
+            "party-cap": 12,
+            "scuba-cap": 11,
+            "fedora-cap": 11,
+            "sombrero-cap": 13,
+            "football-cap": 13,
+            "cowboy-cap": 12,
+            "top-cap": 12,
+            "explorer-cap": 10,
+            "legacy-cap": 12,
         }
 
         self.escape_items = {
             "poke-doll": True,
             "smoke-ball": True,
             "fluffy-tail": True,
+            "warp-pipe": True,
         }
 
         self.evolution_items = set()
@@ -666,22 +685,69 @@ class ItemWindow(QWidget):
             self._item_action_in_progress = False
 
     def modified_pokeball_chances(self, item_name: str, catch_chance: int):
-        # Adjust catch chance based on Pokémon type and Poké Ball
-        if item_name == "net-ball" and (
-            "water" in self.enemy_pokemon.type or "bug" in self.enemy_pokemon.type
+        # Adjust catch chance based on Pokémon type, combat state, and Poké Ball / Capture Cap
+        enemy = getattr(self, "enemy_pokemon", None)
+        enemy_types = {str(t).lower() for t in (getattr(enemy, "type", None) or [])}
+        bonus_reason = None
+
+        if item_name in ("net-ball", "pirate-cap") and (
+            "water" in enemy_types or "bug" in enemy_types
         ):
-            catch_chance += 10  # Additional 10% for Water or Bug-type Pokémon
-            self.logger.log(
-                "game", f"{item_name} gets a bonus for Water/Bug-type Pokémon!"
-            )
+            bonus_reason = "Water/Bug-type Pokémon!"
+        elif item_name == "iron-ball" and "steel" in enemy_types:
+            bonus_reason = "Steel-type Pokémon!"
+        elif item_name in ("dive-ball", "scuba-cap") and "water" in enemy_types:
+            bonus_reason = "Water-type Pokémon!"
+        elif (
+            item_name == "party-cap"
+            and enemy is not None
+            and (getattr(enemy, "level", 100) or 100) <= 30
+        ):
+            bonus_reason = "lower-leveled Pokémon (Lv <= 30)!"
+        elif item_name == "fedora-cap" and (
+            "dark" in enemy_types
+            or "ghost" in enemy_types
+            or datetime.now().hour >= 20
+            or datetime.now().hour < 6
+        ):
+            bonus_reason = "Dark/Ghost-type or nighttime encounter!"
+        elif item_name == "football-cap" and enemy is not None:
+            hp = getattr(enemy, "hp", 0) or 0
+            max_hp = getattr(enemy, "max_hp", 0) or 0
+            if max_hp > 0 and hp >= max_hp:
+                bonus_reason = "opening-turn full-HP target!"
+        elif item_name == "sombrero-cap" and enemy is not None:
+            hp = getattr(enemy, "hp", 0) or 0
+            max_hp = getattr(enemy, "max_hp", 0) or 0
+            if max_hp > 0 and hp <= max_hp * 0.5:
+                bonus_reason = "worn-down target (<= 50% HP)!"
+        elif item_name == "cowboy-cap" and enemy is not None:
+            enemy_id = getattr(enemy, "id", None)
+            db = getattr(services, "db", None)
+            if db is not None and enemy_id is not None:
+                try:
+                    owned_ids = db.get_all_pokemon_ids()
+                    if isinstance(owned_ids, (set, list, tuple, frozenset)) and int(
+                        enemy_id
+                    ) in {int(x) for x in owned_ids}:
+                        bonus_reason = "previously recruited species!"
+                except Exception:
+                    pass
+        elif item_name == "explorer-cap" and (
+            "rock" in enemy_types or "ground" in enemy_types
+        ):
+            bonus_reason = "Rock/Ground-type Pokémon!"
+        elif item_name == "legacy-cap" and enemy is not None:
+            try:
+                if int(getattr(enemy, "id", 0) or 0) >= 20001:
+                    bonus_reason = "Mariomon species!"
+            except (TypeError, ValueError):
+                pass
 
-        elif item_name == "iron-ball" and "steel" in self.enemy_pokemon.type:
-            catch_chance += 10  # Additional 10% for Steel-type Pokémon
-            self.logger.log("game", f"{item_name} gets a bonus for Steel-type Pokémon!")
-
-        elif item_name == "dive-ball" and "water" in self.enemy_pokemon.type:
-            catch_chance += 10  # Additional 10% for Water-type Pokémon
-            self.logger.log("game", f"{item_name} gets a bonus for Water-type Pokémon!")
+        if bonus_reason:
+            catch_chance += 10
+            if getattr(self, "logger", None) is not None:
+                self.logger.log("game", f"{item_name} gets a bonus for {bonus_reason}")
 
         return catch_chance
 

@@ -27,8 +27,17 @@ def pick_random_gender(pokemon_name):
     """
     from .pokedex_functions import _load_pokedex_cache
     pokedex_data = _load_pokedex_cache()
-    pokemon_name = pokemon_name.lower()  # Normalize Pokémon name to lowercase
-    pokemon = pokedex_data.get(pokemon_name)
+    pokemon_name_lower = pokemon_name.lower()  # Normalize Pokémon name to lowercase
+    norm_key = (
+        pokemon_name_lower.replace(" ", "")
+        .replace("-", "")
+        .replace("'", "")
+        .replace(".", "")
+        .replace(":", "")
+        .replace("(", "")
+        .replace(")", "")
+    )
+    pokemon = pokedex_data.get(pokemon_name_lower) or pokedex_data.get(norm_key)
     if not pokemon:
         genders = ["M", "F"]
         gender = random.choice(genders)

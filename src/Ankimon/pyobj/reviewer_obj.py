@@ -13,6 +13,16 @@ from ..services import services
 from .pokemon_obj import PokemonObject
 
 
+def _format_generation_badge(pokedex_id, generation) -> str:
+    """Format the Reviewer HUD generation label, using '(Mariomon)' for 20001+."""
+    try:
+        if int(pokedex_id) >= 20001:
+            return "(Mariomon)"
+    except (TypeError, ValueError):
+        pass
+    return f"(Gen {html_escape(str(generation))})"
+
+
 def _anki_night_mode():
     """Anki's resolved night-mode flag, or False if the theme layer is
     unavailable (older Anki, or a headless context without a theme manager).
@@ -512,6 +522,8 @@ class Reviewer_Manager:
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
             _anki_night_mode(),
+            getattr(self.enemy_pokemon, "battle_form_id", None),
+            getattr(self.main_pokemon, "battle_form_id", None),
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -616,7 +628,7 @@ class Reviewer_Manager:
         ):
             enemy_parts.append("⭐")
         if self.settings.get("gui.hud_pokemon_gen"):
-            enemy_parts.append(f"(Gen {html_escape(str(generation))})")
+            enemy_parts.append(_format_generation_badge(pokedex_id, generation))
         if self.settings.get("gui.hud_pokemon_lvl"):
             enemy_parts.append(f"LvL: {html_escape(str(self.enemy_pokemon.level))}")
 
@@ -769,7 +781,9 @@ class Reviewer_Manager:
             ):
                 main_parts.append("⭐")
             if self.settings.get("gui.hud_pokemon_gen"):
-                main_parts.append(f"(Gen {html_escape(str(main_generation))})")
+                main_parts.append(
+                    _format_generation_badge(main_pokedex_id, main_generation)
+                )
             if self.settings.get("gui.hud_pokemon_lvl"):
                 main_parts.append(f"LvL: {html_escape(str(self.main_pokemon.level))}")
 

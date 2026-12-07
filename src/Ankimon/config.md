@@ -26,6 +26,7 @@ Enable each generation you want to encounter:
 - `misc.gen7` [true/false]
 - `misc.gen8` [true/false]
 - `misc.gen9` [true/false]
+- `misc.mariomon` [true/false] (default: false): Enable experimental Super Mariomon encounters, shop items, starters, and AnkiDex entries.
 
 ### Level cap
 

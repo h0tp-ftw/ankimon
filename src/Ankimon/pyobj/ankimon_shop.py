@@ -16,6 +16,52 @@ from ..resources import pokemon_tm_learnset_path
 # surface a download dialog from inside a stats notification, and a headless
 # run (the agent harness) aborted outright on the QWidget construction.
 _DAILY_ITEMS_POOL = None
+MARIOMON_ITEM_NAMES = frozenset(
+    {
+        "red-shell",
+        "blue-shell",
+        "yellow-shell",
+        "green-shell",
+        "star-bits",
+        "mushroom",
+        "nut",
+        "super-nut",
+        "yoshi-cookie",
+        "super-shroom",
+        "ultra-nut",
+        "max-nut",
+        "ultra-shroom",
+        "max-mushroom",
+        "golden-shroom",
+        "1-up-mushroom",
+        "1-up-dx",
+        "plumber-cap",
+        "baseball-cap",
+        "helmet-cap",
+        "crown-cap",
+        "employee-cap",
+        "chef-cap",
+        "pirate-cap",
+        "party-cap",
+        "scuba-cap",
+        "fedora-cap",
+        "sombrero-cap",
+        "football-cap",
+        "cowboy-cap",
+        "top-cap",
+        "explorer-cap",
+        "legacy-cap",
+        "warp-pipe",
+        "hp-bean",
+        "atk-bean",
+        "def-bean",
+        "spa-bean",
+        "spd-bean",
+        "speed-bean",
+        "goomba-boots",
+        "sturdy-shell",
+    }
+)
 
 
 def get_daily_items_pool():
@@ -55,6 +101,12 @@ class PokemonShopManager:
         slots = 3 + (trainer_level // 5)
         return slots
 
+    def _get_active_daily_pool(self):
+        pool = get_daily_items_pool()
+        if self.settings_obj.get("misc.mariomon"):
+            return pool
+        return [it for it in pool if it.get("name") not in MARIOMON_ITEM_NAMES]
+
     def get_daily_items(self):
         """Generate daily items based on the current date."""
         db = services.db
@@ -63,11 +115,15 @@ class PokemonShopManager:
             if shop_data.get("items") and shop_data.get(
                 "date"
             ) == datetime.now().strftime("%Y-%m-%d"):
-                return shop_data.get("items")
+                items = shop_data.get("items")
+                if self.settings_obj.get("misc.mariomon") or not any(
+                    it.get("name") in MARIOMON_ITEM_NAMES for it in items
+                ):
+                    return items
 
         seed = datetime.now().strftime("%Y-%m-%d")
         rng = random.Random(seed)
-        pool = get_daily_items_pool()
+        pool = self._get_active_daily_pool()
         num_items = min(self.number_of_daily_items, len(pool))
         return rng.sample(pool, num_items)
 

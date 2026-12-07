@@ -19,9 +19,9 @@ from PyQt6.QtWidgets import (
     )
 from PyQt6.QtGui import QIcon, QColor
 
-from ..functions.badges_functions import get_achieved_badges
+from ..functions.badges_functions import get_achieved_badges, get_badge_sprite_path
 
-from ..resources import icon_path, badges_path, badges_list_path
+from ..resources import icon_path, badges_list_path
 
 class AchievementWindow(QWidget):
     def __init__(self):
@@ -72,7 +72,7 @@ class AchievementWindow(QWidget):
         self.resize(700, 400)
 
     def BadgesLabel(self, badge_num):
-        badge_path = badges_path / f"{str(badge_num)}.png"
+        badge_path = get_badge_sprite_path(badge_num)
         frame = QVBoxLayout() #itemframe
         with open(badges_list_path, "r", encoding="utf-8") as json_file:
             badges = json.load(json_file)

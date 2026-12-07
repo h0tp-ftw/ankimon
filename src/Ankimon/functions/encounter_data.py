@@ -96,6 +96,12 @@ LEGENDARY = [
     1022,  # gouging-fire, raging-bolt, iron-boulder  [Paradox Legendary]
     1023,
     1024,  # iron-crown, terapagos
+    # Mariomon
+    20146,
+    20147,
+    20148,
+    20149,
+    20150,
 ]
 
 MYTHICAL = [
@@ -137,6 +143,9 @@ MYTHICAL = [
     893,  # zarude
     # Generation 9
     1025,  # pecharunt
+    # Mariomon
+    20151,
+    20152,
 ]
 
 BABY = [
@@ -163,6 +172,16 @@ BABY = [
     458,  # riolu, mantyke
     # Generation 8
     848,  # toxel
+    # Mariomon
+    20010,
+    20012,
+    20019,
+    20028,
+    20034,
+    20046,
+    20056,
+    20062,
+    20144,
 ]
 
 ULTRA = [
@@ -979,6 +998,145 @@ NORMAL = [
     1013,
     1018,
     1019,  # sinistcha, archaludon, hydrapple
+    # Mariomon
+    20001,
+    20002,
+    20003,
+    20004,
+    20005,
+    20006,
+    20007,
+    20008,
+    20009,
+    20011,
+    20013,
+    20014,
+    20015,
+    20016,
+    20017,
+    20018,
+    20020,
+    20021,
+    20022,
+    20023,
+    20024,
+    20025,
+    20026,
+    20027,
+    20029,
+    20030,
+    20031,
+    20032,
+    20033,
+    20035,
+    20036,
+    20037,
+    20038,
+    20039,
+    20040,
+    20041,
+    20042,
+    20043,
+    20044,
+    20045,
+    20047,
+    20048,
+    20049,
+    20050,
+    20051,
+    20052,
+    20053,
+    20054,
+    20055,
+    20057,
+    20058,
+    20059,
+    20060,
+    20061,
+    20063,
+    20064,
+    20065,
+    20066,
+    20067,
+    20068,
+    20069,
+    20070,
+    20071,
+    20072,
+    20073,
+    20074,
+    20075,
+    20076,
+    20077,
+    20078,
+    20079,
+    20080,
+    20081,
+    20082,
+    20083,
+    20084,
+    20085,
+    20086,
+    20087,
+    20088,
+    20089,
+    20090,
+    20091,
+    20092,
+    20093,
+    20094,
+    20095,
+    20096,
+    20097,
+    20098,
+    20099,
+    20100,
+    20101,
+    20102,
+    20103,
+    20104,
+    20105,
+    20106,
+    20107,
+    20108,
+    20109,
+    20110,
+    20111,
+    20112,
+    20113,
+    20114,
+    20115,
+    20116,
+    20117,
+    20118,
+    20119,
+    20120,
+    20121,
+    20122,
+    20123,
+    20124,
+    20125,
+    20126,
+    20127,
+    20128,
+    20129,
+    20130,
+    20131,
+    20132,
+    20133,
+    20134,
+    20135,
+    20136,
+    20137,
+    20138,
+    20139,
+    20140,
+    20141,
+    20142,
+    20143,
+    20145,
+    20160,
+    20161,
 ]
 
 STARTERS = [
@@ -1364,6 +1522,15 @@ UNAVAILABLE = [
     10274,
     10275,  # ogerponwellspringtera, ogerponhearthflametera, ogerponcornerstonetera
     10178,  # darmanitan-galar-zen
+    # Super Mariomon battle-only forms (mid-battle Schooling/Disguise/Forecast/Defeatist/AngerPoint/PowerConstruct)
+    20153,  # fuzzyswarm
+    20154,  # rexsquished
+    20155,  # hammerbroboomerang
+    20156,  # hammerbrofire
+    20157,  # hammerbroice
+    20158,  # uprootnaked
+    20159,  # wigglerangry
+    20162,  # supersonic
 ]
 
 # =============================================================
@@ -1577,4 +1744,18 @@ PREREQUISITES = {
     911: {910},  # Fuecoco family
     913: {912},
     914: {913},  # Quaxly family
+    # Super Mariomon (Mushroom Kingdom)
+    20146: {
+        20003,
+        20006,
+        20009,
+    },  # Exor requires Petey Piranha + Gooper Blooper + King Bob-Omb
+    20149: {20147, 20148},  # Bonetail requires Hooktail + Gloomtail
+    20150: {20033, 20094},  # Antasma requires King Boo + Crystal King
+    20152: {
+        20146,
+        20149,
+        20150,
+        20151,
+    },  # Tiptron requires Exor + Bonetail + Antasma + Spoiler
 }

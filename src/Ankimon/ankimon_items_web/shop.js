@@ -16,6 +16,7 @@
     const CATEGORY_LABELS = {
         tm: 'TM',
         heal: 'Heal',
+        escape: 'Escape',
         pokeball: 'Ball',
         evolution: 'Evolution',
         fossil: 'Fossil',
@@ -645,6 +646,7 @@
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';
+            case 'escape': return 'Escape from Battle';
             case 'pokeball': return 'Throw at Wild Pokémon';
             case 'evolution': return 'Evolve a Pokémon';
             case 'ev': return 'Train Active Pokémon';

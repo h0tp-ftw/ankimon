@@ -340,4 +340,6 @@ class AnkimonTracker:
     #    pass
 
     def randomize_battle_scene(self):
-        self.battlescene_file = random_battle_scene()
+        enemy = getattr(services, "enemy_pokemon", None)
+        enemy_id = getattr(enemy, "id", None) if enemy is not None else None
+        self.battlescene_file = random_battle_scene(enemy_id=enemy_id)

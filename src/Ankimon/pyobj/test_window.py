@@ -40,6 +40,7 @@ from ..functions.pokedex_functions import (
     search_pokedex,
 )
 
+from ..functions.badges_functions import get_badge_sprite_path
 from ..functions.pokemon_functions import find_experience_for_level
 
 from ..pyobj.ankimon_tracker import AnkimonTracker
@@ -995,9 +996,7 @@ class TestWindow(QWidget):
             global badges
 
             bckgimage_path = addon_dir / "addon_sprites" / "starter_screen" / "bg.png"
-            badge_path = (
-                addon_dir / "user_files" / "sprites" / "badges" / f"{badge_number}.png"
-            )
+            badge_path = get_badge_sprite_path(badge_number)
 
             # Load the background image
             pixmap_bckg = QPixmap()

@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import QSize, pyqtSignal, QTimer, QByteArray
 from PyQt6.QtGui import QIcon, QFont, QAction, QMovie, QCloseEvent, QResizeEvent
 
+from ..const import gen_ids as _const_gen_ids
 from ..services import services
 from ..pyobj.pokemon_obj import PokemonObject
 from ..pyobj.reviewer_obj import Reviewer_Manager
@@ -1204,7 +1205,26 @@ class PokemonPC(QDialog):
         )
         self.generation_combo = QComboBox()
         self.generation_combo.addItem("All gens")
-        self.generation_combo.addItems([f"Gen {i}" for i in range(1, 10, 1)])
+        show_mariomon_gen = bool(self.settings.get("misc.mariomon", False))
+        if not show_mariomon_gen and services.db is not None:
+            try:
+                row = services.db.execute(
+                    "SELECT 1 FROM captured_pokemon WHERE pokedex_id BETWEEN 20001 AND 20162 LIMIT 1"
+                ).fetchone()
+                show_mariomon_gen = row is not None
+            except Exception:
+                pass
+        raw_gen_ids = _const_gen_ids if isinstance(_const_gen_ids, dict) else {}
+        gen_items = (
+            [f"Gen {k.split('_')[1]}" for k in raw_gen_ids]
+            if raw_gen_ids
+            else [f"Gen {i}" for i in range(1, 10, 1)]
+        )
+        if show_mariomon_gen:
+            gen_items.append("Mariomon")
+        self.generation_combo.addItems(gen_items)
+        if prev_idx >= self.generation_combo.count():
+            prev_idx = 0
         self.generation_combo.setCurrentIndex(prev_idx)
         self.generation_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
         # Tier filtering
@@ -2098,21 +2118,42 @@ class PokemonPC(QDialog):
         if self.generation_combo is not None:
             gen_idx = self.generation_combo.currentIndex()
             if gen_idx != 0:
-                gen_ranges = {
-                    1: (1, 151),
-                    2: (152, 251),
-                    3: (252, 386),
-                    4: (387, 493),
-                    5: (494, 649),
-                    6: (650, 721),
-                    7: (722, 809),
-                    8: (810, 905),
-                    9: (906, 1025),
-                }
-                if gen_idx in gen_ranges:
-                    start_id, end_id = gen_ranges[gen_idx]
+                gen_text = (
+                    self.generation_combo.currentText()
+                    if hasattr(self.generation_combo, "currentText")
+                    else ""
+                )
+                raw_gen_ids = (
+                    _const_gen_ids
+                    if isinstance(_const_gen_ids, dict) and _const_gen_ids
+                    else {
+                        "gen_1": 151,
+                        "gen_2": 251,
+                        "gen_3": 386,
+                        "gen_4": 493,
+                        "gen_5": 649,
+                        "gen_6": 721,
+                        "gen_7": 809,
+                        "gen_8": 905,
+                        "gen_9": 1025,
+                    }
+                )
+                if isinstance(gen_text, str) and gen_text == "Mariomon":
                     query_parts.append("AND pokedex_id BETWEEN ? AND ?")
-                    params.extend([start_id, end_id])
+                    params.extend([20001, 20162])
+                else:
+                    gen_ranges = {}
+                    prev_max = 0
+                    for idx, (_gk, max_id) in enumerate(
+                        sorted(raw_gen_ids.items(), key=lambda x: x[1]), start=1
+                    ):
+                        gen_ranges[idx] = (prev_max + 1, max_id)
+                        prev_max = max_id
+                    gen_ranges[len(gen_ranges) + 1] = (20001, 20162)
+                    if gen_idx in gen_ranges:
+                        start_id, end_id = gen_ranges[gen_idx]
+                        query_parts.append("AND pokedex_id BETWEEN ? AND ?")
+                        params.extend([start_id, end_id])
 
         # Sorting
         sort_key_raw = (

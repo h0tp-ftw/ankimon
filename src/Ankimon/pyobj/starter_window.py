@@ -37,7 +37,7 @@ from ..functions.pokemon_functions import get_random_moves_for_pokemon, pick_ran
 from ..services import services
 from ..utils import load_custom_font, close_anki, is_alive
 from ..resources import addon_dir, frontdefault
-from ..const import total_generations
+from ..const import gen_ids, total_generations
 from .error_handler import show_warning_with_traceback
 
 class StarterWindow(QWidget):
@@ -81,7 +81,10 @@ class StarterWindow(QWidget):
         if event.key() == Qt.Key.Key_G:  # Updated to Key_G for PyQt 6
             # First encounter image
             if not self.starter:
-                self.current_gen = (self.current_gen + 1) % total_generations
+                gen_count = total_generations + (
+                    1 if self.settings_obj.get("misc.mariomon") else 0
+                )
+                self.current_gen = (self.current_gen + 1) % gen_count
                 self.display_starter_pokemon()
             # If self.starter is True, simply pass (do nothing)
             else:
@@ -166,6 +169,16 @@ class StarterWindow(QWidget):
 
         close_anki()
 
+    def _is_starter_gen_enabled(self, species_id) -> bool:
+        if isinstance(species_id, int) and 20001 <= species_id <= 20999:
+            return bool(self.settings_obj.get("misc.mariomon"))
+        if isinstance(species_id, int) and species_id > 0:
+            for gen_key, max_id in gen_ids.items():
+                if species_id <= max_id:
+                    gen_num = int(gen_key.split("_")[1])
+                    return bool(self.settings_obj.get(f"misc.gen{gen_num}", True))
+        return True
+
     def get_starters_of_gen(self):
         try:
             # Reload the JSON data from the file
@@ -175,6 +188,9 @@ class StarterWindow(QWidget):
             fire_starter = []
             grass_starter = []
             for pokemon in starters.STARTER:
+                species_id = search_pokedex(pokemon, "species_id")
+                if not self._is_starter_gen_enabled(species_id):
+                    continue
                 types = search_pokedex(pokemon, "types")
                 for type in types:
                     if type == "Grass":
@@ -183,9 +199,28 @@ class StarterWindow(QWidget):
                         fire_starter.append(pokemon)
                     elif type == "Water":
                         water_starter.append(pokemon)
-            water_start = f"{water_starter[self.current_gen]}"
-            fire_start = f"{fire_starter[self.current_gen]}"
-            grass_start = f"{grass_starter[self.current_gen]}"
+            max_idx = min(len(water_starter), len(fire_starter), len(grass_starter))
+            if max_idx == 0:
+                water_starter = []
+                fire_starter = []
+                grass_starter = []
+                for pokemon in starters.STARTER:
+                    species_id = search_pokedex(pokemon, "species_id")
+                    if isinstance(species_id, int) and 20001 <= species_id <= 20999:
+                        continue
+                    types = search_pokedex(pokemon, "types")
+                    for type in types:
+                        if type == "Grass":
+                            grass_starter.append(pokemon)
+                        elif type == "Fire":
+                            fire_starter.append(pokemon)
+                        elif type == "Water":
+                            water_starter.append(pokemon)
+                max_idx = min(len(water_starter), len(fire_starter), len(grass_starter))
+            idx = self.current_gen % max_idx
+            water_start = f"{water_starter[idx]}"
+            fire_start = f"{fire_starter[idx]}"
+            grass_start = f"{grass_starter[idx]}"
             return water_start, fire_start, grass_start
         except Exception as e:
             show_warning_with_traceback(parent=mw, exception=e, message=f"Error in get_starters_of_gen: {e}")
@@ -238,21 +273,24 @@ class StarterWindow(QWidget):
         self.logger.log_and_showinfo("info","You have received your Fossil Pokemon ! \n You can now close this window !")
 
     def pokemon_display_starter_buttons(self, water_start, fire_start, grass_start):
+        water_label = search_pokedex(water_start, "name") or water_start.capitalize()
+        fire_label = search_pokedex(fire_start, "name") or fire_start.capitalize()
+        grass_label = search_pokedex(grass_start, "name") or grass_start.capitalize()
         # Create buttons for catching and killing the Pokémon
-        water_starter_button = QPushButton(f"{(water_start).capitalize()}")
+        water_starter_button = QPushButton(f"{water_label}")
         water_starter_button.setFont(QFont("Arial",12))  # Adjust the font size and style as needed
         water_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(water_starter_button.clicked, choose_pokemon)
         qconnect(water_starter_button.clicked, lambda: self.choose_pokemon(water_start))
 
-        fire_starter_button = QPushButton(f"{(fire_start).capitalize()}")
+        fire_starter_button = QPushButton(f"{fire_label}")
         fire_starter_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
         fire_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(fire_starter_button.clicked, choose_pokemon)
         qconnect(fire_starter_button.clicked, lambda: self.choose_pokemon(fire_start))
         # Set the merged image as the pixmap for the QLabel
 
-        grass_start_button = QPushButton(f"{(grass_start).capitalize()}")
+        grass_start_button = QPushButton(f"{grass_label}")
         grass_start_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
         grass_start_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(grass_start_button.clicked, choose_pokemon)

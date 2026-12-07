@@ -4,8 +4,10 @@
 
 // State Management
 const state = {
-  allPokemon: [], // Raw data from pokedex.json
+  rawAllPokemon: [], // Full loaded dataset from pokedex.json
+  allPokemon: [], // Visible data filtered by active catalog toggles
   speciesMap: {}, // actual_id -> species object
+  mariomonEnabled: false,
   i18n: {}, // localized text overlay for the current language (see initializeAnkidex)
   collection: {
     owned: new Set(),
@@ -45,6 +47,10 @@ const state = {
   mapRendered: false, // Track if map has been rendered at least once
 };
 
+const MARIOMON_GEN_ID = 200;
+const MARIOMON_MIN_ID = 20001;
+const MARIOMON_MAX_ID = 20162;
+
 // Configuration
 const GEN_RANGES = [
   { id: 1, name: "Gen I", start: 1, end: 151 },
@@ -56,7 +62,69 @@ const GEN_RANGES = [
   { id: 7, name: "Gen VII", start: 722, end: 809 },
   { id: 8, name: "Gen VIII", start: 810, end: 905 },
   { id: 9, name: "Gen IX", start: 906, end: 1025 },
+  { id: MARIOMON_GEN_ID, name: "Mariomon", start: MARIOMON_MIN_ID, end: MARIOMON_MAX_ID },
 ];
+
+function isMariomonId(id) {
+  return id >= MARIOMON_MIN_ID && id <= MARIOMON_MAX_ID;
+}
+
+function getDiscoveredMariomonSpecies() {
+  const discovered = new Set();
+  for (const p of state.rawAllPokemon) {
+    if (!isMariomonId(p.species_id) && !isMariomonId(p.actual_id)) continue;
+    const actualId = resolveActualId(p.actual_id);
+    if (
+      state.collection.owned.has(actualId) ||
+      state.collection.seen.has(actualId) ||
+      state.collection.owned.has(p.species_id) ||
+      state.collection.seen.has(p.species_id)
+    ) {
+      discovered.add(p.species_id);
+    }
+  }
+  return discovered;
+}
+
+function shouldShowMariomon() {
+  if (state.mariomonEnabled) return true;
+  for (const id of state.collection.owned) {
+    if (isMariomonId(id)) return true;
+  }
+  for (const id of state.collection.seen) {
+    if (isMariomonId(id)) return true;
+  }
+  return false;
+}
+
+function rebuildVisibleCatalog() {
+  const showMariomon = shouldShowMariomon();
+  if (state.mariomonEnabled) {
+    state.allPokemon = state.rawAllPokemon.slice();
+  } else {
+    const discovered = getDiscoveredMariomonSpecies();
+    state.allPokemon = state.rawAllPokemon.filter((p) => {
+      if (!isMariomonId(p.species_id) && !isMariomonId(p.actual_id)) {
+        return true;
+      }
+      const actualId = resolveActualId(p.actual_id);
+      if (p.actual_id === p.species_id) {
+        return discovered.has(p.species_id);
+      }
+      return (
+        state.collection.owned.has(actualId) ||
+        state.collection.seen.has(actualId)
+      );
+    });
+  }
+  if (!showMariomon && state.ui.currentScope === MARIOMON_GEN_ID) {
+    state.ui.currentScope = "national";
+    const natBtn = document.querySelector('.nav-item[data-scope="national"]');
+    if (natBtn) natBtn.classList.add("active");
+  }
+  const uniqueSpecies = new Set(state.allPokemon.map((p) => p.species_id));
+  state.counts.total = uniqueSpecies.size;
+}
 
 const TYPES = [
   "Normal",
@@ -85,11 +153,12 @@ window.initializeAnkidex = async function (data) {
   state.collection.shinies = new Set(data.shinies);
   state.collection.seen = new Set(data.seen);
   state.collection.encounterable = new Set(data.encounterable || []);
+  state.mariomonEnabled = Boolean(data.mariomonEnabled);
   // Localized in-game text for the current language (empty for English).
   // { names:{id:str}, types:{English:str}, abilities:{slug:str},
   //   abilityDesc:{slug:str}, flavor:{speciesId:str} }
   state.i18n = data.i18n || {};
-  if (state.allPokemon.length) {
+  if (state.rawAllPokemon.length) {
     applyI18nToSpecies();
     Object.assign(state.flavor, state.i18n.flavor || {});
   }
@@ -105,9 +174,12 @@ window.initializeAnkidex = async function (data) {
   }
 
   // Update collection hash to detect status changes
-  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${data.owned.slice(0, 10).join(",")}`;
+  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${state.mariomonEnabled ? 1 : 0}-${data.owned.slice(0, 10).join(",")}`;
   const collectionChanged = state.collectionHash !== newHash;
   state.collectionHash = newHash;
+  if (collectionChanged) {
+    state.mapDirty = true;
+  }
 
   // A concurrent push during the async first-load has now been applied above;
   // the in-flight initialization will render the latest collection when it
@@ -117,12 +189,14 @@ window.initializeAnkidex = async function (data) {
   }
   state.isInitializing = true;
 
-  if (state.allPokemon.length === 0) {
+  if (state.rawAllPokemon.length === 0) {
     await loadSpeciesData();
     await loadFlavorData();
     await loadAbilityData();
     setupEventListeners();
     applyInitialUIState();
+  } else {
+    rebuildVisibleCatalog();
   }
 
   renderSidebarFilters();
@@ -137,7 +211,7 @@ window.initializeAnkidex = async function (data) {
 function applyI18nToSpecies() {
   const names = (state.i18n && state.i18n.names) || {};
   const types = (state.i18n && state.i18n.types) || {};
-  state.allPokemon.forEach((p) => {
+  (state.rawAllPokemon || state.allPokemon || []).forEach((p) => {
     if (p._enName === undefined) p._enName = p.name;
     // A missing form translation must retain its form designation. Applying
     // the translated base name to a Mega/Gmax would make distinct forms equal.
@@ -305,10 +379,10 @@ async function loadSpeciesData() {
         uniqueActual.set(id, p);
       }
     });
-    state.allPokemon = Array.from(uniqueActual.values());
+    state.rawAllPokemon = Array.from(uniqueActual.values());
     state.fullSpeciesMap = fullMap;
 
-    state.allPokemon.sort((a, b) => {
+    state.rawAllPokemon.sort((a, b) => {
       if (a.species_id !== b.species_id) return a.species_id - b.species_id;
       const isBaseA =
         a.actual_id === a.species_id ||
@@ -321,13 +395,11 @@ async function loadSpeciesData() {
       return a.actual_id - b.actual_id;
     });
 
-    state.allPokemon.forEach((p) => {
+    state.rawAllPokemon.forEach((p) => {
       state.speciesMap[p.actual_id] = p;
     });
     applyI18nToSpecies();
-
-    const uniqueSpecies = new Set(state.allPokemon.map((p) => p.species_id));
-    state.counts.total = uniqueSpecies.size;
+    rebuildVisibleCatalog();
   } catch (err) {
     console.error("Failed to load species data:", err);
   }
@@ -655,6 +727,7 @@ function renderSidebarFilters() {
   const genContainer = document.getElementById("gen-filters");
   genContainer.innerHTML = "";
   GEN_RANGES.forEach((gen) => {
+    if (gen.id === MARIOMON_GEN_ID && !shouldShowMariomon()) return;
     const btn = document.createElement("button");
     btn.className = "nav-item";
     btn.dataset.scope = gen.id;
@@ -718,14 +791,18 @@ function renderSidebarFilters() {
 let lastGlobalPct = -1;
 let lastGlobalCaught = -1;
 let lastGlobalSeen = -1;
+let lastGlobalTotal = -1;
 
 function updateGlobalProgress() {
   const total = state.counts.total;
   const caughtSpecies = new Set();
   const seenSpecies = new Set();
+  const showMariomon = shouldShowMariomon();
   state.collection.owned.forEach((id) => {
     const p = state.speciesMap[id];
-    if (p) caughtSpecies.add(p.species_id);
+    if (p && (showMariomon || !isMariomonId(p.species_id))) {
+      caughtSpecies.add(p.species_id);
+    }
   });
   state.collection.seen.forEach((id) => {
     const p = state.allPokemon.find((x) => x.actual_id === id);
@@ -737,12 +814,14 @@ function updateGlobalProgress() {
   if (
     percent === lastGlobalPct &&
     caughtCount === lastGlobalCaught &&
-    seenCount === lastGlobalSeen
+    seenCount === lastGlobalSeen &&
+    total === lastGlobalTotal
   )
     return;
   lastGlobalPct = percent;
   lastGlobalCaught = caughtCount;
   lastGlobalSeen = seenCount;
+  lastGlobalTotal = total;
 
   document.getElementById("global-progress-percent").textContent =
     `${percent}%`;
@@ -1417,7 +1496,7 @@ function renderBriefing(p, id, visState, displayId) {
 
     if (boostedRegions.length > 0) {
       const regionTags = boostedRegions
-        .map((r) => `<span class="hint-region-tag">${r}</span>`)
+        .map((r) => `<span class="hint-region-tag">${r.replace(/_/g, " ")}</span>`)
         .join(" or ");
       let hintHtml = `Field reports indicate higher encounter rates in ${regionTags}.`;
       if (!isOwned) {
@@ -1769,9 +1848,11 @@ function renderRequirements(p) {
 // ============================================================
 
 const APEX_IDS = new Set([493, 890, 1024, 1025, 800, 905]);
+const MARIOMON_APEX_IDS = new Set([20152]);
 const TARGET_IDS = new Set([
   150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 896, 897,
 ]);
+const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150]);
 const LEGENDARY_PREREQUISITE_IDS = new Set([
   483, 484, 243, 244, 245, 144, 145, 146, 377, 378, 379, 894, 895, 641, 642,
   640, 638, 639, 716, 717, 791, 792, 888, 889, 1014, 1015, 1016, 489, 898,
@@ -1785,6 +1866,9 @@ function buildMapNodes() {
     150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 800, 890, 896,
     897, 905, 1024, 1025, 493,
   ];
+  if (state.mariomonEnabled) {
+    legendaryTargetKeys.push(20146, 20149, 20150, 20152);
+  }
 
   const stack = [...legendaryTargetKeys];
   while (stack.length > 0) {
@@ -1858,8 +1942,13 @@ function buildMapNodes() {
   }
 
   allIds.forEach((id) => {
-    if (APEX_IDS.has(id)) nodes[id].tier = 3;
-    else if (TARGET_IDS.has(id)) nodes[id].tier = 2;
+    if (APEX_IDS.has(id) || (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)))
+      nodes[id].tier = 3;
+    else if (
+      TARGET_IDS.has(id) ||
+      (state.mariomonEnabled && MARIOMON_TARGET_IDS.has(id))
+    )
+      nodes[id].tier = 2;
   });
 
   const nodeTargets = {};
@@ -1874,7 +1963,10 @@ function buildMapNodes() {
     });
   });
   const apexKeys = legendaryTargetKeys.filter(
-    (id) => !allPrereqIds.has(id) || APEX_IDS.has(id),
+    (id) =>
+      !allPrereqIds.has(id) ||
+      APEX_IDS.has(id) ||
+      (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)),
   );
 
   apexKeys.forEach((targetId) => {

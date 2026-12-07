@@ -63,11 +63,17 @@ except ImportError:  # dev helper not landed yet (thread-reload-and-misc-utils u
         return False
 
 
+from .. import resources
 from ..resources import (
     csv_file_items_cost,
     csv_file_descriptions,
     icon_path,
 )
+
+
+def _has_mariomon_sprites() -> bool:
+    """Return True when the local sprite pack contains Mariomon (#20001)."""
+    return (resources.frontdefault / "20001.png").is_file()
 
 
 class SafeWebEnginePage(QWebEnginePage):
@@ -2725,6 +2731,8 @@ class AnkimonItemsWeb(QDialog):
                 return "heal"
             if name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            if name in getattr(bag, "escape_items", {}):
+                return "escape"
             if name in getattr(bag, "pokeball_chances", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
@@ -2842,9 +2850,15 @@ class AnkimonItemsWeb(QDialog):
         # Compute new stock + write to DB first; only deduct cash once the
         # write succeeds. Otherwise a DB failure could swallow the reroll
         # cost with nothing to show for it.
-        from ..pyobj.ankimon_shop import get_daily_items_pool
+        from ..pyobj.ankimon_shop import MARIOMON_ITEM_NAMES, get_daily_items_pool
 
         daily_items_pool = get_daily_items_pool()
+        if not sm.settings_obj.get("misc.mariomon"):
+            daily_items_pool = [
+                it
+                for it in daily_items_pool
+                if it.get("name") not in MARIOMON_ITEM_NAMES
+            ]
 
         random.seed()
         # Clamp sample sizes — random.sample raises if asked for more entries
@@ -3285,7 +3299,11 @@ class AnkimonItemsWeb(QDialog):
             # Reload-safe: shop_manager / settings can be unset during early boot
             # or a profile swap. Serve an empty-but-valid payload so settings.js
             # still renders instead of crashing the Settings screen.
-            return {"groups": [], "dev_mode": False}
+            return {
+                "groups": [],
+                "dev_mode": False,
+                "mariomon_sprites_present": False,
+            }
         # Refresh config from disk so external edits are picked up.
         try:
             config = settings_obj.load_config()
@@ -3337,7 +3355,11 @@ class AnkimonItemsWeb(QDialog):
                     }
                 )
             groups.append(group)
-        return {"groups": groups, "dev_mode": bool(is_dev_mode())}
+        return {
+            "groups": groups,
+            "dev_mode": bool(is_dev_mode()),
+            "mariomon_sprites_present": _has_mariomon_sprites(),
+        }
 
     @staticmethod
     def _serialize_chip_group(chip_def, config):
@@ -3542,6 +3564,17 @@ class AnkimonItemsWeb(QDialog):
                 final_config = dict(settings_obj.config)
             else:
                 final_config = original_config
+
+            if (
+                not original_config.get("misc.mariomon", False)
+                and final_config.get("misc.mariomon", False)
+                and not _has_mariomon_sprites()
+            ):
+                adjustments.append(
+                    "Mariomon sprites are not installed yet (missing 20001.png). "
+                    "Re-download sprites once the ankimon-sprites pack updates, "
+                    "or Mariomon will show a placeholder."
+                )
         except Exception as e:
             # Restore the original live config state on failure to prevent
             # partial application from leaking into subsequent operations.

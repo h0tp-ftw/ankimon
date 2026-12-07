@@ -27,6 +27,7 @@ from .utils import (
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
     pending_two_turn_moves,
+    resolve_mariomon_battle_form,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
@@ -451,6 +452,8 @@ def on_review_card(*args):
             lost_turn_to_swap = s.swap_turn_pending
             s.swap_turn_pending = False
             if lost_turn_to_swap:
+                main_pokemon.battle_form_id = None
+                main_pokemon.battle_form_name = None
                 user_attack = "splash"
             else:
                 user_attack = user_forced or random.choice(
@@ -544,6 +547,13 @@ def on_review_card(*args):
             main_pokemon.current_hp = s.new_state.user.active.hp
             enemy_pokemon.hp = s.new_state.opponent.active.hp
             enemy_pokemon.current_hp = s.new_state.opponent.active.hp
+            for _mon, _eng in (
+                (main_pokemon, s.new_state.user.active),
+                (enemy_pokemon, s.new_state.opponent.active),
+            ):
+                _form = resolve_mariomon_battle_form(_eng)
+                _mon.battle_form_id = _form[0] if _form else None
+                _mon.battle_form_name = _form[1] if _form else None
 
             enemy_status_changed, main_status_changed = update_pokemon_battle_status(
                 battle_info, enemy_pokemon, main_pokemon

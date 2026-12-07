@@ -161,6 +161,8 @@ class PokemonObject:
 
         self.is_favorite = is_favorite
         self.captured_date = captured_date
+        self.battle_form_id = None
+        self.battle_form_name = None
 
     @property
     def display_name(self) -> str:
@@ -558,6 +560,8 @@ class PokemonObject:
             if key not in self._WRITABLE_ATTRS:
                 continue
             setattr(self, key, value)
+        if "name" in kwargs or "id" in kwargs:
+            self.clear_battle_form()
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.
         self.max_hp = self.calculate_max_hp()
@@ -573,9 +577,15 @@ class PokemonObject:
         )
         self._update_battle_stats()  # Update battle stats
 
+    def clear_battle_form(self):
+        """Clear transient mid-battle form sprite overrides."""
+        self.battle_form_id = None
+        self.battle_form_name = None
+
     def reset_stats(self):
         """Reset temporary battle state without restoring lost HP."""
         self.battle_status = "fighting"
+        self.clear_battle_form()
         self._update_battle_stats()
 
     def _update_battle_stats(self):
@@ -601,8 +611,15 @@ class PokemonObject:
         return hp
 
     def get_sprite_path(self, side, sprite_type):
+        sprite_id = getattr(self, "battle_form_id", None) or self.id
+        sprite_name = getattr(self, "battle_form_name", None) or self.name
         return get_sprite_path(
-            side, sprite_type, self.id, self.shiny, self.gender, pokemon_name=self.name
+            side,
+            sprite_type,
+            sprite_id,
+            self.shiny,
+            self.gender,
+            pokemon_name=sprite_name,
         )
 
     def to_engine_format(self):

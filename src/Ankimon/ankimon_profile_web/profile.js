@@ -208,10 +208,11 @@
         const frag = document.createDocumentFragment();
         grid.forEach((b) => {
             const cell = document.createElement('div');
+            const fallbackUrl = b.url ? esc(b.url) : `../addon_sprites/badges/${esc(b.id)}.png`;
             cell.className = 'badge-cell' + (b.unlocked ? ' unlocked' : ' locked');
             cell.innerHTML = `
                 <img src="${BADGE_BASE}/${esc(b.id)}.png" alt="${esc(b.name)}"
-                     onerror="this.onerror=null;this.src='${BADGE_BASE}/default.png';">
+                     onerror="if(!this.dataset.triedBundled){this.dataset.triedBundled='1';this.src='${fallbackUrl}';}else{this.onerror=null;this.src='${BADGE_BASE}/default.png';}">
                 <span class="badge-tip">${esc(b.name)}</span>`;
             frag.appendChild(cell);
         });
