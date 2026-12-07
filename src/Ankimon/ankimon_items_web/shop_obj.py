@@ -507,7 +507,8 @@ class MobileBridge(QObject):
                     settings_obj.get("battle.auto_catch_legendary", True)
                     or settings_obj.get("battle.auto_catch_mythical", True)
                     or settings_obj.get("battle.auto_catch_ultra", True)
-                    or settings_obj.get("battle.auto_catch_starter", True)
+                    # Starter is event-exclusive and cannot be toggled off in the
+                    # settings UI, so it must not keep this status stuck ON.
                     or settings_obj.get("battle.auto_catch_mega", True)
                     or settings_obj.get("battle.auto_catch_gmax", True)
                     or settings_obj.get("battle.auto_catch_regional", True)
