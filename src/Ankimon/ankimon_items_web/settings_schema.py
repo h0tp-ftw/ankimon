@@ -41,6 +41,8 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                 ],
                 "chip_group": {
@@ -52,12 +54,12 @@ GROUPS = [
                     ),
                     "keys": [
                         ("battle.auto_catch_legendary", "Legendary"),
-                        ("battle.auto_catch_mythical",  "Mythical"),
-                        ("battle.auto_catch_ultra",     "Ultra Beast"),
-                        ("battle.auto_catch_starter",   "Starter"),
-                        ("battle.auto_catch_mega",      "Mega"),
-                        ("battle.auto_catch_gmax",      "Gigantamax"),
-                        ("battle.auto_catch_regional",  "Regional Form"),
+                        ("battle.auto_catch_mythical", "Mythical"),
+                        ("battle.auto_catch_ultra", "Ultra Beast"),
+                        ("battle.auto_catch_starter", "Starter"),
+                        ("battle.auto_catch_mega", "Mega"),
+                        ("battle.auto_catch_gmax", "Gigantamax"),
+                        ("battle.auto_catch_regional", "Regional Form"),
                     ],
                 },
             },
@@ -73,6 +75,8 @@ GROUPS = [
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
                     "Friendship & Time Evolution",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
@@ -89,8 +93,14 @@ GROUPS = [
                         ),
                         "type": "select",
                         "options": [
-                            {"value": "classic", "label": "Classic (50/50 split, choose a holder)"},
-                            {"value": "oras", "label": "ORAS-Style (whole team, full XP)"},
+                            {
+                                "value": "classic",
+                                "label": "Classic (50/50 split, choose a holder)",
+                            },
+                            {
+                                "value": "oras",
+                                "label": "ORAS-Style (whole team, full XP)",
+                            },
                         ],
                     },
                 ],
@@ -118,7 +128,7 @@ GROUPS = [
         "settings": [
             "Team Overview in Deck Overview",
             "Animate Time",
-            "Show GIFs in Collection",
+            "Show GIFs Across Ankimon",
             "Show Sprites Across Ankimon",
         ],
     },
@@ -128,6 +138,7 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Show Reviewer Pop-Ups",
             "Message Box Display Time",
             "HP Bar Thickness",
             "Reviewer Image as GIF",
@@ -233,19 +244,15 @@ GROUPS = [
                 "type": "select",
                 "options": [
                     {"value": "manual", "label": "Manual"},
-                    {"value": "auto", "label": "Auto-Resolve"}
-                ]
-            }
-        ]
+                    {"value": "auto", "label": "Auto-Resolve"},
+                ],
+            },
+        ],
     },
     {
         "label": "Leaderboard",
-        "settings": [
-            "Enable Leaderboard Sync",
-            "Username",
-            "API Key"
-        ]
-    }
+        "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+    },
 ]
 
 

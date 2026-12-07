@@ -27,6 +27,31 @@ from .resources import icon_path
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
+    def confirm_ev_reset(self, pokemon_name, evs):
+        from aqt.qt import QApplication, QMessageBox, Qt
+
+        labels = {
+            "hp": "HP", "atk": "Attack", "def": "Defense",
+            "spa": "Sp. Attack", "spd": "Sp. Defense", "spe": "Speed",
+        }
+        spread = ", ".join(
+            f"{evs[key]} {label}" for key, label in labels.items() if evs.get(key)
+        )
+        dialog = QMessageBox(QApplication.activeWindow() or mw)
+        dialog.setWindowTitle("Fresh-Start Mochi")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Reset {pokemon_name}’s EVs to zero?")
+        dialog.setInformativeText(f"This removes {spread} and uses one Fresh-Start Mochi.")
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        reset = dialog.addButton("Reset EVs", QMessageBox.ButtonRole.AcceptRole)
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+        try:
+            dialog.exec()
+            return dialog.clickedButton() == reset
+        finally:
+            dialog.deleteLater()
+
     def choose_move(self, attacks):
         attacks = list(attacks)
         if not attacks:

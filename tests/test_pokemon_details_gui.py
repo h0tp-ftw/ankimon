@@ -456,6 +456,33 @@ def test_split_returns_components_and_freshly_computed_stats(details):
     }
 
 
+@pytest.mark.parametrize(
+    ("source_size", "display_size"),
+    [((40, 80), (75, 150)), ((80, 40), (150, 75)), ((80, 80), (150, 150))],
+)
+def test_png_sprite_fits_details_label(
+    details, tmp_path, monkeypatch, source_size, display_size
+):
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QLabel
+
+    path = tmp_path / "sprite.png"
+    sprite = QPixmap(*source_size)
+    sprite.fill()
+    assert sprite.save(str(path))
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
+    header.adjustSize()
+    (label,) = [
+        label for label in header.findChildren(QLabel) if not label.pixmap().isNull()
+    ]
+    pixmap = label.pixmap()
+    assert (pixmap.width(), pixmap.height()) == display_size
+    assert pixmap.width() <= label.contentsRect().width()
+    assert pixmap.height() <= label.contentsRect().height()
+
+
 def test_stats_dict_tolerates_missing_iv_ev_keys(details):
     # Persisted records may predate full IV/EV dicts: missing keys default to 0
     # instead of raising KeyError (which the error-handler stub would surface

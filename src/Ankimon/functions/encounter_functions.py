@@ -8,16 +8,8 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
-# Tooltip import - fallback for headless test environment
-try:
-    from aqt.utils import tooltip
-except (ImportError, ModuleNotFoundError):
-    # Fallback for harness tests (no Qt)
-    def tooltip(msg, period=2000):
-        print(f"[Ankimon Tooltip] {msg}")
-
-
 from ..services import services
+from ..reviewer_notifications import show_battle_info, reviewer_tooltip as tooltip
 from ..events import events
 from ..functions.pokemon_functions import (
     find_experience_for_level,
@@ -56,6 +48,7 @@ from ..utils import (
 )
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
+from .hp_recovery import keep_rest_clock
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -299,7 +292,7 @@ def toggle_auto_battle_override(
     # If the same action is already set, clear it (toggle off)
     if _auto_battle_override == action:
         _auto_battle_override = None
-        tooltip(f"Override removed: Auto-battle behavior restored")
+        tooltip("Override removed: Auto-battle behavior restored")
     else:
         # Set the new override
         _auto_battle_override = action
@@ -1239,6 +1232,7 @@ def new_pokemon(
 
         _state.new_state = None
         _state.mutator_full_reset = 1
+        _state.swap_turn_pending = False
     except Exception as e:
         print(f"[Ankimon] Error resetting battle state in new_pokemon: {e}")
 
@@ -1261,6 +1255,16 @@ def new_pokemon(
         invalidate = getattr(reviewer_obj, "invalidate_hud_cache", None)
         if callable(invalidate):
             invalidate()
+    # Smart Battle's level balancing may bench the active Pokémon below; roll
+    # the encounter for the band that will actually fight it. Unchanged (the
+    # active Pokémon's level, tier read from it) whenever that does not apply.
+    roll_level, roll_kwargs = main_pokemon.level, {}
+    if not _in_bulk_resolve():
+        from .smart_team_switch import encounter_level
+
+        band_level = encounter_level(main_pokemon, settings_obj)
+        if band_level != main_pokemon.level:
+            roll_level, roll_kwargs = band_level, {"main_level": band_level}
     (
         name,
         pkmn_id,
@@ -1280,7 +1284,7 @@ def new_pokemon(
         ev_yield,
         is_shiny,
         nature,
-    ) = generate_random_pokemon(main_pokemon.level, ankimon_tracker_obj)
+    ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
     pokemon_data = {
         "name": name,
         "id": pkmn_id,
@@ -1324,12 +1328,37 @@ def new_pokemon(
     _cancel_main_faint_deferral()
     pokemon._ankimon_encounter_token = object()
 
+    # Smart Battle: once per new enemy, send out the
+    # best team member for this matchup. The player can still cycle freely
+    # afterwards; nothing switches again until the next encounter.
+    smart_switch_msg = None
+    if not _in_bulk_resolve():
+        from .smart_team_switch import smart_switch_for_new_enemy
+
+        smart_switch_msg = smart_switch_for_new_enemy(
+            main_pokemon, pokemon, settings_obj
+        )
+
     ankimon_tracker.randomize_battle_scene()
     if test_window is not None:
         try:
             test_window.display_first_encounter()
         except RuntimeError:
             pass
+
+    if smart_switch_msg:
+        shown = False
+        try:
+            from .drawing_utils import show_in_ankimon_window
+
+            shown = show_in_ankimon_window(smart_switch_msg)
+        except Exception:
+            pass
+        if not shown:
+            try:
+                tooltip(smart_switch_msg)
+            except Exception:
+                pass
 
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
@@ -1380,7 +1409,7 @@ def new_pokemon(
 
             try:
                 if services.logger:
-                    services.logger.log_and_showinfo("info", msg)
+                    show_battle_info(services.logger, msg)
             except Exception:
                 pass
 
@@ -1495,6 +1524,10 @@ def save_main_pokemon_progress(
         )
         main_pokemon.level += 1
         main_pokemon.update_stats()
+        # Levelling up fully heals the Pokemon to its new max HP.
+        main_pokemon.hp = main_pokemon.current_hp = main_pokemon.max_hp
+        if getattr(main_pokemon, "battle_status", None) == "fainted":
+            main_pokemon.battle_status = "fighting"
         events.emit("levelup", pokemon=main_pokemon.name, level=main_pokemon.level)
         msg = ""
         msg += f"Your {main_pokemon.name} is now level {main_pokemon.level} !"
@@ -1510,7 +1543,7 @@ def save_main_pokemon_progress(
             pass
         if not _in_bulk_resolve():
             if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-                logger.log_and_showinfo("info", f"{msg}")
+                show_battle_info(logger, msg)
         main_pokemon.xp = int(max(0, int(main_pokemon.xp) - current_lvl_xp_cost))
 
         if main_pokemon_data:
@@ -1541,7 +1574,7 @@ def save_main_pokemon_progress(
                                 settings_obj.get("gui.pop_up_dialog_message_on_defeat")
                                 is True
                             ):
-                                logger.log_and_showinfo("info", f"{msg}")
+                                show_battle_info(logger, msg)
                     elif new_attack not in attacks:
                         if _in_bulk_resolve():
                             # Never pop a move-replace dialog while replaying a
@@ -1567,19 +1600,17 @@ def save_main_pokemon_progress(
                             # If the attack is found, replace it with 'new_attack'
                             if index_to_replace is not None:
                                 attacks[index_to_replace] = new_attack
-                                logger.log_and_showinfo(
-                                    "info",
+                                show_battle_info(
+                                    logger,
                                     f"Replaced '{selected_attack}' with '{new_attack}'",
                                 )
                             else:
-                                logger.log_and_showinfo(
-                                    "info", f"'{selected_attack}' not found in the list"
+                                show_battle_info(
+                                    logger, f"'{selected_attack}' not found in the list"
                                 )
                         else:
                             # User declined to replace a move; discard the new one.
-                            logger.log_and_showinfo(
-                                "info", f"{new_attack} will be discarded."
-                            )
+                            show_battle_info(logger, f"{new_attack} will be discarded.")
                 mainpkmndata["attacks"] = attacks
 
         # Request to open the pokemon evo window — AFTER the level-up attack
@@ -1611,8 +1642,8 @@ def save_main_pokemon_progress(
                 evo_display_name.capitalize() if evo_display_name else str(evo_id)
             )
             if not _in_bulk_resolve():
-                logger.log_and_showinfo(
-                    "info",
+                show_battle_info(
+                    logger,
                     translator.translate(
                         "pokemon_about_to_evolve",
                         main_pokemon_name=_disp_name(main_pokemon),
@@ -1640,7 +1671,7 @@ def save_main_pokemon_progress(
     if not _in_bulk_resolve():
         tooltipWithColour(msg, color)
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-            logger.log_and_showinfo("info", f"{msg}")
+            show_battle_info(logger, msg)
 
     # Load existing Pokémon data if it exists
     if main_pokemon_data:
@@ -1702,8 +1733,15 @@ def save_main_pokemon_progress(
         # Include this defeat's EVs, even when no level was gained. Keep the
         # cached HP used by battles/HUD and the saved stats in sync.
         main_pokemon.update_stats()
+        if levels_gained > 0:
+            # Re-apply the level-up full heal: this defeat's HP EVs can raise
+            # max HP after the heal inside the level-up loop.
+            main_pokemon.hp = main_pokemon.current_hp = main_pokemon.max_hp
         mainpkmndata["stats"] = main_pokemon.stats
         mainpkmndata["current_hp"] = int(main_pokemon.hp)
+        mainpkmndata.pop("hp", None)
+        # This save can be the first to record a wound from the final round.
+        keep_rest_clock(mainpkmndata, getattr(main_pokemon, "max_hp", None))
         # Friendship is uncapped — it keeps climbing past MAX_FRIENDSHIP (400) so
         # players can flex a super-bonded Pokémon. The progress bar still fills at
         # MAX_FRIENDSHIP; the raw number above it is what keeps growing.
@@ -1764,8 +1802,8 @@ def save_main_pokemon_progress(
                     else str(friendship_evo_id)
                 )
                 if not _in_bulk_resolve():
-                    logger.log_and_showinfo(
-                        "info",
+                    show_battle_info(
+                        logger,
                         translator.translate(
                             "pokemon_about_to_evolve_friendship",
                             main_pokemon_name=_disp_name(main_pokemon),
@@ -1782,6 +1820,22 @@ def save_main_pokemon_progress(
 
         # Save to database (replaces JSON file I/O for performance)
         ankimon_db.save_main_pokemon(mainpkmndata)
+
+    if levels_gained > 0:
+        # Callers outside the defeat path (mobile Resolve All) keep the current
+        # encounter, so push the level-up stats and heal into its cached engine
+        # state; otherwise the next turn writes the pre-level-up HP back.
+        try:
+            from ..battle_loop import _state
+            from .ankimon_hooks_to_poke_engine import (
+                sync_active_pokemon_hp,
+                sync_active_pokemon_stats,
+            )
+
+            sync_active_pokemon_stats(_state.new_state, main_pokemon)
+            sync_active_pokemon_hp(_state.new_state, main_pokemon)
+        except Exception as error:
+            logger.log("warning", f"Could not refresh levelled-up battle HP: {error}")
 
     return main_pokemon.level
 
@@ -1837,16 +1891,18 @@ def kill_pokemon(
         level=enemy_pokemon.level,
         tier=enemy_pokemon.tier,
     )
+    # Choosing moves by hand and Smart Battle both halve XP (not stacked).
+    from .smart_battle import reduced_xp
+
+    half_xp = reduced_xp(settings_obj)
     if trainer_card is not None:
-        trainer_card.gain_xp(
-            enemy_pokemon.tier, settings_obj.get("controls.allow_to_choose_moves")
-        )
+        trainer_card.gain_xp(enemy_pokemon.tier, half_xp)
         if not same_battle_context():
             return
 
     # Calculate experience based on whether moves are chosen manually
     exp = calc_experience(enemy_pokemon.base_experience, enemy_pokemon.level)
-    if settings_obj.get("controls.allow_to_choose_moves"):
+    if half_xp:
         exp *= 0.5
 
     # Ensure exp is at least 1 and round up if it's a decimal
@@ -1962,7 +2018,6 @@ def save_caught_pokemon(
             "special_form": None,
             "is_favorite": False,
             "held_item": None,
-            "hp": _max_hp,
             "current_hp": _max_hp,
         }
     )
@@ -1997,8 +2052,8 @@ def catch_pokemon(
     ankimon_tracker_obj.caught += 1
     if ankimon_tracker_obj.caught > 1:
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
-            logger.log_and_showinfo(
-                "info", translator.translate("already_caught_pokemon")
+            show_battle_info(
+                logger, translator.translate("already_caught_pokemon")
             )  # Display a message when the Pokémon is caught
         return
 
@@ -2028,9 +2083,7 @@ def catch_pokemon(
 
     if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
         if logger is not None:
-            logger.log_and_showinfo(
-                "info", f"{msg}"
-            )  # Display a message when the Pokémon is caught
+            show_battle_info(logger, msg)
 
     color = "#a17cf7"  # 6A4DAC" #pokemon leveling info color for tooltip
     try:
@@ -2320,7 +2373,6 @@ def handle_main_pokemon_faint(
     )
     if stored:
         healed = int(main_pokemon.max_hp)
-        stored["hp"] = healed
         stored["current_hp"] = healed
         main_row = db.get_main_pokemon()
         same_main = (

@@ -29,14 +29,26 @@ ensure_ankimon_infrastructure(addon_dir, user_path)
 # (test_window, item_window, …) are F31 lazy factories: importing their names
 # constructs them, so those imports are deferred into the async-boot success
 # callback below and the boot never builds a window before Anki is up.
-from .singletons import (
-    settings_obj,
-    logger,
-    translator,
-    ankimon_tracker_obj,
-    shop_manager,
-    trainer_card,
-)
+from .save_import import ImportUnsafeToOpenError
+
+try:
+    from .singletons import (
+        settings_obj,
+        logger,
+        translator,
+        ankimon_tracker_obj,
+        shop_manager,
+        trainer_card,
+    )
+except ImportUnsafeToOpenError as error:
+    from aqt.addons import AbortAddonImport
+    from aqt.qt import QTimer
+
+    # Anki is still loading add-ons. Show recovery instructions once its event
+    # loop runs, and stop before any database-dependent hooks are registered.
+    QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
+    raise AbortAddonImport() from error
+
 from .functions.url_functions import (
     open_team_builder,
     rate_addon_url,
@@ -233,6 +245,8 @@ def start_asynchronous_startup():
         #    downloader, first-enemy stat application, starter window, rate
         #    prompt).
         database_complete = run_startup_ui_callbacks(results)
+        if database_complete is None:
+            return False
 
         # 2. Fill the shared collected-ID set in place (identity preserved
         #    for the module-level consumers registered above).
@@ -344,6 +358,8 @@ def start_asynchronous_startup():
             except Exception:
                 pass
 
+        return True
+
     def on_startup_complete(results):
         # QueryOp does not route an exception raised by its *success* callback
         # to .failure() — it propagates to Anki's top-level handler instead. So
@@ -354,7 +370,8 @@ def start_asynchronous_startup():
 
         def finish_startup():
             try:
-                run_startup_ui_sequence(results)
+                if not run_startup_ui_sequence(results):
+                    return
                 # Profile-open normally owns this maintenance. Also cover a
                 # late add-on load into an already open profile; the manager
                 # deduplicates submissions for the same profile context.
