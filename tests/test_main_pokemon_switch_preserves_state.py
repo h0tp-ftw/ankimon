@@ -53,9 +53,17 @@ class _FakeDB:
     def save_main_pokemon(self, data):
         self._main = data
         self.saved_main.append(data)
+        return True
 
     def save_pokemon(self, data):
         self.saved_party.append(data)
+        return True
+
+    def update_pokemon_current_hp(self, individual_id, hp, wait_ms=0):
+        assert self._main["individual_id"] == individual_id
+        self._main = {**self._main, "current_hp": hp}
+        self.saved_party.append(dict(self._main))
+        return True
 
 
 def _make_module(name, **attrs):
@@ -125,6 +133,14 @@ def collection_dialog():
         # Imported (unused) at the top of MainPokemon's body.
         "Ankimon.functions.migration": _make_module(
             "Ankimon.functions.migration", migrate_starter_individual_id=MagicMock()
+        ),
+        "Ankimon.battle_loop": _make_module(
+            "Ankimon.battle_loop",
+            _main_faint_pending_for=MagicMock(return_value=False),
+            _cancel_main_faint_deferral=MagicMock(),
+            mark_swap_turn_lost=MagicMock(),
+            outgoing_hp_for_swap=lambda pokemon: pokemon.current_hp,
+            publish_active_hp=MagicMock(),
         ),
         # Imported at the very END of MainPokemon's body.
         "Ankimon.singletons": singletons,
@@ -219,6 +235,46 @@ def _call(module, stored, db=None):
     return outgoing, db
 
 
+def test_switch_stantlers_keeps_each_individuals_saved_uses(
+    collection_dialog, tmp_path, monkeypatch
+):
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    path = tmp_path / "stantlers.db"
+    db = AnkimonDB(db_path=path)
+    collection_dialog.mw.ankimon_db = db
+    monkeypatch.setattr(collection_dialog, "search_pokedex_by_id", lambda _: "stantler")
+    live = collection_dialog._PokemonObject(
+        **_stored_pokemon(id=234, name="stantler", individual_id="first", evo_condition=19),
+        base_stats=dict(_BASE_STATS),
+    )
+    try:
+        db.save_main_pokemon(live.to_dict())
+        for individual_id, extra in (("second", {"evo_condition": 7}), ("legacy", {})):
+            db.save_pokemon(_stored_pokemon(
+                id=234, name="stantler", individual_id=individual_id, **extra
+            ))
+        for individual_id, count in (("second", 7), ("legacy", None), ("first", 19)):
+            collection_dialog.MainPokemon(
+                db.get_pokemon(individual_id), live, MagicMock(), MagicMock(),
+                MagicMock(), MagicMock(),
+            )
+            assert live.individual_id == individual_id
+            assert getattr(live, "evo_condition", None) == count
+            db.save_main_pokemon(live.to_dict())
+    finally:
+        db.close()
+
+    reopened = AnkimonDB(db_path=path)
+    try:
+        assert reopened.get_main_pokemon()["individual_id"] == "first"
+        assert reopened.get_pokemon("first")["evo_condition"] == 19
+        assert reopened.get_pokemon("second")["evo_condition"] == 7
+        assert "evo_condition" not in reopened.get_pokemon("legacy")
+    finally:
+        reopened.close()
+
+
 def test_switch_preserves_wounded_hp(collection_dialog):
     """A wounded Pokemon is not silently full-healed by being made main."""
     main, db = _call(collection_dialog, _stored_pokemon())
@@ -226,8 +282,8 @@ def test_switch_preserves_wounded_hp(collection_dialog):
     assert main.hp == 7
     assert main.hp != main.max_hp, "the incoming main was full-healed"
     assert db.saved_main, "the new main must be persisted"
-    assert db.saved_main[-1]["hp"] == 7
     assert db.saved_main[-1]["current_hp"] == 7
+    assert "hp" not in db.saved_main[-1]
 
 
 def test_switch_preserves_nature_and_evolution_rejected(collection_dialog):
@@ -247,7 +303,8 @@ def test_hp_and_current_hp_stay_consistent(collection_dialog):
     assert main.hp == main.current_hp == 7
     assert 0 <= main.hp <= main.max_hp
     saved = db.saved_main[-1]
-    assert saved["hp"] == saved["current_hp"]
+    assert saved["current_hp"] == main.hp
+    assert "hp" not in saved
 
 
 def test_stale_hp_key_does_not_resurrect_a_full_heal(collection_dialog):
@@ -264,8 +321,8 @@ def test_stale_hp_key_does_not_resurrect_a_full_heal(collection_dialog):
 
     assert main.hp == 12, "a stale ``hp`` key full-healed the incoming main"
     assert main.current_hp == 12
-    assert db.saved_main[-1]["hp"] == 12
     assert db.saved_main[-1]["current_hp"] == 12
+    assert "hp" not in db.saved_main[-1]
 
 
 def test_stone_evolved_record_keeps_its_post_evolution_hp(collection_dialog):
@@ -279,15 +336,15 @@ def test_stone_evolved_record_keeps_its_post_evolution_hp(collection_dialog):
     main, db = _call(collection_dialog, stored)
 
     assert main.hp == 160
-    assert db.saved_main[-1]["hp"] == 160
+    assert db.saved_main[-1]["current_hp"] == 160
+    assert "hp" not in db.saved_main[-1]
 
 
 def test_persisted_hp_keys_never_disagree(collection_dialog):
     """Whatever the row shape, the round-trip must not write a split record.
 
-    ``to_dict()`` persists ``hp`` and ``current_hp`` independently, so a
-    disagreement here is silently resolved -- in the other direction -- by
-    ``_normalize_loaded_hp`` at the next launch.
+    ``to_dict()`` persists only ``current_hp`` so a stale legacy ``hp`` cannot
+    disagree with the newly selected main.
     """
     for row in (
         _stored_pokemon(hp=181, current_hp=12),
@@ -298,7 +355,8 @@ def test_persisted_hp_keys_never_disagree(collection_dialog):
     ):
         main, db = _call(collection_dialog, row)
         saved = db.saved_main[-1]
-        assert saved["hp"] == saved["current_hp"] == main.hp
+        assert saved["current_hp"] == main.hp
+        assert "hp" not in saved
         assert 0 <= main.hp <= main.max_hp
 
 
@@ -307,7 +365,7 @@ def test_fainted_pokemon_stays_fainted(collection_dialog):
     main, db = _call(collection_dialog, _stored_pokemon(hp=0, current_hp=0))
 
     assert main.hp == 0
-    assert db.saved_main[-1]["hp"] == 0
+    assert db.saved_main[-1]["current_hp"] == 0
 
 
 def test_special_form_does_not_leak_from_the_outgoing_main(collection_dialog):
@@ -345,10 +403,15 @@ def test_special_form_does_not_leak_from_the_outgoing_main(collection_dialog):
     assert db.saved_main[-1]["special_form"] is None
 
 
-def test_outgoing_save_failure_is_logged_not_swallowed(collection_dialog):
-    """This save is now the only thing preserving the outgoing Pokemon's HP."""
+def test_outgoing_save_failure_is_shown_to_the_player(collection_dialog):
+    """This save is now the only thing preserving the outgoing Pokemon's HP.
+
+    A line in the log file is not a report: the switch overwrites the outgoing
+    Pokemon's in-memory state a few lines later, so a player who is never told
+    cannot know to go and re-check their old main.
+    """
     class _BoomDB(_FakeDB):
-        def save_pokemon(self, data):
+        def update_pokemon_current_hp(self, individual_id, hp, wait_ms=0):
             raise RuntimeError("disk on fire")
 
     PokemonObject = collection_dialog._PokemonObject
@@ -367,8 +430,30 @@ def test_outgoing_save_failure_is_logged_not_swallowed(collection_dialog):
         _stored_pokemon(), outgoing, logger, MagicMock(), MagicMock(), test_window
     )
 
-    assert logger.log.called, "the swallowed save failure was never reported"
-    assert db.saved_main, "the switch itself must still complete"
+    # The successful-switch "picked" notice is the LAST log_and_showinfo call,
+    # so look through every call rather than only the most recent one.
+    errors = [
+        call.args[1]
+        for call in logger.log_and_showinfo.call_args_list
+        if call.args and call.args[0] == "error"
+    ]
+    assert errors, "the save failure never reached the player"
+    assert "pikachu" in errors[0].lower(), "the message must name what failed to save"
+    # Naming the Pokemon is only half of it. What makes the message worth
+    # showing is that it tells the player something happened to their data --
+    # drop the warning and this test must not keep passing.
+    assert "may be lost" in errors[0].lower(), \
+        "the message must warn that recent progress may be lost"
+    # And it must stay a message the player can act on: the backend exception
+    # goes to the log, not into a dialog box.
+    assert "disk on fire" not in errors[0].lower(), \
+        "the raw backend exception must not be shown to the player"
+    logged = " ".join(
+        str(call.args[1]) for call in logger.log.call_args_list if len(call.args) > 1
+    )
+    assert "disk on fire" in logged, "the exception must still be diagnosable from the log"
+    assert not db.saved_main, "the switch must be cancelled when saving fails"
+    assert outgoing.individual_id == "outgoing-uuid"
 
 
 def test_missing_hp_falls_back_to_current_hp(collection_dialog):
@@ -400,7 +485,8 @@ def test_malformed_current_hp_falls_back_to_valid_hp(collection_dialog, junk):
     assert main.hp == main.current_hp == 7
     assert main.hp != main.max_hp, "the malformed value triggered a full heal"
     saved = db.saved_main[-1]
-    assert saved["hp"] == saved["current_hp"] == 7
+    assert saved["current_hp"] == 7
+    assert "hp" not in saved
 
 
 @pytest.mark.parametrize("junk", ["", "??", {}, float("nan")])
@@ -421,7 +507,7 @@ def test_both_hp_fields_malformed_restores_full_hp(collection_dialog):
     main, db = _call(collection_dialog, _stored_pokemon(hp="??", current_hp="??"))
 
     assert main.hp == main.current_hp == main.max_hp
-    assert db.saved_main[-1]["hp"] == main.max_hp
+    assert db.saved_main[-1]["current_hp"] == main.max_hp
 
 
 def test_malformed_current_hp_preserves_a_fainted_hp(collection_dialog):
@@ -429,7 +515,7 @@ def test_malformed_current_hp_preserves_a_fainted_hp(collection_dialog):
     main, db = _call(collection_dialog, _stored_pokemon(hp=0, current_hp="??"))
 
     assert main.hp == main.current_hp == 0
-    assert db.saved_main[-1]["hp"] == 0
+    assert db.saved_main[-1]["current_hp"] == 0
 
 
 def test_string_digit_hp_is_accepted(collection_dialog):
@@ -474,3 +560,106 @@ def test_hud_refresh_and_grid_refresh_are_triggered(collection_dialog):
 
     reviewer_obj.refresh_hud.assert_called_once_with()
     collection_dialog._singletons.pokemon_pc.refresh_pokemon_grid.assert_called_once_with()
+
+
+def test_pc_switch_preserves_newer_stored_attacks_and_metadata(collection_dialog):
+    db = _FakeDB(
+        existing_main={
+            "individual_id": "outgoing-uuid",
+            "attacks": ["tackle", "thunderbolt"],
+            "custom_metadata": {"retained": True},
+        }
+    )
+    _call(collection_dialog, _stored_pokemon(), db=db)
+    assert db.saved_party[0]["attacks"] == ["tackle", "thunderbolt"]
+    assert db.saved_party[0]["custom_metadata"] == {"retained": True}
+
+
+def test_reselect_main_preserves_live_hp_and_refreshes_saved_moves(collection_dialog):
+    stored = _stored_pokemon(current_hp=100, hp=100, attacks=["psychic", "recover"])
+    main = collection_dialog._PokemonObject(**stored, base_stats=dict(_BASE_STATS))
+    main.hp = main.current_hp = 40
+    main.attacks = ["psychic"]
+    db = _FakeDB(existing_main=dict(stored))
+    collection_dialog.mw.ankimon_db = db
+    test_window = MagicMock()
+    test_window.isVisible.return_value = False
+
+    collection_dialog.MainPokemon(
+        stored, main, MagicMock(), MagicMock(), MagicMock(), test_window
+    )
+
+    assert main.hp == main.current_hp == 40
+    assert db.saved_main[-1]["current_hp"] == 40
+    assert main.attacks == ["psychic", "recover"]
+
+
+def test_pc_switch_costs_the_incoming_pokemon_its_next_attack(collection_dialog):
+    """Making another Pokemon main mid-battle arms the lost-turn penalty (#975)."""
+    _call(collection_dialog, _stored_pokemon())
+    sys.modules["Ankimon.battle_loop"].mark_swap_turn_lost.assert_called_once_with()
+
+
+def test_pc_switch_gives_the_battle_the_hp_the_pokemon_arrives_with(collection_dialog):
+    """Picking the old main straight back returns to a battle that kept its old HP (#975)."""
+    main, _ = _call(collection_dialog, _stored_pokemon())
+    sys.modules["Ankimon.battle_loop"].publish_active_hp.assert_called_once_with(main)
+
+
+def test_pc_switch_leaves_the_rest_clock_to_the_save(collection_dialog):
+    """A clock started here would replace the stored one and drop rest owed (#975)."""
+    _, db = _call(collection_dialog, _stored_pokemon(hp_regen_at=1000.0))
+    assert "hp_regen_at" not in db.saved_main[-1]
+
+
+def _enable_heal_on_swap(module, monkeypatch):
+    settings = MagicMock()
+    settings.get.side_effect = lambda key, default=None: (
+        True if key == "battle.heal_on_swap" else default
+    )
+    monkeypatch.setattr(module, "services", types.SimpleNamespace(settings=settings))
+
+
+def test_heal_on_swap_restores_the_incoming_pokemon(collection_dialog, monkeypatch):
+    """Classic rule (battle.heal_on_swap): a PC switch fully heals the newcomer."""
+    _enable_heal_on_swap(collection_dialog, monkeypatch)
+
+    main, db = _call(collection_dialog, _stored_pokemon())
+
+    assert main.hp == main.current_hp == main.max_hp
+    assert db.saved_main[-1]["current_hp"] == main.max_hp
+
+
+def test_heal_on_swap_does_not_heal_a_reselected_main(collection_dialog, monkeypatch):
+    """Picking the Pokemon that is already active is not a swap."""
+    _enable_heal_on_swap(collection_dialog, monkeypatch)
+    stored = _stored_pokemon()
+    main = collection_dialog._PokemonObject(**stored, base_stats=dict(_BASE_STATS))
+    assert main.hp == 7
+    db = _FakeDB(existing_main=dict(stored))
+    collection_dialog.mw.ankimon_db = db
+    test_window = MagicMock()
+    test_window.isVisible.return_value = False
+
+    collection_dialog.MainPokemon(
+        stored, main, MagicMock(), MagicMock(), MagicMock(), test_window
+    )
+
+    assert main.hp == main.current_hp == 7
+    assert db.saved_main[-1]["current_hp"] == 7
+
+
+def test_reselecting_the_current_main_does_not_cost_a_turn(collection_dialog):
+    stored = _stored_pokemon(current_hp=100, hp=100)
+    main = collection_dialog._PokemonObject(**stored, base_stats=dict(_BASE_STATS))
+    collection_dialog.mw.ankimon_db = _FakeDB(existing_main=dict(stored))
+    test_window = MagicMock()
+    test_window.isVisible.return_value = False
+
+    collection_dialog.MainPokemon(
+        stored, main, MagicMock(), MagicMock(), MagicMock(), test_window
+    )
+
+    sys.modules["Ankimon.battle_loop"].mark_swap_turn_lost.assert_not_called()
+    # Its HP did not change either, so the battle has nothing new to learn.
+    sys.modules["Ankimon.battle_loop"].publish_active_hp.assert_not_called()

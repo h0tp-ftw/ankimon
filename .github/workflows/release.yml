@@ -4,40 +4,47 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version string (e.g., 2.04 or 2.04-E)"
+        description: "Version (e.g., 2.4 stable; 2.4-E experimental, auto-published)"
         required: true
+        type: string
       highlights:
         description: "Highlights/What's new summary (optional)"
         required: false
         type: string
+      draft:
+        description: "Create the GitHub release as a draft (publish it by hand later)"
+        required: false
+        type: boolean
+        default: false
 
 # This workflow runs the whole release end to end — prepare -> integrity test ->
-# commit + tag -> build, then a manual approval gate, then publish — without any
-# long-lived stored credential. It deliberately does NOT hand off to main.yml via
-# a tag push: GitHub won't trigger a second workflow from a tag pushed with
-# GITHUB_TOKEN, and a PAT just to trigger that hand-off is a fragile, expiring
-# dependency to have to store and rotate. Folding the build+publish in here
-# removes it entirely.
+# commit + tag -> build -> publish — without any long-lived stored credential.
+# It deliberately does NOT hand off to main.yml via a tag push: GitHub won't
+# trigger a second workflow from a tag pushed with GITHUB_TOKEN, and a PAT just to
+# trigger that hand-off is a fragile, expiring dependency to have to store and
+# rotate. Folding the build+publish in here removes it entirely.
 #
 # On tokens: GITHUB_TOKEN is scoped to a single job. Actions mints a fresh one
 # per job and it dies when that job ends (6h ceiling on hosted runners), so it is
 # not one token spanning the run. That is precisely what makes the approval gate
-# safe to wait on for days: `publish` is issued its own new token when it finally
-# starts, rather than needing one to survive the wait. The tag push and the
+# safe to wait on for days: `publish-stable` is issued its own new token when it
+# finally starts, rather than needing one to survive the wait. The tag push and the
 # release creation each use their job's GITHUB_TOKEN; the push to `main` needs
 # more than that, and uses the App installation token — see the NOTE below.
 #
-# It is split across two jobs on purpose. AnkiWeb must be updated BEFORE the
-# GitHub release exists, because Anki decides an add-on is out of date by
-# comparing timestamps rather than version numbers — whichever channel publishes
-# last looks newer, so a GitHub-first release leaves in-app updater users being
-# offered the AnkiWeb build. AnkiWeb has no upload API (scripting the private one
-# is against its Terms), so the upload is a human step and the `ankiweb`
-# environment gate is what forces it to happen in the right order.
+# Release channel routing:
+# - Stable releases (no `-E` suffix): uploaded to AnkiWeb BEFORE the GitHub release
+#   exists. Anki compares upload timestamps rather than version numbers (whichever
+#   channel publishes last looks newer), so a GitHub-first release leaves in-app
+#   updater users being offered the AnkiWeb build. The `ankiweb` environment gate
+#   holds `publish-stable` until manually approved after AnkiWeb upload.
 #
-#   dispatch -> build (bump, tag, package) -> [you upload to AnkiWeb, approve] -> publish
+# - Experimental releases (`-E` suffix): never uploaded to AnkiWeb, so they route
+#   to `publish-experimental` and publish automatically with zero manual gates.
 #
-# The step-by-step is on the `publish` job below.
+#   dispatch -> build (bump, tag, package)
+#                 ├── if version ends with '-E' -> publish-experimental (immediate)
+#                 └── if stable -> [you upload to AnkiWeb, approve] -> publish-stable
 #
 # NOTE: pushing the version-bump commit to `main` uses a GitHub App installation
 # token (minted below via create-github-app-token) — `main` has a ruleset that
@@ -60,16 +67,40 @@ jobs:
     outputs:
       release_tag: ${{ steps.vars.outputs.release_tag }}
       module_name: ${{ steps.vars.outputs.module_name }}
+      channel: ${{ steps.resolve-version.outputs.channel }}
     # Bind the workflow_dispatch inputs to env vars once, then reference them as
-    # "$VERSION" / "$HIGHLIGHTS" in every run: block. Expanding
+    # "$RAW_VERSION" / "$HIGHLIGHTS". Expanding
     # ${{ github.event.inputs.* }} straight into a shell script is a
     # template-injection vector (a value containing quotes or $(...) would
     # execute); a shell reading an env var is safe.
     env:
-      VERSION: ${{ github.event.inputs.version }}
+      RAW_VERSION: ${{ github.event.inputs.version }}
       HIGHLIGHTS: ${{ github.event.inputs.highlights }}
 
     steps:
+      - name: Resolve release version
+        id: resolve-version
+        shell: bash
+        run: |
+          # GITHUB_ENV treats newlines as additional assignments. Validate before
+          # exporting anything so malformed input cannot alter later steps.
+          if [[ ! "$RAW_VERSION" =~ ^v?[0-9]+(\.[0-9]+)*(-[Ee])?$ ]]; then
+            echo "::error::Invalid version; expected e.g. 2.4 or v2.4-E."
+            exit 1
+          fi
+
+          # The suffix alone selects the channel. Canonicalize lowercase -e for
+          # the updater, which recognizes uppercase -E, before using the version.
+          VERSION="${RAW_VERSION#v}"
+          CHANNEL="stable"
+          if [[ "$VERSION" == *-[Ee] ]]; then
+            VERSION="${VERSION%-?}-E"
+            CHANNEL="experimental"
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: ${VERSION} (channel: ${CHANNEL})"
+
       - name: Checkout code
         uses: actions/checkout@v4
         with:
@@ -107,7 +138,7 @@ jobs:
       - name: Install release-prep dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install requests pytest pytest-qt PyQt6 markdown
+          pip install -c requirements.txt requests==2.34.2 pytest pytest-qt PyQt6 markdown
 
       - name: Prepare Release Files
         env:
@@ -177,6 +208,13 @@ jobs:
             echo "Pushed tag ${VERSION}."
           fi
 
+      # The step above skips when the tag already exists, and the commit step skips
+      # when there's nothing to commit — so a tag pushed by hand beforehand would
+      # sail through pointing at an un-bumped tree. The in-app updater installs the
+      # tag's source zip, so its manifest must match. (2.4.3-E shipped like this.)
+      - name: Verify the tag's manifest matches the version
+        run: python3 scripts/check_release_version.py --tag "$VERSION" --require-changelog
+
       # ---------------------------------------------------------------------------
       # Build & publish (folded in from the old main.yml). Installed here, AFTER the
       # integrity test, so PyQt5 (for aab) and PyQt6 (for the test) never share an
@@ -206,9 +244,9 @@ jobs:
               existing = set(zf.namelist())
               added = 0
               for root, dirs, files in os.walk(submodule_src):
-                  dirs[:] = [d for d in dirs if d != "__pycache__"]
+                  dirs[:] = [d for d in dirs if d not in {".git", "__pycache__"}]
                   for fname in files:
-                      if fname.endswith((".pyc", ".pyo")):
+                      if fname == ".git" or fname.endswith((".pyc", ".pyo")):
                           continue
                       abs_path = os.path.join(root, fname)
                       arc_path = os.path.relpath(abs_path, "src/Ankimon").replace(os.sep, "/")
@@ -229,6 +267,9 @@ jobs:
           ADDON_FILE=$(ls build/*.ankiaddon)
           cp "$ADDON_FILE" build/Ankimon.ankiaddon
           echo "Copied $ADDON_FILE to build/Ankimon.ankiaddon"
+
+      - name: Verify the package's manifest matches the version
+        run: python3 scripts/check_release_version.py --tag "$VERSION" --addon build/*.ankiaddon
 
       - name: Declare variables
         id: vars
@@ -329,7 +370,9 @@ jobs:
   #   1. Download the "ankiaddon" artifact from this run.
   #   2. Upload Ankimon.ankiaddon at https://ankiweb.net/shared/addons/
   #   3. Approve this job. The GitHub release then goes out, dated after it.
-  publish:
+  publish-stable:
+    name: Publish Stable (AnkiWeb Gate)
+    if: ${{ needs.build.outputs.channel == 'stable' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -385,7 +428,64 @@ jobs:
           # one keeps holding if the glob above ever drifts from the one the
           # verification step checks.
           fail_on_unmatched_files: true
-          draft: false
+          # A draft stays hidden from the in-app updater (the releases API omits
+          # drafts for anonymous callers) until someone publishes it by hand. The
+          # version bump and tag are already pushed by then; only the release page waits.
+          draft: ${{ inputs.draft }}
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Experimental (-E) releases: never uploaded to AnkiWeb, so they publish
+  # automatically without waiting on the manual ankiweb environment gate.
+  # Keep the existing GitHub release-label convention: channels are selected by
+  # tag suffix in Ankimon, independently of GitHub's prerelease flag.
+  publish-experimental:
+    name: Publish Experimental (Direct)
+    if: ${{ needs.build.outputs.channel == 'experimental' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the package built above
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ankiaddon
+
+      - name: Verify the artifact is complete
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [ ! -s patched_changelog.md ]; then
+            echo "::error::patched_changelog.md is missing or empty — the release body would be blank."
+            exit 1
+          fi
+          packages=(build/*.ankiaddon)
+          if [ ${#packages[@]} -eq 0 ]; then
+            echo "::error::No build/*.ankiaddon in the artifact — the release would ship without the add-on."
+            ls -R . || true
+            exit 1
+          fi
+          # The changelog's download link is hard-coded to this exact filename.
+          if [ ! -s build/Ankimon.ankiaddon ]; then
+            echo "::error::build/Ankimon.ankiaddon is missing or empty — the changelog's download link would 404."
+            exit 1
+          fi
+          echo "Publishing ${#packages[@]} package(s): ${packages[*]}"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+        with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: "${{ needs.build.outputs.module_name }} v${{ needs.build.outputs.release_tag }}"
+          body_path: patched_changelog.md
+          files: build/*.ankiaddon
+          fail_on_unmatched_files: true
+          # A draft stays hidden from the in-app updater (the releases API omits
+          # drafts for anonymous callers) until someone publishes it by hand. The
+          # version bump and tag are already pushed by then; only the release page waits.
+          draft: ${{ inputs.draft }}
           generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

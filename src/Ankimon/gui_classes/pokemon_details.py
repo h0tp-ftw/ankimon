@@ -1,9 +1,8 @@
 import math
-import json
 from typing import Any, Callable
 import re
 
-from aqt import qconnect
+from aqt import mw, qconnect
 from PyQt6.QtGui import QPixmap, QPainter, QIcon, QColor, QPolygonF, QPen, QBrush
 from PyQt6.QtCore import (
     Qt,
@@ -11,6 +10,7 @@ from PyQt6.QtCore import (
     QRectF,
     QPropertyAnimation,
     QEasingCurve,
+    QTimer,
     pyqtProperty,
 )
 from PyQt6.QtWidgets import QScrollArea
@@ -50,6 +50,7 @@ from ..functions.pokedex_functions import (
     search_pokedex,
     search_pokedex_by_id,
 )
+from ..functions.tm_learnset import get_tm_learnset
 from ..functions.pokemon_functions import find_experience_for_level
 from ..functions.friendship_evolution import evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
@@ -59,7 +60,6 @@ from ..utils import format_move_name, load_custom_font
 from ..resources import (
     icon_path,
     addon_dir,
-    pokemon_tm_learnset_path,
 )
 from ..texts import (
     attack_details_window_template,
@@ -119,6 +119,7 @@ def PokemonCollectionDetailsSplit(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Build the details panel as split components.
 
@@ -143,6 +144,7 @@ def PokemonCollectionDetailsSplit(
             "everstone": everstone,
             "attacks": attacks,
             "pokemon_defeated": pokemon_defeated,
+            "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
             # Salazzle): without it this panel's status line would silently skip
             # a gate the PC grid and the automatic level-up path both enforce.
@@ -172,6 +174,7 @@ def PokemonCollectionDetailsSplit(
         description = lang_desc
         typelayout = QHBoxLayout()
         # Display the Pokémon image
+        sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
             "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
@@ -179,10 +182,11 @@ def PokemonCollectionDetailsSplit(
 
         if not show_sprites:
             # Keep the image area and surrounding layout stable for focus mode.
-            pkmnimage_label.setFixedSize(150, 150)
+            pkmnimage_label.setFixedSize(sprite_size, sprite_size)
         elif gif_in_collection:
             pkmnimage_label = MovieSplashLabel(pkmnimage_path)
         else:
+            pkmnimage_label.setFixedHeight(sprite_size)
             cache_key = (str(pkmnimage_path), shiny, gender)
             if cache_key in _SCALED_PIXMAP_CACHE:
                 pkmnpixmap = _SCALED_PIXMAP_CACHE[cache_key]
@@ -192,15 +196,10 @@ def PokemonCollectionDetailsSplit(
                     logger.log_and_showinfo(
                         "warning", f"Failed to load Pokémon image: {pkmnimage_path}"
                     )
-                max_width = 150
-                original_width = pkmnpixmap.width()
-                if original_width > 0:
-                    original_height = pkmnpixmap.height()
-                    new_width = max_width
-                    new_height = (original_height * max_width) // original_width
+                else:
                     pkmnpixmap = pkmnpixmap.scaled(
-                        new_width,
-                        new_height,
+                        sprite_size,
+                        sprite_size,
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation,
                     )
@@ -297,8 +296,11 @@ def PokemonCollectionDetailsSplit(
         description_formated = "\n".join(result)
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
-        ability_txt = f" Ability: {ability.capitalize()}"
-        nature_display = (nature or "serious").strip().title()
+        from ..localized_text import ability_name, ability_description, nature_name
+        ability_local = ability_name(ability, ability.capitalize()) if ability else ""
+        ability_txt = f" Ability: {ability_local}"
+        ability_desc_local = ability_description(ability) if ability else ""
+        nature_display = nature_name(nature or "serious", (nature or "serious").strip().title())
         nature_txt = f" Nature: {nature_display}"
         _stats_dict = {}
         for key in ("hp", "atk", "def", "spa", "spd", "spe"):
@@ -318,7 +320,7 @@ def PokemonCollectionDetailsSplit(
 
         attacks_txt = "MOVES:"
         for attack in attacks:
-            attacks_txt += f"\n{attack.capitalize()}"
+            attacks_txt += f"\n{format_move_name(attack)}"
 
         CompleteTable_layout = PokemonDetailsStats(
             _stats_dict,
@@ -359,6 +361,8 @@ def PokemonCollectionDetailsSplit(
         cp_label = QLabel(cp_txt)
         cp_label.setToolTip(cp_tooltip)
         ability_label = QLabel(ability_txt)
+        if ability_desc_local:
+            ability_label.setToolTip(ability_desc_local)
         nature_label = QLabel(nature_txt)
         attacks_label = QLabel(attacks_txt)
         pokemon_defeated_label = QLabel(f"Pokémon Defeated: {pokemon_defeated}")
@@ -380,8 +384,6 @@ def PokemonCollectionDetailsSplit(
         pokemon_defeated_label.setFont(custom_font)
         captured_date_label.setFont(custom_font)
 
-        if gif_in_collection is False:
-            pkmnimage_label.setFixedHeight(100)
         pkmnimage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -410,6 +412,7 @@ def PokemonCollectionDetailsSplit(
         # previously rejected this evolution (soft state) — the manual button
         # stays available so they can still evolve on demand.
         evolution_note_widget = None
+        item_hint_widget = None
         # The friendship/time evolution feature is gated behind a master toggle,
         # so its UI must only appear when the toggle is on. Every other
         # evolution method (level, and any future methods) is base-game
@@ -418,15 +421,19 @@ def PokemonCollectionDetailsSplit(
             readiness["method"] != "friendship" or friendship_time_enabled
         )
         if show_evolution_ui:
+            # Item evolutions are hints here; using an evolution item belongs to
+            # the Bag. Only a ready friendship or level route gets this button.
             if trigger_evo_callback is None and readiness["ready"]:
                 evo_name = readiness["evo_name"] or "the next form"
                 evolve_now_button = QPushButton(f"✨ Evolve into {evo_name} now")
                 evolve_now_button.setFont(custom_font)
-                evolve_now_button.setFixedWidth(230)
                 evolve_now_button.setStyleSheet(
                     "QPushButton { background-color: #FF69B4; color: white;"
                     " border-radius: 6px; padding: 5px; font-weight: bold; }"
                     " QPushButton:hover { background-color: #FF8DC7; }"
+                )
+                evolve_now_button.setMinimumWidth(
+                    max(230, evolve_now_button.sizeHint().width())
                 )
 
                 def evolve_now():
@@ -454,14 +461,24 @@ def PokemonCollectionDetailsSplit(
                     evolution_note_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                     evolution_note_label.setStyleSheet("color: #FF69B4;")
                     evolution_note_widget = evolution_note_label
-            elif not readiness["ready"] and readiness["status_text"]:
-                evolution_req_label = QLabel(readiness["status_text"])
-                evolution_req_label.setFont(custom_font)
-                evolution_req_label.setWordWrap(True)
-                evolution_req_label.setFixedWidth(230)
-                evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                evolution_req_label.setStyleSheet("color: #FF69B4;")
-                evolution_req_widget = evolution_req_label
+
+            if trigger_evo_callback is None and readiness.get("item_status_text"):
+                item_hint_widget = QLabel(readiness["item_status_text"])
+                item_hint_widget.setFont(custom_font)
+                item_hint_widget.setWordWrap(True)
+                item_hint_widget.setFixedWidth(230)
+                item_hint_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                item_hint_widget.setStyleSheet("color: #FF69B4;")
+
+        status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
+        if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
+            evolution_req_label = QLabel(readiness["status_text"])
+            evolution_req_label.setFont(custom_font)
+            evolution_req_label.setWordWrap(True)
+            evolution_req_label.setFixedWidth(230)
+            evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            evolution_req_label.setStyleSheet(f"color: {status_color};")
+            evolution_req_widget = evolution_req_label
 
         first_layout = QHBoxLayout()
         TopL_layout_Box = QVBoxLayout()
@@ -495,6 +512,8 @@ def PokemonCollectionDetailsSplit(
             TopL_layout_Box.addWidget(evolution_req_widget)
         if evolution_note_widget is not None:
             TopL_layout_Box.addWidget(evolution_note_widget)
+        if item_hint_widget is not None:
+            TopL_layout_Box.addWidget(item_hint_widget)
 
         attacks_details_button = QPushButton("Attack Details")
         qconnect(attacks_details_button.clicked, lambda: attack_details_window(attacks))
@@ -569,50 +588,78 @@ def PokemonCollectionDetailsSplit(
         # Caller-driven evolution trigger (split-panel path): render the evolve
         # button in the right-hand column and delegate the actual evolution to
         # the callback. The same friendship master-toggle gating applies.
-        if readiness["ready"] and trigger_evo_callback and show_evolution_ui:
-            translator = services.translator or Translator(language)
-            evolve_text = translator.translate(
-                "evolve_now_button",
-                evo_name=readiness["evo_name"] or "the next form",
-            )
-            evolve_now_button = QPushButton(evolve_text.upper())
-            evolve_now_button.setCursor(Qt.CursorShape.PointingHandCursor)
-            evolve_now_button.setObjectName("evolveNowButton")
+        if trigger_evo_callback and show_evolution_ui:
+            if readiness["ready"]:
+                if readiness.get("rejected"):
+                    evolution_note_label = QLabel(
+                        "Evolution rejected — tap Evolve now to override"
+                    )
+                    evolution_note_label.setFont(custom_font)
+                    evolution_note_label.setWordWrap(True)
+                    evolution_note_label.setFixedWidth(230)
+                    evolution_note_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    evolution_note_label.setStyleSheet("color: #FF69B4;")
+                    TopR_layout_Box.addWidget(evolution_note_label)
 
-            # Match TM button typography/color exactly, but increase height to 40px
-            evolve_now_button.setFixedHeight(40)
-            evolve_now_button.setStyleSheet("""
-                QPushButton {
-                    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2563eb, stop:1 #1d4ed8);
-                    color: #f8fafc;
-                    font-size: 11px;
-                    font-weight: 800;
-                    letter-spacing: 0.5px;
-                    border: 1px solid #1e40af;
-                    border-radius: 6px;
-                    margin-top: 12px;
-                    padding: 4px 8px;
-                    text-align: center;
-                }
-                QPushButton:hover {
-                    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b82f6, stop:1 #2563eb);
-                    border-color: #3b82f6;
-                    margin-top: 12px;
-                    padding: 4px 8px;
-                    text-align: center;
-                }
-                QPushButton:pressed {
-                    background: #1e40af;
-                    margin-top: 12px;
-                    padding: 5px 8px 3px 8px;
-                    text-align: center;
-                }
-            """)
-            qconnect(
-                evolve_now_button.clicked,
-                lambda: trigger_evo_callback(readiness["method"]),
-            )
-            TopR_layout_Box.addWidget(evolve_now_button)
+                translator = services.translator or Translator(language)
+                evolve_text = translator.translate(
+                    "evolve_now_button",
+                    evo_name=readiness["evo_name"] or "the next form",
+                )
+                evolve_now_button = QPushButton(evolve_text.upper())
+                evolve_now_button.setCursor(Qt.CursorShape.PointingHandCursor)
+                evolve_now_button.setObjectName("evolveNowButton")
+
+                # Match TM button typography/color exactly, but increase height to 40px
+                evolve_now_button.setFixedHeight(40)
+                evolve_now_button.setStyleSheet("""
+                    QPushButton {
+                        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2563eb, stop:1 #1d4ed8);
+                        color: #f8fafc;
+                        font-size: 11px;
+                        font-weight: 800;
+                        letter-spacing: 0.5px;
+                        border: 1px solid #1e40af;
+                        border-radius: 6px;
+                        margin-top: 12px;
+                        padding: 4px 8px;
+                        text-align: center;
+                    }
+                    QPushButton:hover {
+                        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3b82f6, stop:1 #2563eb);
+                        border-color: #3b82f6;
+                        margin-top: 12px;
+                        padding: 4px 8px;
+                        text-align: center;
+                    }
+                    QPushButton:pressed {
+                        background: #1e40af;
+                        margin-top: 12px;
+                        padding: 5px 8px 3px 8px;
+                        text-align: center;
+                    }
+                """)
+                qconnect(
+                    evolve_now_button.clicked,
+                    lambda: trigger_evo_callback(readiness["method"]),
+                )
+                TopR_layout_Box.addWidget(evolve_now_button)
+                if readiness.get("item_status_text"):
+                    item_hint_label = QLabel(readiness["item_status_text"])
+                    item_hint_label.setFont(custom_font)
+                    item_hint_label.setWordWrap(True)
+                    item_hint_label.setFixedWidth(230)
+                    item_hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    item_hint_label.setStyleSheet("color: #FF69B4;")
+                    TopR_layout_Box.addWidget(item_hint_label)
+            elif readiness.get("status_text"):
+                evolution_req_label = QLabel(readiness["status_text"])
+                evolution_req_label.setFont(custom_font)
+                evolution_req_label.setWordWrap(True)
+                evolution_req_label.setFixedWidth(230)
+                evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                evolution_req_label.setStyleSheet(f"color: {status_color};")
+                TopR_layout_Box.addWidget(evolution_req_label)
 
         TopR_widget = QWidget()
         TopR_widget.setLayout(TopR_layout_Box)
@@ -754,6 +801,7 @@ def PokemonCollectionDetails(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Classic single-layout details panel (backward-compatible entrypoint).
 
@@ -797,6 +845,7 @@ def PokemonCollectionDetails(
             friendship_time_enabled=friendship_time_enabled,
             trigger_evo_callback=trigger_evo_callback,
             show_sprites=show_sprites,
+            evo_condition=evo_condition,
         )
     )
     layout = QVBoxLayout()
@@ -1422,8 +1471,13 @@ def remember_attack(
     new_attack: str,
     logger: ShowInfoLogger,
     refresh_callback=None,
+    *,
+    parent_window=None,
+    can_save=None,
 ):
-    """Learn a new attack using database."""
+    """Learn a move; an editor may supply its parent and session/save guard."""
+    if can_save is not None and not can_save():
+        return
     db = services.db
 
     if new_attack in attacks:
@@ -1435,7 +1489,8 @@ def remember_attack(
         logger.log_and_showinfo("warning", "Pokemon not found!")
         return
 
-    attacks = pokemon_data["attacks"]
+    offered_attacks = list(pokemon_data["attacks"])
+    attacks = list(offered_attacks)
     if new_attack:
         msg = f"Your {pokemon_data['name'].capitalize()} can learn a new attack !"
         if len(attacks) < 4:
@@ -1443,8 +1498,22 @@ def remember_attack(
             msg += f"\n Your {pokemon_data['name'].capitalize()} has learned {new_attack} !"
             logger.log_and_showinfo("info", f"{msg}")
         else:
-            dialog = AttackDialog(attacks, new_attack)
-            if dialog.exec() == QDialog.DialogCode.Accepted:
+            parent = parent_window if parent_window is not None else mw
+            dialog = AttackDialog(attacks, new_attack, parent=parent)
+            QTimer.singleShot(
+                0,
+                lambda: (
+                    dialog.raise_(),
+                    dialog.activateWindow(),
+                ),
+            )
+            try:
+                result = dialog.exec()
+            finally:
+                dialog.deleteLater()
+            if can_save is not None and not can_save():
+                return
+            if result == QDialog.DialogCode.Accepted:
                 selected_attack = dialog.selected_attack
                 try:
                     index_to_replace = attacks.index(selected_attack)
@@ -1457,6 +1526,16 @@ def remember_attack(
             else:
                 logger.log_and_showinfo("info", f"{new_attack} will be discarded.")
 
+    # The PC can be retired while a picker or an informational dialog runs.
+    # Recheck immediately before persistence, even after a rejected picker.
+    if can_save is not None and not can_save():
+        return
+    if can_save is not None:
+        current = db.get_pokemon(individual_id)
+        if current is None or current.get("attacks", []) != offered_attacks:
+            return
+        # Preserve progress committed while the PC's nested dialog was open.
+        pokemon_data = current
     pokemon_data["attacks"] = attacks
     db.save_pokemon(pokemon_data)
 
@@ -1523,25 +1602,20 @@ def tm_attack_details_window(
     """
     from ..pyobj.move_picker import MovePickerDialog
 
-    # 1. Get species/base name for TM lookup
+    # 1. Resolve the Pokédex key, then let the shared data-layer helper handle
+    # form aliases and base-species fallback. search_pokedex_by_id() also warms
+    # the Pokédex cache before get_tm_learnset() consults form metadata.
     internal_name = search_pokedex_by_id(id)
-    if not internal_name:
+    if not internal_name or internal_name == "Pokémon not found":
         logger.log_and_showinfo("error", f"Could not find Pokémon data for ID: {id}")
         return
 
-    base_name = internal_name.split("-")[0].lower()
-    internal_name = internal_name.lower()
-
-    # 2. Load TM learnsets
+    # 2. Get valid TMs for this species/form from the startup-warmed cache.
     try:
-        with open(pokemon_tm_learnset_path, "r", encoding="utf-8") as f:
-            tm_learnsets = json.load(f)
+        valid_tms = get_tm_learnset(internal_name)
     except Exception as e:
         logger.log_and_showinfo("error", f"Failed to load TM learnsets: {e}")
         return
-
-    # 3. Get valid TMs for this species (check specific form then base species)
-    valid_tms = tm_learnsets.get(internal_name) or tm_learnsets.get(base_name)
     if not valid_tms:
         logger.log_and_showinfo("info", "This Pokémon cannot learn any moves from TMs.")
         return

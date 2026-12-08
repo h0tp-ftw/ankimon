@@ -1,6 +1,6 @@
 // Shared dropdown nav switcher for the unified Ankimon shell.
 //
-// One implementation for all five screens (Items, Ankidex, Profile, Team,
+// One implementation for all shell screens (Items, Ankidex, Profile, Team,
 // Settings) — open/close, click-outside, Escape, and routing menu clicks to
 // the NavBridge via nav.open<Screen>().
 //
@@ -16,7 +16,9 @@
 
     function methodFor(screen) {
         if (!screen) return null;
-        return 'open' + screen.charAt(0).toUpperCase() + screen.slice(1);
+        return 'open' + screen.split('_')
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join('');
     }
 
     window.updateNavSwitcherUnresolvedCount = function (count) {
@@ -109,4 +111,3 @@
         });
     };
 })();
-

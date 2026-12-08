@@ -166,6 +166,7 @@ def details(qapp, tmp_path):
         "Ankimon.functions.pokedex_functions",
         "Ankimon.functions.pokemon_functions",
         "Ankimon.functions.friendship_evolution",
+        "Ankimon.functions.condition_evolutions",
         "Ankimon.functions.gui_functions",
         "Ankimon.functions.sprite_functions",
         "Ankimon.gui_entities",
@@ -188,6 +189,7 @@ def details(qapp, tmp_path):
 
     aqt_mod = types.ModuleType("aqt")
     aqt_mod.qconnect = lambda signal, func: signal.connect(func)
+    aqt_mod.mw = types.SimpleNamespace()
     sys.modules["aqt"] = aqt_mod
 
     sv = types.ModuleType("Ankimon.services")
@@ -211,8 +213,20 @@ def details(qapp, tmp_path):
     ad = types.ModuleType("Ankimon.pyobj.attack_dialog")
 
     class AttackDialog:
-        def __init__(self, attacks, new_attack):
+        # remember_attack() calls AttackDialog(attacks, new_attack, parent=mw)
+        # then schedules .raise_()/.activateWindow() for the modal event loop,
+        # and .deleteLater() in a finally (the battle-freeze fix plus cleanup).
+        def __init__(self, attacks, new_attack, parent=None):
             self.selected_attack = attacks[0]
+
+        def raise_(self):
+            pass
+
+        def activateWindow(self):
+            pass
+
+        def deleteLater(self):
+            pass
 
         def exec(self):
             return 0  # rejected by default
@@ -443,6 +457,33 @@ def test_split_returns_components_and_freshly_computed_stats(details):
     }
 
 
+@pytest.mark.parametrize(
+    ("source_size", "display_size"),
+    [((40, 80), (75, 150)), ((80, 40), (150, 75)), ((80, 80), (150, 150))],
+)
+def test_png_sprite_fits_details_label(
+    details, tmp_path, monkeypatch, source_size, display_size
+):
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QLabel
+
+    path = tmp_path / "sprite.png"
+    sprite = QPixmap(*source_size)
+    sprite.fill()
+    assert sprite.save(str(path))
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
+    header.adjustSize()
+    (label,) = [
+        label for label in header.findChildren(QLabel) if not label.pixmap().isNull()
+    ]
+    pixmap = label.pixmap()
+    assert (pixmap.width(), pixmap.height()) == display_size
+    assert pixmap.width() <= label.contentsRect().width()
+    assert pixmap.height() <= label.contentsRect().height()
+
+
 def test_stats_dict_tolerates_missing_iv_ev_keys(details):
     # Persisted records may predate full IV/EV dicts: missing keys default to 0
     # instead of raising KeyError (which the error-handler stub would surface
@@ -506,6 +547,30 @@ def test_base_path_shows_singleton_evolve_button_when_ready(details):
     assert any("Evolve into Raichu now" in b.text() for b in _buttons(header))
 
 
+def test_item_only_route_shows_requirement_without_held_item_button(details):
+    details._test_readiness.update(
+        {
+            "evolvable": True,
+            "ready": False,
+            "method": "item",
+            "evo_id": 26,
+            "evo_name": "Raichu",
+            "status_text": "Evolves into Raichu using a Thunder Stone",
+        }
+    )
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
+    assert "Evolves into Raichu using a Thunder Stone" in _labels(header)
+    assert not any("Use Evolution Item" in b.text() for b in _buttons(header))
+
+
+def test_ready_level_route_shows_item_alternative(details):
+    _make_ready(details, method="level")
+    details._test_readiness["item_status_text"] = "Evolves into Gallade using a Dawn Stone"
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
+    assert any("Evolve into Raichu now" in b.text() for b in _buttons(header))
+    assert "Evolves into Gallade using a Dawn Stone" in _labels(header)
+
+
 def test_friendship_master_toggle_hides_evolution_ui(details):
     _make_ready(details, method="friendship")
     header, _, _, _ = details.PokemonCollectionDetailsSplit(
@@ -531,6 +596,39 @@ def test_status_text_requirement_line_is_shown_when_not_ready(details):
     )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("40 friendship to evolve into Raichu" in t for t in _labels(header))
+
+
+def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
+    from PyQt6.QtWidgets import QLabel
+
+    seen = {}
+
+    def readiness(pokemon):
+        seen["evo_condition"] = pokemon["evo_condition"]
+        text = "Need to land Psyshield Bash 8 more times to evolve"
+        return {
+            **_NOT_READY,
+            "evolvable": True,
+            "method": "level",
+            "status_text": text,
+            "move_use_progress": True,
+        }
+
+    details.evolution_readiness = readiness
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(id=234, name="stantler", evo_condition=12)
+    )
+
+    assert seen["evo_condition"] == 12
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
+        header
+    )
+    evolution_label = next(
+        label
+        for label in header.findChildren(QLabel)
+        if "Need to land Psyshield Bash" in label.text()
+    )
+    assert "#008000" in evolution_label.styleSheet()
 
 
 @pytest.mark.parametrize(
@@ -706,6 +804,103 @@ def test_remember_attack_saves_via_services_db_and_refreshes(details):
     # The main pokemon mirror is kept in sync too.
     assert db.saved_main and db.saved_main[-1]["attacks"] == ["tackle", "thunderbolt"]
     assert refreshed == [True]
+
+
+def test_remember_attack_with_a_full_moveset_goes_through_the_replace_dialog(details):
+    # 4 known moves -> the "learn a 5th" path can't just append, it has to
+    # prompt AttackDialog(attacks, new_attack, parent=mw) for a replacement —
+    # the double's exec() returns 0 (rejected) by default, so the new move is
+    # discarded and the original 4 attacks are unchanged.
+    db = _FakeDB(
+        pokemon={
+            "uuid-1": {
+                "individual_id": "uuid-1",
+                "name": "pikachu",
+                "attacks": ["tackle", "thunderbolt", "quick-attack", "growl"],
+            }
+        },
+        main_pokemon={
+            "individual_id": "uuid-1",
+            "attacks": ["tackle", "thunderbolt", "quick-attack", "growl"],
+        },
+    )
+    details._test_services.db = db
+    logger = _RecorderLogger()
+
+    details.remember_attack(
+        "uuid-1",
+        ["tackle", "thunderbolt", "quick-attack", "growl"],
+        "thunder",
+        logger,
+        lambda: None,
+    )
+
+    # The dialog was declined (double's default), so the moveset is untouched
+    # rather than silently growing past 4 or swapping something unintended.
+    assert db.saved[-1]["attacks"] == ["tackle", "thunderbolt", "quick-attack", "growl"]
+
+
+def test_remember_attack_establishes_modality_before_showing_dialog(
+    details, monkeypatch
+):
+    """The fifth-move prompt must be modal before it becomes visible."""
+    events = []
+    callbacks = []
+
+    class ProbeTimer:
+        @staticmethod
+        def singleShot(interval, callback):
+            assert interval == 0
+            events.append("scheduled")
+            callbacks.append(callback)
+
+    class ModalProbeAttackDialog:
+        def __init__(self, attacks, new_attack, parent=None):
+            self.selected_attack = attacks[0]
+
+        def show(self):
+            events.append("show")
+
+        def raise_(self):
+            events.append("raise")
+
+        def activateWindow(self):
+            events.append("activate")
+
+        def exec(self):
+            events.append("exec")
+            while callbacks:
+                callbacks.pop(0)()
+            return 0
+
+        def deleteLater(self):
+            events.append("delete")
+
+    monkeypatch.setattr(details, "AttackDialog", ModalProbeAttackDialog)
+    monkeypatch.setattr(details, "QTimer", ProbeTimer, raising=False)
+    details._test_services.db = _FakeDB(
+        pokemon={
+            "uuid-1": {
+                "individual_id": "uuid-1",
+                "name": "pikachu",
+                "attacks": ["tackle", "thunderbolt", "quick-attack", "growl"],
+            }
+        },
+        main_pokemon={
+            "individual_id": "uuid-1",
+            "attacks": ["tackle", "thunderbolt", "quick-attack", "growl"],
+        },
+    )
+
+    details.remember_attack(
+        "uuid-1",
+        ["tackle", "thunderbolt", "quick-attack", "growl"],
+        "thunder",
+        _RecorderLogger(),
+        lambda: None,
+    )
+
+    assert events == ["scheduled", "exec", "raise", "activate", "delete"]
 
 
 def test_forget_attack_refuses_to_remove_last_move(details):

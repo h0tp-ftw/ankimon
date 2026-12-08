@@ -1,7 +1,10 @@
+import copy
+
 from anki.hooks import wrap
 from aqt.reviewer import Reviewer
-from aqt.utils import downArrow, tooltip, tr
+from aqt.utils import downArrow, tr
 
+from .reviewer_notifications import reviewer_tooltip as tooltip
 from .services import services
 from .singletons import (
     enemy_pokemon,
@@ -76,7 +79,14 @@ def cycle_team_pokemon():
     global _team_cycle_index, _team_cycle_pokemon_ids
 
     try:
-        from .functions.update_main_pokemon import save_main_pokemon
+        from .functions.update_main_pokemon import (
+            _apply_loaded_hp,
+        )
+        from .functions.hp_recovery import (
+            USER_ACTION_WAIT_MS,
+            credit_rest,
+            swap_heals,
+        )
 
         cycle_count = _team_cycle_count()
         if cycle_count <= 1:
@@ -106,6 +116,15 @@ def cycle_team_pokemon():
         if not pokemon_data or not pokemon_data.get("id"):
             tooltip("Invalid pokemon data")
             return
+        if str(active_id) == str(next_id):
+            return
+        # The incoming Pokémon has been resting on the bench.
+        pokemon_data = credit_rest(
+            services.db,
+            pokemon_data,
+            getattr(services, "logger", None),
+            getattr(services, "settings", None),
+        )
 
         try:
             from .functions.pokedex_functions import (
@@ -128,12 +147,45 @@ def cycle_team_pokemon():
                 return
             pokemon_data["base_stats"] = base_stats
 
-            main_pokemon.update_stats(**pokemon_data)
-            main_pokemon.max_hp = main_pokemon.calculate_max_hp()
-            main_pokemon.hp = main_pokemon.max_hp
-            main_pokemon.reset_bonuses()
+            # The mutable main singleton is about to represent another
+            # individual. The pending faint belongs to the previous one.
+            from .battle_loop import (
+                _cancel_main_faint_deferral,
+                mark_swap_turn_lost,
+                outgoing_hp_for_swap,
+                publish_active_hp,
+            )
 
-            save_main_pokemon(main_pokemon)
+            outgoing_id = getattr(main_pokemon, "individual_id", None)
+            if outgoing_id and services.db.get_main_pokemon():
+                if not services.db.update_pokemon_current_hp(
+                    str(outgoing_id),
+                    outgoing_hp_for_swap(main_pokemon),
+                    wait_ms=USER_ACTION_WAIT_MS,
+                ):
+                    tooltip("Could not save the active Pokémon; switch cancelled.")
+                    return
+
+            incoming = copy.copy(main_pokemon)
+            incoming.update_stats(**pokemon_data)
+            # Apply the incoming row's saved HP to the runtime battle object.
+            _apply_loaded_hp(incoming, pokemon_data)
+            if swap_heals(getattr(services, "settings", None)):
+                # Classic swap rule: the incoming Pokémon arrives fully healed.
+                incoming.hp = incoming.current_hp = incoming.max_hp
+            incoming.reset_bonuses()
+
+            # to_dict() carries no rest clock, so the save keeps the stored one.
+            # Starting a new clock here would drop the part of an HP this
+            # Pokémon has already rested for.
+            if not services.db.save_main_pokemon(incoming.to_dict()):
+                tooltip("Could not save the selected Pokémon; switch cancelled.")
+                return
+            _cancel_main_faint_deferral()
+            main_pokemon.__dict__.update(incoming.__dict__)
+            # Swapping straight back returns to a battle that kept the old HP.
+            publish_active_hp(main_pokemon)
+            mark_swap_turn_lost()
         except Exception as e:
             print(f"Error updating pokemon: {e}")
             tooltip(f"Error switching pokemon: {e}")
@@ -147,7 +199,16 @@ def cycle_team_pokemon():
 
         pkmn_name = pokemon_data.get("nickname") or pokemon_data.get("name", "Unknown")
         pkmn_level = pokemon_data.get("level", "?")
-        switch_msg = f"Switched to {pkmn_name}! LVL: {pkmn_level}"
+        # main_pokemon now holds the switched-in Pokémon (update_stats above), so
+        # its display_name gives the localized species / regional-form name and
+        # honours a genuinely custom nickname.
+        display_name = getattr(main_pokemon, "display_name", None) or pkmn_name
+        try:
+            switch_msg = services.translator.translate(
+                "switched_pokemon", pokemon_name=display_name, level=pkmn_level
+            )
+        except Exception:
+            switch_msg = f"Switched to {display_name}! Lv. {pkmn_level}"
 
         # The HUD refresh above only repaints the bottom-of-reviewer bars —
         # the separate Ankimon Window popup has its own sprite/name label and
@@ -186,21 +247,9 @@ def set_collected_ids(ids):
 
 def catch_shortcut_function():
     if enemy_pokemon.hp < 1:
-        catch_pokemon(
-            enemy_pokemon,
-            ankimon_tracker_obj,
-            logger,
-            "",
-            _collected_pokemon_ids,
-            achievements,
-        )
-        new_pokemon(
-            enemy_pokemon,
-            get_test_window(),
-            ankimon_tracker_obj,
-            reviewer_obj,
-            update_hud=True,
-        )
+        from .hook_registry import CatchPokemonHook
+
+        CatchPokemonHook(_collected_pokemon_ids)
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
@@ -212,21 +261,9 @@ def catch_shortcut_function():
 
 def defeat_shortcut_function():
     if enemy_pokemon.hp < 1:
-        kill_pokemon(
-            main_pokemon,
-            enemy_pokemon,
-            get_evo_window(),
-            logger,
-            achievements,
-            trainer_card,
-        )
-        new_pokemon(
-            enemy_pokemon,
-            get_test_window(),
-            ankimon_tracker_obj,
-            reviewer_obj,
-            update_hud=True,
-        )
+        from .hook_registry import DefeatPokemonHook
+
+        DefeatPokemonHook()
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message

@@ -27,7 +27,10 @@ from aqt import mw
 from aqt.theme import theme_manager
 from ..services import services
 from ..utils import is_alive
-from .settings import HUD_TOGGLE_AUTO_SYNC_KEYS
+from .settings import (
+    GIF_TOGGLE_AUTO_SYNC_KEYS,
+    HUD_TOGGLE_AUTO_SYNC_KEYS,
+)
 
 
 # create_rounded_pixmap function remains the same
@@ -61,6 +64,7 @@ class SettingsWindow(QMainWindow):
         self.setMaximumHeight(900)
         self.parent = mw
         self.explicit_hud_toggle_overrides = set()
+        self.explicit_gif_toggle_overrides = set()
 
         self.descriptions = self.load_descriptions()
         self.friendly_names = self.load_friendly_names()
@@ -71,6 +75,9 @@ class SettingsWindow(QMainWindow):
         self.searchable_settings = []
         self.title_buttons = {}  # To store references to title buttons
         self.input_widgets = {}  # To store references to input widgets
+        self.setting_label_widgets = {}
+        self.setting_description_widgets = {}
+        self.setting_control_widgets = {}
 
         self.setup_ui()
 
@@ -229,6 +236,8 @@ class SettingsWindow(QMainWindow):
         description_label.setMaximumWidth(self.width() - 50)
         layout.addWidget(label)
         layout.addWidget(description_label)
+        self.setting_label_widgets[key] = label
+        self.setting_description_widgets[key] = description_label
         created_widgets.extend([label, description_label])
 
         if key == "misc.active_region":
@@ -280,11 +289,24 @@ class SettingsWindow(QMainWindow):
                 button_group.buttonClicked.connect(
                     lambda _, hud_key=key: self._on_hud_toggle_clicked(hud_key)
                 )
+            if key in GIF_TOGGLE_AUTO_SYNC_KEYS:
+                button_group.buttonClicked.connect(
+                    lambda _, gif_key=key: self._on_gif_toggle_clicked(gif_key)
+                )
+            if key == "gui.gif_in_collection":
+                button_group.buttonClicked.connect(
+                    lambda *_args: self._on_gif_master_toggle_clicked()
+                )
+            if key == "gui.hud_styling":
+                button_group.buttonClicked.connect(
+                    lambda *_args: self._update_hud_styling_dependent_settings()
+                )
             h_layout.addWidget(true_radio)
             h_layout.addWidget(false_radio)
             layout.addWidget(radio_container)
             created_widgets.append(radio_container)
             self.input_widgets[key] = button_group
+            self.setting_control_widgets[key] = radio_container
         elif isinstance(value, (int, str, float)):
             line_edit = QLineEdit(str(value))
             # Mask the API Key field if it's ever rendered in the legacy window
@@ -353,9 +375,8 @@ class SettingsWindow(QMainWindow):
                 "subgroups": {
                     "Technical Settings": {
                         "settings": [
-                            "SSH Access",
+                            "Allow Background Checks",
                             "Prevent Ankimon News on Startup",
-                            "AnkiWeb Sync",
                             "Developer Mode",
                         ]
                     },
@@ -370,6 +391,8 @@ class SettingsWindow(QMainWindow):
             "Battle": {
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                     "Always Catch: Legendary",
                     "Always Catch: Mythical",
@@ -380,7 +403,11 @@ class SettingsWindow(QMainWindow):
                     "Always Catch: Regional Form",
                     "Cards per Round",
                     "Review Based Damage",
+                    "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
                     "Friendship & Time Evolution",
+                    "Count Misses for Move Evolutions",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
                 ],
@@ -403,10 +430,9 @@ class SettingsWindow(QMainWindow):
             },
             "Styling": {
                 "settings": [
-                    "Styling in Reviewer",
                     "Team Overview in Deck Overview",
                     "Animate Time",
-                    "Show GIFs in Collection",
+                    "Show GIFs Across Ankimon",
                     "Animated Sprites in Ankimon Window",
                     "Show Sprites Across Ankimon",
                 ]
@@ -416,12 +442,14 @@ class SettingsWindow(QMainWindow):
                     "Show Main Pokémon in Reviewer",
                     "Hide HUD on Reviewer Startup",
                     "Show Pokémon Buttons",
+                    "Show Reviewer Pop-Ups",
                     "Message Box Display Time",
                     "HP Bar Thickness",
                     "Reviewer Image as GIF",
                     "View Main Pokémon Front",
                     "XP Bar Location",
                     "Pop-Up on Defeat",
+                    "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
                 ],
                 "subgroups": {
@@ -430,6 +458,7 @@ class SettingsWindow(QMainWindow):
                             "Show Player Sprite",
                             "Show Enemy Sprite",
                             "Show XP Progress Bar",
+                            "Show XP Values",
                             "Show HP Bars",
                             "Show HP Text",
                             "Show Pokémon ID",
@@ -437,13 +466,14 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Status Badge",
-                            "Show Pokeball Icon",
+                            "Show Pokéball Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",
                             "Show Text Message Box in Reviewer",
+                            "Styling",
                         ]
                     }
-                }
+                },
             },
             "Sound": {
                 "settings": [
@@ -544,6 +574,7 @@ class SettingsWindow(QMainWindow):
         save_button.setToolTip("Click to save your settings.")
         save_button.clicked.connect(self.on_save)
         layout.addWidget(save_button)
+        self._update_hud_styling_dependent_settings()
 
     def show_window(self):
         self._apply_stylesheet()
@@ -576,6 +607,7 @@ class SettingsWindow(QMainWindow):
         region_combo = self.input_widgets.get("misc.active_region")
         if region_combo is not None:
             self._refresh_region_dropdown(region_combo)
+        self._update_hud_styling_dependent_settings()
 
     def _refresh_live_windows(self):
         """Refresh native Ankimon windows that depend on sprite visibility."""
@@ -621,9 +653,7 @@ class SettingsWindow(QMainWindow):
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):
-                show_sprites = self.config.get(
-                    "gui.show_sprites_across_ankimon", True
-                )
+                show_sprites = self.config.get("gui.show_sprites_across_ankimon", True)
                 # The web shell exposes refresh_content() to rebuild its UI
                 # based on the current sprite setting.
                 if hasattr(items_web, "refresh_content"):
@@ -660,6 +690,54 @@ class SettingsWindow(QMainWindow):
         # Track explicit HUD toggle changes so the autosync rule does not
         # override a user choice made in the same save transaction.
         self.explicit_hud_toggle_overrides.add(key)
+
+    def _on_gif_toggle_clicked(self, key):
+        self.explicit_gif_toggle_overrides.add(key)
+
+    def _on_gif_master_toggle_clicked(self):
+        self.explicit_gif_toggle_overrides.clear()
+        master = self.input_widgets.get("gui.gif_in_collection")
+        dependent = self.input_widgets.get("gui.reviewer_image_gif")
+        if not isinstance(master, QButtonGroup) or not isinstance(
+            dependent, QButtonGroup
+        ):
+            return
+        selected = dependent.button(1 if master.checkedId() == 1 else 0)
+        if selected is not None:
+            selected.setChecked(True)
+
+    def _update_hud_styling_dependent_settings(self):
+        styling_group = self.input_widgets.get("gui.hud_styling")
+        styling_enabled = (
+            styling_group.checkedId() == 1
+            if isinstance(styling_group, QButtonGroup)
+            else bool(self.config.get("gui.hud_styling", True))
+        )
+
+        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars"):
+            for button in getattr(self.input_widgets.get(key), "buttons", lambda: [])():
+                button.setEnabled(styling_enabled)
+            for widgets in (
+                self.setting_label_widgets.get(key),
+                self.setting_description_widgets.get(key),
+                self.setting_control_widgets.get(key),
+            ):
+                if widgets is not None:
+                    widgets.setEnabled(styling_enabled)
+
+        captured_label = (
+            "Show Pokéball Icon" if styling_enabled else "Show Captured State"
+        )
+        label = self.setting_label_widgets.get("gui.hud_owned_indicator")
+        if label is not None:
+            label.setText(captured_label)
+        for setting in self.searchable_settings:
+            if label in setting["widgets"]:
+                setting["friendly_name"] = captured_label
+
+        search_bar = getattr(self, "search_bar", None)
+        if search_bar is not None and search_bar.text():
+            self._on_search_changed(search_bar.text())
 
     def _refresh_region_dropdown(self, combo):
         region_to_gen = {
@@ -867,6 +945,7 @@ class SettingsWindow(QMainWindow):
         # This avoids overwriting manual overrides when the Show Sprites setting
         # also triggers automatic sync behavior.
         explicit_overrides = set(self.explicit_hud_toggle_overrides)
+        explicit_overrides.update(self.explicit_gif_toggle_overrides)
 
         # Only persist if there are actual changes
         changed = any(
@@ -877,6 +956,7 @@ class SettingsWindow(QMainWindow):
         if changed:
             self.save_config_callback(working_config, explicit_overrides)
             self.explicit_hud_toggle_overrides.clear()
+            self.explicit_gif_toggle_overrides.clear()
             # Reload the final config state from the live settings object
             self.config = self.load_config()
             self._refresh_widgets()
@@ -906,6 +986,7 @@ class SettingsWindow(QMainWindow):
             # Emit a shared settings-change notification for diagnostics only.
             try:
                 from ..events import events
+
                 # Pass a detached copy so buffered events retain values from each save
                 events.emit("settings_changed", config=dict(self.config))
             except Exception as e:
@@ -945,7 +1026,9 @@ class SettingsWindow(QMainWindow):
                     [f"{key}: {value}" for key, value in friendly_changed.items()]
                 )
                 QMessageBox.information(
-                    self, "Settings Saved", "Your settings have been saved successfully."
+                    self,
+                    "Settings Saved",
+                    "Your settings have been saved successfully.",
                 )
                 QMessageBox.information(
                     self, "Config changes", f"Changed settings:\n{changed_message}"
@@ -959,4 +1042,5 @@ class SettingsWindow(QMainWindow):
         else:
             # Clear stale HUD override keys when the user restores a toggle before saving
             self.explicit_hud_toggle_overrides.clear()
+            self.explicit_gif_toggle_overrides.clear()
             QMessageBox.information(self, "No Changes", "No settings were changed.")

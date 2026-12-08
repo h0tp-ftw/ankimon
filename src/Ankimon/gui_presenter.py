@@ -12,28 +12,132 @@ never be imported headless. See :mod:`Ankimon.ui_port` for the contract.
 
 from __future__ import annotations
 
-from aqt.qt import QDialog
+from aqt import mw
+from aqt.qt import QDialog, QTimer
 from aqt.utils import showInfo, showWarning
 
 from .classes.choose_move_dialog import MoveSelectionDialog
 from .pyobj.attack_dialog import AttackDialog
+from .pyobj.moveset_dialog import MovesetDialog
 from .pyobj.error_handler import show_warning_with_traceback
 
 
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
+    def get_evolution_window(self):
+        from .singletons import get_evo_window
+
+        return get_evo_window()
+
+    def run_on_main(self, callback):
+        """Run ``callback`` on the GUI thread (e.g. after a worker commits)."""
+        mw.taskman.run_on_main(callback)
+
+    def confirm_ev_reset(self, pokemon_name, evs):
+        from aqt.qt import QApplication, QMessageBox, Qt
+
+        labels = {
+            "hp": "HP", "atk": "Attack", "def": "Defense",
+            "spa": "Sp. Attack", "spd": "Sp. Defense", "spe": "Speed",
+        }
+        spread = ", ".join(
+            f"{evs[key]} {label}" for key, label in labels.items() if evs.get(key)
+        )
+        dialog = QMessageBox(QApplication.activeWindow() or mw)
+        dialog.setWindowTitle("Fresh-Start Mochi")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Reset {pokemon_name}’s EVs to zero?")
+        dialog.setInformativeText(f"This removes {spread} and uses one Fresh-Start Mochi.")
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        reset = dialog.addButton("Reset EVs", QMessageBox.ButtonRole.AcceptRole)
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+        try:
+            dialog.exec()
+            return dialog.clickedButton() == reset
+        finally:
+            dialog.deleteLater()
+
     def choose_move(self, attacks):
-        dialog = MoveSelectionDialog(list(attacks))
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_move:
-            return dialog.selected_move
-        return None
+        attacks = list(attacks)
+        if not attacks:
+            # A zero-row modal has nothing to select and nothing to explain, so
+            # never open one: the caller already falls back to its own move when
+            # this returns None.
+            return None
+        # Parent to mw and force it to the front: a parentless QDialog can
+        # spawn behind the main Anki window (or the Ankimon battle popup)
+        # with no taskbar/focus cue on some window managers — exec() still
+        # blocks the calling turn on it, so the battle silently freezes with
+        # nothing in the logs, since nothing actually failed; the dialog is
+        # just invisible. (finding: turns stopped advancing despite correct
+        # review answers, with controls.allow_to_choose_moves enabled.)
+        dialog = MoveSelectionDialog(attacks, parent=mw)
+        # Let exec() establish modality and show the dialog first, then raise
+        # and activate it on the next event-loop iteration so it cannot appear
+        # behind the Anki/battle windows.
+        QTimer.singleShot(
+            0,
+            lambda: (
+                dialog.raise_(),
+                dialog.activateWindow(),
+            ),
+        )
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_move:
+                return dialog.selected_move
+            return None
+        finally:
+            dialog.deleteLater()
 
     def choose_attack_to_replace(self, attacks, new_attack):
-        dialog = AttackDialog(list(attacks), new_attack)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            return dialog.selected_attack
-        return None
+        dialog = AttackDialog(list(attacks), new_attack, parent=mw)
+        QTimer.singleShot(
+            0,
+            lambda: (
+                dialog.raise_(),
+                dialog.activateWindow(),
+            ),
+        )
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                return dialog.selected_attack
+            return None
+        finally:
+            dialog.deleteLater()
+
+    def choose_moveset(self, pokemon_name, attacks, new_attacks):
+        """Show :class:`MovesetDialog` and return the user's choice.
+
+        Parameters
+        ----------
+        pokemon_name : str
+            Display name of the Pokemon learning the moves.
+        attacks : Sequence[str]
+            Raw move ids the Pokemon currently knows.
+        new_attacks : Sequence[str]
+            Raw move ids newly available from the levels just gained.
+
+        Returns
+        -------
+        list of str or None
+            The chosen moveset, or None if the user kept the current moves.
+        """
+        dialog = MovesetDialog(pokemon_name, list(attacks), list(new_attacks), parent=mw)
+        QTimer.singleShot(
+            0,
+            lambda: (
+                dialog.raise_(),
+                dialog.activateWindow(),
+            ),
+        )
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                return dialog.selected_moves
+            return None
+        finally:
+            dialog.deleteLater()
 
     def notify(self, level, message):
         if level == "warning":

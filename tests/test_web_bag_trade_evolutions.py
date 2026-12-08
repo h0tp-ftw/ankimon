@@ -242,6 +242,58 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
     assert choices[gloom["individual_id"]].get("e") == 1
 
 
+@pytest.mark.parametrize(
+    "name,prevo_id,evolved_id,item",
+    [
+        ("Kadabra", 64, 65, "linking-cord"),
+        ("Machoke", 67, 68, "linking-cord"),
+        ("Graveler", 75, 76, "linking-cord"),
+        ("Graveler-Alola", 10110, 10111, "linking-cord"),
+        ("Haunter", 93, 94, "linking-cord"),
+        ("Boldore", 525, 526, "linking-cord"),
+        ("Gurdurr", 533, 534, "linking-cord"),
+        ("Phantump", 708, 709, "linking-cord"),
+        ("Pumpkaboo", 710, 711, "linking-cord"),
+        ("Pumpkaboo-Small", 10027, 10030, "linking-cord"),
+        ("Pumpkaboo-Large", 10028, 10031, "linking-cord"),
+        ("Pumpkaboo-Super", 10029, 10032, "linking-cord"),
+    ],
+)
+def test_remapped_item_evolutions_are_offered(
+    shop_obj, name, prevo_id, evolved_id, item
+):
+    """Include regional forms and every Pumpkaboo size."""
+    assert (
+        shop_obj.check_evolution_by_item(
+            prevo_id, shop_obj.return_id_for_item_name(item)
+        )
+        == evolved_id
+    )
+    mon = _pokemon(name, prevo_id)
+    unrelated = _pokemon("Pikachu", 25)
+    choices = _choices(shop_obj, [mon, unrelated], item)
+    assert choices[mon["individual_id"]].get("e") == 1
+    assert "e" not in choices[unrelated["individual_id"]]
+    wrong_item = "oval-stone" if item == "linking-cord" else "linking-cord"
+    assert "e" not in _choices(shop_obj, [mon], wrong_item)[mon["individual_id"]]
+
+
+def test_happiny_oval_stone_is_day_only(shop_obj):
+    happiny = _pokemon("Happiny", 440)
+    item_id = shop_obj.return_id_for_item_name("oval-stone")
+    pokedex_functions = importlib.import_module("Ankimon.functions.pokedex_functions")
+
+    with patch.object(pokedex_functions, "get_time_of_day", return_value="day"):
+        assert shop_obj.check_evolution_by_item(440, item_id) == 113
+        day_choices = _choices(shop_obj, [happiny], "oval-stone")
+        assert day_choices[happiny["individual_id"]].get("e") == 1
+
+    with patch.object(pokedex_functions, "get_time_of_day", return_value="night"):
+        assert shop_obj.check_evolution_by_item(440, item_id) is None
+        night_choices = _choices(shop_obj, [happiny], "oval-stone")
+        assert "e" not in night_choices[happiny["individual_id"]]
+
+
 def test_wrong_item_is_not_offered(shop_obj):
     """Eligibility is still per-item: Rhydon does not evolve with a Leaf Stone."""
     rhydon = _pokemon("Rhydon", 112)
@@ -256,6 +308,82 @@ def test_species_without_an_item_evolution_is_not_offered(shop_obj):
     choices = _choices(shop_obj, [pikachu], "protector")
 
     assert "e" not in choices[pikachu["individual_id"]]
+
+
+@pytest.mark.parametrize("language,species_name", [(9, "Pikachu"), (1, "ピカチュウ")])
+def test_custom_nickname_keeps_a_separate_searchable_species(
+    shop_obj, language, species_name
+):
+    mon = _pokemon("pikachu", 25)
+    mon["nickname"] = "  Sparky  "
+    stub_services = _stub_services([mon])
+    stub_services.settings = types.SimpleNamespace(
+        get=lambda key, default=None: language if key == "misc.language" else default
+    )
+    with patch.object(shop_obj, "services", stub_services):
+        choice = shop_obj.AnkimonItemsWeb.get_pokemon_choices(_StubHost())["choices"][0]
+
+    assert choice["n"] == species_name
+    assert choice["nk"] == "Sparky"
+    if language == 1:
+        assert choice["a"] == "pikachu"
+    else:
+        assert "a" not in choice
+
+
+@pytest.mark.parametrize("nickname", ["", "PIKACHU", "ピカチュウ"])
+def test_default_nicknames_do_not_override_localized_species(shop_obj, nickname):
+    mon = _pokemon("pikachu", 25)
+    mon["nickname"] = nickname
+    stub_services = _stub_services([mon])
+    stub_services.settings = types.SimpleNamespace(
+        get=lambda key, default=None: 1 if key == "misc.language" else default
+    )
+    with patch.object(shop_obj, "services", stub_services):
+        choice = shop_obj.AnkimonItemsWeb.get_pokemon_choices(_StubHost())["choices"][0]
+
+    assert choice["n"] == "ピカチュウ"
+    assert choice["a"] == "pikachu"
+    assert "nk" not in choice
+
+
+@pytest.mark.parametrize(
+    "internal_name,pokedex_id,english_name,localized_name",
+    [
+        ("wooperpaldea", 10253, "Paldean Wooper", "パルデアウパー"),
+        ("mrmime", 122, "Mr. Mime", "バリヤード"),
+    ],
+)
+@pytest.mark.parametrize("language", [1, 9])
+@pytest.mark.parametrize("has_default_nickname", [False, True])
+def test_formatted_english_species_remains_searchable(
+    shop_obj,
+    internal_name,
+    pokedex_id,
+    english_name,
+    localized_name,
+    language,
+    has_default_nickname,
+):
+    mon = _pokemon(internal_name, pokedex_id)
+    mon["nickname"] = english_name if has_default_nickname else ""
+    stub_services = _stub_services([mon])
+    stub_services.settings = types.SimpleNamespace(
+        get=lambda key, default=None: language if key == "misc.language" else default
+    )
+    with patch.object(shop_obj, "services", stub_services):
+        choice = shop_obj.AnkimonItemsWeb.get_pokemon_choices(_StubHost())["choices"][0]
+
+    assert choice["n"] == (localized_name if language == 1 else english_name)
+    # The browser searches this combined species/alias text verbatim, so both
+    # ordinary formatted English and internal-name queries must still match.
+    searchable = f"{choice['n']} {choice.get('a', '')}".lower()
+    assert internal_name.lower() in searchable
+    assert english_name.lower() in searchable
+    assert choice["a"] == (
+        f"{internal_name} {english_name}" if language == 1 else internal_name
+    )
+    assert "nk" not in choice
 
 
 @pytest.mark.parametrize("prevo_name,prevo_id,item_identifier", TRADE_ITEM_SPECIES)

@@ -19,9 +19,8 @@ GROUPS = [
             {
                 "label": "Technical Settings",
                 "settings": [
-                    "SSH Access",
+                    "Allow Background Checks",
                     "Prevent Ankimon News on Startup",
-                    "AnkiWeb Sync",
                     "Developer Mode",
                 ],
             },
@@ -42,6 +41,8 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                 ],
                 "chip_group": {
@@ -53,12 +54,12 @@ GROUPS = [
                     ),
                     "keys": [
                         ("battle.auto_catch_legendary", "Legendary"),
-                        ("battle.auto_catch_mythical",  "Mythical"),
-                        ("battle.auto_catch_ultra",     "Ultra Beast"),
-                        ("battle.auto_catch_starter",   "Starter"),
-                        ("battle.auto_catch_mega",      "Mega"),
-                        ("battle.auto_catch_gmax",      "Gigantamax"),
-                        ("battle.auto_catch_regional",  "Regional Form"),
+                        ("battle.auto_catch_mythical", "Mythical"),
+                        ("battle.auto_catch_ultra", "Ultra Beast"),
+                        ("battle.auto_catch_starter", "Starter"),
+                        ("battle.auto_catch_mega", "Mega"),
+                        ("battle.auto_catch_gmax", "Gigantamax"),
+                        ("battle.auto_catch_regional", "Regional Form"),
                     ],
                 },
             },
@@ -67,8 +68,36 @@ GROUPS = [
                 "settings": [
                     "Cards per Round",
                     "Review Based Damage",
+                    "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
+                    "Friendship & Time Evolution",
+                    "Count Misses for Move Evolutions",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
+                    {
+                        "key": "trainer.xp_share_mode",
+                        "label": "XP Share Mode",
+                        "description": (
+                            "Choose how XP Share splits experience:<br>"
+                            "• <strong>Classic</strong>: pick one team member as the XP Share holder — "
+                            "it splits each battle's XP 50/50 with your active Pokémon (pre-Gen-6 item behavior).<br>"
+                            "• <strong>ORAS-Style</strong>: your active Pokémon keeps its full, un-reduced XP, "
+                            "and your WHOLE active team also earns that same full amount — no holder to pick, "
+                            "just turn it on (Gen 6+ Key Item behavior)."
+                        ),
+                        "type": "select",
+                        "options": [
+                            {
+                                "value": "classic",
+                                "label": "Classic (50/50 split, choose a holder)",
+                            },
+                            {
+                                "value": "oras",
+                                "label": "ORAS-Style (whole team, full XP)",
+                            },
+                        ],
+                    },
                 ],
             },
             {
@@ -92,10 +121,9 @@ GROUPS = [
     {
         "label": "Styling",
         "settings": [
-            "Styling in Reviewer",
             "Team Overview in Deck Overview",
             "Animate Time",
-            "Show GIFs in Collection",
+            "Show GIFs Across Ankimon",
             "Animated Sprites in Ankimon Window",
             "Show Sprites Across Ankimon",
         ],
@@ -106,12 +134,14 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Show Reviewer Pop-Ups",
             "Message Box Display Time",
             "HP Bar Thickness",
             "Reviewer Image as GIF",
             "View Main Pokémon Front",
             "XP Bar Location",
             "Pop-Up on Defeat",
+            "Pop-Up on Special Encounter",
             "Pop-Up on Item Receive",
         ],
         "chip_group": {
@@ -121,6 +151,7 @@ GROUPS = [
                 ("gui.hud_player_sprite", "Player Sprite"),
                 ("gui.hud_enemy_sprite", "Enemy Sprite"),
                 ("gui.hud_xp_bar", "XP Progress Bar"),
+                ("gui.hud_xp_values", "XP Values"),
                 ("gui.hud_hp_bars", "HP Bars"),
                 ("gui.hud_hp_text", "HP Values"),
                 ("gui.hud_pokemon_id", "Pokémon ID"),
@@ -128,10 +159,11 @@ GROUPS = [
                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                 ("gui.hud_pokemon_name", "Pokémon Name"),
                 ("gui.hud_status_badge", "Status Badge"),
-                ("gui.hud_owned_indicator", "Pokeball Icon"),
+                ("gui.hud_owned_indicator", "Pokéball Icon"),
                 ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
                 ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
                 ("gui.reviewer_text_message_box", "Battle Log"),
+                ("gui.hud_styling", "Styling"),
             ],
         },
     },
@@ -200,19 +232,15 @@ GROUPS = [
                 "type": "select",
                 "options": [
                     {"value": "manual", "label": "Manual"},
-                    {"value": "auto", "label": "Auto-Resolve"}
-                ]
-            }
-        ]
+                    {"value": "auto", "label": "Auto-Resolve"},
+                ],
+            },
+        ],
     },
     {
         "label": "Leaderboard",
-        "settings": [
-            "Enable Leaderboard Sync",
-            "Username",
-            "API Key"
-        ]
-    }
+        "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+    },
 ]
 
 

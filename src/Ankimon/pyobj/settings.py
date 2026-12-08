@@ -4,9 +4,16 @@ import shutil
 from pathlib import Path
 from ..resources import user_path
 from ..services import services
+from ..functions.hp_recovery import regenerates
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
+    # Smart Battle: strongest move + best team member per new wild Pokémon.
+    # Applies the same 50% XP penalty as Allow Choosing Moves.
+    "battle.smart_battle": False,
+    # Smart Battle level balancing: only send out team members within this
+    # many levels of the lowest one. 0 = off.
+    "battle.team_level_gap": 5,
     "battle.auto_catch_legendary": True,
     "battle.auto_catch_mythical": True,
     "battle.auto_catch_ultra": True,
@@ -19,7 +26,11 @@ DEFAULT_CONFIG = {
     "battle.daily_average": 100,
     "battle.card_max_time": 60,
     "battle.review_based_damage": True,
+    "battle.ignore_learning_cards": False,
+    "battle.heal_on_swap": False,
+    "battle.hp_regeneration": True,
     "evolution.friendship_time_enabled": True,
+    "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,
@@ -33,13 +44,16 @@ DEFAULT_CONFIG = {
     "controls.allow_to_choose_moves": False,
     "gui.animate_time": True,
     "gui.gif_in_collection": True,
+    "gui.gif_mode_override": False,
     "gui.gif_in_ankimon_window": False,
     "gui.show_sprites_across_ankimon": True,
-    "gui.styling_in_reviewer": True,
+    "gui.hud_styling": True,
     "gui.pop_up_dialog_message_on_defeat": False,
+    "gui.pop_up_dialog_message_on_encounter": False,
     "gui.pop_up_dialog_message_on_item": True,
     "gui.review_hp_bar_thickness": 2,
-    "gui.reviewer_image_gif": False,
+    "gui.reviewer_image_gif": True,
+    "gui.show_reviewer_popups": True,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
@@ -50,6 +64,7 @@ DEFAULT_CONFIG = {
     "gui.hud_player_sprite": True,
     "gui.hud_enemy_sprite": True,
     "gui.hud_xp_bar": True,
+    "gui.hud_xp_values": False,
     "gui.hud_hp_bars": True,
     "gui.hud_hp_text": True,
     "gui.hud_pokemon_id": True,
@@ -78,7 +93,6 @@ DEFAULT_CONFIG = {
     "misc.language": 9,
     "misc.ssh": True,
     "misc.leaderboard": False,
-    "misc.ankiweb_sync": False,
     "misc.YouShallNotPass_Ankimon_News": False,
     "misc.show_tip_on_startup": True,  # Added default for Tip of the Day
     "misc.discord_rich_presence": False,
@@ -88,6 +102,12 @@ DEFAULT_CONFIG = {
     "trainer.sprite": "ash",
     "trainer.id": 0,
     "trainer.cash": 0,
+    # "classic" = pre-Gen-6 behavior: one chosen holder splits XP 50/50 with
+    # the active Pokémon. "oras" = Gen 6+ Key Item behavior: the active
+    # Pokémon keeps full XP and the whole active team also earns a full
+    # share, no holder to pick. Defaults to "classic" so existing saves keep
+    # their current behavior until the player opts in.
+    "trainer.xp_share_mode": "classic",
     "trainer.cash_reward_amount": 40,
     "trainer.cash_reward_interval": 10,
     "trainer.cash_earned_today": 0,
@@ -113,6 +133,11 @@ HUD_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
+)
+
+GIF_TOGGLE_AUTO_SYNC_KEYS = (
+    "gui.reviewer_image_gif",
+    "ankidex.spriteMode",
 )
 
 
@@ -193,12 +218,44 @@ class Settings:
             if default is None and config.get(key) == "None":
                 config[key] = None
 
+        # gui.styling_in_reviewer was renamed to gui.hud_styling when the
+        # setting moved into the HUD Element Toggles group. Carry the stored
+        # value across once; the new key is authoritative from then on, so a
+        # legacy row that somehow reappears can never overwrite it.
+        styling_migrated = "gui.styling_in_reviewer" in config
+        if styling_migrated:
+            legacy_styling = config.pop("gui.styling_in_reviewer")
+            config.setdefault("gui.hud_styling", legacy_styling)
+
         # Ensure all default settings are present. A stored value of ``None``
         # is treated as "unset" and reseeded from the DEFAULT_CONFIG value —
         # except for keys whose schema default is itself None: reseeding those
         # would flag the config as modified (and rewrite it to the DB) on
         # every single load.
-        modified = False
+        legacy_sprite_mode_migrated = (
+            "ankidex.spriteMode" not in config and "pokedex_v2.spriteMode" in config
+        )
+        if legacy_sprite_mode_migrated:
+            config["ankidex.spriteMode"] = config["pokedex_v2.spriteMode"]
+
+        gif_mode_override_migrated = (
+            "gui.gif_mode_override" not in config and "ankidex.spriteMode" in config
+        )
+        if gif_mode_override_migrated:
+            config["gui.gif_mode_override"] = True
+
+        modified = (
+            styling_migrated
+            or legacy_sprite_mode_migrated
+            or gif_mode_override_migrated
+        )
+        # A profile that stored the collection GIF choice but never a reviewer
+        # one must not pick up the (now True) reviewer default against it.
+        if config.get("gui.reviewer_image_gif") is None and isinstance(
+            config.get("gui.gif_in_collection"), bool
+        ):
+            config["gui.reviewer_image_gif"] = config["gui.gif_in_collection"]
+            modified = True
         for key in DEFAULT_CONFIG:
             if key not in config or (
                 config[key] is None and DEFAULT_CONFIG[key] is not None
@@ -208,9 +265,27 @@ class Settings:
 
         if modified:
             # Persist schema/default migration without triggering behavioral
-            # side effects such as HUD autosync. Existing user HUD preferences
-            # must survive the introduction of a new master visibility key.
-            self.save_config(config, apply_hud_autosync=False)
+            # side effects such as visibility autosync. Existing user HUD and
+            # GIF preferences must survive newly introduced master keys.
+            self.save_config(config, apply_visibility_autosync=False)
+
+        # Drop the renamed key's row, but only once gui.hud_styling is really
+        # in the store. save_all_config upserts and never deletes, so a row left
+        # behind is read back on every load: it would re-seed the migration
+        # forever and revert the user's own Styling choice at every startup.
+        # save_config swallows a failed DB write, though, so "it returned" is
+        # not "it persisted" — deleting on a failed save would destroy the
+        # stored value outright, where leaving the row simply retries the
+        # migration on the next load.
+        if styling_migrated and services.db is not None:
+            try:
+                if services.db.get_config_value("gui.hud_styling") is not None:
+                    services.db.delete_config_value("gui.styling_in_reviewer")
+            except Exception as e:
+                print(
+                    "Ankimon: Failed to delete legacy config key "
+                    f"'gui.styling_in_reviewer': {e}"
+                )
 
         # Preserve the identity of ``self.config`` across (re)loads: external
         # holders of the dict keep observing updates instead of a stale rebind.
@@ -226,6 +301,7 @@ class Settings:
         """Apply type coercion to config values that need to be integers."""
         keys_to_coerce_to_int = [
             "battle.automatic_battle",
+            "battle.team_level_gap",
             "battle.daily_average",
             "gui.reviewer_text_message_box_time",
             "gui.xp_bar_location",
@@ -281,16 +357,67 @@ class Settings:
 
         return changed_keys
 
+    def _apply_gif_toggle_autosync(
+        self, config, previous_value=None, explicit_overrides=None
+    ):
+        """Mirror the global GIF choice into per-surface animation settings."""
+        if not isinstance(config, dict):
+            return []
+
+        main_key = "gui.gif_in_collection"
+        if main_key not in config:
+            return []
+
+        current_value = config.get(main_key, True)
+        if previous_value is None or previous_value == current_value:
+            return []
+
+        explicit_overrides = set(explicit_overrides or ())
+        animated_mode = "animated" if current_value else "static"
+        changed_keys = []
+        for key in GIF_TOGGLE_AUTO_SYNC_KEYS:
+            if key == "ankidex.spriteMode" and config.get(
+                "gui.gif_mode_override", False
+            ):
+                continue
+            if key in explicit_overrides:
+                continue
+            value = current_value if key == "gui.reviewer_image_gif" else animated_mode
+            if config.get(key) != value:
+                config[key] = value
+                changed_keys.append(key)
+
+        return changed_keys
+
+    def _restart_rest_clocks_if_toggled(self, was_regenerating):
+        """Restart every rest clock when HP regeneration is turned on or off.
+
+        A benched Pokémon's clock only settles at startup or when it becomes
+        active, so without this, turning regeneration back on would credit it
+        with the time regeneration was off.
+        """
+        if was_regenerating == regenerates(self.config) or services.db is None:
+            return
+        try:
+            services.db.regenerate_pokemon_hp(heal=False)
+        except Exception as e:
+            print(f"Ankimon: Failed to restart HP regeneration clocks: {e}")
+
     def save_config(
-        self, config, explicit_overrides=None, apply_hud_autosync=True
+        self, config, explicit_overrides=None, apply_visibility_autosync=True
     ):
         previous_value = None
+        previous_gif_value = None
+        was_regenerating = None
         if hasattr(self, "config") and self.config is not None:
             previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
+            previous_gif_value = self.config.get("gui.gif_in_collection", True)
+            was_regenerating = regenerates(self.config)
 
-        if apply_hud_autosync:
-            self._apply_hud_toggle_autosync(
-                config, previous_value, explicit_overrides
+        if apply_visibility_autosync:
+            self._apply_hud_toggle_autosync(config, previous_value, explicit_overrides)
+            self._apply_gif_toggle_autosync(
+                config, previous_gif_value, explicit_overrides
             )
 
         # 1. Always save to database if available
@@ -310,6 +437,8 @@ class Settings:
             self.config.update(config)
         self._save_legacy_obf_if_present()
         self.compute_gui_config()
+        if was_regenerating is not None:
+            self._restart_rest_clocks_if_toggled(was_regenerating)
 
     def _save_legacy_obf_if_present(self):
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -344,9 +473,26 @@ class Settings:
 
     def set(self, key, value, explicit_overrides=None):
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
+        previous_gif_value = self.config.get("gui.gif_in_collection", True)
+        previous_sprite_mode = self.config.get("ankidex.spriteMode")
+        was_regenerating = regenerates(self.config)
         self.config[key] = value
-        changed_keys = self._apply_hud_toggle_autosync(
-            self.config, previous_value, explicit_overrides
+        changed_keys = []
+        if key == "ankidex.spriteMode" and value != previous_sprite_mode:
+            expected_mode = "animated" if previous_gif_value else "static"
+            mode_override = value != expected_mode
+            if self.config.get("gui.gif_mode_override", False) != mode_override:
+                self.config["gui.gif_mode_override"] = mode_override
+                changed_keys.append("gui.gif_mode_override")
+        changed_keys.extend(
+            self._apply_hud_toggle_autosync(
+                self.config, previous_value, explicit_overrides
+            )
+        )
+        changed_keys.extend(
+            self._apply_gif_toggle_autosync(
+                self.config, previous_gif_value, explicit_overrides
+            )
         )
 
         # Persist ONLY the changed key. The previous implementation re-saved the
@@ -365,6 +511,7 @@ class Settings:
             return
         self._save_legacy_obf_if_present()
         self.compute_gui_config()
+        self._restart_rest_clocks_if_toggled(was_regenerating)
 
     def compute_gui_config(self):
         # Manage conditional GUI settings

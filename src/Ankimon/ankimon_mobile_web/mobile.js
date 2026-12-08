@@ -8,6 +8,92 @@ function escapeHtml(value) {
     });
 }
 
+// --- Battle-text localization -------------------------------------------------
+// The desktop battle already routes its narration through the Python Translator;
+// this mobile view is a separate hand-rolled path, so it carries its own small
+// string table. Placeholders: {enemy} {companion} {move} {xp} are substituted by
+// the caller (names arrive pre-wrapped in <strong>). Only the languages we
+// localize battle text for are listed; everything else falls back to English.
+window.__ankimonLang = 'en';
+
+const MOBILE_I18N = {
+    en: {
+        wild_appeared: 'Wild {enemy} appeared!',
+        companion_lost: '{companion} fainted! Wild {enemy} won the battle.',
+        enemy_vulnerable: 'Wild {enemy} is vulnerable! What will you do?',
+        companion_used: '{companion} used {move}!',
+        enemy_used: 'Wild {enemy} used {move}!',
+        caught: 'You caught {enemy}! <span style="color: var(--accent-green)">Success!</span>',
+        defeated: '{enemy} was defeated! {xp}',
+        btn_catch: 'Catch',
+        btn_defeat: 'Defeat',
+        btn_continue: 'Continue',
+        btn_next_battle: 'Next Battle ▶',
+        btn_finish: 'Finish ✓',
+    },
+    jp: {
+        wild_appeared: '野生の{enemy}が現れた！',
+        companion_lost: '{companion}は倒れた！野生の{enemy}に敗れてしまった…',
+        enemy_vulnerable: '野生の{enemy}は目を回している！どうする？',
+        companion_used: '{companion}の{move}！',
+        enemy_used: '野生の{enemy}の{move}！',
+        caught: 'やった！{enemy}を捕まえた！',
+        defeated: '野生の{enemy}を倒した！ {xp}',
+        btn_catch: '捕まえる',
+        btn_defeat: 'たおす',
+        btn_continue: 'つづける',
+        btn_next_battle: 'つぎのバトル ▶',
+        btn_finish: '完了 ✓',
+    },
+    sp: {
+        wild_appeared: '¡Un {enemy} salvaje apareció!',
+        companion_lost: '¡{companion} se debilitó! El {enemy} salvaje ganó el combate.',
+        enemy_vulnerable: '¡El {enemy} salvaje está vulnerable! ¿Qué quieres hacer?',
+        companion_used: '¡{companion} usó {move}!',
+        enemy_used: '¡El {enemy} salvaje usó {move}!',
+        caught: '¡Atrapaste a {enemy}! <span style="color: var(--accent-green)">¡Bien hecho!</span>',
+        defeated: '¡Derrotaste al {enemy} salvaje! {xp}',
+        btn_catch: 'Atrapar',
+        btn_defeat: 'Derrotar',
+        btn_continue: 'Continuar',
+        btn_next_battle: 'Siguiente combate ▶',
+        btn_finish: 'Finalizar ✓',
+    },
+};
+MOBILE_I18N.es_latam = MOBILE_I18N.sp;
+
+function mt(key, vars) {
+    const table = MOBILE_I18N[window.__ankimonLang] || MOBILE_I18N.en;
+    let s = table[key] || MOBILE_I18N.en[key] || key;
+    if (vars) {
+        for (const k in vars) {
+            s = s.split('{' + k + '}').join(vars[k]);
+        }
+    }
+    return s;
+}
+
+// Pull the language out of whatever payload Python last pushed.
+function absorbLang(payload) {
+    if (payload && typeof payload.language === 'string' && payload.language) {
+        window.__ankimonLang = payload.language;
+    }
+}
+
+// Localize the static battle-action buttons (their labels are also reset
+// dynamically mid-battle, but the resting state comes from the HTML).
+function applyMobileBattleI18n() {
+    const map = {
+        'replay-catch-btn': 'btn_catch',
+        'replay-defeat-btn': 'btn_defeat',
+        'replay-next-btn': 'btn_next_battle',
+    };
+    for (const id in map) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = mt(map[id]);
+    }
+}
+
 function showConfirm(message, onConfirm, onCancel = null) {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
@@ -229,6 +315,7 @@ window.updateMobileEstimates = function(estimates) {
 };
 
 window.onResolveNextReady = function(result) {
+    absorbLang(result);
     if (!_replayRunning) return;
     if (result.done) {
         _replayRunning = false;
@@ -246,6 +333,8 @@ window.onResolveNextReady = function(result) {
 
 
 function render(status) {
+    absorbLang(status);
+    applyMobileBattleI18n();
     _currentMobileStatus = status;
     const loadingEl = document.getElementById('loading');
     if (loadingEl) {
@@ -410,9 +499,10 @@ function fillPending(data) {
                     <img class="team-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
                          onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
                 </div>
-                <div class="team-name">${memberName}</div>
+                <div class="team-name"></div>
                 <div class="team-level">Lv.${member.level}</div>
             `;
+            setPokemonName(card.querySelector('.team-name'), member.name, member.shiny);
             teamGrid.appendChild(card);
         });
     }
@@ -619,6 +709,9 @@ let _replayTotal = 0;
 let _replayResolved = 0;
 let _currentReplayResult = null;
 let _replayTimeouts = [];
+// The replay commit waiting for its result, as {id, handle(result)}.
+let _replayCommit = null;
+let _commitSequence = 0;
 
 function clearReplayTimeouts() {
     _replayTimeouts.forEach(clearTimeout);
@@ -641,6 +734,9 @@ function startReplay() {
     clearReplayTimeouts();
     // Get total count from current pending status before starting
     mobileBridge.getMobileStatus(function(status) {
+        _currentMobileStatus = status;
+        // The team may have changed since the previous replay session.
+        document.getElementById('replay-team-selector').replaceChildren();
         _replayTotal = status.battle_count || 0;
         _replayResolved = 0;
         showState('replay');
@@ -651,6 +747,8 @@ function startReplay() {
 }
 
 function loadNextBattle() {
+    // The previous battle is settled; never commit it again from here on.
+    _currentReplayResult = null;
     if (!mobileBridge || !_replayRunning) return;
     // Disable button while loading
     const btn = document.getElementById('replay-next-btn');
@@ -661,6 +759,12 @@ function loadNextBattle() {
 
     mobileBridge.resolveNext(companionOverrideId, function(result) {
         if (result && result.loading) {
+            return;
+        }
+        if (result && result.busy) {
+            // A battle is still being saved; ask again shortly.
+            _replayCompanionOverride = companionOverrideId || null;
+            _replayTimeouts.push(setTimeout(loadNextBattle, 250));
             return;
         }
         if (result.done) {
@@ -677,6 +781,16 @@ function loadNextBattle() {
         }
         renderReplayBattle(result);
     });
+}
+
+function setPokemonName(label, name, shiny) {
+    label.textContent = name;
+    if (shiny) {
+        const badge = document.createElement('span');
+        badge.className = 'shiny-badge';
+        badge.textContent = '✨';
+        label.prepend(badge, ' ');
+    }
 }
 
 function renderReplayBattle(result) {
@@ -714,9 +828,14 @@ function renderReplayBattle(result) {
         playerSprite.src = result.companion_sprite;
     }
 
-    document.getElementById('replay-enemy-name').textContent = result.enemy_name || '???';
+    setPokemonName(
+        document.getElementById('replay-enemy-name'), result.enemy_name || '???', result.enemy_shiny
+    );
     document.getElementById('replay-enemy-level').textContent = `Lv.${result.enemy_level}`;
-    document.getElementById('replay-player-name').textContent = result.companion_name || 'Companion';
+
+    setPokemonName(
+        document.getElementById('replay-player-name'), result.companion_name || 'Companion', result.companion_shiny
+    );
     document.getElementById('replay-player-level').textContent = `Lv.${result.companion_level}`;
 
     // Render the compact selector
@@ -749,7 +868,7 @@ function renderReplayBattle(result) {
     // Set initial narration
     const narrateEl = document.getElementById('narration-text');
     if (narrateEl) {
-        narrateEl.innerHTML = `<span class="narrate-encounter">Wild <strong>${escapeHtml(result.enemy_name)}</strong> appeared!</span>`;
+        narrateEl.innerHTML = `<span class="narrate-encounter">${mt('wild_appeared', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` })}</span>`;
     }
 
     // Timeline sequence: animate turns list sequentially
@@ -766,10 +885,10 @@ function renderReplayBattle(result) {
                 if (choiceBox) {
                     choiceBox.classList.remove('hidden');
                     if (catchBtn) catchBtn.disabled = true;
-                    if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = 'Continue'; }
+                    if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_continue'); }
                 }
                 if (narrateEl) {
-                    narrateEl.innerHTML = `<strong>${escapeHtml(result.companion_name)}</strong> fainted! Wild <strong>${escapeHtml(result.enemy_name)}</strong> won the battle.`;
+                    narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
                 }
                 return;
             }
@@ -777,10 +896,10 @@ function renderReplayBattle(result) {
             if (choiceBox) {
                 choiceBox.classList.remove('hidden');
                 if (catchBtn) catchBtn.disabled = false;
-                if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = 'Defeat'; }
+                if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_defeat'); }
             }
             if (narrateEl) {
-                narrateEl.innerHTML = `Wild <strong>${escapeHtml(result.enemy_name)}</strong> is vulnerable! What will you do?`;
+                narrateEl.innerHTML = mt('enemy_vulnerable', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
             }
             return;
         }
@@ -790,7 +909,7 @@ function renderReplayBattle(result) {
         // 1. Player Attack
         playerCard.classList.add('attack-dash');
         if (narrateEl) {
-            narrateEl.innerHTML = `<strong>${escapeHtml(result.companion_name)}</strong> used <strong>${escapeHtml(turn.user_attack)}</strong>!`;
+            narrateEl.innerHTML = mt('companion_used', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, move: `<strong>${escapeHtml(turn.user_attack)}</strong>` });
         }
 
         const tPlayer = setTimeout(() => {
@@ -821,7 +940,7 @@ function renderReplayBattle(result) {
                 // 2. Enemy Attack
                 enemyCard.classList.add('attack-dash');
                 if (narrateEl) {
-                    narrateEl.innerHTML = `Wild <strong>${escapeHtml(result.enemy_name)}</strong> used <strong>${escapeHtml(turn.enemy_attack)}</strong>!`;
+                    narrateEl.innerHTML = mt('enemy_used', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`, move: `<strong>${escapeHtml(turn.enemy_attack)}</strong>` });
                 }
 
                 const tEnemyAttack = setTimeout(() => {
@@ -862,32 +981,62 @@ function renderReplayBattle(result) {
 
 }
 
+// The bridge pushes each commit's result here once the save has committed
+// (or failed). It can arrive before commitReplayOutcome's own reply.
+window.onReplayCommitted = function(requestId, res) {
+    const commit = _replayCommit;
+    if (!commit || commit.id !== requestId) return;
+    _replayCommit = null;
+    commit.handle(res || {});
+};
+
 function chooseOutcome(choice) {
-    if (!mobileBridge || !_replayRunning || !_currentReplayResult) return;
+    // One commit at a time: a second click while saving does nothing.
+    if (!mobileBridge || !_replayRunning || !_currentReplayResult || _replayCommit) return;
 
     const catchBtn = document.getElementById('replay-catch-btn');
     const defeatBtn = document.getElementById('replay-defeat-btn');
     if (catchBtn) catchBtn.disabled = true;
     if (defeatBtn) defeatBtn.disabled = true;
 
-    mobileBridge.commitReplayOutcome(choice, function(res) {
-        if (res.error) {
-            showAlert("Outcome error: " + res.error);
-            if (catchBtn) catchBtn.disabled = false;
-            if (defeatBtn) defeatBtn.disabled = false;
-            return;
-        }
+    const battle = _currentReplayResult;
+    const requestId = Date.now() + "-" + (++_commitSequence);
+    _replayCommit = {
+        id: requestId,
+        handle: function(res) {
+            // The player may have left this battle while it was being saved.
+            if (!_replayRunning || _currentReplayResult !== battle) return;
+            if (!res.success) {
+                showAlert("Outcome error: " + (res.error || "unknown error"));
+                if (res.stale) {
+                    // Already saved, or the queue changed: start over from it.
+                    pauseReplay();
+                    return;
+                }
+                // Nothing was saved: let the player try again. A lost battle
+                // still has nothing to catch.
+                if (catchBtn) catchBtn.disabled = replayCompanionFainted(battle);
+                if (defeatBtn) defeatBtn.disabled = false;
+                return;
+            }
 
-        const choiceBox = document.getElementById('replay-choice-controls');
-        if (choiceBox) {
-            choiceBox.classList.add('hidden');
-        }
+            const choiceBox = document.getElementById('replay-choice-controls');
+            if (choiceBox) {
+                choiceBox.classList.add('hidden');
+            }
 
-        _replayResolved++;
-        if (res && res.success && typeof res.cash_gained !== 'undefined') {
-            _currentReplayResult.cash_gained = res.cash_gained;
-        }
-        animateResolution(res.outcome, res.xp_gained, res.remaining);
+            _replayResolved++;
+            if (typeof res.cash_gained !== 'undefined') {
+                battle.cash_gained = res.cash_gained;
+            }
+            animateResolution(res.outcome, res.xp_gained, res.remaining);
+        },
+    };
+
+    mobileBridge.commitReplayOutcome(choice, requestId, function(res) {
+        // {loading: true}: the result follows through onReplayCommitted.
+        if (res && res.loading) return;
+        window.onReplayCommitted(requestId, res);
     });
 }
 
@@ -902,7 +1051,7 @@ function animateResolution(outcome, xp_gained, remaining) {
 
     if (outcome === 'caught') {
         if (narrateEl) {
-            narrateEl.innerHTML = `You caught <strong>${escapeHtml(result.enemy_name)}</strong>! <span style="color: var(--accent-green)">Success!</span>`;
+            narrateEl.innerHTML = mt('caught', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
         }
         if (catchFlash) {
             catchFlash.classList.remove('hidden');
@@ -912,14 +1061,16 @@ function animateResolution(outcome, xp_gained, remaining) {
     } else if (replayCompanionFainted(result)) {
         // The companion fainted — this encounter was lost, not a victory.
         if (narrateEl) {
-            narrateEl.innerHTML = `<strong>${escapeHtml(result.companion_name)}</strong> fainted! Wild <strong>${escapeHtml(result.enemy_name)}</strong> won the battle.`;
+            narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
         }
         const playerSprite = document.getElementById('replay-player-sprite');
         if (playerSprite) playerSprite.classList.add('fainted-fade');
     } else {
         if (narrateEl) {
-            narrateEl.innerHTML = `<strong>${escapeHtml(result.enemy_name)}</strong> was defeated! <span style="color: var(--accent-blue)">+${xp_gained} XP</span>` +
-                (result.cash_gained > 0 ? ` <span style="color: var(--accent-gold)">+${result.cash_gained}¥</span>` : '');
+            narrateEl.innerHTML = mt('defeated', {
+                enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`,
+                xp: `<span style="color: var(--accent-blue)">+${xp_gained} XP</span>`,
+            }) + (result.cash_gained > 0 ? ` <span style="color: var(--accent-gold)">+${result.cash_gained}¥</span>` : '');
         }
         enemySprite.classList.add('fainted-fade');
     }
@@ -927,10 +1078,10 @@ function animateResolution(outcome, xp_gained, remaining) {
     if (nextBtn) {
         nextBtn.classList.remove('hidden');
         if (remaining === 0) {
-            nextBtn.textContent = 'Finish ✓';
+            nextBtn.textContent = mt('btn_finish');
             nextBtn.onclick = function() { _replayRunning = false; loadStatus(); };
         } else {
-            nextBtn.textContent = 'Next Battle ▶';
+            nextBtn.textContent = mt('btn_next_battle');
             nextBtn.onclick = nextReplayBattle;
         }
         nextBtn.disabled = false;
@@ -943,6 +1094,8 @@ function nextReplayBattle() {
 
 function pauseReplay() {
     _replayRunning = false;
+    // A paused battle is never committed; Replay previews it afresh.
+    _currentReplayResult = null;
     clearReplayTimeouts();
     // Return to pending state (or empty if all resolved)
     loadStatus();
@@ -987,16 +1140,19 @@ function renderReplayTeamSelector(activeCompanionId) {
                     <img class="replay-member-sprite" src="${escapeHtml(member.sprite_path)}" alt="${memberName}"
                          onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='../user_files/sprites/front_default/0.png'; }">
                 </div>
-                <div class="replay-member-name">${memberName}</div>
+                <div class="replay-member-name"></div>
             `;
 
+            setPokemonName(card.querySelector('.replay-member-name'), member.name, member.shiny);
             card.onclick = function() {
                 if (card.classList.contains('active-selected')) return;
+                // Never swap the battle while its outcome is being saved.
+                if (_replayCommit) return;
 
                 // Re-simulate with new companion
                 _replayCompanionOverride = member.individual_id;
                 mobileBridge.resolveNext(member.individual_id, function(result) {
-                    if (result && result.loading) {
+                    if (result && (result.loading || result.busy)) {
                         return;
                     }
                     if (result.error) {

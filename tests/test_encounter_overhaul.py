@@ -2,6 +2,7 @@ import sys
 import unittest.mock as mock
 from pathlib import Path
 import importlib.util
+import pytest
 
 # Mock necessary modules
 sys.modules["aqt"] = mock.MagicMock()
@@ -26,6 +27,7 @@ for module in [
     "Ankimon.functions.trainer_functions",
     "Ankimon.functions.badges_functions",
     "Ankimon.functions.drawing_utils",
+    "Ankimon.move_names",
     "Ankimon.utils",
     "Ankimon.business",
     "Ankimon.const",
@@ -43,7 +45,9 @@ spec = importlib.util.spec_from_file_location(
 ef = importlib.util.module_from_spec(spec)
 
 # Execute the module
-spec.loader.exec_module(ef)
+with pytest.MonkeyPatch.context() as stubs:
+    stubs.setitem(sys.modules, "Ankimon.reviewer_notifications", mock.MagicMock())
+    spec.loader.exec_module(ef)
 
 # The module's bare globals (bind_runtime_globals targets) are None after exec;
 # rebind them to mocks. The DB now flows through the services registry (the seam

@@ -16,6 +16,7 @@ Behaviour under test is BRRRR_Experimental's, re-fit onto main's service seam:
 Runs Qt-free (venv_t1); heavy/aqt dependencies are stubbed in ``sys.modules``.
 """
 
+from copy import copy
 import csv
 import importlib.util
 import json
@@ -131,6 +132,39 @@ def _make_pokemon(PokemonObject, **overrides):
     return PokemonObject(**base)
 
 
+def test_evo_condition_round_trips_in_record_data():
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    stantler = _make_pokemon(
+        PokemonObject, name="stantler", id=234, evo_condition=19
+    )
+
+    record = stantler.to_dict()
+    assert record["evo_condition"] == 19
+    assert list(record)[-1] == "evo_condition"
+    assert PokemonObject.from_dict(record).to_dict()["evo_condition"] == 19
+
+    refreshed = _make_pokemon(PokemonObject, name="stantler", id=234)
+    refreshed.update_stats(evo_condition=19)
+    assert refreshed.to_dict()["evo_condition"] == 19
+
+    # Only a Pokémon that has started counting carries the key at all.
+    assert "evo_condition" not in _make_pokemon(PokemonObject).to_dict()
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [({}, None), ({"evo_condition": "7"}, 7), ({"evo_condition": "bad"}, 0)],
+)
+def test_copying_a_team_member_loads_its_own_counter(stored, expected):
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    outgoing = _make_pokemon(PokemonObject, name="stantler", id=234, evo_condition=19)
+    incoming = copy(outgoing)
+    incoming.update_stats(individual_id="incoming", **stored)
+    assert incoming.evo_condition == expected
+    assert incoming.to_dict().get("evo_condition") == expected
+    assert outgoing.evo_condition == 19
+
+
 @pytest.mark.parametrize("hp", [None, 0, 7])
 def test_pokemon_object_normalizes_explicit_hp(hp):
     services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
@@ -141,6 +175,44 @@ def test_pokemon_object_normalizes_explicit_hp(hp):
 
     assert pokemon.hp == expected_hp
     assert pokemon.current_hp == expected_hp
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (None, "fighting"),
+        ("", "fighting"),
+        ("Fighting", "fighting"),
+        ("  FAINTED  ", "fainted"),
+        ("fainted", "fainted"),
+    ],
+)
+def test_battle_status_normalized_by_constructor(raw, expected):
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+
+    assert _make_pokemon(PokemonObject, battle_status=raw).battle_status == expected
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (None, "fighting"),
+        ("", "fighting"),
+        ("Fighting", "fighting"),
+        ("  FAINTED  ", "fainted"),
+    ],
+)
+def test_battle_status_normalized_by_update_stats(raw, expected):
+    """update_stats() bypasses __init__ and writes the database row straight
+    onto the attribute, so a record holding None used to leave battle_status as
+    None — and validate_pokemon_status() then raised AttributeError on .lower().
+    """
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    pokemon = _make_pokemon(PokemonObject)
+
+    pokemon.update_stats(battle_status=raw)
+
+    assert pokemon.battle_status == expected
 
 
 # --------------------------------------------------------------------------- #
@@ -428,6 +500,7 @@ def _load_pokemon_functions_with_stubs(base_stats):
     lr = types.ModuleType("Ankimon.functions.learnset_retrieval")
     lr.get_random_moves_for_pokemon = lambda name, level: ["Tackle"]
     lr.get_levelup_move_for_pokemon = lambda *a, **k: []
+    lr.get_evolution_moves_for_pokemon = lambda *a, **k: []
     sys.modules["Ankimon.functions.learnset_retrieval"] = lr
     setattr(sys.modules["Ankimon.functions"], "learnset_retrieval", lr)
 
@@ -557,6 +630,46 @@ def test_update_main_pokemon_falls_back_to_id_lookup():
         services.reset()
 
 
+@pytest.mark.parametrize("stored_count", [None, 7])
+def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
+    record = {
+        "id": 234,
+        "name": "stantler",
+        "individual_id": "incoming-stantler",
+        "level": 21,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    if stored_count is not None:
+        record["evo_condition"] = stored_count
+
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="stantler"
+    )
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    main_pokemon = _make_pokemon(
+        PokemonObject,
+        name="stantler",
+        id=234,
+        individual_id="previous-stantler",
+        evo_condition=19,
+    )
+
+    try:
+        refreshed, is_empty = ump.update_main_pokemon(main_pokemon)
+
+        assert is_empty is False
+        assert refreshed is main_pokemon
+        if stored_count is None:
+            assert main_pokemon.evo_condition is None
+            assert "evo_condition" not in main_pokemon.to_dict()
+        else:
+            assert main_pokemon.evo_condition == stored_count
+    finally:
+        services.reset()
+
+
 def test_update_main_pokemon_repairs_none_hp_values():
     record = {
         "id": 25,
@@ -576,8 +689,8 @@ def test_update_main_pokemon_repairs_none_hp_values():
         assert pokemon.hp == pokemon.max_hp
         assert pokemon.current_hp == pokemon.max_hp
         saved = calls["db"].save_main_pokemon.call_args.args[0]
-        assert saved["hp"] == pokemon.max_hp
         assert saved["current_hp"] == pokemon.max_hp
+        assert "hp" not in saved
     finally:
         services.reset()
 
@@ -626,7 +739,37 @@ def test_legacy_json_hp_is_normalized_before_database_save(tmp_path):
         assert pokemon.hp == pokemon.max_hp
         assert pokemon.current_hp == pokemon.max_hp
         saved = calls["db"].save_main_pokemon.call_args.args[0]
-        assert saved["hp"] == pokemon.max_hp
         assert saved["current_hp"] == pokemon.max_hp
+        assert "hp" not in saved
+    finally:
+        services.reset()
+
+
+def test_legacy_json_malformed_current_hp_falls_back_to_legacy_hp(tmp_path):
+    record = {
+        "id": 25,
+        "name": "pikachu",
+        "level": 5,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "stats": {"hp": 35},
+        "hp": 7,
+        "current_hp": "invalid",
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        {}, name_lookup="pikachu", migrated=False
+    )
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.hp == pokemon.current_hp == 7
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["current_hp"] == 7
+        assert "hp" not in saved
     finally:
         services.reset()

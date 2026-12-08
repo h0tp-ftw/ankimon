@@ -142,6 +142,7 @@ def _make_query_op():
         def __init__(self, *, parent=None, op=None, success=None):
             self._op = op
             self._success = success
+            self._failure = None
 
         def without_collection(self):
             return self
@@ -149,12 +150,20 @@ def _make_query_op():
         def with_progress(self, *a, **k):
             return self
 
-        def failure(self, *a, **k):
+        def failure(self, callback=None, *a, **k):
+            # Like Anki: an op exception goes to this callback when one is set.
+            self._failure = callback
             return self
 
         def run_in_background(self):
             # Synchronous: no thread, so it can't race the offscreen event loop.
-            result = self._op(None) if self._op else None
+            try:
+                result = self._op(None) if self._op else None
+            except Exception as error:
+                if self._failure is None:
+                    raise
+                self._failure(error)
+                return None
             if self._success:
                 self._success(result)
             return result
@@ -215,7 +224,20 @@ def _install_anki():
 # --- the fake main window --------------------------------------------------
 
 def _make_fake_mw(app, user_path):
+    from PyQt6.QtCore import QObject, pyqtSignal
     from PyQt6.QtWidgets import QMainWindow
+
+    class _MainThreadCalls(QObject):
+        """Deliver callables to the GUI thread, like Anki's taskman does."""
+
+        posted = pyqtSignal(object)
+
+        def __init__(self):
+            super().__init__()  # Built during boot, so it lives on the GUI thread.
+            self.posted.connect(self._run)
+
+        def _run(self, fn):
+            fn()
 
     class _Web:
         """Stand-in for mw.reviewer.web — records the last eval'd JS."""
@@ -234,6 +256,9 @@ def _make_fake_mw(app, user_path):
             return lambda *a, **k: None
 
     class _Taskman:
+        def __init__(self):
+            self._main_thread_calls = _MainThreadCalls()
+
         def run_in_background(self, task, on_done=None):
             # Synchronous so profile-open / monthly work is deterministic.
             try:
@@ -247,6 +272,15 @@ def _make_fake_mw(app, user_path):
                 except Exception:
                     pass
             return result
+
+        def run_on_main(self, fn):
+            # Queued to the GUI thread from a worker; run at once on the GUI thread.
+            import threading
+
+            if threading.current_thread() is threading.main_thread():
+                fn()
+            else:
+                self._main_thread_calls.posted.emit(fn)
 
         def __getattr__(self, _):
             return lambda *a, **k: None
@@ -271,6 +305,10 @@ def _make_fake_mw(app, user_path):
             return lambda *a, **k: None
 
     class _Sched:
+        # Seconds since the epoch at which "today" ends; the mobile replay and
+        # bulk resolve read it on the GUI thread before they start.
+        day_cutoff = 1_760_000_000
+
         def answerButtons(self, card):
             return 4  # Again/Hard/Good/Easy
 

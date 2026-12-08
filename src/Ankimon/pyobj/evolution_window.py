@@ -1,7 +1,10 @@
+from copy import deepcopy
 import random
+from pathlib import Path
 from typing import Optional
 
 from aqt import mw
+from aqt.operations import QueryOp
 from aqt.qt import (
     QFont,
     QLabel,
@@ -10,22 +13,32 @@ from aqt.qt import (
     QVBoxLayout,
     QWidget,
     QDialog,
+    QTimer,
     qconnect,
 )
-from PyQt6.QtGui import QColor, QPen
+from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QSize
+from PyQt6.QtGui import QColor, QImage, QMovie, QPen
 from PyQt6.QtWidgets import (
     QPushButton,
 )
 
 from ..services import services
+from ..functions.item_evolution import save_item_evolution
+from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
+    evolution_required_time,
+    evolution_time_allows,
     get_base_experience,
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
 )
-from ..functions.pokemon_functions import get_random_moves_for_pokemon
+from ..functions.pokemon_functions import (
+    get_evolution_moves_for_pokemon,
+    get_levelup_move_for_pokemon,
+)
+from ..move_names import format_move_name
 from ..functions.battle_functions import calculate_hp
 from ..functions.update_main_pokemon import (
     update_main_pokemon,
@@ -39,12 +52,40 @@ from ..pyobj.translator import Translator
 from ..pyobj.test_window import TestWindow
 from ..pyobj.reviewer_obj import Reviewer_Manager
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..business import calculate_cp_from_dict, resize_pixmap_img
+from ..business import calculate_cp_from_dict
 from ..resources import (
     addon_dir,
-    frontdefault,
     evolve_image_path,
 )
+
+
+def _load_evolution_sprite(
+    pokemon_id: int, is_shiny: bool, show_gifs: bool = False
+) -> tuple[bytes, bool]:
+    """Resolve and read an evolution sprite on a worker."""
+    sprite_type = "gif" if show_gifs else "png"
+    path = get_sprite_path("front", sprite_type, pokemon_id, is_shiny, "N")
+    if is_shiny and path == SUBSTITUTE_PATH:
+        path = get_sprite_path("front", sprite_type, pokemon_id, False, "N")
+    try:
+        sprite = Path(path).read_bytes()
+    except FileNotFoundError:
+        if show_gifs:
+            return _load_evolution_sprite(pokemon_id, is_shiny)
+        # A partial sprite pack may lack even the substitute. Qt can still draw
+        # the background/text, and a concurrent download may supply it later.
+        return b"", False
+    return sprite, Path(path).suffix.lower() == ".gif"
+
+
+def _moves_gained_on_evolution(species_name, level):
+    """Level-up moves for *level* plus the moves granted by evolving, deduped."""
+    moves = get_levelup_move_for_pokemon(species_name, level)
+    for move in get_evolution_moves_for_pokemon(species_name, level):
+        if move not in moves:
+            moves.append(move)
+
+    return moves
 
 
 class EvoWindow(QWidget):
@@ -59,6 +100,11 @@ class EvoWindow(QWidget):
         achievements: dict,
     ):
         super().__init__()
+        self._display_request = None
+        self._evolution_movies = []
+        self._evolution_canvas = None
+        self._evolution_base_pixmap = None
+        self._evolution_instruction = None
         self.init_ui()
 
         # To avoid circular imports, instead of importing those things, we
@@ -88,7 +134,211 @@ class EvoWindow(QWidget):
         except Exception:
             return True
 
-    def display_evo_complete(self, prevo_id: int, evo_id: int):
+    def _should_show_gifs(self) -> bool:
+        if self.settings_obj is None:
+            return True
+        try:
+            return self.settings_obj.get("gui.gif_in_collection", True)
+        except Exception:
+            return True
+
+    def _add_evolution_sprite(
+        self, parent, sprite, x, y, max_width, max_height, upscale=False
+    ):
+        """Draw a sprite fitted into the box; ``upscale`` also enlarges small ones."""
+        limit = float("inf") if upscale else 1
+        sprite_data, animated = sprite
+        if not sprite_data or self._evolution_base_pixmap is None:
+            return
+
+        if animated:
+            buffer = QBuffer(parent)
+            buffer.setData(QByteArray(sprite_data))
+            if buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                movie = QMovie(parent)
+                movie.setDevice(buffer)
+                # Measure independently so QMovie decodes every frame at the
+                # requested size, including the first cached frame.
+                frame = QImage.fromData(sprite_data)
+                if not frame.isNull():
+                    scale = min(
+                        limit,
+                        max_width / frame.width(),
+                        max_height / frame.height(),
+                    )
+                    size = QSize(
+                        max(1, round(frame.width() * scale)),
+                        max(1, round(frame.height() * scale)),
+                    )
+                    movie.setScaledSize(size)
+                    movie.setCacheMode(QMovie.CacheMode.CacheAll)
+                    movie.jumpToFrame(0)
+                    self._evolution_movies.append((buffer, movie, x, y))
+                    self._evolution_canvas = parent
+                    movie.frameChanged.connect(
+                        lambda _frame: self._refresh_evolution_canvas()
+                    )
+                    self._refresh_evolution_canvas()
+                    movie.start()
+                    return
+
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(sprite_data):
+            return
+        scale = min(
+            limit,
+            max_width / pixmap.width(),
+            max_height / pixmap.height(),
+        )
+        pixmap = pixmap.scaled(
+            max(1, round(pixmap.width() * scale)),
+            max(1, round(pixmap.height() * scale)),
+        )
+        painter = QPainter(self._evolution_base_pixmap)
+        painter.drawPixmap(x, y, pixmap)
+        self._draw_evolution_instruction(painter)
+        painter.end()
+        parent.setPixmap(self._evolution_base_pixmap)
+
+    def _refresh_evolution_canvas(self):
+        if (
+            self._evolution_canvas is None
+            or self._evolution_base_pixmap is None
+            or not is_alive(self._evolution_canvas)
+        ):
+            return
+        pixmap = self._evolution_base_pixmap.copy()
+        painter = QPainter(pixmap)
+        for _buffer, movie, x, y in self._evolution_movies:
+            frame = movie.currentPixmap()
+            if not frame.isNull():
+                painter.drawPixmap(x, y, frame)
+        self._draw_evolution_instruction(painter)
+        painter.end()
+        self._evolution_canvas.setPixmap(pixmap)
+
+    def _draw_evolution_instruction(self, painter):
+        if self._evolution_instruction is None:
+            return
+        x, y, text = self._evolution_instruction
+        font = QFont()
+        font.setPointSize(12)
+        painter.setFont(font)
+        painter.setPen(QPen(QColor(255, 255, 255)))
+        painter.drawText(x, y, text)
+
+    def _stop_evolution_movies(self):
+        for buffer, movie, _x, _y in self._evolution_movies:
+            movie.stop()
+            movie.setDevice(None)
+            buffer.close()
+            movie.deleteLater()
+            buffer.deleteLater()
+        self._evolution_movies.clear()
+        self._evolution_canvas = None
+        self._evolution_base_pixmap = None
+        self._evolution_instruction = None
+
+    def closeEvent(self, event):
+        self._display_request = None
+        self._stop_evolution_movies()
+        super().closeEvent(event)
+
+    def hideEvent(self, event):
+        # Minimize/exposure notifications can leave the widget logically
+        # visible. Only an explicit hide dismisses the request, including a
+        # hide() while already minimized (isMinimized() alone misses that).
+        if not event.spontaneous() and self.isHidden():
+            self._display_request = None
+            self._stop_evolution_movies()
+        super().hideEvent(event)
+
+    def _request_is_current(self, request) -> bool:
+        """Discard callbacks/actions from closed windows or a different profile."""
+        if not is_alive(self) or self._display_request is not request:
+            return False
+        db, db_path, collection = request
+        if (
+            services.db is not db
+            or getattr(db, "db_path", None) != db_path
+            or mw.col is not collection
+        ):
+            self.close()
+            return False
+        return True
+
+    def _run_display_action(self, request, action):
+        if self._request_is_current(request):
+            action()
+
+    def _start_display(self, load, render, width, height):
+        """Prepare plain image data off-thread and keep all widget work on Qt."""
+        self._stop_evolution_movies()
+        db = services.db
+        request = (db, getattr(db, "db_path", None), mw.col)
+        self._display_request = request
+        self.setMaximumWidth(width)
+        self.setMaximumHeight(height)
+        self.clear_layout(self.layout())
+        loading_label = QLabel("Loading evolution…")
+        self.layout().addWidget(loading_label)
+        close_button = QPushButton("Close")
+        qconnect(
+            close_button.clicked,
+            lambda: self._run_display_action(request, self.close),
+        )
+        self.layout().addWidget(close_button)
+        loading_label.show()
+        close_button.show()
+        self.show()
+
+        def failure(exc):
+            if not self._request_is_current(request):
+                return
+            self.logger.log("error", f"Could not load evolution screen: {exc}")
+            self.clear_layout(self.layout())
+            error_label = QLabel("Could not load this evolution screen.")
+            self.layout().addWidget(error_label)
+            retry_button = QPushButton("Retry")
+            qconnect(
+                retry_button.clicked,
+                lambda: self._run_display_action(
+                    request, lambda: self._start_display(load, render, width, height)
+                ),
+            )
+            self.layout().addWidget(retry_button)
+            close_button = QPushButton("Close")
+            qconnect(
+                close_button.clicked,
+                lambda: self._run_display_action(request, self.close),
+            )
+            self.layout().addWidget(close_button)
+            error_label.show()
+            retry_button.show()
+            close_button.show()
+
+        def success(result):
+            if not self._request_is_current(request):
+                return
+            try:
+                render(result)
+            except Exception as exc:
+                # QueryOp's failure handler covers worker errors, not exceptions
+                # raised by its main-thread success callback.
+                failure(exc)
+
+        if load is None:
+            # No cosmetic DB/filesystem work is needed while sprites are hidden.
+            success(None)
+            return
+        try:
+            QueryOp(parent=mw, op=load, success=success).failure(
+                failure
+            ).without_collection().run_in_background()
+        except Exception as exc:
+            failure(exc)
+
+    def display_evo_complete(self, prevo_id: int, evo_id: int, is_shiny: bool = False):
         """
         Displays the GUI notification that the given Pokemon has evolved.
 
@@ -98,16 +348,34 @@ class EvoWindow(QWidget):
         Args:
             prevo_id (int): The identifier (National Pokedex Number) of the Pokémon to evolve.
             evo_id (int): The identifier (National Pokedex Number) of the evolved Pokémon.
+            is_shiny (bool): Shiny status from the successfully saved Pokémon.
         """
+        load = None
+        if self._should_show_sprites():
+            load = lambda _col: _load_evolution_sprite(
+                evo_id, is_shiny, self._should_show_gifs()
+            )
+        self._start_display(
+            load,
+            lambda sprite: self._show_evo_complete(prevo_id, evo_id, sprite),
+            500,
+            300,
+        )
+
+    def _show_evo_complete(self, prevo_id, evo_id, sprite):
         self.clear_layout(self.layout())
         layout = self.layout()
-        pkmn_label = self._display_evo_complete_layout(prevo_id, evo_id)
+        pkmn_label = self._display_evo_complete_layout(prevo_id, evo_id, sprite)
         layout.addWidget(pkmn_label)
         # Give the celebration screen an explicit way to dismiss itself instead
         # of leaving the user to find the OS window-close button (the only exit
         # this screen used to offer).
         close_button = QPushButton("Close")
-        qconnect(close_button.clicked, self.close)
+        request = self._display_request
+        qconnect(
+            close_button.clicked,
+            lambda: self._run_display_action(request, self.close),
+        )
         layout.addWidget(close_button)
         self.setStyleSheet("background-color: rgb(14,14,14);")
         self.setLayout(layout)
@@ -115,7 +383,7 @@ class EvoWindow(QWidget):
         self.setMaximumHeight(300)
         self.show()
 
-    def _display_evo_complete_layout(self, prevo_id: int, evo_id: int):
+    def _display_evo_complete_layout(self, prevo_id: int, evo_id: int, sprite: bytes):
         """
         Creates the GUI layout for the successful evolution.
 
@@ -133,29 +401,19 @@ class EvoWindow(QWidget):
         # Load the background image
         pixmap_bckg = QPixmap()
         pixmap_bckg.load(str(bckgimage_path))
+        show_sprites = self._should_show_sprites()
 
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
-        merged_pixmap.fill(
-            QColor(0, 0, 0, 0)
-        )  # RGBA where A (alpha) is 0 for full transparency
+        merged_pixmap.fill(QColor(0, 0, 0, 0))
 
         # merge both images together
         painter = QPainter(merged_pixmap)
 
-        # draw background to a specific pixel
-        painter.drawPixmap(0, 0, pixmap_bckg)
-        
-        # Only load and draw the Pokémon sprite if sprites are enabled
-        show_sprites = self._should_show_sprites()
         if show_sprites:
-            # Display the Pokémon image
-            image_path = frontdefault / f"{evo_id}.png"
-            image_pixmap = QPixmap()
-            image_pixmap.load(str(image_path))
-            image_pixmap = resize_pixmap_img(image_pixmap, 250)
-            painter.drawPixmap(125, 10, image_pixmap)
+            painter.drawPixmap(0, 0, pixmap_bckg)
 
+        # Only load and draw the Pokémon sprite if sprites are enabled
         # custom font
         custom_font = load_custom_font(20, int(self.settings_obj.get("misc.language")))
         message_box_text = (
@@ -173,6 +431,14 @@ class EvoWindow(QWidget):
 
         pkmn_label = QLabel()
         pkmn_label.setPixmap(merged_pixmap)
+        pkmn_label.setFixedSize(merged_pixmap.size())
+        self._evolution_base_pixmap = merged_pixmap.copy()
+        if show_sprites and sprite:
+            # The celebration screen has always enlarged the sprite to fill
+            # its 250px box (front PNGs are only 96px).
+            self._add_evolution_sprite(
+                pkmn_label, sprite, 125, 10, 250, 250, upscale=True
+            )
         return pkmn_label
 
     def ask_pokemon_evo(
@@ -196,12 +462,46 @@ class EvoWindow(QWidget):
                 from the bag when the evolution is confirmed. Defaults to None.
         """
 
-        self.setMaximumWidth(600)
-        self.setMaximumHeight(530)
+        db = services.db
+        load = None
+        if self._should_show_sprites():
+
+            def load(_col):
+                pokemon = db.get_pokemon(individual_id)
+                if not isinstance(pokemon, dict):
+                    raise LookupError(f"Pokemon {individual_id} could not be loaded")
+                if str(pokemon.get("id")) != str(prevo_id):
+                    raise ValueError(
+                        f"Pokemon {individual_id} has already changed species"
+                    )
+                is_shiny = bool(pokemon.get("shiny", False))
+                return (
+                    _load_evolution_sprite(
+                        prevo_id, is_shiny, self._should_show_gifs()
+                    ),
+                    _load_evolution_sprite(
+                        evo_id, is_shiny, self._should_show_gifs()
+                    ),
+                )
+
+        self._start_display(
+            load,
+            lambda sprites: self._show_evolution_prompt(
+                individual_id, prevo_id, evo_id, item_name, sprites
+            ),
+            600,
+            530,
+        )
+
+    def _show_evolution_prompt(
+        self, individual_id, prevo_id, evo_id, item_name, sprites
+    ):
         self.clear_layout(self.layout())
         layout = self.layout()
         pokemon_images, evolve_button, dont_evolve_button = (
-            self._ask_pokemon_evo_layout(individual_id, prevo_id, evo_id, item_name)
+            self._ask_pokemon_evo_layout(
+                individual_id, prevo_id, evo_id, item_name, sprites
+            )
         )
         layout.addWidget(pokemon_images)
         layout.addWidget(evolve_button)
@@ -216,6 +516,7 @@ class EvoWindow(QWidget):
         prevo_id: int,
         evo_id: int,
         item_name: Optional[str] = None,
+        sprites=None,
     ):
         """
         Creates the GUI layout for the upcoming evolution.
@@ -244,99 +545,82 @@ class EvoWindow(QWidget):
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
         merged_pixmap.fill(
-            QColor(0, 0, 0, 0)
-        )  # RGBA where A (alpha) is 0 for full transparency
+            QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44)
+        )
         # merged_pixmap.fill(Qt.transparent)
         # merge both images together
         painter = QPainter(merged_pixmap)
-        painter.drawPixmap(0, 0, pixmap_bckg)
-        
-        # Only load, resize, and draw Pokémon sprites if sprites are enabled
         if show_sprites:
-            # Display the Pokémon image
-            pkmnimage_path = frontdefault / f"{prevo_id}.png"
-            pkmnpixmap = QPixmap()
-            pkmnpixmap.load(str(pkmnimage_path))
-            
-            pkmnimage_path2 = frontdefault / f"{(evo_id)}.png"
-            pkmnpixmap2 = QPixmap()
-            pkmnpixmap2.load(str(pkmnimage_path2))
+            painter.drawPixmap(0, 0, pixmap_bckg)
 
-            # Calculate the new dimensions to maintain the aspect ratio
-            max_width = 200
-            original_width = pkmnpixmap.width()
-            original_height = pkmnpixmap.height()
-
-            if original_width > max_width:
-                new_width = max_width
-                new_height = (original_height * max_width) // original_width
-                pkmnpixmap = pkmnpixmap.scaled(new_width, new_height)
-
-            # Calculate the new dimensions to maintain the aspect ratio
-            max_width = 200
-            original_width = pkmnpixmap2.width()
-            original_height = pkmnpixmap2.height()
-
-            if original_width > max_width:
-                new_width = max_width
-                new_height = (original_height * max_width) // original_width
-                pkmnpixmap2 = pkmnpixmap2.scaled(new_width, new_height)
-
-            painter.drawPixmap(255, 70, pkmnpixmap)
-            painter.drawPixmap(255, 285, pkmnpixmap2)
-        
+        # Only load, resize, and draw Pokémon sprites if sprites are enabled
         # Draw the text on top of the image
         font = QFont()
         font.setPointSize(12)  # Adjust the font size as needed
         painter.setFont(font)
-        # fontlvl = QFont()
-        # fontlvl.setPointSize(12)
-        # Create a QPen object for the font color
-        pen = QPen()
-        pen.setColor(QColor(255, 255, 255))
-        painter.setPen(pen)
+        painter.setPen(QPen(QColor(255, 255, 255)))
         painter.drawText(
             150, 35, f"{prevo_name.capitalize()} is evolving to {evo_name.capitalize()}"
         )
         painter.drawText(
             95, 430, "Choose to evolve your Pokémon, or cancel to keep it as is"
         )
-        # Capitalize the first letter of the Pokémon's name
-        # name_label = QLabel(capitalized_name)
         painter.end()
-        # Capitalize the first letter of the Pokémon's name
+        self._evolution_instruction = (
+            95,
+            430,
+            "Choose to evolve your Pokémon, or cancel to keep it as is",
+        )
 
         # Create buttons for catching and killing the Pokémon
         evolve_button = QPushButton("Evolve Pokémon")
         dont_evolve_button = QPushButton("Cancel Evolution")
+        request = self._display_request
         qconnect(
             evolve_button.clicked,
-            lambda: self.evolve_pokemon(
-                individual_id,
-                prevo_id,
-                prevo_name,
-                evo_id,
-                evo_name,
-                self.main_pokemon,
-                item_name,
+            lambda: self._run_display_action(
+                request,
+                lambda: self.evolve_pokemon(
+                    individual_id,
+                    prevo_id,
+                    prevo_name,
+                    evo_id,
+                    evo_name,
+                    self.main_pokemon,
+                    item_name,
+                ),
             ),
         )
         qconnect(
             dont_evolve_button.clicked,
-            lambda: self.cancel_evolution(individual_id, prevo_name),
+            lambda: self._run_display_action(
+                request, lambda: self.cancel_evolution(individual_id, prevo_name)
+            ),
         )
 
         # Set the merged image as the pixmap for the QLabel
         evo_image_label = QLabel()
         evo_image_label.setPixmap(merged_pixmap)
+        evo_image_label.setFixedSize(merged_pixmap.size())
+        self._evolution_base_pixmap = merged_pixmap.copy()
+        if show_sprites and sprites:
+            self._add_evolution_sprite(
+                evo_image_label, sprites[0], 255, 70, 200, 200
+            )
+            self._add_evolution_sprite(
+                evo_image_label, sprites[1], 255, 285, 200, 200
+            )
 
         return evo_image_label, evolve_button, dont_evolve_button
 
     def clear_layout(self, layout):
+        self._stop_evolution_movies()
         while layout.count():
             item = layout.takeAt(0)
             widget = item.widget()
             if widget:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     def evolve_pokemon(
@@ -353,6 +637,7 @@ class EvoWindow(QWidget):
         db = services.db
 
         try:
+            source_db_path = db.db_path if item_name else None
             pokemon = db.get_pokemon(individual_id)
             if not pokemon:
                 self.logger.log(
@@ -372,14 +657,11 @@ class EvoWindow(QWidget):
                 )
                 return
 
-            # Persist the pre-evolved species as caught before the id changes so
-            # the Pokédex keeps crediting the earlier form (no-op on stores that
-            # predate mark_as_caught — arrives with the PC-box/Pokédex leaf).
-            # Logged as an error, not a warning: unlike a failed mark on an
-            # ordinary save, this one is NOT recoverable. Once the id below is
-            # overwritten the pre-evolution is gone from captured_pokemon, so
-            # _reconcile_pokedex_history has nothing left to re-derive it from.
-            if hasattr(db, "mark_as_caught"):
+            # Detect record changes made during move dialogs’ nested event loops.
+            expected_pokemon = deepcopy(pokemon) if item_name else None
+
+            # Record the old species before replacing its only recoverable record.
+            if not item_name and hasattr(db, "mark_as_caught"):
                 try:
                     db.mark_as_caught(int(prevo_id))
                 except Exception as e:
@@ -393,34 +675,47 @@ class EvoWindow(QWidget):
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
             attacks = pokemon["attacks"]
-            new_attacks = get_random_moves_for_pokemon(
+            new_attacks = _moves_gained_on_evolution(
                 evo_name.lower(), int(pokemon["level"])
             )
+            replaced_moves = []
             for new_attack in new_attacks:
                 if new_attack not in attacks:
                     if len(attacks) < 4:
                         attacks.append(new_attack)
                     else:
-                        dialog = AttackDialog(attacks, new_attack)
-                        if dialog.exec() == QDialog.DialogCode.Accepted:
+                        # Parent to the Anki main window, not this evolution
+                        # popup. EvoWindow is a separate top-level window that
+                        # gets torn down/hidden mid-flow; a child dialog of it
+                        # can lose its focus/taskbar cue or misbehave on macOS.
+                        # Let exec() establish modality before the timer raises
+                        # and activates the visible dialog.
+                        dialog = AttackDialog(attacks, new_attack, parent=mw)
+                        QTimer.singleShot(
+                            0,
+                            lambda: (
+                                dialog.raise_(),
+                                dialog.activateWindow(),
+                            ),
+                        )
+                        try:
+                            _accepted = dialog.exec() == QDialog.DialogCode.Accepted
+                        finally:
+                            dialog.deleteLater()
+                        if _accepted:
                             selected_attack = dialog.selected_attack
                             try:
                                 index_to_replace = attacks.index(selected_attack)
                                 attacks[index_to_replace] = new_attack
-                                self.logger.log_and_showinfo(
-                                    "info",
-                                    self.translator.translate(
-                                        "replaced_attack",
-                                        selected_attack=selected_attack,
-                                        new_attack=new_attack,
-                                    ),
-                                )
+                                replaced_moves.append((selected_attack, new_attack))
                             except ValueError:
                                 self.logger.log_and_showinfo(
                                     "info",
                                     self.translator.translate(
                                         "selected_attack_not_found",
-                                        selected_attack=selected_attack,
+                                        selected_attack=format_move_name(
+                                            selected_attack
+                                        ),
                                     ),
                                 )
                         else:
@@ -436,8 +731,12 @@ class EvoWindow(QWidget):
             iv = pokemon["iv"]
             ev = pokemon["ev"]
             level = pokemon["level"]
-            hp = calculate_hp(hp_stat, level, ev, iv)
-            pokemon["current_hp"] = int(hp)
+            max_hp = calculate_hp(hp_stat, level, ev, iv)
+            pokemon.pop("hp", None)
+            # Evolving fully heals the Pokemon to its new max HP (Ankimon's
+            # long-standing behaviour, kept on purpose).
+            pokemon["current_hp"] = int(max_hp)
+            pokemon["battle_status"] = "fighting"
             try:
                 pokemon["growth_rate"] = get_growth_rate(int(evo_id))
             except (ValueError, TypeError):
@@ -501,15 +800,63 @@ class EvoWindow(QWidget):
             # the auto prompt resumes for the new form's future evolutions.
             pokemon["evolution_rejected"] = False
 
-            # Save to database before awarding any evolution achievements.
-            if not db.save_pokemon(pokemon):
-                self.logger.log("error", f"Failed to save evolved pokemon {individual_id}")
+            # A move-use count (e.g. Psyshield Bash uses) only ever counts
+            # toward the evolution that has just happened.
+            pokemon.pop("evo_condition", None)
+
+            # Commit only after all move dialogs finish.
+            if item_name:
+                target_data = {
+                    "evoCondition": search_pokedex(evo_name.lower(), "evoCondition")
+                }
+                if not evolution_time_allows(target_data):
+                    required_time = evolution_required_time(target_data)
+                    self.logger.log_and_showinfo(
+                        "info",
+                        f"This Pokemon evolves with this item only during the "
+                        f"{required_time}. Nothing was used; try again then.",
+                    )
+                    return
+                try:
+                    committed = (
+                        services.db is db
+                        and db.db_path == source_db_path
+                        and save_item_evolution(
+                            db, expected_pokemon, pokemon, item_name
+                        )
+                    )
+                except Exception as e:
+                    # Persistence failures roll back; log the cause and offer a retry.
+                    self.logger.log(
+                        "error", f"Item evolution could not be committed: {e}"
+                    )
+                    committed = False
+                if not committed:
+                    self.logger.log_and_showinfo(
+                        "warning",
+                        "Evolution could not be completed because the Pokémon, "
+                        "item, or profile changed, or the database was busy. "
+                        "Nothing was used — please try again.",
+                    )
+                    return
+            elif not db.save_pokemon(pokemon):
+                self.logger.log(
+                    "error", f"Failed to save evolved pokemon {individual_id}"
+                )
                 return
 
-            # Consume the evolution stone (if this evolution was item-triggered)
-            # and refresh any open item windows so the count updates live.
+            for selected_attack, new_attack in replaced_moves:
+                self.logger.log_and_showinfo(
+                    "info",
+                    self.translator.translate(
+                        "replaced_attack",
+                        selected_attack=format_move_name(selected_attack),
+                        new_attack=format_move_name(new_attack),
+                    ),
+                )
+
+            # The item charge has committed; refresh any open item windows.
             if item_name:
-                db.update_item_quantity(item_name, -1)
                 from ..singletons import get_item_window, get_items_window
 
                 item_w = get_item_window()
@@ -525,6 +872,7 @@ class EvoWindow(QWidget):
             # and skip the achievement.
             try:
                 from ..resources import POKEMON_TIERS
+
                 if int(evo_id) in POKEMON_TIERS.get("Fossil", []):
                     check_fossil = check_for_badge(self.achievements, 19)
                     if check_fossil is False:
@@ -569,7 +917,7 @@ class EvoWindow(QWidget):
                 exception=e,
                 message="Error occured in updating main_pokemon obj",
             )
-        self.display_evo_complete(prevo_id, evo_id)
+        self.display_evo_complete(prevo_id, evo_id, bool(pokemon.get("shiny", False)))
         check = check_for_badge(self.achievements, 16)
         if check is False:
             receive_badge(16, self.achievements)
@@ -602,15 +950,34 @@ class EvoWindow(QWidget):
             # Add logic to learn new moves
             attacks = pokemon_to_update.get("attacks", [])
             level = pokemon_to_update.get("level", 1)
-            new_attacks = get_random_moves_for_pokemon(prevo_name.lower(), int(level))
+            # Level-up moves only: the Pokemon stays as prevo_name, so the
+            # evolution-only ("9L0") moves must not be granted here.
+            new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:
                     if len(attacks) < 4:
                         attacks.append(new_attack)
                     else:
-                        dialog = AttackDialog(attacks, new_attack)
-                        if dialog.exec() == QDialog.DialogCode.Accepted:
+                        # Parent to the Anki main window, not this evolution
+                        # popup. EvoWindow is a separate top-level window that
+                        # gets torn down/hidden mid-flow; a child dialog of it
+                        # can lose its focus/taskbar cue or misbehave on macOS.
+                        # Let exec() establish modality before the timer raises
+                        # and activates the visible dialog.
+                        dialog = AttackDialog(attacks, new_attack, parent=mw)
+                        QTimer.singleShot(
+                            0,
+                            lambda: (
+                                dialog.raise_(),
+                                dialog.activateWindow(),
+                            ),
+                        )
+                        try:
+                            _accepted = dialog.exec() == QDialog.DialogCode.Accepted
+                        finally:
+                            dialog.deleteLater()
+                        if _accepted:
                             selected_attack = dialog.selected_attack
                             try:
                                 index_to_replace = attacks.index(selected_attack)
@@ -619,8 +986,10 @@ class EvoWindow(QWidget):
                                     "info",
                                     self.translator.translate(
                                         "replaced_attack",
-                                        selected_attack=selected_attack,
-                                        new_attack=new_attack,
+                                        selected_attack=format_move_name(
+                                            selected_attack
+                                        ),
+                                        new_attack=format_move_name(new_attack),
                                     ),
                                 )
                             except ValueError:
@@ -628,7 +997,9 @@ class EvoWindow(QWidget):
                                     "info",
                                     self.translator.translate(
                                         "selected_attack_not_found",
-                                        selected_attack=selected_attack,
+                                        selected_attack=format_move_name(
+                                            selected_attack
+                                        ),
                                     ),
                                 )
                         else:

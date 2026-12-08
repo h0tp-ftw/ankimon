@@ -4,30 +4,34 @@ import hashlib
 import sys
 import types
 import importlib.util
+import pytest
 from pathlib import Path
 from unittest import mock
 
+from conftest import isolated_modules
+
 _SRC = Path(__file__).parent.parent / "src"
+
 
 def _load_sprite_updater():
     # Save original sys.modules state
     old_modules = dict(sys.modules)
-    
+
     # Setup stubs for collections & tests to bypass aqt/Qt dependencies in non-Anki test environment
     if "aqt" not in sys.modules:
         aqt = types.ModuleType("aqt")
         aqt.mw = None
         sys.modules["aqt"] = aqt
-        
+
     if "aqt.operations" not in sys.modules:
         ops = types.ModuleType("aqt.operations")
         ops.QueryOp = object
         sys.modules["aqt.operations"] = ops
-        
+
     ge = types.ModuleType("Ankimon.gui_entities")
     ge.AgreementDialog = object
     sys.modules["Ankimon.gui_entities"] = ge
-    
+
     for name, path in [
         ("Ankimon", _SRC / "Ankimon"),
         ("Ankimon.pyobj", _SRC / "Ankimon" / "pyobj"),
@@ -36,21 +40,28 @@ def _load_sprite_updater():
         ns.__path__ = [str(path)]
         sys.modules[name] = ns
 
-    spec = importlib.util.spec_from_file_location("Ankimon.resources", _SRC / "Ankimon" / "resources.py")
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.resources", _SRC / "Ankimon" / "resources.py"
+    )
     res_mod = importlib.util.module_from_spec(spec)
     sys.modules["Ankimon.resources"] = res_mod
     spec.loader.exec_module(res_mod)
 
-    spec = importlib.util.spec_from_file_location("Ankimon.pyobj.download_sprites", _SRC / "Ankimon" / "pyobj" / "download_sprites.py")
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.pyobj.download_sprites",
+        _SRC / "Ankimon" / "pyobj" / "download_sprites.py",
+    )
     ds_mod = importlib.util.module_from_spec(spec)
     sys.modules["Ankimon.pyobj.download_sprites"] = ds_mod
     spec.loader.exec_module(ds_mod)
 
-    spec = importlib.util.spec_from_file_location("Ankimon.pyobj.sprite_updater", _SRC / "Ankimon" / "pyobj" / "sprite_updater.py")
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.pyobj.sprite_updater", _SRC / "Ankimon" / "pyobj" / "sprite_updater.py"
+    )
     su_mod = importlib.util.module_from_spec(spec)
     sys.modules["Ankimon.pyobj.sprite_updater"] = su_mod
     spec.loader.exec_module(su_mod)
-    
+
     # Restore original sys.modules, keeping only the newly imported sprite_updater module
     for k in list(sys.modules.keys()):
         if k not in old_modules and k != "Ankimon.pyobj.sprite_updater":
@@ -58,10 +69,70 @@ def _load_sprite_updater():
     for k, v in old_modules.items():
         sys.modules[k] = v
     sys.modules["Ankimon.pyobj.sprite_updater"] = su_mod
-    
-    return su_mod
 
-su = _load_sprite_updater()
+    return su_mod, ds_mod
+
+
+su, _ = _load_sprite_updater()
+
+
+@pytest.fixture
+def sprite_download_modules():
+    """Keep collection-time Qt mocks out of the real completion callbacks."""
+    with isolated_modules(
+        "PyQt6",
+        extra=("Ankimon.pyobj.download_sprites", "Ankimon.pyobj.sprite_updater"),
+    ):
+        yield _load_sprite_updater()
+
+
+@pytest.mark.parametrize("download_kind", ["zip", "diff"])
+@pytest.mark.parametrize("success", [True, False])
+def test_download_completion_refreshes_sprite_fallbacks(
+    monkeypatch, tmp_path, sprite_download_modules, download_kind, success
+):
+    """Even failed downloads may install files that supersede cached misses."""
+    from Ankimon.functions import sprite_functions as sf
+    from Ankimon import utils
+
+    updater, downloader = sprite_download_modules
+    monkeypatch.setattr(sf.services, "logger", mock.Mock())
+    utils._random_item_cache = ["stale-item"]
+    root = tmp_path / "sprites"
+    (root / "front_default").mkdir(parents=True)
+    (root / "front_default" / "25.png").touch()
+    monkeypatch.setattr(sf, "pkmnimgfolder", root)
+    sf._clear_sprite_cache()
+    try:
+        assert sf.get_sprite_path("front", "png", 25, False, "F") == (
+            f"{root}/front_default/25.png"
+        )
+        preferred = root / "front_default" / "female" / "25.png"
+        preferred.parent.mkdir()
+        preferred.touch()
+
+        module = downloader if download_kind == "zip" else updater
+        dialog_type = (
+            downloader.DownloadDialog
+            if download_kind == "zip"
+            else updater.SpriteUpdateDialog
+        )
+        monkeypatch.setattr(module, "QMessageBox", mock.Mock())
+        dialog = types.SimpleNamespace(
+            dest_dir=root,
+            status_label=mock.Mock(),
+            cancel_button=mock.Mock(),
+            start_button=mock.Mock(),
+            progress_bar=mock.Mock(),
+            accept=mock.Mock(),
+            reject=mock.Mock(),
+        )
+        dialog_type.on_download_finished(dialog, success, "Download finished")
+
+        assert utils._random_item_cache is None
+        assert Path(sf.get_sprite_path("front", "png", 25, False, "F")) == preferred
+    finally:
+        sf._clear_sprite_cache()
 
 
 def test_git_blob_sha1(tmp_path):
@@ -143,7 +214,13 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
 
     monkeypatch.setattr(requests, "get", mock_get)
 
-    result = su.calculate_sprite_diff(dest_dir)
+    progress_events = []
+    result = su.calculate_sprite_diff(
+        dest_dir,
+        progress_callback=lambda percent, message: progress_events.append(
+            (percent, message)
+        ),
+    )
 
     assert result["status"] == "update_available"
     assert result["remote_sha"] == "new_remote_sha"
@@ -155,27 +232,55 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
     assert "README.md" not in result["added"]
     assert "LICENSE" not in result["added"]
     assert "download_complete.flag" not in su.get_local_sprites_manifest(dest_dir)
+    assert progress_events[0][0] == 5
+    assert progress_events[-1] == (100, "Sprite update check complete.")
+    assert [percent for percent, _message in progress_events] == sorted(
+        percent for percent, _message in progress_events
+    )
+
+
+def test_sprite_rate_limit_is_reported_as_a_distinct_error(tmp_path, monkeypatch):
+    dest_dir = tmp_path / "sprites"
+    response = mock.Mock(
+        status_code=403,
+        headers={"X-RateLimit-Remaining": "0"},
+        text='{"message":"API rate limit exceeded"}',
+    )
+    response.raise_for_status.side_effect = requests.HTTPError(
+        "403 Client Error", response=response
+    )
+    monkeypatch.setattr(requests, "get", mock.Mock(return_value=response))
+
+    result = su.calculate_sprite_diff(dest_dir)
+
+    assert result["status"] == "error"
+    assert result["rate_limited"] is True
 
 
 def test_sprite_updater_snooze(tmp_path, monkeypatch):
     dest_dir = tmp_path / "sprites"
     dest_dir.mkdir()
-    
+
     import time
     import json
+
     state_path = tmp_path / "sprites_update_state.json"
-    state_path.write_text(json.dumps({
-        "commit_sha": "new_remote_commit_sha",
-        "snooze_until": time.time() + 3600
-    }), encoding="utf-8")
+    state_path.write_text(
+        json.dumps(
+            {"commit_sha": "new_remote_commit_sha", "snooze_until": time.time() + 3600}
+        ),
+        encoding="utf-8",
+    )
 
     mock_commits_api = {"sha": "new_remote_commit_sha"}
     calls = []
+
     def mock_get(url, *args, **kwargs):
         calls.append(url)
         return MockResponse(mock_commits_api)
 
     import requests
+
     monkeypatch.setattr(requests, "get", mock_get)
 
     res_snoozed = su.calculate_sprite_diff(dest_dir, silent=True, ignore_snooze=False)
@@ -183,15 +288,13 @@ def test_sprite_updater_snooze(tmp_path, monkeypatch):
     assert calls == []
 
     # 2. With snooze active and ignore_snooze=True -> should ignore snooze and proceed
-    mock_tree_api = {
-        "tree": [
-            {"path": "a.png", "type": "blob", "sha": "some_sha"}
-        ]
-    }
+    mock_tree_api = {"tree": [{"path": "a.png", "type": "blob", "sha": "some_sha"}]}
+
     def mock_get_full(url, *args, **kwargs):
         if "commits/main" in url:
             return MockResponse(mock_commits_api)
         return MockResponse(mock_tree_api)
+
     monkeypatch.setattr(requests, "get", mock_get_full)
 
     res_ignored = su.calculate_sprite_diff(dest_dir, silent=True, ignore_snooze=True)
@@ -231,3 +334,34 @@ def test_unsafe_paths_are_not_managed():
     assert not su._is_managed_sprite_path("C:/outside.png")
     assert not su._is_managed_sprite_path(".github/workflows/build.yml")
     assert su._is_managed_sprite_path("front_default/25.png")
+
+
+def test_automatic_sprite_prompt_waits_for_idle_and_rejects_stale_result(monkeypatch):
+    from Ankimon import background_ops
+
+    window = types.SimpleNamespace(col=object())
+    monkeypatch.setattr(sys.modules["aqt"], "mw", window)
+    queued, idle = [], []
+    monkeypatch.setattr(
+        background_ops, "run_query", lambda task, done, failed: queued.append(done)
+    )
+    monkeypatch.setattr(
+        background_ops,
+        "call_when_anki_idle",
+        lambda callback, **kwargs: idle.append(callback),
+    )
+    dialog = mock.Mock()
+    monkeypatch.setattr(su, "SpriteUpdateDialog", dialog)
+    result = {"status": "update_available", "added": [], "modified": [], "deleted": []}
+
+    su.trigger_sprites_update_check(silent=True)
+    queued[0](result)
+    dialog.assert_not_called()
+    idle.pop()()
+    dialog.return_value.exec.assert_called_once()
+
+    su.trigger_sprites_update_check(silent=True)
+    window.col = object()
+    queued[-1](result)
+    assert not idle
+    dialog.assert_called_once()

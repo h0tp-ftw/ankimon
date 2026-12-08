@@ -8,6 +8,7 @@
         data: null,           // raw payload from Python
         edits: {},            // key → new value (only present if dirty)
         explicitHudOverrides: new Set(),
+        explicitGifOverrides: new Set(),
         search: '',
         activeGroup: null,    // currently scrolled-into-view group label
     };
@@ -25,6 +26,9 @@
         'gui.hud_owned_indicator',
         'gui.hud_enemy_shiny_indicator',
         'gui.hud_player_shiny_indicator',
+    ];
+    const GIF_TOGGLE_AUTO_SYNC_KEYS = [
+        'gui.reviewer_image_gif',
     ];
 
     function initChannel(cb) {
@@ -46,6 +50,7 @@
         state.data = data || {groups: []};
         state.edits = {};  // fresh data resets dirty state
         state.explicitHudOverrides.clear();
+        state.explicitGifOverrides.clear();
         renderAll();
     };
 
@@ -53,6 +58,7 @@
     function renderAll() {
         renderGroupJumps();
         renderContent();
+        updateHudStylingDependentUi();
         applySearchFilter();
         updateDirtyUI();
         // Re-run the spy after render so the active button reflects the
@@ -550,6 +556,13 @@
             if (current) btn.classList.add('active');
             btn.textContent = chip.label;
             btn.addEventListener('click', () => {
+                if (
+                    ['gui.hud_xp_bar', 'gui.hud_hp_bars'].includes(chip.key)
+                    && !getSettingValue('gui.hud_styling')
+                ) {
+                    showToast('Please enable Styling for bars to show', false, true);
+                    return;
+                }
                 const now = !btn.classList.contains('active');
                 // Manually track edits since chips don't go through setEdit's
                 // findSetting() lookup (each chip's "setting" is a sub-entry).
@@ -559,6 +572,9 @@
                     state.edits[chip.key] = now;
                 }
                 btn.classList.toggle('active', now);
+                if (chip.key === 'gui.hud_styling') {
+                    updateHudStylingDependentUi();
+                }
                 updateDirtyUI();
                 markChipRowDirty(setting.key);
             });
@@ -594,17 +610,57 @@
                     state.explicitHudOverrides.clear();
                     setEdit(setting.key, nextValue);
                     syncHudTogglesForSpriteVisibility();
+                    HUD_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
+                } else if (setting.key === 'gui.gif_in_collection') {
+                    state.explicitGifOverrides.clear();
+                    setEdit(setting.key, nextValue);
+                    syncGifTogglesForGifVisibility();
+                    GIF_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
                 } else {
                     if (HUD_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
                         state.explicitHudOverrides.add(setting.key);
                     }
+                    if (GIF_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
+                        state.explicitGifOverrides.add(setting.key);
+                    }
                     setEdit(setting.key, nextValue);
                 }
-                renderAll();  // refresh control + dirty pip
+                updateToggleButtons(wrap, setting.key);
+                if (setting.key === 'gui.hud_styling') {
+                    updateHudStylingDependentUi();
+                }
+                updateDirtyUI();
+                markRowDirty(setting.key);
             });
             wrap.appendChild(btn);
         });
         return wrap;
+    }
+
+    /**
+     * Repaints whichever control currently renders `key` after its value was
+     * changed programmatically. Every HUD element ships as a `.setting-chip`
+     * inside one shared chip row rather than as its own boolean row, so a
+     * `.setting-row`-only lookup would silently refresh nothing; the toggle
+     * branch keeps working if a key is ever promoted to a row of its own.
+     */
+    function refreshBooleanControl(key) {
+        const value = !!getSettingValue(key);
+        const selector = cssEscape(key);
+        document.querySelectorAll(`.setting-chip[data-key="${selector}"]`)
+            .forEach((chip) => chip.classList.toggle('active', value));
+        document.querySelectorAll(`.setting-row[data-key="${selector}"] .setting-toggle`)
+            .forEach((toggle) => updateToggleButtons(toggle, key));
+    }
+
+    function updateToggleButtons(wrap, key) {
+        const value = getSettingValue(key);
+        const btns = wrap.querySelectorAll('.setting-toggle-option');
+        btns.forEach((btn, idx) => {
+            const isOn = (idx === 0 && value) || (idx === 1 && !value);
+            btn.classList.toggle('active', isOn);
+            btn.classList.toggle('off', idx === 1);
+        });
     }
 
     function syncHudTogglesForSpriteVisibility() {
@@ -617,6 +673,17 @@
                 // Programmatic synchronization changes dirty state but must not
                 // mark the HUD key as an explicit user override. setEdit also
                 // correctly removes the edit if sync restores the saved value.
+                setEdit(key, mainValue);
+            }
+        });
+    }
+
+    function syncGifTogglesForGifVisibility() {
+        const mainValue = getSettingValue('gui.gif_in_collection');
+        if (mainValue === undefined) return;
+
+        GIF_TOGGLE_AUTO_SYNC_KEYS.forEach((key) => {
+            if (getSettingValue(key) !== mainValue) {
                 setEdit(key, mainValue);
             }
         });
@@ -636,7 +703,8 @@
         sel.addEventListener('change', () => {
             const raw = sel.value === '__null__' ? null : sel.value;
             setEdit(setting.key, raw);
-            renderAll();
+            updateDirtyUI();
+            markRowDirty(setting.key);
         });
         return sel;
     }
@@ -726,6 +794,39 @@
         return setting ? setting.value : undefined;
     }
 
+    function updateHudStylingDependentUi() {
+        const stylingEnabled = !!getSettingValue('gui.hud_styling');
+        const xpBarToggle = document.querySelector(
+            '.setting-chip[data-key="gui.hud_xp_bar"]'
+        );
+        const hpBarsToggle = document.querySelector(
+            '.setting-chip[data-key="gui.hud_hp_bars"]'
+        );
+        [xpBarToggle, hpBarsToggle].forEach((toggle) => {
+            if (!toggle) return;
+            toggle.classList.toggle('unavailable', !stylingEnabled);
+            toggle.setAttribute('aria-disabled', String(!stylingEnabled));
+            toggle.title = stylingEnabled
+                ? ''
+                : 'Enable Styling to use HUD bars';
+        });
+
+        const capturedStateToggle = document.querySelector(
+            '.setting-chip[data-key="gui.hud_owned_indicator"]'
+        );
+        if (capturedStateToggle) {
+            capturedStateToggle.textContent = stylingEnabled
+                ? 'Pokéball Icon'
+                : 'Captured State';
+            const row = capturedStateToggle.closest('.setting-row');
+            if (row) {
+                row.dataset.label = Array.from(
+                    row.querySelectorAll('.setting-chip')
+                ).map((chip) => chip.textContent.toLowerCase()).join(' ');
+            }
+        }
+    }
+
     function deepEqual(a, b) {
         if (a === b) return true;
         if (typeof a !== typeof b) return false;
@@ -808,6 +909,7 @@
         const payload = {
             values: edits,
             explicit_hud_overrides: Array.from(state.explicitHudOverrides),
+            explicit_gif_overrides: Array.from(state.explicitGifOverrides),
         };
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the
@@ -927,11 +1029,12 @@
         showToast('Changes discarded');
     }
 
-    function showToast(message, isError) {
+    function showToast(message, isError, isHudBarsNotice) {
         if (!message) return;
         const toast = document.getElementById('toast');
         toast.textContent = message;
         toast.classList.toggle('error', !!isError);
+        toast.classList.toggle('hud-bars-notice', !!isHudBarsNotice);
         toast.classList.add('visible');
         clearTimeout(toast._timer);
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);

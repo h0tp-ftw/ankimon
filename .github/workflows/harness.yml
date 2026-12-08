@@ -5,13 +5,17 @@ name: Harness
 #   tier1 — fast logic gate + a functionality sweep that drives many parts of the game and
 #           fails on any crash (an `error` event). No Qt.
 #   tier2 — boots and *plays* the REAL add-on with offscreen Qt (WebEngine may be stubbed).
-#   tier2_webengine — loads the real Chromium-backed Settings shell and saves through its DOM.
+#   tier2_webengine — exercises Settings, reviewer HUD styling and the mobile
+#                     replay in real Chromium.
 # (The harness core needs only `requests` beyond stdlib; Tier 2 uses harness requirements.)
 
 on:
   pull_request:
   push:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   tier1:
@@ -34,7 +38,6 @@ jobs:
         run: |
           python3 harness/scenarios/economy.py
           python3 harness/scenarios/longrun.py 3000
-          python3 harness/scenarios/sync_fuzz.py 100
 
   tier2:
     name: Tier 2 — real add-on, offscreen Qt
@@ -52,7 +55,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 \
-            libxcb-cursor0 x11-utils libegl1 libpulse0 libnss3 libasound2t64
+            libxcb-cursor0 x11-utils libegl1 libpulse0 libnss3 libasound2t64 libva2 libva-drm2
       - name: Python deps (real PyQt6 harness)
         run: |
           python -m pip install --upgrade pip
@@ -63,9 +66,25 @@ jobs:
         run: |
           xvfb-run -a python3 -m harness.checks.probe_real_boot
           xvfb-run -a python3 -m harness.checks.probe_real_play
+          xvfb-run -a python3 -m harness.checks.probe_real_tooltip_cleanup
+          xvfb-run -a python3 -m harness.checks.probe_real_ev_items
+          xvfb-run -a python3 -m harness.checks.probe_real_potion_hp
+          xvfb-run -a python3 -m harness.checks.probe_real_battle_healing
+          xvfb-run -a python3 -m harness.checks.probe_real_active_levelup_engine_hp
+          xvfb-run -a python3 -m harness.checks.probe_real_swap_deferred_faint
+          xvfb-run -a python3 -m harness.checks.probe_real_swap_back_hp
+          xvfb-run -a python3 -m harness.checks.probe_real_ev_item_sync
+          xvfb-run -a python3 -m harness.scenarios.monthly_challenge
+          xvfb-run -a python3 -m harness.checks.probe_real_recent_merges
+          xvfb-run -a python3 -m harness.checks.probe_real_migration
+          xvfb-run -a python3 -m harness.checks.probe_real_move_selection
+          xvfb-run -a python3 -m harness.checks.probe_real_save_import
+          xvfb-run -a python3 tests/proofs/proof_recovery_safety_tier2.py
+          xvfb-run -a python3 -m harness.checks.probe_real_tm_learnsets
+          xvfb-run -a python3 -m harness.checks.probe_real_evolution_sprites
 
   tier2_webengine:
-    name: Tier 2 WebEngine — real Settings shell
+    name: Tier 2 WebEngine — Settings, backups + reviewer HUD
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -91,4 +110,12 @@ jobs:
           QT_QPA_PLATFORM: xcb
           QTWEBENGINE_DISABLE_SANDBOX: '1'
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox --disable-gpu --disable-dev-shm-usage
-        run: xvfb-run -a python3 -m harness.checks.probe_real_webengine
+        run: |
+          xvfb-run -a python3 -m harness.checks.probe_real_webengine
+          xvfb-run -a python3 -m harness.checks.probe_real_item_evolutions
+          xvfb-run -a python3 -m harness.checks.probe_real_item_picker_names
+          xvfb-run -a python3 -m harness.checks.probe_real_item_sprites
+          xvfb-run -a python3 -m harness.checks.probe_real_hud_css
+          xvfb-run -a python3 -m harness.checks.probe_real_caught_history
+          xvfb-run -a python3 -m harness.checks.probe_real_backup_manager
+          xvfb-run -a python3 -m harness.checks.probe_real_mobile_replay

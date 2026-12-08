@@ -1,5 +1,7 @@
+import copy
 import random
 import csv
+import time
 from typing import Any, Optional
 
 from aqt import mw
@@ -34,13 +36,18 @@ from ..functions.pokedex_functions import (
     return_id_for_item_name,
     check_evolution_by_item,
     find_details_move,
+    item_evolution_time_requirement,
 )
 
-from ..resources import icon_path, items_path, csv_file_items_cost, poke_evo_path
+from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
+from ..functions.ev_items import (
+    VITAMINS, WINGS, MOCHI, CANDIES, FRESH_START_MOCHI, apply_ev_item,
+)
+from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
-from ..utils import play_effect_sound, is_alive
+from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
@@ -71,21 +78,8 @@ class ItemWindow(QWidget):
         self.initUI()
 
     def initUI(self):
-        self.hp_heal_items = {
-            "potion": 20,
-            "sweet-heart": 20,
-            "berry-juice": 20,
-            "fresh-water": 30,
-            "soda-pop": 50,
-            "super-potion": 60,
-            "energy-powder": 60,
-            "lemonade": 70,
-            "moomoo-milk": 100,
-            "hyper-potion": 120,
-            "energy-root": 120,
-            "full-restore": 1000,
-            "max-potion": 1000,
-        }
+        # Flat amounts only; Check_Heal_Item scales them to the Pokémon's max HP.
+        self.hp_heal_items = {name: flat for name, (flat, _) in HEAL_ITEMS.items()}
 
         self.fossil_pokemon = {
             "helix-fossil": 138,
@@ -98,6 +92,11 @@ class ItemWindow(QWidget):
             "cover-fossil": 564,
             "plume-fossil": 566,
         }
+
+        # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
+        # literal dict here — this set is only for the "is it one of these"
+        # branch below.
+        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
 
         self.pokeball_chances = {
             "dive-ball": 11,  # Increased chance when fishing or underwater
@@ -118,6 +117,12 @@ class ItemWindow(QWidget):
             "smoke-ball": 1,  # Used to flee from wild battles, no catch chance
             "timer-ball": 13,  # Higher chance the longer the battle goes
             "ultra-ball": 13,  # Increased catch rate (original was 10, now 13)
+        }
+
+        self.escape_items = {
+            "poke-doll": True,
+            "smoke-ball": True,
+            "fluffy-tail": True,
         }
 
         self.evolution_items = set()
@@ -350,14 +355,14 @@ class ItemWindow(QWidget):
         info_item_button = QPushButton("More Info")
         info_item_button.clicked.connect(lambda: self.more_info_button_act(item_name))
 
-        item_name_for_label = item_name.replace(
-            "-", " "
-        )  # Remove hyphens from item_name
-        item_name_for_label = (
-            f"{item_name_for_label.capitalize()} x{quantity}"  # Display quantity
-        )
+        from ..localized_text import item_name as _item_name, move_name as _move_name
+
         if item_type == "TM":
-            item_name_for_label = f"TM: {item_name_for_label}"
+            # TM labels are "TM: <Move Name>" — localize the move.
+            item_name_for_label = f"TM: {_move_name(item_name, item_name.replace('-', ' ').title())} x{quantity}"
+        else:
+            _pretty = item_name.replace("-", " ").capitalize()
+            item_name_for_label = f"{_item_name(item_name, _pretty)} x{quantity}"
         item_name_label = QLabel(item_name_for_label)
         item_name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -372,9 +377,9 @@ class ItemWindow(QWidget):
             else:
                 tm_type = details["type"].lower()
 
-            item_file_path = items_path / f"Bag_TM_{tm_type}_SV_Sprite.png"
+            item_file_path = get_item_sprite_path(f"Bag_TM_{tm_type}_SV_Sprite")
         else:
-            item_file_path = items_path / f"{item_name}.png"
+            item_file_path = get_item_sprite_path(item_name)
         item_picture_pixmap = QPixmap(str(item_file_path))
         item_picture_pixmap_scaled = item_picture_pixmap.scaled(
             96,
@@ -392,10 +397,11 @@ class ItemWindow(QWidget):
         if item_name in self.hp_heal_items:
             use_item_button = QPushButton("Heal Mainpokemon")
             hp_heal = self.hp_heal_items[item_name]
+            # Resolve the main Pokemon inside the handler, not in the lambda:
+            # ``self.main_pokemon.name`` here is evaluated on click and raises
+            # before the no-main guard in Check_Heal_Item can report anything.
             use_item_button.clicked.connect(
-                lambda: self.Check_Heal_Item(
-                    self.main_pokemon.name, hp_heal, item_name, self.achievements
-                )
+                lambda: self._heal_main_pokemon(item_name, hp_heal)
             )
         elif item_name in self.fossil_pokemon:
             fossil_id = self.fossil_pokemon[item_name]
@@ -406,6 +412,9 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self.Evolve_Fossil(item_name, fossil_id, fossil_pokemon_name)
             )
+        elif item_name in self.escape_items:
+            use_item_button = QPushButton("Escape from battle")
+            use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
         elif item_name in self.pokeball_chances:
             use_item_button = QPushButton("Try catching wild Pokemon")
             use_item_button.clicked.connect(lambda: self.Handle_Pokeball(item_name))
@@ -429,6 +438,10 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
+        elif item_name in self.ev_items:
+            label = "Reset EVs" if item_name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
+            use_item_button = QPushButton(label)
+            use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
         elif (
             item_name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
             or item_name.endswith("-berry")
@@ -467,9 +480,15 @@ class ItemWindow(QWidget):
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to heal."}
                 hp_heal = self.hp_heal_items[name]
-                self.Check_Heal_Item(
+                # Healing can be refused for HP, inventory, or save failures.
+                # Check_Heal_Item reports the specific reason to the player.
+                if not self.Check_Heal_Item(
                     self.main_pokemon.name, hp_heal, name, self.achievements
-                )
+                ):
+                    return {
+                        "ok": False,
+                        "message": f"Could not use {name}. No item was consumed.",
+                    }
                 return {
                     "ok": True,
                     "message": f"Healed {self.main_pokemon.name} with {name}.",
@@ -492,12 +511,37 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
+            if name in self.escape_items:
+                if self.Handle_EscapeItem(name):
+                    return {"ok": True, "message": f"Escaped using {name}."}
+                return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
                 self.Handle_Pokeball(name)
                 return {"ok": True, "message": f"Threw {name}."}
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(name)
                 return {"ok": True, "message": ""}
+            if name in self.ev_items:
+                if not self.main_pokemon:
+                    return {"ok": False, "message": "No active Pokémon to train."}
+                spent, granted = self._use_ev_item(name)
+                if name == FRESH_START_MOCHI:
+                    # The shared action shows the result. Cancelling is silent.
+                    return {"ok": spent, "message": ""}
+                if not spent:
+                    return {
+                        "ok": False,
+                        "message": f"Could not use {name}. Your item and Pokémon were unchanged.",
+                    }
+                if granted > 0:
+                    return {
+                        "ok": True,
+                        "message": f"Trained {self.main_pokemon.name}'s EVs with {name}! (+{granted} EV)",
+                    }
+                return {
+                    "ok": True,
+                    "message": f"Used {name}, but it had no effect on {self.main_pokemon.name}.",
+                }
             if (
                 name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
                 or name.endswith("-berry")
@@ -641,6 +685,98 @@ class ItemWindow(QWidget):
 
         return catch_chance
 
+    def Handle_EscapeItem(self, item_name: str) -> bool:
+        """Spend an escape item, replace the encounter, and record its outcome."""
+        if self.enemy_pokemon is None or self.main_pokemon is None:
+            self.logger.log_and_showinfo("error", "No active battle to escape.")
+            return False
+
+        # Resolve imports and the window before spending the item. A missing
+        # dependency must not leave the player with neither item nor escape.
+        from ..functions.encounter_functions import new_pokemon
+        from ..singletons import get_test_window, reviewer_obj
+
+        test_window = get_test_window()
+        enemy = self.enemy_pokemon
+        companion = self.main_pokemon
+        history = {
+            "timestamp": int(time.time() * 1000),
+            "enemy_id": enemy.id,
+            "enemy_name": enemy.name,
+            "enemy_level": enemy.level,
+            "enemy_shiny": enemy.shiny,
+            "companion_name": companion.name,
+            "companion_level": companion.level,
+            "companion_id": companion.individual_id,
+            "outcome": "escaped",
+            "xp_gained": 0,
+            "trainer_xp_gained": 0,
+            "cash_gained": 0,
+        }
+
+        item = services.db.get_item(item_name)
+        token_before = getattr(enemy, "_ankimon_encounter_token", None)
+        if not item or not self._consume_one(item_name):
+            return False
+        try:
+            new_pokemon(
+                enemy,
+                test_window,
+                services.tracker,
+                reviewer_obj,
+                update_hud=True,
+            )
+        except Exception as exc:
+            # new_pokemon sets a fresh token once the enemy's stats and HP
+            # have been replaced. Later scene/HUD errors must not grant a free
+            # reroll or report that a completed escape failed.
+            if getattr(enemy, "_ankimon_encounter_token", None) is token_before:
+                try:
+                    services.db.refund_item(item)
+                except Exception as refund_exc:
+                    self.logger.log(
+                        "error",
+                        f"Could not return {item_name} after escape failed: {refund_exc}",
+                    )
+                    message = (
+                        f"Could not escape. Your {item_name} could not be returned "
+                        "to your bag. Please report this problem before using "
+                        "another escape item."
+                    )
+                else:
+                    message = (
+                        f"Could not escape. Your {item_name} was returned to your bag. "
+                        "Please try again."
+                    )
+                self.logger.log("error", f"Could not escape with {item_name}: {exc}")
+                self._refresh_bag()
+                services.ui.warn(message)
+                return False
+            else:
+                self.logger.log(
+                    "warning",
+                    f"Escape with {item_name} succeeded with display errors: {exc}",
+                )
+
+        try:
+            self._refresh_bag()
+        except Exception as exc:
+            self.logger.log("warning", f"Could not refresh the bag after escape: {exc}")
+        if self.settings_obj.get("mobile.enabled", True):
+            try:
+                if not services.db.add_mobile_history_entry(history):
+                    self.logger.log(
+                        "warning", "Could not record the escaped encounter."
+                    )
+            except Exception as exc:
+                self.logger.log(
+                    "warning", f"Could not record the escaped encounter: {exc}"
+                )
+        self.logger.log_and_showinfo(
+            "info", f"You used the {item_name} and successfully escaped the battle!"
+        )
+        return True
+
     def Handle_Pokeball(self, item_name: str):
         # Check if the item exists in the pokeball chances
         if item_name in self.pokeball_chances:
@@ -665,32 +801,403 @@ class ItemWindow(QWidget):
                 "error", f"{item_name} is not a valid Poké Ball!"
             )
 
-    def delete_item(self, item_name: str):
-        # Update database directly for performance
-        services.db.update_item_quantity(item_name, -1)
-        self.renewWidgets()
+    def _refresh_bag(self):
+        """Redraw the bag grid, absorbing any failure while doing so.
+
+        This runs *after* the effect an item paid for has been applied, and it
+        walks the whole inventory: one unreadable row, a missing sprite or a
+        window whose C++ side has gone away must not raise on a code path where
+        the item has already left the bag.
+        """
+        try:
+            self.renewWidgets()
+        except Exception as exc:
+            self.logger.log("error", f"Could not refresh the item bag: {exc}")
+
+    def _consume_one(self, item_name: str) -> bool:
+        """Spend one ``item_name`` from the bag. Returns True if one was spent.
+
+        Database only -- deliberately no UI work, so that nothing fallible sits
+        between the payment and the effect it pays for. Callers redraw with
+        ``_refresh_bag`` once that effect has landed.
+
+        Authorization is ``consume_item``'s answer, not the read below it:
+        ``get_item`` and any later write are two separate statements, and the
+        row can empty in between (a second click, a background writer), which
+        ``update_item_quantity`` reports as the same 0 it uses for "the item was
+        never there". ``consume_item`` decrements under a ``quantity >= 1``
+        condition in a single statement and reports whether that matched.
+
+        The read is kept because it is still worth something: it keeps a
+        malformed row ("quantity": "lots") out of the write path, which SQL
+        would otherwise happily compare and decrement.
+        """
+        try:
+            item = services.db.get_item(item_name)
+            quantity = int((item or {}).get("quantity") or 0)
+        except (TypeError, ValueError, AttributeError) as exc:
+            self.logger.log("error", f"Could not read {item_name} from the bag: {exc}")
+            return False
+
+        if quantity <= 0:
+            self.logger.log(
+                "warning", f"No {item_name} left in the bag; nothing consumed."
+            )
+            return False
+
+        if not services.db.consume_item(item_name):
+            # The read above said there was stock; by the time the bag was
+            # charged there was not. Distinct wording so the log tells the two
+            # apart.
+            self.logger.log(
+                "warning",
+                f"The last {item_name} was gone before the bag could be charged; "
+                "nothing consumed.",
+            )
+            return False
+        return True
+
+    def delete_item(self, item_name: str) -> bool:
+        """Consume one unit of ``item_name`` and redraw the bag.
+
+        Returns True if one was removed. This is the entry point for the paths
+        whose effect has already happened by the time they pay (the Poke Ball
+        throw, the fossil revival); ``Check_Heal_Item`` calls ``_consume_one``
+        itself so that it can redraw only once the HP has been granted.
+        """
+        if not self._consume_one(item_name):
+            return False
+        self._refresh_bag()
+        return True
 
     def Check_Heal_Item(
         self, prevo_name: str, heal_points: int, item_name: str, achievements
-    ):
+    ) -> bool:
+        """Heal the main Pokemon with ``item_name``, consuming one from the bag.
+
+        Returns True only when the item was actually spent AND the heal applied.
+
+        The database transaction charges the item and writes current_hp together,
+        so a stale bag or a concurrent update cannot grant a free heal.
+        """
+        if self.main_pokemon is None:
+            self.logger.log_and_showinfo("error", "No active Pokemon to heal.")
+            return False
+
+        db = services.db
+        try:
+            expected = db.get_main_pokemon() if db is not None else None
+        except Exception as exc:
+            self.logger.log("error", f"Could not load active Pokémon HP: {exc}")
+            self.logger.log_and_showinfo(
+                "error", "Could not load saved HP; no item was used."
+            )
+            return False
+        individual_id = getattr(self.main_pokemon, "individual_id", None)
+        if (
+            not expected
+            or not individual_id
+            or str(expected.get("individual_id")) != str(individual_id)
+        ):
+            self.logger.log_and_showinfo(
+                "error", "The active Pokémon changed or is missing from the database."
+            )
+            return False
+
+        # A busy background writer can defer the HUD's HP save. Flush the live
+        # value before using saved HP as the potion's starting point, or damage
+        # since the last successful repaint would become an extra free heal.
+        try:
+            if not db.update_pokemon_current_hp(
+                str(individual_id),
+                self.main_pokemon.current_hp,
+                wait_ms=USER_ACTION_WAIT_MS,
+            ):
+                raise RuntimeError("Current battle HP could not be saved")
+            expected = db.get_main_pokemon()
+            if not expected or str(expected.get("individual_id")) != str(individual_id):
+                raise RuntimeError("The active Pokémon changed")
+        except Exception as exc:
+            self.logger.log("error", f"Could not save current battle HP: {exc}")
+            self.logger.log_and_showinfo(
+                "error",
+                "Could not save current HP; no item was used. Please try again.",
+            )
+            return False
+
+        try:
+            current_hp = int(expected.get("current_hp"))
+        except (TypeError, ValueError, OverflowError):
+            self.logger.log_and_showinfo(
+                "error", "The active Pokémon has invalid saved HP; no item was used."
+            )
+            return False
+        max_hp = db._derived_max_hp(expected)
+        if max_hp is None:
+            max_hp = getattr(self.main_pokemon, "max_hp", None)
+        try:
+            max_hp = int(max_hp)
+        except (TypeError, ValueError, OverflowError):
+            self.logger.log_and_showinfo(
+                "error", "The active Pokémon has no valid maximum HP; no item was used."
+            )
+            return False
+        current_hp = max(0, min(current_hp, max_hp))
+        if current_hp == 0:
+            self.logger.log_and_showinfo(
+                "info", f"{prevo_name} has fainted and cannot use a potion."
+            )
+            return False
+        if current_hp >= max_hp:
+            self.logger.log_and_showinfo("info", f"{prevo_name} is already at full HP.")
+            return False
+
+        heal_points = heal_item_amount(item_name, max_hp, flat=heal_points)
+        healed_hp = min(current_hp + heal_points, max_hp)
+        actual_heal = healed_hp - current_hp
+        if actual_heal <= 0:
+            self.logger.log_and_showinfo("info", f"{prevo_name} cannot be healed.")
+            return False
+
+        updated = dict(expected)
+        updated.pop("hp", None)
+        updated["current_hp"] = healed_hp
+        try:
+            saved = db.consume_item_and_save_main_pokemon(
+                item_name, updated, expected_pokemon_data=expected
+            )
+        except Exception as exc:
+            self.logger.log("error", f"Could not heal {prevo_name}: {exc}")
+            self.logger.log_and_showinfo(
+                "error", "Could not save the heal; no item was used. Please try again."
+            )
+            return False
+        if not saved:
+            self.logger.log_and_showinfo(
+                "info",
+                f"Could not use {item_name}: it is unavailable or the active Pokémon changed.",
+            )
+            return False
+
+        self.main_pokemon.hp = healed_hp
+        self.main_pokemon.current_hp = healed_hp
+        self.main_pokemon.max_hp = max_hp
+
+        # Keep an ongoing encounter's engine state aligned with the committed heal.
+        try:
+            from ..battle_loop import _state
+            from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_hp
+
+            sync_active_pokemon_hp(_state.new_state, self.main_pokemon)
+        except Exception as exc:
+            self.logger.log("warning", f"Could not refresh healed battle HP: {exc}")
+
+        # Existing reviewer HUD code updates the Shadow-DOM HUD through eval;
+        # this repaints it immediately without requiring a reviewer reload.
+        reviewer = services.reviewer
+        if reviewer is not None:
+            reviewer.refresh_hud()
+
+        # Everything below is bookkeeping and presentation, and runs only once
+        # the HP is safely granted. Badge 20 is "used a healing item", so it is
+        # awarded here rather than before the heal: an item was really spent.
         check = check_for_badge(achievements, 20)
         if check is False:
             receive_badge(20, achievements)
-        if item_name == "fullrestore" or item_name == "maxpotion":
-            heal_points = self.main_pokemon.max_hp
-        self.main_pokemon.hp += heal_points
-        if self.main_pokemon.hp > (self.main_pokemon.max_hp):
-            self.main_pokemon.hp = self.main_pokemon.max_hp
-        # Keep the persisted mirror in step. to_dict() writes ``hp`` and
-        # ``current_hp`` independently and update_main_pokemon
-        # ._normalize_loaded_hp reads ``current_hp`` first, so bumping ``hp``
-        # alone makes the heal disappear the next time this record is loaded.
-        self.main_pokemon.current_hp = self.main_pokemon.hp
-        self.delete_item(item_name)
+        self._refresh_bag()
         play_effect_sound(self.settings_obj, "HpHeal")
         self.logger.log_and_showinfo(
-            "info", f"{prevo_name} was healed for {heal_points}"
+            "info", f"{prevo_name} was healed for {actual_heal} HP."
         )
+        return True
+
+    def _heal_main_pokemon(self, item_name: str, heal_points: int) -> bool:
+        """Bag-button entry point for a healing item.
+
+        The "Heal Mainpokemon" button used to bind ``self.main_pokemon.name``
+        inside its own lambda, and a lambda body is evaluated at click time: with
+        no main Pokemon that raised AttributeError before ``Check_Heal_Item``
+        was even entered, so the no-main guard added there never got the chance
+        to speak. Resolve the name defensively and let that guard answer.
+        """
+        return self.Check_Heal_Item(
+            getattr(self.main_pokemon, "name", "your Pokemon"),
+            heal_points,
+            item_name,
+            self.achievements,
+        )
+
+    def _use_ev_item(self, item_name: str) -> tuple[bool, int]:
+        """Commit one item and its EV change together, then update live state.
+
+        Serialize with mobile rewards, and verify the persisted snapshot under
+        the writer lock before charging. Preparing a copy recalculates maximum
+        HP without changing the live companion. A failed transaction needs no
+        refund and leaves both the save and live combat state untouched.
+        Items still cost one unit when the EV caps prevent any gain.
+        """
+        main = self.main_pokemon
+        if main is None:
+            self.logger.log_and_showinfo("error", "No active Pokemon to train.")
+            return False, 0
+        if item_name not in self.ev_items:
+            return False, 0
+
+        db = services.db
+        main_id = main.individual_id
+        confirmed_evs = None
+        confirmed_save = None
+        if item_name == FRESH_START_MOCHI:
+            # The modal runs a nested Qt event loop. Remember exactly what the
+            # player approved, then recheck under the lock before spending.
+            confirmed_evs = dict(main.ev)
+            if not any(confirmed_evs.values()):
+                self.logger.log_and_showinfo("info", "This Pokémon already has zero EVs.")
+                return False, 0
+            confirmed_save = db.identity_token()
+            name = getattr(main, "nickname", None) or main.name
+            if not services.ui.confirm_ev_reset(name, confirmed_evs):
+                return False, 0
+            if (
+                services.db is not db
+                or db.identity_token() != confirmed_save
+                or self.main_pokemon is not main
+                or main.individual_id != main_id
+                or main.ev != confirmed_evs
+            ):
+                self.logger.log_and_showinfo(
+                    "info", "The save, active Pokémon, or its EVs changed. Please confirm again."
+                )
+                return False, 0
+
+        from ..functions.mobile_sync import _mobile_sync_lock
+
+        # A bulk resolution may own the writer lock for a long time. Refuse
+        # promptly instead of freezing Qt or snapshotting half-published rewards.
+        if not _mobile_sync_lock.acquire(blocking=False):
+            self.logger.log_and_showinfo(
+                "info",
+                "Mobile reviews are being resolved. Please try again when they finish.",
+            )
+            return False, 0
+        try:
+            try:
+                expected = db.get_main_pokemon()
+                if (
+                    not expected
+                    or expected.get("individual_id") != main_id
+                    or (confirmed_evs is not None and expected.get("ev") != confirmed_evs)
+                ):
+                    saved = False
+                else:
+                    candidate = copy.copy(main)
+                    # Preserve the latest saved progress/metadata while retaining
+                    # combat HP and status, which may be newer than the saved row.
+                    candidate.update_stats(
+                        **{
+                            **expected,
+                            "current_hp": main.current_hp,
+                            "battle_status": main.battle_status,
+                            "stat_stages": main.stat_stages,
+                            "volatile_status": main.volatile_status,
+                        }
+                    )
+                    new_ev, granted = apply_ev_item(dict(candidate.ev), item_name)
+                    candidate.update_stats(ev=new_ev)
+                    candidate_data = candidate.to_dict()
+                    pokemon_data = {**expected, **candidate_data}
+                    saved = db.consume_item_and_save_main_pokemon(
+                        item_name, pokemon_data, expected_pokemon_data=expected,
+                        expected_db_identity=confirmed_save,
+                    )
+            except Exception as exc:
+                self.logger.log(
+                    "error", f"Could not train {main.name} with {item_name}: {exc}"
+                )
+                self.logger.log_and_showinfo(
+                    "error",
+                    f"Could not train {main.name}'s EVs. Your {item_name} and Pokémon "
+                    "were unchanged; please try again.",
+                )
+                return False, 0
+            if not saved:
+                self.logger.log_and_showinfo(
+                    "info",
+                    f"Could not use {item_name}: the item is unavailable or the active "
+                    "Pokémon changed. Please refresh your bag and try again.",
+                )
+                return False, 0
+
+            # The save is durable. A publication failure must not be reported as
+            # a rejected spend; keep the mobile lock through this live update.
+            try:
+                main.update_stats(**candidate_data)
+            except Exception as exc:
+                self.logger.log(
+                    "warning",
+                    f"EV training was saved but the live Pokémon did not update: {exc}",
+                )
+        finally:
+            _mobile_sync_lock.release()
+
+        self._refresh_ev_training_state(main, item_name, granted)
+        self._refresh_bag()
+        try:
+            play_effect_sound(self.settings_obj, "HpHeal")
+            if item_name == FRESH_START_MOCHI:
+                self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
+            elif granted > 0:
+                self.logger.log_and_showinfo(
+                    "info", f"{main.name}'s stats rose! (+{granted} EV)"
+                )
+            else:
+                self.logger.log_and_showinfo(
+                    "info", f"It won't have any effect on {main.name}."
+                )
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"EV training succeeded with a display error: {exc}"
+            )
+        return True, granted
+
+    def _refresh_ev_training_state(self, main, item_name, granted):
+        """Publish committed training without resetting an ongoing encounter."""
+        try:
+            from ..battle_loop import _state
+            from ..functions.ankimon_hooks_to_poke_engine import (
+                sync_active_pokemon_stats,
+            )
+
+            sync_active_pokemon_stats(_state.new_state, main)
+        except Exception as exc:
+            self.logger.log("warning", f"Could not refresh trained battle stats: {exc}")
+        try:
+            if services.reviewer is not None:
+                services.reviewer.refresh_hud()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Could not refresh the trained Pokémon HUD: {exc}"
+            )
+        try:
+            from ..events import events
+
+            events.emit(
+                "stats_changed",
+                source="ev_item",
+                pokemon=main.individual_id,
+                item=item_name,
+                granted=max(0, granted),
+                removed=max(0, -granted),
+            )
+            if is_alive(services.pokemon_pc):
+                services.pokemon_pc.refresh_gui()
+            from ..singletons import notify_stats_changed
+
+            notify_stats_changed()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Could not refresh trained Pokémon views: {exc}"
+            )
 
     def Check_Evo_Item(
         self,
@@ -747,9 +1254,20 @@ class ItemWindow(QWidget):
                     individual_id, prevo_id, evo_id, item_name=item_name
                 )
             else:
-                self.logger.log_and_showinfo(
-                    "info", "This Pokemon does not need this item."
+                # Distinguish the wrong time from the wrong item.
+                required_time = item_evolution_time_requirement(
+                    prevo_id, item_id, gender=gender
                 )
+                if required_time:
+                    self.logger.log_and_showinfo(
+                        "info",
+                        f"This Pokemon evolves with this item, but only during "
+                        f"the {required_time}. Try again then.",
+                    )
+                else:
+                    self.logger.log_and_showinfo(
+                        "info", "This Pokemon does not need this item."
+                    )
         except Exception as e:
             show_warning_with_traceback(parent=self, exception=e, message=f"{e}")
 
@@ -898,5 +1416,9 @@ class ItemWindow(QWidget):
         self.show()
 
     def more_info_button_act(self, item_name: str):
-        description = get_id_and_description_by_item_name(item_name)
+        from ..localized_text import item_description
+
+        description = item_description(
+            item_name, get_id_and_description_by_item_name(item_name) or ""
+        )
         self.logger.log_and_showinfo("info", f"{description}")

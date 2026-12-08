@@ -19,6 +19,7 @@
         pokeball: 'Ball',
         evolution: 'Evolution',
         fossil: 'Fossil',
+        ev: 'EV Training',
         other: '',
     };
 
@@ -33,7 +34,8 @@
             item: null,        // item being applied
             choices: null,     // null = not yet loaded, [] = empty team, [...] = cached
             choicesContext: null, // Tracks item name or '__base__' to prevent stale stone data
-            loading: false,
+            requestId: 0,
+            refreshOnShow: false,
             search: '',
         },
     };
@@ -49,6 +51,7 @@
         }
         new QWebChannel(qt.webChannelTransport, function (channel) {
             bridge = channel.objects.bridge;
+            bridge.pokemonChoicesChanged.connect(invalidatePickerChoices);
             nav = channel.objects && channel.objects.nav;
             window.bridge = bridge;
             window.nav = nav;
@@ -428,7 +431,7 @@
         if (item.is_tm && item.move_type) {
             const t = document.createElement('span');
             t.className = 'mini-type';
-            t.textContent = item.move_type;
+            t.textContent = item.move_type_label || item.move_type;
             t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
             tagsRow.appendChild(t);
         } else if (CATEGORY_LABELS[item.category]) {
@@ -511,7 +514,7 @@
         if (item.is_tm && item.move_type) {
             const t = document.createElement('span');
             t.className = 'det-pill move-type';
-            t.textContent = item.move_type;
+            t.textContent = item.move_type_label || item.move_type;
             t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
             statusRow.appendChild(t);
         }
@@ -638,11 +641,13 @@
     }
 
     function useLabelFor(item) {
+        if (item.name === 'fresh-start-mochi') return 'Reset EVs';
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';
             case 'pokeball': return 'Throw at Wild Pokémon';
             case 'evolution': return 'Evolve a Pokémon';
+            case 'ev': return 'Train Active Pokémon';
             default: return 'Give to a Pokémon';
         }
     }
@@ -844,10 +849,13 @@
     }
 
     // ---------- Pokémon picker (evolution items + held items) ----------
-    // Choices are lazy-fetched on first open (avoids shipping multi-MB
-    // payloads with every inventory push) and cached in state.picker.choices
-    // for the lifetime of the items window. Invalidated after team-mutating
-    // actions (useItemOnPokemon) so the next open reflects the change.
+    // Keep the roster in the page until its source changes.
+    function invalidatePickerChoices() {
+        state.picker.requestId++;
+        state.picker.choices = null;
+        if (state.picker.open) loadPickerChoices();
+    }
+
     function openPicker(item) {
         const isEvo = item.category === 'evolution';
         const targetContext = isEvo ? item.name : '__base__';
@@ -871,12 +879,8 @@
         searchEl.value = '';
 
         if (state.picker.choices === null) {
-            renderPickerLoading();
             document.getElementById('picker-modal').classList.remove('hidden');
-            loadPickerChoices(item.name, targetContext, () => {
-                // Don't render if user closed the modal during fetch.
-                if (state.picker.open) renderPickerGrid();
-            });
+            loadPickerChoices();
         } else {
             // Render grid *before* showing the modal to avoid flicker
             renderPickerGrid();
@@ -887,17 +891,20 @@
         setTimeout(() => searchEl.focus(), 0);
     }
 
-    function loadPickerChoices(itemName, context, done) {
-        if (state.picker.loading || !bridge || !bridge.getPokemonChoices) {
-            if (done) done();
-            return;
-        }
-        state.picker.loading = true;
-        bridge.getPokemonChoices(itemName || '', function (result) {
-            state.picker.loading = false;
+    function loadPickerChoices() {
+        // The persistent shell can be closed or showing another screen while
+        // this modal is still open. Defer the collection read until it is shown.
+        state.picker.refreshOnShow = document.hidden;
+        if (state.picker.refreshOnShow) return;
+        renderPickerLoading();
+        if (!bridge || !bridge.getPokemonChoices) return;
+        const item = state.picker.item;
+        const requestId = ++state.picker.requestId;
+        bridge.getPokemonChoices(item.name, function (result) {
+            if (requestId !== state.picker.requestId) return;
             state.picker.choices = (result && result.choices) || [];
-            state.picker.choicesContext = context;
-            if (done) done();
+            state.picker.choicesContext = item.category === 'evolution' ? item.name : '__base__';
+            if (state.picker.open) renderPickerGrid();
         });
     }
 
@@ -945,11 +952,12 @@
 
         const q = state.picker.search.trim().toLowerCase();
         // Compact field names from Python — see get_pokemon_choices:
-        //   id=individual_id, p=pokedex_id, n=name, l=level,
-        //   s=shiny, m=is_main, h=held_item, nk=nickname (if differs)
+        //   id=individual_id, p=pokedex_id, n=localized species, l=level,
+        //   s=shiny, m=is_main, h=held_item, nk=custom nickname,
+        //   a=optional internal species search alias
         const matched = q
             ? choices.filter((c) => {
-                const hay = [c.nk, c.n, c.h, String(c.l || ''), String(c.p || '')]
+                const hay = [c.nk, c.n, c.a, c.h, String(c.l || ''), String(c.p || '')]
                     .filter(Boolean).join(' ').toLowerCase();
                 return hay.includes(q);
             })
@@ -1007,7 +1015,8 @@
     }
 
     function buildPickerCard(choice) {
-        // Compact fields from Python: id, p, b (base_id), n, l, cp, s, m, h, nk.
+        // n is the localized species; nk is a meaningful custom nickname.
+        // Other compact fields: id, p, b (base_id), l, cp, s, m, h, a (search alias).
         // Match the Ankidex `.pokemon-card` shape so it picks up the same
         // hover/sprite/border treatment automatically. Team-specific bits
         // (level, CP, active/shiny marks, held item) layer on top.
@@ -1098,7 +1107,7 @@
         if (heldItem) {
             metaParts.push(`<span class="meta-held">Holds ${esc(titleCase(heldItem))}</span>`);
         } else if (nickname && name && nickname.toLowerCase() !== name.toLowerCase()) {
-            metaParts.push(esc(titleCase(name)));
+            metaParts.push(esc(name));
         }
         if (metaParts.length > 0) {
             const meta = document.createElement('div');
@@ -1143,6 +1152,11 @@
     }
 
     function bindPickerUI() {
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && state.picker.open && state.picker.refreshOnShow) {
+                loadPickerChoices();
+            }
+        });
         document.getElementById('picker-close').addEventListener('click', closePicker);
         document.getElementById('picker-cancel').addEventListener('click', closePicker);
         document.getElementById('picker-modal').addEventListener('click', (e) => {

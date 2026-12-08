@@ -1,0 +1,414 @@
+"""Tier-2 WebEngine probe: replay mobile battles through the real mobile page.
+
+Drives the genuine Mobile Reviews screen (mobile.html/mobile.js over a real
+QWebChannel) the way a player does: Replay, watch the battle, click Defeat or
+Catch. It checks the replay-commit protocol end to end:
+
+* the click commits the battle once (a second click while saving does not),
+  with its XP and its Psyshield Bash uses (Stantler -> Wyrdeer), and the page
+  shows the result and the Next button;
+* the result may reach the page before the slot's ``{loading: true}`` reply
+  (the harness runs queries synchronously) or after it (a real worker thread);
+* a battle resolved behind the page's back is refused as stale: nothing is
+  awarded twice and the page leaves the replay, then replays the queue again;
+* Catch saves the catch and the uses; a failed commit saves nothing and lets
+  the player click again;
+* Resolve All on its worker thread publishes to the live main Pokémon only
+  after the commit, on the GUI thread, level-up stats included.
+
+Run (Tier-2 environment; xvfb-run on Linux):
+    python -m harness.checks.probe_real_mobile_replay
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+# WebEngine must be configured and imported before QApplication is constructed.
+os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+os.environ.setdefault(
+    "QTWEBENGINE_CHROMIUM_FLAGS",
+    "--no-sandbox --disable-gpu --disable-dev-shm-usage",
+)
+
+from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: E402,F401
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+STANTLER = "STANTLER"
+REPLAY_TIMEOUT = 60.0
+
+
+def main() -> int:
+    from PyQt6.QtCore import QTimer
+
+    from harness.checks.probe_real_webengine import _run_javascript, _wait_until
+    from harness.real_driver import RealDriver
+
+    with tempfile.TemporaryDirectory(prefix="ankimon-mobile-replay-") as directory:
+        driver = RealDriver(
+            user_path=directory,
+            first_encounter=False,
+            webengine=True,
+            require_webengine=True,
+            settings_overrides={
+                "audio.sounds": False,
+                "audio.sound_effects": False,
+                "battle.cards_per_round": 1,
+                "battle.automatic_battle": 2,
+                "gui.gif_in_collection": False,
+            },
+        )
+        from Ankimon import background_ops
+        from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
+        from Ankimon.functions import mobile_sync
+        from Ankimon.functions.update_main_pokemon import update_main_pokemon
+        from Ankimon.singletons import get_items_window
+        from harness.fixtures import _species_data, seed_db
+
+        services = driver.services
+        db = services.db
+        seed_db(
+            {
+                "main": {
+                    "species": "Stantler", "level": 30, "individual_id": STANTLER,
+                    "moves": ["Psyshield Bash"],
+                },
+            },
+            db,
+        )
+        with db.pokemon_reward_transaction(STANTLER) as record:
+            record["evo_condition"] = 2
+        update_main_pokemon(services.main_pokemon)
+        main = services.main_pokemon
+        assert main.individual_id == STANTLER and main.evo_condition == 2, main.evo_condition
+
+        # Every replay meets the same wild Snorlax that only Splashes back; the
+        # real engine (seeded per battle) decides each Bash.
+        wild = _species_data({"species": "Snorlax", "level": 12, "moves": ["splash"]})
+        mobile_sync._generate_encounter = lambda *args, **kwargs: dict(wild)
+
+        commits = []
+        commit_replay_outcome = mobile_sync.commit_replay_outcome
+
+        def counted_commit(*args, **kwargs):
+            commits.append(kwargs.get("choice", args[0] if args else None))
+            result = commit_replay_outcome(*args, **kwargs)
+            order.append("replied")
+            return result
+
+        mobile_sync.commit_replay_outcome = counted_commit
+        order = []
+
+        next_review = [1760000000000]
+
+        def queue(count):
+            reviews = []
+            for _ in range(count):
+                next_review[0] += 1
+                reviews.append({"id": next_review[0], "cid": 7, "ease": 3, "time": 900, "type": 1})
+            assert db.queue_mobile_battles(reviews) == count
+
+        def saved():
+            record = db.get_pokemon(STANTLER)
+            return {
+                "uses": record.get("evo_condition"),
+                "xp": record["xp"],
+                "pending": db.get_pending_mobile_count(),
+                "history": len(db.get_mobile_history()),
+            }
+
+        window = get_items_window()
+        window.load_screen(SCREEN_MOBILE)
+        window.show()
+        assert _wait_until(lambda: SCREEN_MOBILE in window.ready_screens), "mobile page never loaded"
+        page = window.webview_mobile.page()
+        bridge = window._mobile_bridge
+        js = lambda script: _run_javascript(page, script)  # noqa: E731
+        assert _wait_until(
+            lambda: js("Boolean(typeof mobileBridge !== 'undefined' && mobileBridge)")
+        ), "the page never connected to its QWebChannel bridge"
+
+        def start_replay():
+            js("startReplay(); true")
+            wait_for_choices()
+
+        def wait_for_choices():
+            assert _wait_until(
+                lambda: js(
+                    """(() => {
+                        const box = document.getElementById('replay-choice-controls');
+                        const defeat = document.getElementById('replay-defeat-btn');
+                        return Boolean(_replayRunning && box && !box.classList.contains('hidden')
+                            && defeat && !defeat.disabled);
+                    })()"""
+                ),
+                REPLAY_TIMEOUT,
+            ), js("document.getElementById('narration-text')?.textContent")
+
+        def click_defeat_twice():
+            # A real click, then a second request in the same task: one commit.
+            return js(
+                """(() => {
+                    document.getElementById('replay-defeat-btn').click();
+                    chooseOutcome('defeat');
+                    return true;
+                })()"""
+            )
+
+        def wait_for_result():
+            assert _wait_until(
+                lambda: js(
+                    """(() => {
+                        const next = document.getElementById('replay-next-btn');
+                        return Boolean(next && !next.classList.contains('hidden') && !next.disabled);
+                    })()"""
+                ),
+                REPLAY_TIMEOUT,
+            ), js("document.getElementById('narration-text')?.textContent")
+
+        def dismiss_alerts():
+            """Click OK on every notification the page raised; their text."""
+            return js(
+                """(() => {
+                    const alerts = Array.from(document.querySelectorAll('.modal-overlay'))
+                        .filter(overlay => overlay.textContent.includes('Notification'));
+                    const text = alerts.map(overlay => overlay.textContent).join(' | ');
+                    alerts.forEach(overlay => overlay.querySelector('.modal-foot button').click());
+                    return text;
+                })()"""
+            )
+
+        def next_battle():
+            if db.get_pending_mobile_count() == 0:
+                queue(4)
+            if js("_replayRunning"):
+                js("nextReplayBattle(); true")
+                wait_for_choices()
+            else:
+                start_replay()
+
+        def captured():
+            return db.execute("SELECT COUNT(*) FROM captured_pokemon").fetchone()[0]
+
+        def check_committed(before, outcome):
+            uses = sum(n for _, n in outcome["move_uses"].values())
+            after = saved()
+            assert after["uses"] == min(20, before["uses"] + uses), (before, after, outcome["move_uses"])
+            assert after["pending"] == before["pending"] - len(outcome["review_ids"]), (before, after)
+            assert after["xp"] > before["xp"] or outcome["battle_xp"] == 0, (before, after)
+            assert after["history"] == before["history"] + 1
+            # The live main shows the committed count once the commit lands.
+            assert services.main_pokemon.evo_condition == after["uses"], services.main_pokemon.evo_condition
+            assert bridge._current_pending_outcome is None
+            assert bridge._committing_replay is None
+            narration = js("document.getElementById('narration-text').textContent")
+            assert "defeated" in narration, narration
+            return uses
+
+        # 1. Harness QueryOps run synchronously: the result reaches the page
+        #    before the slot's own {loading: true} reply.
+        queue(6)
+        start_replay()
+        outcome = bridge._current_pending_outcome
+        before = saved()
+        assert outcome["move_uses"], outcome  # the seeded battle lands Bash
+        order.clear()
+        click_defeat_twice()
+        wait_for_result()
+        assert commits == ["defeat"], commits
+        counted = check_committed(before, outcome)
+        print(f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history")
+
+        # 2. A real worker thread: the reply arrives first, the result later.
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mobile-commit")
+        run_query = background_ops.run_query
+
+        def threaded_run_query(task, success, failure):
+            future = pool.submit(task)
+            order.append("queued")
+            poll = QTimer()
+
+            def deliver():
+                if not future.done():
+                    return
+                poll.stop()
+                order.append("delivered")
+                try:
+                    result = future.result()
+                except Exception as error:
+                    failure(error)
+                else:
+                    success(result)
+
+            poll.timeout.connect(deliver)
+            poll.start(10)
+            pending_polls.append(poll)
+
+        pending_polls = []
+        background_ops.run_query = threaded_run_query
+        try:
+            next_battle()
+            outcome = bridge._current_pending_outcome
+            before = saved()
+            order.clear()
+            commits.clear()
+            click_defeat_twice()
+            wait_for_result()
+            assert commits == ["defeat"], commits
+            assert order == ["queued", "replied", "delivered"], order
+            counted = check_committed(before, outcome)
+            print(f"PASS: worker-thread commit reported after commit: {counted} Bash uses")
+        finally:
+            background_ops.run_query = run_query
+            pool.shutdown(wait=True)
+
+        # 3. The battle on screen is resolved behind the page's back (another
+        #    replay, a bulk run): the click is refused and nothing is awarded.
+        next_battle()
+        outcome = bridge._current_pending_outcome
+        placeholders = ",".join("?" for _ in outcome["review_ids"])
+        db.execute(
+            f"UPDATE pending_mobile_battles SET resolved = 1 WHERE id IN ({placeholders})",
+            list(outcome["review_ids"]),
+        ).close()
+        db._get_connection().commit()
+        before = saved()
+        click_defeat_twice()
+        assert _wait_until(lambda: js("_replayRunning === false && _replayCommit === null")), (
+            "the page stayed in the stale replay"
+        )
+        assert saved() == before, (before, saved())
+        assert services.main_pokemon.evo_condition == before["uses"]
+        assert bridge._current_pending_outcome is None and bridge._committing_replay is None
+        assert "no longer pending" in dismiss_alerts()
+        print("PASS: a stale replay is refused, awards nothing and leaves the replay")
+
+        # 4. The page recovers: a fresh replay of what is left, caught this time.
+        assert _wait_until(
+            lambda: js("document.getElementById('state-replay').classList.contains('active')") is False
+        ), "the page never returned from the replay"
+        next_battle()
+        outcome = bridge._current_pending_outcome
+        before = saved()
+        caught_before = captured()
+        commits.clear()
+        js(
+            """(() => {
+                document.getElementById('replay-catch-btn').click();
+                chooseOutcome('catch');
+                return true;
+            })()"""
+        )
+        wait_for_result()
+        assert commits == ["catch"], commits
+        uses = sum(n for _, n in outcome["move_uses"].values())
+        after = saved()
+        assert captured() == caught_before + 1
+        assert after["uses"] == min(20, before["uses"] + uses), (before, after)
+        assert after["xp"] == before["xp"], (before, after)
+        assert after["pending"] == before["pending"] - len(outcome["review_ids"])
+        assert after["history"] == before["history"] + 1
+        assert services.main_pokemon.evo_condition == after["uses"]
+        narration = js("document.getElementById('narration-text').textContent")
+        assert "caught" in narration, narration
+        print(f"PASS: the page recovers; a caught replay saves the catch and {uses} Bash uses")
+
+        # 5. A commit that fails (nothing saved) lets the player try again.
+        next_battle()
+        outcome = bridge._current_pending_outcome
+        before = saved()
+        commit_uses = mobile_sync._commit_move_uses
+        failures = []
+
+        def fail_once(*args, **kwargs):
+            if not failures:
+                failures.append(True)
+                raise RuntimeError("injected commit failure")
+            return commit_uses(*args, **kwargs)
+
+        mobile_sync._commit_move_uses = fail_once
+        try:
+            commits.clear()
+            js("document.getElementById('replay-defeat-btn').click(); true")
+            assert _wait_until(lambda: js("_replayCommit === null")), "the failed commit never reported"
+            assert "injected commit failure" in dismiss_alerts()
+            assert saved() == before, (before, saved())
+            assert bridge._current_pending_outcome is outcome
+            assert bridge._committing_replay is None
+            state = js(
+                """(() => ({
+                    running: _replayRunning,
+                    defeat: document.getElementById('replay-defeat-btn').disabled,
+                    catch: document.getElementById('replay-catch-btn').disabled,
+                    choices: !document.getElementById('replay-choice-controls').classList.contains('hidden'),
+                }))()"""
+            )
+            assert state == {"running": True, "defeat": False, "catch": False, "choices": True}, state
+            click_defeat_twice()
+            wait_for_result()
+        finally:
+            mobile_sync._commit_move_uses = commit_uses
+        assert commits == ["defeat", "defeat"], commits
+        counted = check_committed(before, outcome)
+        print(f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)")
+
+        # 6. Resolve All on its worker thread: rewards and uses reach the live
+        #    main Pokémon only after the commit, on the GUI thread, and its
+        #    level-up stats reach the battle in progress.
+        from Ankimon import battle_loop
+        from Ankimon.functions import condition_evolutions
+        from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+        from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+        js("pauseReplay(); true")
+        queue(6)
+        main = services.main_pokemon
+        threshold = int(find_experience_for_level(main.growth_rate, main.level, False))
+        with db.pokemon_reward_transaction(STANTLER) as record:
+            record["xp"] = threshold
+        main.xp = threshold
+        battle_loop._state.new_state = prepare_battle_state(main, services.enemy_pokemon, None, 1)
+        before = saved()
+        level_before = main.level
+        refreshes = []
+        refresh_live_move_uses = condition_evolutions.refresh_live_move_uses
+
+        def observed_refresh(*args, **kwargs):
+            refreshes.append(threading.current_thread() is threading.main_thread())
+            return refresh_live_move_uses(*args, **kwargs)
+
+        condition_evolutions.refresh_live_move_uses = observed_refresh
+        try:
+            bridge.startBulkResolve()
+            assert _wait_until(lambda: bool(refreshes), REPLAY_TIMEOUT), "the bulk run never published"
+        finally:
+            condition_evolutions.refresh_live_move_uses = refresh_live_move_uses
+        assert refreshes == [True], refreshes
+        after = saved()
+        assert after["pending"] == 0 and after["uses"] > before["uses"], (before, after)
+        # Published from the committed record before anything reloads it.
+        assert main.evo_condition == after["uses"], (main.evo_condition, after)
+        assert main.level == db.get_pokemon(STANTLER)["level"] > level_before
+        engine = battle_loop._state.new_state
+        assert engine._ankimon_main_stats == dict(main.stats), (engine._ankimon_main_stats, main.stats)
+        assert engine.user.active.maxhp == main.max_hp, (engine.user.active.maxhp, main.max_hp)
+        assert _wait_until(lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT)
+        assert bridge.getBulkResolveProgress()["error"] is None
+        print(
+            f"PASS: Resolve All on a worker published {after['uses'] - before['uses']} uses "
+            f"and level {main.level} on the GUI thread after commit"
+        )
+
+        mobile_sync.commit_replay_outcome = commit_replay_outcome
+        window.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -5,6 +5,7 @@ import csv
 import sqlite3
 import pytest
 import importlib.util
+import contextlib
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import types
@@ -81,6 +82,58 @@ def temp_env(tmp_path):
             
         db = AnkimonDB(MockLogger())
         yield db, tmp_path
+
+
+def _quantity_on_disk(db, item_name):
+    """Read a quantity through a connection of our own.
+
+    ``db.get_item`` goes through the connection under test, which cannot tell a
+    committed row from one still sitting in an open transaction. A separate
+    handle only ever sees what is durable.
+    """
+    raw = sqlite3.connect(str(db.db_path), timeout=1.0)
+    try:
+        row = raw.execute(
+            "SELECT quantity FROM items WHERE item_name = ?", (item_name,)
+        ).fetchone()
+    finally:
+        raw.close()
+    return None if row is None else row[0]
+
+
+class _CorruptOnCommit:
+    """A connection whose COMMIT fails the way a corrupt database file does.
+
+    Patching ``ConnectionWrapper.commit`` -- what the busy-timeout tests below
+    do -- cannot reach the wrapper's own corruption branch, because that branch
+    lives inside the method being replaced. Patching the raw handle is not an
+    option either: ``sqlite3.Connection.commit`` is a read-only C attribute.
+    So wrap the real connection and let everything except the commit through;
+    ``ConnectionWrapper._conn`` is a plain Python attribute, so it can be swapped.
+    """
+
+    def __init__(self, conn):
+        self._real = conn
+        self.commit_attempts = 0
+
+    def commit(self):
+        self.commit_attempts += 1
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+@contextlib.contextmanager
+def _corrupt_commits_on(conn):
+    """Make ``conn``'s raw handle fail COMMIT, and put the real one back after."""
+    real = conn._conn
+    conn._conn = _CorruptOnCommit(real)
+    try:
+        yield conn._conn
+    finally:
+        conn._conn = real
+
 
 def test_database_initialization(temp_env):
     db, _ = temp_env
@@ -181,6 +234,186 @@ def test_update_item_quantity_preserves_metadata(temp_env):
     assert item["quantity"] == 3
     assert item["id"] == 100
     assert item["cost"] == 500
+
+def test_consume_item_decrements_and_preserves_metadata(temp_env):
+    """Spending one unit must not cost the row its identity."""
+    db, _ = temp_env
+    db.save_item(100, "elixir", 5, category_id=10, cost=500)
+
+    assert db.consume_item("elixir") is True
+
+    item = db.get_item("elixir")
+    assert item["quantity"] == 4
+    assert item["id"] == 100
+    assert item["cost"] == 500
+
+
+def test_consume_item_removes_the_row_on_the_last_unit(temp_env):
+    db, _ = temp_env
+    db.save_item(101, "last-potion", 1)
+
+    assert db.consume_item("last-potion") is True
+    assert db.get_item("last-potion") is None
+
+
+def test_consume_item_refuses_what_is_not_there(temp_env):
+    """The distinction ``update_item_quantity`` cannot draw.
+
+    It answers 0 both for "the row was missing" and for "you just spent your
+    last one", so a caller handing out an effect on that answer hands it out
+    for free. ``consume_item`` reports whether it actually decremented.
+    """
+    db, _ = temp_env
+
+    assert db.consume_item("never-owned") is False
+    assert db.get_item("never-owned") is None
+
+
+def test_consume_item_refuses_a_leftover_zero_row(temp_env):
+    """A row at quantity 0 is not stock, and must not go negative."""
+    db, _ = temp_env
+    db.save_item(102, "ghost-potion", 0)
+
+    assert db.consume_item("ghost-potion") is False
+    item = db.get_item("ghost-potion")
+    assert item is None or item["quantity"] == 0
+
+
+def test_consume_item_cannot_spend_the_same_unit_twice(temp_env):
+    """The atomicity that matters: one potion pays for exactly one effect."""
+    db, _ = temp_env
+    db.save_item(103, "single", 1)
+
+    assert db.consume_item("single") is True
+    assert db.consume_item("single") is False
+    assert db.get_item("single") is None
+
+
+def test_consume_item_refuses_a_short_bag_without_partial_payment(temp_env):
+    """Asking for more than is there takes nothing at all."""
+    db, _ = temp_env
+    db.save_item(104, "bulk", 2)
+
+    assert db.consume_item("bulk", count=3) is False
+    assert db.get_item("bulk")["quantity"] == 2, "a refused consume still charged the bag"
+
+    assert db.consume_item("bulk", count=2) is True
+    assert db.get_item("bulk") is None
+
+
+def test_consume_item_rolls_back_a_failed_commit(temp_env):
+    """A commit that fails must not leave the decrement waiting for a ride.
+
+    sqlite does not necessarily end the transaction when COMMIT fails (a
+    busy_timeout expiring under write contention, a full disk), so without a
+    rollback the decrement stays pending on this thread's connection. Nobody
+    is paid for it -- ``consume_item`` raises rather than returning True, so
+    ``Check_Heal_Item`` refuses the heal -- but the next unrelated write on the
+    same connection commits, and the pending decrement rides along: the potion
+    is gone and the HP was never granted.
+    """
+    db, _ = temp_env
+    db.save_item(105, "contended-potion", 5)
+
+    conn = db._get_connection()
+    with patch.object(conn, "commit",
+                      side_effect=sqlite3.OperationalError("database is locked")):
+        with pytest.raises(sqlite3.OperationalError):
+            db.consume_item("contended-potion")
+
+    assert db.get_item("contended-potion")["quantity"] == 5, \
+        "the failed payment still charged the bag"
+
+    # The scenario that makes it matter: some later write succeeds on the very
+    # same connection. Anything still pending is committed by it.
+    db.save_item(106, "unrelated", 1)
+
+    assert _quantity_on_disk(db, "contended-potion") == 5, \
+        "the pending decrement rode along on a later successful commit"
+
+
+def test_consume_item_leaves_no_transaction_open_after_a_failed_commit(temp_env):
+    """The mechanism behind the test above: the transaction is actually gone.
+
+    Reading back through the same connection cannot tell a committed row from
+    an uncommitted one, so assert on the connection itself.
+    """
+    db, _ = temp_env
+    db.save_item(107, "doomed-potion", 2)
+
+    conn = db._get_connection()
+    with patch.object(conn, "commit", side_effect=sqlite3.OperationalError("disk I/O error")):
+        with pytest.raises(sqlite3.OperationalError):
+            db.consume_item("doomed-potion")
+
+    assert conn.in_transaction is False, \
+        "the decrement is still pending and will be committed by the next write"
+
+
+def test_commit_does_not_report_success_after_a_repair_loses_the_transaction(temp_env):
+    """Corruption found at COMMIT time must not be healed into a fake success.
+
+    ``ConnectionWrapper.commit`` recognises "malformed"/"disk image" and calls
+    ``repair_database``, which rebuilds the file from a *separate* connection's
+    ``iterdump()`` -- so it cannot see rows still pending on this one -- then
+    quiesces every registered connection and swaps the rebuilt file into place.
+    Neither step carries the pending transaction across. Committing the fresh
+    post-repair connection therefore commits nothing, and returning from that
+    reports success for a write that no longer exists.
+
+    That is the free-heal ``consume_item`` was written to close: the potion is
+    still in the bag, and the caller was told it paid for one.
+    """
+    db, _ = temp_env
+    db.save_item(108, "cursed-potion", 3)
+
+    conn = db._get_connection()
+    backup = db.db_path.with_name(db.db_path.name + ".corrupt_backup")
+    assert not backup.exists()
+
+    with _corrupt_commits_on(conn) as fake:
+        # Through the wrapper, without keeping the cursor: nothing holds a lease,
+        # so the repair's quiesce really does drain and the file really is
+        # swapped -- the case where the old code returned success.
+        conn.execute(
+            "UPDATE items SET quantity = 1 WHERE item_name = 'cursed-potion'"
+        )
+        assert conn._lease_count == 0
+        with pytest.raises(sqlite3.DatabaseError, match="malformed"):
+            conn.commit()
+        assert fake.commit_attempts == 1
+
+    assert backup.exists(), \
+        "the repair never ran, so this asserts nothing about the repair branch"
+    assert _quantity_on_disk(db, "cursed-potion") == 3, \
+        "the pending write survived the repair -- premise of the test is wrong"
+
+
+def test_consume_item_pays_nothing_when_the_commit_finds_corruption(temp_env):
+    """The invariant end-to-end: a decrement lost to a repair is never paid for.
+
+    Today the decrement is doubly safe -- ``consume_item`` holds its cursor, so
+    the lease keeps the repair's quiesce from draining and the repair aborts.
+    Pin the outcome rather than that mechanism: whichever way the commit fails,
+    ``consume_item`` must raise instead of returning True, leave the bag intact,
+    and leave nothing pending for the next write to carry.
+    """
+    db, _ = temp_env
+    db.save_item(109, "hexed-potion", 2)
+
+    conn = db._get_connection()
+    with _corrupt_commits_on(conn):
+        with pytest.raises(sqlite3.DatabaseError, match="malformed"):
+            db.consume_item("hexed-potion")
+
+    assert db.get_item("hexed-potion")["quantity"] == 2, \
+        "the failed payment still charged the bag"
+
+    db.save_item(110, "unrelated-after-corruption", 1)
+
+    assert _quantity_on_disk(db, "hexed-potion") == 2, \
+        "the pending decrement rode along on a later successful commit"
+
 
 def test_get_item_returns_empty_dict_extras(temp_env):
     db, _ = temp_env
@@ -383,6 +616,29 @@ def test_switch_database_aborts_when_connections_do_not_drain(temp_env):
             db.switch_database("ankimonDEV.db")
 
     assert db.db_path == original_path
+
+
+def test_identity_token_changes_with_each_database_generation(temp_env):
+    db, _ = temp_env
+    before = db.identity_token()
+
+    db.set_monthly_challenge_state("test-id", 1)
+    db.get_user_data("monthly_challenge")
+    assert db.identity_token() == before
+
+    db.switch_database("ankimonDEV.db")
+    on_dev = db.identity_token()
+    assert on_dev != before
+
+    # Back on the same file, but a new generation: work captured before the
+    # round trip must still see that the database changed under it.
+    db.switch_database("ankimon.db")
+    after_round_trip = db.identity_token()
+    assert after_round_trip not in (before, on_dev)
+
+    # A live file replacement drains the connections through close().
+    assert db.close(2.0)
+    assert db.identity_token() != after_round_trip
 
 
 def test_close_deduplicates_wrappers_and_shares_deadline(temp_env):
@@ -859,3 +1115,88 @@ def test_user_data_to_config_migration_rolls_back_on_write_failure(temp_env):
     assert db.get_user_data("username") == "legacy-user"
     assert db.get_user_data("api_key") == "legacy-key"
 
+
+
+@pytest.mark.parametrize("status", [0, 1, 2])
+@pytest.mark.parametrize("failure", ["metadata", "commit"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_monthly_award_rolls_back_collection_and_decision_then_retries(temp_env, status, failure, existing):
+    db, _ = temp_env
+    pokemon = {"individual_id": "atomic-monthly", "id": 25, "name": "pikachu", "level": 5}
+    original = {**pokemon, "id": 7, "name": "squirtle", "level": 70}
+    if existing:
+        db.save_pokemon(original)
+        db.execute("UPDATE captured_pokemon SET is_main = 1 WHERE individual_id = ?", (pokemon["individual_id"],)).close()
+        db._get_connection().commit()
+    db.set_monthly_challenge_state("previous-month", status)
+    conn = db._get_connection()
+    if failure == "metadata":
+        conn.execute("""CREATE TRIGGER fail_monthly_accept BEFORE INSERT ON user_data
+                        WHEN NEW.key = 'monthly_challenge' AND NEW.value = '1'
+                        BEGIN SELECT RAISE(ABORT, 'injected monthly state failure'); END""").close()
+        conn.commit()
+        fail_commit = contextlib.nullcontext()
+    else:
+        fail_commit = patch.object(conn, "commit", side_effect=sqlite3.OperationalError("database is locked"))
+    with patch.object(db, "_clear_reviewer_ownership_cache", wraps=db._clear_reviewer_ownership_cache) as clear_cache, \
+         patch.object(db, "mark_as_caught", wraps=db.mark_as_caught) as mark_caught:
+        with fail_commit, pytest.raises(sqlite3.DatabaseError):
+            db.save_pokemon(pokemon, accept_monthly_challenge=True)
+        clear_cache.assert_not_called()
+        mark_caught.assert_not_called()
+    assert not conn.in_transaction
+    assert db.get_pokemon(pokemon["individual_id"]) == (original if existing else None)
+    assert 25 not in db.get_caught_ids()
+    # An unrelated later commit must not accidentally persist the failed award.
+    db.set_user_data("unrelated-write", True)
+    with sqlite3.connect(str(db.db_path)) as reader:
+        assert dict(reader.execute("SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'")) == {
+            "monthly_challenge_id": "previous-month", "monthly_challenge": str(status),
+        }
+        row = reader.execute("SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?", (pokemon["individual_id"],)).fetchone()
+        if existing:
+            assert db._deobfuscate(row[0]) == original and row[1] == 1
+        else:
+            assert row is None
+    if failure == "metadata":
+        conn.execute("DROP TRIGGER fail_monthly_accept").close()
+        conn.commit()
+    assert db.save_pokemon(pokemon, accept_monthly_challenge=True) is True
+    assert 25 in db.get_caught_ids()
+    with sqlite3.connect(str(db.db_path)) as reader:
+        assert dict(reader.execute("SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'")) == {
+            "monthly_challenge_id": pokemon["individual_id"], "monthly_challenge": "1",
+        }
+        row = reader.execute("SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?", (pokemon["individual_id"],)).fetchone()
+        assert db._deobfuscate(row[0]) == pokemon
+        assert row[1] == int(existing)
+
+def test_delete_config_value_is_durable_for_other_connections(temp_env):
+    """The sync-removal notice keys off a config row and deletes it so it cannot
+    re-fire, through this helper. A bare ``execute("DELETE ...")`` would not
+    do: sqlite3 opens an implicit transaction on DML, so the row would stay
+    visible to the next boot's connection (the notice repeats) and this
+    connection would hold its write lock until some unrelated write happened
+    to commit it. The helper has to commit, and deleting a row that is not
+    there has to be a quiet no-op."""
+    db, _ = temp_env
+    key = "misc.ankiweb_sync"
+
+    def _row_on_disk():
+        raw = sqlite3.connect(str(db.db_path), timeout=1.0)
+        try:
+            return raw.execute(
+                "SELECT value FROM config WHERE key = ?", (key,)
+            ).fetchone()
+        finally:
+            raw.close()
+
+    db.set_config_value(key, True)
+    assert _row_on_disk() is not None
+
+    db.delete_config_value(key)
+
+    assert _row_on_disk() is None
+    assert db._get_connection()._conn.in_transaction is False
+    db.delete_config_value(key)          # absent: a no-op, not an error
+    assert _row_on_disk() is None

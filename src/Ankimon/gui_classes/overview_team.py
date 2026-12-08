@@ -28,6 +28,7 @@ Note:
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -91,7 +92,12 @@ def _cached_sprite_base64(path: str) -> str:
     cached = _SPRITE_URI_CACHE.get(path)
     if cached is not None and cached[0] == mtime:
         return cached[1]
-    uri = png_to_base64(path)
+    if path.lower().endswith(".gif"):
+        with open(path, "rb") as sprite_file:
+            encoded = base64.b64encode(sprite_file.read()).decode("ascii")
+        uri = f"data:image/gif;base64,{encoded}"
+    else:
+        uri = png_to_base64(path)
     _SPRITE_URI_CACHE[path] = (mtime, uri)
     return uri
 
@@ -134,8 +140,8 @@ _GRID_CSS = """\
     background-blend-mode: soft-light;
 }
 .poke-sprite {
-    width: 120px;
-    height: 120px;
+    width: 90px;
+    height: 90px;
     opacity: 1;
     object-fit: contain;
     display: block;
@@ -241,35 +247,89 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
         An HTML string representing one ``.poke-item`` element.
     """
     from ..functions.pokedex_functions import format_lore_name
+    from ..type_names import format_type_list
 
     name = pokemon.get("name", "Unknown")
-    nickname = pokemon.get("nickname", "")
-    # The nickname is player-controlled (rename flow) and Pokémon dicts can also
+    nickname = pokemon.get("nickname", "") or ""
+
+    def _resolved_display_name() -> str:
+        """Mirror PokemonObject.display_name: localized species / regional-form
+        name, but keep a genuinely custom nickname. The catch flow auto-stores
+        the *English* pretty name as the nickname regardless of language, so it
+        is compared against the internal, localized AND English names before
+        being treated as custom."""
+        try:
+            from ..functions.pokedex_functions import (
+                get_pokemon_diff_lang_name,
+                get_pretty_name_for_name,
+            )
+
+            lang = 9
+            from ..services import services
+            if services.settings is not None:
+                lang = int(services.settings.get("misc.language", 9))
+
+            localized = get_pokemon_diff_lang_name(int(pokemon.get("id", 0) or 0), lang)
+            english = get_pretty_name_for_name(name)
+            if not localized or localized == "No Translation in this language":
+                localized = english
+
+            if nickname:
+                def norm(s):
+                    return "".join(c for c in str(s).lower() if c.isalnum())
+
+                if norm(nickname) not in (norm(name), norm(localized), norm(english)):
+                    return nickname
+            return localized
+        except Exception:
+            return nickname or format_lore_name(name)
+
+    # The name is player-controlled (rename flow) and Pokémon dicts can also
     # arrive from external channels (trade codes / monthly-challenge payloads),
     # so HTML-escape every user-facing string before it is interpolated into the
     # raw markup rendered by Anki's QtWebEngine Deck Browser / Overview webview.
-    display_name = html.escape(nickname or format_lore_name(name))
+    display_name = html.escape(_resolved_display_name())
     level = pokemon.get("level", 1)
     gender = pokemon.get("gender", "M")
     current_hp = pokemon.get("current_hp", 0)
     types: list = pokemon.get("type", [])
-    type_str = html.escape("/".join(types) if types else "Normal")
+    type_str = html.escape(format_type_list(types))
 
     safe_id = f"{id_prefix}-{name.lower().replace(' ', '-')}"
 
-    sprite_path = get_sprite_path(
-        "front",
-        "png",
-        pokemon.get("id", 132),
-        pokemon.get("shiny", False),
-        gender,
-        pokemon.get("name"),
+    settings = services.settings
+    show_sprites = (
+        settings.get("gui.show_sprites_across_ankimon", True)
+        if settings is not None
+        else True
     )
-    sprite_src = _cached_sprite_base64(sprite_path)
+    gif_in_collection = (
+        settings.get("gui.gif_in_collection", True)
+        if settings is not None
+        else True
+    )
+    sprite_src = ""
+    if show_sprites:
+        sprite_path = get_sprite_path(
+            "front",
+            "gif" if gif_in_collection else "png",
+            pokemon.get("id", 132),
+            pokemon.get("shiny", False),
+            gender,
+            pokemon.get("name"),
+        )
+        sprite_src = _cached_sprite_base64(sprite_path)
 
     bg_style = _bg_style_from_types(types)
     style_attr = f' style="{bg_style}"' if bg_style else ""
-    pokeball_style = _build_pokeball_style()
+    sprite_markup = ""
+    if show_sprites:
+        pokeball_style = _build_pokeball_style()
+        sprite_markup = (
+            f'  <div class="poke-sprite-wrap"{pokeball_style}>'
+            f'    <img src="{sprite_src}" class="poke-sprite" alt="{display_name}"/>'
+            f"  </div>"
+        )
 
     cp_value = pokemon.get("cp") or calculate_cp_from_dict(pokemon)
     try:
@@ -279,9 +339,7 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
 
     return (
         f'<div id="{safe_id}" class="poke-item"{style_attr}>'
-        f'  <div class="poke-sprite-wrap"{pokeball_style}>'
-        f'    <img src="{sprite_src}" class="poke-sprite" alt="{display_name}"/>'
-        f"  </div>"
+        f"{sprite_markup}"
         f'  <div class="poke-desc">'
         f"    <h3>{display_name}</h3>"
         f'    <p class="poke-level">Level {level}</p>'

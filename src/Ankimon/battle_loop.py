@@ -1,7 +1,7 @@
 import copy
 import random
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from .services import services
 from .events import events
@@ -24,7 +24,26 @@ from .utils import (
     is_alive,
     random_item,
 )
-from .functions.ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
+from .functions.ankimon_hooks_to_poke_engine import (
+    COMPANION_SWITCH,
+    pending_two_turn_moves,
+    simulate_battle_with_poke_engine,
+    sync_active_pokemon_hp,
+)
+from .functions.hp_recovery import (
+    REGEN_TICK_SECONDS,
+    current_timestamp,
+    regenerates,
+    swap_heals,
+)
+from .functions.smart_battle import smart_battle_enabled
+from .functions.smart_move_selection import choose_best_move
+from .functions.condition_evolutions import (
+    flush_unsaved_move_uses,
+    move_use_evolution_due,
+    record_move_use,
+    tracked_move,
+)
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -35,6 +54,207 @@ from .pyobj.error_handler import show_warning_with_traceback
 main_pokemon = None
 enemy_pokemon = None
 settings_obj = None
+
+# Set while a manual-mode double faint is waiting on the player's enemy
+# catch/defeat choice, so a later battle round does not arm a second deferral.
+_main_faint_deferred = False
+# The active individuals and encounter must still match when the choice is made.
+# Both Pokémon objects are mutable singletons, so retaining their references is
+# insufficient to identify the battle that produced the double faint.
+_main_faint_context = None
+
+
+def _cancel_main_faint_deferral():
+    """Discard a pending faint when its companion or encounter is abandoned."""
+    global _main_faint_deferred, _main_faint_context
+    _main_faint_deferred = False
+    _main_faint_context = None
+
+
+def mark_swap_turn_lost():
+    """Mark the incoming companion and charge the swap turn cost.
+
+    A battle is under way once a round has been fought against a wild Pokemon
+    that is still standing; new_pokemon() clears the engine state for each
+    fresh encounter. Choosing who leads an encounter that has not started
+    (after startup, or right after a catch or defeat) is free, and so is every
+    swap under the classic rule (battle.heal_on_swap).
+    """
+    enemy = enemy_pokemon
+    try:
+        in_battle = (
+            _state.new_state is not None
+            and enemy is not None
+            and int(getattr(enemy, "hp", 0) or 0) > 0
+        )
+    except (TypeError, ValueError):
+        in_battle = False
+    if in_battle:
+        # Remember the switch even if the player returns to the original
+        # individual before the next review could observe the change.
+        _state.mutator_full_reset = COMPANION_SWITCH
+        if not swap_heals(settings_obj):
+            _state.swap_turn_pending = True
+
+
+def outgoing_hp_for_swap(main_pokemon):
+    """HP to save for the active Pokemon as it is swapped out.
+
+    A swap cancels a pending manual-mode double faint, and with it the only
+    heal the fainted Pokemon would get. If the outgoing Pokemon owns that
+    deferral, save it at full HP, as the faint handler would have. Under the
+    classic rule (battle.heal_on_swap) every swap heals it.
+    """
+    if swap_heals(settings_obj) or _main_faint_pending_for(
+        main_pokemon, getattr(main_pokemon, "individual_id", None)
+    ):
+        return main_pokemon.max_hp
+    return main_pokemon.current_hp
+
+
+def publish_active_hp(main_pokemon):
+    """Publish the incoming Pokemon's HP if the engine is still bound to it.
+
+    Switching away and back between reviews can leave an engine snapshot for
+    this same individual until the next round rebuilds it. Keep that snapshot
+    in sync with bench rest or the classic swap heal in the meantime.
+    """
+    try:
+        return sync_active_pokemon_hp(_state.new_state, main_pokemon)
+    except Exception as error:
+        if logger is not None:
+            logger.log("warning", f"Could not publish the active Pokemon's HP: {error}")
+        return False
+
+
+# (individual_id, timestamp) of the last regeneration credited to the active
+# Pokemon, so the per-card loop touches the database once a tick, not per card.
+_last_rest_credit = None
+
+
+def _credit_rest_to_active(main_pokemon, state):
+    """Regenerate the active Pokemon's HP for the time since its last credit.
+
+    Runs before a battle round so the engine fights with the regenerated HP.
+    A fainted Pokemon does not rest. With regeneration off
+    (battle.hp_regeneration) the rest is settled without a gain.
+    """
+    global _last_rest_credit
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    db = services.db
+    if not individual_id or db is None:
+        return
+    now = current_timestamp()
+    if _last_rest_credit is not None:
+        last_id, last_at = _last_rest_credit
+        if last_id == str(individual_id) and 0 <= now - last_at < REGEN_TICK_SECONDS:
+            return
+    try:
+        if int(main_pokemon.current_hp) <= 0:
+            return
+        _last_rest_credit = (str(individual_id), now)
+        gained = db.regenerate_pokemon_hp(
+            str(individual_id), now=now, heal=regenerates(settings_obj)
+        ).get(str(individual_id), 0)
+        if isinstance(gained, int) and gained > 0:
+            healed = min(
+                int(main_pokemon.max_hp), int(main_pokemon.current_hp) + gained
+            )
+            main_pokemon.hp = main_pokemon.current_hp = healed
+            sync_active_pokemon_hp(state, main_pokemon)
+            events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
+    except Exception as error:
+        logger.log("warning", f"Could not regenerate the active Pokemon's HP: {error}")
+
+
+def _main_faint_pending_for(main_pokemon, individual_id):
+    """Whether this active individual still owns the unresolved double faint."""
+    if not _main_faint_deferred or _main_faint_context is None:
+        return False
+    original_main, original_id = _main_faint_context[:2]
+    return (
+        main_pokemon is original_main
+        and original_id is not None
+        and individual_id is not None
+        and str(getattr(main_pokemon, "individual_id", None)) == str(original_id)
+        and str(individual_id) == str(original_id)
+    )
+
+
+def _defer_main_faint_until_enemy_resolved(
+    main_pokemon, enemy_pokemon, reviewer_obj, translator
+):
+    """Manual-mode double faint: run handle_main_pokemon_faint() only after the
+    player answers the enemy catch/defeat screen that handle_enemy_faint() left
+    open. Doing it now would heal the main Pokemon and spawn a fresh encounter
+    over that screen before the choice is made.
+
+    Returns True when a deferral is in effect -- newly armed here, or already
+    armed by an earlier round -- and False when one could not be armed at all.
+    On False the caller MUST handle the faint immediately; a deferral nothing
+    can resolve would strand the main Pokemon at 0 HP forever.
+    """
+    global _main_faint_deferred, _main_faint_context
+    if _main_faint_deferred:
+        return True
+
+    try:
+        from . import hook_registry  # noqa: F401 - verify the dispatcher exists
+    except Exception:
+        # The headless harness has no catch/defeat dispatcher. Deferring there
+        # would park the main Pokemon at 0 HP with no way back -- so report
+        # failure and let the caller handle the faint immediately.
+        return False
+
+    # new_pokemon() gives every encounter a fresh token. An encounter already
+    # in progress before this change gets one here, without replacing it.
+    encounter_token = getattr(enemy_pokemon, "_ankimon_encounter_token", None)
+    if encounter_token is None:
+        encounter_token = object()
+        enemy_pokemon._ankimon_encounter_token = encounter_token
+    _main_faint_deferred = True
+    _main_faint_context = (
+        main_pokemon,
+        getattr(main_pokemon, "individual_id", None),
+        enemy_pokemon,
+        encounter_token,
+        reviewer_obj,
+        translator,
+    )
+    return True
+
+
+def _resolve_main_faint_for_enemy(main, enemy):
+    """Settle the pending faint for this choice before the enemy is replaced."""
+    context = _main_faint_context
+    if not _main_faint_deferred or context is None:
+        return
+    original_main, individual_id, original_enemy, token, reviewer, translator = context
+    _cancel_main_faint_deferral()
+    if (
+        main is not original_main
+        or getattr(main, "individual_id", None) != individual_id
+        or enemy is not original_enemy
+        or getattr(enemy, "_ankimon_encounter_token", None) is not token
+        or main.hp > 0
+        or enemy.hp > 0
+    ):
+        return
+    resolve_window = services.test_window
+    handle_main_pokemon_faint(
+        main,
+        enemy,
+        resolve_window if is_alive(resolve_window) else None,
+        reviewer,
+        translator,
+        spawn_replacement=False,
+    )
+    try:
+        reviewer.refresh_hud()
+    except Exception:
+        pass
+
+
 reviewer_obj = None
 ankimon_tracker_obj = None
 test_window = None
@@ -55,6 +275,9 @@ class BattleState:
     dmg_from_user_move: int = 0
     item_receive_value: int = 0
     collected_pokemon_ids: set = field(default_factory=set)
+    # Set when the active Pokemon is swapped mid-battle: the incoming Pokemon
+    # spends the next battle round switching in and does not attack.
+    swap_turn_pending: bool = False
 
 
 _state = BattleState()
@@ -63,10 +286,16 @@ _state = BattleState()
 def init_battle_state(collected_pokemon_ids: set):
     _state.item_receive_value = random.randint(3, 385)
     _state.collected_pokemon_ids = collected_pokemon_ids
+    _state.swap_turn_pending = False
 
 
 def _get_cards_per_round() -> int:
-    cards_per_round = settings_obj.get("battle.cards_per_round")
+    # The tracker calls this while build_core is still running. Its registry
+    # settings are ready then, but this module's globals are bound only later.
+    current_settings = services.settings or settings_obj
+    if current_settings is None:
+        return 2
+    cards_per_round = current_settings.get("battle.cards_per_round")
     if isinstance(cards_per_round, int):
         return cards_per_round
     if isinstance(cards_per_round, str) and "-" in cards_per_round:
@@ -88,12 +317,12 @@ def on_review_card(*args):
     """Process a review event and advance the current battle state."""
     global _state
     s = _state
+    # The Pokémon a move-use evolution is due for this turn, if any.
+    move_use_offer = None
 
     try:
-        multiplier = ankimon_tracker_obj.multiplier
-        user_attack = random.choice(main_pokemon.attacks) if main_pokemon.attacks else "splash"
-        enemy_attack = random.choice(enemy_pokemon.attacks) if enemy_pokemon.attacks else "splash"
-
+        # Uses a busy database refused on earlier turns.
+        flush_unsaved_move_uses()
         battle_sounds = settings_obj.get("audio.battle_sounds")
 
         ankimon_tracker_obj.cards_battle_round += 1
@@ -103,8 +332,6 @@ def on_review_card(*args):
         reviewer_obj.seconds = 0
         reviewer_obj.myseconds = 0
         ankimon_tracker_obj.general_card_count_for_battle += 1
-
-        color = "#F0B27A"
 
         handle_review_count_achievement(total_reviews, achievements)
 
@@ -122,8 +349,8 @@ def on_review_card(*args):
             # never silently dropped; only the popup is skipped.
             item_window = services.test_window
             show_item_popup = settings_obj.get(
-                "gui.pop_up_dialog_message_on_item", True
-            )
+                "gui.show_reviewer_popups", True
+            ) and settings_obj.get("gui.pop_up_dialog_message_on_item", True)
             if show_item_popup and is_alive(item_window):
                 try:
                     item_window.display_item()
@@ -143,73 +370,120 @@ def on_review_card(*args):
         except (ValueError, TypeError):
             cash_interval = 10
             cash_amount = 100
+        # Amulet Coin / Lucky Incense: both double prize money in the mainline
+        # games (yes, identically — held either doubles the payout, not
+        # stacking if you somehow had both). There's no "trainer battle" here
+        # to key off of, so the effect applies to Ankimon's own cash-reward
+        # interval instead.
+        if getattr(main_pokemon, "held_item", None) in ("amulet-coin", "luck-incense"):
+            cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
             from datetime import date
+
             today_str = str(date.today())
             last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
             cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
-            
+
             if last_reward_date != today_str:
                 cash_earned_today = 0
                 settings_obj.set("trainer.last_cash_reward_date", today_str)
-            
+
             if cash_earned_today < 400:
                 allowed_amount = min(cash_amount, 400 - cash_earned_today)
                 if allowed_amount > 0:
-                    settings_obj.set("trainer.cash_earned_today", cash_earned_today + allowed_amount)
-                    settings_obj.set("trainer.cash", settings_obj.get("trainer.cash") + allowed_amount)
+                    settings_obj.set(
+                        "trainer.cash_earned_today", cash_earned_today + allowed_amount
+                    )
+                    settings_obj.set(
+                        "trainer.cash",
+                        settings_obj.get("trainer.cash") + allowed_amount,
+                    )
                     trainer_card.cash = settings_obj.get("trainer.cash")
                     try:
                         from .singletons import notify_stats_changed
+
                         notify_stats_changed()
                     except Exception:
                         pass
 
-        if battle_sounds == True and ankimon_tracker_obj.general_card_count_for_battle == 1:
+        if (
+            battle_sounds == True
+            and ankimon_tracker_obj.general_card_count_for_battle == 1
+        ):
             play_sound(enemy_pokemon.id, settings_obj)
+
+        # This turn's battle-log line and per-side damage. Only the
+        # cards-per-round batch below actually runs the poke_engine
+        # simulation, so on every other review they keep these defaults —
+        # bound here rather than read back out of locals() by name further
+        # down, where a rename would silently disable the message box and
+        # both shakes instead of raising.
+        formatted_battle_log = None
+        true_dmg_from_user_move = 0
+        true_dmg_from_enemy_move = 0
 
         if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
+            review_grade = ankimon_tracker_obj.last_review_grade
+            is_review_based_damage_enabled = settings_obj.get(
+                "battle.review_based_damage", True
+            )
+            _credit_rest_to_active(main_pokemon, s.new_state)
 
-            if (
-                ankimon_tracker_obj.pokemon_encounter > 0
-                and enemy_pokemon.hp > 0
-                and multiplier < 1
-            ):
-                enemy_move = safe_get_random_move(enemy_pokemon.attacks, logger=logger)
-                enemy_move_category = enemy_move.get("category")
-                if enemy_move_category == "Status":
-                    color = "#F7DC6F"
-                elif enemy_move_category == "Special":
-                    color = "#D2B4DE"
-                else:
-                    color = "#F0B27A"
+            user_forced, opponent_forced = pending_two_turn_moves(
+                s.new_state, main_pokemon, s.mutator_full_reset
+            )
+
+            enemy_active = (
+                ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
+            )
+            enemy_attack = "splash"
+            color_move = None
+            if enemy_active and (opponent_forced or multiplier < 1):
+                enemy_attack = opponent_forced or random.choice(
+                    enemy_pokemon.attacks or ["splash"]
+                )
+                color_move = enemy_attack
+
+            lost_turn_to_swap = s.swap_turn_pending
+            s.swap_turn_pending = False
+            if lost_turn_to_swap:
+                user_attack = "splash"
             else:
-                enemy_attack = "splash"
+                user_attack = user_forced or random.choice(
+                    main_pokemon.attacks or ["splash"]
+                )
 
-            move = safe_get_random_move(main_pokemon.attacks, logger=logger)
-            category = move.get("category")
+            if enemy_active and main_pokemon.hp > 0:
+                if not lost_turn_to_swap and not user_forced:
+                    if smart_battle_enabled(settings_obj):
+                        user_attack = choose_best_move(
+                            main_pokemon,
+                            enemy_pokemon,
+                            enemy_attack,
+                            live_state=s.new_state,
+                            mutator_full_reset=s.mutator_full_reset,
+                            fallback=user_attack,
+                            review_grade=review_grade,
+                            review_multiplier=multiplier
+                            if is_review_based_damage_enabled
+                            else None,
+                        )
+                    elif settings_obj.get("controls.allow_to_choose_moves") == True:
+                        user_attack = (
+                            services.ui.choose_move(main_pokemon.attacks) or user_attack
+                        )
+                color_move = user_attack
 
-            if (
-                ankimon_tracker_obj.pokemon_encounter > 0
-                and main_pokemon.hp > 0
-                and enemy_pokemon.hp > 0
-            ):
-                if settings_obj.get("controls.allow_to_choose_moves") == True:
-                    # Real dialog under Anki (QtPresenter); scripted/None headless.
-                    chosen = services.ui.choose_move(main_pokemon.attacks)
-                    if chosen:
-                        user_attack = chosen
-
-                if category == "Status":
-                    color = "#F7DC6F"
-                elif category == "Special":
-                    color = "#D2B4DE"
-                else:
-                    color = "#F0B27A"
+            color = "#F0B27A"
+            if color_move:
+                category = safe_get_random_move([color_move], logger=logger).get(
+                    "category"
+                )
+                color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
@@ -218,6 +492,8 @@ def on_review_card(*args):
                 enemy_attack,
                 s.mutator_full_reset,
                 s.new_state,
+                review_grade,
+                track_move=tracked_move(main_pokemon.id),
             )
 
             battle_info = results[0]
@@ -249,6 +525,21 @@ def on_review_card(*args):
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
 
+            # Count a landed use toward a move-use evolution (e.g. Stantler ->
+            # Wyrdeer). Offer it on the use that completes it, and again at the
+            # start of each battle while it stays due (say, until the player
+            # travels to the required region).
+            if record_move_use(main_pokemon, battle_info) or (
+                ankimon_tracker_obj.pokemon_encounter == 1
+                and move_use_evolution_due(main_pokemon)
+            ):
+                move_use_offer = _MoveUseOffer(
+                    main_pokemon.individual_id,
+                    main_pokemon.id,
+                    main_pokemon.level,
+                    getattr(main_pokemon, "gender", None),
+                )
+
             main_pokemon.hp = s.new_state.user.active.hp
             main_pokemon.current_hp = s.new_state.user.active.hp
             enemy_pokemon.hp = s.new_state.opponent.active.hp
@@ -275,7 +566,17 @@ def on_review_card(*args):
                 pokemon_encounter=ankimon_tracker_obj.pokemon_encounter,
                 translator=translator,
                 changes=current_battle_info_changes,
+                review_based_damage=is_review_based_damage_enabled,
             )
+
+            if lost_turn_to_swap:
+                swapped_name = (
+                    getattr(main_pokemon, "display_name", None) or main_pokemon.name
+                )
+                formatted_battle_log = (
+                    f"{swapped_name} is switching in and lost its turn!\n"
+                    + (formatted_battle_log or "")
+                )
 
             tooltipWithColour(formatted_battle_log, color)
 
@@ -293,33 +594,47 @@ def on_review_card(*args):
                 multiplier=multiplier,
             )
 
-            if true_dmg_from_enemy_move > 0 and multiplier < 1:
-                reviewer_obj.myseconds = settings_obj.compute_special_variable("animate_time")
-                tooltipWithColour(f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200)
+            if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
+                reviewer_obj.myseconds = settings_obj.compute_special_variable(
+                    "animate_time"
+                )
+                tooltipWithColour(
+                    f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
+                )
                 play_effect_sound(settings_obj, "HurtNormal")
 
             if true_dmg_from_user_move > 0:
-                reviewer_obj.seconds = settings_obj.compute_special_variable("animate_time")
+                reviewer_obj.seconds = settings_obj.compute_special_variable(
+                    "animate_time"
+                )
                 tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
-                if multiplier == 1:
+                if is_review_based_damage_enabled:
+                    if multiplier == 1:
+                        play_effect_sound(settings_obj, "HurtNormal")
+                    elif multiplier < 1:
+                        play_effect_sound(settings_obj, "HurtNotEffective")
+                    elif multiplier > 1:
+                        play_effect_sound(settings_obj, "HurtSuper")
+                else:
                     play_effect_sound(settings_obj, "HurtNormal")
-                elif multiplier < 1:
-                    play_effect_sound(settings_obj, "HurtNotEffective")
-                elif multiplier > 1:
-                    play_effect_sound(settings_obj, "HurtSuper")
             else:
                 reviewer_obj.seconds = 0
 
             if int(heals_to_user) != 0:
                 heal_color = "#68FA94" if heals_to_user > 0 else "#F06060"
                 sign = "+" if heals_to_user > 0 else ""
-                tooltipWithColour(f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250)
+                tooltipWithColour(
+                    f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250
+                )
 
             if int(heals_to_opponent) != 0:
                 heal_color = "#68FA94" if heals_to_opponent > 0 else "#F06060"
                 sign = "+" if heals_to_opponent > 0 else ""
-                tooltipWithColour(f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250)
+                tooltipWithColour(
+                    f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250
+                )
 
+            encounter_replaced = False
             if enemy_pokemon.hp < 1:
                 enemy_pokemon.hp = 0
                 # Liveness guards (F24): resolve both windows fresh from the
@@ -329,50 +644,230 @@ def on_review_card(*args):
                 # raising "wrapped C/C++ object deleted".
                 faint_window = services.test_window
                 live_faint_window = faint_window if is_alive(faint_window) else None
-                if live_faint_window is not None:
+                # Only when the window is actually showing the battle view.
+                # Manual mode (the shipped default) never sets
+                # faint_processed, so while the catch/defeat screen is up this
+                # block is re-entered on every completed round — and with
+                # paint_now that would flash the battle scene over the death
+                # screen each time before handle_enemy_faint() restored it.
+                if (
+                    live_faint_window is not None
+                    and getattr(live_faint_window, "current_view", None) == "battle"
+                ):
                     try:
-                        live_faint_window.display_battle()
+                        # The killing blow's own frame: this turn's log line
+                        # over the enemy sprite tipped on its side at 0 HP.
+                        # It has to carry message_text — the end-of-turn
+                        # repaint further down is skipped on exactly the
+                        # turns a side faints, so without it the message box
+                        # would show the PREVIOUS turn's text on the frame
+                        # where the enemy actually died, and the last line of
+                        # every battle would never be shown at all.
+                        # force_ + paint_now because the faint handler
+                        # replaces this frame (fresh encounter, or the death
+                        # screen) inside this same call stack, well within
+                        # the debounce window and long before Qt would paint
+                        # on its own. No shake: the animation's timer steps
+                        # would land on the NEXT encounter and jitter the
+                        # wrong sprites.
+                        live_faint_window.force_display_battle(
+                            message_text=formatted_battle_log, paint_now=True
+                        )
                     except RuntimeError:
                         live_faint_window = None
                 evo = services.evo_window
-                handle_enemy_faint(
-                    main_pokemon,
-                    enemy_pokemon,
-                    s.collected_pokemon_ids,
-                    live_faint_window,
-                    evo if is_alive(evo) else None,
-                    reviewer_obj,
-                    logger,
-                    achievements,
+                # handle_enemy_faint() returns True when it replaced
+                # enemy_pokemon with a fresh wild encounter (auto-catch/
+                # auto-defeat/override/wishlist all do, via new_pokemon(),
+                # which already painted that encounter's own intro frame) —
+                # same reasoning as handle_main_pokemon_faint below: skip the
+                # end-of-turn display_battle() so it doesn't immediately
+                # overwrite that intro frame with this turn's stale text.
+                # Manual mode (False) shows the death/catch screen instead,
+                # already excluded from that repaint via the enemy_pokemon.hp
+                # > 0 check further down.
+                encounter_replaced = bool(
+                    handle_enemy_faint(
+                        main_pokemon,
+                        enemy_pokemon,
+                        s.collected_pokemon_ids,
+                        live_faint_window,
+                        evo if is_alive(evo) else None,
+                        reviewer_obj,
+                        logger,
+                        achievements,
+                    )
                 )
                 s.mutator_full_reset = 1
+        else:
+            encounter_replaced = False
 
         if cry_counter == 10 and battle_sounds is True:
             play_sound(enemy_pokemon.id, settings_obj)
 
         if main_pokemon.hp < 1:
+            main_pokemon.hp = 0
             # Liveness guard (F24): hand the faint handler a live window or None
             # (new_pokemon already None-checks before painting).
             main_faint_window = services.test_window
-            handle_main_pokemon_faint(
-                main_pokemon,
-                enemy_pokemon,
-                main_faint_window if is_alive(main_faint_window) else None,
-                reviewer_obj,
-                translator,
+            live_main_faint_window = (
+                main_faint_window if is_alive(main_faint_window) else None
             )
+            # Not on a double faint: handle_enemy_faint() has already replaced
+            # enemy_pokemon with a fresh wild encounter, so this frame would
+            # show the NEXT enemy at full HP standing over the tipped-out main
+            # Pokémon under the previous fight's log line.
+            #
+            # The current_view check mirrors the enemy-faint branch above, and
+            # a same-turn double faint is exactly when it earns its keep: in
+            # manual mode handle_enemy_faint() puts the death/catch screen up
+            # and returns False, so encounter_replaced stays False and this
+            # paint_now repaint would flash the battle scene over the screen
+            # the player still has to answer.
+            if (
+                live_main_faint_window is not None
+                and not encounter_replaced
+                and getattr(live_main_faint_window, "current_view", None) == "battle"
+            ):
+                try:
+                    # Mirror of the enemy-faint frame above, and it has to
+                    # happen HERE: handle_main_pokemon_faint() heals the main
+                    # Pokémon back to full HP as one of its first statements,
+                    # so this is the only moment its sprite can be drawn
+                    # tipped over at 0 HP, and the only moment the killing
+                    # blow's log line can reach the message box before
+                    # new_pokemon() paints the replacement encounter.
+                    live_main_faint_window.force_display_battle(
+                        message_text=formatted_battle_log, paint_now=True
+                    )
+                except RuntimeError:
+                    live_main_faint_window = None
+            # Manual-mode double faint: handle_enemy_faint() left the enemy
+            # catch/defeat decision to the player instead of replacing the
+            # encounter. Running handle_main_pokemon_faint() now would heal
+            # main and spawn a fresh encounter before they answer it, so defer
+            # the main-faint bookkeeping until the choice completes.
+            #
+            # "Enemy still fainted AND not replaced" is the whole condition.
+            # This also used to require the Ankimon Window to be alive and on
+            # its "death" view, which silently excluded the case where that
+            # window is CLOSED -- the decision is still pending there, just via
+            # the reviewer-side Catch/Defeat buttons (mw.catchpokemon /
+            # mw.defeatpokemon) rather than the popup. In that case the faint
+            # was handled immediately, new_pokemon() refreshed enemy_pokemon in
+            # place to full HP, and the player's later Catch hit
+            # CatchPokemonHook's `enemy_pokemon.hp < 1` guard and silently did
+            # nothing -- the fainted Pokemon was simply lost.
+            #
+            # Auto modes cannot reach here: they replace the encounter, so
+            # encounter_replaced is True by this point.
+            enemy_decision_pending = not encounter_replaced and enemy_pokemon.hp < 1
+            if enemy_decision_pending and _defer_main_faint_until_enemy_resolved(
+                main_pokemon, enemy_pokemon, reviewer_obj, translator
+            ):
+                pass  # the resolver will run handle_main_pokemon_faint() later
+            else:
+                # Handling the faint HERE supersedes any deferral still armed
+                # from an earlier round the player walked away from (they
+                # closed the Ankimon Window rather than answering its death
+                # screen). Disarm it first, or its stale callback fires a
+                # phantom faint on the next unrelated catch/defeat.
+                _cancel_main_faint_deferral()
+                handle_main_pokemon_faint(
+                    main_pokemon,
+                    enemy_pokemon,
+                    live_main_faint_window,
+                    reviewer_obj,
+                    translator,
+                )
             s.mutator_full_reset = 1
+            # Either a fresh encounter now stands in enemy_pokemon's place, or
+            # (deferred double faint) the enemy death screen is up — neither
+            # wants the end-of-turn repaint below.
+            # handle_main_pokemon_faint() heals main and, via new_pokemon(),
+            # replaces enemy_pokemon with a fresh wild encounter AND already
+            # painted that encounter's own intro frame. Below, the final
+            # display_battle() call would otherwise immediately repaint over
+            # that intro frame with THIS turn's now-stale battle-log text and
+            # shake flags — both describe the fight that just ended against
+            # the enemy that no longer exists.
+            encounter_replaced = True
 
         reviewer_obj.refresh_hud()
         # Liveness guard (F24): is_alive replaces the bare None-check so a
         # deleted-but-non-None widget can't raise on the end-of-turn repaint.
         final_window = services.test_window
-        if is_alive(final_window) and enemy_pokemon.hp > 0:
+        if not encounter_replaced and is_alive(final_window) and enemy_pokemon.hp > 0:
+            # The ATTACKER shakes, not the one hit: main dealing damage means
+            # main attacked (shake main's sprite), enemy dealing damage means
+            # enemy attacked (shake enemy's sprite) — both can be true in the
+            # same turn if neither side fainted the other first.
             try:
-                final_window.display_battle()
+                final_window.display_battle(
+                    message_text=formatted_battle_log,
+                    shake_enemy=bool(true_dmg_from_enemy_move),
+                    shake_main=bool(true_dmg_from_user_move),
+                )
             except RuntimeError:
                 pass
+
+        if move_use_offer is not None:
+            _offer_move_use_evolution(move_use_offer)
     except Exception as e:
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
+        )
+
+
+class _MoveUseOffer(NamedTuple):
+    """The Pokémon a move-use evolution became due for, as it was that turn."""
+
+    individual_id: str
+    id: int
+    level: int
+    gender: Optional[str]
+
+
+def _offer_move_use_evolution(offer):
+    """Offer the evolution to the Pokémon that earned it this turn.
+
+    A faint or a reward this turn can switch the active companion, so the offer
+    goes to the individual that made the use, wherever it now is. A level-up of
+    that individual this turn has already run the evolution check, and an
+    evolution has changed its species; either way there is nothing to offer.
+    """
+    from .functions.pokedex_functions import check_evolution_for_pokemon, safe_int
+
+    if getattr(main_pokemon, "individual_id", None) == offer.individual_id:
+        pokemon = main_pokemon
+        species, level = pokemon.id, pokemon.level
+        everstone = pokemon.everstone
+        rejected = getattr(pokemon, "evolution_rejected", False)
+        name = pokemon.name
+    else:
+        record = services.db.get_pokemon(offer.individual_id)
+        if not record:
+            return
+        species, level = record.get("id"), record.get("level")
+        everstone = record.get("everstone", False)
+        rejected = record.get("evolution_rejected", False)
+        name = record.get("name")
+    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
+        return
+    evo_id = check_evolution_for_pokemon(
+        offer.individual_id,
+        offer.id,
+        offer.level,
+        services.ui.get_evolution_window(),
+        everstone,
+        rejected,
+        gender=offer.gender,
+    )
+    if evo_id is not None:
+        events.emit(
+            "evolution_offered",
+            pokemon=name,
+            individual_id=offer.individual_id,
+            trigger="move_use",
+            evo_id=evo_id,
         )

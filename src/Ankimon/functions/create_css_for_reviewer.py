@@ -12,7 +12,8 @@ def create_css_for_reviewer(
     experience_for_next_lvl,
     xp_bar_location,
     enemy_hp_true_percent,
-    main_hp_true_percent
+    main_hp_true_percent,
+    xp_values_config=False,
 ):
     css = ""
 
@@ -30,7 +31,6 @@ def create_css_for_reviewer(
         main_hp_color = "rgba(255, 255, 0, 0.85)"  # Yellow
     else:
         main_hp_color = "rgba(114, 230, 96, 0.85)"  # Green
-
 
     # IMPORTANT: Provide clean, closed @media blocks and explicitly cancel any dark-mode inversion.
     # Many Anki themes/extensions use filter: invert(...) for dark mode. We neutralize that for the HUD,
@@ -54,14 +54,19 @@ def create_css_for_reviewer(
   transform: scaleX(-1) !important;
 }
 
-/* Theme variables */
-:host, :root {
+/* Theme variables. Keyed off the night_mode class the HUD carries (set from
+   theme_manager.night_mode in reviewer_obj.py), not @media
+   (prefers-color-scheme: dark): the media query tracks the OS, so once the
+   pills started following Anki the outline was the one thing left following
+   the desktop -- a white pill ringed in #1F1F1F for anyone running Anki light
+   on a dark desktop, and a white ring around the black XP pill in the mirror
+   case. Every var(--ankimon-outline) consumer is a descendant of
+   #ankimon-hud, so defining it there still inherits to all of them. */
+#ankimon-hud {
   --ankimon-outline: #FFFFFF; /* Light mode outline */
 }
-@media (prefers-color-scheme: dark) {
-  :host, :root {
-    --ankimon-outline: #1F1F1F; /* Dark mode outline */
-  }
+#ankimon-hud.night_mode {
+  --ankimon-outline: #1F1F1F; /* Dark mode outline */
 }
 
 /* If any parent applies invert, force HUD back to normal colors */
@@ -84,37 +89,14 @@ def create_css_for_reviewer(
   background-position: bottom;
 }
 
-/* If a global inversion is applied above #ankimon-hud (e.g., body/html),
-   double-invert these to visually cancel it. This only takes effect if parent is inverted. */
-@supports (filter: invert(100%)) {
-  html[style*="invert("] #ankimon-hud #PokeImage,
-  html[style*="invert("] #ankimon-hud #MyPokeImage,
-  body[style*="invert("] #ankimon-hud #PokeImage,
-  body[style*="invert("] #ankimon-hud #MyPokeImage {
-    filter: invert(100%) hue-rotate(180deg) !important;
-  }
-}
-
-/* Also counter popular dark-mode classes some themes add */
-html.dark #ankimon-hud,
-body.dark #ankimon-hud,
-.night_mode #ankimon-hud,
-.theme-dark #ankimon-hud {
-  filter: none !important;
-  -webkit-filter: none !important;
-}
-html.dark #ankimon-hud #PokeImage,
-html.dark #ankimon-hud #MyPokeImage,
-body.dark #ankimon-hud #PokeImage,
-body.dark #ankimon-hud #MyPokeImage,
-.night_mode #ankimon-hud #PokeImage,
-.night_mode #ankimon-hud #MyPokeImage,
-.theme-dark #ankimon-hud #PokeImage,
-.theme-dark #ankimon-hud #MyPokeImage {
-  filter: none !important;
-  -webkit-filter: none !important;
-  mix-blend-mode: normal !important;
-}
+/* NOTE: there used to be ancestor-anchored dark-mode blocks here
+   (html.dark / body.dark / .night_mode / .theme-dark, and an
+   html[style*="invert("] @supports block). They could never match: this
+   stylesheet is injected into a closed shadow root whose host is appended to
+   <html>, so a class or inline style on <body> is neither visible across the
+   shadow boundary nor an ancestor of the host. They were also redundant --
+   the unconditional #ankimon-hud rules above already force filter: none, and
+   the portal applies its own counter-filter on the host element. */
 
 /* Shared pill style (more vivid than 25%, outlined, no glow) */
 #ankimon-hud .ankimon-pill {
@@ -437,31 +419,69 @@ body.dark #ankimon-hud #MyPokeImage,
         # out of the HUD, so render an empty bar (issue #101).
         _exp_next = int(experience_for_next_lvl or 0)
         xp_bar_percent = (
-            int((int(main_pokemon.xp or 0) / _exp_next) * 100) if _exp_next else 0
+            min(100, max(0, int((int(main_pokemon.xp or 0) / _exp_next) * 100)))
+            if _exp_next
+            else 0
         )
+        xp_text_alignment = (
+            "translateY(-50%)" if xp_bar_location == "top" else "translateY(50%)"
+        )
+        xp_bar_offset = 7 if xp_bar_location == "top" else 16
+        xp_label_offset = xp_bar_offset + 5
+        xp_bar_side_margin = 25 if xp_values_config else 50
         css += f"""
-/* XP bar - matte, outlined, no glow */
+/* XP track and fill - matte, outlined, no glow */
 #ankimon-hud #xp-bar {{
   position: fixed;
-  {xp_bar_location}: 7px;
-  left: 50px;
-  right: 5px;
+  {xp_bar_location}: {xp_bar_offset}px;
+  left: {xp_bar_side_margin}px;
+  right: 25px;
   z-index: 9999;
-  width: {xp_bar_percent}%;
   height: 10px;
+  box-sizing: border-box;
+  overflow: visible;
+  border: 1.5px solid var(--ankimon-outline);
   border-radius: 5px;
-  background: rgba(0, 191, 255, 0.85);
+  background: rgba(0, 191, 255, 0.2);
   box-shadow: none !important;
   filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
+}}
+
+#ankimon-hud #xp-bar-fill {{
+  position: relative;
+  z-index: 0;
+  width: {xp_bar_percent}%;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(0, 191, 255, 0.85);
+}}
+
+#ankimon-hud #xp-values {{
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  display: inline-flex;
+  width: max-content;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
 }}
 
 #ankimon-hud #xp_text {{
   position: fixed;
-  {xp_bar_location}: 2px;
+  {xp_bar_location}: {xp_label_offset}px;
+  transform: {xp_text_alignment};
   left: 15px;
   z-index: 9999;
-  font-color: rgba(0, 191, 255, 0.85);
+  color: rgba(0, 191, 255, 0.85);
+  /* The shadow root resets inherited styles, and #xp_text no longer shares the
+     display-pill rule in reviewer_obj.py, so it states its own font. */
+  font-family: Arial, sans-serif;
   font-size: 10px;
   font-weight: bold;
   text-align: center;
@@ -471,6 +491,28 @@ body.dark #ankimon-hud #MyPokeImage,
   outline: 1.5px solid var(--ankimon-outline);
   border-radius: 5px;
   padding: 2px 4px;
+}}
+"""
+
+    elif xp_values_config:
+        # Keep the values visible when the track is hidden, aligned where its
+        # XP label normally sits.
+        xp_values_offset = 12 if xp_bar_location == "top" else 21
+        css += f"""
+#ankimon-hud #xp-values {{
+  position: fixed;
+  {xp_bar_location}: {xp_values_offset}px;
+  left: 50%;
+  transform: {("translate(-50%, -50%)" if xp_bar_location == "top" else "translate(-50%, 50%)")};
+  z-index: 9999;
+  color: #FFFFFF;
+  font-family: Arial, sans-serif;
+  font-size: 16px;
+  font-weight: bold;
+  text-align: center;
+  background-color: rgba(0, 0, 0, 0.85);
+  border-radius: 5px;
+  padding: 2px 6px;
 }}
 """
 

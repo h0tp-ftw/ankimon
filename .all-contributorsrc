@@ -251,6 +251,37 @@
       ],
       "nickname": "slager",
       "discord_id": "955178102097600622"
+    },
+    {
+      "login": "JadonKJones",
+      "name": "JadonKJones",
+      "avatar_url": "https://github.com/JadonKJones.png",
+      "profile": "https://github.com/JadonKJones",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "sakamotosan",
+      "discord_id": "1404969660931379230"
+    },
+    {
+      "login": "esakkas24",
+      "name": "esakkas24",
+      "avatar_url": "https://github.com/esakkas24.png",
+      "profile": "https://github.com/esakkas24",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "MrQuack64",
+      "name": "MrQuack64",
+      "avatar_url": "https://github.com/MrQuack64.png",
+      "profile": "https://github.com/MrQuack64",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "picklefart88",
+      "discord_id": "927985774014636043"
     }
   ],
   "contributorsPerLine": 5

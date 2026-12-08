@@ -4,6 +4,7 @@ from typing import Optional
 
 from ..services import services
 from ..events import events
+from ..reviewer_notifications import reviewer_popups_muted
 from ..pyobj.pokemon_obj import PokemonObject
 
 # Qt is optional so this module imports headless. The painters and the tooltip
@@ -15,6 +16,7 @@ try:
     from PyQt6.QtGui import QColor, QFont, QPalette
     from PyQt6.QtCore import QRect, QPoint, QSize, QTimer
     from PyQt6.QtWidgets import QApplication, QFrame
+
     _HAVE_QT = True
 except Exception:
     _HAVE_QT = False
@@ -31,11 +33,21 @@ def tooltipWithColour(
         return
 
     settings = services.settings
-    styling_in_reviewer = settings.get("gui.styling_in_reviewer")
     reviewer_text_message_box = settings.get("gui.reviewer_text_message_box")
+    if reviewer_popups_muted():
+        if reviewer_text_message_box and services.logger is not None:
+            services.logger.game_log(msg)
+        return
     period = int(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
+
+    if reviewer_text_message_box and parent is None:
+        reviewer = services.reviewer
+        if reviewer is not None and reviewer.show_battle_message(msg, color, x, period):
+            if services.logger is not None:
+                services.logger.log_and_showinfo("game", msg)
+            return
 
     class CustomLabel(QLabel):
         def mousePressEvent(self, evt):

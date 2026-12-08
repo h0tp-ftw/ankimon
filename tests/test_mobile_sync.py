@@ -93,6 +93,20 @@ def mobile_db(tmp_path):
             pass
 
 
+def test_mobile_turn_moves_reuse_charges_until_battle_resets():
+    companion = types.SimpleNamespace(name="Diglett", attacks=["tackle"])
+    enemy = types.SimpleNamespace(attacks=["splash"])
+    user = types.SimpleNamespace(id="diglett", forced_move=lambda: "dig")
+    opponent = types.SimpleNamespace(forced_move=lambda: "dive")
+    state = types.SimpleNamespace(
+        user=types.SimpleNamespace(active=user),
+        opponent=types.SimpleNamespace(active=opponent),
+    )
+
+    assert ms._mobile_turn_moves(companion, enemy, state, 0) == ("dig", "dive")
+    assert ms._mobile_turn_moves(companion, enemy, state, 1) == ("tackle", "splash")
+
+
 # --- DB mobile accessors ----------------------------------------------------
 
 def test_watermark_get_set_defaults_to_zero(mobile_db):
@@ -189,10 +203,38 @@ def test_history_add_get_clear_and_none_safety(mobile_db):
     hist = db.get_mobile_history()
     assert len(hist) == 1
     assert hist[0]["enemy_name"] == "Pikachu"
+    assert hist[0]["companion_shiny"] is False
     assert hist[0]["enemy_shiny"] is True
     assert hist[0]["xp_gained"] == 0
     assert db.clear_mobile_history() is True
     assert db.get_mobile_history() == []
+
+
+def test_legacy_mobile_history_keeps_rows_after_upgrade(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("""
+            CREATE TABLE mobile_battle_history (
+                id INTEGER PRIMARY KEY, timestamp INTEGER, enemy_id INTEGER,
+                enemy_name TEXT, enemy_level INTEGER, enemy_shiny INTEGER,
+                companion_name TEXT, companion_level INTEGER, outcome TEXT,
+                xp_gained INTEGER, trainer_xp_gained INTEGER, cash_gained INTEGER
+            )
+        """)
+        conn.execute("""
+            INSERT INTO mobile_battle_history VALUES
+                (1, 10, 25, 'Pikachu', 5, 1, 'Eevee', 6, 'caught', 0, 0, 0)
+        """)
+    for _ in range(2):
+        db = AnkimonDB(_Logger(), db_path=str(path))
+        try:
+            row, = db.get_mobile_history()
+            assert (row["companion_name"], row["companion_shiny"]) == ("Eevee", False)
+            assert row["enemy_shiny"] is True
+        finally:
+            db.close()
 
 
 def test_history_trims_to_500(mobile_db):
@@ -215,7 +257,7 @@ def test_history_trims_to_500(mobile_db):
 def test_record_desktop_review_durably_records_without_advancing_watermark(mobile_db):
     db, _ = mobile_db
     prev_settings = services.settings
-    services.settings = _Settings({"mobile.enabled": True, "misc.ankiweb_sync": True})
+    services.settings = _Settings({"mobile.enabled": True})
     try:
         db.set_mobile_watermark(1000)
         ms.record_desktop_review(1200)
@@ -248,7 +290,7 @@ def test_record_desktop_review_durable_write_follows_mobile_enabled(mobile_db):
     # Gating it on misc.ankiweb_sync (off by default) while detection ignored the
     # flag meant a restart lost the in-memory set and re-queued already-battled
     # desktop reviews as phantom mobile battles (double XP).
-    services.settings = _Settings({"mobile.enabled": True, "misc.ankiweb_sync": False})
+    services.settings = _Settings({"mobile.enabled": True})
     try:
         ms.record_desktop_review(2000)
         assert 2000 in ms.get_desktop_session_revlog_ids()
@@ -268,7 +310,7 @@ def test_record_desktop_review_skips_durable_write_when_mobile_disabled(mobile_d
     prev_settings = services.settings
     # With mobile disabled, detection never runs, so the durable record (an fsync)
     # is pointless and skipped; the in-memory session set still de-dupes.
-    services.settings = _Settings({"mobile.enabled": False, "misc.ankiweb_sync": False})
+    services.settings = _Settings({"mobile.enabled": False})
     try:
         ms.record_desktop_review(2000)
         assert 2000 in ms.get_desktop_session_revlog_ids()
@@ -365,24 +407,51 @@ def test_parse_cards_per_round(value, expected):
     assert ms._parse_cards_per_round(settings)[0] == expected
 
 
-@pytest.mark.parametrize("earned,earner,share_id,expected", [
-    (100, "A", "B", (50, 50)),      # even split
-    (101, "A", "B", (51, 50)),      # earner keeps the odd remainder, no XP lost
-    (100, "A", "A", (100, 0)),      # can't share with yourself
-    (100, "A", None, (100, 0)),     # XP-Share not configured
-    (0, "A", "B", (0, 0)),          # nothing to split
-    (100, "A", "b", (50, 50)),      # distinct ids -> split applies
+@pytest.mark.parametrize("earned,earner,holder,expected", [
+    (100, "A", "B", (50, {"B": 50})),   # even 50/50 split
+    (101, "A", "B", (51, {"B": 50})),   # earner keeps the odd remainder, no XP lost
+    (100, "A", "A", (100, {})),         # can't share with yourself
+    (100, "A", None, (100, {})),        # XP-Share not configured
+    (0, "A", "B", (0, {})),             # nothing to split
+    (100, "A", "b", (50, {"b": 50})),   # distinct ids -> split applies
 ])
-def test_xp_share_split(earned, earner, share_id, expected):
-    assert ms._xp_share_split(earned, earner, share_id) == expected
+def test_xp_share_split_classic(earned, earner, holder, expected):
+    settings = _Settings({"trainer.xp_share": holder, "trainer.xp_share_mode": "classic"})
+    assert ms._xp_share_split(earned, earner, settings) == expected
 
 
-def test_commit_replay_defeat_applies_xp_share(monkeypatch):
+def test_xp_share_split_oras_grants_full_xp_to_every_other_team_member():
+    settings = _Settings({"trainer.xp_share_mode": "oras"})
+    db = MagicMock()
+    db.get_team.return_value = [
+        {"individual_id": "A"}, {"individual_id": "B"}, {"individual_id": "C"}
+    ]
+    kept, targets = ms._xp_share_split(100, "A", settings, db=db)
+    assert kept == 100                       # earner keeps its full, un-reduced XP
+    assert targets == {"B": 100, "C": 100}   # every OTHER team member also earns full
+
+
+def test_xp_share_split_oras_needs_db():
+    settings = _Settings({"trainer.xp_share_mode": "oras"})
+    assert ms._xp_share_split(100, "A", settings, db=None) == (100, {})
+
+
+@pytest.fixture
+def fixed_cp(monkeypatch):
+    """Provide this test's CP seam without patching a shared module mock."""
+    business = types.ModuleType("Ankimon.business")
+    business.calculate_cp_from_dict = lambda data: 10
+    monkeypatch.setitem(sys.modules, "Ankimon.business", business)
+    monkeypatch.setattr(sys.modules["Ankimon"], "business", business, raising=False)
+
+
+def test_commit_replay_defeat_applies_xp_share(monkeypatch, fixed_cp):
     """XP-Share parity on the MANUAL replay-resolve path: commit_replay_outcome
-    ('defeat', ...) must split the battling companion's XP 50/50 with the
-    configured trainer.xp_share target, exactly like the bulk-resolve commit
-    block. Without the split this path grants the companion 100% and the
-    XP-Share target nothing (finding: mobile_sync commit_replay_outcome)."""
+    ('defeat', ...) must split the battling companion's XP with the configured
+    trainer.xp_share target, exactly like the bulk-resolve commit block. Without
+    this the path grants the companion 100% and the XP-Share target nothing
+    (finding: mobile_sync commit_replay_outcome). Default mode is classic, so
+    the split is 50/50."""
     class _S:
         def __init__(self, d): self._d = dict(d)
         def get(self, k, default=None): return self._d.get(k, default)
@@ -392,12 +461,9 @@ def test_commit_replay_defeat_applies_xp_share(monkeypatch):
     calls = []
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
-        lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None: calls.append((str(cid), xp)),
+        lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
+        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
     )
-    # Patch on the imported module object (not a dotted string path, which is
-    # import-order fragile across the full suite).
-    import Ankimon.business as _biz
-    monkeypatch.setattr(_biz, "calculate_cp_from_dict", lambda d: 10)
 
     settings = _S({"trainer.xp_share": "TARGET"})
     db = MagicMock()
@@ -419,12 +485,12 @@ def test_commit_replay_defeat_applies_xp_share(monkeypatch):
 
     res = ms.commit_replay_outcome("defeat", outcome_data, db, settings, None, None)
     assert res.get("success") is True
-    # Companion keeps half; the XP-Share target receives the other half.
-    assert ("COMP", 50) in calls
-    assert ("TARGET", 50) in calls
+    # Classic 50/50: the companion keeps half, the XP-Share target gets the other.
+    # The share is written first (see commit_replay_outcome).
+    assert calls == [("TARGET", 50, True), ("COMP", 50, False)]
 
 
-def test_commit_replay_defeat_no_share_when_unset(monkeypatch):
+def test_commit_replay_defeat_no_share_when_unset(monkeypatch, fixed_cp):
     """With XP-Share unset the manual replay-defeat path grants the companion the
     full battle XP and makes no second attribution call."""
     class _S:
@@ -435,10 +501,9 @@ def test_commit_replay_defeat_no_share_when_unset(monkeypatch):
     calls = []
     monkeypatch.setattr(
         ms, "_attribute_xp_and_evs_to_companion",
-        lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None: calls.append((str(cid), xp)),
+        lambda cid, xp, evs, settings_obj, battles_fought=1, db=None, logger=None,
+        *, xp_share=False, after_commit=None: calls.append((str(cid), xp, xp_share)),
     )
-    import Ankimon.business as _biz
-    monkeypatch.setattr(_biz, "calculate_cp_from_dict", lambda d: 10)
 
     settings = _S({})  # no trainer.xp_share
     db = MagicMock()
@@ -453,7 +518,7 @@ def test_commit_replay_defeat_no_share_when_unset(monkeypatch):
     }
     res = ms.commit_replay_outcome("defeat", outcome_data, db, settings, None, None)
     assert res.get("success") is True
-    assert calls == [("COMP", 100)]
+    assert calls == [("COMP", 100, False)]
 
 
 def test_normalize_ev_yield_renames_keys():
@@ -500,15 +565,13 @@ def test_answercard_after_records_desktop_review(monkeypatch):
         ms.clear_desktop_session()
 
 
-def test_commit_replay_mobile_cash_cap(monkeypatch):
+def test_commit_replay_mobile_cash_cap(monkeypatch, fixed_cp):
     """Verifies that commit_replay_outcome caps cash at 400 per day."""
     class _S:
         def __init__(self, d): self._d = dict(d)
         def get(self, k, default=None): return self._d.get(k, default)
         def set(self, k, v): self._d[k] = v
 
-    import Ankimon.business as _biz
-    monkeypatch.setattr(_biz, "calculate_cp_from_dict", lambda d: 10)
 
     from datetime import date
     today_str = str(date.today())
@@ -527,6 +590,9 @@ def test_commit_replay_mobile_cash_cap(monkeypatch):
         "trainer.mobile_reviews_resolved_since_payout": 0,
     })
     db = MagicMock()
+    # All five reviews are still pending, and the commit resolves all five.
+    db.execute.return_value.fetchall.return_value = [(i,) for i in range(1, 6)]
+    db._get_connection.return_value.execute.return_value.rowcount = 5
     db.get_pending_mobile_count.return_value = 0
     outcome_data = {
         "enemy_pokemon": MagicMock(),
@@ -545,6 +611,13 @@ def test_commit_replay_mobile_cash_cap(monkeypatch):
 def test_run_mobile_battles_no_companions_or_main_pokemon(mobile_db, monkeypatch):
     """Verify that run_mobile_battles returns failure rather than crashing when no companion or main Pokémon is available."""
     db, _ = mobile_db
+
+    # The empty-team path imports this UI port but must never open a window.
+    # Supply it here instead of relying on integrity-test collection to stub
+    # the production composition root for us.
+    singletons = types.ModuleType("Ankimon.singletons")
+    singletons.get_evo_window = MagicMock(side_effect=AssertionError("unexpected UI"))
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", singletons)
     
     # Mock services.db.get_all_pokemon_ids inside load_collected_pokemon_ids
     monkeypatch.setattr(db, "get_all_pokemon_ids", lambda: [])
@@ -717,3 +790,801 @@ def test_attribute_xp_and_evs_defaults_missing_iv_to_15_and_ev_to_0(mobile_db, m
     assert updated["ev"] == {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
 
+def test_mobile_reward_keeps_legacy_hp_when_base_stats_cannot_be_resolved(monkeypatch):
+    """Dropping the legacy ``hp`` key must not drop the HP it held (#975)."""
+    import Ankimon.functions.pokedex_functions as pokedex
+
+    monkeypatch.setattr(pokedex, "search_pokedex", lambda *args, **kwargs: None)
+    record = {
+        "individual_id": "LEGACY", "name": "notapokemon", "id": 99999,
+        "level": 5, "xp": 0, "growth_rate": "medium-fast", "hp": 7,
+    }
+
+    ms._calculate_mobile_reward(record, 0, {}, _Settings(), 1, xp_share=True)
+
+    assert "hp" not in record
+    assert record["current_hp"] == 7
+
+
+@pytest.fixture
+def friendship_companion(tmp_path, monkeypatch):
+    """Real Pokemon objects and persisted records, without a running Anki UI."""
+    import importlib
+    from conftest import isolated_modules
+
+    # Full-suite collection installs mocked Pokemon/business modules. Isolate
+    # the complete namespace, including lazy imports used by stats and replay,
+    # then restore it so this proof neither consumes nor leaks those stubs.
+    with isolated_modules("Ankimon", "aqt"):
+        for name in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
+            package = types.ModuleType(name)
+            package.__path__ = [str(_SRC / name.replace(".", "/"))]
+            package.__package__ = name
+            sys.modules[name] = package
+        sys.modules["aqt"] = None
+        monkeypatch.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        sync = importlib.import_module("Ankimon.functions.mobile_sync")
+        registry = importlib.import_module("Ankimon.services").services
+        database = importlib.import_module("Ankimon.pyobj.database_manager")
+        PokemonObject = importlib.import_module("Ankimon.pyobj.pokemon_obj").PokemonObject
+        db = database.AnkimonDB(_Logger(), db_path=str(tmp_path / "ankimon.db"))
+        registry.populate(db=db, logger=_Logger(), settings=_Settings())
+
+        def create(individual_id="COMP", friendship=255, held_item=None, active=False, shiny=False):
+            pokemon = PokemonObject(
+                individual_id=individual_id, name="pikachu", id=25, level=50,
+                type=["Electric"], ability="static", shiny=shiny, gender="M",
+                growth_rate="medium-fast", tier="Normal", captured_date=None,
+                base_stats={"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90},
+                attacks=["thundershock"], friendship=friendship, held_item=held_item,
+                pokemon_defeated=4,
+            )
+            if active:
+                db.save_main_pokemon(pokemon.to_dict())
+                registry.main_pokemon = pokemon
+            else:
+                db.save_pokemon(pokemon.to_dict())
+            return pokemon
+
+        try:
+            yield types.SimpleNamespace(create=create, db=db, sync=sync, services=registry)
+        finally:
+            db.close()
+
+
+@pytest.mark.parametrize("shiny", [False, True])
+def test_replay_history_uses_selected_companion(friendship_companion, monkeypatch, shiny):
+    state = friendship_companion
+    main = state.create(active=True, shiny=not shiny)
+    selected = state.create(individual_id="OTHER", shiny=shiny)
+    state.db.save_team([{"individual_id": p.individual_id} for p in (main, selected)])
+    state.db.queue_mobile_battles([{"id": 100, "cid": 10, "ease": 3, "time": 5000, "type": 1}])
+    host = types.ModuleType("aqt")
+    host.mw = None
+    monkeypatch.setitem(sys.modules, "aqt", host)
+    encounter = main.to_dict()
+    encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    settings = _Settings({"battle.cards_per_round": 1})
+    replay = state.sync.resolve_next(
+        selected.individual_id, state.db, settings, None, None, main, day_cutoff=1,
+    )
+    assert replay["result"]["companion_id"] == selected.individual_id
+    assert replay["result"]["companion_shiny"] is shiny
+    result = state.sync.commit_replay_outcome(
+        "defeat", replay["current_pending_outcome"], state.db, settings, None, main,
+    )
+    assert result.get("success"), result
+    row, = state.db.get_mobile_history()
+    assert row["companion_shiny"] is shiny
+    assert state.db.get_pending_mobile_count() == 0
+
+
+# --- Move-use evolutions (Stantler -> Wyrdeer) on mobile ----------------------
+# A use counts when the move lands (functions/condition_evolutions.py), on the
+# preview and the commit alike, and is saved with that battle's rewards: in one
+# transaction, exactly once, and shown on the live main only after it commits.
+
+
+def _stub_mobile_host():
+    """A host without Anki, plus the UI modules a commit refreshes."""
+    host = types.ModuleType("aqt")
+    host.mw = None
+    sys.modules["aqt"] = host  # The fixture's isolated namespace restores it.
+    for name, callbacks in (
+        ("Ankimon.menu_buttons", ("update_mobile_badge",)),
+        ("Ankimon.singletons", ("get_evo_window", "notify_stats_changed")),
+    ):
+        stub = types.ModuleType(name)
+        for callback in callbacks:
+            setattr(stub, callback, lambda *args: None)
+        sys.modules[name] = stub
+
+
+def _stantler(state, *, count, active, individual_id="STANTLER"):
+    """A Stantler that knows only Psyshield Bash, saved with ``count`` uses."""
+    pokemon = state.create(individual_id=individual_id, active=active)
+    pokemon.id, pokemon.name = 234, "stantler"
+    pokemon.attacks, pokemon.evo_condition = ["psyshieldbash"], count
+    if active:
+        state.db.save_main_pokemon(pokemon.to_dict())
+    else:
+        state.db.save_pokemon(pokemon.to_dict())
+    return pokemon
+
+
+def _bash_turns(monkeypatch, state, landed, *, win_on=None):
+    """Script the engine: turn N lands per ``landed``; the enemy faints on ``win_on``."""
+    import importlib
+
+    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    tracked = []
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
+                 track_move=None):
+        tracked.append(track_move)
+        turn = (engine_state or 0) + 1
+        if win_on == turn:
+            enemy.hp = 0
+        info = {"user_move": "psyshieldbash", "user_move_landed": landed(turn)}
+        return info, turn, 0, 1, 0, []
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+    monkeypatch.setattr(
+        state.sync, "_mobile_turn_moves", lambda *args: ("psyshieldbash", "splash")
+    )
+    return tracked
+
+
+def _encounter(monkeypatch, state, template):
+    encounter = template.to_dict()
+    encounter.update(
+        id=143, name="snorlax", base_experience=7, battle_status="fighting", ev_yield={},
+    )
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+
+
+def _queue(db, count, first=500):
+    db.queue_mobile_battles([
+        {"id": first + n, "cid": 10 + n, "ease": 3, "time": 5000, "type": 1}
+        for n in range(count)
+    ])
+
+
+def _preview(state, companion_id, main, settings):
+    return state.sync.resolve_next(
+        companion_id, state.db, settings, None, None, main, day_cutoff=1,
+    )["current_pending_outcome"]
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize("active", [False, True], ids=["teammate", "main"])
+def test_mobile_counts_landed_uses_once_with_the_battle(
+    friendship_companion, monkeypatch, bulk, active,
+):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    battler = _stantler(state, count=18, active=active)
+    if active:
+        main = battler
+    db.save_team([{"individual_id": battler.individual_id}])
+    _queue(db, 3)
+    _encounter(monkeypatch, state, battler)
+    # A miss, then two hits; nobody faints.
+    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1)
+    settings = _Settings({"battle.cards_per_round": 1})
+
+    pending = _preview(state, battler.individual_id, main, settings)
+    # The engine is asked to report Bash on every turn, preview and commit alike.
+    assert tracked == ["psyshieldbash"] * 3
+    assert _preview(state, battler.individual_id, main, settings)["move_uses"] == (
+        pending["move_uses"]
+    ) == {battler.individual_id: [234, 2]}
+    assert db.get_pokemon(battler.individual_id)["evo_condition"] == 18
+
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    else:
+        result = state.sync.commit_replay_outcome("defeat", pending, db, settings, None, main)
+    assert result.get("success"), result
+    assert db.get_pending_mobile_count() == 0
+    assert db.get_pokemon(battler.individual_id)["evo_condition"] == 20
+    live_main = state.services.main_pokemon
+    if active:
+        assert live_main.evo_condition == 20
+    else:
+        assert live_main.individual_id == "MAIN"
+        assert "evo_condition" not in db.get_pokemon("MAIN")
+
+    # The same preview again (a second click, or one the bulk run resolved).
+    history = len(db.get_mobile_history())
+    again = state.sync.commit_replay_outcome("defeat", pending, db, settings, None, main)
+    assert again["success"] is False and again["stale"] is True
+    assert db.get_pokemon(battler.individual_id)["evo_condition"] == 20
+    assert len(db.get_mobile_history()) == history
+
+
+@pytest.mark.parametrize("ending", ["catch", "lost"])
+def test_a_caught_or_lost_replay_still_counts_its_uses(
+    friendship_companion, monkeypatch, ending,
+):
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    battler = _stantler(state, count=5, active=True)
+    _queue(db, 2)
+    _encounter(monkeypatch, state, battler)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=2)
+    pending = _preview(state, battler.individual_id, battler, _Settings({"battle.cards_per_round": 1}))
+    assert pending["move_uses"] == {battler.individual_id: [234, 2]}
+    if ending == "lost":
+        pending["companion_fainted"] = True  # "Continue" commits a lost battle as a defeat
+
+    choice = "catch" if ending == "catch" else "defeat"
+    caught = []
+    encounters = importlib.import_module("Ankimon.functions.encounter_functions")
+    monkeypatch.setattr(
+        encounters, "save_caught_pokemon", lambda pokemon, **kwargs: caught.append(pokemon),
+    )
+    result = state.sync.commit_replay_outcome(choice, pending, db, _Settings(), None, battler)
+    assert len(caught) == (choice == "catch")
+    assert result.get("success"), result
+    assert db.get_pokemon(battler.individual_id)["evo_condition"] == 7
+    assert state.services.main_pokemon.evo_condition == 7
+
+
+def test_a_failed_replay_commit_rolls_back_rewards_and_uses(
+    friendship_companion, monkeypatch,
+):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=19, active=True)
+    _queue(db, 1)
+    review_id = db.get_next_pending_mobile_batch(limit=1)[0]["queue_id"]
+    pending = {
+        "enemy_pokemon": state.create(individual_id="ENEMY"), "battle_xp": 10,
+        "total_xp": 10, "accumulated_evs": {}, "total_trainer_xp": 0,
+        "companion_id": main.individual_id, "companion_name": "Stantler",
+        "companion_level": main.level, "review_ids": [review_id],
+        "move_uses": {main.individual_id: [234, 1]}, "db_identity": db.identity_token(),
+    }
+    commit_uses = state.sync._commit_move_uses
+
+    def fail_after_writing(*args):
+        commit_uses(*args)
+        raise RuntimeError("injected failure")
+
+    def commit():
+        return state.sync.commit_replay_outcome("defeat", pending, db, _Settings(), None, main)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(state.sync, "_commit_move_uses", fail_after_writing)
+        failed = commit()
+    assert failed["success"] is False and failed["stale"] is False
+    assert db.get_pending_mobile_count() == 1
+    assert db.get_main_pokemon()["xp"] == main.xp == 0
+    assert db.get_main_pokemon()["evo_condition"] == main.evo_condition == 19
+    assert db.get_mobile_history() == []
+
+    assert commit()["success"]
+    assert db.get_pending_mobile_count() == 0
+    assert db.get_main_pokemon()["xp"] == main.xp == 10
+    assert db.get_main_pokemon()["evo_condition"] == main.evo_condition == 20
+    assert len(db.get_mobile_history()) == 1
+
+
+def test_a_bulk_rollback_leaves_the_live_main_untouched_and_awards_once(
+    friendship_companion, monkeypatch,
+):
+    import sqlite3
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=19, active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 1)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings({"battle.automatic_battle": 2, "battle.cards_per_round": 1})
+
+    def resolve():
+        return state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+
+    db.execute("""
+        CREATE TRIGGER fail_bash BEFORE UPDATE ON captured_pokemon
+        WHEN json_extract(new.data, '$.evo_condition') > 19
+        BEGIN SELECT RAISE(ABORT, 'counter write failed'); END
+    """).close()
+    with pytest.raises(sqlite3.IntegrityError, match="counter write failed"):
+        resolve()
+    assert db.get_pending_mobile_count() == 1
+    assert main.xp == db.get_main_pokemon()["xp"] == 0
+    assert main.pokemon_defeated == db.get_main_pokemon()["pokemon_defeated"] == 4
+    assert main.evo_condition == db.get_main_pokemon()["evo_condition"] == 19
+
+    db.execute("DROP TRIGGER fail_bash").close()
+    result = resolve()
+    assert result["xp_gained"] > 0
+    assert main.xp == db.get_main_pokemon()["xp"] == result["xp_gained"]
+    assert main.pokemon_defeated == db.get_main_pokemon()["pokemon_defeated"] == 5
+    assert main.evo_condition == db.get_main_pokemon()["evo_condition"] == 20
+    assert db.get_pending_mobile_count() == 0
+
+
+def test_a_bulk_rollback_pays_trainer_xp_and_cash_once(friendship_companion, monkeypatch):
+    """Trainer XP, cash and the payout counter live outside the save's
+    transaction (config + trainer card), so they may only change after it
+    commits; a rolled-back run that is retried must pay them exactly once."""
+    import types
+    from datetime import date
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=3, active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings({
+        "battle.cards_per_round": 1, "battle.automatic_battle": 2,
+        "trainer.xp": 0, "trainer.total_xp": 0, "trainer.cash": 0,
+        "trainer.cash_reward_interval": 1, "trainer.cash_reward_amount": 10,
+        # Today's payouts already started, so no start-of-day reset happens.
+        "trainer.last_mobile_cash_reward_date": str(date.today()),
+        "trainer.mobile_cash_earned_today": 0,
+    })
+    card = types.SimpleNamespace(xp=0, total_xp=0, cash=0, check_level_up=lambda: None)
+    paid_keys = ("trainer.xp", "trainer.total_xp", "trainer.cash",
+                 "trainer.mobile_cash_earned_today",
+                 "trainer.mobile_reviews_resolved_since_payout")
+    before = {key: settings.get(key) for key in paid_keys}
+
+    def resolve():
+        return state.sync.resolve_all(db, settings, None, card, main, day_cutoff=1)
+
+    real_mark = db.mark_mobile_battle_resolved
+
+    def fail_late(review_id):
+        raise RuntimeError("late failure")
+
+    monkeypatch.setattr(db, "mark_mobile_battle_resolved", fail_late)
+    with pytest.raises(RuntimeError, match="late failure"):
+        resolve()
+    assert db.get_pending_mobile_count() == 2
+    assert {key: settings.get(key) for key in paid_keys} == before
+    assert (card.xp, card.total_xp, card.cash) == (0, 0, 0)
+
+    monkeypatch.setattr(db, "mark_mobile_battle_resolved", real_mark)
+    result = resolve()
+    assert db.get_pending_mobile_count() == 0
+    assert result["cash_gained"] == settings.get("trainer.cash") == card.cash > 0
+    assert settings.get("trainer.xp") == card.xp > 0
+    assert settings.get("trainer.total_xp") == card.total_xp == card.xp
+
+
+def test_a_bulk_run_counts_each_companions_own_uses(friendship_companion, monkeypatch):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    first = _stantler(state, count=3, active=True, individual_id="FIRST")
+    second = _stantler(state, count=7, active=False, individual_id="SECOND")
+    db.save_team([{"individual_id": "FIRST"}, {"individual_id": "SECOND"}])
+    _queue(db, 3)
+    _encounter(monkeypatch, state, first)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    # Each one-turn battle picks the next companion: FIRST, SECOND, FIRST.
+    picks = iter(["FIRST", "SECOND", "FIRST"])
+
+    def pick(team, enemy):
+        wanted = next(picks)
+        return next(c for c in team if c.individual_id == wanted)
+
+    monkeypatch.setattr(state.sync, "select_best_companion", pick)
+    settings = _Settings({"battle.cards_per_round": 1, "battle.automatic_battle": 2})
+
+    result = state.sync.resolve_all(db, settings, None, None, first, day_cutoff=1)
+    assert result["success"] and result["resolved"] == 3, result
+    assert db.get_pokemon("FIRST")["evo_condition"] == first.evo_condition == 5
+    assert db.get_pokemon("SECOND")["evo_condition"] == 8
+    assert second.evo_condition == 7  # not the live main: only its record changes
+
+
+def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeypatch):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=10, active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: True)
+    settings = _Settings({"battle.cards_per_round": 1})
+
+    pending = _preview(state, main.individual_id, main, settings)
+    assert state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)["success"]
+    after_bulk = db.get_main_pokemon()
+    assert after_bulk["evo_condition"] == 12
+
+    stale = state.sync.commit_replay_outcome("defeat", pending, db, settings, None, main)
+    assert stale["stale"] is True
+    assert db.get_main_pokemon() == after_bulk
+
+
+def test_estimates_count_nothing(friendship_companion, monkeypatch):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=10, active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, main)
+    tracked = _bash_turns(monkeypatch, state, lambda turn: True)
+
+    state.sync.run_mobile_battles(
+        commit=False, db=db, settings_obj=_Settings({"battle.cards_per_round": 1}),
+        tracker=None, trainer_card=None, main_pokemon=main, day_cutoff=1,
+    )
+    # Tracked like a commit, so the estimate plays the same battle...
+    assert tracked == ["psyshieldbash", "psyshieldbash"]
+    # ...but saves nothing.
+    assert db.get_main_pokemon()["evo_condition"] == main.evo_condition == 10
+    assert db.get_pending_mobile_count() == 2
+
+
+def test_a_companion_that_evolved_since_the_preview_gets_xp_but_no_uses(
+    friendship_companion, monkeypatch,
+):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = state.create(individual_id="MAIN", active=True)
+    battler = _stantler(state, count=18, active=False)
+    db.save_team([{"individual_id": battler.individual_id}])
+    _queue(db, 2)
+    _encounter(monkeypatch, state, battler)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=2)
+    pending = _preview(state, battler.individual_id, main, _Settings({"battle.cards_per_round": 1}))
+    with db.pokemon_reward_transaction(battler.individual_id) as record:
+        record.update(id=899, name="wyrdeer")  # evolved from the PC meanwhile
+        record.pop("evo_condition")
+
+    assert state.sync.commit_replay_outcome(
+        "defeat", pending, db, _Settings(), None, main,
+    )["success"]
+    record = db.get_pokemon(battler.individual_id)
+    assert record["xp"] > 0
+    assert "evo_condition" not in record
+
+
+def test_a_replay_from_another_save_is_stale(friendship_companion, monkeypatch):
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=10, active=True)
+    _queue(db, 1)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    pending = _preview(state, main.individual_id, main, _Settings({"battle.cards_per_round": 1}))
+    pending["db_identity"] = ("another-profile.db", 0)
+
+    result = state.sync.commit_replay_outcome("defeat", pending, db, _Settings(), None, main)
+    assert result["success"] is False and result["stale"] is True
+    assert db.get_pending_mobile_count() == 1
+    assert db.get_main_pokemon()["evo_condition"] == 10
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_queued_replay_commit_reports_only_after_the_worker_commits(
+    friendship_companion, monkeypatch, stale,
+):
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=19, active=True)
+    _queue(db, 1)
+    _encounter(monkeypatch, state, main)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings({"battle.cards_per_round": 1, "battle.automatic_battle": 2})
+    pending = _preview(state, main.individual_id, main, settings)
+    jobs, results = [], []
+    scheduler = importlib.import_module("Ankimon.background_ops")
+    monkeypatch.setattr(scheduler, "run_query", lambda *job: jobs.append(job))
+
+    ack = state.sync.commit_replay_outcome(
+        "defeat", pending, db, settings, None, main, on_complete=results.append,
+    )
+    assert ack == {"loading": True}
+    assert not results and db.get_pending_mobile_count() == 1
+    assert main.evo_condition == 19
+    task, success, failure = jobs.pop()
+    if stale:
+        state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+        counted = db.get_main_pokemon()["evo_condition"]
+        with pytest.raises(state.sync.StaleMobileReplay) as error:
+            task()
+        failure(error.value)
+        assert results == [{"success": False, "error": str(error.value), "stale": True}]
+        assert db.get_main_pokemon()["evo_condition"] == main.evo_condition == counted
+    else:
+        remaining = task()
+        # Committed, but the live main changes only on the GUI-thread callback.
+        assert db.get_main_pokemon()["evo_condition"] == 20
+        assert main.evo_condition == 19
+        success(remaining)
+        assert results[0]["success"] and results[0]["remaining"] == 0
+        assert main.evo_condition == 20
+        assert main.xp == db.get_main_pokemon()["xp"] > 0
+
+
+def test_the_real_engine_reports_the_landed_uses_mobile_counts(
+    friendship_companion, monkeypatch,
+):
+    """No scripted battles: the engine's own markers drive the mobile count."""
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    main = _stantler(state, count=0, active=True)
+    main.level = 30
+    db.save_main_pokemon(main.to_dict())
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 6)
+    encounter = main.to_dict()
+    encounter.update(
+        id=143, name="snorlax", level=60, attacks=["splash"], base_experience=7,
+        battle_status="fighting", ev_yield={}, individual_id="WILD",
+        base_stats={"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
+        type=["Normal"], ability="thickfat",
+    )
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    simulate = bridge.simulate_battle_with_poke_engine
+    landed = []
+
+    def spy(*args, **kwargs):
+        results = simulate(*args, **kwargs)
+        landed.append((kwargs.get("track_move"), results[0]["user_move_landed"]))
+        return results
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", spy)
+    settings = _Settings({"battle.cards_per_round": 1})
+    pending = _preview(state, main.individual_id, main, settings)
+
+    assert landed and all(move == "psyshieldbash" for move, _ in landed)
+    hits = sum(1 for _, hit in landed if hit)
+    assert pending["move_uses"].get(main.individual_id, [234, 0])[1] == hits
+    assert state.sync.commit_replay_outcome(
+        "defeat", pending, db, settings, None, main,
+    )["success"]
+    assert (db.get_main_pokemon().get("evo_condition") or 0) == hits
+    assert (main.evo_condition or 0) == hits > 0
+
+
+@pytest.mark.parametrize("active", [False, True])
+@pytest.mark.parametrize("starting_friendship", [250, 255, 900])
+@pytest.mark.parametrize("held_item,expected_gain", [(None, 7), ("soothe-bell", 10)])
+@pytest.mark.parametrize("battles_fought", [0, 1])
+def test_mobile_friendship_accumulates_past_255(
+    friendship_companion, monkeypatch,
+    active, starting_friendship, held_item, expected_gain, battles_fought,
+):
+    """Mobile rewards preserve high friendship through the DB and live state."""
+    state = friendship_companion
+    db = state.db
+    pokemon = state.create(
+        friendship=starting_friendship, held_item=held_item, active=active,
+    )
+    # An odd base gain proves Soothe Bell still truncates its 1.5x bonus.
+    # Zero victories alone must not classify a battling companion as XP Share.
+    def friendship_roll(low, high):
+        assert (low, high) == (5, 9)
+        return 7
+
+    monkeypatch.setattr(state.sync.random, "randint", friendship_roll)
+
+    for award in (1, 2):
+        state.sync._attribute_xp_and_evs_to_companion(
+            pokemon.individual_id, 10, {}, _Settings(), db=db,
+            battles_fought=battles_fought,
+        )
+        stored = db.get_pokemon(pokemon.individual_id)
+        assert stored["friendship"] == starting_friendship + award * expected_gain
+        assert stored["pokemon_defeated"] == 4 + award * battles_fought
+        assert stored["xp"] == 10 * award
+        if active:
+            assert pokemon.friendship == stored["friendship"]
+            assert db.get_main_pokemon()["friendship"] == stored["friendship"]
+
+
+def test_mobile_empty_award_preserves_high_friendship(
+    friendship_companion, monkeypatch,
+):
+    state = friendship_companion
+    db = state.db
+    pokemon = state.create(friendship=900, active=True)
+    before = db.get_pokemon(pokemon.individual_id)
+
+    def unexpected_gain(*args):
+        pytest.fail("An empty mobile award must not roll a friendship gain")
+
+    monkeypatch.setattr(state.sync.random, "randint", unexpected_gain)
+    state.sync._attribute_xp_and_evs_to_companion(
+        pokemon.individual_id, 0, {}, _Settings(), battles_fought=0, db=db,
+    )
+
+    assert db.get_pokemon(pokemon.individual_id) == before
+    assert pokemon.friendship == 900
+
+
+@pytest.mark.parametrize("active_recipient", ["COMP", "TARGET"])
+@pytest.mark.parametrize("mode", ["classic", "oras"])
+@pytest.mark.parametrize("held_item", [None, "soothe-bell"])
+@pytest.mark.parametrize("share_roll", [1, 2])
+def test_replay_xp_share_preserves_uncapped_friendship(
+    friendship_companion, monkeypatch, active_recipient, mode, held_item, share_roll,
+):
+    """Both share modes award 1–2 friendship; battling still awards 5–9."""
+    state = friendship_companion
+    db = state.db
+    companion = state.create(active=active_recipient == "COMP")
+    target = state.create(
+        individual_id="TARGET", friendship=900, held_item=held_item,
+        active=active_recipient == "TARGET",
+    )
+    db.save_team([
+        {"individual_id": companion.individual_id}, {"individual_id": target.individual_id},
+    ])
+    rolls = []
+
+    def friendship_roll(low, high):
+        rolls.append((low, high))
+        assert (low, high) in ((5, 9), (1, 2))
+        return 7 if (low, high) == (5, 9) else share_roll
+
+    monkeypatch.setattr(state.sync.random, "randint", friendship_roll)
+    # The replay's main-thread callback only refreshes UI here; keep the real
+    # attribution, XP split, Pokemon stat updates and SQLite writes under test.
+    for name, callback in (
+        ("Ankimon.menu_buttons", "update_mobile_badge"),
+        ("Ankimon.singletons", "notify_stats_changed"),
+    ):
+        stub = types.ModuleType(name)
+        setattr(stub, callback, lambda *args: None)
+        # The fixture's isolated namespace owns and restores these modules.
+        sys.modules[name] = stub
+
+    outcome = {
+        "enemy_pokemon": companion, "battle_xp": 100, "total_xp": 100,
+        "accumulated_evs": {}, "total_trainer_xp": 0,
+        "companion_id": companion.individual_id, "companion_name": "Pikachu",
+        "companion_level": companion.level, "review_ids": [],
+        "companion_fainted": False,
+    }
+    result = state.sync.commit_replay_outcome(
+        "defeat", outcome, db, _Settings({
+            "trainer.xp_share": target.individual_id, "trainer.xp_share_mode": mode,
+        }),
+        None, state.services.main_pokemon,
+    )
+
+    assert result.get("success") is True, result
+    stored_companion = db.get_pokemon(companion.individual_id)
+    stored_target = db.get_pokemon(target.individual_id)
+    assert stored_companion["friendship"] == 262
+    expected_gain = int(share_roll * 1.5) if held_item == "soothe-bell" else share_roll
+    assert stored_target["friendship"] == 900 + expected_gain
+    # The XP-Share target is rewarded first, then the battling companion.
+    assert rolls == [(1, 2), (5, 9)]
+    expected_xp = 50 if mode == "classic" else 100
+    assert stored_companion["xp"] == stored_target["xp"] == expected_xp
+    assert stored_companion["pokemon_defeated"] == 5
+    assert stored_target["pokemon_defeated"] == 4
+    assert state.services.main_pokemon.friendship == db.get_main_pokemon()["friendship"]
+
+
+@pytest.mark.parametrize("mode", ["classic", "oras"])
+def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
+    friendship_companion, monkeypatch, mode,
+):
+    """Two simulated wins retain the existing one-award-per-recipient batching."""
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    companion = state.create(shiny=True)
+    target = state.create(individual_id="TARGET", friendship=900, held_item="soothe-bell")
+    db.save_team([
+        {"individual_id": companion.individual_id}, {"individual_id": target.individual_id},
+    ])
+    db.queue_mobile_battles([
+        {"id": 1000 + i, "cid": 100 + i, "ease": 3, "time": 5000, "type": 1}
+        for i in range(2)
+    ])
+    settings = _Settings({
+        "battle.cards_per_round": 1, "battle.automatic_battle": 2,
+        "trainer.xp_share": target.individual_id, "trainer.xp_share_mode": mode,
+    })
+    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    # Fix only encounter selection and battle outcome; exercise the production
+    # history aggregation, share routing, friendship awards and SQLite writes.
+    encounter = companion.to_dict()
+    encounter.update(shiny=False, base_experience=7, battle_status="fighting", ev_yield={})
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a, **k: encounter.copy())
+    monkeypatch.setattr(state.sync, "select_best_companion", lambda team, enemy: team[0])
+
+    def win_battle(companion, enemy, *args, **kwargs):
+        enemy.hp = 0
+        return None, None, None, None, 1
+
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", win_battle)
+    rolls = []
+
+    def friendship_roll(low, high):
+        rolls.append((low, high))
+        assert (low, high) in ((5, 9), (1, 2))
+        return 7 if (low, high) == (5, 9) else 2
+
+    monkeypatch.setattr(state.sync.random, "randint", friendship_roll)
+    host = types.ModuleType("aqt")
+    host.mw = None
+    sys.modules["aqt"] = host
+    for name, callbacks in (
+        ("Ankimon.menu_buttons", ("update_mobile_badge",)),
+        ("Ankimon.singletons", ("get_evo_window", "notify_stats_changed")),
+    ):
+        stub = types.ModuleType(name)
+        for callback in callbacks:
+            setattr(stub, callback, lambda *args: None)
+        sys.modules[name] = stub
+
+    result = state.sync.run_mobile_battles(
+        commit=True, db=db, settings_obj=settings, tracker=None,
+        trainer_card=None, main_pokemon=None, day_cutoff=1,
+    )
+
+    assert result["success"] is True, result
+    assert result["resolved"] == 2
+    assert [row["companion_shiny"] for row in db.get_mobile_history()] == [True, True]
+    assert db.get_pending_mobile_count() == 0
+    assert db.get_pokemon(companion.individual_id)["friendship"] == 262
+    assert db.get_pokemon(target.individual_id)["friendship"] == 903
+    assert db.get_pokemon(companion.individual_id)["pokemon_defeated"] == 6
+    assert db.get_pokemon(target.individual_id)["pokemon_defeated"] == 4
+    assert rolls == [(5, 9), (1, 2)]
+
+
+def test_generate_encounter_passes_levels_explicitly(monkeypatch):
+    """_generate_encounter forwards the trainer/main levels as kwargs and never
+    swaps encounter_functions' module globals (a worker thread doing so would
+    race desktop encounters on the GUI thread)."""
+    import Ankimon.functions.encounter_functions as ef
+
+    sentinel_tc, sentinel_mp = object(), object()
+    monkeypatch.setattr(ef, "trainer_card", sentinel_tc)
+    monkeypatch.setattr(ef, "main_pokemon", sentinel_mp)
+    seen = {}
+
+    def fake_generate(level, tracker, *args, **kwargs):
+        seen.update(kwargs)
+        seen["globals"] = (ef.trainer_card, ef.main_pokemon)
+        raise RuntimeError("captured")  # lands in the Pikachu fallback
+
+    monkeypatch.setattr(ef, "generate_random_pokemon", fake_generate)
+
+    res = ms._generate_encounter(
+        10, ms.TempTracker(3), set(), None, None,
+        types.SimpleNamespace(level=7), types.SimpleNamespace(level=42),
+    )
+    assert (seen["trainer_level"], seen["main_level"]) == (7, 42)
+    assert seen["globals"] == (sentinel_tc, sentinel_mp)
+    assert res["name"] == "Pikachu"
