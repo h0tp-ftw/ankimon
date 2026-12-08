@@ -127,7 +127,12 @@ def _run(tmp_path: Path) -> int:
     from Ankimon.events import events
 
     js_errors = []
-    startup_errors = []
+    startup_errors = [
+        e.get("message", str(e))
+        for e in driver.drain_events()
+        if (e.get("type") == "log" and str(e.get("level", "")).lower() == "error")
+        or e.get("type") == "error"
+    ]
     orig_sink = events._sink
 
     def _capture_startup_event(event: dict) -> None:

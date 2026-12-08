@@ -18,23 +18,29 @@ _WILD_COLOR_MARIOMON = frozenset({20160, 20161})
 def main():
     random.seed(42)
     with tempfile.TemporaryDirectory(prefix="ankimon-mariomon-play-") as tmp_dir:
-        _run(Path(tmp_dir))
+        d = Driver(
+            user_path=Path(tmp_dir),
+            seed={"main": {"id": 20003, "name": "peteypiranha", "level": 60}},
+            settings_overrides={
+                "battle.cards_per_round": 1,
+                "battle.automatic_battle": 0,
+                "audio.sounds": False,
+                "audio.sound_effects": False,
+                **{f"misc.gen{i}": False for i in range(1, 10)},
+                "misc.mariomon": True,
+                "misc.active_region": "mushroom_kingdom",
+            },
+        )
+        try:
+            _run(d)
+        finally:
+            try:
+                d.services.db.close()
+            except Exception:
+                pass
 
 
-def _run(user_path: Path):
-    d = Driver(
-        user_path=user_path,
-        seed={"main": {"id": 20003, "name": "peteypiranha", "level": 60}},
-        settings_overrides={
-            "battle.cards_per_round": 1,
-            "battle.automatic_battle": 0,
-            "audio.sounds": False,
-            "audio.sound_effects": False,
-            **{f"misc.gen{i}": False for i in range(1, 10)},
-            "misc.mariomon": True,
-            "misc.active_region": "mushroom_kingdom",
-        },
-    )
+def _run(d: Driver):
 
     from Ankimon import const, resources
     from Ankimon.functions import encounter_data, pokedex_functions

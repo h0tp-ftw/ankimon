@@ -1941,7 +1941,8 @@ const MARIOMON_APEX_IDS = new Set([20152]);
 const TARGET_IDS = new Set([
   150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 896, 897,
 ]);
-const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150, 20151]);
+const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150]);
+const MARIOMON_TIER2_IDS = new Set([20146, 20149, 20150, 20151]);
 const LEGENDARY_PREREQUISITE_IDS = new Set([
   483, 484, 243, 244, 245, 144, 145, 146, 377, 378, 379, 894, 895, 641, 642,
   640, 638, 639, 716, 717, 791, 792, 888, 889, 1014, 1015, 1016, 489, 898,
@@ -2035,7 +2036,7 @@ function buildMapNodes() {
       nodes[id].tier = 3;
     else if (
       TARGET_IDS.has(id) ||
-      (state.mariomonEnabled && MARIOMON_TARGET_IDS.has(id))
+      (state.mariomonEnabled && MARIOMON_TIER2_IDS.has(id))
     )
       nodes[id].tier = 2;
   });

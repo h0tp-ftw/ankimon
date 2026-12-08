@@ -133,18 +133,18 @@ def extract_all(rom_path: Path) -> dict[int, str]:
             results[species_id] = txt
 
     # Alternate battle forms share their base species' Tattledex entry:
-    # 20153 Fuzzy Swarm -> 20056 Fuzzy, 20154 Rex (Squished) -> 20046 Rex,
-    # 20155..20157 Hammer Bro forms -> 20031 Hammer Bro,
-    # 20158 Uproot (Naked) -> 20089 Uproot, 20159 Wiggler (Angry) -> 20041 Wiggler,
+    # 20153 Fuzzy Swarm -> 20023 Fuzzy, 20154 Rex (Squished) -> 20036 Rex,
+    # 20155..20157 Hammer Bro forms -> 20072 Hammer Bro,
+    # 20158 Uproot (Naked) -> 20080 Uproot, 20159 Wiggler (Angry) -> 20088 Wiggler,
     # 20162 Super Sonic -> 20151 Spoiler
     form_to_base = {
-        20153: 20056,
-        20154: 20046,
-        20155: 20031,
-        20156: 20031,
-        20157: 20031,
-        20158: 20089,
-        20159: 20041,
+        20153: 20023,
+        20154: 20036,
+        20155: 20072,
+        20156: 20072,
+        20157: 20072,
+        20158: 20080,
+        20159: 20088,
         20162: 20151,
     }
     for form_id, base_id in form_to_base.items():

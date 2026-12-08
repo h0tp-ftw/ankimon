@@ -920,6 +920,7 @@ def _install_mariomon_form_abilities():
                     not in constants.ABILITIES_THAT_IGNORE_OTHER_ABILITIES
                 )
                 chip = min(def_mon.hp, max(1, def_mon.maxhp // 8)) if can_bust else 0
+                atk_hp = atk_mon.hp
             finally:
                 mutator.reverse(instructions.instructions)
 
@@ -990,7 +991,7 @@ def _install_mariomon_form_abilities():
                         drain_percent = drain[0] / drain[1]
                         chip_heal = min(
                             int(drain_percent * chip),
-                            int(atk_mon.maxhp - atk_mon.hp),
+                            int(atk_mon.maxhp - atk_hp),
                         )
                         kept_post.append((constants.MUTATOR_HEAL, attacker, chip_heal))
                         drain_replaced = True
@@ -1005,7 +1006,7 @@ def _install_mariomon_form_abilities():
                         recoil_percent = recoil[0] / recoil[1]
                         chip_recoil = min(
                             int(recoil_percent * chip),
-                            int(atk_mon.hp),
+                            int(atk_hp),
                         )
                         kept_post.append(
                             (constants.MUTATOR_DAMAGE, attacker, chip_recoil)

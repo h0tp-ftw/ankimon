@@ -2630,7 +2630,7 @@ def test_coderabbit_pr1105_fixes():
         mon = PokemonObject(
             name=spoiler_entry["name"],
             gender="M",
-            level=100,
+            level=55,
             id=spoiler_entry["species_id"],
             ability="Power Construct",
             type=spoiler_entry["types"],
@@ -2676,11 +2676,11 @@ def test_coderabbit_pr1105_fixes():
         eng_state._ankimon_main_stats = dict(mon.stats)
         eng_state._ankimon_side_ivs = {constants.USER: hook_mod.extract_ivs_tuple(mon)}
         eng_state.user.active.volatile_status.add("powerconstruct_transformed")
-        eng_state.user.active.maxhp = 389  # Supersonic L100 31 IV 0 EV HP
-        eng_state.user.active.hp = 300
+        eng_state.user.active.maxhp = 218  # Supersonic L55 31 IV 0 EV HP
+        eng_state.user.active.hp = 200
         mon.ev["hp"] = 4
         assert hook_mod.sync_active_pokemon_stats(eng_state, mon) is True
-        assert eng_state.user.active.maxhp == 390, eng_state.user.active.maxhp
+        assert eng_state.user.active.maxhp == 219, eng_state.user.active.maxhp
 
         # 6. _credit_rest_to_active regenerates transformed Spoiler from live HP
         bl_mod = importlib.import_module("Ankimon.battle_loop")
@@ -2753,6 +2753,7 @@ def test_coderabbit_pr1105_fixes():
             )
         )
         tms = mgr.get_daily_tms()
+        assert tms, "stale daily TMs must be replaced, not emptied"
         assert all(tm["name"] != "moonblast" for tm in tms), tms
 
         # 9. Failed DB save in Handle_Pokeball refunds cap and keeps tracker.caught == 0;
