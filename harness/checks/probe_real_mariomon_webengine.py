@@ -231,6 +231,11 @@ def _run(tmp_path: Path) -> int:
         assert "/back_default/" in back_sprite and back_sprite.endswith("20153.png"), (
             back_sprite
         )
+        from PyQt6.QtGui import QPixmap
+
+        assert not QPixmap(back_sprite).isNull(), (
+            f"corrupt/unreadable back sprite: {back_sprite}"
+        )
 
         ts = driver.services.test_window
         ts.open_dynamic_window()

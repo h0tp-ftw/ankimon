@@ -714,6 +714,12 @@ class Reviewer_Manager:
             )
             enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
+        try:
+            _enemy_id = int(getattr(self.enemy_pokemon, "id", 0) or 0)
+            enemy_is_mariomon = 20001 <= _enemy_id <= 20162
+        except (TypeError, ValueError, OverflowError):
+            enemy_is_mariomon = False
+
         enemy_status_html = ""
         if not plain_automatic_battle and not (
             show_plain_conditions and enemy_hp > 0 and enemy_condition
@@ -725,6 +731,7 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
             else:
                 enemy_status_html = create_status_html(
@@ -733,12 +740,14 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
 
         if hud_styling_enabled:
             captured_icon = ""
             if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
-                pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
+                badge_file = "plumber-cap.png" if enemy_is_mariomon else "pokeball.png"
+                pokeball_url = f"/_addons/{addon_package}/web/images/{badge_file}"
                 captured_icon = (
                     f'<img id="owned-indicator-badge" src="{pokeball_url}" '
                     'alt="Captured" class="Ankimon">'

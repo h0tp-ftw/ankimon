@@ -366,7 +366,7 @@ class MoveManagerWidget(QWidget):
                 try:
                     _mid = int(self.pkmn_id)
                     _is_mariomon = 20001 <= _mid <= 20162
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     _is_mariomon = False
                 _settings = getattr(services, "settings", None)
                 _show_sprites = (
@@ -504,8 +504,19 @@ class MoveManagerWidget(QWidget):
 
         pretty_name = species_name if is_redundant else f"{nickname} ({species_name})"
 
+        try:
+            _pid = int(self.full_data.get("id", 0) or 0)
+            _is_mariomon = 20001 <= _pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _is_mariomon = False
+
         dialog = MovePickerDialog(
-            pretty_name, all_moves, current_moves, self, force_show_current=True
+            pretty_name,
+            all_moves,
+            current_moves,
+            self,
+            force_show_current=True,
+            mariomon=_is_mariomon,
         )
         accepted = dialog.exec()
         pokemon = self._current_pokemon()
@@ -584,8 +595,16 @@ class MoveManagerWidget(QWidget):
         pretty_name = species_name if is_redundant else f"{nickname} ({species_name})"
         title = f"TM Learning: {pretty_name}"
 
+        try:
+            _pid = int(self.full_data.get("id", 0) or 0)
+            _is_mariomon = 20001 <= _pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _is_mariomon = False
+
         current_moves = self.full_data.get("attacks", [])
-        dialog = MovePickerDialog(title, learnable_tm_moves, current_moves, self)
+        dialog = MovePickerDialog(
+            title, learnable_tm_moves, current_moves, self, mariomon=_is_mariomon
+        )
         dialog.setWindowTitle("Learn from TMs")
 
         accepted = dialog.exec()
@@ -885,7 +904,7 @@ class PokemonPC(QDialog):
             - Modifies the instance's layout and widget properties.
             - Connects UI elements to their corresponding interaction handlers.
         """
-        self.setWindowTitle("Pokémon PC")
+        self.setWindowTitle("Ankimon PC")
 
         # Make the window non-modal (floating) and add maximize/minimize buttons
         self.setWindowFlags(
@@ -1233,7 +1252,9 @@ class PokemonPC(QDialog):
         # Generation filtering
         self.generation_combo = QComboBox()
         self._populate_generation_combo()
-        self.generation_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
+        self.generation_combo.currentIndexChanged.connect(
+            self._on_generation_filter_changed
+        )
         # Tier filtering
         prev_idx = self.tier_combo.currentIndex() if self.tier_combo is not None else 0
         self.tier_combo = QComboBox()
@@ -1416,16 +1437,26 @@ class PokemonPC(QDialog):
         layout.setContentsMargins(40, 20, 40, 20)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Pokéball Icon - only show if sprites are enabled
+        # Pokéball / Cap Icon - only show if sprites are enabled
         icon_label = QLabel()
         show_sprites = self.settings.get("gui.show_sprites_across_ankimon", True)
+        is_mariomon_filter = (
+            getattr(self, "generation_combo", None) is not None
+            and hasattr(self.generation_combo, "currentText")
+            and self.generation_combo.currentText() == "Mariomon"
+        )
+        noun = "Mariomon" if is_mariomon_filter else "Pokémon"
 
         if not show_sprites:
             # When sprites are disabled, use an empty label with the same fixed size
             # to maintain layout stability
             icon_label.setFixedSize(180, 180)
         else:
-            pixmap = QPixmap(str(icon_path))
+            cap_path = addon_dir / "addon_sprites" / "items" / "plumber-cap.png"
+            chosen_icon = (
+                cap_path if (is_mariomon_filter and cap_path.is_file()) else icon_path
+            )
+            pixmap = QPixmap(str(chosen_icon))
             if not pixmap.isNull():
                 scaled_pixmap = pixmap.scaled(
                     180,
@@ -1439,7 +1470,7 @@ class PokemonPC(QDialog):
         # Main Prompt
         prompt_label = None
         if show_sprites:
-            prompt_label = QLabel("Choose a Pokémon to view its stats")
+            prompt_label = QLabel(f"Choose a {noun} to view its stats")
             prompt_label.setWordWrap(True)
             prompt_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             prompt_label.setStyleSheet(
@@ -1448,7 +1479,7 @@ class PokemonPC(QDialog):
 
         # Subtext
         count = getattr(self, "_total_pokemon_count", 0)
-        summary_label = QLabel(f"PC Inventory: {count} Pokémon")
+        summary_label = QLabel(f"PC Inventory: {count} {noun}")
         summary_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         summary_label.setStyleSheet(
             "color: #64748b; font-size: 13px; font-style: italic; margin-top: 10px;"
@@ -1461,6 +1492,11 @@ class PokemonPC(QDialog):
         layout.addWidget(summary_label)
         layout.addStretch(1)
         return widget
+
+    def _on_generation_filter_changed(self):
+        self.go_to_box(0)
+        if getattr(self, "_selected_individual_id", None) is None:
+            self._show_placeholder_details()
 
     def _show_placeholder_details(self):
         """

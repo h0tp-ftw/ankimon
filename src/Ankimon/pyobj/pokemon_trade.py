@@ -18,7 +18,13 @@ from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor
 from PyQt6.QtCore import QSize, Qt
 from aqt.utils import showWarning, showInfo
 from aqt import mw, utils
-from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_path
+from ..resources import (
+    addon_dir,
+    icon_path,
+    moves_file_path,
+    pokeapi_db_path,
+    pokedex_path,
+)
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
@@ -1838,13 +1844,35 @@ class PokemonTrade:
             )
             return []
 
+    def _is_mariomon_id(self, species_id) -> bool:
+        try:
+            pid = int(species_id)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return 20001 <= pid <= 20162
+
+    def _placeholder_icon_pixmap(self, is_mariomon: bool, size: QSize) -> QPixmap:
+        pixmap = QPixmap()
+        if is_mariomon:
+            cap_path = addon_dir / "addon_sprites" / "items" / "plumber-cap.png"
+            if cap_path.is_file():
+                pixmap = QPixmap(str(cap_path))
+        if pixmap.isNull():
+            pixmap = QPixmap(":/icons/pokeball.png")
+        return pixmap.scaled(
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
     def check_and_trade(self):
         pokemon_data = self.load_pokemon_data()
+        noun = "Mariomon" if self._is_mariomon_id(self.id) else "Pokémon"
         for pokemon in pokemon_data:
             if self._match_main_pokemon(pokemon):
                 self.logger.log_and_showinfo(
                     "warning",
-                    "You can't trade your Main Pokémon!\nPlease pick a different Main Pokémon.",
+                    f"You can't trade your Main {noun}!\nPlease pick a different Main {noun}.",
                 )
                 return
         self.open_trade_window()
@@ -1865,7 +1893,8 @@ class PokemonTrade:
     def open_trade_window(self):
         parent = self.parent_window if self.parent_window is not None else mw
         window = QDialog(parent)
-        window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
+        noun = "Mariomon" if self._is_mariomon_id(self.id) else "Pokémon"
+        window.setWindowTitle(f"Trade {noun}: {self.display_name}")
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
 
@@ -1963,11 +1992,7 @@ class PokemonTrade:
 
         if show_sprites:
             self.other_pokemon_sprite_label.setPixmap(
-                QPixmap(":/icons/pokeball.png").scaled(
-                    sprite_size,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+                self._placeholder_icon_pixmap(self._is_mariomon_id(self.id), sprite_size)
             )
         else:
             # Use transparent 64x64 placeholder to preserve layout geometry
@@ -2272,20 +2297,16 @@ class PokemonTrade:
                 set_other_frame()
             else:
                 self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
+                    self._placeholder_icon_pixmap(
+                        self._is_mariomon_id(self.id), QSize(64, 64)
                     )
                 )
                 self.other_pokemon_name_label.setText("")
         except Exception:
             if self._should_show_sprites():
                 self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
+                    self._placeholder_icon_pixmap(
+                        self._is_mariomon_id(self.id), QSize(64, 64)
                     )
                 )
             else:

@@ -175,7 +175,7 @@ GROUPS = [
                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                 ("gui.hud_pokemon_name", "Pokémon Name"),
                 ("gui.hud_status_badge", "Status Badge"),
-                ("gui.hud_owned_indicator", "Pokéball Icon"),
+                ("gui.hud_owned_indicator", "Pokéball / Cap Icon"),
                 ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
                 ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
                 ("gui.reviewer_text_message_box", "Battle Log"),

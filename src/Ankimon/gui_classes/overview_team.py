@@ -340,7 +340,7 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
                 and isinstance(MARIOMON_MAX_ID, int)
                 and MARIOMON_MIN_ID <= pid_int <= MARIOMON_MAX_ID
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             is_mariomon = False
         pokeball_style = _build_pokeball_style(is_mariomon=is_mariomon)
         sprite_markup = (

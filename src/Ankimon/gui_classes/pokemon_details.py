@@ -369,7 +369,9 @@ def PokemonCollectionDetailsSplit(
             ability_label.setToolTip(ability_desc_local)
         nature_label = QLabel(nature_txt)
         attacks_label = QLabel(attacks_txt)
-        pokemon_defeated_label = QLabel(f"Pokémon Defeated: {pokemon_defeated}")
+        pokemon_defeated_label = QLabel(
+            f"{'Mariomon' if is_mariomon else 'Pokémon'} Defeated: {pokemon_defeated}"
+        )
         if captured_date is not None:
             captured_date_label = QLabel(f"Captured: {captured_date.split()[0]}")
         else:
@@ -523,20 +525,32 @@ def PokemonCollectionDetailsSplit(
             TopL_layout_Box.addWidget(item_hint_widget)
 
         attacks_details_button = QPushButton("Attack Details")
-        qconnect(attacks_details_button.clicked, lambda: attack_details_window(attacks))
+        qconnect(
+            attacks_details_button.clicked,
+            lambda: attack_details_window(attacks, mariomon=is_mariomon),
+        )
         remember_attacks_details_button = QPushButton("Remember Attacks")
         all_attacks = get_all_pokemon_moves(name, level)
         qconnect(
             remember_attacks_details_button.clicked,
             lambda: remember_attack_details_window(
-                individual_id, attacks, all_attacks, logger, refresh_callback
+                individual_id,
+                attacks,
+                all_attacks,
+                logger,
+                refresh_callback,
+                mariomon=is_mariomon,
             ),
         )
         forget_attacks_details_button = QPushButton("Forget Attacks")
         qconnect(
             forget_attacks_details_button.clicked,
             lambda: forget_attack_details_window(
-                individual_id, attacks, logger, refresh_callback
+                individual_id,
+                attacks,
+                logger,
+                refresh_callback,
+                mariomon=is_mariomon,
             ),
         )
 
@@ -709,12 +723,13 @@ def PokemonCollectionDetailsSplit(
         if tab_changed_callback:
             stats_tabs.currentChanged.connect(tab_changed_callback)
 
-        free_pokemon_button = QPushButton("Release Pokémon")
+        _noun = "Mariomon" if is_mariomon else "Pokémon"
+        free_pokemon_button = QPushButton(f"Release {_noun}")
         qconnect(
             free_pokemon_button.clicked,
             lambda: PokemonFree(individual_id, name, logger, refresh_callback),
         )
-        trade_pokemon_button = QPushButton("Trade Pokémon")
+        trade_pokemon_button = QPushButton(f"Trade {_noun}")
         qconnect(
             trade_pokemon_button.clicked,
             lambda: PokemonTrade(
@@ -733,9 +748,9 @@ def PokemonCollectionDetailsSplit(
                 nature=nature,
             ),
         )
-        rename_button = QPushButton("Rename Pokémon")
+        rename_button = QPushButton(f"Rename {_noun}")
         rename_input = QLineEdit()
-        rename_input.setPlaceholderText("Enter a new Nickname for your Pokémon")
+        rename_input.setPlaceholderText(f"Enter a new Nickname for your {_noun}")
         qconnect(
             rename_button.clicked,
             lambda: rename_pkmn(
@@ -1325,7 +1340,7 @@ def _create_iv_ev_bar(color: QColor, filled_width: int, max_width: int) -> QPixm
     return pixmap
 
 
-def attack_details_window(attacks):
+def attack_details_window(attacks, mariomon: bool = False):
     window = QDialog()
     window.setWindowIcon(QIcon(str(icon_path)))
     layout = QVBoxLayout()
@@ -1338,8 +1353,8 @@ def attack_details_window(attacks):
         html_content += f"""
         <tr>
           <td class="move-name">{display_name}</td>
-          <td><img src="{type_icon_path(move["type"])}" alt="{move["type"]}"/></td>
-          <td><img src="{move_category_path(move["category"].lower())}" alt="{move["category"]}"/></td>
+          <td><img src="{type_icon_path(move["type"], mariomon=mariomon)}" alt="{move["type"]}"/></td>
+          <td><img src="{move_category_path(move["category"].lower(), mariomon=mariomon)}" alt="{move["category"]}"/></td>
           <td class="basePower">{move["basePower"]}</td>
           <td class="no-accuracy">{move["accuracy"]}</td>
           <td>{move["pp"]}</td>
@@ -1361,7 +1376,12 @@ def attack_details_window(attacks):
 
 
 def remember_attack_details_window(
-    individual_id, attack_set, all_attacks, logger, refresh_callback=None
+    individual_id,
+    attack_set,
+    all_attacks,
+    logger,
+    refresh_callback=None,
+    mariomon: bool = False,
 ):
     window = QDialog()
     window.setWindowIcon(QIcon(str(icon_path)))
@@ -1376,8 +1396,8 @@ def remember_attack_details_window(
         html_content += f"""
         <tr>
           <td class="move-name">{format_move_name(attack)}</td>
-          <td><img src="{type_icon_path(move["type"])}" alt="{move["type"]}"/></td>
-          <td><img src="{move_category_path(move["category"].lower())}" alt="{move["category"]}"/></td>
+          <td><img src="{type_icon_path(move["type"], mariomon=mariomon)}" alt="{move["type"]}"/></td>
+          <td><img src="{move_category_path(move["category"].lower(), mariomon=mariomon)}" alt="{move["category"]}"/></td>
           <td class="basePower">{move["basePower"]}</td>
           <td class="no-accuracy">{move["accuracy"]}</td>
           <td>{move["pp"]}</td>
@@ -1413,6 +1433,7 @@ def forget_attack_details_window(
     attack_set: list[str],
     logger: "ShowInfoLogger",
     refresh_callback=None,
+    mariomon: bool = False,
 ) -> None:
     """
     Creates a window that will allow the user to erase moves from a Pokemon.
@@ -1440,8 +1461,8 @@ def forget_attack_details_window(
         html_content += f"""
         <tr>
           <td class="move-name">{display_name}</td>
-          <td><img src="{type_icon_path(move["type"])}" alt="{move["type"]}"/></td>
-          <td><img src="{move_category_path(move["category"].lower())}" alt="{move["category"]}"/></td>
+          <td><img src="{type_icon_path(move["type"], mariomon=mariomon)}" alt="{move["type"]}"/></td>
+          <td><img src="{move_category_path(move["category"].lower(), mariomon=mariomon)}" alt="{move["category"]}"/></td>
           <td class="basePower">{move["basePower"]}</td>
           <td class="no-accuracy">{move["accuracy"]}</td>
           <td>{move["pp"]}</td>
@@ -1651,7 +1672,18 @@ def tm_attack_details_window(
     species_name = get_pretty_name_for_name(raw_name)
 
     title = f"TM Learning: {nickname if nickname else species_name}"
-    dialog = MovePickerDialog(title, learnable_tm_moves, current_pokemon_moveset)
+    try:
+        _tm_pid = int(id)
+        _tm_mariomon = (
+            isinstance(MARIOMON_MIN_ID, int)
+            and isinstance(MARIOMON_MAX_ID, int)
+            and MARIOMON_MIN_ID <= _tm_pid <= MARIOMON_MAX_ID
+        )
+    except (TypeError, ValueError, OverflowError):
+        _tm_mariomon = False
+    dialog = MovePickerDialog(
+        title, learnable_tm_moves, current_pokemon_moveset, mariomon=_tm_mariomon
+    )
     dialog.setWindowTitle("Learn from TMs")
 
     if dialog.exec():
@@ -1681,9 +1713,10 @@ def rename_pkmn(
         if pokemon is not None:
             pokemon["nickname"] = nickname
             db.save_pokemon(pokemon)
+            display_species = get_pretty_name_for_name(pkmn_name) or pkmn_name.capitalize()
             logger.log_and_showinfo(
                 "info",
-                f"Your {pkmn_name.capitalize()} has been renamed to {nickname}!",
+                f"Your {display_species} has been renamed to {nickname}!",
             )
             refresh_callback()
         else:
@@ -1696,12 +1729,13 @@ def PokemonFree(
     individual_id: str, name: str, logger: ShowInfoLogger, refresh_callback
 ):
     """Release a pokemon using database."""
+    display_name = get_pretty_name_for_name(name) or name
 
     # Confirmation dialog
     reply = QMessageBox.question(
         None,
         "Confirm Release",
-        f"Are you sure you want to release {name}?",
+        f"Are you sure you want to release {display_name}?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     )
@@ -1714,8 +1748,20 @@ def PokemonFree(
 
     # Check if the Pokémon is the main pokemon
     main_pokemon = db.get_main_pokemon()
+    try:
+        _main_pid = int((main_pokemon or {}).get("id", 0) or 0)
+        _main_is_m = (
+            isinstance(MARIOMON_MIN_ID, int)
+            and isinstance(MARIOMON_MAX_ID, int)
+            and MARIOMON_MIN_ID <= _main_pid <= MARIOMON_MAX_ID
+        )
+    except (TypeError, ValueError, OverflowError):
+        _main_is_m = False
     if main_pokemon and main_pokemon.get("individual_id") == individual_id:
-        logger.log_and_showinfo("info", "You can't free your Main Pokémon!")
+        logger.log_and_showinfo(
+            "info",
+            f"You can't free your Main {'Mariomon' if _main_is_m else 'Pokémon'}!",
+        )
         return
 
     # Get the pokemon from database

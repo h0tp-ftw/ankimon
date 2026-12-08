@@ -265,6 +265,16 @@ class PokemonObject:
 
             actual_id = int(self.id)
 
+            try:
+                from ..const import MARIOMON_GEN_ID, MARIOMON_MAX_ID, MARIOMON_MIN_ID
+            except Exception:
+                MARIOMON_MIN_ID, MARIOMON_MAX_ID, MARIOMON_GEN_ID = 20001, 20162, 200
+            min_id = MARIOMON_MIN_ID if isinstance(MARIOMON_MIN_ID, int) else 20001
+            max_id = MARIOMON_MAX_ID if isinstance(MARIOMON_MAX_ID, int) else 20162
+            gen_id = MARIOMON_GEN_ID if isinstance(MARIOMON_GEN_ID, int) else 200
+            if min_id <= actual_id <= max_id:
+                return gen_id
+
             # 1. Check for a regional-form intro gen first. REGIONAL_FORME_GEN is
             # owned by the encounter-overhaul leaf (functions/encounter_data.py);
             # until that lands this getattr yields {} and regional forms fall
@@ -301,8 +311,10 @@ class PokemonObject:
             # int-cast defensively: a str id would crash the fallback itself.
             try:
                 sid = int(getattr(self, "id", 1))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 sid = 1
+            if 20001 <= sid <= 20162:
+                return 200
             if sid <= 151:
                 return 1
             if sid <= 251:

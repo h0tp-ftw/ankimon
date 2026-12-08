@@ -140,6 +140,7 @@
         const urlParams = new URLSearchParams(window.location.search);
         const badgeDefinitions = JSON.parse(urlParams.get('badge_definitions') || '{}');
         const unlockedBadges = JSON.parse(urlParams.get('unlocked_badges') || '[]');
+        const mariomonEnabled = urlParams.get('mariomon_enabled') === '1';
         const addonName = urlParams.get('addon_name');
 
         function badgeImgPath(badgeId) {
@@ -166,6 +167,7 @@
             if (isNaN(badgeIdInt)) return;
 
             const isUnlocked = unlockedBadges.includes(badgeIdInt);
+            if ((badgeIdInt === 201 || badgeIdInt === 202) && !mariomonEnabled && !isUnlocked) return;
             const displayName = name;
             const grayscaleClass = isUnlocked ? "" : "grayscale";
             const imgSrc = badgeImgPath(badgeId);

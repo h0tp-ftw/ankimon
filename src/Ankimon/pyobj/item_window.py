@@ -48,7 +48,12 @@ from ..functions.ev_items import (
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
-from ..utils import get_item_sprite_path, play_effect_sound, is_alive
+from ..utils import (
+    _MARIOMON_BUNDLED_ITEMS,
+    get_item_sprite_path,
+    is_alive,
+    play_effect_sound,
+)
 from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
@@ -161,7 +166,9 @@ class ItemWindow(QWidget):
         # Add dropdown menu for generation filtering
         self.category = QComboBox()
         self.category.addItem("All")
-        self.category.addItems(["Fossils", "TMs and HMs", "Heal", "Evolution Items"])
+        self.category.addItems(
+            ["Fossils", "TMs and HMs", "Heal", "Evolution Items", "Poké Balls / Caps"]
+        )
         self.category.currentIndexChanged.connect(self.filter_items)
 
         # Add widgets to layout
@@ -435,7 +442,12 @@ class ItemWindow(QWidget):
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
         elif item_name in self.pokeball_chances:
-            use_item_button = QPushButton("Try catching wild Pokemon")
+            _catch_label = (
+                "Try catching wild Mariomon"
+                if item_name.endswith("-cap")
+                else "Try catching wild Pokemon"
+            )
+            use_item_button = QPushButton(_catch_label)
             use_item_button.clicked.connect(lambda: self.Handle_Pokeball(item_name))
         elif item_type == "TM":
             use_item_button = QLabel()
@@ -850,9 +862,11 @@ class ItemWindow(QWidget):
 
     def Handle_Pokeball(self, item_name: str) -> bool:
         """Consume one ball/cap and attempt to recruit the active wild encounter."""
+        is_cap = str(item_name or "").endswith("-cap")
         if item_name not in self.pokeball_chances:
+            kind_label = "Capture Cap" if is_cap else "Poké Ball"
             self.logger.log_and_showinfo(
-                "error", f"{item_name} is not a valid Poké Ball!"
+                "error", f"{item_name} is not a valid {kind_label}!"
             )
             return False
 
@@ -868,9 +882,16 @@ class ItemWindow(QWidget):
             )
             return False
 
+        try:
+            _enemy_pid = int(getattr(enemy, "id", 0) or 0)
+            enemy_is_mariomon = 20001 <= _enemy_pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            enemy_is_mariomon = False
+        enemy_noun = "Mariomon" if (enemy_is_mariomon or is_cap) else "Pokémon"
+
         if getattr(tracker, "caught", 0) > 0:
             self.logger.log_and_showinfo(
-                "info", "This wild Pokémon was already caught."
+                "info", f"This wild {enemy_noun} was already caught."
             )
             return False
 
@@ -932,7 +953,7 @@ class ItemWindow(QWidget):
 
             self._refresh_bag()
             self.logger.log_and_showinfo(
-                "info", f"{item_name} failed to catch the Pokémon."
+                "info", f"{item_name} failed to catch the {enemy_noun}."
             )
             return False
         finally:
@@ -1155,7 +1176,14 @@ class ItemWindow(QWidget):
         if check is False:
             receive_badge(20, achievements)
         self._refresh_bag()
-        play_effect_sound(self.settings_obj, "HpHeal")
+        try:
+            _main_id = int(getattr(self.main_pokemon, "id", 0) or 0)
+            _heal_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS or (
+                20001 <= _main_id <= 20162
+            )
+        except (TypeError, ValueError, OverflowError):
+            _heal_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS
+        play_effect_sound(self.settings_obj, "HpHeal", mariomon=_heal_mariomon)
         self.logger.log_and_showinfo(
             "info", f"{prevo_name} was healed for {actual_heal} HP."
         )
@@ -1293,7 +1321,14 @@ class ItemWindow(QWidget):
         self._refresh_ev_training_state(main, item_name, granted)
         self._refresh_bag()
         try:
-            play_effect_sound(self.settings_obj, "HpHeal")
+            try:
+                _main_id = int(getattr(main, "id", 0) or 0)
+                _ev_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS or (
+                    20001 <= _main_id <= 20162
+                )
+            except (TypeError, ValueError, OverflowError):
+                _ev_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS
+            play_effect_sound(self.settings_obj, "HpHeal", mariomon=_ev_mariomon)
             if item_name == FRESH_START_MOCHI:
                 self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
             elif granted > 0:

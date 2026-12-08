@@ -1147,8 +1147,17 @@ class TestWindow(QWidget):
         nickname_input.setStyleSheet("background-color: rgb(44,44,44);")
         nickname_input.setFixedSize(120, 30)  # Adjust the size as needed
 
-        # Create buttons for catching and killing the Pokémon
-        catch_button = QPushButton(self.translator.translate("catch_button"))
+        try:
+            _enemy_pid = int(getattr(self.enemy_pokemon, "id", 0) or 0)
+            _enemy_is_mariomon = 20001 <= _enemy_pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _enemy_is_mariomon = False
+
+        # Create buttons for catching and killing the Pokémon / Mariomon
+        _catch_text = self.translator.translate("catch_button")
+        if _enemy_is_mariomon:
+            _catch_text = _catch_text.replace("Pokémon", "Mariomon").replace("Pokemon", "Mariomon")
+        catch_button = QPushButton(_catch_text)
         catch_button.setFixedSize(175, 30)  # Adjust the size as needed
         catch_button.setFont(
             QFont("Arial", 12)
@@ -1160,7 +1169,10 @@ class TestWindow(QWidget):
             lambda: self._reset_window_title(self._trigger_catch_pokemon),
         )
 
-        kill_button = QPushButton(self.translator.translate("defeat_button"))
+        _defeat_text = self.translator.translate("defeat_button")
+        if _enemy_is_mariomon:
+            _defeat_text = _defeat_text.replace("Pokémon", "Mariomon").replace("Pokemon", "Mariomon")
+        kill_button = QPushButton(_defeat_text)
         kill_button.setFixedSize(175, 30)  # Adjust the size as needed
         kill_button.setFont(
             QFont("Arial", 12)

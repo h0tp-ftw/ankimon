@@ -890,7 +890,7 @@ def get_all_sprites(directory):
         return []
 
 
-def play_effect_sound(settings_obj, sound_type):
+def play_effect_sound(settings_obj, sound_type, mariomon: bool = False):
     sound_effects = settings_obj.get("audio.sound_effects")
     if sound_effects is True:
         audio_path = None
@@ -906,6 +906,11 @@ def play_effect_sound(settings_obj, sound_type):
             audio_path = hpheal_sound_path
         elif sound_type == "Fainted":
             audio_path = fainted_sound_path
+
+        if mariomon and audio_path is not None:
+            mariomon_audio = audio_path.parent / "mariomon" / audio_path.name
+            if mariomon_audio.is_file():
+                audio_path = mariomon_audio
 
         if audio_path is None or not audio_path.is_file():
             return

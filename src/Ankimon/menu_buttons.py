@@ -152,8 +152,8 @@ def create_menu_actions(
         return w
 
     if database_complete:
-        # Pokémon PC
-        pokemon_pc_action = QAction("Pokémon PC", mw)
+        # Ankimon PC
+        pokemon_pc_action = QAction("Ankimon PC", mw)
         pokemon_pc_action.setMenuRole(QAction.MenuRole.NoRole)
         collection_menu.addAction(pokemon_pc_action)
 
@@ -198,13 +198,13 @@ def create_menu_actions(
         monthly_action.triggered.connect(open_monthly_challenge)
         profile_menu.addAction(monthly_action)
 
-        # Showdown Teambuilder
+        # Showdown Teambuilder / Pokéathlon
         pokemon_showdown_action = QAction(mw.translator.translate("open_showdown_teambuilder_button"), mw)
         pokemon_showdown_action.setMenuRole(QAction.MenuRole.NoRole)
         qconnect(pokemon_showdown_action.triggered, open_team_builder)
         export_menu.addAction(pokemon_showdown_action)
 
-        # Export to Showdown
+        # Export to Showdown / Pokéathlon
         export_main_to_showdown = QAction(mw.translator.translate("export_main_pokemon_button"), mw)
         export_main_to_showdown.setMenuRole(QAction.MenuRole.NoRole)
         qconnect(export_main_to_showdown.triggered, export_to_pkmn_showdown)
@@ -220,6 +220,48 @@ def create_menu_actions(
         flex_pokecoll_action.setMenuRole(QAction.MenuRole.NoRole)
         qconnect(flex_pokecoll_action.triggered, flex_pokemon_collection)
         export_menu.addAction(flex_pokecoll_action)
+
+        def _sync_export_menu_labels():
+            from .functions.url_functions import (
+                has_any_mariomon_captured,
+                has_mariomon_in_team,
+                is_main_mariomon,
+            )
+
+            team_has_mariomon = has_mariomon_in_team()
+            main_is_mariomon = is_main_mariomon()
+            any_captured_mariomon = has_any_mariomon_captured()
+
+            if team_has_mariomon or main_is_mariomon:
+                pokemon_showdown_action.setText("Open Pokeathlon Teambuilder")
+            else:
+                pokemon_showdown_action.setText(
+                    mw.translator.translate("open_showdown_teambuilder_button")
+                )
+
+            if main_is_mariomon:
+                export_main_to_showdown.setText("Export Main Mariomon to Pokeathlon")
+            else:
+                export_main_to_showdown.setText(
+                    mw.translator.translate("export_main_pokemon_button")
+                )
+
+            if team_has_mariomon or any_captured_mariomon:
+                export_all_to_showdown.setText("Export All Ankimon to Pokeathlon")
+            else:
+                export_all_to_showdown.setText(
+                    mw.translator.translate("export_all_pokemon_button")
+                )
+
+            if any_captured_mariomon:
+                flex_pokecoll_action.setText("Export All Ankimon to Pokepaste")
+            else:
+                flex_pokecoll_action.setText(
+                    mw.translator.translate("export_all_pokemon_to_pokepaste_button")
+                )
+
+        export_menu.aboutToShow.connect(_sync_export_menu_labels)
+        _sync_export_menu_labels()
 
         # Ankidex (Pokédex V2) — unified web shell, ankidex screen.
         ankidex_action = QAction("Ankidex", mw)

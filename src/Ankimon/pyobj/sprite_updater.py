@@ -710,6 +710,23 @@ def _resolve_mariomon_raw_base(session) -> str:
     return _MARIOMON_PR_RAW_BASE
 
 
+_MARIOMON_COMPLETE_MARKER = ".mariomon_sprites_complete"
+
+
+def has_mariomon_sprites(dest_dir: Optional[Path] = None) -> bool:
+    """Return True when Mariomon sprites are completely installed in ``dest_dir``."""
+    target_dir = Path(dest_dir) if dest_dir is not None else Path(user_path_sprites)
+    if (
+        (target_dir / _MARIOMON_COMPLETE_MARKER).is_file()
+        and (target_dir / "front_default" / "20001.png").is_file()
+    ):
+        return True
+    return all(
+        (target_dir / rel).is_file() and (target_dir / rel).stat().st_size > 0
+        for rel in _mariomon_sprite_paths()
+    )
+
+
 def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int]:
     """Download missing Mariomon sprites/badges/cries into ``dest_dir``.
 
@@ -728,6 +745,7 @@ def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int
         if not (target_dir / rel).is_file() or (target_dir / rel).stat().st_size == 0
     ]
     if not missing:
+        (target_dir / _MARIOMON_COMPLETE_MARKER).write_text("ok\n", encoding="utf-8")
         return 0, 0
 
     with requests.Session() as probe_session:
@@ -769,6 +787,8 @@ def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int
                 downloaded += 1
             else:
                 failed += 1
+    if failed == 0:
+        (target_dir / _MARIOMON_COMPLETE_MARKER).write_text("ok\n", encoding="utf-8")
     return downloaded, failed
 
 

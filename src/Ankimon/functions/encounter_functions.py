@@ -1091,13 +1091,16 @@ def generate_random_pokemon(
             20010 if (not check_id_ok(19) and check_id_ok(20010)) else 19
         )
         selected_tier = "Normal"
+        _fb_is_mariomon = selected_pokemon_id == 20010
+        _fb_name = "Goomba" if _fb_is_mariomon else "Rattata"
+        _fb_noun = "Mariomon" if _fb_is_mariomon else "Pokémon"
         warn_msg = (
-            "Failed to generate a valid Pokémon. Please ensure at least one "
-            "generation is enabled in the settings. Defaulting to Rattata."
+            f"Failed to generate a valid {_fb_noun}. Please ensure at least one "
+            f"generation is enabled in the settings. Defaulting to {_fb_name}."
         )
         if not check_id_ok(selected_pokemon_id):
             warn_msg = (
-                "Failed to generate a valid Pokémon and the default (Rattata) is "
+                f"Failed to generate a valid {_fb_noun} and the default ({_fb_name}) is "
                 "also restricted by the current settings. Please enable at least "
                 "one generation."
             )
@@ -1686,16 +1689,20 @@ def save_main_pokemon_progress(
             settings_obj.get("misc.remove_level_cap"),
         )
     )
-    notify(
-        translator.translate(
-            "mainpokemon_gained_xp",
-            main_pokemon_name=_disp_name(main_pokemon),
-            exp=exp,
-            experience_till_next_level=experience_till_next_level,
-            main_pokemon_xp=main_pokemon.xp,
-        ),
-        "#a17cf7",
+    xp_msg = translator.translate(
+        "mainpokemon_gained_xp",
+        main_pokemon_name=_disp_name(main_pokemon),
+        exp=exp,
+        experience_till_next_level=experience_till_next_level,
+        main_pokemon_xp=main_pokemon.xp,
     )
+    try:
+        _xp_pid = int(getattr(main_pokemon, "id", 0) or 0)
+        if 20001 <= _xp_pid <= 20162:
+            xp_msg = xp_msg.replace("Pokémon", "Mariomon").replace("pokemon", "Mariomon")
+    except (TypeError, ValueError, OverflowError):
+        pass
+    notify(xp_msg, "#a17cf7")
 
     # Skip the friendship-evolution offer when the evo window is dead/None
     # (F31 lazy singletons can leave services.evo_window None):
@@ -1982,8 +1989,17 @@ def catch_pokemon(
     if ankimon_tracker_obj.caught >= 1:
         ankimon_tracker_obj.caught += 1
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
+            caught_msg = translator.translate("already_caught_pokemon")
+            try:
+                _c_pid = int(getattr(enemy_pokemon, "id", 0) or 0)
+                if 20001 <= _c_pid <= 20162:
+                    caught_msg = caught_msg.replace("Pokémon", "Mariomon").replace(
+                        "pokemon", "Mariomon"
+                    )
+            except (TypeError, ValueError, OverflowError):
+                pass
             show_battle_info(
-                logger, translator.translate("already_caught_pokemon")
+                logger, caught_msg
             )  # Display a message when the Pokémon is caught
         return
 
@@ -2288,7 +2304,12 @@ def handle_main_pokemon_faint(
     )
     tooltipWithColour(msg, "#E12939")
     events.emit("faint", who="main", pokemon=main_pokemon.name)
-    play_effect_sound(settings_obj, "Fainted")
+    try:
+        _faint_pid = int(getattr(main_pokemon, "id", 0) or 0)
+        _faint_mariomon = 20001 <= _faint_pid <= 20162
+    except (TypeError, ValueError, OverflowError):
+        _faint_mariomon = False
+    play_effect_sound(settings_obj, "Fainted", mariomon=_faint_mariomon)
 
     main_pokemon.hp = main_pokemon.max_hp
     main_pokemon.current_hp = main_pokemon.max_hp

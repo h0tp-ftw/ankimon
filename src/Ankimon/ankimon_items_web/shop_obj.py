@@ -72,8 +72,10 @@ from ..resources import (
 
 
 def _has_mariomon_sprites() -> bool:
-    """Return True when the local sprite pack contains Mariomon (#20001)."""
-    return (resources.frontdefault / "20001.png").is_file()
+    """Return True when the local sprite pack contains all Mariomon assets."""
+    from ..pyobj.sprite_updater import has_mariomon_sprites
+
+    return has_mariomon_sprites(resources.frontdefault.parent)
 
 
 class SafeWebEnginePage(QWebEnginePage):
@@ -2461,6 +2463,12 @@ class AnkimonItemsWeb(QDialog):
         query = (query or "").strip().lower()
         if len(query) < 2:
             return {"results": []}
+        settings_obj = getattr(getattr(self, "shop_manager", None), "settings_obj", None)
+        mariomon_enabled = (
+            bool(settings_obj.get("misc.mariomon", False))
+            if settings_obj is not None
+            else False
+        )
         pokedex = _load_pokedex_cache()
         results = []
         for internal_name, data in pokedex.items():
@@ -2478,6 +2486,8 @@ class AnkimonItemsWeb(QDialog):
                 pid = data.get("actual_id") or data.get("species_id")
                 if pid and int(pid) > 0:
                     pid_val = int(pid)
+                    if not mariomon_enabled and 20001 <= pid_val <= 20162:
+                        continue
                     if pid_val not in encounter_data.UNAVAILABLE:
                         results.append(
                             {

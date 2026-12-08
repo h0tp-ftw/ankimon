@@ -467,7 +467,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Status Badge",
-                            "Show Pokéball Icon",
+                            "Show Pokéball / Cap Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",
                             "Show Text Message Box in Reviewer",
@@ -728,7 +728,7 @@ class SettingsWindow(QMainWindow):
                     widgets.setEnabled(styling_enabled)
 
         captured_label = (
-            "Show Pokéball Icon" if styling_enabled else "Show Captured State"
+            "Show Pokéball / Cap Icon" if styling_enabled else "Show Captured State"
         )
         label = self.setting_label_widgets.get("gui.hud_owned_indicator")
         if label is not None:
@@ -1043,10 +1043,12 @@ class SettingsWindow(QMainWindow):
                     "misc.mariomon", False
                 ):
                     from .. import resources
+                    from .sprite_updater import (
+                        has_mariomon_sprites,
+                        start_mariomon_sprite_download,
+                    )
 
-                    if not (resources.frontdefault / "20001.png").is_file():
-                        from .sprite_updater import start_mariomon_sprite_download
-
+                    if not has_mariomon_sprites(resources.frontdefault.parent):
                         started = start_mariomon_sprite_download()
                         if started:
                             notice = (

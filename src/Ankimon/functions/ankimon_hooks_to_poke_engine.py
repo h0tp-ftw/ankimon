@@ -921,6 +921,7 @@ def _install_mariomon_form_abilities():
                 )
                 chip = min(def_mon.hp, max(1, def_mon.maxhp // 8)) if can_bust else 0
                 atk_hp = atk_mon.hp
+                atk_maxhp = atk_mon.maxhp
             finally:
                 mutator.reverse(instructions.instructions)
 
@@ -928,15 +929,26 @@ def _install_mariomon_form_abilities():
                 return outcomes
 
             prefix_len = len(instructions.instructions)
-            blocked_defender_mutators = {
-                constants.MUTATOR_DAMAGE,
-                constants.MUTATOR_APPLY_STATUS,
-                constants.MUTATOR_APPLY_VOLATILE_STATUS,
-                constants.MUTATOR_BOOST,
-                constants.MUTATOR_UNBOOST,
-                constants.MUTATOR_CHANGE_ITEM,
-                constants.MUTATOR_CHANGE_TYPE,
-            }
+            multihit = attacking_move.get("multihit")
+            if isinstance(multihit, int) and multihit >= 2:
+                hit_count = multihit
+            elif isinstance(multihit, (list, tuple)) and len(multihit) == 2:
+                hit_count = max(2, int(multihit[0]))
+            else:
+                hit_count = 1
+            blocked_defender_mutators = (
+                {constants.MUTATOR_DAMAGE}
+                if hit_count >= 2
+                else {
+                    constants.MUTATOR_DAMAGE,
+                    constants.MUTATOR_APPLY_STATUS,
+                    constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                    constants.MUTATOR_BOOST,
+                    constants.MUTATOR_UNBOOST,
+                    constants.MUTATOR_CHANGE_ITEM,
+                    constants.MUTATOR_CHANGE_TYPE,
+                }
+            )
             drain = attacking_move.get(constants.DRAIN)
             recoil = attacking_move.get(constants.RECOIL)
             patched = []
@@ -954,10 +966,20 @@ def _install_mariomon_form_abilities():
                     patched.append(outcome)
                     continue
 
+                follow_up_dmg = (
+                    min(
+                        max(0, def_mon.hp - chip),
+                        max(1, int(blocked_dmg * (hit_count - 1) / hit_count)),
+                    )
+                    if hit_count >= 2
+                    else 0
+                )
+                effective_dmg = chip + follow_up_dmg
+
                 # Determine whether Beast Boost fired solely from the blocked KO.
                 false_beastboost = (
                     atk_mon.ability == "beastboost"
-                    and chip < def_mon.hp
+                    and effective_dmg < def_mon.hp
                     and blocked_dmg == def_mon.hp
                 )
                 bb_stat = atk_mon.get_highest_stat() if false_beastboost else None
@@ -990,8 +1012,8 @@ def _install_mariomon_form_abilities():
                     ):
                         drain_percent = drain[0] / drain[1]
                         chip_heal = min(
-                            int(drain_percent * chip),
-                            int(atk_mon.maxhp - atk_hp),
+                            int(drain_percent * effective_dmg),
+                            max(0, int(atk_maxhp - atk_hp)),
                         )
                         kept_post.append((constants.MUTATOR_HEAL, attacker, chip_heal))
                         drain_replaced = True
@@ -1005,7 +1027,7 @@ def _install_mariomon_form_abilities():
                     ):
                         recoil_percent = recoil[0] / recoil[1]
                         chip_recoil = min(
-                            int(recoil_percent * chip),
+                            int(recoil_percent * effective_dmg),
                             int(atk_hp),
                         )
                         kept_post.append(
@@ -1019,7 +1041,7 @@ def _install_mariomon_form_abilities():
                     list(instructions.instructions)
                     + kept_post
                     + [
-                        (constants.MUTATOR_DAMAGE, defender, chip),
+                        (constants.MUTATOR_DAMAGE, defender, effective_dmg),
                         (
                             constants.MUTATOR_APPLY_VOLATILE_STATUS,
                             defender,
@@ -1028,7 +1050,7 @@ def _install_mariomon_form_abilities():
                     ]
                 )
                 outcome_frozen = outcome.frozen and not (
-                    chip < def_mon.hp and blocked_dmg >= def_mon.hp
+                    effective_dmg < def_mon.hp and blocked_dmg >= def_mon.hp
                 )
                 merged = False
                 for existing in disguise_outcomes:

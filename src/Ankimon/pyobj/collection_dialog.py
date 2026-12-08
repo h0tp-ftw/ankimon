@@ -194,9 +194,15 @@ def MainPokemon(
         if not db.save_main_pokemon(new_main_pokemon.to_dict()):
             raise RuntimeError("The incoming Pokémon was not saved as main")
     except Exception as exc:
-        logger.log("error", f"Could not switch the main Pokémon: {exc}")
+        try:
+            _incoming_pid = int(getattr(new_main_pokemon, "id", 0) or 0)
+            _switch_noun = "Mariomon" if 20001 <= _incoming_pid <= 20162 else "Pokémon"
+        except (TypeError, ValueError, OverflowError):
+            _switch_noun = "Pokémon"
+        logger.log("error", f"Could not switch the main {_switch_noun}: {exc}")
         logger.log_and_showinfo(
-            "error", "Could not save the selected Pokémon as main; switch cancelled."
+            "error",
+            f"Could not save the selected {_switch_noun} as main; switch cancelled.",
         )
         return
 
@@ -207,15 +213,21 @@ def MainPokemon(
         publish_active_hp(main_pokemon)
         mark_swap_turn_lost()
 
-    logger.log_and_showinfo(
-        "info",
-        translator.translate(
-            "picked_main_pokemon",
-            main_pokemon_name=getattr(
-                main_pokemon, "display_name", main_pokemon.name.capitalize()
-            ),
+    picked_msg = translator.translate(
+        "picked_main_pokemon",
+        main_pokemon_name=getattr(
+            main_pokemon, "display_name", main_pokemon.name.capitalize()
         ),
     )
+    try:
+        _picked_pid = int(getattr(main_pokemon, "id", 0) or 0)
+        if 20001 <= _picked_pid <= 20162:
+            picked_msg = picked_msg.replace("Pokémon", "Mariomon").replace(
+                "pokemon", "Mariomon"
+            )
+    except (TypeError, ValueError, OverflowError):
+        pass
+    logger.log_and_showinfo("info", picked_msg)
 
     # Update UI components. refresh_hud() is Reviewer_Manager's single entry
     # point for a repaint: it builds the reviewer shim itself and is guarded, so

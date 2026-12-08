@@ -32,7 +32,12 @@ from ..pyobj.settings import Settings
 from ..pyobj.InfoLogger import ShowInfoLogger
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.battle_functions import calculate_hp
-from ..functions.pokedex_functions import get_base_experience, get_growth_rate, search_pokedex
+from ..functions.pokedex_functions import (
+    get_base_experience,
+    get_growth_rate,
+    get_pretty_name_for_name,
+    search_pokedex,
+)
 from ..functions.pokemon_functions import get_random_moves_for_pokemon, pick_random_gender
 from ..services import services
 from ..utils import load_custom_font, close_anki, is_alive
@@ -161,7 +166,15 @@ class StarterWindow(QWidget):
         db.save_pokemon(caught_pokemon_data)
         db.save_main_pokemon(main_pokemon.to_dict())
 
-        self.logger.log_and_showinfo("info",f"{name.capitalize()} has been chosen as Starter Pokemon !")
+        try:
+            _starter_is_mariomon = MARIOMON_MIN_ID <= int(id) <= MARIOMON_MAX_ID
+        except (TypeError, ValueError, OverflowError):
+            _starter_is_mariomon = False
+        _starter_noun = "Mariomon" if _starter_is_mariomon else "Pokemon"
+        self.logger.log_and_showinfo(
+            "info",
+            f"{get_pretty_name_for_name(name)} has been chosen as Starter {_starter_noun} !",
+        )
 
         self.display_chosen_starter_pokemon(starter_name)
 
@@ -379,9 +392,15 @@ class StarterWindow(QWidget):
             painter.drawPixmap(182,-5,fire_pixmap)
             painter.drawPixmap(311,-3,grass_pixmap)
 
+        groups = StarterWindow._enabled_starter_groups(self)
+        cur_label = groups[self.current_gen % len(groups)][0] if groups else ""
         # custom font
         custom_font = load_custom_font(28, int(self.settings_obj.get("misc.language")))
-        message_box_text = "Choose your Starter Pokemon"
+        message_box_text = (
+            "Choose your Starter Mariomon"
+            if cur_label == "Mariomon"
+            else "Choose your Starter Pokemon"
+        )
         # Draw the text on top of the image
         # Adjust the font size as needed
         painter.setFont(custom_font)
@@ -389,7 +408,6 @@ class StarterWindow(QWidget):
         painter.drawText(110, 310, message_box_text)
         custom_font = load_custom_font(20, int(self.settings_obj.get("misc.language")))
         painter.setFont(custom_font)
-        groups = StarterWindow._enabled_starter_groups(self)
         next_label = groups[(self.current_gen + 1) % len(groups)][0]
         painter.drawText(10, 330, f"Press G for {next_label}")
         painter.end()
@@ -424,7 +442,7 @@ class StarterWindow(QWidget):
 
         # custom font
         custom_font = load_custom_font(32, int(self.settings_obj.get("misc.language")))
-        message_box_text = f"{(starter_name).capitalize()} was chosen as Starter !"
+        message_box_text = f"{get_pretty_name_for_name(starter_name)} was chosen as Starter !"
         # Draw the text on top of the image
         # Adjust the font size as needed
         painter.setFont(custom_font)

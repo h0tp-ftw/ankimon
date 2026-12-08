@@ -845,6 +845,20 @@ function renderTypeFilters() {
   if (!typeContainer) return;
   typeContainer.innerHTML = "";
   const useMariomon = state.ui.currentScope === MARIOMON_GEN_ID;
+  const appLogo = document.querySelector("#nav-trigger .app-logo");
+  if (appLogo) {
+    appLogo.src = useMariomon
+      ? "../addon_sprites/items/plumber-cap.png"
+      : "../user_files/sprites/items/poke-ball.png";
+  }
+  const allFilterBtn = document.querySelector('#collection-filters [data-filter="all"]');
+  if (allFilterBtn) {
+    allFilterBtn.textContent = useMariomon ? "All Mariomon" : "All Pokémon";
+  }
+  const emptyTitle = document.querySelector("#empty-state h2");
+  if (emptyTitle) {
+    emptyTitle.textContent = useMariomon ? "No Mariomon found" : "No Pokémon found";
+  }
   TYPES.forEach((type) => {
     const btn = document.createElement("div");
     btn.className = "type-filter";
@@ -1956,7 +1970,7 @@ function buildMapNodes() {
     150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 800, 890, 896,
     897, 905, 1024, 1025, 493,
   ];
-  if (state.mariomonEnabled) {
+  if (shouldShowMariomon()) {
     legendaryTargetKeys.push(20146, 20149, 20150, 20152);
   }
 

@@ -24,6 +24,17 @@
         other: '',
     };
 
+    const MARIOMON_SHELL_EVOS = new Set([
+        'red-shell', 'blue-shell', 'yellow-shell', 'green-shell'
+    ]);
+
+    function categoryLabelFor(item) {
+        if (item && item.category === 'pokeball' && item.name && item.name.endsWith('-cap')) {
+            return 'Cap';
+        }
+        return (item && CATEGORY_LABELS[item.category]) || '';
+    }
+
     const state = {
         data: null,
         filter: 'in_shop',     // in_shop | owned
@@ -122,6 +133,12 @@
         document.getElementById('count-owned').textContent = counts.owned;
         document.getElementById('stat-shop').textContent = counts.in_shop;
         document.getElementById('stat-owned').textContent = counts.owned;
+
+        const ballNavBtn = document.querySelector('[data-category="pokeball"]');
+        if (ballNavBtn) {
+            const hasCaps = items.some((i) => i.name && i.name.endsWith('-cap'));
+            ballNavBtn.textContent = hasCaps ? 'Balls & Caps' : 'Poké Balls';
+        }
 
         const visible = items.filter(matchesFilters);
         const grid = document.getElementById('items-grid');
@@ -435,10 +452,10 @@
             t.textContent = item.move_type_label || item.move_type;
             t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
             tagsRow.appendChild(t);
-        } else if (CATEGORY_LABELS[item.category]) {
+        } else if (categoryLabelFor(item)) {
             const c = document.createElement('span');
             c.className = 'cat-pill';
-            c.textContent = CATEGORY_LABELS[item.category];
+            c.textContent = categoryLabelFor(item);
             tagsRow.appendChild(c);
         }
         card.appendChild(tagsRow);
@@ -494,7 +511,7 @@
 
     function renderDetail(item) {
         document.getElementById('det-id').textContent =
-            item.is_tm ? 'TM' : (CATEGORY_LABELS[item.category] || 'ITEM').toUpperCase();
+            item.is_tm ? 'TM' : (categoryLabelFor(item) || 'ITEM').toUpperCase();
         document.getElementById('det-name').textContent = item.ui_name || item.name;
 
         const statusRow = document.getElementById('det-status-row');
@@ -647,7 +664,10 @@
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';
             case 'escape': return 'Escape from Battle';
-            case 'pokeball': return 'Throw at Wild Pokémon';
+            case 'pokeball':
+                return item.name && item.name.endsWith('-cap')
+                    ? 'Throw at Wild Mariomon'
+                    : 'Throw at Wild Pokémon';
             case 'evolution': return 'Evolve a Pokémon';
             case 'ev': return 'Train Active Pokémon';
             default: return 'Give to a Pokémon';
@@ -872,8 +892,9 @@
         state.picker.search = '';
         state.picker.open = true;
 
+        const _evoNoun = MARIOMON_SHELL_EVOS.has(item.name) ? 'Mariomon' : 'Pokémon';
         document.getElementById('picker-title').textContent =
-            item.category === 'evolution' ? 'Evolve which Pokémon?' : 'Give to which Pokémon?';
+            item.category === 'evolution' ? `Evolve which ${_evoNoun}?` : 'Give to which Pokémon?';
         document.getElementById('picker-subtitle').textContent =
             (item.ui_name || item.name || '').toUpperCase();
 

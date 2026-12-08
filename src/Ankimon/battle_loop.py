@@ -67,6 +67,14 @@ _main_faint_deferred = False
 _main_faint_context = None
 
 
+def _is_mariomon_mon(mon) -> bool:
+    try:
+        pid = int(getattr(mon, "id", 0) or 0)
+        return 20001 <= pid <= 20162
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _cancel_main_faint_deferral():
     """Discard a pending faint when its companion or encounter is abandoned."""
     global _main_faint_deferred, _main_faint_context
@@ -655,22 +663,35 @@ def on_review_card(*args):
                 tooltipWithColour(
                     f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
                 )
-                play_effect_sound(settings_obj, "HurtNormal")
+                play_effect_sound(
+                    settings_obj, "HurtNormal", mariomon=_is_mariomon_mon(main_pokemon)
+                )
 
             if true_dmg_from_user_move > 0:
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
                 tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
+                enemy_is_mariomon = _is_mariomon_mon(enemy_pokemon)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
-                        play_effect_sound(settings_obj, "HurtNormal")
+                        play_effect_sound(
+                            settings_obj, "HurtNormal", mariomon=enemy_is_mariomon
+                        )
                     elif multiplier < 1:
-                        play_effect_sound(settings_obj, "HurtNotEffective")
+                        play_effect_sound(
+                            settings_obj,
+                            "HurtNotEffective",
+                            mariomon=enemy_is_mariomon,
+                        )
                     elif multiplier > 1:
-                        play_effect_sound(settings_obj, "HurtSuper")
+                        play_effect_sound(
+                            settings_obj, "HurtSuper", mariomon=enemy_is_mariomon
+                        )
                 else:
-                    play_effect_sound(settings_obj, "HurtNormal")
+                    play_effect_sound(
+                        settings_obj, "HurtNormal", mariomon=enemy_is_mariomon
+                    )
             else:
                 reviewer_obj.seconds = 0
 

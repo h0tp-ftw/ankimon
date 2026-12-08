@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -319,8 +320,11 @@ def test_encounter_toggle_sprites_and_credits():
     finally:
         encounter_functions.settings_obj = orig_settings
 
-    # Local sprites downloaded/dumped for dev testing (gitignored in repo)
-    if (SPRITES_DIR / "front_default" / "20001.png").is_file():
+    # Local full-pack validation is opt-in (partial downloads must not break tests)
+    if (
+        os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1"
+        and (SPRITES_DIR / "front_default" / "20001.png").is_file()
+    ):
         assert (SPRITES_DIR / "front_default" / "female" / "20099.png").is_file()
         assert (SPRITES_DIR / "front_default" / "shiny" / "20162.png").is_file()
         assert (SPRITES_DIR / "front_default" / "20152.png").is_file()
@@ -786,6 +790,8 @@ def test_mushroom_kingdom_region_boost_and_badges():
 
 
 def test_mariomon_local_back_and_gif_sprites():
+    if os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") != "1":
+        return
     sprites_dir = ANKIMON_DIR / "user_files" / "sprites"
     sample = sprites_dir / "back_default" / "20001.png"
     if not sample.is_file():
@@ -1530,8 +1536,14 @@ def test_mariomon_missing_sprite_notice_and_settings_data():
                 assert res["ok"] is True
                 assert any("20001.png" in msg for msg in res.get("adjustments", []))
 
-                # Once 20001.png exists, flag flips True and no warning fires
+                # A partial pack containing only 20001.png still counts as incomplete
                 (fake_front / "20001.png").write_bytes(b"png")
+                settings_stub.config["misc.mariomon"] = False
+                data_partial = shop_obj.AnkimonItemsWeb.get_settings_data(win)
+                assert data_partial["mariomon_sprites_present"] is False
+
+                # Once complete marker + 20001.png exist, flag flips True and no warning fires
+                (Path(tmp) / ".mariomon_sprites_complete").write_text("ok\n", encoding="utf-8")
                 settings_stub.config["misc.mariomon"] = False
                 data_present = shop_obj.AnkimonItemsWeb.get_settings_data(win)
                 assert data_present["mariomon_sprites_present"] is True
@@ -1882,9 +1894,12 @@ def test_mariomon_cries_and_discovery_map_prerequisites():
     assert "MARIOMON_APEX_IDS" in ankidex_js
     assert "MARIOMON_TARGET_IDS" in ankidex_js
 
-    # 2. If ROM cries were dumped locally, validate all 162 Ogg Vorbis files
+    # 2. If ROM cries validation is opted in, validate all 162 Ogg Vorbis files
     sounds_dir = SPRITES_DIR / "sounds"
-    if (sounds_dir / "20001.ogg").is_file():
+    if (
+        os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1"
+        and (sounds_dir / "20001.ogg").is_file()
+    ):
         for pid in range(20001, 20163):
             ogg = sounds_dir / f"{pid}.ogg"
             assert ogg.is_file(), ogg
@@ -2740,8 +2755,14 @@ def test_coderabbit_pr1105_fixes():
         mgr.settings_obj = MagicMock(get=lambda k, d=None: False if k == "misc.mariomon" else d)
         mgr.tm_price = 1000
         srv_mod.services.trainer_card = types.SimpleNamespace(level=5)
-        from datetime import datetime as _dt
-        today = _dt.now().strftime("%Y-%m-%d")
+        from datetime import datetime as _real_dt
+
+        class _FrozenDateTime:
+            @classmethod
+            def now(cls, tz=None):
+                return _real_dt(2026, 6, 15, 12, 0, 0, tzinfo=tz)
+
+        today = "2026-06-15"
         srv_mod.services.db = MagicMock(
             get_user_data=MagicMock(
                 return_value={
@@ -2752,7 +2773,12 @@ def test_coderabbit_pr1105_fixes():
                 }
             )
         )
-        tms = mgr.get_daily_tms()
+        orig_shop_dt = shop_mod.datetime
+        shop_mod.datetime = _FrozenDateTime
+        try:
+            tms = mgr.get_daily_tms()
+        finally:
+            shop_mod.datetime = orig_shop_dt
         assert tms, "stale daily TMs must be replaced, not emptied"
         assert all(tm["name"] != "moonblast" for tm in tms), tms
 
@@ -2913,6 +2939,8 @@ def test_coderabbit_pr1105_fixes():
                 (sp_dir / "front_default" / "20001.png").write_bytes(b"existing")
                 dl, fail = su_mod.download_mariomon_sprites(sp_dir)
                 assert dl == 1139 and fail == 0, (dl, fail)
+                assert (sp_dir / ".mariomon_sprites_complete").is_file()
+                assert su_mod.has_mariomon_sprites(sp_dir) is True
                 assert (sp_dir / "front_default" / "20001.png").read_bytes() == b"existing"
                 assert (sp_dir / "badges" / "201.png").read_bytes() == b"pngbytes"
                 assert (sp_dir / "sounds" / "20162.ogg").read_bytes() == b"pngbytes"
@@ -2925,6 +2953,371 @@ def test_coderabbit_pr1105_fixes():
                 delattr(su_mod.requests, "Session")
             else:
                 su_mod.requests.Session = orig_session
+
+        # 12. Mariomon adaptations: move_category_path, HUD badge, SFX fallback, shop.js
+        gui_fn_mod = importlib.import_module("Ankimon.functions.gui_functions")
+        cat_vanilla = gui_fn_mod.move_category_path("physical", mariomon=False)
+        cat_mario = gui_fn_mod.move_category_path("physical", mariomon=True)
+        assert cat_vanilla.name == "physical_move.png"
+        assert cat_mario.name == "physical_move.png"
+
+        cgf_mod = importlib.import_module("Ankimon.functions.create_gui_functions")
+        hud_settings = MagicMock(
+            compute_special_variable=lambda k: 0,
+            get=lambda k, d=None: {
+                "gui.hud_owned_indicator": True,
+                "gui.hud_status_badge": True,
+                "gui.review_hp_bar_thickness": 2,
+                "gui.show_mainpkmn_in_reviewer": 1,
+            }.get(k, 1 if d is None else d),
+        )
+        html_mario = cgf_mod.create_status_html(
+            "par",
+            hud_settings,
+            is_pokemon_owned=True,
+            addon_package="ankimon",
+            plain_text=False,
+            is_mariomon=True,
+        )
+        html_pkmn = cgf_mod.create_status_html(
+            "par",
+            hud_settings,
+            is_pokemon_owned=True,
+            addon_package="ankimon",
+            plain_text=False,
+            is_mariomon=False,
+        )
+        assert "plumber-cap.png" in html_mario
+        assert "pokeball.png" in html_pkmn
+        assert (ANKIMON_DIR / "web" / "images" / "plumber-cap.png").is_file()
+
+        # play_effect_sound(..., mariomon=True) falls back to vanilla when sounds/mariomon/ absent
+        sfx_settings = MagicMock(get=lambda k, d=None: True if k == "audio.sound_effects" else 0.5)
+        utils_mod.play_effect_sound(sfx_settings, "HurtNormal", mariomon=True)
+
+        shop_js = (ANKIMON_DIR / "ankimon_items_web" / "shop.js").read_text("utf-8")
+        assert "Throw at Wild Mariomon" in shop_js
+
+        # 13. CodeRabbit PR #1105 follow-ups: overview_team OverflowError + Disguise multi-hit & maxhp snapshot
+        _install_web_shell_stubs()
+        ot_mod = importlib.import_module("Ankimon.gui_classes.overview_team")
+        sf_mod = importlib.import_module("Ankimon.functions.sprite_functions")
+        orig_ot_logger = sf_mod.services.logger
+        sf_mod.services.logger = MagicMock()
+        try:
+            card_html_sprite = ot_mod._build_card_html(
+                {"name": "Ditto", "id": float("inf"), "level": 5, "current_hp": 10, "type": ["Normal"]},
+                "team",
+            )
+            assert "Ditto" in card_html_sprite
+        finally:
+            sf_mod.services.logger = orig_ot_logger
+
+        for mod_name in list(sys.modules):
+            if mod_name == "Ankimon.poke_engine" or mod_name.startswith(
+                "Ankimon.poke_engine."
+            ) or mod_name == "Ankimon.functions.ankimon_hooks_to_poke_engine":
+                sys.modules.pop(mod_name, None)
+
+        hooks_mod = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+        from Ankimon.poke_engine import constants as pe_const
+        from Ankimon.poke_engine.find_state_instructions import get_state_instructions_from_move
+        from Ankimon.poke_engine.objects import Pokemon as PE_Pokemon, Side as PE_Side, StateMutator, TransposeInstruction
+
+        # Multi-hit move (dualwingbeat) breaks Disguise on hit 1 and deals follow-up hit damage
+        mh_atk = PE_Pokemon("pidgeot", 50, ["normal", "flying"], 150, 150, "keeneye", None, 100, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "dualwingbeat"}])
+        mh_uproot = PE_Pokemon("uproot", 50, ["grass", "dark"], 160, 160, "disguise", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        st_mh = hooks_mod._AnkimonEngineState(
+            hooks_mod.reset_side(mh_atk),
+            hooks_mod.reset_side(mh_uproot),
+            None,
+            None,
+            False,
+        )
+        dual_move = {
+            pe_const.ID: "dualwingbeat",
+            pe_const.NAME: "Dual Wingbeat",
+            pe_const.TYPE: "flying",
+            pe_const.CATEGORY: pe_const.PHYSICAL,
+            pe_const.BASE_POWER: 40,
+            pe_const.ACCURACY: 90,
+            pe_const.PP: 10,
+            pe_const.PRIORITY: 0,
+            pe_const.FLAGS: {"contact": 1, "protect": 1, "mirror": 1},
+            pe_const.SECONDARY: None,
+            pe_const.TARGET: "normal",
+            "multihit": 2,
+        }
+        mh_outcomes = get_state_instructions_from_move(
+            StateMutator(st_mh),
+            dual_move,
+            {"id": "tackle", "category": "physical"},
+            pe_const.USER,
+            pe_const.OPPONENT,
+            True,
+            TransposeInstruction(1.0, [], False),
+        )
+        mh_busted = [o for o in mh_outcomes if "disguise_busted" in str(o.instructions)]
+        assert mh_busted, mh_outcomes
+        chip_only = max(1, mh_uproot.maxhp // 8)
+        dmg_vals = [
+            instr[2]
+            for instr in mh_busted[0].instructions
+            if instr[0] == pe_const.MUTATOR_DAMAGE and instr[1] == pe_const.OPPONENT
+        ]
+        assert dmg_vals and dmg_vals[0] > chip_only, (dmg_vals, chip_only)
+
+        # Drain move cap snapshots atk_mon.maxhp before reversal restores original maxhp
+        spoiler_atk = PE_Pokemon("spoiler", 50, ["electric"], 65, 130, "powerconstruct", None, 100, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "drainpunch"}])
+        drain_uproot = PE_Pokemon("uproot", 50, ["grass", "dark"], 251, 251, "disguise", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        st_drain = hooks_mod._AnkimonEngineState(
+            hooks_mod.reset_side(spoiler_atk),
+            hooks_mod.reset_side(drain_uproot),
+            None,
+            None,
+            False,
+        )
+        drain_move = {
+            pe_const.ID: "drainpunch",
+            pe_const.NAME: "Drain Punch",
+            pe_const.TYPE: "fighting",
+            pe_const.CATEGORY: pe_const.PHYSICAL,
+            pe_const.BASE_POWER: 75,
+            pe_const.ACCURACY: 100,
+            pe_const.PP: 10,
+            pe_const.PRIORITY: 0,
+            pe_const.FLAGS: {"contact": 1, "protect": 1, "mirror": 1, "punch": 1, "heal": 1},
+            pe_const.SECONDARY: None,
+            pe_const.TARGET: "normal",
+            pe_const.DRAIN: [1, 2],
+        }
+        prefix = TransposeInstruction(
+            1.0,
+            [
+                (pe_const.MUTATOR_CHANGE_STATS, pe_const.USER, (184, 100, 80, 70, 70, 100), (130, 100, 80, 70, 70, 100)),
+                (pe_const.MUTATOR_HEAL, pe_const.USER, 54),
+            ],
+            False,
+        )
+        drain_outcomes = get_state_instructions_from_move(
+            StateMutator(st_drain),
+            drain_move,
+            {"id": "tackle", "category": "physical"},
+            pe_const.USER,
+            pe_const.OPPONENT,
+            True,
+            prefix,
+        )
+        post_heals = [
+            instr[2]
+            for o in drain_outcomes
+            for instr in o.instructions[len(prefix.instructions):]
+            if instr[0] == pe_const.MUTATOR_HEAL and instr[1] == pe_const.USER
+        ]
+        # Disguise chip on 251 maxhp = 31; 50% drain = 15 (not capped to 130 - 119 = 11)
+        assert post_heals and post_heals[0] == 15, post_heals
+
+        # 14. Tier 1-3 1:1 Mariomon adaptations
+        def _test_real_generation():
+            _ensure_mock_ankimon_env()
+            sys.modules.pop("Ankimon.pyobj.pokemon_obj", None)
+            sys.modules.pop("Ankimon.const", None)
+            po_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+            mario_obj = po_mod.PokemonObject.__new__(po_mod.PokemonObject)
+            mario_obj.id = 20001
+            assert mario_obj.generation == 200
+            pikachu_obj = po_mod.PokemonObject.__new__(po_mod.PokemonObject)
+            pikachu_obj.id = 25
+            assert pikachu_obj.generation == 1
+
+        _with_clean_modules(_test_real_generation)
+
+        # Wishlist search gates Mariomon 20001..20162 on misc.mariomon
+        shop_obj = importlib.import_module("Ankimon.ankimon_items_web.shop_obj")
+        search_win_off = types.SimpleNamespace(
+            shop_manager=types.SimpleNamespace(
+                settings_obj=MagicMock(get=lambda k, d=None: False if k == "misc.mariomon" else d)
+            )
+        )
+        res_off = shop_obj.AnkimonItemsWeb.handle_pokemon_search(search_win_off, "goomba")
+        assert all(not (20001 <= r["id"] <= 20162) for r in res_off["results"]), res_off
+        search_win_on = types.SimpleNamespace(
+            shop_manager=types.SimpleNamespace(
+                settings_obj=MagicMock(get=lambda k, d=None: True if k == "misc.mariomon" else d)
+            )
+        )
+        res_on = shop_obj.AnkimonItemsWeb.handle_pokemon_search(search_win_on, "goomba")
+        assert any(r["id"] == 20010 for r in res_on["results"]), res_on
+
+        # ankidex.js, team.js, shop.js, profile.js, mobile.js, achievements.html, table_gen_id.html, tips.json, pokedex.html
+        ankidex_js_txt = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+        assert "if (shouldShowMariomon())" in ankidex_js_txt
+        assert "All Mariomon" in ankidex_js_txt
+        assert "No Mariomon found" in ankidex_js_txt
+
+        team_js_txt = (ANKIMON_DIR / "ankimon_profile_web" / "team.js").read_text("utf-8")
+        assert "isMariomonId" in team_js_txt
+        assert "../addon_sprites/Types/mariomon/" in team_js_txt
+
+        shop_js_txt = (ANKIMON_DIR / "ankimon_items_web" / "shop.js").read_text("utf-8")
+        assert "Balls & Caps" in shop_js_txt
+        assert "categoryLabelFor" in shop_js_txt
+        assert "Evolve which ${_evoNoun}?" in shop_js_txt
+
+        profile_js_txt = (ANKIMON_DIR / "ankimon_profile_web" / "profile.js").read_text("utf-8")
+        assert "Favorite Mariomon" in profile_js_txt
+
+        mobile_js_txt = (ANKIMON_DIR / "ankimon_mobile_web" / "mobile.js").read_text("utf-8")
+        assert "Caught Mariomon" in mobile_js_txt
+
+        ach_html = (ANKIMON_DIR / "achievements" / "achievements.html").read_text("utf-8")
+        assert "mariomonEnabled" in ach_html
+        assert "badgeIdInt === 201 || badgeIdInt === 202" in ach_html
+
+        table_html = (ANKIMON_DIR / "addon_files" / "table_gen_id.html").read_text("utf-8")
+        assert "Mushroom Kingdom" in table_html and "152 (+10 forms)" in table_html
+
+        tips_txt = (ANKIMON_DIR / "addon_files" / "tips.json").read_text("utf-8")
+        assert "Mariomon" in tips_txt
+
+        pokedex_html_txt = (ANKIMON_DIR / "pokedex" / "pokedex.html").read_text("utf-8")
+        assert "Pokémon / Mariomon" in pokedex_html_txt
+
+        # Native widgets wording & fixes
+        pd_src = (ANKIMON_DIR / "gui_classes" / "pokemon_details.py").read_text("utf-8")
+        assert "int(pokemon_id)" not in pd_src
+        assert 'Release {_noun}' in pd_src
+
+        iw_src = (ANKIMON_DIR / "pyobj" / "item_window.py").read_text("utf-8")
+        assert "Poké Balls / Caps" in iw_src
+        assert "Try catching wild Mariomon" in iw_src
+
+        sw_src = (ANKIMON_DIR / "pyobj" / "starter_window.py").read_text("utf-8")
+        assert "Choose your Starter Mariomon" in sw_src
+
+        evo_src = (ANKIMON_DIR / "pyobj" / "evolution_window.py").read_text("utf-8")
+        assert "Your {_evo_noun} is about to Evolve" in evo_src
+
+        tr_src = (ANKIMON_DIR / "pyobj" / "pokemon_trade.py").read_text("utf-8")
+        assert "_placeholder_icon_pixmap" in tr_src
+
+        tw_src = (ANKIMON_DIR / "pyobj" / "ankimon_tracker_window.py").read_text("utf-8")
+        assert "Main {'Mariomon'" in tw_src
+
+        pc_src = (ANKIMON_DIR / "pyobj" / "pc_box.py").read_text("utf-8")
+        assert "Choose a {noun} to view its stats" in pc_src
+
+        # Tier 4 checks
+        tw_win_src = (ANKIMON_DIR / "pyobj" / "test_window.py").read_text("utf-8")
+        assert "_enemy_is_mariomon" in tw_win_src
+        rui_src = (ANKIMON_DIR / "reviewer_ui.py").read_text("utf-8")
+        assert "You only catch a {noun} once it's fainted!" in rui_src
+        assert "Wild {noun} has to be fainted to defeat it!" in rui_src
+        disc_mod = importlib.import_module("Ankimon.functions.discord_function")
+        fake_dp = disc_mod.DiscordPresence.__new__(disc_mod.DiscordPresence)
+        assert fake_dp._format_mon_name(types.SimpleNamespace(name="piranhaplant")) == "Piranha Plant"
+        cd_src = (ANKIMON_DIR / "pyobj" / "collection_dialog.py").read_text("utf-8")
+        assert "_switch_noun" in cd_src
+        settings_js_txt = (ANKIMON_DIR / "ankimon_items_web" / "settings.js").read_text("utf-8")
+        assert "Pokémon / Mariomon" in settings_js_txt
+        assert "Mariomon" in (ANKIMON_DIR / "ankimon_profile_web" / "team.js").read_text("utf-8")
+
+        # Tier 5 checks
+        ef_src = (ANKIMON_DIR / "functions" / "encounter_functions.py").read_text("utf-8")
+        assert 'xp_msg.replace("Pokémon", "Mariomon")' in ef_src
+        assert 'caught_msg.replace("Pokémon", "Mariomon")' in ef_src
+        assert 'picked_msg.replace("Pokémon", "Mariomon")' in cd_src
+        sd_src = (ANKIMON_DIR / "functions" / "pokemon_showdown_functions.py").read_text("utf-8")
+        assert "[Gen 9] Mariomon Custom Game" in sd_src
+        assert "Export All Ankimon to Pokeathlon" in sd_src
+
+        # Review follow-ups: Pokeathlon button opens Pokeathlon directly; HUD label sync; safe type badge fallback
+        assert "open_pokeathlon_btn.clicked.connect(open_pokeathlon)" in sd_src
+        assert "def open_pokeathlon" in (ANKIMON_DIR / "functions" / "url_functions.py").read_text("utf-8")
+        sn_json = json.loads((ANKIMON_DIR / "lang" / "setting_name.json").read_text("utf-8"))
+        assert sn_json["gui.hud_owned_indicator"] == "Show Pokéball / Cap Icon"
+        assert "'Pokéball / Cap Icon'" in settings_js_txt
+        team_js_review = (ANKIMON_DIR / "ankimon_profile_web" / "team.js").read_text("utf-8")
+        assert "ankimonTypeBadgeFallback" in team_js_review
+        assert "outerHTML" not in team_js_review
+        assert "syncWishlistMariomonLabels" in settings_js_txt
+        assert "https://play.pokeathlon.com/" in (ANKIMON_DIR / "functions" / "url_functions.py").read_text("utf-8")
+
+        # 15. Pokeathlon export routing: Main / mixed Team / captured Mariomon rules
+        def _test_pokeathlon_routing():
+            _ensure_mock_ankimon_env()
+            opened_urls = []
+            qt_gui = sys.modules["PyQt6.QtGui"]
+            qt_core = sys.modules["PyQt6.QtCore"]
+            orig_qds = getattr(qt_gui, "QDesktopServices", None)
+            orig_qurl = getattr(qt_core, "QUrl", None)
+            qt_gui.QDesktopServices = types.SimpleNamespace(
+                openUrl=lambda u: opened_urls.append(u)
+            )
+            qt_core.QUrl = lambda u: u
+            try:
+                sys.modules.pop("Ankimon.functions.url_functions", None)
+                uf_mod = importlib.import_module("Ankimon.functions.url_functions")
+                srv_mod = importlib.import_module("Ankimon.services")
+
+                class _FakeTeamDB:
+                    def __init__(self, team_ids, captured_ids=None):
+                        self._rows = {f"ind-{i}": {"id": pid} for i, pid in enumerate(team_ids)}
+                        self._captured = [{"id": pid} for pid in (captured_ids if captured_ids is not None else team_ids)]
+
+                    def get_team(self):
+                        return [{"individual_id": k} for k in self._rows]
+
+                    def get_pokemon(self, ind_id):
+                        return self._rows.get(ind_id)
+
+                    def get_all_pokemon(self):
+                        return list(self._captured)
+
+                orig_main = srv_mod.services.main_pokemon
+                orig_db = srv_mod.services.db
+                try:
+                    # 1. Pure Pokemon -> Showdown everywhere
+                    srv_mod.services.main_pokemon = types.SimpleNamespace(id=25)
+                    srv_mod.services.db = _FakeTeamDB([25, 1, 4, 7, 132, 150])
+                    assert uf_mod.is_main_mariomon() is False
+                    assert uf_mod.has_mariomon_in_team() is False
+                    assert uf_mod.has_any_mariomon_captured() is False
+                    uf_mod.open_team_builder()
+                    assert opened_urls[-1] == "https://play.pokemonshowdown.com/teambuilder"
+
+                    # 2. Mixed team (Main=Pokemon, Team has 1 Mariomon) -> Pokeathlon teambuilder, Showdown main
+                    srv_mod.services.main_pokemon = types.SimpleNamespace(id=25)
+                    srv_mod.services.db = _FakeTeamDB([25, 20010])
+                    assert uf_mod.is_main_mariomon() is False
+                    assert uf_mod.has_mariomon_in_team() is True
+                    assert uf_mod.has_any_mariomon_captured() is True
+                    uf_mod.open_team_builder()
+                    assert opened_urls[-1] == "https://play.pokeathlon.com/"
+
+                    # 3. Main=Mariomon (even with Pokemon team) -> Pokeathlon teambuilder & main export
+                    srv_mod.services.main_pokemon = types.SimpleNamespace(id=20001)
+                    srv_mod.services.db = _FakeTeamDB([25])
+                    assert uf_mod.is_main_mariomon() is True
+                    uf_mod.open_team_builder()
+                    assert opened_urls[-1] == "https://play.pokeathlon.com/"
+
+                    # 4. Captured-only Mariomon (not on Main or Team) -> Pokepaste/Export All switch, Teambuilder stays Showdown
+                    srv_mod.services.main_pokemon = types.SimpleNamespace(id=25)
+                    srv_mod.services.db = _FakeTeamDB([25], captured_ids=[25, 20010])
+                    assert uf_mod.is_main_mariomon() is False
+                    assert uf_mod.has_mariomon_in_team() is False
+                    assert uf_mod.has_any_mariomon_captured() is True
+                    uf_mod.open_team_builder()
+                    assert opened_urls[-1] == "https://play.pokemonshowdown.com/teambuilder"
+                finally:
+                    srv_mod.services.main_pokemon = orig_main
+                    srv_mod.services.db = orig_db
+            finally:
+                qt_gui.QDesktopServices = orig_qds
+                qt_core.QUrl = orig_qurl
+
+        _with_clean_modules(_test_pokeathlon_routing)
 
     _with_clean_modules(_run)
 

@@ -250,10 +250,14 @@
         const searchRow = document.createElement('div');
         searchRow.className = 'wishlist-search-row';
 
+        const mariomonOn = !!getSettingValue('misc.mariomon');
+        const targetNoun = mariomonOn ? 'Pokémon / Mariomon' : 'Pokémon';
+
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'setting-input';
-        input.placeholder = 'Search Pokémon name…';
+        input.placeholder = `Search ${targetNoun} name…`;
+        input.dataset.wishlistRole = 'search';
 
         const addBtn = document.createElement('button');
         addBtn.type = 'button';
@@ -265,7 +269,8 @@
         chooseBtn.type = 'button';
         chooseBtn.className = 'wishlist-choose-btn';
         chooseBtn.textContent = 'Choose from Caught…';
-        chooseBtn.title = 'Open dialog to select from caught Pokémon';
+        chooseBtn.title = `Open dialog to select from caught ${targetNoun}`;
+        chooseBtn.dataset.wishlistRole = 'choose';
 
         const dropdown = document.createElement('div');
         dropdown.className = 'wishlist-dropdown hidden';
@@ -479,7 +484,7 @@
 
             const title = document.createElement('h3');
             title.className = 'wishlist-modal-title';
-            title.textContent = 'Select from Caught Pokémon';
+            title.textContent = `Select from Caught ${!!getSettingValue('misc.mariomon') ? 'Pokémon / Mariomon' : 'Pokémon'}`;
 
             const closeBtn = document.createElement('button');
             closeBtn.type = 'button';
@@ -513,7 +518,7 @@
 
             const subtitle = document.createElement('div');
             subtitle.className = 'wishlist-modal-subtitle';
-            subtitle.textContent = 'Toggle Pokémon below to add them to your Always-Catch Wishlist:';
+            subtitle.textContent = `Toggle ${!!getSettingValue('misc.mariomon') ? 'Pokémon / Mariomon' : 'Pokémon'} below to add them to your Always-Catch Wishlist:`;
 
             const grid = document.createElement('div');
             grid.className = 'wishlist-suggestions-grid';
@@ -713,7 +718,18 @@
         });
     }
 
+    function syncWishlistMariomonLabels() {
+        const noun = getSettingValue('misc.mariomon') ? 'Pokémon / Mariomon' : 'Pokémon';
+        document.querySelectorAll('[data-wishlist-role="search"]').forEach((el) => {
+            el.placeholder = `Search ${noun} name…`;
+        });
+        document.querySelectorAll('[data-wishlist-role="choose"]').forEach((el) => {
+            el.title = `Open dialog to select from caught ${noun}`;
+        });
+    }
+
     function syncMariomonRegionOption() {
+        syncWishlistMariomonLabels();
         const sel = document.querySelector(
             '.setting-row[data-key="misc.active_region"] select.setting-select'
         );
@@ -862,7 +878,7 @@
         );
         if (capturedStateToggle) {
             capturedStateToggle.textContent = stylingEnabled
-                ? 'Pokéball Icon'
+                ? 'Pokéball / Cap Icon'
                 : 'Captured State';
             const row = capturedStateToggle.closest('.setting-row');
             if (row) {
