@@ -75,6 +75,7 @@ def _seed_temp_mariomon_sprites(temp_user_path: Path):
             target = dst_dir / f"{pid}.png"
             if not target.is_file():
                 img.save(str(target), "PNG")
+    (dst_sprites / ".mariomon_sprites_complete").write_text("ok\n", encoding="utf-8")
 
 
 def run_probe() -> int:
