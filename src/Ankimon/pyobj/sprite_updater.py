@@ -716,11 +716,6 @@ _MARIOMON_COMPLETE_MARKER = ".mariomon_sprites_complete"
 def has_mariomon_sprites(dest_dir: Optional[Path] = None) -> bool:
     """Return True when Mariomon sprites are completely installed in ``dest_dir``."""
     target_dir = Path(dest_dir) if dest_dir is not None else Path(user_path_sprites)
-    if (
-        (target_dir / _MARIOMON_COMPLETE_MARKER).is_file()
-        and (target_dir / "front_default" / "20001.png").is_file()
-    ):
-        return True
     return all(
         (target_dir / rel).is_file() and (target_dir / rel).stat().st_size > 0
         for rel in _mariomon_sprite_paths()

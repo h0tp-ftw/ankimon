@@ -320,11 +320,9 @@ def test_encounter_toggle_sprites_and_credits():
     finally:
         encounter_functions.settings_obj = orig_settings
 
-    # Local full-pack validation is opt-in (partial downloads must not break tests)
-    if (
-        os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1"
-        and (SPRITES_DIR / "front_default" / "20001.png").is_file()
-    ):
+    # Opt-in full-pack validation: missing sentinel fails loudly instead of silently skipping
+    if os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1":
+        assert (SPRITES_DIR / "front_default" / "20001.png").is_file()
         assert (SPRITES_DIR / "front_default" / "female" / "20099.png").is_file()
         assert (SPRITES_DIR / "front_default" / "shiny" / "20162.png").is_file()
         assert (SPRITES_DIR / "front_default" / "20152.png").is_file()
@@ -794,8 +792,7 @@ def test_mariomon_local_back_and_gif_sprites():
         return
     sprites_dir = ANKIMON_DIR / "user_files" / "sprites"
     sample = sprites_dir / "back_default" / "20001.png"
-    if not sample.is_file():
-        return
+    assert sample.is_file(), sample
     for pid in range(20001, 20163):
         assert (sprites_dir / "back_default" / f"{pid}.png").is_file()
         assert (sprites_dir / "back_default" / "shiny" / f"{pid}.png").is_file()
@@ -1536,23 +1533,39 @@ def test_mariomon_missing_sprite_notice_and_settings_data():
                 assert res["ok"] is True
                 assert any("20001.png" in msg for msg in res.get("adjustments", []))
 
-                # A partial pack containing only 20001.png still counts as incomplete
-                (fake_front / "20001.png").write_bytes(b"png")
-                settings_stub.config["misc.mariomon"] = False
-                data_partial = shop_obj.AnkimonItemsWeb.get_settings_data(win)
-                assert data_partial["mariomon_sprites_present"] is False
+                # Stale marker + 20001.png alone must NOT skip missing manifest files
+                su_mod = importlib.import_module("Ankimon.pyobj.sprite_updater")
+                orig_paths_fn = su_mod._mariomon_sprite_paths
+                su_mod._mariomon_sprite_paths = lambda: [
+                    "front_default/20001.png",
+                    "back_default/20153.png",
+                ]
+                try:
+                    (fake_front / "20001.png").write_bytes(b"png")
+                    (Path(tmp) / ".mariomon_sprites_complete").write_text("ok\n", encoding="utf-8")
+                    settings_stub.config["misc.mariomon"] = False
+                    data_stale = shop_obj.AnkimonItemsWeb.get_settings_data(win)
+                    assert data_stale["mariomon_sprites_present"] is False
 
-                # Once complete marker + 20001.png exist, flag flips True and no warning fires
-                (Path(tmp) / ".mariomon_sprites_complete").write_text("ok\n", encoding="utf-8")
-                settings_stub.config["misc.mariomon"] = False
-                data_present = shop_obj.AnkimonItemsWeb.get_settings_data(win)
-                assert data_present["mariomon_sprites_present"] is True
-                res2 = shop_obj.AnkimonItemsWeb.handle_save_settings(
-                    win,
-                    {"misc.mariomon": True},
-                )
-                assert res2["ok"] is True
-                assert not res2.get("adjustments")
+                    # Completing all manifest entries flips flag True with no warning
+                    fake_back = Path(tmp) / "back_default"
+                    fake_back.mkdir(parents=True, exist_ok=True)
+                    (fake_back / "20153.png").write_bytes(b"png")
+                    settings_stub.config["misc.mariomon"] = False
+                    data_present = shop_obj.AnkimonItemsWeb.get_settings_data(win)
+                    assert data_present["mariomon_sprites_present"] is True
+                    res2 = shop_obj.AnkimonItemsWeb.handle_save_settings(
+                        win,
+                        {"misc.mariomon": True},
+                    )
+                    assert res2["ok"] is True
+                    assert not res2.get("adjustments")
+
+                    # Removing a non-sentinel file after completion makes pack incomplete again
+                    (fake_back / "20153.png").unlink()
+                    assert shop_obj._has_mariomon_sprites() is False
+                finally:
+                    su_mod._mariomon_sprite_paths = orig_paths_fn
             finally:
                 shop_obj.resources.frontdefault = orig_front
 
@@ -1894,12 +1907,10 @@ def test_mariomon_cries_and_discovery_map_prerequisites():
     assert "MARIOMON_APEX_IDS" in ankidex_js
     assert "MARIOMON_TARGET_IDS" in ankidex_js
 
-    # 2. If ROM cries validation is opted in, validate all 162 Ogg Vorbis files
+    # 2. Opt-in ROM cries validation: missing 20001.ogg fails loudly
     sounds_dir = SPRITES_DIR / "sounds"
-    if (
-        os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1"
-        and (sounds_dir / "20001.ogg").is_file()
-    ):
+    if os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1":
+        assert (sounds_dir / "20001.ogg").is_file()
         for pid in range(20001, 20163):
             ogg = sounds_dir / f"{pid}.ogg"
             assert ogg.is_file(), ogg
@@ -2052,7 +2063,7 @@ def test_play_sound_user_path_and_legacy_pokedex_mariomon():
         names = json.loads(
             (ANKIMON_DIR / "pokedex" / "pokemon_names.json").read_text("utf-8")
         )
-        assert len(names) == 1177
+        assert len(names) == 1179
         assert names["20001"] == "Piranha Plant"
         assert names["20010"] == "Goomba"
         assert names["20152"] == "Tiptron"
@@ -2954,12 +2965,12 @@ def test_coderabbit_pr1105_fixes():
             else:
                 su_mod.requests.Session = orig_session
 
-        # 12. Mariomon adaptations: move_category_path, HUD badge, SFX fallback, shop.js
+        # 12. Mariomon adaptations: move_category_path (case-safe), HUD badge, SFX path check, shop.js
         gui_fn_mod = importlib.import_module("Ankimon.functions.gui_functions")
-        cat_vanilla = gui_fn_mod.move_category_path("physical", mariomon=False)
-        cat_mario = gui_fn_mod.move_category_path("physical", mariomon=True)
-        assert cat_vanilla.name == "physical_move.png"
-        assert cat_mario.name == "physical_move.png"
+        cat_vanilla = gui_fn_mod.move_category_path("Physical", mariomon=False)
+        cat_mario = gui_fn_mod.move_category_path("Physical", mariomon=True)
+        assert cat_vanilla.name == "physical_move.png" and cat_vanilla.is_file()
+        assert cat_mario.name == "physical_move.png" and cat_mario.is_file()
 
         cgf_mod = importlib.import_module("Ankimon.functions.create_gui_functions")
         hud_settings = MagicMock(
@@ -2991,9 +3002,39 @@ def test_coderabbit_pr1105_fixes():
         assert "pokeball.png" in html_pkmn
         assert (ANKIMON_DIR / "web" / "images" / "plumber-cap.png").is_file()
 
-        # play_effect_sound(..., mariomon=True) falls back to vanilla when sounds/mariomon/ absent
+        # play_effect_sound(..., mariomon=True) selects vanilla file when sounds/mariomon/ absent, themed when present
         sfx_settings = MagicMock(get=lambda k, d=None: True if k == "audio.sound_effects" else 0.5)
-        utils_mod.play_effect_sound(sfx_settings, "HurtNormal", mariomon=True)
+        with tempfile.TemporaryDirectory() as sfx_tmp:
+            vanilla_snd = Path(sfx_tmp) / "HurtNormal.mp3"
+            vanilla_snd.write_bytes(b"vanilla")
+            played_srcs = []
+            fake_player = MagicMock(setSource=lambda u: played_srcs.append(str(u)))
+            orig_hurt = utils_mod.hurt_normal_sound_path
+            orig_have_audio = utils_mod._HAVE_AUDIO
+            orig_get_player = utils_mod._get_media_player
+            orig_audio_out = utils_mod.audio_output
+            qt_core = sys.modules["PyQt6.QtCore"]
+            orig_qurl = getattr(qt_core, "QUrl", None)
+            qt_core.QUrl = types.SimpleNamespace(fromLocalFile=lambda p: p)
+            utils_mod.hurt_normal_sound_path = vanilla_snd
+            utils_mod._HAVE_AUDIO = True
+            utils_mod._get_media_player = lambda: fake_player
+            utils_mod.audio_output = MagicMock()
+            try:
+                utils_mod.play_effect_sound(sfx_settings, "HurtNormal", mariomon=True)
+                assert played_srcs[-1] == str(vanilla_snd)
+                mario_dir = Path(sfx_tmp) / "mariomon"
+                mario_dir.mkdir()
+                mario_snd = mario_dir / "HurtNormal.mp3"
+                mario_snd.write_bytes(b"mario")
+                utils_mod.play_effect_sound(sfx_settings, "HurtNormal", mariomon=True)
+                assert played_srcs[-1] == str(mario_snd)
+            finally:
+                utils_mod.hurt_normal_sound_path = orig_hurt
+                utils_mod._HAVE_AUDIO = orig_have_audio
+                utils_mod._get_media_player = orig_get_player
+                utils_mod.audio_output = orig_audio_out
+                qt_core.QUrl = orig_qurl
 
         shop_js = (ANKIMON_DIR / "ankimon_items_web" / "shop.js").read_text("utf-8")
         assert "Throw at Wild Mariomon" in shop_js
@@ -3024,12 +3065,20 @@ def test_coderabbit_pr1105_fixes():
         from Ankimon.poke_engine.find_state_instructions import get_state_instructions_from_move
         from Ankimon.poke_engine.objects import Pokemon as PE_Pokemon, Side as PE_Side, StateMutator, TransposeInstruction
 
-        # Multi-hit move (dualwingbeat) breaks Disguise on hit 1 and deals follow-up hit damage
+        # Multi-hit move (dualwingbeat) removes hit 1 on Disguise and deals chip + hit 2
         mh_atk = PE_Pokemon("pidgeot", 50, ["normal", "flying"], 150, 150, "keeneye", None, 100, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "dualwingbeat"}])
         mh_uproot = PE_Pokemon("uproot", 50, ["grass", "dark"], 160, 160, "disguise", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        mh_plain = PE_Pokemon("uproot", 50, ["grass", "dark"], 160, 160, "runaway", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
         st_mh = hooks_mod._AnkimonEngineState(
             hooks_mod.reset_side(mh_atk),
             hooks_mod.reset_side(mh_uproot),
+            None,
+            None,
+            False,
+        )
+        st_plain = hooks_mod._AnkimonEngineState(
+            hooks_mod.reset_side(mh_atk),
+            hooks_mod.reset_side(mh_plain),
             None,
             None,
             False,
@@ -3048,6 +3097,21 @@ def test_coderabbit_pr1105_fixes():
             pe_const.TARGET: "normal",
             "multihit": 2,
         }
+        plain_outcomes = get_state_instructions_from_move(
+            StateMutator(st_plain),
+            dual_move,
+            {"id": "tackle", "category": "physical"},
+            pe_const.USER,
+            pe_const.OPPONENT,
+            True,
+            TransposeInstruction(1.0, [], False),
+        )
+        plain_dmgs = [
+            instr[2]
+            for o in plain_outcomes
+            for instr in o.instructions
+            if instr[0] == pe_const.MUTATOR_DAMAGE and instr[1] == pe_const.OPPONENT
+        ]
         mh_outcomes = get_state_instructions_from_move(
             StateMutator(st_mh),
             dual_move,
@@ -3060,12 +3124,48 @@ def test_coderabbit_pr1105_fixes():
         mh_busted = [o for o in mh_outcomes if "disguise_busted" in str(o.instructions)]
         assert mh_busted, mh_outcomes
         chip_only = max(1, mh_uproot.maxhp // 8)
-        dmg_vals = [
+        busted_dmgs = sorted({
             instr[2]
-            for instr in mh_busted[0].instructions
+            for o in mh_busted
+            for instr in o.instructions
+            if instr[0] == pe_const.MUTATOR_DAMAGE and instr[1] == pe_const.OPPONENT
+        })
+        expected_busted = sorted({chip_only + max(1, int(d / 2)) for d in plain_dmgs})
+        assert busted_dmgs == expected_busted, (busted_dmgs, expected_busted)
+        assert all(d > chip_only for d in busted_dmgs) and max(busted_dmgs) < max(plain_dmgs)
+
+        # Rest prefix heals defender to full before reversal; def_hp snapshot caps follow-up damage against healed HP
+        rest_uproot = PE_Pokemon("uproot", 50, ["grass", "dark"], 80, 160, "disguise", None, 90, 90, 80, 90, 80, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "tackle"}])
+        strong_atk = PE_Pokemon("pidgeot", 50, ["normal", "flying"], 150, 150, "keeneye", None, 220, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "dualwingbeat"}])
+        st_rest = hooks_mod._AnkimonEngineState(
+            hooks_mod.reset_side(strong_atk),
+            hooks_mod.reset_side(rest_uproot),
+            None,
+            None,
+            False,
+        )
+        rest_prefix = TransposeInstruction(
+            1.0,
+            [(pe_const.MUTATOR_HEAL, pe_const.OPPONENT, 80)],
+            False,
+        )
+        rest_outcomes = get_state_instructions_from_move(
+            StateMutator(st_rest),
+            dual_move,
+            {"id": "tackle", "category": "physical"},
+            pe_const.USER,
+            pe_const.OPPONENT,
+            True,
+            rest_prefix,
+        )
+        rest_dmgs = [
+            instr[2]
+            for o in rest_outcomes
+            for instr in o.instructions[len(rest_prefix.instructions):]
             if instr[0] == pe_const.MUTATOR_DAMAGE and instr[1] == pe_const.OPPONENT
         ]
-        assert dmg_vals and dmg_vals[0] > chip_only, (dmg_vals, chip_only)
+        # With pre-reversal healed def_hp=160 (vs wounded def_mon.hp=80), chip=20 and total exceeds 80
+        assert rest_dmgs and max(rest_dmgs) > 80, rest_dmgs
 
         # Drain move cap snapshots atk_mon.maxhp before reversal restores original maxhp
         spoiler_atk = PE_Pokemon("spoiler", 50, ["electric"], 65, 130, "powerconstruct", None, 100, 80, 70, 70, 100, "serious", (0, 0, 0, 0, 0, 0), moves=[{"id": "drainpunch"}])
@@ -3283,7 +3383,9 @@ def test_coderabbit_pr1105_fixes():
                     assert uf_mod.is_main_mariomon() is False
                     assert uf_mod.has_mariomon_in_team() is False
                     assert uf_mod.has_any_mariomon_captured() is False
+                    before = len(opened_urls)
                     uf_mod.open_team_builder()
+                    assert len(opened_urls) == before + 1
                     assert opened_urls[-1] == "https://play.pokemonshowdown.com/teambuilder"
 
                     # 2. Mixed team (Main=Pokemon, Team has 1 Mariomon) -> Pokeathlon teambuilder, Showdown main
@@ -3292,14 +3394,18 @@ def test_coderabbit_pr1105_fixes():
                     assert uf_mod.is_main_mariomon() is False
                     assert uf_mod.has_mariomon_in_team() is True
                     assert uf_mod.has_any_mariomon_captured() is True
+                    before = len(opened_urls)
                     uf_mod.open_team_builder()
+                    assert len(opened_urls) == before + 1
                     assert opened_urls[-1] == "https://play.pokeathlon.com/"
 
                     # 3. Main=Mariomon (even with Pokemon team) -> Pokeathlon teambuilder & main export
                     srv_mod.services.main_pokemon = types.SimpleNamespace(id=20001)
                     srv_mod.services.db = _FakeTeamDB([25])
                     assert uf_mod.is_main_mariomon() is True
+                    before = len(opened_urls)
                     uf_mod.open_team_builder()
+                    assert len(opened_urls) == before + 1
                     assert opened_urls[-1] == "https://play.pokeathlon.com/"
 
                     # 4. Captured-only Mariomon (not on Main or Team) -> Pokepaste/Export All switch, Teambuilder stays Showdown
@@ -3308,7 +3414,9 @@ def test_coderabbit_pr1105_fixes():
                     assert uf_mod.is_main_mariomon() is False
                     assert uf_mod.has_mariomon_in_team() is False
                     assert uf_mod.has_any_mariomon_captured() is True
+                    before = len(opened_urls)
                     uf_mod.open_team_builder()
+                    assert len(opened_urls) == before + 1
                     assert opened_urls[-1] == "https://play.pokemonshowdown.com/teambuilder"
                 finally:
                     srv_mod.services.main_pokemon = orig_main
@@ -3318,6 +3426,57 @@ def test_coderabbit_pr1105_fixes():
                 qt_core.QUrl = orig_qurl
 
         _with_clean_modules(_test_pokeathlon_routing)
+
+        # 16. CodeRabbit PR #1105 final regressions: profile_data stub p, pokedex Virus forms, EV battle HP preserve
+        def _test_final_cr_fixes():
+            _ensure_mock_ankimon_env()
+            pd_mod = importlib.import_module("Ankimon.ankimon_profile_web.profile_data")
+            pd_inst = pd_mod.ProfileData.__new__(pd_mod.ProfileData)
+            pd_inst._sprite_url = lambda p: f"front_default/{p['id']}.png"
+            stub = pd_inst._row_to_stub((20001, "piranhaplant", 0, "M"))
+            assert stub and stub["p"] == 20001 and stub["n"] == "Piranha Plant", stub
+
+            sys.modules.pop("Ankimon.pyobj.pokemon_obj", None)
+            po_mod = importlib.import_module("Ankimon.pyobj.pokemon_obj")
+            sp = po_mod.PokemonObject(
+                name="spoiler",
+                id=20151,
+                level=50,
+                ability="powerconstruct",
+                type=["Electric"],
+                base_stats={"hp": 70, "atk": 95, "def": 60, "spa": 90, "spd": 60, "spe": 120},
+                attacks=["Tackle"],
+                ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                iv={"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15},
+                shiny=False,
+                gender="M",
+                growth_rate="medium",
+                captured_date="2026-06-15",
+                tier="Normal",
+                individual_id="sp-ev-1",
+            )
+            sp.battle_form_id = 20162
+            sp.battle_form_name = "supersonic"
+            sp.battle_max_hp = 184
+            sp.update_stats(
+                id=20151,
+                name="spoiler",
+                individual_id="sp-ev-1",
+                ev={"hp": 4, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                current_hp=164,
+            )
+            assert sp.battle_form_id == 20162 and sp.hp == 164 and sp.max_hp < 184, (
+                sp.battle_form_id,
+                sp.hp,
+                sp.max_hp,
+            )
+
+            pnames = json.loads((ANKIMON_DIR / "pokedex" / "pokemon_names.json").read_text("utf-8"))
+            assert pnames["20160"] == "Virus (Fever)" and pnames["20161"] == "Virus (Weird)"
+            phtml = (ANKIMON_DIR / "pokedex" / "pokedex.html").read_text("utf-8")
+            assert "allNumbers.push(20160, 20161)" in phtml
+
+        _with_clean_modules(_test_final_cr_fixes)
 
     _with_clean_modules(_run)
 

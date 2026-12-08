@@ -18,6 +18,6 @@ def move_category_path(category, mariomon: bool = False):
         )
         if mariomon_path.is_file():
             return mariomon_path
-    png_file = f"{category}_move.png"
+    png_file = f"{cat_key}_move.png"
     category_path = addon_dir / "addon_sprites" / png_file
     return category_path

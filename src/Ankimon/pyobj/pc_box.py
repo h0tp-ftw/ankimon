@@ -1479,7 +1479,11 @@ class PokemonPC(QDialog):
 
         # Subtext
         count = getattr(self, "_total_pokemon_count", 0)
-        summary_label = QLabel(f"PC Inventory: {count} {noun}")
+        summary_label = QLabel(
+            f"PC Inventory: {count} total"
+            if is_mariomon_filter
+            else f"PC Inventory: {count} Pokémon"
+        )
         summary_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         summary_label.setStyleSheet(
             "color: #64748b; font-size: 13px; font-style: italic; margin-top: 10px;"

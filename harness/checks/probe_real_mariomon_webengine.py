@@ -75,6 +75,13 @@ def _seed_temp_mariomon_sprites(temp_user_path: Path):
             target = dst_dir / f"{pid}.png"
             if not target.is_file():
                 img.save(str(target), "PNG")
+    from Ankimon.pyobj.sprite_updater import _mariomon_sprite_paths
+
+    for rel in _mariomon_sprite_paths():
+        asset = dst_sprites / rel
+        if not asset.is_file() or asset.stat().st_size == 0:
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_bytes(b"ok")
     (dst_sprites / ".mariomon_sprites_complete").write_text("ok\n", encoding="utf-8")
 
 

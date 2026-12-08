@@ -431,7 +431,7 @@ class ProfileData:
         if not row or not row[1]:
             return None
         p = {"id": row[0] or 0, "name": row[1], "shiny": bool(row[2]), "gender": row[3]}
-        return {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
+        return {"p": p["id"], "n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
 
     def _favorite_stub(self):
         """The trainer's main/favorite Pokémon as {n, sprite} (or None)."""

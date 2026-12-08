@@ -922,6 +922,7 @@ def _install_mariomon_form_abilities():
                 chip = min(def_mon.hp, max(1, def_mon.maxhp // 8)) if can_bust else 0
                 atk_hp = atk_mon.hp
                 atk_maxhp = atk_mon.maxhp
+                def_hp = def_mon.hp
             finally:
                 mutator.reverse(instructions.instructions)
 
@@ -968,7 +969,7 @@ def _install_mariomon_form_abilities():
 
                 follow_up_dmg = (
                     min(
-                        max(0, def_mon.hp - chip),
+                        max(0, def_hp - chip),
                         max(1, int(blocked_dmg * (hit_count - 1) / hit_count)),
                     )
                     if hit_count >= 2
@@ -979,8 +980,8 @@ def _install_mariomon_form_abilities():
                 # Determine whether Beast Boost fired solely from the blocked KO.
                 false_beastboost = (
                     atk_mon.ability == "beastboost"
-                    and effective_dmg < def_mon.hp
-                    and blocked_dmg == def_mon.hp
+                    and effective_dmg < def_hp
+                    and blocked_dmg == def_hp
                 )
                 bb_stat = atk_mon.get_highest_stat() if false_beastboost else None
                 bb_dropped = False
@@ -1050,7 +1051,7 @@ def _install_mariomon_form_abilities():
                     ]
                 )
                 outcome_frozen = outcome.frozen and not (
-                    effective_dmg < def_mon.hp and blocked_dmg >= def_mon.hp
+                    effective_dmg < def_hp and blocked_dmg >= def_hp
                 )
                 merged = False
                 for existing in disguise_outcomes:

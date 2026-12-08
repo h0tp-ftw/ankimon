@@ -569,21 +569,39 @@ class PokemonObject:
             kwargs = dict(kwargs)
             kwargs.pop("hp", None)
             kwargs["current_hp"] = resolved
+        prev_identity = (
+            getattr(self, "individual_id", None),
+            getattr(self, "id", None),
+            getattr(self, "name", None),
+        )
+        old_max_hp = getattr(self, "max_hp", None)
         for key, value in kwargs.items():
             if key not in self._WRITABLE_ATTRS:
                 continue
             setattr(self, key, value)
-        if "name" in kwargs or "id" in kwargs:
+        new_identity = (
+            getattr(self, "individual_id", None),
+            getattr(self, "id", None),
+            getattr(self, "name", None),
+        )
+        if ("name" in kwargs or "id" in kwargs) and new_identity != prev_identity:
             self.clear_battle_form()
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.
         self.max_hp = self.calculate_max_hp()
+        hp_cap = self.max_hp
+        battle_max_hp = getattr(self, "battle_max_hp", None)
+        if isinstance(battle_max_hp, int) and battle_max_hp > 0 and new_identity == prev_identity:
+            if isinstance(old_max_hp, int) and old_max_hp > 0 and self.max_hp != old_max_hp:
+                battle_max_hp = max(1, battle_max_hp + (self.max_hp - old_max_hp))
+                self.battle_max_hp = battle_max_hp
+            hp_cap = max(self.max_hp, battle_max_hp)
         raw_current_hp = getattr(self, "current_hp", None)
         if "current_hp" in kwargs:
             current_hp = kwargs["current_hp"]
         else:
             current_hp = raw_current_hp
-        self.hp = self._normalize_hp(current_hp, self.max_hp, self.max_hp)
+        self.hp = self._normalize_hp(current_hp, hp_cap, hp_cap)
         self.current_hp = self.hp
         self.battle_status = self._normalize_battle_status(
             getattr(self, "battle_status", None)
