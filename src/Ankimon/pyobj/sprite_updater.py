@@ -4,6 +4,7 @@ import time
 import json
 import requests
 from pathlib import Path, PurePosixPath
+from typing import Optional, Tuple
 
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -658,3 +659,174 @@ def trigger_sprites_update_check(parent=None, silent=False):
         on_done,
         lambda error: on_done({"status": "error", "error": str(error)}),
     )
+
+
+_MARIOMON_UPSTREAM_RAW_BASE = (
+    "https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/main"
+)
+_MARIOMON_PR_RAW_BASE = (
+    "https://raw.githubusercontent.com/NamelessGO/ankimon-sprites/"
+    "c8edc95ecbaed0c1e010e6f368082b36c53b0448"
+)
+_mariomon_download_active = False
+
+
+def _mariomon_sprite_paths() -> list[str]:
+    """Return the exact 1,140 relative paths bundled by ankimon-sprites#5."""
+    paths: list[str] = []
+    for pid in range(20001, 20163):
+        paths.extend(
+            (
+                f"front_default/{pid}.png",
+                f"front_default/shiny/{pid}.png",
+                f"back_default/{pid}.png",
+                f"back_default/shiny/{pid}.png",
+                f"front_default_gif/{pid}.gif",
+                f"front_default_gif/shiny/{pid}.gif",
+                f"sounds/{pid}.ogg",
+            )
+        )
+    paths.extend(
+        (
+            "front_default/female/20099.png",
+            "front_default/shiny/female/20099.png",
+            "back_default/female/20099.png",
+            "back_default/shiny/female/20099.png",
+            "badges/201.png",
+            "badges/202.png",
+        )
+    )
+    return paths
+
+
+def _resolve_mariomon_raw_base(session) -> str:
+    """Use upstream main once PR #5 merges, otherwise fall back to the PR head SHA."""
+    try:
+        probe = session.head(f"{_MARIOMON_UPSTREAM_RAW_BASE}/front_default/20001.png", timeout=10)
+        if probe.status_code == 200:
+            return _MARIOMON_UPSTREAM_RAW_BASE
+    except Exception:
+        pass
+    return _MARIOMON_PR_RAW_BASE
+
+
+def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int]:
+    """Download missing Mariomon sprites/badges/cries into ``dest_dir``.
+
+    Returns ``(downloaded_count, failed_count)``. Existing non-empty files are
+    skipped so interrupted downloads resume incrementally.
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import threading
+
+    target_dir = Path(dest_dir) if dest_dir is not None else Path(user_path_sprites)
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    missing = [
+        rel
+        for rel in _mariomon_sprite_paths()
+        if not (target_dir / rel).is_file() or (target_dir / rel).stat().st_size == 0
+    ]
+    if not missing:
+        return 0, 0
+
+    with requests.Session() as probe_session:
+        base_url = _resolve_mariomon_raw_base(probe_session)
+
+    tls = threading.local()
+
+    def _get_session() -> requests.Session:
+        sess = getattr(tls, "session", None)
+        if sess is None:
+            sess = requests.Session()
+            tls.session = sess
+        return sess
+
+    def _fetch_one(rel: str) -> bool:
+        dest_file = target_dir / rel
+        dest_file.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{base_url}/{rel}"
+        sess = _get_session()
+        for attempt in range(3):
+            try:
+                resp = sess.get(url, timeout=15)
+                resp.raise_for_status()
+                tmp = dest_file.with_name(f"{dest_file.name}.tmp")
+                tmp.write_bytes(resp.content)
+                tmp.replace(dest_file)
+                return True
+            except Exception:
+                if attempt < 2:
+                    time.sleep(0.5)
+        return False
+
+    downloaded = 0
+    failed = 0
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        futures = [pool.submit(_fetch_one, rel) for rel in missing]
+        for fut in as_completed(futures):
+            if fut.result():
+                downloaded += 1
+            else:
+                failed += 1
+    return downloaded, failed
+
+
+def start_mariomon_sprite_download(on_complete=None) -> bool:
+    """Kick off a background Mariomon sprite download in real Anki sessions."""
+    global _mariomon_download_active
+    import sys
+
+    if _mariomon_download_active or os.environ.get("ANKIMON_SKIP_MARIOMON_DOWNLOAD"):
+        return False
+
+    buildinfo = sys.modules.get("anki.buildinfo")
+    if getattr(buildinfo, "version", "") == "0.0.0-headless":
+        return False
+
+    try:
+        from aqt import mw
+    except Exception:
+        return False
+
+    if mw is None or type(mw).__module__.startswith("unittest.mock"):
+        return False
+
+    from ..background_ops import run_query
+    from ..services import services
+
+    _mariomon_download_active = True
+
+    def _done(result):
+        global _mariomon_download_active
+        _mariomon_download_active = False
+        downloaded, failed = result
+        if failed == 0:
+            msg = f"Mariomon sprites installed ({downloaded} files)."
+            color = "#2ECC71"
+        else:
+            msg = f"Downloaded {downloaded} Mariomon sprites ({failed} failed)."
+            color = "#F5B041"
+        if getattr(services, "logger", None) is not None:
+            services.logger.log("info" if failed == 0 else "warning", msg)
+        try:
+            from ..functions.drawing_utils import tooltipWithColour
+
+            tooltipWithColour(msg, color)
+        except Exception:
+            pass
+        if on_complete is not None:
+            try:
+                on_complete(downloaded, failed)
+            except Exception:
+                pass
+
+    def _fail(exc):
+        global _mariomon_download_active
+        _mariomon_download_active = False
+        msg = f"Failed to download Mariomon sprites: {exc}"
+        if getattr(services, "logger", None) is not None:
+            services.logger.log("warning", msg)
+
+    run_query(download_mariomon_sprites, _done, _fail)
+    return True

@@ -583,7 +583,7 @@
                     syncMariomonRegionOption();
                     if (now && !state.mariomonSpritesPresent) {
                         showToast(
-                            "Mariomon sprites aren't installed yet — encounters will show a placeholder until you update your sprite pack.",
+                            "Mariomon sprites aren't installed yet — save settings to download them from ankimon-sprites#5.",
                             false,
                             true
                         );
@@ -647,7 +647,7 @@
                     syncMariomonRegionOption();
                     if (nextValue && !state.mariomonSpritesPresent) {
                         showToast(
-                            "Mariomon sprites aren't installed yet — encounters will show a placeholder until you update your sprite pack.",
+                            "Mariomon sprites aren't installed yet — save settings to download them from ankimon-sprites#5.",
                             false,
                             true
                         );

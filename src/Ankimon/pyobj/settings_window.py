@@ -1045,11 +1045,20 @@ class SettingsWindow(QMainWindow):
                     from .. import resources
 
                     if not (resources.frontdefault / "20001.png").is_file():
-                        notice = (
-                            "Mariomon sprites are not installed yet (missing 20001.png). "
-                            "Re-download sprites once ankimon-sprites updates, or Mariomon "
-                            "will show a placeholder."
-                        )
+                        from .sprite_updater import start_mariomon_sprite_download
+
+                        started = start_mariomon_sprite_download()
+                        if started:
+                            notice = (
+                                "Mariomon sprites are not installed yet (missing 20001.png). "
+                                "Downloading Mariomon sprites from ankimon-sprites#5 in the background..."
+                            )
+                        else:
+                            notice = (
+                                "Mariomon sprites are not installed yet (missing 20001.png). "
+                                "Re-download sprites once ankimon-sprites updates, or Mariomon "
+                                "will show a placeholder."
+                            )
                         if getattr(services, "logger", None) is not None:
                             services.logger.log("warning", notice)
                         try:

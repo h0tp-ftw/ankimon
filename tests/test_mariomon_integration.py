@@ -2867,6 +2867,64 @@ def test_coderabbit_pr1105_fixes():
         mock_sw_db.save_pokemon.assert_not_called()
         sw.logger.log_and_showinfo.assert_called_once()
 
+        # 11. Mariomon sprite downloader manifest & PR #5 fallback
+        su_mod = importlib.import_module("Ankimon.pyobj.sprite_updater")
+        paths = su_mod._mariomon_sprite_paths()
+        assert len(paths) == 1140, len(paths)
+        assert "front_default/20001.png" in paths
+        assert "front_default/female/20099.png" in paths
+        assert "badges/201.png" in paths and "badges/202.png" in paths
+        assert "sounds/20162.ogg" in paths
+
+        class _FakeResp:
+            def __init__(self, status_code, content=b"data"):
+                self.status_code = status_code
+                self.content = content
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+        seen_urls = []
+
+        class _FakeSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def head(self, url, timeout=10):
+                seen_urls.append(("HEAD", url))
+                return _FakeResp(404)
+
+            def get(self, url, timeout=15):
+                seen_urls.append(("GET", url))
+                return _FakeResp(200, b"pngbytes")
+
+        orig_session = getattr(su_mod.requests, "Session", None)
+        su_mod.requests.Session = _FakeSession
+        try:
+            with tempfile.TemporaryDirectory() as tmp_sp:
+                sp_dir = Path(tmp_sp)
+                # Pre-seed 1 existing file to confirm incremental skip
+                (sp_dir / "front_default").mkdir(parents=True)
+                (sp_dir / "front_default" / "20001.png").write_bytes(b"existing")
+                dl, fail = su_mod.download_mariomon_sprites(sp_dir)
+                assert dl == 1139 and fail == 0, (dl, fail)
+                assert (sp_dir / "front_default" / "20001.png").read_bytes() == b"existing"
+                assert (sp_dir / "badges" / "201.png").read_bytes() == b"pngbytes"
+                assert (sp_dir / "sounds" / "20162.ogg").read_bytes() == b"pngbytes"
+                assert any(
+                    op == "GET" and su_mod._MARIOMON_PR_RAW_BASE in u
+                    for op, u in seen_urls
+                )
+        finally:
+            if orig_session is None:
+                delattr(su_mod.requests, "Session")
+            else:
+                su_mod.requests.Session = orig_session
+
     _with_clean_modules(_run)
 
 

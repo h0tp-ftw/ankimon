@@ -3570,11 +3570,22 @@ class AnkimonItemsWeb(QDialog):
                 and final_config.get("misc.mariomon", False)
                 and not _has_mariomon_sprites()
             ):
-                adjustments.append(
-                    "Mariomon sprites are not installed yet (missing 20001.png). "
-                    "Re-download sprites once the ankimon-sprites pack updates, "
-                    "or Mariomon will show a placeholder."
+                from ..pyobj.sprite_updater import start_mariomon_sprite_download
+
+                started = start_mariomon_sprite_download(
+                    on_complete=lambda *_a: self._refresh_native_windows()
                 )
+                if started:
+                    adjustments.append(
+                        "Mariomon sprites are not installed yet (missing 20001.png). "
+                        "Downloading Mariomon sprites from ankimon-sprites#5 in the background..."
+                    )
+                else:
+                    adjustments.append(
+                        "Mariomon sprites are not installed yet (missing 20001.png). "
+                        "Re-download sprites once the ankimon-sprites pack updates, "
+                        "or Mariomon will show a placeholder."
+                    )
         except Exception as e:
             # Restore the original live config state on failure to prevent
             # partial application from leaking into subsequent operations.
