@@ -439,14 +439,26 @@
     box-shadow: none;
 }
 
+/* The flash starts and ends on the chip's current rest border colour, which is
+ * the hover colour while the pointer is still over the chip. That keeps the
+ * end of the flash from snapping back to grey and then fading to the hover
+ * colour. */
+.setting-chip.event-exclusive {
+    --chip-rest-border: var(--border-main);
+}
+
+.setting-chip.event-exclusive:hover {
+    --chip-rest-border: var(--text-muted);
+}
+
 .setting-chip.event-exclusive.flash {
     animation: chip-border-flash 0.6s ease;
 }
 
 @keyframes chip-border-flash {
-    0%   { border-color: var(--border-main); }
+    0%   { border-color: var(--chip-rest-border, var(--border-main)); }
     35%  { border-color: var(--accent-blue); }
-    100% { border-color: var(--border-main); }
+    100% { border-color: var(--chip-rest-border, var(--border-main)); }
 }
 
 /* Always-visible hint attached below a chip row (info icon + text). */
