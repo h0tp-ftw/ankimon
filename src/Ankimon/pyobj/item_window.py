@@ -315,6 +315,10 @@ class ItemWindow(QWidget):
         self._give_held_item_by_id(individual_id, item_name)
 
     def _give_held_item_by_id(self, individual_id, item_name):
+        if item_name == "shiny-charm":
+            self.logger.log_and_showinfo("error", "shiny-charm cannot be given to a pokemon")
+            return
+
         if not individual_id:
             self.logger.log_and_showinfo("error", "No Pokemon selected.")
             return
@@ -449,6 +453,9 @@ class ItemWindow(QWidget):
         ):
             use_item_button = QLabel("Not implemented yet")
             use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        elif item_name == "shiny-charm":
+            use_item_button = QLabel("Passive (Key Item)")
+            use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
         else:
             use_item_button = QPushButton("Give Item To Pokemon")
             use_item_button.clicked.connect(
@@ -541,6 +548,11 @@ class ItemWindow(QWidget):
                 return {
                     "ok": True,
                     "message": f"Used {name}, but it had no effect on {self.main_pokemon.name}.",
+                }
+            if name == "shiny-charm": # we check on bottom having shiny charm is rare.
+                return {
+                    "ok": False,
+                    "message": "The Shiny Charm works automatically while in your bag.",
                 }
             if (
                 name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS

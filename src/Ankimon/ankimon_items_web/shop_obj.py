@@ -2818,7 +2818,7 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if is_tm and item.get("owned_quantity", 0) > 0:
+        if (is_tm or item_name == "shiny-charm") and item.get("owned_quantity", 0) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
@@ -2878,6 +2878,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
+        if (item_name == "shiny-charm"):
+            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
@@ -3177,6 +3179,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
+        if (item_name == "shiny-charm"):
+            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         if not individual_id:

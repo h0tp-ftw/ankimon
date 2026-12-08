@@ -33,6 +33,7 @@ from ..functions.pokedex_functions import (
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
+    maybe_grant_shiny_charm
 )
 from ..functions.pokemon_functions import (
     get_evolution_moves_for_pokemon,
@@ -844,6 +845,9 @@ class EvoWindow(QWidget):
                     "error", f"Failed to save evolved pokemon {individual_id}"
                 )
                 return
+
+            # add shiny charm if evolution completed pokedex.
+            maybe_grant_shiny_charm(db)
 
             for selected_attack, new_attack in replaced_moves:
                 self.logger.log_and_showinfo(

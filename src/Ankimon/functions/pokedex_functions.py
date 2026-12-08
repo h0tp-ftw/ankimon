@@ -2098,3 +2098,56 @@ def return_id_for_item_name(item_name):
             message=f"Error retrieving ID for item '{item_name}'",
         )
         return None
+
+def get_pokedex_completion(db=None) -> tuple[int, int]:
+    """Return (caught_species_count, total_species_count) from historical catches."""
+    db = db or services.db
+    pokedex_data = _load_pokedex_cache()
+    if db is None or not pokedex_data:
+        return (0, 0)
+
+    caught_species = set()
+    for pid in db.get_caught_ids():
+        if pid >= 10000:
+            name = search_pokedex_by_id(pid)
+            if name and name != "Pokémon not found":
+                base_id = safe_int(search_pokedex(name, "species_id"))
+                if base_id:
+                    caught_species.add(base_id)
+        else:
+            caught_species.add(pid)
+
+    unique_species = {
+        safe_int(v.get("species_id"))
+        for v in pokedex_data.values()
+        if v.get("species_id")
+    }
+    unique_species.discard(0)
+    return (len(caught_species & unique_species), len(unique_species))
+
+def is_pokedex_complete(db=None) -> bool:
+    caught, total = get_pokedex_completion(db)
+    return total > 0 and caught >= total
+
+def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
+    """Grant the Shiny Charm once if the Pokédex is complete. Returns True if granted."""
+    if db is None:
+        db = services.db
+    if db is None:
+        return False
+    existing = db.get_item("shiny-charm")
+    if isinstance(existing, dict) and safe_int(existing.get("quantity")) > 0:
+        return False
+    if not is_pokedex_complete(db):
+        return False
+    db.add_item("shiny-charm", 1)
+    from .pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
+
+    if not silent:
+        from .drawing_utils import tooltipWithColour
+
+        tooltipWithColour(
+            "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
+        )
+    return True
