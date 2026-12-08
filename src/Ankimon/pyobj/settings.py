@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "gui.animate_time": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
+    "gui.gif_in_ankimon_window": False,
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.pop_up_dialog_message_on_defeat": False,

@@ -433,6 +433,7 @@ class SettingsWindow(QMainWindow):
                     "Team Overview in Deck Overview",
                     "Animate Time",
                     "Show GIFs Across Ankimon",
+                    "Animated Sprites in Ankimon Window",
                     "Show Sprites Across Ankimon",
                 ]
             },
