@@ -325,7 +325,11 @@ class MovePickerDialog(QDialog):
             # Type Icon (``or`` also covers a key present with a None value)
             m_type = move.get("type") or "Normal"
             type_item = SortableIconTableWidgetItem("")
-            t_icon_path = type_icon_path(m_type.lower(), mariomon=self.mariomon)
+            t_icon_path = (
+                type_icon_path(m_type.lower(), mariomon=True)
+                if self.mariomon
+                else type_icon_path(m_type.lower())
+            )
             if t_icon_path.exists():
                 type_item.setIcon(QIcon(str(t_icon_path)))
             from ..localized_text import type_name as _type_name
@@ -337,7 +341,11 @@ class MovePickerDialog(QDialog):
             # Category Icon
             cat = move.get("category") or "Status"
             cat_item = SortableIconTableWidgetItem("")
-            c_icon_path = move_category_path(cat, mariomon=self.mariomon)
+            c_icon_path = (
+                move_category_path(cat, mariomon=True)
+                if self.mariomon
+                else move_category_path(cat)
+            )
             if c_icon_path.exists():
                 cat_item.setIcon(QIcon(str(c_icon_path)))
             cat_item.setToolTip(cat)
