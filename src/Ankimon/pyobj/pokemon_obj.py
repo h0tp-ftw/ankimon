@@ -585,7 +585,7 @@ class PokemonObject:
             getattr(self, "name", None),
         )
         if ("name" in kwargs or "id" in kwargs) and new_identity != prev_identity:
-            self.clear_battle_form()
+            self.clear_battle_form(clamp_hp=False)
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.
         self.max_hp = self.calculate_max_hp()
@@ -608,11 +608,19 @@ class PokemonObject:
         )
         self._update_battle_stats()  # Update battle stats
 
-    def clear_battle_form(self):
-        """Clear transient mid-battle form sprite overrides."""
+    def clear_battle_form(self, clamp_hp: bool = True):
+        """Clear transient mid-battle form overrides and clamp HP to max_hp."""
         self.battle_form_id = None
         self.battle_form_name = None
         self.battle_max_hp = None
+        if clamp_hp:
+            max_hp = getattr(self, "max_hp", None)
+            if isinstance(max_hp, (int, float)) and not isinstance(max_hp, bool) and max_hp > 0:
+                max_hp_int = int(max_hp)
+                raw_hp = getattr(self, "current_hp", getattr(self, "hp", max_hp_int))
+                clamped = self._normalize_hp(raw_hp, max_hp_int, max_hp_int)
+                self.hp = clamped
+                self.current_hp = clamped
 
     def reset_stats(self):
         """Reset temporary battle state without restoring lost HP."""
@@ -657,6 +665,17 @@ class PokemonObject:
     def to_engine_format(self):
         from ..poke_engine.helpers import normalize_name
 
+        max_hp = self.max_hp
+        hp_val = self.current_hp
+        if (
+            isinstance(max_hp, (int, float))
+            and not isinstance(max_hp, bool)
+            and max_hp > 0
+            and isinstance(hp_val, (int, float))
+            and not isinstance(hp_val, bool)
+        ):
+            hp_val = max(0, min(int(hp_val), int(max_hp)))
+
         return {
             "identifier": normalize_name(self.name),
             "level": self.level,
@@ -670,7 +689,7 @@ class PokemonObject:
                 self.ev.get("spe", 0),
             ),
             "types": [normalize_name(t) for t in self.type],
-            "hp": self.current_hp,
+            "hp": hp_val,
             "maxhp": self.max_hp,
             "ability": normalize_name(self.ability) if self.ability else "none",
             "item": normalize_name(self.held_item) if self.held_item else None,

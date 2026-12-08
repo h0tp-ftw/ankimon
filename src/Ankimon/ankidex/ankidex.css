@@ -318,6 +318,12 @@ body {
     opacity: 0.7;
 }
 
+.search-icon.mariomon-cap-icon {
+    background-image: url('../addon_sprites/items/plumber-cap.png');
+    image-rendering: pixelated;
+    opacity: 0.95;
+}
+
 .search-icon i {
     display: none;
 }
@@ -1285,9 +1291,12 @@ body {
     width: 120px;
     height: 120px;
     margin: 0 0 28px;
-    background: url('../user_files/sprites/items/poke-doll.png') no-repeat center;
-    background-size: contain;
+    object-fit: contain;
     filter: drop-shadow(0 10px 15px rgba(0, 0, 0, 0.3));
+}
+
+.empty-icon.mariomon-empty-icon {
+    image-rendering: pixelated;
 }
 
 @keyframes fadeIn {

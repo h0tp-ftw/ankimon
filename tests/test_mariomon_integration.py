@@ -3470,6 +3470,35 @@ def test_coderabbit_pr1105_fixes():
                 sp.hp,
                 sp.max_hp,
             )
+            # Intrinsic revert & engine format must clamp transient battle-form HP <= intrinsic max_hp
+            sp.clear_battle_form()
+            assert sp.battle_form_id is None and sp.battle_max_hp is None
+            assert sp.hp == sp.max_hp and sp.current_hp == sp.max_hp
+            # Defense-in-depth inside to_engine_format even if current_hp was raised above max_hp
+            sp.current_hp = 164
+            eng = sp.to_engine_format()
+            assert eng["hp"] == sp.max_hp and eng["maxhp"] == sp.max_hp
+            assert "clear_battle_form()" in (ANKIMON_DIR / "functions" / "encounter_functions.py").read_text("utf-8")
+
+            # Verify AnkiDex searchbar cap icon, Yoshi back-sprite empty state, and Mariomon colors
+            ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+            ankidex_css = (ANKIMON_DIR / "ankidex" / "ankidex.css").read_text("utf-8")
+            ankidex_html = (ANKIMON_DIR / "ankidex" / "ankidex.html").read_text("utf-8")
+            assert "mariomon-cap-icon" in ankidex_js and "mariomon-cap-icon" in ankidex_css
+            assert "20038.png" in ankidex_js and 'class="empty-icon"' in ankidex_html
+            assert "updateScopeChrome()" in ankidex_js
+
+            dex_all = json.loads((ANKIMON_DIR / "data_files" / "pokedex.json").read_text("utf-8"))
+            assert dex_all["yoshi"]["color"] == "Green"
+            assert dex_all["blueyoshi"]["color"] == "Blue"
+            assert dex_all["yellowyoshi"]["color"] == "Yellow"
+            assert dex_all["boo"]["color"] == "White"
+            assert dex_all["goomba"]["color"] == "Brown"
+            mariomon_colors = {
+                v["color"] for v in dex_all.values()
+                if 20001 <= (v.get("actual_id") or v.get("species_id") or 0) <= 20162
+            }
+            assert len(mariomon_colors) >= 8, mariomon_colors
 
             pnames = json.loads((ANKIMON_DIR / "pokedex" / "pokemon_names.json").read_text("utf-8"))
             assert pnames["20160"] == "Virus (Fever)" and pnames["20161"] == "Virus (Weird)"

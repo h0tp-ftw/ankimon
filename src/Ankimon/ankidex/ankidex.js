@@ -840,10 +840,7 @@ function renderSidebarFilters() {
   renderTypeFilters();
 }
 
-function renderTypeFilters() {
-  const typeContainer = document.getElementById("type-filters");
-  if (!typeContainer) return;
-  typeContainer.innerHTML = "";
+function updateScopeChrome() {
   const useMariomon = state.ui.currentScope === MARIOMON_GEN_ID;
   const appLogo = document.querySelector("#nav-trigger .app-logo");
   if (appLogo) {
@@ -851,14 +848,46 @@ function renderTypeFilters() {
       ? "../addon_sprites/items/plumber-cap.png"
       : "../user_files/sprites/items/poke-ball.png";
   }
-  const allFilterBtn = document.querySelector('#collection-filters [data-filter="all"]');
+  const searchIcon = document.querySelector(".search-container .search-icon");
+  if (searchIcon) {
+    searchIcon.classList.toggle("mariomon-cap-icon", useMariomon);
+  }
+  const allFilterBtn = document.querySelector(
+    '#collection-filters [data-filter="all"]',
+  );
   if (allFilterBtn) {
     allFilterBtn.textContent = useMariomon ? "All Mariomon" : "All Pokémon";
   }
   const emptyTitle = document.querySelector("#empty-state h2");
   if (emptyTitle) {
-    emptyTitle.textContent = useMariomon ? "No Mariomon found" : "No Pokémon found";
+    emptyTitle.textContent = useMariomon
+      ? "No Mariomon found"
+      : "No Pokémon found";
   }
+  const emptyIcon = document.querySelector("#empty-state .empty-icon");
+  if (emptyIcon) {
+    emptyIcon.classList.toggle("mariomon-empty-icon", useMariomon);
+    delete emptyIcon.dataset.fallbackApplied;
+    if (useMariomon) {
+      emptyIcon.onerror = () => {
+        if (emptyIcon.dataset.fallbackApplied) return;
+        emptyIcon.dataset.fallbackApplied = "1";
+        emptyIcon.src = "../addon_sprites/items/yoshi-cookie.png";
+      };
+      emptyIcon.src = "../user_files/sprites/back_default/20038.png";
+    } else {
+      emptyIcon.onerror = null;
+      emptyIcon.src = "../user_files/sprites/items/poke-doll.png";
+    }
+  }
+  return useMariomon;
+}
+
+function renderTypeFilters() {
+  const typeContainer = document.getElementById("type-filters");
+  if (!typeContainer) return;
+  typeContainer.innerHTML = "";
+  const useMariomon = updateScopeChrome();
   TYPES.forEach((type) => {
     const btn = document.createElement("div");
     btn.className = "type-filter";
@@ -1080,6 +1109,7 @@ function switchMode(mode) {
   // views stale to reflect any collection changes applied in the meantime.
   state.mapDirty = true;
   state.lastRenderState = null;
+  updateScopeChrome();
   if (mode === "discovery") {
     state.ui.selectedPokemonId = null;
     document

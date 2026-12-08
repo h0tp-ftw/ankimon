@@ -396,7 +396,9 @@ def _run(tmp_path: Path) -> int:
             lambda: bool(
                 _run_javascript(
                     dex_page,
-                    "document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18",
+                    "document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18 "
+                    "&& Boolean(document.querySelector('.search-container .search-icon.mariomon-cap-icon')) "
+                    "&& (document.querySelector('#empty-state .empty-icon')?.getAttribute('src') || '').includes('20038.png')",
                 )
             )
         )
@@ -406,7 +408,7 @@ def _run(tmp_path: Path) -> int:
         )
         assert dex_shot is not None
 
-        # Switch to Discovery Map and verify Mariomon prerequisite chain renders
+        # Switch to Discovery Map and verify Mariomon prerequisite chain and searchbar cap icon render
         _run_javascript(
             dex_page,
             "document.querySelector('.nav-item[data-mode=\"discovery\"]').click()",
@@ -415,7 +417,8 @@ def _run(tmp_path: Path) -> int:
             lambda: bool(
                 _run_javascript(
                     dex_page,
-                    "Boolean(document.querySelector('.discovery-node[data-id=\"20152\"]') "
+                    "Boolean(document.querySelector('.search-container .search-icon.mariomon-cap-icon')) "
+                    "&& Boolean(document.querySelector('.discovery-node[data-id=\"20152\"]') "
                     "&& document.querySelector('.discovery-node[data-id=\"20149\"]') "
                     "&& document.querySelector('.discovery-line[data-src=\"20149\"][data-dst=\"20152\"]'))",
                 )

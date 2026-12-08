@@ -1272,10 +1272,20 @@ def new_pokemon(
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
         main_pokemon.volatile_status = set()
     for _pkmn in (main_pokemon, pokemon):
-        if _pkmn is not None:
+        if _pkmn is None:
+            continue
+        if hasattr(_pkmn, "clear_battle_form"):
+            _pkmn.clear_battle_form()
+        else:
             _pkmn.battle_form_id = None
             _pkmn.battle_form_name = None
             _pkmn.battle_max_hp = None
+            max_hp = getattr(_pkmn, "max_hp", None)
+            if isinstance(max_hp, int) and not isinstance(max_hp, bool) and max_hp > 0:
+                for _attr in ("current_hp", "hp"):
+                    _val = getattr(_pkmn, _attr, None)
+                    if isinstance(_val, int) and not isinstance(_val, bool) and _val > max_hp:
+                        setattr(_pkmn, _attr, max_hp)
 
     # Force HUD update on next card/refresh via the HUD leaf's public
     # invalidation method, so this call site never has to track the leaf's

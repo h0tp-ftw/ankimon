@@ -490,9 +490,12 @@ def on_review_card(*args):
             lost_turn_to_swap = s.swap_turn_pending
             s.swap_turn_pending = False
             if lost_turn_to_swap:
-                main_pokemon.battle_form_id = None
-                main_pokemon.battle_form_name = None
-                main_pokemon.battle_max_hp = None
+                if hasattr(main_pokemon, "clear_battle_form"):
+                    main_pokemon.clear_battle_form()
+                else:
+                    main_pokemon.battle_form_id = None
+                    main_pokemon.battle_form_name = None
+                    main_pokemon.battle_max_hp = None
                 main_pokemon._battle_hp_regen_at = None
                 user_attack = "splash"
             else:
