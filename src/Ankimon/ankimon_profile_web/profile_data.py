@@ -175,11 +175,16 @@ _SPRITE_FEMALE_ROLES = {
     "cowgirl", "showgirl", "crushgirl", "policewoman", "battlegirl", "aromalady",
     "parasollady", "beautician", "furisodegirl", "fairytalegirl", "schoolgirl",
     "picnicker",
+    # Mariomon trainers
+    "ashley", "daisy", "pauline", "peach", "rosalina", "toadette",
 }
 _SPRITE_MALE_ROLES = {
     "youngster", "gentleman", "blackbelt", "richboy", "cueball", "fisherman",
     "policeman", "cameraman", "ninjaboy", "sailor", "biker", "bugcatcher",
     "burglar", "gambler", "guitarist", "schoolboy",
+    # Mariomon trainers
+    "bowser", "bowserjr", "captaintoad", "donkeykong", "egadd", "kamek",
+    "lakitu", "luigi", "mario", "mrl", "rawkhawk", "toad", "waluigi", "wario",
 }
 
 # (category, keyword substrings) — first match wins; unmatched → "Characters"
@@ -282,6 +287,8 @@ def _describe_sprite(name, roles):
             var = m.group(2)
             subs.append("Gen " + str(gen) + (" · " + _split_sprite_variant(var) if var else ""))
         else:
+            if p == "mariomon":
+                gen = "mariomon"
             mm = re.match(r"^([a-z]+)(\d*)$", p)
             if mm:
                 txt = _split_sprite_variant(mm.group(1))
@@ -974,6 +981,8 @@ class ProfileData:
             for i in range(1, 10)
             if str(i) in present_gens
         ]
+        if "mariomon" in present_gens:
+            generations.append({"key": "mariomon", "label": "Mariomon"})
         if "other" in present_gens:
             generations.append({"key": "other", "label": "Other"})
         categories = [c for c in _SPRITE_CATEGORY_ORDER if c in present_cats]

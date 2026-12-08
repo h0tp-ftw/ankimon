@@ -37,6 +37,7 @@ from typing import Any
 from aqt import gui_hooks
 
 from ..business import calculate_cp_from_dict
+from ..const import MARIOMON_MAX_ID, MARIOMON_MIN_ID
 from ..functions.sprite_functions import get_sprite_path
 from ..resources import mypokemon_path, icon_path as pokeball_path, team_pokemon_path
 from ..services import services
@@ -76,6 +77,14 @@ _MAX_TEAM_SIZE: int = 6
 #: Pokéball image encoded as a ``data:image/png;base64,…`` URI, cached once
 #: at module load.  Empty string when the source PNG is missing.
 POKEBALL_DATA_URI: str = png_to_base64(str(pokeball_path))
+PLUMBER_CAP_DATA_URI: str = png_to_base64(
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "addon_sprites",
+        "items",
+        "plumber-cap.png",
+    )
+)
 
 #: Per-path cache of sprite ``data:`` URIs, keyed on ``(path, mtime)`` so a
 #: replaced sprite file invalidates naturally.  Avoids re-reading and
@@ -218,17 +227,17 @@ def _bg_style_from_types(types: list[str]) -> str:
     return f"background: linear-gradient(135deg, {', '.join(stops)});"
 
 
-def _build_pokeball_style() -> str:
-    """Return an inline ``style='…'`` attribute for the pokéball backdrop.
+def _build_pokeball_style(is_mariomon: bool = False) -> str:
+    """Return an inline ``style='…'`` attribute for the card sprite backdrop.
 
-    Returns:
-        An HTML attribute string starting with ``" style='…'"`` when the
-        pokéball data-URI is available, otherwise an empty string.
+    Uses the Plumber Cap item sprite for Mariomon species and falls back to
+    the standard Pokéball backdrop for all other Pokémon.
     """
-    if not POKEBALL_DATA_URI:
+    backdrop_uri = (PLUMBER_CAP_DATA_URI or POKEBALL_DATA_URI) if is_mariomon else POKEBALL_DATA_URI
+    if not backdrop_uri:
         return ""
     return (
-        f" style='background-image: url({POKEBALL_DATA_URI}); "
+        f" style='background-image: url({backdrop_uri}); "
         f"background-size: 100px 100px; background-position: center; "
         f"background-repeat: no-repeat; background-blend-mode: soft-light;'"
     )
@@ -324,7 +333,16 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
     style_attr = f' style="{bg_style}"' if bg_style else ""
     sprite_markup = ""
     if show_sprites:
-        pokeball_style = _build_pokeball_style()
+        try:
+            pid_int = int(pokemon.get("id", 132))
+            is_mariomon = (
+                isinstance(MARIOMON_MIN_ID, int)
+                and isinstance(MARIOMON_MAX_ID, int)
+                and MARIOMON_MIN_ID <= pid_int <= MARIOMON_MAX_ID
+            )
+        except (TypeError, ValueError):
+            is_mariomon = False
+        pokeball_style = _build_pokeball_style(is_mariomon=is_mariomon)
         sprite_markup = (
             f'  <div class="poke-sprite-wrap"{pokeball_style}>'
             f'    <img src="{sprite_src}" class="poke-sprite" alt="{display_name}"/>'

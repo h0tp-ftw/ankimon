@@ -1968,6 +1968,7 @@ def save_caught_pokemon(
         notify_stats_changed()
     except Exception:
         pass
+    return bool(save_success)
 
 
 def catch_pokemon(
@@ -1978,20 +1979,24 @@ def catch_pokemon(
     collected_pokemon_ids: Union[set, None] = None,
     achievements: Union[dict, None] = None,
 ):
-    ankimon_tracker_obj.caught += 1
-    if ankimon_tracker_obj.caught > 1:
+    if ankimon_tracker_obj.caught >= 1:
+        ankimon_tracker_obj.caught += 1
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
             show_battle_info(
                 logger, translator.translate("already_caught_pokemon")
             )  # Display a message when the Pokémon is caught
         return
 
-    # If we arrive here, this means that ankimon_tracker_obj.caught == 1
+    # If we arrive here, this means that ankimon_tracker_obj.caught == 0
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
+    saved = save_caught_pokemon(enemy_pokemon, nickname, achievements)
+    if saved is False:
+        raise RuntimeError(f"Failed to save caught Pokémon: {enemy_pokemon.name}")
+    # Only mark caught after the DB save succeeds so a failed write can still be retried/refunded.
+    ankimon_tracker_obj.caught += 1
     if collected_pokemon_ids is not None:
         collected_pokemon_ids.add(enemy_pokemon.id)  # Update cache
-    save_caught_pokemon(enemy_pokemon, nickname, achievements)
     events.emit(
         "catch",
         pokemon=enemy_pokemon.name,

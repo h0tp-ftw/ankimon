@@ -93,6 +93,11 @@ class StarterWindow(QWidget):
         # add all new values like hp as max_hp, evolution_data, description and growth rate
         name = search_pokedex(starter_name, "name")
         id = search_pokedex(starter_name, "species_id")
+        if not self._is_starter_gen_enabled(id):
+            self.logger.log_and_showinfo(
+                "warning", "This starter's generation is disabled in settings."
+            )
+            return
         base_stats = search_pokedex(starter_name, "baseStats")
         abilities = search_pokedex(starter_name, "abilities")
         gender = pick_random_gender(name.lower())

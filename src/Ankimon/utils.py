@@ -468,6 +468,9 @@ _MARIOMON_BUNDLED_ITEMS = (
     "goomba-boots",
     "sturdy-shell",
 )
+_MARIOMON_CAPTURE_CAPS = frozenset(
+    _item_name for _item_name in _MARIOMON_BUNDLED_ITEMS if _item_name.endswith("-cap")
+)
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
 }
@@ -511,13 +514,17 @@ def random_item() -> Optional[str]:
                 return
             seen_names.add(name)
 
-            # The EV reset is sold through the rotating Mart.
-            if name == "fresh-start-mochi" or name in USELESS_ITEMS:
+            # The EV reset is sold through the rotating Mart; capture caps are
+            # Mariomon-only catch items (keep vanilla bottle-cap rewards intact).
+            if (
+                name == "fresh-start-mochi"
+                or name in USELESS_ITEMS
+                or name in _MARIOMON_CAPTURE_CAPS
+            ):
                 return
             if name.endswith(
                 (
                     "-ball",
-                    "-cap",
                     "-repel",
                     "-incense",
                     "-fang",

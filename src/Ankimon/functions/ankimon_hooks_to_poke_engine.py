@@ -350,6 +350,30 @@ if (
 from ..poke_engine.data import pokedex as _engine_pokedex
 
 _pokedex_key_cache = {}
+_mariomon_pokedex_cache = None
+
+
+def _get_mariomon_pokedex_entries():
+    """Return engine-shaped pokedex dicts (weight/types/baseStats) for Mariomon."""
+    global _mariomon_pokedex_cache
+    if _mariomon_pokedex_cache is None:
+        from ..const import MARIOMON_MAX_ID, MARIOMON_MIN_ID
+        from .pokedex_functions import _load_pokedex_cache
+
+        entries = {}
+        for key, entry in _load_pokedex_cache().items():
+            if not isinstance(entry, dict):
+                continue
+            sid = entry.get("species_id")
+            if isinstance(sid, int) and MARIOMON_MIN_ID <= sid <= MARIOMON_MAX_ID:
+                rec = {constants.WEIGHT: float(entry.get("weightkg") or 100.0)}
+                if entry.get("types"):
+                    rec[constants.TYPES] = [t.lower() for t in entry["types"]]
+                if entry.get("baseStats"):
+                    rec[constants.BASESTATS] = entry["baseStats"]
+                entries[key] = rec
+        _mariomon_pokedex_cache = entries
+    return _mariomon_pokedex_cache
 
 
 def resolve_pokedex_key(name):
@@ -369,8 +393,9 @@ def resolve_pokedex_key(name):
 
 class _FormTolerantPokedex:
     """Read-through view of the engine pokedex that resolves non-canonical form
-    ids to their base species so id-keyed lookups (notably weight-based moves)
-    never KeyError. Every other mapping operation delegates to the real pokedex."""
+    ids to their base species (and Mariomon species weights/metadata from
+    bundled pokedex data) so id-keyed lookups never KeyError or fall back to
+    100 kg for Mariomon."""
 
     __slots__ = ("_base",)
     # Only ever returned for a totally unresolvable id (no base-species prefix
@@ -385,6 +410,9 @@ class _FormTolerantPokedex:
         base = self._base
         if key in base:
             return base[key]
+        mariomon = _get_mariomon_pokedex_entries()
+        if key in mariomon:
+            return mariomon[key]
         resolved = resolve_pokedex_key(key)
         return base[resolved] if resolved is not None else self._FALLBACK
 
@@ -613,6 +641,18 @@ def _mariomon_schooling_forms():
     }
 
 
+def _mariomon_supersonic_base_stats():
+    """Return Super Sonic's engine base stats lazily so minimal test stubs can import."""
+    return {
+        constants.HITPOINTS: 124,
+        constants.ATTACK: 153,
+        constants.DEFENSE: 75,
+        constants.SPECIAL_ATTACK: 143,
+        constants.SPECIAL_DEFENSE: 75,
+        constants.SPEED: 230,
+    }
+
+
 def _install_mariomon_form_abilities():
     """Register Mariomon mid-battle form-change abilities in poke_engine.
 
@@ -632,14 +672,6 @@ def _install_mariomon_form_abilities():
     )
 
     _MARIOMON_SCHOOLING_FORMS = _mariomon_schooling_forms()
-    _MARIOMON_SUPERSONIC_BASE_STATS = {
-        constants.HITPOINTS: 124,
-        constants.ATTACK: 153,
-        constants.DEFENSE: 75,
-        constants.SPECIAL_ATTACK: 143,
-        constants.SPECIAL_DEFENSE: 75,
-        constants.SPEED: 230,
-    }
 
     def _gas_active(state):
         return (
@@ -694,7 +726,7 @@ def _install_mariomon_form_abilities():
         ):
             return None
         new_stats = calculate_stats(
-            _MARIOMON_SUPERSONIC_BASE_STATS,
+            _mariomon_supersonic_base_stats(),
             pokemon.level,
             ivs=_side_ivs_from_state(state, side, pokemon),
             nature=pokemon.nature,
@@ -904,28 +936,84 @@ def _install_mariomon_form_abilities():
                 constants.MUTATOR_CHANGE_ITEM,
                 constants.MUTATOR_CHANGE_TYPE,
             }
+            drain = attacking_move.get(constants.DRAIN)
+            recoil = attacking_move.get(constants.RECOIL)
             patched = []
             disguise_outcomes = []
             for outcome in outcomes:
                 post = outcome.instructions[prefix_len:]
-                hit_defender = any(
-                    instr[0] == constants.MUTATOR_DAMAGE
+                blocked_dmg = sum(
+                    instr[2]
+                    for instr in post
+                    if instr[0] == constants.MUTATOR_DAMAGE
                     and instr[1] == defender
                     and instr[2] > 0
-                    for instr in post
                 )
-                if not hit_defender:
+                if blocked_dmg <= 0:
                     patched.append(outcome)
                     continue
-                kept_post = [
-                    instr
-                    for instr in post
-                    if not (
+
+                # Determine whether Beast Boost fired solely from the blocked KO.
+                false_beastboost = (
+                    atk_mon.ability == "beastboost"
+                    and chip < def_mon.hp
+                    and blocked_dmg == def_mon.hp
+                )
+                bb_stat = atk_mon.get_highest_stat() if false_beastboost else None
+                bb_dropped = False
+                drain_replaced = False
+                recoil_replaced = False
+
+                kept_post = []
+                for instr in post:
+                    if (
                         len(instr) >= 2
                         and instr[1] == defender
                         and instr[0] in blocked_defender_mutators
-                    )
-                ]
+                    ):
+                        continue
+                    if (
+                        false_beastboost
+                        and not bb_dropped
+                        and instr
+                        == (constants.MUTATOR_BOOST, attacker, bb_stat, 1)
+                    ):
+                        bb_dropped = True
+                        continue
+                    if (
+                        drain
+                        and not drain_replaced
+                        and len(instr) >= 3
+                        and instr[0] == constants.MUTATOR_HEAL
+                        and instr[1] == attacker
+                    ):
+                        drain_percent = drain[0] / drain[1]
+                        chip_heal = min(
+                            int(drain_percent * chip),
+                            int(atk_mon.maxhp - atk_mon.hp),
+                        )
+                        kept_post.append((constants.MUTATOR_HEAL, attacker, chip_heal))
+                        drain_replaced = True
+                        continue
+                    if (
+                        recoil
+                        and not recoil_replaced
+                        and len(instr) >= 3
+                        and instr[0] == constants.MUTATOR_DAMAGE
+                        and instr[1] == attacker
+                    ):
+                        recoil_percent = recoil[0] / recoil[1]
+                        chip_recoil = min(
+                            int(recoil_percent * chip),
+                            int(atk_mon.hp),
+                        )
+                        kept_post.append(
+                            (constants.MUTATOR_DAMAGE, attacker, chip_recoil)
+                        )
+                        recoil_replaced = True
+                        continue
+                    kept_post.append(instr)
+
                 new_instrs = (
                     list(instructions.instructions)
                     + kept_post
@@ -938,10 +1026,13 @@ def _install_mariomon_form_abilities():
                         ),
                     ]
                 )
+                outcome_frozen = outcome.frozen and not (
+                    chip < def_mon.hp and blocked_dmg >= def_mon.hp
+                )
                 merged = False
                 for existing in disguise_outcomes:
                     if (
-                        existing.frozen == outcome.frozen
+                        existing.frozen == outcome_frozen
                         and existing.instructions == new_instrs
                     ):
                         existing.percentage += outcome.percentage
@@ -950,7 +1041,7 @@ def _install_mariomon_form_abilities():
                 if not merged:
                     disguise_outcomes.append(
                         TransposeInstruction(
-                            outcome.percentage, new_instrs, outcome.frozen
+                            outcome.percentage, new_instrs, outcome_frozen
                         )
                     )
             return disguise_outcomes + patched
@@ -2311,7 +2402,27 @@ def sync_active_pokemon_stats(state, main_pokemon):
         for stat, field in stat_fields:
             setattr(active, field, getattr(active, field) + deltas[stat])
     if "powerconstruct_transformed" in active.volatile_status:
-        active.maxhp = max(main_pokemon.max_hp, int(getattr(active, "maxhp", 0) or 0))
+        hp_delta = new_stats.get("hp", main_pokemon.max_hp) - old_stats.get(
+            "hp", main_pokemon.max_hp
+        )
+        new_transformed_max = int(getattr(active, "maxhp", 0) or 0) + hp_delta
+        if active.id == "spoiler":
+            from ..poke_engine.helpers import calculate_stats
+
+            side_ivs = (getattr(state, "_ankimon_side_ivs", None) or {}).get(
+                constants.USER
+            ) or extract_ivs_tuple(main_pokemon)
+            transformed_stats = calculate_stats(
+                _mariomon_supersonic_base_stats(),
+                main_pokemon.level,
+                ivs=side_ivs,
+                nature=main_pokemon.nature,
+                evs=new_evs,
+            )
+            new_transformed_max = transformed_stats[constants.HITPOINTS]
+        active.maxhp = max(main_pokemon.max_hp, new_transformed_max)
+        if getattr(main_pokemon, "battle_max_hp", None):
+            main_pokemon.battle_max_hp = active.maxhp
     else:
         active.maxhp = main_pokemon.max_hp
     active.hp = min(active.hp, active.maxhp)

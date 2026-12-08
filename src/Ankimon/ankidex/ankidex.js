@@ -175,7 +175,7 @@ function mariomonTypeIconSrc(typeName) {
 function useMariomonTypesForSpecies(p) {
   return (
     state.ui.currentScope === MARIOMON_GEN_ID ||
-    Boolean(p && isMariomonId(p.id))
+    Boolean(p && isMariomonId(p.actual_id))
   );
 }
 
@@ -1148,7 +1148,8 @@ function renderGrid() {
     if (!group.hideHeader) {
       const header = document.createElement("div");
       header.className = "gen-header";
-      header.innerHTML = `<h3>${group.name}</h3><span>${group.ids.length} pokemon</span>`;
+      const unit = group.name === "Mariomon" ? "mariomon" : "pokemon";
+      header.innerHTML = `<h3>${group.name}</h3><span>${group.ids.length} ${unit}</span>`;
       section.appendChild(header);
     }
 
@@ -1284,6 +1285,7 @@ function selectPokemon(id, cardElement = null) {
   renderEvolution(p);
   renderRequirements(p);
   const descEl = document.getElementById("det-description");
+  const speciesLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
   if (visState === 2) {
     if (state.flavor[p.actual_id]) {
       descEl.textContent = state.flavor[p.actual_id];
@@ -1294,7 +1296,7 @@ function selectPokemon(id, cardElement = null) {
       const formType = p.forme.includes("Mega")
         ? "Mega Evolution"
         : "Gigantamaxing";
-      descEl.textContent = `${p.name} Research: The energy of ${formType} has surged through this Pokémon, drastically enhancing its natural power and altering its physiological structure for peak combat performance.`;
+      descEl.textContent = `${p.name} Research: The energy of ${formType} has surged through this ${speciesLabel}, drastically enhancing its natural power and altering its physiological structure for peak combat performance.`;
     } else {
       descEl.textContent =
         state.flavor[p.species_id] ||
@@ -1302,7 +1304,7 @@ function selectPokemon(id, cardElement = null) {
     }
     descEl.style.opacity = "1";
   } else if (visState === 1) {
-    descEl.textContent = "Data restricted until Pokémon is captured.";
+    descEl.textContent = `Data restricted until ${speciesLabel} is captured.`;
     descEl.style.opacity = "0.5";
   } else {
     descEl.textContent = "No data available.";
@@ -1581,7 +1583,8 @@ function renderBriefing(p, id, visState, displayId) {
         .join(" or ");
       let hintHtml = `Field reports indicate higher encounter rates in ${regionTags}.`;
       if (!isOwned) {
-        hintHtml += ` Consider traveling there to capture this Pokémon.`;
+        const targetLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
+        hintHtml += ` Consider traveling there to capture this ${targetLabel}.`;
       }
       hintTextEl.innerHTML = hintHtml;
       hintsSection.classList.remove("hidden");
@@ -1857,7 +1860,8 @@ function renderAbilities(p, visState) {
     } else {
       const descEl = document.createElement("div");
       descEl.className = "ability-desc";
-      descEl.textContent = "Detailed data restricted to captured Pokémon.";
+      const targetLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
+      descEl.textContent = `Detailed data restricted to captured ${targetLabel}.`;
       descEl.style.opacity = "0.5";
       item.appendChild(descEl);
     }
@@ -1937,7 +1941,7 @@ const MARIOMON_APEX_IDS = new Set([20152]);
 const TARGET_IDS = new Set([
   150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 896, 897,
 ]);
-const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150]);
+const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150, 20151]);
 const LEGENDARY_PREREQUISITE_IDS = new Set([
   483, 484, 243, 244, 245, 144, 145, 146, 377, 378, 379, 894, 895, 641, 642,
   640, 638, 639, 716, 717, 791, 792, 888, 889, 1014, 1015, 1016, 489, 898,

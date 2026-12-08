@@ -2,6 +2,7 @@
 
 import random
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -16,7 +17,13 @@ _WILD_COLOR_MARIOMON = frozenset({20160, 20161})
 
 def main():
     random.seed(42)
+    with tempfile.TemporaryDirectory(prefix="ankimon-mariomon-play-") as tmp_dir:
+        _run(Path(tmp_dir))
+
+
+def _run(user_path: Path):
     d = Driver(
+        user_path=user_path,
         seed={"main": {"id": 20003, "name": "peteypiranha", "level": 60}},
         settings_overrides={
             "battle.cards_per_round": 1,

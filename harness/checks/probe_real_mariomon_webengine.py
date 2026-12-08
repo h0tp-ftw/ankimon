@@ -65,7 +65,6 @@ def _seed_temp_mariomon_sprites(temp_user_path: Path):
                 src_gif = src_sprites / "front_default_gif" / f"{pid}.gif"
                 if src_gif.is_file():
                     shutil.copy2(src_gif, gif_dir / src_gif.name)
-        return
 
     img = QImage(64, 64, QImage.Format.Format_ARGB32)
     img.fill(QColor(220, 70, 70))
@@ -73,7 +72,9 @@ def _seed_temp_mariomon_sprites(temp_user_path: Path):
         dst_dir = dst_sprites / folder
         dst_dir.mkdir(parents=True, exist_ok=True)
         for pid in needed_ids:
-            img.save(str(dst_dir / f"{pid}.png"), "PNG")
+            target = dst_dir / f"{pid}.png"
+            if not target.is_file():
+                img.save(str(target), "PNG")
 
 
 def run_probe() -> int:
@@ -123,8 +124,22 @@ def _run(tmp_path: Path) -> int:
     shots_dir = REPO / ".tier2" / "screenshots"
     shots_dir.mkdir(parents=True, exist_ok=True)
 
-    window = get_items_window()
+    from Ankimon.events import events
+
     js_errors = []
+    startup_errors = []
+    orig_sink = events._sink
+
+    def _capture_startup_event(event: dict) -> None:
+        if event.get("type") == "log" and str(event.get("level", "")).lower() == "error":
+            startup_errors.append(event.get("message", ""))
+        elif event.get("type") == "error":
+            startup_errors.append(str(event))
+        if orig_sink is not None:
+            orig_sink(event)
+
+    events.enable(sink=_capture_startup_event)
+    window = get_items_window()
 
     def _capture_js_errors():
         for view in window._views.values():
@@ -207,7 +222,10 @@ def _run(tmp_path: Path) -> int:
         turn_errors = [e for e in turn_events if e.get("type") == "error"]
         assert not turn_errors, turn_errors
         assert main_mon.battle_form_id == 20153, main_mon.battle_form_id
-        assert str(main_mon.get_sprite_path("back", "png")).endswith("20153.png")
+        back_sprite = str(main_mon.get_sprite_path("back", "png"))
+        assert "/back_default/" in back_sprite and back_sprite.endswith("20153.png"), (
+            back_sprite
+        )
 
         ts = driver.services.test_window
         ts.open_dynamic_window()
@@ -380,7 +398,8 @@ def _run(tmp_path: Path) -> int:
                 _run_javascript(
                     dex_page,
                     "Boolean(document.querySelector('.discovery-node[data-id=\"20152\"]') "
-                    "&& document.querySelector('.discovery-node[data-id=\"20149\"]'))",
+                    "&& document.querySelector('.discovery-node[data-id=\"20149\"]') "
+                    "&& document.querySelector('.discovery-line[data-src=\"20149\"][data-dst=\"20152\"]'))",
                 )
             )
         )
@@ -453,6 +472,7 @@ def _run(tmp_path: Path) -> int:
 
         errors = [e for e in driver.drain_events() if e.get("type") == "error"]
         assert not errors, errors
+        assert not startup_errors, startup_errors
         assert not js_errors, js_errors
 
         print(
@@ -462,6 +482,7 @@ def _run(tmp_path: Path) -> int:
         )
         return 0
     finally:
+        events.enable(sink=orig_sink)
         window.close()
         for view in window._views.values():
             view.page().setWebChannel(None)

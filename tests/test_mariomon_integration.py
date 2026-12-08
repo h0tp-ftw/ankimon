@@ -63,7 +63,7 @@ def _ensure_mock_ankimon_env():
             # Never mutate a preloaded aqt module from another test: replace
             # it with a scoped stub that _isolate_sys_modules / _with_clean_modules restores.
             existing = sys.modules.get(mod)
-            if not getattr(existing, "_mariomon_test_stub", False):
+            if getattr(existing, "_mariomon_test_stub", None) is not True:
                 m = MagicMock()
                 m.__path__ = []
                 m._mariomon_test_stub = True
@@ -801,7 +801,7 @@ def test_mariomon_metadata_ankidex_and_disable_sync():
     _ensure_mock_ankimon_env()
     import importlib
 
-    pd = json.loads((ANKIMON_DIR / "data_files" / "pokedex.json").read_text())
+    pd = json.loads((ANKIMON_DIR / "data_files" / "pokedex.json").read_text("utf-8"))
     for k, entry in pd.items():
         if isinstance(entry, dict) and 20001 <= entry.get("actual_id", 0) <= 20162:
             for eg in entry.get("eggGroups", []):
@@ -821,11 +821,11 @@ def test_mariomon_metadata_ankidex_and_disable_sync():
         assert "genderRatio" not in pd[k]
 
     move_names = json.loads(
-        (ANKIMON_DIR / "data_files" / "move_names.json").read_text()
+        (ANKIMON_DIR / "data_files" / "move_names.json").read_text("utf-8")
     )
     assert move_names["hammerthrow"] == "Hammer Throw"
 
-    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text()
+    ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
     assert "getDiscoveredMariomonSpecies" in ankidex_js
 
     schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
@@ -2154,6 +2154,7 @@ def test_coderabbit_crown_cap_recruitment_and_tm_pool_gating():
         captured_calls = []
         resolved_calls = []
         spawned_calls = []
+        call_order = []
         orig_catch = enc_mod.catch_pokemon
         orig_new = enc_mod.new_pokemon
         orig_resolve = bl_mod._resolve_main_faint_for_enemy
@@ -2161,10 +2162,20 @@ def test_coderabbit_crown_cap_recruitment_and_tm_pool_gating():
         def _fake_catch(ep, trk, **kwargs):
             trk.caught += 1
             captured_calls.append(ep.id)
+            call_order.append(("catch", ep.id))
+
+        def _fake_resolve(m, e):
+            resolved_calls.append(e.id)
+            call_order.append(("resolve", e.id))
+
+        def _fake_new_pokemon(ep, *a, **k):
+            spawned_calls.append(ep.id)
+            call_order.append(("respawn", ep.id))
+            ep.id = 20019
 
         enc_mod.catch_pokemon = _fake_catch
-        enc_mod.new_pokemon = lambda *a, **k: spawned_calls.append(a[0].id)
-        bl_mod._resolve_main_faint_for_enemy = lambda m, e: resolved_calls.append(e.id)
+        enc_mod.new_pokemon = _fake_new_pokemon
+        bl_mod._resolve_main_faint_for_enemy = _fake_resolve
         try:
             # Successful crown-cap throw consumes 1 cap, recruits target, settles & respawns
             res = bag.dispatch_use("crown-cap")
@@ -2173,6 +2184,12 @@ def test_coderabbit_crown_cap_recruitment_and_tm_pool_gating():
             assert captured_calls == [20010]
             assert resolved_calls == [20010]
             assert spawned_calls == [20010]
+            assert call_order == [
+                ("catch", 20010),
+                ("resolve", 20010),
+                ("respawn", 20010),
+            ]
+            assert enemy.id == 20019
 
             # Empty bag must NOT recruit or report success
             tracker.caught = 0
@@ -2223,14 +2240,16 @@ def test_coderabbit_sniffit_evo_moves_and_minion_flavor():
         )
         assert "2026-12-06" not in flavor_json["20098"]
         assert ".Gift" not in flavor_json["20098"]
-        assert "Shiny Minion Gift" in flavor_json["20098"]
+        assert "Found in:" not in flavor_json["20098"]
+        assert "snake king" in flavor_json["20098"]
 
         with open(DATA_DIR / "pokemon_species_flavor_text.csv", encoding="utf-8") as f:
             rows = {r[0]: r[3] for r in csv.reader(f) if r and r[0] == "20098"}
         assert "20098" in rows
         assert "2026-12-06" not in rows["20098"]
         assert ".Gift" not in rows["20098"]
-        assert "Shiny Minion Gift" in rows["20098"]
+        assert "Found in:" not in rows["20098"]
+        assert "snake king" in rows["20098"]
 
     _with_clean_modules(_run)
 
@@ -2463,6 +2482,394 @@ def test_mariomon_type_badges_in_ankidex_and_pc_box():
     assert "type_icon_path(m_type.lower(), mariomon=True)" in pc_box_src
 
 
+def test_coderabbit_pr1105_fixes():
+    """Regression coverage for PR #1105 CodeRabbit fixes."""
+    import importlib
+    import inspect
+    import tempfile
+
+    def _run():
+        _ensure_mock_ankimon_env()
+        _install_web_shell_stubs(mock_pokemon_obj=False, mock_starter_window=False)
+
+        # 1. Ankidex per-species badge helper uses actual_id
+        ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+        assert "isMariomonId(p.actual_id)" in ankidex_js
+
+        # 2. _FormTolerantPokedex resolves Mariomon weights (not 100 kg fallback)
+        hook_mod = importlib.import_module(
+            "Ankimon.functions.ankimon_hooks_to_poke_engine"
+        )
+        from Ankimon.poke_engine import constants
+        from Ankimon.poke_engine import find_state_instructions
+        from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator, TransposeInstruction
+
+        hook_mod._install_form_tolerant_pokedex()
+        from Ankimon.poke_engine.special_effects.moves import modify_move
+
+        assert modify_move.pokedex["piranhaplant"][constants.WEIGHT] == 7.0
+        assert modify_move.pokedex["exor"][constants.WEIGHT] == 400.0
+        assert modify_move.pokedex["pikachu"][constants.WEIGHT] == 6.0
+
+        # 3 & 4. Disguise removes blocked-KO Beast Boost and scales drain/recoil to chip
+        from collections import defaultdict
+
+        hook_mod._install_mariomon_form_abilities()
+
+        def _eng_mon(mon_id, hp, maxhp, ability, types, stats):
+            atk, df, spa, spd, spe = stats
+            return Pokemon(
+                mon_id,
+                50,
+                types,
+                hp,
+                maxhp,
+                ability,
+                None,
+                atk,
+                df,
+                spa,
+                spd,
+                spe,
+                "serious",
+                (0, 0, 0, 0, 0, 0),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                None,
+                False,
+                set(),
+                [{"id": "tackle", "disabled": False, "current_pp": 35}],
+            )
+
+        uproot = _eng_mon("uproot", 160, 160, "disguise", ["grass", "dark"], (100, 50, 100, 50, 100))
+        attacker = _eng_mon("charizard", 100, 200, "beastboost", ["fire", "flying"], (180, 100, 220, 100, 150))
+        flare_blitz = {
+            constants.ID: "flareblitz",
+            constants.NAME: "Flare Blitz",
+            constants.TYPE: "fire",
+            constants.CATEGORY: constants.PHYSICAL,
+            constants.BASE_POWER: 120,
+            constants.ACCURACY: 100,
+            constants.PP: 15,
+            constants.TARGET: constants.NORMAL,
+            constants.PRIORITY: 0,
+            constants.FLAGS: {constants.CONTACT: 1},
+            constants.SECONDARY: None,
+            constants.RECOIL: [1, 3],
+        }
+        giga_drain = {
+            constants.ID: "gigadrain",
+            constants.NAME: "Giga Drain",
+            constants.TYPE: "grass",
+            constants.CATEGORY: constants.SPECIAL,
+            constants.BASE_POWER: 120,
+            constants.ACCURACY: 100,
+            constants.PP: 10,
+            constants.TARGET: constants.NORMAL,
+            constants.PRIORITY: 0,
+            constants.FLAGS: {},
+            constants.SECONDARY: None,
+            constants.DRAIN: [1, 2],
+        }
+        for mv_dict, expect_recoil, expect_drain in (
+            (flare_blitz, int((1 / 3) * 20), None),
+            (giga_drain, None, int((1 / 2) * 20)),
+        ):
+            st = State(
+                Side(attacker, {}, (0, None), defaultdict(int), (0, None)),
+                Side(uproot, {}, (0, None), defaultdict(int), (0, None)),
+                None,
+                None,
+                False,
+            )
+            outcomes = find_state_instructions.get_state_instructions_from_move(
+                StateMutator(st),
+                mv_dict,
+                {"id": "tackle", "category": "physical"},
+                constants.USER,
+                constants.OPPONENT,
+                True,
+                TransposeInstruction(1.0, [], False),
+            )
+            assert outcomes, mv_dict[constants.ID]
+            for o in outcomes:
+                # Uproot only takes 20 chip damage, so Beast Boost must NOT activate
+                assert not any(
+                    ins[0] == constants.MUTATOR_BOOST and ins[1] == constants.USER
+                    for ins in o.instructions
+                ), o.instructions
+                assert not o.frozen
+                if expect_recoil is not None:
+                    atk_dmgs = [
+                        ins[2]
+                        for ins in o.instructions
+                        if ins[0] == constants.MUTATOR_DAMAGE and ins[1] == constants.USER
+                    ]
+                    assert atk_dmgs == [expect_recoil], atk_dmgs
+                if expect_drain is not None:
+                    atk_heals = [
+                        ins[2]
+                        for ins in o.instructions
+                        if ins[0] == constants.MUTATOR_HEAL and ins[1] == constants.USER
+                    ]
+                    assert atk_heals == [expect_drain], atk_heals
+
+        # 5. sync_active_pokemon_stats applies HP training to transformed Spoiler
+        from Ankimon.pyobj.pokemon_obj import PokemonObject
+        from Ankimon.functions.pokedex_functions import search_pokedex
+
+        spoiler_entry = {
+            k: search_pokedex("spoiler", k)
+            for k in ("name", "species_id", "types", "baseStats", "growthRate", "base_experience")
+        }
+        mon = PokemonObject(
+            name=spoiler_entry["name"],
+            gender="M",
+            level=100,
+            id=spoiler_entry["species_id"],
+            ability="Power Construct",
+            type=spoiler_entry["types"],
+            base_stats=spoiler_entry["baseStats"],
+            ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            iv={"hp": 31, "atk": 31, "def": 31, "spa": 31, "spd": 31, "spe": 31},
+            attacks=["Tackle"],
+            base_experience=spoiler_entry["base_experience"] or 100,
+            current_hp=100,
+            growth_rate=spoiler_entry["growthRate"] or "slow",
+            individual_id="spoiler-train-id",
+            shiny=False,
+            captured_date="2026-01-01 00:00:00",
+            tier="Mythical",
+        )
+        wild = PokemonObject(
+            name="Goomba",
+            gender="M",
+            level=10,
+            id=20010,
+            ability="Run Away",
+            type=["Normal"],
+            base_stats={"hp": 40, "atk": 40, "def": 40, "spa": 40, "spd": 40, "spe": 40},
+            ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            iv={"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+            attacks=["Tackle"],
+            base_experience=50,
+            current_hp=20,
+            growth_rate="medium",
+            individual_id="wild-goomba-id",
+            shiny=False,
+            captured_date="2026-01-01 00:00:00",
+            tier="Normal",
+        )
+        eng_state = hook_mod._AnkimonEngineState(
+            hook_mod.reset_side(mon.to_poke_engine_Pokemon()),
+            hook_mod.reset_side(wild.to_poke_engine_Pokemon()),
+            None,
+            None,
+            False,
+        )
+        eng_state._ankimon_main_individual_id = "spoiler-train-id"
+        eng_state._ankimon_main_stats = dict(mon.stats)
+        eng_state._ankimon_side_ivs = {constants.USER: hook_mod.extract_ivs_tuple(mon)}
+        eng_state.user.active.volatile_status.add("powerconstruct_transformed")
+        eng_state.user.active.maxhp = 389  # Supersonic L100 31 IV 0 EV HP
+        eng_state.user.active.hp = 300
+        mon.ev["hp"] = 4
+        assert hook_mod.sync_active_pokemon_stats(eng_state, mon) is True
+        assert eng_state.user.active.maxhp == 390, eng_state.user.active.maxhp
+
+        # 6. _credit_rest_to_active regenerates transformed Spoiler from live HP
+        bl_mod = importlib.import_module("Ankimon.battle_loop")
+        srv_mod = importlib.import_module("Ankimon.services")
+        hp_rec = importlib.import_module("Ankimon.functions.hp_recovery")
+
+        bl_mod._last_rest_credit = None
+        mon_rest = types.SimpleNamespace(
+            individual_id="spoiler-rest-id",
+            name="Spoiler",
+            max_hp=130,
+            battle_max_hp=184,
+            current_hp=164,
+            hp=164,
+            _battle_hp_regen_at=1000.0,
+        )
+        updated_db_hps = []
+        fake_db = MagicMock()
+        fake_db.update_pokemon_current_hp = lambda iid, hp: updated_db_hps.append((iid, hp))
+        fake_db.regenerate_pokemon_hp = MagicMock(return_value={})
+        srv_mod.services.db = fake_db
+        bl_mod.settings_obj = MagicMock(get=lambda k, d=None: True if k == "battle.hp_regeneration" else d)
+        orig_ts = bl_mod.current_timestamp
+        bl_mod.current_timestamp = lambda: 1000.0 + hp_rec.REGEN_FULL_HEAL_SECONDS / 2
+        try:
+            bl_mod._credit_rest_to_active(mon_rest, None)
+        finally:
+            bl_mod.current_timestamp = orig_ts
+        assert mon_rest.current_hp == 184, mon_rest.current_hp
+        assert updated_db_hps == [("spoiler-rest-id", 130)], updated_db_hps
+        fake_db.regenerate_pokemon_hp.assert_not_called()
+
+        # 7. random_item excludes Mariomon capture caps, NOT vanilla bottle-cap
+        utils_mod = importlib.import_module("Ankimon.utils")
+        utils_mod.clear_utils_caches()
+        with tempfile.TemporaryDirectory() as tmp_items:
+            tmp_p = Path(tmp_items)
+            for nm in ("bottle-cap.png", "gold-bottle-cap.png", "plumber-cap.png", "potion.png"):
+                (tmp_p / nm).write_bytes(b"png")
+            orig_items_path = utils_mod.items_path
+            utils_mod.items_path = tmp_p
+            try:
+                utils_mod.clear_utils_caches()
+                # Populate cache
+                utils_mod.random_item()
+                pool = set(utils_mod._random_item_cache or [])
+                assert "bottle-cap" in pool
+                assert "gold-bottle-cap" in pool
+                assert "plumber-cap" not in pool
+            finally:
+                utils_mod.items_path = orig_items_path
+                utils_mod.clear_utils_caches()
+
+        # 8. get_daily_tms filters stale Mariomon TMs when misc.mariomon is disabled
+        shop_mod = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+        mgr = shop_mod.PokemonShopManager.__new__(shop_mod.PokemonShopManager)
+        mgr.settings_obj = MagicMock(get=lambda k, d=None: False if k == "misc.mariomon" else d)
+        mgr.tm_price = 1000
+        srv_mod.services.trainer_card = types.SimpleNamespace(level=5)
+        from datetime import datetime as _dt
+        today = _dt.now().strftime("%Y-%m-%d")
+        srv_mod.services.db = MagicMock(
+            get_user_data=MagicMock(
+                return_value={
+                    "date": today,
+                    "technical_machines": [
+                        {"name": "moonblast", "description": "x", "price": 100},
+                    ],
+                }
+            )
+        )
+        tms = mgr.get_daily_tms()
+        assert all(tm["name"] != "moonblast" for tm in tms), tms
+
+        # 9. Failed DB save in Handle_Pokeball refunds cap and keeps tracker.caught == 0;
+        # post-save failure (e.g. events.emit) does NOT refund.
+        iw_mod = importlib.import_module("Ankimon.pyobj.item_window")
+        enc_mod = importlib.import_module("Ankimon.functions.encounter_functions")
+        events_mod = importlib.import_module("Ankimon.events")
+
+        class _CatchDB:
+            def __init__(self, fail_save):
+                self.stock = {"crown-cap": 1}
+                self.fail_save = fail_save
+                self.saved = []
+
+            def get_item(self, name):
+                return {"item": name, "quantity": self.stock[name]} if self.stock.get(name, 0) > 0 else None
+
+            def consume_item(self, item_name, count=1):
+                if self.stock.get(item_name, 0) >= count:
+                    self.stock[item_name] -= count
+                    return {"item": item_name, "quantity": self.stock[item_name] + count}
+                return None
+
+            def refund_item(self, item):
+                self.stock[item["item"]] = self.stock.get(item["item"], 0) + 1
+                return True
+
+            def save_pokemon(self, data):
+                if self.fail_save:
+                    raise RuntimeError("disk full")
+                self.saved.append(data)
+                return True
+
+            def get_all_pokemon(self):
+                return self.saved
+
+        for fail_mode in ("save_raises", "emit_raises"):
+            cdb = _CatchDB(fail_save=(fail_mode == "save_raises"))
+            trk = types.SimpleNamespace(caught=0, pokemon_encounter=1, general_card_count_for_battle=0)
+            enemy_mon = PokemonObject(
+                name="Goomba",
+                gender="M",
+                level=10,
+                id=20010,
+                ability="Run Away",
+                type=["Normal"],
+                base_stats={"hp": 40, "atk": 40, "def": 40, "spa": 40, "spd": 40, "spe": 40},
+                ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                iv={"hp": 10, "atk": 10, "def": 10, "spa": 10, "spd": 10, "spe": 10},
+                attacks=["Tackle"],
+                base_experience=50,
+                current_hp=10,
+                growth_rate="medium",
+                individual_id="goomba-save-test",
+                shiny=False,
+                captured_date="2026-01-01 00:00:00",
+                tier="Normal",
+            )
+            srv_mod.services.populate(
+                db=cdb,
+                tracker=trk,
+                logger=MagicMock(),
+                main_pokemon=mon,
+                enemy_pokemon=enemy_mon,
+                settings=MagicMock(get=lambda k, d=None: d),
+                test_window=None,
+                reviewer=None,
+            )
+            enc_mod.ankimon_db = cdb
+            enc_mod.settings_obj = srv_mod.services.settings
+            enc_mod.translator = MagicMock(translate=lambda k, **kw: k)
+            bag = iw_mod.ItemWindow.__new__(iw_mod.ItemWindow)
+            bag.logger = srv_mod.services.logger
+            bag.settings_obj = srv_mod.services.settings
+            bag.main_pokemon = mon
+            bag.enemy_pokemon = enemy_mon
+            bag.achievements = None
+            bag._item_action_in_progress = False
+            bag._refresh_bag = MagicMock()
+            bag.hp_heal_items = {}
+            bag.fossil_pokemon = {}
+            bag.escape_items = {}
+            bag.pokeball_chances = {"crown-cap": 100}
+
+            orig_emit = events_mod.events.emit
+            if fail_mode == "emit_raises":
+                def _boom(*a, **kw):
+                    if a and a[0] == "catch":
+                        raise RuntimeError("emit failed")
+                    return orig_emit(*a, **kw)
+                events_mod.events.emit = _boom
+            try:
+                res = bag.dispatch_use("crown-cap")
+                assert res["ok"] is False
+                if fail_mode == "save_raises":
+                    assert cdb.stock["crown-cap"] == 1
+                    assert trk.caught == 0
+                else:
+                    assert cdb.stock["crown-cap"] == 0
+                    assert trk.caught == 1
+            finally:
+                events_mod.events.emit = orig_emit
+
+        # 10. StarterWindow.choose_pokemon refuses Mariomon starter when disabled
+        sw_mod = importlib.import_module("Ankimon.pyobj.starter_window")
+        sw = sw_mod.StarterWindow.__new__(sw_mod.StarterWindow)
+        sw.settings_obj = MagicMock(get=lambda k, d=None: False if k == "misc.mariomon" else d)
+        sw.logger = MagicMock()
+        mock_sw_db = MagicMock()
+        srv_mod.services.db = mock_sw_db
+        sw.choose_pokemon("piranhaplant")
+        mock_sw_db.save_pokemon.assert_not_called()
+        sw.logger.log_and_showinfo.assert_called_once()
+
+    _with_clean_modules(_run)
+
+
 if __name__ == "__main__":
     for _fn in (
         test_default_flag_and_schema,
@@ -2495,6 +2902,7 @@ if __name__ == "__main__":
         test_coderabbit_form_ivs_powerconstruct_hp_and_disguise_fly,
         test_coderabbit_ui_starter_ankidex_and_simulator_fixes,
         test_mariomon_type_badges_in_ankidex_and_pc_box,
+        test_coderabbit_pr1105_fixes,
     ):
         _with_clean_modules(_fn)
     print("ALL MARIOMON INTEGRATION TESTS PASSED")

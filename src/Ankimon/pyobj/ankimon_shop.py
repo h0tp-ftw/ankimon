@@ -135,7 +135,10 @@ class PokemonShopManager:
             if shop_data.get("technical_machines") and shop_data.get(
                 "date"
             ) == datetime.now().strftime("%Y-%m-%d"):
-                return shop_data.get("technical_machines")
+                saved = shop_data.get("technical_machines")
+                active_names = {tm["name"] for tm in self.get_tm_pool()}
+                if all(tm.get("name") in active_names for tm in saved):
+                    return saved
 
         tm_pool = self.get_tm_pool()
         seed = datetime.now().strftime("%Y-%m-%d")

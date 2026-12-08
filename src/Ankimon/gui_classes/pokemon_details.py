@@ -34,7 +34,6 @@ from ..business import (
     calculate_pokemon_go_cp,
     pokemon_go_raw_stats,
     cp_breakdown_tooltip,
-    split_string_by_length,
 )
 from ..pyobj.attack_dialog import AttackDialog
 from ..pyobj.pokemon_trade import PokemonTrade
@@ -299,19 +298,7 @@ def PokemonCollectionDetailsSplit(
                 f"{dex_prefix}{nickname}{shiny_star} ({base_display_name})"
             )
 
-        if (
-            language == 11
-            or language == 12
-            or language == 4
-            or language == 3
-            or language == 2
-            or language == 1
-        ):
-            result = list(split_string_by_length(description, 30))
-        else:
-            result = list(split_string_by_length(description, 55))
-        description_formated = "\n".join(result)
-        description_txt = f"Description: \n {description_formated}"
+        description_txt = f"Description:\n{description}"
         lvl = f" Level: {level}"
         from ..localized_text import ability_name, ability_description, nature_name
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
@@ -395,9 +382,12 @@ def PokemonCollectionDetailsSplit(
         ability_label.setFont(custom_font)
         nature_label.setFont(custom_font)
         attacks_label.setFont(custom_font)
-        description_label.setFont(
-            load_custom_font(15 if language != 1 else 20, language)
-        )
+        # Use the default UI font with word wrap instead of Early GameBoy.ttf,
+        # whose missing/bitmap punctuation glyphs mangle characters like >:[ and ().
+        desc_font = description_label.font()
+        desc_font.setPointSize(11 if language == 1 else 10)
+        description_label.setFont(desc_font)
+        description_label.setWordWrap(True)
         pokemon_defeated_label.setFont(custom_font)
         captured_date_label.setFont(custom_font)
 

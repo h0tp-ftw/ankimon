@@ -132,7 +132,13 @@ def _cached_species(encounters, driver):
             min_lv = encounters.check_min_generate_level(name)
             assert isinstance(min_lv, int) and 1 <= min_lv <= 100, (name, min_lv)
             entry = mariomon_pokedex[name]
-            if entry.get("evoType") == "useItem" and not entry.get("evoLevel"):
+            evo_level = entry.get("evoLevel")
+            if isinstance(evo_level, int) and not isinstance(evo_level, bool):
+                assert min_lv >= evo_level, (
+                    f"Mariomon evolved target {name} (evoLevel={evo_level}) "
+                    f"must require at least level {evo_level}, got {min_lv}"
+                )
+            elif entry.get("evoType") == "useItem":
                 assert min_lv == 100, (
                     f"Mariomon item-evo target {name} must require level 100, got {min_lv}"
                 )
