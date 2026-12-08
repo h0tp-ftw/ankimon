@@ -398,7 +398,7 @@ def _run(tmp_path: Path) -> int:
                     dex_page,
                     "document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18 "
                     "&& Boolean(document.querySelector('.search-container .search-icon.mariomon-cap-icon')) "
-                    "&& (document.querySelector('#empty-state .empty-icon')?.getAttribute('src') || '').includes('20038.png')",
+                    "&& (document.querySelector('#empty-state .empty-icon')?.getAttribute('src') || '').includes('20037.png')",
                 )
             )
         )

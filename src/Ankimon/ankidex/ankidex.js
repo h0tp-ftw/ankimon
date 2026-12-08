@@ -874,7 +874,7 @@ function updateScopeChrome() {
         emptyIcon.dataset.fallbackApplied = "1";
         emptyIcon.src = "../addon_sprites/items/yoshi-cookie.png";
       };
-      emptyIcon.src = "../user_files/sprites/back_default/20038.png";
+      emptyIcon.src = "../user_files/sprites/back_default/20037.png";
     } else {
       emptyIcon.onerror = null;
       emptyIcon.src = "../user_files/sprites/items/poke-doll.png";

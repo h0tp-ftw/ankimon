@@ -3485,7 +3485,7 @@ def test_coderabbit_pr1105_fixes():
             ankidex_css = (ANKIMON_DIR / "ankidex" / "ankidex.css").read_text("utf-8")
             ankidex_html = (ANKIMON_DIR / "ankidex" / "ankidex.html").read_text("utf-8")
             assert "mariomon-cap-icon" in ankidex_js and "mariomon-cap-icon" in ankidex_css
-            assert "20038.png" in ankidex_js and 'class="empty-icon"' in ankidex_html
+            assert "20037.png" in ankidex_js and 'class="empty-icon"' in ankidex_html
             assert "updateScopeChrome()" in ankidex_js
 
             dex_all = json.loads((ANKIMON_DIR / "data_files" / "pokedex.json").read_text("utf-8"))
