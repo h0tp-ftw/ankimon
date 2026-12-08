@@ -2403,6 +2403,8 @@ function renderDiscoveryMap() {
 let lastMapPct = -1;
 let lastChainPct = -1;
 let lastMapCaught = -1;
+let lastMapTotal = -1;
+let lastChainTotal = -1;
 
 function updateMapProgress(nodes, chains, finalTargets) {
   let totalNodes = 0;
@@ -2445,12 +2447,16 @@ function updateMapProgress(nodes, chains, finalTargets) {
   const dataChanged =
     percent !== lastMapPct ||
     chainsPercent !== lastChainPct ||
-    caughtNodes !== lastMapCaught;
+    caughtNodes !== lastMapCaught ||
+    totalNodes !== lastMapTotal ||
+    totalChains !== lastChainTotal;
   if (!dataChanged) return;
 
   lastMapPct = percent;
   lastChainPct = chainsPercent;
   lastMapCaught = caughtNodes;
+  lastMapTotal = totalNodes;
+  lastChainTotal = totalChains;
 
   const pctEl = document.getElementById("map-progress-percent");
   const fillEl = document.getElementById("map-progress-fill");

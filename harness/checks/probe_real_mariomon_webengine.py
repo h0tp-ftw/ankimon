@@ -45,6 +45,7 @@ def _seed_temp_mariomon_sprites(temp_user_path: Path):
         20010,
         20023,
         20030,
+        20037,
         20080,
         20152,
         20153,
@@ -396,9 +397,23 @@ def _run(tmp_path: Path) -> int:
             lambda: bool(
                 _run_javascript(
                     dex_page,
-                    "document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18 "
-                    "&& Boolean(document.querySelector('.search-container .search-icon.mariomon-cap-icon')) "
-                    "&& (document.querySelector('#empty-state .empty-icon')?.getAttribute('src') || '').includes('20037.png')",
+                    """
+                    (() => {
+                        const emptyImg = document.querySelector('#empty-state .empty-icon');
+                        const emptySrc = emptyImg ? (emptyImg.getAttribute('src') || '') : '';
+                        return (
+                            document.querySelectorAll('#type-filters .type-filter.mariomon-type-filter img.mariomon-type-badge').length === 18
+                            && Boolean(document.querySelector('.search-container .search-icon.mariomon-cap-icon'))
+                            && Boolean(
+                                emptyImg
+                                && emptyImg.classList.contains('mariomon-empty-icon')
+                                && emptySrc.includes('20037.png')
+                                && emptyImg.complete
+                                && emptyImg.naturalWidth > 0
+                            )
+                        );
+                    })()
+                    """,
                 )
             )
         )
