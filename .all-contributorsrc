@@ -282,6 +282,17 @@
       ],
       "nickname": "picklefart88",
       "discord_id": "927985774014636043"
+    },
+    {
+      "login": "liwoe",
+      "name": "liwoe",
+      "avatar_url": "https://github.com/liwoe.png",
+      "profile": "https://github.com/liwoe",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "liwoe",
+      "discord_id": "479719295748931624"
     }
   ],
   "contributorsPerLine": 5

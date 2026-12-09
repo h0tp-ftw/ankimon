@@ -756,6 +756,9 @@ class PokemonObject:
 
         If the Pokémon is already holding an item, it is removed first.
         """
+        if held_item == "shiny-charm":
+            return
+
         db = services.db
 
         # If the pokemon already holds an object, we remove it to make room for the new one.

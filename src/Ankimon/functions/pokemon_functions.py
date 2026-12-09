@@ -2,7 +2,9 @@ import csv
 import json
 import random
 import uuid
+from typing import Optional
 from datetime import datetime
+
 
 from ..services import services
 
@@ -130,11 +132,45 @@ def find_experience_for_level(group_growth_rate, level, remove_levelcap=True):
             experience = ((5 * ((level+1) ** 3)) // 4) - ((5 * (level ** 3)) // 4)
         return max(1, experience)
 
+# hmm ngl writing it cached here not so clean either?!
+_shiny_charm_cache: Optional[tuple[tuple, bool]] = None
+
+def invalidate_shiny_charm_cache() -> None:
+    global _shiny_charm_cache
+    _shiny_charm_cache = None
+
+
+def has_shiny_charm() -> bool:
+    global _shiny_charm_cache
+    db = services.db
+    if db is None:
+        _shiny_charm_cache = None
+        return False
+
+    token = (
+        db.identity_token()
+        if callable(getattr(db, "identity_token", None))
+        else None
+    )
+    if not isinstance(token, (tuple, int, str, bytes)):
+        token = None
+    cache_key = (id(db), token)
+
+    if _shiny_charm_cache is not None and _shiny_charm_cache[0] == cache_key:
+        return _shiny_charm_cache[1]
+
+    item = db.get_item("shiny-charm")
+    owned = bool(isinstance(item, dict) and safe_int(item.get("quantity", 0)) > 0)
+    _shiny_charm_cache = (cache_key, owned)
+    return owned
+
 def shiny_chance():
+    hits = 3 if has_shiny_charm() else 1
+
+    # dont use <= because every bit could be 0 as well.
     # Shiny Pokémon probability (1 in 4096 chance)
-    SHINY_PROBABILITY = 4096
-    shiny = random.randint(1, SHINY_PROBABILITY) == 1
-    return shiny
+    # 4096 = 2^12, thus getrandbits is faster.
+    return random.getrandbits(12) < hits
 
 # unused, archived
 # must fix missing fields if used
@@ -259,6 +295,10 @@ def save_fossil_pokemon(pokemon_id):
     }
     # Save to database
     db = services.db
+    if db is not None and db.save_pokemon(caught_pokemon):
+        from .pokedex_functions import maybe_grant_shiny_charm
+        maybe_grant_shiny_charm(db)
+
     db.save_pokemon(caught_pokemon)
 
 from .learnset_retrieval import get_levelup_move_for_pokemon  # noqa: F401,E303 — re-export for backwards compat

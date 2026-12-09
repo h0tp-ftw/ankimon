@@ -30,6 +30,8 @@ from ..functions.pokedex_functions import (
     safe_int,
     search_pokedex,
     search_pokedex_by_id,
+    is_pokedex_complete,
+    maybe_grant_shiny_charm
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
@@ -1916,8 +1918,17 @@ def save_caught_pokemon(
     # Recompute CP against the overridden (zeroed) EVs.
     caught_pokemon["cp"] = calculate_cp_from_dict(caught_pokemon)
 
+    db = services.db
+    if db is None:
+        return
+
+    is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+
     # Save to database (replaces JSON file I/O for performance)
-    save_success = ankimon_db.save_pokemon(caught_pokemon)
+    save_success = db.save_pokemon(caught_pokemon)
+
+    if save_success and is_new_dex_entry:
+        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
 
     # Only award Badge 7 ("First Pokemon Caught !") if the save was successful
     if save_success and achievements is not None:

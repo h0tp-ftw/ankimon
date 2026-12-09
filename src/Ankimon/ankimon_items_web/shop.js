@@ -703,7 +703,9 @@
         // Evolution items and held items need a Pokémon target — open the
         // in-shell picker instead of calling useItem (which would trigger
         // the legacy QInputDialog in Python).
-        if (item.category === 'evolution' || item.category === 'other') {
+        if ( item.name !== 'shiny-charm' &&
+            (item.category === 'evolution' || item.category === 'other') 
+            ){
             openPicker(item);
             return;
         }

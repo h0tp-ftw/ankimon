@@ -405,6 +405,7 @@ USELESS_ITEMS = {
 # item sprites are absent.
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+    "shiny-charm": addon_dir / "addon_sprites" / "items" / "shiny-charm.png",
 }
 for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
     _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
@@ -426,6 +427,9 @@ def clear_utils_caches():
     global _random_item_cache
     _random_item_cache = None
 
+    from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
+
 
 def random_item() -> Optional[str]:
     """Grant and return a random item with an available sprite.
@@ -444,7 +448,8 @@ def random_item() -> Optional[str]:
             seen_names.add(name)
 
             # The EV reset is sold through the rotating Mart.
-            if name == "fresh-start-mochi" or name in USELESS_ITEMS:
+            # prevents shiny-charm to be dropped random.
+            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")

@@ -2709,7 +2709,10 @@ class PokemonPC(QDialog):
         for item in items_list:
             item_data = item.get("data") or {}
             if item_data.get("type") is None:
-                items_names.append(item.get("item_name") or item_data.get("item", ""))
+                name = item.get("item_name") or item_data.get("item", "")
+                if name and name != "shiny-charm":
+                    items_names.append(name)
+
         items_names = [n for n in items_names if n]  # Remove empty strings
         pokemon_obj = PokemonObject.from_dict(pokemon)
 
