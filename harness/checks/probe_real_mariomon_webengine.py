@@ -334,6 +334,17 @@ def _run(tmp_path: Path) -> int:
         escape_errors = [e for e in escape_events if e.get("type") == "error"]
         assert not escape_errors, escape_errors
 
+        assert "mariomon_battle_ui.png" in str(driver.window._current_battle_ui_path())
+        assert driver.window._is_mariomon_battlescene()
+        hud_lbl = driver.window.pokemon_display_battle()
+        assert hud_lbl is not None and hud_lbl.pixmap() is not None and not hud_lbl.pixmap().isNull()
+
+        from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
+
+        move_dlg = MoveSelectionDialog(["tackle", "ember", "watergun", "growl"])
+        assert move_dlg._mariomon_ui is True and len(move_dlg.move_labels) == 4
+        move_dlg.close()
+
         # 6. AnkiDex: verify Mariomon tab renders Mariomon entries and excludes vanilla
         window.load_screen(SCREEN_ANKIDEX)
         _capture_js_errors()
@@ -477,7 +488,7 @@ def _run(tmp_path: Path) -> int:
         )
         assert prof_shot is not None
 
-        # 8. Settings: misc.mariomon chip active & mushroom_kingdom option enabled
+        # 8. Settings: misc.mariomon toggle active & mushroom_kingdom option enabled/visible
         window.load_screen(SCREEN_SETTINGS)
         _capture_js_errors()
         set_page = window.webview_settings.page()
@@ -487,12 +498,12 @@ def _run(tmp_path: Path) -> int:
                     set_page,
                     """
                     (() => {
-                        const chip = document.querySelector('.setting-chip[data-key="misc.mariomon"]');
+                        const toggleOn = document.querySelector('.setting-row[data-key="misc.mariomon"] .setting-toggle-option.active:not(.off)');
                         const opt = document.querySelector('.setting-row[data-key="misc.active_region"] option[value="mushroom_kingdom"]');
                         const sel = opt && opt.closest('select');
                         return Boolean(
-                            chip && chip.classList.contains('active')
-                            && opt && !opt.disabled
+                            toggleOn
+                            && opt && !opt.disabled && !opt.hidden
                             && sel && sel.value === 'mushroom_kingdom'
                         );
                     })()

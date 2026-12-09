@@ -2405,6 +2405,7 @@ let lastChainPct = -1;
 let lastMapCaught = -1;
 let lastMapTotal = -1;
 let lastChainTotal = -1;
+let lastCompletedChains = -1;
 
 function updateMapProgress(nodes, chains, finalTargets) {
   let totalNodes = 0;
@@ -2449,7 +2450,8 @@ function updateMapProgress(nodes, chains, finalTargets) {
     chainsPercent !== lastChainPct ||
     caughtNodes !== lastMapCaught ||
     totalNodes !== lastMapTotal ||
-    totalChains !== lastChainTotal;
+    totalChains !== lastChainTotal ||
+    completedChains !== lastCompletedChains;
   if (!dataChanged) return;
 
   lastMapPct = percent;
@@ -2457,6 +2459,7 @@ function updateMapProgress(nodes, chains, finalTargets) {
   lastMapCaught = caughtNodes;
   lastMapTotal = totalNodes;
   lastChainTotal = totalChains;
+  lastCompletedChains = completedChains;
 
   const pctEl = document.getElementById("map-progress-percent");
   const fillEl = document.getElementById("map-progress-fill");

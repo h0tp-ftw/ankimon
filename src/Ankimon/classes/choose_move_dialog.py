@@ -1,12 +1,33 @@
 from functools import partial
 
-from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel
-from PyQt6.QtGui import QFont, QShortcut, QKeySequence
+from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame, QLabel
+from PyQt6.QtGui import QFont, QPixmap, QShortcut, QKeySequence
 from PyQt6.QtCore import Qt, QEvent, QTimer
 
 from ..functions.pokedex_functions import find_details_move
 from ..move_names import format_move_name, format_move_description
+from ..resources import addon_dir
+from ..utils import load_custom_font
 import random
+
+
+def _is_mariomon_move_ui() -> bool:
+    """Return True when the active battle/companion uses the Mariomon UI."""
+    try:
+        from ..services import services
+
+        tracker = getattr(services, "ankimon_tracker_obj", None)
+        scene = str(getattr(tracker, "battlescene_file", "") or "")
+        if scene.startswith("mariomon_"):
+            return True
+        settings = getattr(services, "settings", None)
+        main_pkmn = getattr(services, "main_pokemon", None)
+        pid = int(getattr(main_pkmn, "id", 0) or 0)
+        if settings is not None and settings.get("misc.mariomon", False) and 20001 <= pid <= 20162:
+            return True
+    except Exception:
+        pass
+    return False
 
 
 # Digit selection exists only for Key_1..Key_9, so one range bounds both the
@@ -36,6 +57,8 @@ class MoveSelectionDialog(QDialog):
         self.selected_move = None
         self.mainpokemon_attacks = list(mainpokemon_attacks)
         self.current_selection = 0
+        self._mariomon_ui = _is_mariomon_move_ui() and bool(self.mainpokemon_attacks)
+        self._move_details = []
 
         # Close on the next event-loop turn so a controller's synchronous
         # press/release pair finishes before exec() returns to the presenter.
@@ -44,6 +67,14 @@ class MoveSelectionDialog(QDialog):
         self._accept_timer.setSingleShot(True)
         self._accept_timer.timeout.connect(self.accept)
 
+        self.move_labels = []
+        if self._mariomon_ui:
+            self._build_mariomon_layout()
+        else:
+            self._build_default_layout()
+        self.update_highlight()
+
+    def _build_default_layout(self):
         layout = QVBoxLayout(self)
         if self.mainpokemon_attacks:
             title = ("Press a number or click to select a move.\n"
@@ -58,7 +89,6 @@ class MoveSelectionDialog(QDialog):
         title_label.setFont(QFont("Arial", 14, QFont.Weight.Bold))
         layout.addWidget(title_label)
 
-        self.move_labels = []
         for index, move in enumerate(self.mainpokemon_attacks):
             if index < DIGIT_SHORTCUT_COUNT:
                 shortcut = QShortcut(QKeySequence(str(index + 1)), self)
@@ -85,10 +115,117 @@ class MoveSelectionDialog(QDialog):
             move_label.installEventFilter(self)
             layout.addWidget(move_label)
             self.move_labels.append(move_label)
-        self.update_highlight()
+
+    def _build_mariomon_layout(self):
+        self.setWindowTitle("Select a Move")
+        self.resize(560, 170)
+        self.setStyleSheet(
+            "QDialog { background-color: #384048; }"
+            "QFrame#mariomonPanel { background-color: #F8F8F8; border: 4px solid #8E7AE6; border-radius: 4px; }"
+        )
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(6)
+
+        moves_panel = QFrame(self)
+        moves_panel.setObjectName("mariomonPanel")
+        grid = QGridLayout(moves_panel)
+        grid.setContentsMargins(14, 12, 14, 12)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+
+        move_font = load_custom_font(28, 1)
+        for index, move in enumerate(self.mainpokemon_attacks):
+            if index < DIGIT_SHORTCUT_COUNT:
+                shortcut = QShortcut(QKeySequence(str(index + 1)), self)
+                shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+                shortcut.setAutoRepeat(False)
+                shortcut.activated.connect(partial(self.select_move, index))
+
+            move_detail = find_details_move(move) or {}
+            move_name = format_move_name(move_detail.get("name", move))
+            short_desc = format_move_description(move, move_detail.get("shortDesc", ""))
+            long_desc = format_move_description(move, move_detail.get("desc", "No description available"))
+            self._move_details.append(
+                {
+                    "name": move_name,
+                    "type": str(move_detail.get("type") or "Normal"),
+                    "power": move_detail.get("basePower", "—"),
+                    "short": short_desc,
+                }
+            )
+            lbl = QLabel(f"  {move_name}")
+            lbl.setFont(move_font)
+            lbl.setToolTip(long_desc)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            lbl.installEventFilter(self)
+            grid.addWidget(lbl, index // 2, index % 2)
+            self.move_labels.append(lbl)
+
+        info_panel = QFrame(self)
+        info_panel.setObjectName("mariomonPanel")
+        info_panel.setMinimumWidth(195)
+        info_layout = QVBoxLayout(info_panel)
+        info_layout.setContentsMargins(12, 10, 12, 10)
+        info_layout.setSpacing(6)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
+        self._info_type_icon = QLabel(info_panel)
+        self._info_type_icon.setFixedHeight(22)
+        self._info_pwr_label = QLabel("PWR —", info_panel)
+        self._info_pwr_label.setFont(load_custom_font(26, 1))
+        self._info_pwr_label.setStyleSheet("color: #384048; background: transparent;")
+        top_row.addWidget(self._info_type_icon)
+        top_row.addWidget(self._info_pwr_label, 1)
+
+        self._info_type_label = QLabel("TYPE/Normal", info_panel)
+        self._info_type_label.setFont(load_custom_font(26, 1))
+        self._info_type_label.setStyleSheet("color: #384048; background: transparent;")
+
+        self._info_desc_label = QLabel("", info_panel)
+        self._info_desc_label.setFont(QFont("Arial", 9))
+        self._info_desc_label.setWordWrap(True)
+        self._info_desc_label.setStyleSheet("color: #5C6370; background: transparent;")
+
+        info_layout.addLayout(top_row)
+        info_layout.addWidget(self._info_type_label)
+        info_layout.addWidget(self._info_desc_label, 1)
+
+        outer.addWidget(moves_panel, 3)
+        outer.addWidget(info_panel, 2)
 
     def update_highlight(self):
         """Highlight the currently selected move using the active Qt palette."""
+        if self._mariomon_ui:
+            for i, label in enumerate(self.move_labels):
+                name = self._move_details[i]["name"] if i < len(self._move_details) else ""
+                if i == self.current_selection:
+                    label.setText(f"▶ {name}")
+                    label.setStyleSheet(
+                        "color: #1F242D; background-color: #EAE4FF; border-radius: 3px; padding: 4px 6px;"
+                    )
+                else:
+                    label.setText(f"  {name}")
+                    label.setStyleSheet(
+                        "color: #384048; background-color: transparent; padding: 4px 6px;"
+                    )
+            if 0 <= self.current_selection < len(self._move_details):
+                det = self._move_details[self.current_selection]
+                pwr = det["power"] if det["power"] not in (None, 0, "") else "—"
+                self._info_pwr_label.setText(f"PWR {pwr}")
+                self._info_type_label.setText(f"TYPE/{det['type']}")
+                self._info_desc_label.setText(det["short"])
+                icon_file = addon_dir / "addon_sprites" / "Types" / "mariomon" / f"{det['type'].lower()}.png"
+                if icon_file.is_file():
+                    pix = QPixmap(str(icon_file)).scaledToHeight(
+                        20, Qt.TransformationMode.FastTransformation
+                    )
+                    self._info_type_icon.setPixmap(pix)
+                else:
+                    self._info_type_icon.clear()
+            return
         for i, label in enumerate(self.move_labels):
             if i == self.current_selection:
                 label.setStyleSheet("border: 2px solid palette(highlight); border-radius: 4px; "
@@ -134,10 +271,26 @@ class MoveSelectionDialog(QDialog):
         if self.selected_move is not None:
             return True
         if key == Qt.Key.Key_Up:
-            self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
+            if self._mariomon_ui and len(self.mainpokemon_attacks) > 2:
+                target = self.current_selection - 2
+                self.current_selection = target if target >= 0 else self.current_selection
+            else:
+                self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
             self.update_highlight()
             return True
         if key == Qt.Key.Key_Down:
+            if self._mariomon_ui and len(self.mainpokemon_attacks) > 2:
+                target = self.current_selection + 2
+                self.current_selection = target if target < len(self.mainpokemon_attacks) else self.current_selection
+            else:
+                self.current_selection = (self.current_selection + 1) % len(self.mainpokemon_attacks)
+            self.update_highlight()
+            return True
+        if self._mariomon_ui and key == Qt.Key.Key_Left:
+            self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
+            self.update_highlight()
+            return True
+        if self._mariomon_ui and key == Qt.Key.Key_Right:
             self.current_selection = (self.current_selection + 1) % len(self.mainpokemon_attacks)
             self.update_highlight()
             return True
@@ -158,7 +311,12 @@ class MoveSelectionDialog(QDialog):
             super().keyPressEvent(event)
         elif event.modifiers() & CHORD_MODIFIERS:
             event.ignore()
-        elif event.isAutoRepeat() and event.key() not in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+        elif event.isAutoRepeat() and event.key() not in (
+            Qt.Key.Key_Up,
+            Qt.Key.Key_Down,
+            Qt.Key.Key_Left,
+            Qt.Key.Key_Right,
+        ):
             event.accept()
         elif self.handle_navigation_key(event.key()):
             event.accept()

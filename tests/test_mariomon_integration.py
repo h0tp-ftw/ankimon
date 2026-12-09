@@ -92,7 +92,8 @@ def test_default_flag_and_schema():
     schema_src = (ANKIMON_DIR / "ankimon_items_web" / "settings_schema.py").read_text(
         "utf-8"
     )
-    assert '("misc.mariomon", "Mariomon")' in schema_src
+    assert '"Pokémon Generations"' in schema_src
+    assert '"key": "misc.mariomon"' in schema_src
 
 
 def test_data_files_and_moves_integrity():
@@ -709,6 +710,16 @@ def test_mushroom_kingdom_region_boost_and_badges():
     assert any(
         opt.get("value") == "mushroom_kingdom" for opt in schema.ACTIVE_REGION_OPTIONS
     )
+    gen_group = next(g for g in schema.GROUPS if g["label"] == "Generations")
+    assert gen_group["chip_group"]["label"] == "Pokémon Generations"
+    assert [k for k, _ in gen_group["chip_group"]["keys"]] == [
+        f"misc.gen{i}" for i in range(1, 10)
+    ]
+    assert any(
+        s.get("key") == "misc.mariomon"
+        for sub in gen_group.get("subgroups", [])
+        for s in sub.get("settings", [])
+    )
 
     ankidex_data = importlib.import_module("Ankimon.ankidex.ankidex_data")
     orig_ef_settings = ef.settings_obj
@@ -835,7 +846,8 @@ def test_mariomon_metadata_ankidex_and_disable_sync():
     out_off, adj_off = schema.validate_and_clamp(
         {"misc.mariomon": False, "misc.active_region": "mushroom_kingdom"}
     )
-    assert out_off["misc.active_region"] is None
+    assert out_off["misc.active_region"] == "mushroom_kingdom"
+    assert out_off["misc.mariomon"] is True
     assert adj_off
 
     out_on, adj_on = schema.validate_and_clamp(
@@ -3310,6 +3322,17 @@ def test_coderabbit_pr1105_fixes():
         # Tier 4 checks
         tw_win_src = (ANKIMON_DIR / "pyobj" / "test_window.py").read_text("utf-8")
         assert "_enemy_is_mariomon" in tw_win_src
+        assert "_current_battle_ui_path" in tw_win_src
+        assert "_draw_mariomon_text" in tw_win_src
+        assert "shadow_color" in (ANKIMON_DIR / "functions" / "drawing_utils.py").read_text("utf-8")
+        assert (
+            ANKIMON_DIR / "addon_sprites" / "battle_scenes" / "mariomon_battle_ui.png"
+        ).is_file()
+        assert (
+            ANKIMON_DIR / "addon_sprites" / "battle_scenes" / "mariomon_font.json"
+        ).is_file()
+        cm_src = (ANKIMON_DIR / "classes" / "choose_move_dialog.py").read_text("utf-8")
+        assert "_is_mariomon_move_ui" in cm_src and "_build_mariomon_layout" in cm_src
         rui_src = (ANKIMON_DIR / "reviewer_ui.py").read_text("utf-8")
         assert "You only catch a {noun} once it's fainted!" in rui_src
         assert "Wild {noun} has to be fainted to defeat it!" in rui_src

@@ -735,10 +735,6 @@
         );
         if (!sel) return;
         const mariomonOn = !!getSettingValue('misc.mariomon');
-        const marioOpt = Array.from(sel.options).find((o) => o.value === 'mushroom_kingdom');
-        if (marioOpt) {
-            marioOpt.disabled = !mariomonOn;
-        }
         if (!mariomonOn && getSettingValue('misc.active_region') === 'mushroom_kingdom') {
             sel.value = '__null__';
             setEdit('misc.active_region', null);
@@ -751,20 +747,32 @@
         const sel = document.createElement('select');
         sel.className = 'setting-select';
         const current = currentValue(setting);
-        const mariomonOn = !!getSettingValue('misc.mariomon');
         (setting.options || []).forEach((opt, i) => {
             const o = document.createElement('option');
             o.value = (opt.value === null || opt.value === undefined) ? '__null__' : String(opt.value);
             o.textContent = opt.label;
-            if (setting.key === 'misc.active_region' && opt.value === 'mushroom_kingdom') {
-                o.disabled = !mariomonOn;
-            }
             if (opt.value === current) o.selected = true;
             sel.appendChild(o);
         });
         sel.addEventListener('change', () => {
             const raw = sel.value === '__null__' ? null : sel.value;
             setEdit(setting.key, raw);
+            if (
+                setting.key === 'misc.active_region'
+                && raw === 'mushroom_kingdom'
+                && !getSettingValue('misc.mariomon')
+            ) {
+                setEdit('misc.mariomon', true);
+                refreshBooleanControl('misc.mariomon');
+                syncWishlistMariomonLabels();
+                if (!state.mariomonSpritesPresent) {
+                    showToast(
+                        "Mariomon sprites aren't installed yet — save settings to download them from ankimon-sprites#5.",
+                        false,
+                        true
+                    );
+                }
+            }
             updateDirtyUI();
             markRowDirty(setting.key);
         });

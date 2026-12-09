@@ -761,7 +761,9 @@ class SettingsWindow(QMainWindow):
         should_reset = False
         for i in range(combo.count()):
             val = combo.itemData(i)
-            if val in region_to_gen:
+            if val == "mushroom_kingdom":
+                model.item(i).setEnabled(True)
+            elif val in region_to_gen:
                 is_gen_enabled = self._gen_enabled_in_ui(region_to_gen[val])
                 model.item(i).setEnabled(is_gen_enabled)
                 if not is_gen_enabled and val == current_region:
@@ -921,6 +923,12 @@ class SettingsWindow(QMainWindow):
                 "Settings Adjusted",
                 f"Some values were adjusted to stay within fair play bounds:\n\n{adjustment_msg}",
             )
+
+        if (
+            working_config.get("misc.active_region") == "mushroom_kingdom"
+            and not working_config.get("misc.mariomon", False)
+        ):
+            working_config["misc.mariomon"] = True
 
         # Check if all generations are disabled
         fn = getattr(_const_mod, "all_gen_setting_keys", None)

@@ -209,9 +209,9 @@ GROUPS = [
         # The 9 per-generation booleans render as a single chip row instead of
         # 9 separate Enabled/Disabled rows — much faster to scan and toggle.
         "chip_group": {
-            "label": "Enabled Generations",
+            "label": "Pokémon Generations",
             "description": (
-                "Toggle which generations can spawn. Disabled gens are "
+                "Toggle which Pokémon generations can spawn. Disabled gens are "
                 "excluded from the encounter pool entirely; the Active Region "
                 "only biases spawns within the enabled set."
             ),
@@ -225,9 +225,26 @@ GROUPS = [
                 ("misc.gen7", "Gen 7"),
                 ("misc.gen8", "Gen 8"),
                 ("misc.gen9", "Gen 9"),
-                ("misc.mariomon", "Mariomon"),
             ],
         },
+        "subgroups": [
+            {
+                "label": "Bonus Content",
+                "settings": [
+                    {
+                        "key": "misc.mariomon",
+                        "label": "Mariomon (Experimental)",
+                        "description": (
+                            "Enable Super Mariomon (v1.5.2) as an opt-in "
+                            "experimental generation and region. Keeping this "
+                            "disabled hides Mariomon species, UI tabs, items, "
+                            "and region options."
+                        ),
+                        "type": "boolean",
+                    },
+                ],
+            },
+        ],
     },
     {
         "label": "Mobile Reviews",
@@ -364,9 +381,9 @@ def validate_and_clamp(config, original=None):
     if config.get("misc.active_region") == "mushroom_kingdom" and not config.get(
         "misc.mariomon", False
     ):
-        config["misc.active_region"] = None
+        config["misc.mariomon"] = True
         adjustments.append(
-            "Active Region reset to No Region because Mariomon encounters are disabled."
+            "Enabled Mariomon because Mushroom Kingdom was selected as Active Region."
         )
 
     return config, adjustments
