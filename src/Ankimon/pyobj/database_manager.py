@@ -531,6 +531,21 @@ def find_matching_captured(
     return None
 
 
+SHEDINJA_DEX_ID = 292
+
+
+def is_shedinja(pokemon_id=None, pokemon_name=None) -> bool:
+    """Return True if the species is Shedinja (#292), whose max HP is always 1."""
+    if pokemon_id is not None and not isinstance(pokemon_id, bool):
+        if isinstance(pokemon_id, int) and pokemon_id == SHEDINJA_DEX_ID:
+            return True
+        if isinstance(pokemon_id, str) and pokemon_id.strip() == str(SHEDINJA_DEX_ID):
+            return True
+    if isinstance(pokemon_name, str) and pokemon_name.strip().lower() == "shedinja":
+        return True
+    return False
+
+
 def canonicalize_pokemon_record(
     data: Dict[str, Any], *, allow_legacy_hp: bool = False
 ) -> Dict[str, Any]:
@@ -695,6 +710,8 @@ class AnkimonDB:
             base_stats.get("hp") if isinstance(base_stats, dict) else None
         )
         if base_hp is not None:
+            if is_shedinja(data.get("id"), data.get("name")):
+                return 1
             ev_hp = max(0, cls._hp_integer(ev.get("hp")) or 0)
             iv_hp = cls._hp_integer(iv.get("hp"))
             if iv_hp is None:

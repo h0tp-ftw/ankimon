@@ -731,7 +731,9 @@ class EvoWindow(QWidget):
             iv = pokemon["iv"]
             ev = pokemon["ev"]
             level = pokemon["level"]
-            max_hp = calculate_hp(hp_stat, level, ev, iv)
+            max_hp = calculate_hp(
+                hp_stat, level, ev, iv, pokemon_id=evo_id, pokemon_name=evo_name
+            )
             pokemon.pop("hp", None)
             # Evolving fully heals the Pokemon to its new max HP (Ankimon's
             # long-standing behaviour, kept on purpose).
