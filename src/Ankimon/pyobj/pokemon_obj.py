@@ -5,7 +5,7 @@ import os
 from typing import Optional
 
 from ..services import services
-from .database_manager import canonicalize_pokemon_record
+from .database_manager import canonicalize_pokemon_record, is_shedinja
 
 # NOTE: give_item is imported lazily inside give_back_held_item() (below) rather
 # than here. utils imports pokedex_functions which imports this module, so a
@@ -587,6 +587,8 @@ class PokemonObject:
                 self._battle_stats[key] = value
 
     def calculate_max_hp(self):
+        if is_shedinja(getattr(self, "id", None), getattr(self, "name", None)):
+            return 1
         ev, iv = self.ev.get("hp", 0), self.iv.get("hp", 15)
         hp = (
             10

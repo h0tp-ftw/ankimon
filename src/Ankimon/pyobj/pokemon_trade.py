@@ -191,6 +191,8 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
     hp = (
         AnkimonDB._pokemon_max_hp(
             {
+                "id": pokemon_data.get("id"),
+                "name": pokemon_data.get("name"),
                 "level": level,
                 "base_stats": {"hp": base_stats.get("hp", 1)},
                 "ev": ev,
@@ -2452,7 +2454,12 @@ class PokemonTrade:
                 "attacks": attacks,
                 "growth_rate": get_growth_rate(details["species_id"]),
                 "current_hp": self.calculate_max_hp(
-                    details["baseStats"]["hp"], level, ev_stats, iv_stats
+                    details["baseStats"]["hp"],
+                    level,
+                    ev_stats,
+                    iv_stats,
+                    pokemon_id=pokemon_id,
+                    pokemon_name=details["name"],
                 ),
                 "base_experience": base_experience,
                 "friendship": 0,
@@ -2474,7 +2481,13 @@ class PokemonTrade:
                 message="An error occurred while processing the trade.",
             )
 
-    def calculate_max_hp(self, base_hp, level, ev, iv):
+    def calculate_max_hp(
+        self, base_hp, level, ev, iv, pokemon_id=None, pokemon_name=None
+    ):
+        from .database_manager import is_shedinja
+
+        if is_shedinja(pokemon_id, pokemon_name):
+            return 1
         ev_value = ev["hp"] / 4
         iv_value = iv["hp"]
         return int((((2 * base_hp + iv_value + ev_value) * level) / 100) + level + 10)
