@@ -397,6 +397,7 @@ class SettingsWindow(QMainWindow):
                     "Always Catch: Legendary",
                     "Always Catch: Mythical",
                     "Always Catch: Ultra Beast",
+                    "Always Catch: Paradox",
                     "Always Catch: Starter",
                     "Always Catch: Mega Evolution",
                     "Always Catch: Gigantamax",
