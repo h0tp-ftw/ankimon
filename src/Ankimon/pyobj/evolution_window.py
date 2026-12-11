@@ -31,6 +31,7 @@ from ..functions.pokedex_functions import (
     evolution_time_allows,
     get_base_experience,
     get_growth_rate,
+    get_pretty_name_for_name,
     return_name_for_id,
     search_pokedex,
 )
@@ -534,6 +535,12 @@ class EvoWindow(QWidget):
         # Update mainpokemon_evolution and handle evolution logic
         prevo_name = return_name_for_id(prevo_id)
         evo_name = return_name_for_id(evo_id)
+        try:
+            _is_mariomon_evo = 20001 <= int(prevo_id) <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _is_mariomon_evo = False
+        _evo_noun = "Mariomon" if _is_mariomon_evo else "Pokémon"
+        self.setWindowTitle(f"Your {_evo_noun} is about to Evolve")
 
         # Check if sprites should be shown
         show_sprites = self._should_show_sprites()
@@ -560,20 +567,20 @@ class EvoWindow(QWidget):
         painter.setFont(font)
         painter.setPen(QPen(QColor(255, 255, 255)))
         painter.drawText(
-            150, 35, f"{prevo_name.capitalize()} is evolving to {evo_name.capitalize()}"
+            150, 35, f"{get_pretty_name_for_name(prevo_name)} is evolving to {get_pretty_name_for_name(evo_name)}"
         )
         painter.drawText(
-            95, 430, "Choose to evolve your Pokémon, or cancel to keep it as is"
+            95, 430, f"Choose to evolve your {_evo_noun}, or cancel to keep it as is"
         )
         painter.end()
         self._evolution_instruction = (
             95,
             430,
-            "Choose to evolve your Pokémon, or cancel to keep it as is",
+            f"Choose to evolve your {_evo_noun}, or cancel to keep it as is",
         )
 
         # Create buttons for catching and killing the Pokémon
-        evolve_button = QPushButton("Evolve Pokémon")
+        evolve_button = QPushButton(f"Evolve {_evo_noun}")
         dont_evolve_button = QPushButton("Cancel Evolution")
         request = self._display_request
         qconnect(
@@ -1019,7 +1026,7 @@ class EvoWindow(QWidget):
 
             self.logger.log_and_showinfo(
                 "info",
-                f"Evolution rejected for {prevo_name}. You can still evolve it anytime from the Pokémon PC.",
+                f"Evolution rejected for {prevo_name}. You can still evolve it anytime from the Ankimon PC.",
             )
             self.close()
 

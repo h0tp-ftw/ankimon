@@ -5,6 +5,23 @@ so users see the same groups in the same order, but exposed as data so the
 web shell can render it.
 """
 
+
+def _gen_setting_keys():
+    # settings_schema.py is sometimes loaded standalone via spec_from_file_location
+    # in tests with no parent package; keep the const import lazy and guarded.
+    if __package__:
+        try:
+            from .. import const as _const_mod
+
+            fn = getattr(_const_mod, "all_gen_setting_keys", None)
+            keys = fn() if callable(fn) else None
+            if isinstance(keys, list) and keys:
+                return keys
+        except Exception:
+            pass
+    return [f"misc.gen{i}" for i in range(1, 10)] + ["misc.mariomon"]
+
+
 # Two-level group structure. Each group has a friendly-name list of settings
 # (matched against lang/setting_name.json) and optional subgroups.
 GROUPS = [
@@ -159,7 +176,7 @@ GROUPS = [
                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                 ("gui.hud_pokemon_name", "Pokémon Name"),
                 ("gui.hud_status_badge", "Status Badge"),
-                ("gui.hud_owned_indicator", "Pokéball Icon"),
+                ("gui.hud_owned_indicator", "Pokéball / Cap Icon"),
                 ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
                 ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
                 ("gui.reviewer_text_message_box", "Battle Log"),
@@ -193,9 +210,9 @@ GROUPS = [
         # The 9 per-generation booleans render as a single chip row instead of
         # 9 separate Enabled/Disabled rows — much faster to scan and toggle.
         "chip_group": {
-            "label": "Enabled Generations",
+            "label": "Pokémon Generations",
             "description": (
-                "Toggle which generations can spawn. Disabled gens are "
+                "Toggle which Pokémon generations can spawn. Disabled gens are "
                 "excluded from the encounter pool entirely; the Active Region "
                 "only biases spawns within the enabled set."
             ),
@@ -211,6 +228,24 @@ GROUPS = [
                 ("misc.gen9", "Gen 9"),
             ],
         },
+        "subgroups": [
+            {
+                "label": "Bonus Content",
+                "settings": [
+                    {
+                        "key": "misc.mariomon",
+                        "label": "Mariomon (Experimental)",
+                        "description": (
+                            "Enable Super Mariomon (v1.5.2) as an opt-in "
+                            "experimental generation and region. Keeping this "
+                            "disabled hides Mariomon species, UI tabs, items, "
+                            "and region options."
+                        ),
+                        "type": "boolean",
+                    },
+                ],
+            },
+        ],
     },
     {
         "label": "Mobile Reviews",
@@ -283,6 +318,7 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "galar", "label": "Galar (Gen 8)"},
     {"value": "hisui", "label": "Hisui (Gen 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
+    {"value": "mushroom_kingdom", "label": "Mushroom Kingdom (Mariomon)"},
 ]
 
 
@@ -329,6 +365,27 @@ def validate_and_clamp(config, original=None):
                     f"Reward Amount adjusted to {new_amt}¥ (range 10–2000)."
                 )
             config["trainer.cash_reward_amount"] = new_amt
+
+    gen_keys = _gen_setting_keys()
+    if any(k in config for k in gen_keys) and all(
+        config.get(k, original.get(k, k != "misc.mariomon")) is False for k in gen_keys
+    ):
+        for k in gen_keys:
+            if k in config or k in original:
+                config[k] = original.get(k, k != "misc.mariomon")
+        if all(config.get(k, False) is False for k in gen_keys):
+            config["misc.gen1"] = True
+        adjustments.append(
+            "At least one generation must remain enabled. Reverted generation toggles."
+        )
+
+    if config.get("misc.active_region") == "mushroom_kingdom" and not config.get(
+        "misc.mariomon", False
+    ):
+        config["misc.mariomon"] = True
+        adjustments.append(
+            "Enabled Mariomon because Mushroom Kingdom was selected as Active Region."
+        )
 
     return config, adjustments
 

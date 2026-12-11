@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime
 import random
 import csv
 import time
@@ -43,11 +44,16 @@ from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.ev_items import (
-    VITAMINS, WINGS, MOCHI, CANDIES, FRESH_START_MOCHI, apply_ev_item,
+    BEANS, CANDIES, FRESH_START_MOCHI, MOCHI, VITAMINS, WINGS, apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
-from ..utils import get_item_sprite_path, play_effect_sound, is_alive
+from ..utils import (
+    _MARIOMON_BUNDLED_ITEMS,
+    get_item_sprite_path,
+    is_alive,
+    play_effect_sound,
+)
 from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
@@ -93,10 +99,10 @@ class ItemWindow(QWidget):
             "plume-fossil": 566,
         }
 
-        # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
+        # Vitamins/beans/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"
         # branch below.
-        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
+        self.ev_items = set(VITAMINS) | set(BEANS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
 
         self.pokeball_chances = {
             "dive-ball": 11,  # Increased chance when fishing or underwater
@@ -117,12 +123,30 @@ class ItemWindow(QWidget):
             "smoke-ball": 1,  # Used to flee from wild battles, no catch chance
             "timer-ball": 13,  # Higher chance the longer the battle goes
             "ultra-ball": 13,  # Increased catch rate (original was 10, now 13)
+            # Mariomon Capture Caps
+            "plumber-cap": 8,
+            "baseball-cap": 12,
+            "helmet-cap": 13,
+            "crown-cap": 100,
+            "employee-cap": 8,
+            "chef-cap": 12,
+            "pirate-cap": 12,
+            "party-cap": 12,
+            "scuba-cap": 11,
+            "fedora-cap": 11,
+            "sombrero-cap": 13,
+            "football-cap": 13,
+            "cowboy-cap": 12,
+            "top-cap": 12,
+            "explorer-cap": 10,
+            "legacy-cap": 12,
         }
 
         self.escape_items = {
             "poke-doll": True,
             "smoke-ball": True,
             "fluffy-tail": True,
+            "warp-pipe": True,
         }
 
         self.evolution_items = set()
@@ -142,7 +166,9 @@ class ItemWindow(QWidget):
         # Add dropdown menu for generation filtering
         self.category = QComboBox()
         self.category.addItem("All")
-        self.category.addItems(["Fossils", "TMs and HMs", "Heal", "Evolution Items"])
+        self.category.addItems(
+            ["Fossils", "TMs and HMs", "Heal", "Evolution Items", "Poké Balls / Caps"]
+        )
         self.category.currentIndexChanged.connect(self.filter_items)
 
         # Add widgets to layout
@@ -416,7 +442,12 @@ class ItemWindow(QWidget):
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
         elif item_name in self.pokeball_chances:
-            use_item_button = QPushButton("Try catching wild Pokemon")
+            _catch_label = (
+                "Try catching wild Mariomon"
+                if item_name.endswith("-cap")
+                else "Try catching wild Pokemon"
+            )
+            use_item_button = QPushButton(_catch_label)
             use_item_button.clicked.connect(lambda: self.Handle_Pokeball(item_name))
         elif item_type == "TM":
             use_item_button = QLabel()
@@ -516,8 +547,13 @@ class ItemWindow(QWidget):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
-                self.Handle_Pokeball(name)
-                return {"ok": True, "message": f"Threw {name}."}
+                target_name = getattr(self.enemy_pokemon, "name", "Pokémon")
+                if self.Handle_Pokeball(name):
+                    return {"ok": True, "message": f"Caught {target_name} with {name}!"}
+                return {
+                    "ok": False,
+                    "message": f"Could not catch {target_name} with {name}.",
+                }
             if name in self.evolution_items:
                 self._prompt_and_check_evo_item(name)
                 return {"ok": True, "message": ""}
@@ -666,22 +702,69 @@ class ItemWindow(QWidget):
             self._item_action_in_progress = False
 
     def modified_pokeball_chances(self, item_name: str, catch_chance: int):
-        # Adjust catch chance based on Pokémon type and Poké Ball
-        if item_name == "net-ball" and (
-            "water" in self.enemy_pokemon.type or "bug" in self.enemy_pokemon.type
+        # Adjust catch chance based on Pokémon type, combat state, and Poké Ball / Capture Cap
+        enemy = getattr(self, "enemy_pokemon", None)
+        enemy_types = {str(t).lower() for t in (getattr(enemy, "type", None) or [])}
+        bonus_reason = None
+
+        if item_name in ("net-ball", "pirate-cap") and (
+            "water" in enemy_types or "bug" in enemy_types
         ):
-            catch_chance += 10  # Additional 10% for Water or Bug-type Pokémon
-            self.logger.log(
-                "game", f"{item_name} gets a bonus for Water/Bug-type Pokémon!"
-            )
+            bonus_reason = "Water/Bug-type Pokémon!"
+        elif item_name == "iron-ball" and "steel" in enemy_types:
+            bonus_reason = "Steel-type Pokémon!"
+        elif item_name in ("dive-ball", "scuba-cap") and "water" in enemy_types:
+            bonus_reason = "Water-type Pokémon!"
+        elif (
+            item_name == "party-cap"
+            and enemy is not None
+            and (getattr(enemy, "level", 100) or 100) <= 30
+        ):
+            bonus_reason = "lower-leveled Pokémon (Lv <= 30)!"
+        elif item_name == "fedora-cap" and (
+            "dark" in enemy_types
+            or "ghost" in enemy_types
+            or datetime.now().hour >= 20
+            or datetime.now().hour < 6
+        ):
+            bonus_reason = "Dark/Ghost-type or nighttime encounter!"
+        elif item_name == "football-cap" and enemy is not None:
+            hp = getattr(enemy, "hp", 0) or 0
+            max_hp = getattr(enemy, "max_hp", 0) or 0
+            if max_hp > 0 and hp >= max_hp:
+                bonus_reason = "opening-turn full-HP target!"
+        elif item_name == "sombrero-cap" and enemy is not None:
+            hp = getattr(enemy, "hp", 0) or 0
+            max_hp = getattr(enemy, "max_hp", 0) or 0
+            if max_hp > 0 and hp <= max_hp * 0.5:
+                bonus_reason = "worn-down target (<= 50% HP)!"
+        elif item_name == "cowboy-cap" and enemy is not None:
+            enemy_id = getattr(enemy, "id", None)
+            db = getattr(services, "db", None)
+            if db is not None and enemy_id is not None:
+                try:
+                    owned_ids = db.get_all_pokemon_ids()
+                    if isinstance(owned_ids, (set, list, tuple, frozenset)) and int(
+                        enemy_id
+                    ) in {int(x) for x in owned_ids}:
+                        bonus_reason = "previously recruited species!"
+                except Exception:
+                    pass
+        elif item_name == "explorer-cap" and (
+            "rock" in enemy_types or "ground" in enemy_types
+        ):
+            bonus_reason = "Rock/Ground-type Pokémon!"
+        elif item_name == "legacy-cap" and enemy is not None:
+            try:
+                if int(getattr(enemy, "id", 0) or 0) >= 20001:
+                    bonus_reason = "Mariomon species!"
+            except (TypeError, ValueError):
+                pass
 
-        elif item_name == "iron-ball" and "steel" in self.enemy_pokemon.type:
-            catch_chance += 10  # Additional 10% for Steel-type Pokémon
-            self.logger.log("game", f"{item_name} gets a bonus for Steel-type Pokémon!")
-
-        elif item_name == "dive-ball" and "water" in self.enemy_pokemon.type:
-            catch_chance += 10  # Additional 10% for Water-type Pokémon
-            self.logger.log("game", f"{item_name} gets a bonus for Water-type Pokémon!")
+        if bonus_reason:
+            catch_chance += 10
+            if getattr(self, "logger", None) is not None:
+                self.logger.log("game", f"{item_name} gets a bonus for {bonus_reason}")
 
         return catch_chance
 
@@ -777,29 +860,104 @@ class ItemWindow(QWidget):
         )
         return True
 
-    def Handle_Pokeball(self, item_name: str):
-        # Check if the item exists in the pokeball chances
-        if item_name in self.pokeball_chances:
+    def Handle_Pokeball(self, item_name: str) -> bool:
+        """Consume one ball/cap and attempt to recruit the active wild encounter."""
+        is_cap = str(item_name or "").endswith("-cap")
+        if item_name not in self.pokeball_chances:
+            kind_label = "Capture Cap" if is_cap else "Poké Ball"
+            self.logger.log_and_showinfo(
+                "error", f"{item_name} is not a valid {kind_label}!"
+            )
+            return False
+
+        if self._item_action_in_progress:
+            return False
+
+        tracker = services.tracker
+        db = services.db
+        enemy = getattr(self, "enemy_pokemon", None)
+        if enemy is None or tracker is None or db is None:
+            self.logger.log_and_showinfo(
+                "error", "No active encounter is available to catch."
+            )
+            return False
+
+        try:
+            _enemy_pid = int(getattr(enemy, "id", 0) or 0)
+            enemy_is_mariomon = 20001 <= _enemy_pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            enemy_is_mariomon = False
+        enemy_noun = "Mariomon" if (enemy_is_mariomon or is_cap) else "Pokémon"
+
+        if getattr(tracker, "caught", 0) > 0:
+            self.logger.log_and_showinfo(
+                "info", f"This wild {enemy_noun} was already caught."
+            )
+            return False
+
+        from ..functions.encounter_functions import catch_pokemon, new_pokemon
+        from ..battle_loop import _resolve_main_faint_for_enemy
+
+        self._item_action_in_progress = True
+        try:
+            item = db.get_item(item_name)
+            if not item or not self._consume_one(item_name):
+                return False
+
             catch_chance = self.pokeball_chances[item_name]
             catch_chance = self.modified_pokeball_chances(item_name, catch_chance)
 
-            # Simulate catching the Pokémon based on the catch chance
             if random.randint(1, 100) <= catch_chance:
-                # Pokémon caught successfully
+                caught_before = getattr(tracker, "caught", 0)
+                target_name = getattr(enemy, "name", "Pokémon")
+                try:
+                    catch_pokemon(
+                        enemy,
+                        tracker,
+                        logger=self.logger,
+                        achievements=self.achievements,
+                    )
+                    _resolve_main_faint_for_enemy(self.main_pokemon, enemy)
+                except Exception as exc:
+                    if getattr(tracker, "caught", 0) == caught_before:
+                        try:
+                            db.refund_item(item)
+                        except Exception as refund_exc:
+                            self.logger.log(
+                                "error",
+                                f"Could not return {item_name} after catch failure: {refund_exc}",
+                            )
+                    self.logger.log("error", f"Could not catch with {item_name}: {exc}")
+                    self._refresh_bag()
+                    return False
+
+                try:
+                    new_pokemon(
+                        enemy,
+                        services.test_window,
+                        tracker,
+                        services.reviewer,
+                        update_hud=True,
+                    )
+                except Exception as exc:
+                    self.logger.log(
+                        "warning",
+                        f"Caught with {item_name}, but failed to start next encounter: {exc}",
+                    )
+
+                self._refresh_bag()
                 self.logger.log_and_showinfo(
-                    "info", f"{item_name} successfully caught the Pokémon!"
+                    "info", f"{item_name} successfully caught {target_name}!"
                 )
-                self.delete_item(item_name)  # Delete the Poké Ball after use
-            else:
-                # Pokémon was not caught
-                self.logger.log_and_showinfo(
-                    "info", f"{item_name} failed to catch the Pokémon."
-                )
-                self.delete_item(item_name)  # Still delete the Poké Ball after use
-        else:
+                return True
+
+            self._refresh_bag()
             self.logger.log_and_showinfo(
-                "error", f"{item_name} is not a valid Poké Ball!"
+                "info", f"{item_name} failed to catch the {enemy_noun}."
             )
+            return False
+        finally:
+            self._item_action_in_progress = False
 
     def _refresh_bag(self):
         """Redraw the bag grid, absorbing any failure while doing so.
@@ -943,25 +1101,38 @@ class ItemWindow(QWidget):
             )
             return False
         current_hp = max(0, min(current_hp, max_hp))
-        if current_hp == 0:
+        battle_max = getattr(self.main_pokemon, "battle_max_hp", None)
+        effective_max_hp = (
+            max(max_hp, battle_max)
+            if isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > max_hp
+            else max_hp
+        )
+        start_hp = current_hp
+        if effective_max_hp > max_hp:
+            live_hp = getattr(self.main_pokemon, "current_hp", None)
+            if isinstance(live_hp, int) and not isinstance(live_hp, bool) and live_hp > max_hp:
+                start_hp = min(live_hp, effective_max_hp)
+        if start_hp == 0:
             self.logger.log_and_showinfo(
                 "info", f"{prevo_name} has fainted and cannot use a potion."
             )
             return False
-        if current_hp >= max_hp:
+        if start_hp >= effective_max_hp:
             self.logger.log_and_showinfo("info", f"{prevo_name} is already at full HP.")
             return False
 
-        heal_points = heal_item_amount(item_name, max_hp, flat=heal_points)
-        healed_hp = min(current_hp + heal_points, max_hp)
-        actual_heal = healed_hp - current_hp
+        heal_points = heal_item_amount(item_name, effective_max_hp, flat=heal_points)
+        healed_hp = min(start_hp + heal_points, effective_max_hp)
+        actual_heal = healed_hp - start_hp
         if actual_heal <= 0:
             self.logger.log_and_showinfo("info", f"{prevo_name} cannot be healed.")
             return False
 
         updated = dict(expected)
         updated.pop("hp", None)
-        updated["current_hp"] = healed_hp
+        updated["current_hp"] = min(healed_hp, max_hp)
         try:
             saved = db.consume_item_and_save_main_pokemon(
                 item_name, updated, expected_pokemon_data=expected
@@ -1005,7 +1176,14 @@ class ItemWindow(QWidget):
         if check is False:
             receive_badge(20, achievements)
         self._refresh_bag()
-        play_effect_sound(self.settings_obj, "HpHeal")
+        try:
+            _main_id = int(getattr(self.main_pokemon, "id", 0) or 0)
+            _heal_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS or (
+                20001 <= _main_id <= 20162
+            )
+        except (TypeError, ValueError, OverflowError):
+            _heal_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS
+        play_effect_sound(self.settings_obj, "HpHeal", mariomon=_heal_mariomon)
         self.logger.log_and_showinfo(
             "info", f"{prevo_name} was healed for {actual_heal} HP."
         )
@@ -1143,7 +1321,14 @@ class ItemWindow(QWidget):
         self._refresh_ev_training_state(main, item_name, granted)
         self._refresh_bag()
         try:
-            play_effect_sound(self.settings_obj, "HpHeal")
+            try:
+                _main_id = int(getattr(main, "id", 0) or 0)
+                _ev_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS or (
+                    20001 <= _main_id <= 20162
+                )
+            except (TypeError, ValueError, OverflowError):
+                _ev_mariomon = item_name in _MARIOMON_BUNDLED_ITEMS
+            play_effect_sound(self.settings_obj, "HpHeal", mariomon=_ev_mariomon)
             if item_name == FRESH_START_MOCHI:
                 self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
             elif granted > 0:

@@ -794,6 +794,30 @@
                     sliders.dailyGoal.value = state.daily_goal;
                     sliders.avgCp.value = state.avg_cp;
                     sliders.mainLevel.value = state.main_level;
+
+                    const toggleMariomon = document.getElementById("toggle-mariomon");
+                    const mariomonNote = document.getElementById("mariomon-status-note");
+                    const syncMariomonUi = (enabled) => {
+                        const vCount = state.species_count_vanilla || 1025;
+                        const mCount = state.species_count_mariomon || 1177;
+                        if (mariomonNote) {
+                            mariomonNote.innerText = enabled
+                                ? `${mCount.toLocaleString()} species (includes Mariomon dex denominator)`
+                                : `${vCount.toLocaleString()} vanilla species`;
+                        }
+                    };
+                    if (toggleMariomon) {
+                        toggleMariomon.checked = Boolean(state.mariomon_enabled);
+                        syncMariomonUi(toggleMariomon.checked);
+                        toggleMariomon.addEventListener("change", function() {
+                            const on = toggleMariomon.checked;
+                            if (state.dex_completion_vanilla !== undefined && state.dex_completion_with_mariomon !== undefined) {
+                                sliders.dexCompletion.value = on ? state.dex_completion_with_mariomon : state.dex_completion_vanilla;
+                            }
+                            syncMariomonUi(on);
+                            triggerCalculation();
+                        });
+                    }
                     
                     // Wire up the Reset to Live button
                     const btnReset = document.getElementById("btn-reset");
@@ -806,6 +830,10 @@
                                 sliders.dailyGoal.value = liveState.daily_goal;
                                 sliders.avgCp.value = liveState.avg_cp;
                                 sliders.mainLevel.value = liveState.main_level;
+                                if (toggleMariomon) {
+                                    toggleMariomon.checked = Boolean(liveState.mariomon_enabled);
+                                    syncMariomonUi(toggleMariomon.checked);
+                                }
                                 
                                 if (pitySliders.dry) pitySliders.dry.value = 0;
                                 selectedPityTier = "Ultra";

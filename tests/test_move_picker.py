@@ -139,8 +139,8 @@ def move_picker(qapp):
     sys.modules["Ankimon.functions.pokedex_functions"] = pf
 
     gf = types.ModuleType("Ankimon.functions.gui_functions")
-    gf.type_icon_path = lambda t: _NoIconPath()
-    gf.move_category_path = lambda c: _NoIconPath()
+    gf.type_icon_path = lambda t, **kwargs: _NoIconPath()
+    gf.move_category_path = lambda c, **kwargs: _NoIconPath()
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     ut = types.ModuleType("Ankimon.utils")

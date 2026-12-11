@@ -40,6 +40,7 @@ from ..functions.pokedex_functions import (
     search_pokedex,
 )
 
+from ..functions.badges_functions import get_badge_sprite_path
 from ..functions.pokemon_functions import find_experience_for_level
 
 from ..pyobj.ankimon_tracker import AnkimonTracker
@@ -62,6 +63,8 @@ from ..resources import (
     icon_path,
     battlescene_path,
     battle_ui_path,
+    mariomon_battle_ui_path,
+    mariomon_font_path,
     frontdefault,
     badges_list_path,
     pokedex_image_path,
@@ -216,6 +219,181 @@ class TestWindow(QWidget):
     # the CP/BP tag must be drawn in exactly these colors to blend in.
     _BOX_FILL = QColor(240, 240, 208)
     _BOX_INK = QColor(31, 31, 39)
+    _MARIOMON_BOX_INK = QColor(82, 65, 74)
+    _mariomon_font_data = None
+    _mariomon_glyph_cache = {}
+
+    @classmethod
+    def _get_mariomon_font(cls):
+        if cls._mariomon_font_data is None:
+            import json
+            try:
+                cls._mariomon_font_data = json.loads(
+                    mariomon_font_path.read_text(encoding="utf-8")
+                )
+            except Exception:
+                cls._mariomon_font_data = {"line_height": 14, "glyphs": {}}
+        return cls._mariomon_font_data
+
+    @classmethod
+    def _mariomon_glyph_pixmap(cls, ch, fg_rgba, sh_rgba, scale=2):
+        key = (ch, fg_rgba, sh_rgba, scale)
+        pix = cls._mariomon_glyph_cache.get(key)
+        if pix is not None:
+            return pix
+        glyphs = cls._get_mariomon_font().get("glyphs", {})
+        g = glyphs.get(ch)
+        if not g:
+            return None
+        rows = g.get("rows", [])
+        h = len(rows)
+        w = max([g.get("w", 0)] + [len(r) for r in rows])
+        if w <= 0 or h <= 0:
+            return None
+        from PyQt6.QtGui import QImage
+        img = QImage(w, h, QImage.Format.Format_ARGB32)
+        img.fill(0)
+        fg_c = QColor(*fg_rgba)
+        sh_c = QColor(*sh_rgba)
+        for ry, row in enumerate(rows):
+            for rx, cell in enumerate(row):
+                if cell == "1":
+                    img.setPixelColor(rx, ry, fg_c)
+                elif cell == "2":
+                    img.setPixelColor(rx, ry, sh_c)
+        pix = QPixmap.fromImage(
+            img.scaled(
+                w * scale,
+                h * scale,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            )
+        )
+        cls._mariomon_glyph_cache[key] = pix
+        return pix
+
+    def _measure_mariomon_text(self, text, scale=2):
+        glyphs = self._get_mariomon_font().get("glyphs", {})
+        return sum((glyphs.get(ch) or glyphs.get(" ") or {}).get("w", 5) * scale for ch in text)
+
+    def _draw_mariomon_text(
+        self, painter, x, y, text, fg_rgba=(255, 255, 255, 255), sh_rgba=(82, 65, 74, 255), scale=2
+    ):
+        glyphs = self._get_mariomon_font().get("glyphs", {})
+        if not glyphs or any(ch not in glyphs for ch in text):
+            painter.setPen(QColor(*sh_rgba))
+            painter.drawText(int(x) + 2, int(y) + 2, text)
+            painter.setPen(QColor(*fg_rgba))
+            painter.drawText(int(x), int(y), text)
+            return
+        cx = int(x)
+        top_y = int(y) - 13 * scale
+        for ch in text:
+            g = glyphs[ch]
+            pix = self._mariomon_glyph_pixmap(ch, fg_rgba, sh_rgba, scale)
+            if pix is not None:
+                painter.drawPixmap(cx, top_y, pix)
+            cx += g.get("w", 5) * scale
+
+    def _is_mariomon_battlescene(self):
+        scene_file = getattr(
+            getattr(self, "ankimon_tracker_obj", None), "battlescene_file", ""
+        )
+        return str(scene_file or "").startswith("mariomon_")
+
+    def _current_battle_ui_path(self):
+        return (
+            mariomon_battle_ui_path
+            if self._is_mariomon_battlescene()
+            else battle_ui_path
+        )
+
+    def _hud_font(self, size):
+        lang = 1 if self._is_mariomon_battlescene() else int(self.settings_obj.get("misc.language"))
+        return load_custom_font(size, lang)
+
+    def _draw_hud_text(self, painter, x, y, text):
+        if self._is_mariomon_battlescene():
+            self._draw_mariomon_text(painter, x, y, text)
+        else:
+            painter.setPen(self._BOX_INK)
+            painter.drawText(int(x), int(y), text)
+
+    def _draw_hud_labels(self, painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp):
+        lang = int(self.settings_obj.get("misc.language"))
+        is_mariomon = self._is_mariomon_battlescene()
+        custom_font = self._hud_font(30 if is_mariomon else 26)
+        hp_enemy_text_font = load_custom_font(18, lang)
+
+        painter.setFont(custom_font)
+
+        enemy_name = self._get_display_name(self.enemy_pokemon)
+        main_name = self._get_display_name(self.main_pokemon)
+
+        if self.enemy_pokemon.shiny:
+            enemy_name += " 🌠 "
+
+        if self.main_pokemon.shiny:
+            main_name += " 🌠 "
+
+        self._draw_hud_text(painter, 48, 67, enemy_name)
+        self._draw_hud_text(painter, 326, 200, main_name)
+
+        if is_mariomon:
+            for mon, bx, by, mname in (
+                (self.enemy_pokemon, 48, 67, enemy_name),
+                (self.main_pokemon, 326, 200, main_name),
+            ):
+                gsym = {"M": "♂", "F": "♀"}.get(getattr(mon, "gender", None), "")
+                if gsym:
+                    gcol = (65, 205, 255, 255) if gsym == "♂" else (255, 240, 150, 255)
+                    gx = bx + self._measure_mariomon_text(mname) + 2
+                    self._draw_mariomon_text(painter, gx, by, gsym, fg_rgba=gcol)
+        else:
+            draw_gender_symbols(
+                self.main_pokemon,
+                self.enemy_pokemon,
+                painter,
+                (457, 196),
+                (175, 64),
+            )
+
+        draw_stat_boosts(
+            self.main_pokemon, self.enemy_pokemon, painter, (326, 155), (48, 25)
+        )
+
+        if is_mariomon:
+            self._draw_mariomon_text(painter, 190, 67, f"Lv{self.enemy_pokemon.level}")
+            self._draw_mariomon_text(painter, 472, 199, f"Lv{self.main_pokemon.level}")
+            hp_str = f"{main_hp}/{main_max_hp}"
+            hp_w = self._measure_mariomon_text(hp_str)
+            self._draw_mariomon_text(painter, 517 - hp_w, 238, hp_str)
+        else:
+            self._draw_hud_text(painter, 208, 67, f"{self.enemy_pokemon.level}")
+            self._draw_hud_text(painter, 490, 199, f"{self.main_pokemon.level}")
+            hp_x = 442 if main_hp < 100 else 430
+            max_hp_x = 487 if main_max_hp < 100 else 480
+            self._draw_hud_text(painter, max_hp_x, 238, str(main_max_hp))
+            self._draw_hud_text(painter, hp_x, 238, str(main_hp))
+
+        if not self._is_mariomon_battlescene():
+            painter.setFont(hp_enemy_text_font)
+            enemy_hp_x = 41 if enemy_max_hp < 100 else 40
+            enemy_max_hp_x = 64 if enemy_max_hp < 100 else 56
+            self._draw_hud_text(
+                painter,
+                enemy_hp_x,
+                84 if enemy_max_hp < 100 else 80,
+                str(enemy_hp) + "/",
+            )
+            self._draw_hud_text(
+                painter,
+                enemy_max_hp_x,
+                84 if enemy_max_hp < 100 else 88,
+                str(enemy_max_hp),
+            )
+
+        self._draw_cp_pp(painter)
 
     def _draw_info_tag(self, painter, x, y, w, h):
         """A small pixel-art plaque matching the baked-in info boxes.
@@ -246,6 +424,8 @@ class TestWindow(QWidget):
         fused to the box's bottom border (see _draw_info_tag). Values are
         compacted ("367K") so they can never overflow either box.
         """
+        if self._is_mariomon_battlescene():
+            return
         lang = int(self.settings_obj.get("misc.language"))
         # The player lines live on the box's baked 11px baseline grid (HP bar
         # bottom y=216, baselines y=227/238, box interior floor y=240). The
@@ -397,16 +577,46 @@ class TestWindow(QWidget):
         t = self._MESSAGE_BOX_BORDER_THICKNESS
 
         if self.last_message_text:
-            battle_text_font = load_custom_font(
-                20, int(self.settings_obj.get("misc.language"))
-            )
+            is_mariomon = self._is_mariomon_battlescene()
+            battle_text_font = self._hud_font(26 if is_mariomon else 20)
             painter.setFont(battle_text_font)
-            painter.setPen(QColor(240, 240, 208))
-            painter.drawText(
-                rect.adjusted(t + 8, t + 6, -(t + 8), -(t + 6)),
-                Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap,
-                self.last_message_text,
-            )
+            text_rect = rect.adjusted(t + 8, t + 6, -(t + 8), -(t + 6))
+            flags = Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap
+            if is_mariomon:
+                glyphs = self._get_mariomon_font().get("glyphs", {})
+                if glyphs and all(ch in glyphs or ch == "\n" for ch in self.last_message_text):
+                    max_w = text_rect.width()
+                    lines = []
+                    for para in self.last_message_text.splitlines():
+                        cur = ""
+                        for word in para.split(" "):
+                            cand = f"{cur} {word}".strip() if cur else word
+                            if cur and self._measure_mariomon_text(cand) > max_w:
+                                lines.append(cur)
+                                cur = word
+                            else:
+                                cur = cand
+                        if cur or not lines:
+                            lines.append(cur)
+                    ly = text_rect.top() + 26
+                    for ln in lines[:3]:
+                        self._draw_mariomon_text(
+                            painter,
+                            text_rect.left(),
+                            ly,
+                            ln,
+                            fg_rgba=(255, 255, 255, 255),
+                            sh_rgba=(72, 64, 64, 255),
+                        )
+                        ly += 28
+                else:
+                    painter.setPen(QColor(72, 64, 64))
+                    painter.drawText(text_rect.translated(2, 2), flags, self.last_message_text)
+                    painter.setPen(QColor(255, 255, 255))
+                    painter.drawText(text_rect, flags, self.last_message_text)
+            else:
+                painter.setPen(QColor(240, 240, 208))
+                painter.drawText(text_rect, flags, self.last_message_text)
 
     def _cached_pixmap(self, path):
         """Decode a STATIC scene asset once per window instead of per repaint.
@@ -540,7 +750,7 @@ class TestWindow(QWidget):
     def window_show(self, bckgimage_path, lang_name):
         """Composite the first-encounter frame (background, sprites, HP bars,
         CP/BP, message box) into a pixmap for the Ankimon Window."""
-        pixmap_ui = self._cached_pixmap(battle_ui_path)
+        pixmap_ui = self._cached_pixmap(self._current_battle_ui_path())
 
         # Load the background image
         pixmap_bckg = self._cached_pixmap(bckgimage_path)
@@ -624,64 +834,7 @@ class TestWindow(QWidget):
         painter.setBrush(QColor(58, 155, 220))
         painter.drawRect(366, 246, int(mainpokemon_xp_value), int(mainxp_bar_width))
 
-        # custom font
-        custom_font = load_custom_font(26, int(self.settings_obj.get("misc.language")))
-        hp_enemy_text_font = load_custom_font(
-            18, int(self.settings_obj.get("misc.language"))
-        )
-
-        # Draw the text on top of the image
-        # Adjust the font size as needed
-        painter.setFont(custom_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-
-        enemy_name = self._get_display_name(self.enemy_pokemon)
-        main_name = self._get_display_name(self.main_pokemon)
-
-        if self.enemy_pokemon.shiny:
-            enemy_name += " 🌠 "
-
-        if self.main_pokemon.shiny:
-            main_name += " 🌠 "
-
-        painter.drawText(48, 67, enemy_name)
-        painter.drawText(326, 200, main_name)
-
-        # Drawing the gender of each Pokemon
-        draw_gender_symbols(
-            self.main_pokemon, self.enemy_pokemon, painter, (457, 196), (175, 64)
-        )
-
-        draw_stat_boosts(
-            self.main_pokemon, self.enemy_pokemon, painter, (326, 155), (48, 25)
-        )
-
-        painter.drawText(208, 67, f"{self.enemy_pokemon.level}")
-        # painter.drawText(55, 85, gender_text)
-        painter.drawText(490, 199, f"{self.main_pokemon.level}")
-
-        hp_x = 442 if main_hp < 100 else 430  # Shift left if 3 digits
-        max_hp_x = 487 if main_max_hp < 100 else 480  # Shift left if 3 digits
-
-        painter.drawText(max_hp_x, 238, str(main_max_hp))
-        painter.drawText(hp_x, 238, str(main_hp))
-
-        painter.setFont(hp_enemy_text_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-        enemy_hp_x = 41 if enemy_max_hp < 100 else 40  # Shift left if 3 digits
-        enemy_max_hp_x = 64 if enemy_max_hp < 100 else 56  # Shift left if 3 digits
-        painter.drawText(
-            enemy_hp_x,
-            84 if enemy_max_hp < 100 else 80,
-            str(enemy_hp) + "/",
-        )
-        painter.drawText(
-            enemy_max_hp_x,
-            84 if enemy_max_hp < 100 else 88,
-            str(enemy_max_hp),
-        )
-
-        self._draw_cp_pp(painter)
+        self._draw_hud_labels(painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp)
 
         # Repaint the message box as the topmost layer — see
         # _draw_message_box_layer's docstring for why this is drawn fresh
@@ -728,6 +881,14 @@ class TestWindow(QWidget):
         else:
             hp_color = QColor(110, 218, 163)  # Green
 
+        # Paint dark track behind HP bar in Mariomon HUD so empty portion stays dark
+        if self._is_mariomon_battlescene():
+            painter.save()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(72, 60, 68))
+            painter.drawRect(int(x), int(y), int(w), int(h))
+            painter.restore()
+
         painter.setBrush(hp_color)
         painter.drawRect(int(x), int(y), int(hp_bar_value), int(h))
 
@@ -743,7 +904,7 @@ class TestWindow(QWidget):
         # turn to turn, not the box itself.
         bckgimage_path = battlescene_path / self.ankimon_tracker_obj.battlescene_file
 
-        pixmap_ui = self._cached_pixmap(battle_ui_path)
+        pixmap_ui = self._cached_pixmap(self._current_battle_ui_path())
 
         # Load the background image
         pixmap_bckg = self._cached_pixmap(bckgimage_path)
@@ -838,64 +999,7 @@ class TestWindow(QWidget):
         painter.setBrush(QColor(58, 155, 220))
         painter.drawRect(366, 246, int(mainpokemon_xp_value), int(mainxp_bar_width))
 
-        # custom font
-        custom_font = load_custom_font(26, int(self.settings_obj.get("misc.language")))
-        hp_enemy_text_font = load_custom_font(
-            18, int(self.settings_obj.get("misc.language"))
-        )
-
-        # Draw the text on top of the image
-        # Adjust the font size as needed
-        painter.setFont(custom_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-
-        enemy_name = self._get_display_name(self.enemy_pokemon)
-        main_name = self._get_display_name(self.main_pokemon)
-
-        if self.enemy_pokemon.shiny:
-            enemy_name += " 🌠"  # Green sparkle
-
-        if self.main_pokemon.shiny:
-            main_name += " 🌠"  # Green sparkles
-
-        painter.drawText(48, 67, enemy_name)
-        painter.drawText(326, 200, main_name)
-
-        # Drawing the gender of each Pokemon
-        draw_gender_symbols(
-            self.main_pokemon, self.enemy_pokemon, painter, (457, 196), (175, 64)
-        )
-
-        draw_stat_boosts(
-            self.main_pokemon, self.enemy_pokemon, painter, (326, 155), (48, 25)
-        )
-
-        painter.drawText(208, 67, f"{self.enemy_pokemon.level}")
-        painter.drawText(490, 199, f"{self.main_pokemon.level}")
-
-        hp_x = 442 if main_hp < 100 else 430  # Shift left if 3 digits
-        max_hp_x = 487 if main_max_hp < 100 else 480  # Shift left if 3 digits
-
-        painter.drawText(max_hp_x, 238, str(main_max_hp))
-        painter.drawText(hp_x, 238, str(main_hp))
-
-        # Drawing enemy pokemon hp
-        painter.setFont(hp_enemy_text_font)
-        painter.setPen(QColor(31, 31, 39))  # Text color
-        enemy_hp_x = 41 if enemy_max_hp < 100 else 40  # Shift left if 3 digits
-        enemy_max_hp_x = 64 if enemy_max_hp < 100 else 56  # Shift left if 3 digits
-        painter.drawText(
-            enemy_hp_x,
-            84 if enemy_max_hp < 100 else 80,
-            str(enemy_hp) + "/",
-        )
-        painter.drawText(
-            enemy_max_hp_x,
-            84 if enemy_max_hp < 100 else 88,
-            str(enemy_max_hp),
-        )
-
-        self._draw_cp_pp(painter)
+        self._draw_hud_labels(painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp)
 
         # Repaint the message box as the topmost layer — see
         # _draw_message_box_layer's docstring for why this is drawn fresh
@@ -995,9 +1099,7 @@ class TestWindow(QWidget):
             global badges
 
             bckgimage_path = addon_dir / "addon_sprites" / "starter_screen" / "bg.png"
-            badge_path = (
-                addon_dir / "user_files" / "sprites" / "badges" / f"{badge_number}.png"
-            )
+            badge_path = get_badge_sprite_path(badge_number)
 
             # Load the background image
             pixmap_bckg = QPixmap()
@@ -1148,8 +1250,17 @@ class TestWindow(QWidget):
         nickname_input.setStyleSheet("background-color: rgb(44,44,44);")
         nickname_input.setFixedSize(120, 30)  # Adjust the size as needed
 
-        # Create buttons for catching and killing the Pokémon
-        catch_button = QPushButton(self.translator.translate("catch_button"))
+        try:
+            _enemy_pid = int(getattr(self.enemy_pokemon, "id", 0) or 0)
+            _enemy_is_mariomon = 20001 <= _enemy_pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _enemy_is_mariomon = False
+
+        # Create buttons for catching and killing the Pokémon / Mariomon
+        _catch_text = self.translator.translate("catch_button")
+        if _enemy_is_mariomon:
+            _catch_text = _catch_text.replace("Pokémon", "Mariomon").replace("Pokemon", "Mariomon")
+        catch_button = QPushButton(_catch_text)
         catch_button.setFixedSize(175, 30)  # Adjust the size as needed
         catch_button.setFont(
             QFont("Arial", 12)
@@ -1161,7 +1272,10 @@ class TestWindow(QWidget):
             lambda: self._reset_window_title(self._trigger_catch_pokemon),
         )
 
-        kill_button = QPushButton(self.translator.translate("defeat_button"))
+        _defeat_text = self.translator.translate("defeat_button")
+        if _enemy_is_mariomon:
+            _defeat_text = _defeat_text.replace("Pokémon", "Mariomon").replace("Pokemon", "Mariomon")
+        kill_button = QPushButton(_defeat_text)
         kill_button.setFixedSize(175, 30)  # Adjust the size as needed
         kill_button.setFont(
             QFont("Arial", 12)

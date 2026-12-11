@@ -12,7 +12,7 @@ import re
 from ..services import services
 
 from ..utils import get_all_sprites, POKEMON_NAME_LOOKUP
-from ..resources import trainer_sprites_path
+from ..resources import badges_path as _user_badges_path, trainer_sprites_path
 
 MAX_TEAM_SIZE = 6
 
@@ -122,7 +122,7 @@ _SPRITE_VARIANT = {
     "champion": "Champion", "title": "Title", "kanto": "Kanto", "johto": "Johto",
     "two": "II", "main": "Main", "c": "C", "masters": "Masters", "anime": "Anime",
     "casual": "Casual", "s": "Scarlet", "v": "Violet", "pwt": "PWT",
-    "isekai": "Isekai", "shuffle": "Shuffle",
+    "isekai": "Isekai", "shuffle": "Shuffle", "mariomon": "Mariomon",
 }
 _SPRITE_VKEYS = sorted(_SPRITE_VARIANT, key=len, reverse=True)
 
@@ -154,6 +154,10 @@ _SPRITE_VOCAB = {
     "jessiejames": "Jessie & James", "tateandliza": "Tate & Liza",
     "shadowtriad": "Shadow Triad", "pearlclanmember": "Pearl Clan Member",
     "diamondclanmember": "Diamond Clan Member", "pokemoncenterlady": "Pokémon Center Lady",
+    # Mariomon named trainers
+    "captaintoad": "Captain Toad", "bowserjr": "Bowser Jr.",
+    "donkeykong": "Donkey Kong", "egadd": "Prof. E. Gadd",
+    "mrl": "Mr. L", "rawkhawk": "Rawk Hawk",
     # atomic pieces (compounds above win via longest-match)
     "triathlete": "Triathlete", "biker": "Biker", "runner": "Runner", "swimmer": "Swimmer",
     "trainer": "Trainer", "couple": "Couple", "grunt": "Grunt", "worker": "Worker",
@@ -171,11 +175,16 @@ _SPRITE_FEMALE_ROLES = {
     "cowgirl", "showgirl", "crushgirl", "policewoman", "battlegirl", "aromalady",
     "parasollady", "beautician", "furisodegirl", "fairytalegirl", "schoolgirl",
     "picnicker",
+    # Mariomon trainers
+    "ashley", "daisy", "pauline", "peach", "rosalina", "toadette",
 }
 _SPRITE_MALE_ROLES = {
     "youngster", "gentleman", "blackbelt", "richboy", "cueball", "fisherman",
     "policeman", "cameraman", "ninjaboy", "sailor", "biker", "bugcatcher",
     "burglar", "gambler", "guitarist", "schoolboy",
+    # Mariomon trainers
+    "bowser", "bowserjr", "captaintoad", "donkeykong", "egadd", "kamek",
+    "lakitu", "luigi", "mario", "mrl", "rawkhawk", "toad", "waluigi", "wario",
 }
 
 # (category, keyword substrings) — first match wins; unmatched → "Characters"
@@ -278,6 +287,8 @@ def _describe_sprite(name, roles):
             var = m.group(2)
             subs.append("Gen " + str(gen) + (" · " + _split_sprite_variant(var) if var else ""))
         else:
+            if p == "mariomon":
+                gen = "mariomon"
             mm = re.match(r"^([a-z]+)(\d*)$", p)
             if mm:
                 txt = _split_sprite_variant(mm.group(1))
@@ -420,7 +431,7 @@ class ProfileData:
         if not row or not row[1]:
             return None
         p = {"id": row[0] or 0, "name": row[1], "shiny": bool(row[2]), "gender": row[3]}
-        return {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
+        return {"p": p["id"], "n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
 
     def _favorite_stub(self):
         """The trainer's main/favorite Pokémon as {n, sprite} (or None)."""
@@ -495,6 +506,12 @@ class ProfileData:
         except (TypeError, ValueError):
             pass
 
+        try:
+            mariomon_enabled = bool(self.settings_obj.get("misc.mariomon", False))
+        except Exception:
+            mariomon_enabled = False
+        mariomon_badge_ids = {201, 202}
+
         grid = []
         for raw_id, name in definitions.items():
             if not name or name.lower() in ("changed", "add"):
@@ -503,7 +520,18 @@ class ProfileData:
                 bid = int(raw_id)
             except (TypeError, ValueError):
                 continue
-            grid.append({"id": bid, "name": name, "unlocked": bid in unlocked})
+            if (
+                bid in mariomon_badge_ids
+                and not mariomon_enabled
+                and bid not in unlocked
+            ):
+                continue
+            entry = {"id": bid, "name": name, "unlocked": bid in unlocked}
+            user_icon = _user_badges_path / f"{bid}.png"
+            bundled_icon = self.addon_dir / "addon_sprites" / "badges" / f"{bid}.png"
+            if not user_icon.is_file() and bundled_icon.is_file():
+                entry["url"] = f"../addon_sprites/badges/{bid}.png"
+            grid.append(entry)
         return grid
 
     # ------------------------------------------------------------------
@@ -914,6 +942,12 @@ class ProfileData:
             current = self.settings_obj.get("trainer.sprite") or ""
         except Exception:
             current = ""
+        try:
+            mariomon_enabled = bool(self.settings_obj.get("misc.mariomon", False))
+        except Exception:
+            mariomon_enabled = False
+        if not mariomon_enabled:
+            names = [n for n in names if not n.endswith("-mariomon") or n == current]
 
         # Set of role bases (first "-" segment) — lets _describe_sprite detect
         # female ("…f") variants only when the base class is itself a sprite.
@@ -947,6 +981,8 @@ class ProfileData:
             for i in range(1, 10)
             if str(i) in present_gens
         ]
+        if "mariomon" in present_gens:
+            generations.append({"key": "mariomon", "label": "Mariomon"})
         if "other" in present_gens:
             generations.append({"key": "other", "label": "Other"})
         categories = [c for c in _SPRITE_CATEGORY_ORDER if c in present_cats]

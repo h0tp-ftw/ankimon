@@ -11258,3 +11258,165 @@ pokemon_species_id,local_language_id,name,genus
 1025,9,Pecharunt,Subjugation Pokémon
 1025,11,モモワロウ,しはいポケモン
 1025,12,桃歹郎,
+20001,9,Piranha Plant,Flytrap
+20002,9,Peewee Piranha,Tantrum
+20003,9,Petey Piranha,Mutant
+20004,9,Blooper,Inky
+20005,9,Bubble Blooper,Water Balloon
+20006,9,Gooper Blooper,Giant Squid
+20007,9,Bob-Omb,Explosive
+20008,9,Chuckya,Chucking
+20009,9,King Bob-Omb,Royal
+20010,9,Goomba,Chestnut
+20011,9,Goomba Stack,Quad Nut
+20012,9,Ant Trooper,Marching
+20013,9,Horned Ant Trooper,Charging
+20014,9,Cheep Cheep,Fishy
+20015,9,Cheep Chomp,Chomping
+20016,9,Porcupuffer,Pin Fish
+20017,9,Podoboo,Lava Bubble
+20018,9,Blargg,Lava Dino
+20019,9,Biddybud,Buddy
+20020,9,Para-Biddybud,Triple Bud
+20021,9,Shy Guy,Masked
+20022,9,Sniffit,Artillery
+20023,9,Fuzzy,Swarming
+20024,9,Lava Drop,:3
+20025,9,Monty Mole,Digging
+20026,9,Mega Mole,Digging
+20027,9,Major Burrows,Mining
+20028,9,Thwimp,Sad Stone
+20029,9,Thwomp,URGH!
+20030,9,Whomp,Walking Wall
+20031,9,Boo,Tricky
+20032,9,Balloon Boo,Hot Air
+20033,9,King Boo,Royal
+20034,9,Dino Torch,Fire Breath
+20035,9,Dino Rhino,Stomp Dino
+20036,9,Rex,Tiny Dragon
+20037,9,Baby Yoshi,Chubby Dino
+20038,9,Yoshi,Friend
+20039,9,Yoob,Conky Dino
+20040,9,Red Yoshi,Red Friend
+20041,9,Blue Yoshi,Blue Friend
+20042,9,Yellow Yoshi,Yellow Friend
+20043,9,Birdo,Iconic
+20044,9,Crazee Dayzee,Fab Flower
+20045,9,Amazy Dayzee,Gold Flower
+20046,9,Fang,Bat
+20047,9,Swoop,Bat
+20048,9,Bald Cleft,Rock Hard
+20049,9,Iron Cleft,Steel Solid
+20050,9,Bristle,Sharp Steel
+20051,9,Bullet Bill,Ammunition
+20052,9,Banzai Bill,Ammunition
+20053,9,Duplighost,Identity
+20054,9,Broozer,Reckless
+20055,9,Chargin' Chuck,A. Football
+20056,9,Baby Penguin,Penguin
+20057,9,Penguin,Penguin
+20058,9,Buzzy Beetle,Cave
+20059,9,Spike Top,Ambush
+20060,9,Spiny,Ouchie
+20061,9,Lakitu,Spectator
+20062,9,Spike,Spit-Up
+20063,9,Clubba,Clubbing
+20064,9,Pokey,Sand Cactus
+20065,9,Poison Pokey,Venom Spine
+20066,9,Koopa Troopa,Loyal
+20067,9,Paratroopa,Loyal
+20068,9,Dry Bones,Undying
+20069,9,Cataquack,Flipping
+20070,9,Plungelo,Tropical
+20071,9,Chain Chomp,Cute Doggy
+20072,9,Hammer Bro,Bro
+20073,9,Bully,Bully
+20074,9,Chill Bully,Chilly
+20075,9,Gushen,Jet
+20076,9,Mollusque-Lanceur,Royal
+20077,9,T-Rex,Real Dino
+20078,9,Foo,Breezy
+20079,9,Ty-Foo,Gusty
+20080,9,Uproot,Stretchy
+20081,9,Klepto,Annoying
+20082,9,Strollin' Stu,Bloated
+20083,9,Chincho,Spooky
+20084,9,Fighter Fly,Pest
+20085,9,Super Fly,Super Pest
+20086,9,Beanie,Veggie
+20087,9,Parabeanie,Veggie
+20088,9,Wiggler,Stomping
+20089,9,Trunkle,Giant Rock
+20090,9,Maw-Maw,Wonder
+20091,9,Shrooblet,Mini Shroom
+20092,9,Shroob,ZombieShroom
+20093,9,Shrooboid,Alien Shroom
+20094,9,Crystal King,Ice Wizard
+20095,9,Pidgit,Magic
+20096,9,Tuff Puff,Gassy
+20097,9,Huff n Puff,Gassy
+20098,9,Minion,Loyal
+20099,9,Hisstocrat,Royal
+20100,9,Lil Sparky,Charge
+20101,9,Spark,Supercharge
+20102,9,Handfake,Imposter
+20103,9,Sprangler,Web Slinging
+20104,9,Tarantox,Web Slinging
+20105,9,Fish Bone,Undead
+20106,9,Snoozorb,Sleep Mode
+20107,9,Happy Moon,:D
+20108,9,Angry Sun,>:[
+20109,9,Luma,Star Friend
+20110,9,Lubba,Star Friend
+20111,9,Starbag,Scaredy
+20112,9,Chill Virus,Hated by Dr.
+20113,9,Eerie,Ghost Dino
+20114,9,Nipper,Nippy
+20115,9,Muncher,Munchy
+20116,9,Sumo Bro,Combat Ready
+20117,9,Mechakoopa,Terrible Toy
+20118,9,Mechachomp,Good Boy
+20119,9,Pyoro,I.P.
+20120,9,Toady,Kidnapper
+20121,9,Magikoopa,Sorcerer
+20122,9,Mad Piano,Jump Scare
+20123,9,Freezie,Frostbite
+20124,9,Mr. Blizzard,Frosty The
+20125,9,Heave-Ho,Launching
+20126,9,Mr. I,Staring
+20127,9,Maw-Ray,Disaster
+20128,9,Ukiki,Chimp
+20129,9,Skeeter,Water Skater
+20130,9,Scuttlebug,Water Skater
+20131,9,Twirlip,Flower
+20132,9,Spindrift,Spinning
+20133,9,Bandit,Theiving
+20134,9,X-Naut,Awesome
+20135,9,Elite X-Naut,Awesome
+20136,9,Jabble,Pest
+20137,9,Jabbi,Pest
+20138,9,Ghost Mouse,Glue Trap
+20139,9,Twirler,Just a Ghost
+20140,9,Brolder,Rolling
+20141,9,Boss Brolder,Rolling
+20142,9,Phanto,Persona 5
+20143,9,Tweester,Dusty
+20144,9,Mini-Yux,Locking
+20145,9,Yux,Formation
+20146,9,Exor,King's Sword
+20147,9,Hooktail,Paper Dragon
+20148,9,Gloomtail,Dark Dragon
+20149,9,Bonetail,Bone Dragon
+20150,9,Antasma,Nightmare
+20151,9,Spoiler,Hedgehog
+20152,9,Tiptron,Mariomon
+20153,9,Fuzzy Swarm,Swarming
+20154,9,Rex (Squished),Tiny Dragon
+20155,9,Hammer Bro (Boomerang),Bro
+20156,9,Hammer Bro (Fire),Bro
+20157,9,Hammer Bro (Ice),Bro
+20158,9,Uproot (Naked),Stretchy
+20159,9,Wiggler (Angry),Stomping
+20160,9,Virus (Fever),Hated by Dr.
+20161,9,Virus (Weird),Hated by Dr.
+20162,9,Super Sonic,Hedgehog

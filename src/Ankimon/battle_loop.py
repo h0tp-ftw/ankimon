@@ -26,13 +26,16 @@ from .utils import (
 )
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
+    extract_ivs_tuple,
     pending_two_turn_moves,
+    resolve_mariomon_battle_form,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,
+    regenerate,
     regenerates,
     swap_heals,
 )
@@ -62,6 +65,14 @@ _main_faint_deferred = False
 # Both Pokémon objects are mutable singletons, so retaining their references is
 # insufficient to identify the battle that produced the double faint.
 _main_faint_context = None
+
+
+def _is_mariomon_mon(mon) -> bool:
+    try:
+        pid = int(getattr(mon, "id", 0) or 0)
+        return 20001 <= pid <= 20162
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _cancel_main_faint_deferral():
@@ -150,16 +161,44 @@ def _credit_rest_to_active(main_pokemon, state):
         if last_id == str(individual_id) and 0 <= now - last_at < REGEN_TICK_SECONDS:
             return
     try:
-        if int(main_pokemon.current_hp) <= 0:
+        live_hp = int(main_pokemon.current_hp)
+        if live_hp <= 0:
             return
         _last_rest_credit = (str(individual_id), now)
-        gained = db.regenerate_pokemon_hp(
-            str(individual_id), now=now, heal=regenerates(settings_obj)
-        ).get(str(individual_id), 0)
-        if isinstance(gained, int) and gained > 0:
-            healed = min(
-                int(main_pokemon.max_hp), int(main_pokemon.current_hp) + gained
+        intrinsic_max = int(main_pokemon.max_hp)
+        battle_max = int(getattr(main_pokemon, "battle_max_hp", None) or 0)
+        if battle_max > intrinsic_max:
+            effective_max = battle_max
+            stored_at = getattr(main_pokemon, "_battle_hp_regen_at", None)
+            if stored_at is None and hasattr(db, "get_pokemon"):
+                saved = db.get_pokemon(str(individual_id))
+                if isinstance(saved, dict):
+                    stored_at = saved.get("hp_regen_at")
+            if regenerates(settings_obj):
+                new_hp, new_regen_at = regenerate(
+                    live_hp, effective_max, stored_at, now
+                )
+            else:
+                new_hp, new_regen_at = live_hp, now
+            main_pokemon._battle_hp_regen_at = (
+                None if new_hp >= effective_max else new_regen_at
             )
+            gained = new_hp - live_hp
+            # Keep the saved DB row capped at intrinsic_max and its rest clock
+            # settled so leaving battle cannot double-credit the same window.
+            saved_cap = min(new_hp, intrinsic_max)
+            if gained > 0 and hasattr(db, "update_pokemon_current_hp"):
+                db.update_pokemon_current_hp(str(individual_id), saved_cap)
+            if saved_cap < intrinsic_max:
+                db.regenerate_pokemon_hp(str(individual_id), now=now, heal=False)
+        else:
+            main_pokemon._battle_hp_regen_at = None
+            effective_max = intrinsic_max
+            gained = db.regenerate_pokemon_hp(
+                str(individual_id), now=now, heal=regenerates(settings_obj)
+            ).get(str(individual_id), 0)
+        if isinstance(gained, int) and gained > 0:
+            healed = min(effective_max, live_hp + gained)
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
@@ -451,6 +490,13 @@ def on_review_card(*args):
             lost_turn_to_swap = s.swap_turn_pending
             s.swap_turn_pending = False
             if lost_turn_to_swap:
+                if hasattr(main_pokemon, "clear_battle_form"):
+                    main_pokemon.clear_battle_form()
+                else:
+                    main_pokemon.battle_form_id = None
+                    main_pokemon.battle_form_name = None
+                    main_pokemon.battle_max_hp = None
+                main_pokemon._battle_hp_regen_at = None
                 user_attack = "splash"
             else:
                 user_attack = user_forced or random.choice(
@@ -544,6 +590,25 @@ def on_review_card(*args):
             main_pokemon.current_hp = s.new_state.user.active.hp
             enemy_pokemon.hp = s.new_state.opponent.active.hp
             enemy_pokemon.current_hp = s.new_state.opponent.active.hp
+            for _mon, _eng in (
+                (main_pokemon, s.new_state.user.active),
+                (enemy_pokemon, s.new_state.opponent.active),
+            ):
+                _form = resolve_mariomon_battle_form(_eng, ivs=extract_ivs_tuple(_mon))
+                _mon.battle_form_id = _form[0] if _form else None
+                _mon.battle_form_name = _form[1] if _form else None
+                if "powerconstruct_transformed" in getattr(_eng, "volatile_status", ()):
+                    _mon.battle_max_hp = int(_eng.maxhp)
+                    if _mon is main_pokemon:
+                        if 0 < int(_mon.current_hp) < _mon.battle_max_hp:
+                            if getattr(_mon, "_battle_hp_regen_at", None) is None:
+                                _mon._battle_hp_regen_at = current_timestamp()
+                        else:
+                            _mon._battle_hp_regen_at = None
+                else:
+                    _mon.battle_max_hp = None
+                    if _mon is main_pokemon:
+                        _mon._battle_hp_regen_at = None
 
             enemy_status_changed, main_status_changed = update_pokemon_battle_status(
                 battle_info, enemy_pokemon, main_pokemon
@@ -601,22 +666,35 @@ def on_review_card(*args):
                 tooltipWithColour(
                     f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
                 )
-                play_effect_sound(settings_obj, "HurtNormal")
+                play_effect_sound(
+                    settings_obj, "HurtNormal", mariomon=_is_mariomon_mon(main_pokemon)
+                )
 
             if true_dmg_from_user_move > 0:
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
                 tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
+                enemy_is_mariomon = _is_mariomon_mon(enemy_pokemon)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
-                        play_effect_sound(settings_obj, "HurtNormal")
+                        play_effect_sound(
+                            settings_obj, "HurtNormal", mariomon=enemy_is_mariomon
+                        )
                     elif multiplier < 1:
-                        play_effect_sound(settings_obj, "HurtNotEffective")
+                        play_effect_sound(
+                            settings_obj,
+                            "HurtNotEffective",
+                            mariomon=enemy_is_mariomon,
+                        )
                     elif multiplier > 1:
-                        play_effect_sound(settings_obj, "HurtSuper")
+                        play_effect_sound(
+                            settings_obj, "HurtSuper", mariomon=enemy_is_mariomon
+                        )
                 else:
-                    play_effect_sound(settings_obj, "HurtNormal")
+                    play_effect_sound(
+                        settings_obj, "HurtNormal", mariomon=enemy_is_mariomon
+                    )
             else:
                 reviewer_obj.seconds = 0
 

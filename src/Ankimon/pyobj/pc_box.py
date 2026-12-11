@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import QSize, pyqtSignal, QTimer, QByteArray
 from PyQt6.QtGui import QIcon, QFont, QAction, QMovie, QCloseEvent, QResizeEvent
 
+from ..const import gen_ids as _const_gen_ids
 from ..services import services
 from ..pyobj.pokemon_obj import PokemonObject
 from ..pyobj.reviewer_obj import Reviewer_Manager
@@ -362,10 +363,43 @@ class MoveManagerWidget(QWidget):
                 color = MOVE_TYPE_COLORS.get(m_type, "#777")
                 from ..localized_text import type_name as _type_name
 
-                slot["type_chip"].setText(_type_name(m_type, m_type).upper())
-                slot["type_chip"].setStyleSheet(
-                    f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
+                try:
+                    _mid = int(self.pkmn_id)
+                    _is_mariomon = 20001 <= _mid <= 20162
+                except (TypeError, ValueError, OverflowError):
+                    _is_mariomon = False
+                _settings = getattr(services, "settings", None)
+                _show_sprites = (
+                    _settings.get("gui.show_sprites_across_ankimon", True)
+                    if _settings is not None
+                    else True
                 )
+                _used_badge = False
+                if _is_mariomon and _show_sprites:
+                    badge_path = type_icon_path(m_type.lower(), mariomon=True)
+                    pix = QPixmap(str(badge_path))
+                    if not pix.isNull():
+                        slot["type_chip"].setText("")
+                        slot["type_chip"].setFixedSize(44, 22)
+                        slot["type_chip"].setStyleSheet("background: transparent; border: none;")
+                        slot["type_chip"].setPixmap(
+                            pix.scaled(
+                                44,
+                                22,
+                                Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.FastTransformation,
+                            )
+                        )
+                        slot["type_chip"].setToolTip(m_type)
+                        _used_badge = True
+                if not _used_badge:
+                    slot["type_chip"].setPixmap(QPixmap())
+                    slot["type_chip"].setFixedSize(42, 18)
+                    slot["type_chip"].setToolTip("")
+                    slot["type_chip"].setText(_type_name(m_type, m_type).upper())
+                    slot["type_chip"].setStyleSheet(
+                        f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
+                    )
                 slot["type_chip"].show()
             else:
                 slot["move"] = None
@@ -470,8 +504,19 @@ class MoveManagerWidget(QWidget):
 
         pretty_name = species_name if is_redundant else f"{nickname} ({species_name})"
 
+        try:
+            _pid = int(self.full_data.get("id", 0) or 0)
+            _is_mariomon = 20001 <= _pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _is_mariomon = False
+
         dialog = MovePickerDialog(
-            pretty_name, all_moves, current_moves, self, force_show_current=True
+            pretty_name,
+            all_moves,
+            current_moves,
+            self,
+            force_show_current=True,
+            mariomon=_is_mariomon,
         )
         accepted = dialog.exec()
         pokemon = self._current_pokemon()
@@ -550,8 +595,16 @@ class MoveManagerWidget(QWidget):
         pretty_name = species_name if is_redundant else f"{nickname} ({species_name})"
         title = f"TM Learning: {pretty_name}"
 
+        try:
+            _pid = int(self.full_data.get("id", 0) or 0)
+            _is_mariomon = 20001 <= _pid <= 20162
+        except (TypeError, ValueError, OverflowError):
+            _is_mariomon = False
+
         current_moves = self.full_data.get("attacks", [])
-        dialog = MovePickerDialog(title, learnable_tm_moves, current_moves, self)
+        dialog = MovePickerDialog(
+            title, learnable_tm_moves, current_moves, self, mariomon=_is_mariomon
+        )
         dialog.setWindowTitle("Learn from TMs")
 
         accepted = dialog.exec()
@@ -851,7 +904,7 @@ class PokemonPC(QDialog):
             - Modifies the instance's layout and widget properties.
             - Connects UI elements to their corresponding interaction handlers.
         """
-        self.setWindowTitle("Pokémon PC")
+        self.setWindowTitle("Ankimon PC")
 
         # Make the window non-modal (floating) and add maximize/minimize buttons
         self.setWindowFlags(
@@ -1197,16 +1250,11 @@ class PokemonPC(QDialog):
         self.type_combo.setCurrentIndex(prev_idx)
         self.type_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
         # Generation filtering
-        prev_idx = (
-            self.generation_combo.currentIndex()
-            if self.generation_combo is not None
-            else 0
-        )
         self.generation_combo = QComboBox()
-        self.generation_combo.addItem("All gens")
-        self.generation_combo.addItems([f"Gen {i}" for i in range(1, 10, 1)])
-        self.generation_combo.setCurrentIndex(prev_idx)
-        self.generation_combo.currentIndexChanged.connect(lambda: self.go_to_box(0))
+        self._populate_generation_combo()
+        self.generation_combo.currentIndexChanged.connect(
+            self._on_generation_filter_changed
+        )
         # Tier filtering
         prev_idx = self.tier_combo.currentIndex() if self.tier_combo is not None else 0
         self.tier_combo = QComboBox()
@@ -1389,16 +1437,26 @@ class PokemonPC(QDialog):
         layout.setContentsMargins(40, 20, 40, 20)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Pokéball Icon - only show if sprites are enabled
+        # Pokéball / Cap Icon - only show if sprites are enabled
         icon_label = QLabel()
         show_sprites = self.settings.get("gui.show_sprites_across_ankimon", True)
+        is_mariomon_filter = (
+            getattr(self, "generation_combo", None) is not None
+            and hasattr(self.generation_combo, "currentText")
+            and self.generation_combo.currentText() == "Mariomon"
+        )
+        noun = "Mariomon" if is_mariomon_filter else "Pokémon"
 
         if not show_sprites:
             # When sprites are disabled, use an empty label with the same fixed size
             # to maintain layout stability
             icon_label.setFixedSize(180, 180)
         else:
-            pixmap = QPixmap(str(icon_path))
+            cap_path = addon_dir / "addon_sprites" / "items" / "plumber-cap.png"
+            chosen_icon = (
+                cap_path if (is_mariomon_filter and cap_path.is_file()) else icon_path
+            )
+            pixmap = QPixmap(str(chosen_icon))
             if not pixmap.isNull():
                 scaled_pixmap = pixmap.scaled(
                     180,
@@ -1412,7 +1470,7 @@ class PokemonPC(QDialog):
         # Main Prompt
         prompt_label = None
         if show_sprites:
-            prompt_label = QLabel("Choose a Pokémon to view its stats")
+            prompt_label = QLabel(f"Choose a {noun} to view its stats")
             prompt_label.setWordWrap(True)
             prompt_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             prompt_label.setStyleSheet(
@@ -1421,7 +1479,11 @@ class PokemonPC(QDialog):
 
         # Subtext
         count = getattr(self, "_total_pokemon_count", 0)
-        summary_label = QLabel(f"PC Inventory: {count} Pokémon")
+        summary_label = QLabel(
+            f"PC Inventory: {count} total"
+            if is_mariomon_filter
+            else f"PC Inventory: {count} Pokémon"
+        )
         summary_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         summary_label.setStyleSheet(
             "color: #64748b; font-size: 13px; font-style: italic; margin-top: 10px;"
@@ -1434,6 +1496,11 @@ class PokemonPC(QDialog):
         layout.addWidget(summary_label)
         layout.addStretch(1)
         return widget
+
+    def _on_generation_filter_changed(self):
+        self.go_to_box(0)
+        if getattr(self, "_selected_individual_id", None) is None:
+            self._show_placeholder_details()
 
     def _show_placeholder_details(self):
         """
@@ -1466,6 +1533,9 @@ class PokemonPC(QDialog):
         """
         if not is_alive(self.pokemon_grid):
             return
+
+        if is_alive(self.generation_combo):
+            self._populate_generation_combo()
 
         self._pokemon_cache = None  # Invalidate database cache
         clear_layout(self.pokemon_grid)
@@ -1902,6 +1972,44 @@ class PokemonPC(QDialog):
 
         return int(new_cols), int(new_rows)
 
+    def _populate_generation_combo(self):
+        """Sync generation filter options with settings and caught Mariomon."""
+        if self.generation_combo is None:
+            return
+        show_mariomon_gen = bool(self.settings.get("misc.mariomon", False))
+        if not show_mariomon_gen and services.db is not None:
+            try:
+                row = services.db.execute(
+                    "SELECT 1 FROM captured_pokemon WHERE pokedex_id BETWEEN 20001 AND 20162 LIMIT 1"
+                ).fetchone()
+                show_mariomon_gen = row is not None
+            except Exception:
+                pass
+        raw_gen_ids = _const_gen_ids if isinstance(_const_gen_ids, dict) else {}
+        gen_items = (
+            [f"Gen {k.split('_')[1]}" for k in raw_gen_ids]
+            if raw_gen_ids
+            else [f"Gen {i}" for i in range(1, 10, 1)]
+        )
+        desired_items = ["All gens"] + gen_items + (["Mariomon"] if show_mariomon_gen else [])
+        existing_items = [
+            self.generation_combo.itemText(i)
+            for i in range(self.generation_combo.count())
+        ]
+        if existing_items == desired_items:
+            return
+        selected_text = self.generation_combo.currentText()
+        self.generation_combo.blockSignals(True)
+        try:
+            self.generation_combo.clear()
+            self.generation_combo.addItems(desired_items)
+            if selected_text in desired_items:
+                self.generation_combo.setCurrentIndex(desired_items.index(selected_text))
+            else:
+                self.generation_combo.setCurrentIndex(0)
+        finally:
+            self.generation_combo.blockSignals(False)
+
     def refresh_gui(self):
         """
         Refreshes the user interface by populating the grid and updating the details panel
@@ -2098,21 +2206,42 @@ class PokemonPC(QDialog):
         if self.generation_combo is not None:
             gen_idx = self.generation_combo.currentIndex()
             if gen_idx != 0:
-                gen_ranges = {
-                    1: (1, 151),
-                    2: (152, 251),
-                    3: (252, 386),
-                    4: (387, 493),
-                    5: (494, 649),
-                    6: (650, 721),
-                    7: (722, 809),
-                    8: (810, 905),
-                    9: (906, 1025),
-                }
-                if gen_idx in gen_ranges:
-                    start_id, end_id = gen_ranges[gen_idx]
+                gen_text = (
+                    self.generation_combo.currentText()
+                    if hasattr(self.generation_combo, "currentText")
+                    else ""
+                )
+                raw_gen_ids = (
+                    _const_gen_ids
+                    if isinstance(_const_gen_ids, dict) and _const_gen_ids
+                    else {
+                        "gen_1": 151,
+                        "gen_2": 251,
+                        "gen_3": 386,
+                        "gen_4": 493,
+                        "gen_5": 649,
+                        "gen_6": 721,
+                        "gen_7": 809,
+                        "gen_8": 905,
+                        "gen_9": 1025,
+                    }
+                )
+                if isinstance(gen_text, str) and gen_text == "Mariomon":
                     query_parts.append("AND pokedex_id BETWEEN ? AND ?")
-                    params.extend([start_id, end_id])
+                    params.extend([20001, 20162])
+                else:
+                    gen_ranges = {}
+                    prev_max = 0
+                    for idx, (_gk, max_id) in enumerate(
+                        sorted(raw_gen_ids.items(), key=lambda x: x[1]), start=1
+                    ):
+                        gen_ranges[idx] = (prev_max + 1, max_id)
+                        prev_max = max_id
+                    gen_ranges[len(gen_ranges) + 1] = (20001, 20162)
+                    if gen_idx in gen_ranges:
+                        start_id, end_id = gen_ranges[gen_idx]
+                        query_parts.append("AND pokedex_id BETWEEN ? AND ?")
+                        params.extend([start_id, end_id])
 
         # Sorting
         sort_key_raw = (

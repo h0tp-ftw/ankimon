@@ -74,6 +74,14 @@ def get_pokemon_from_collection(individual_id):
         return None
 
 
+def _is_mariomon_id(species_id) -> bool:
+    try:
+        pid = int(species_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return 20001 <= pid <= 20162
+
+
 def cycle_team_pokemon():
     """Cycle the active (main) pokemon to the next team slot and repaint the HUD."""
     global _team_cycle_index, _team_cycle_pokemon_ids
@@ -163,7 +171,12 @@ def cycle_team_pokemon():
                     outgoing_hp_for_swap(main_pokemon),
                     wait_ms=USER_ACTION_WAIT_MS,
                 ):
-                    tooltip("Could not save the active Pokémon; switch cancelled.")
+                    active_noun = (
+                        "Mariomon"
+                        if _is_mariomon_id(getattr(main_pokemon, "id", 0))
+                        else "Pokémon"
+                    )
+                    tooltip(f"Could not save the active {active_noun}; switch cancelled.")
                     return
 
             incoming = copy.copy(main_pokemon)
@@ -253,7 +266,8 @@ def catch_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("You only catch a pokemon once it's fainted!")
+            noun = "Mariomon" if _is_mariomon_id(getattr(enemy_pokemon, "id", 0)) else "Pokémon"
+            tooltip(f"You only catch a {noun} once it's fainted!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("catch")
@@ -267,7 +281,8 @@ def defeat_shortcut_function():
     else:
         if get_auto_battle_setting(services.settings) == 0:
             # Auto-battle disabled - show the original message
-            tooltip("Wild pokemon has to be fainted to defeat it!")
+            noun = "Mariomon" if _is_mariomon_id(getattr(enemy_pokemon, "id", 0)) else "Pokémon"
+            tooltip(f"Wild {noun} has to be fainted to defeat it!")
         else:
             # Auto-battle enabled - toggle override
             toggle_auto_battle_override("defeat")

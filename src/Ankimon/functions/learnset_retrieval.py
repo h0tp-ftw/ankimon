@@ -106,16 +106,10 @@ DEOXYS_EXCLUSIONS = {
 }
 
 
-def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
-    """
-    Return all moves a Pokémon can know at *pokemon_level* in a single *generation*.
-    Falls back to earlier generations if no moves are found.
-    Resolves PokéAPI/Smogon name mismatches and handles Mega/Gigantamax/special
-    forms by falling back to the base form learnset.
-    """
+def _resolve_pokemon_learnset(pokemon_name):
+    """Resolve ``(norm_name, learnset_dict)`` for a species or form."""
     learnsets = _load_learnset_cache()
 
-    # Try standard key normalization first
     norm_name = (
         pokemon_name.lower()
         .replace("-", "")
@@ -125,7 +119,6 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
     )
     pokemon_learnset = learnsets.get(norm_name, {}).get("learnset", {})
 
-    # Fallback 1: clean PokéAPI suffix mismatches (e.g. "darmanitan-galar-standard" -> "darmanitangalar")
     if not pokemon_learnset:
         cleaned_name = clean_pokeapi_name(pokemon_name)
         cleaned_norm = (
@@ -137,11 +130,8 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
         )
         pokemon_learnset = learnsets.get(cleaned_norm, {}).get("learnset", {})
         if pokemon_learnset:
-            # Adopt the resolved key so form-specific exclusions and later
-            # fallbacks operate on the name that actually matched.
             norm_name = cleaned_norm
 
-    # Fallback 2: reverse lookup canonical key using pokedex ID index
     if not pokemon_learnset:
         try:
             from .pokedex_functions import (
@@ -158,24 +148,20 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
                         "learnset", {}
                     )
                     if pokemon_learnset:
-                        # Adopt the canonical key for the same reason as above.
                         norm_name = canonical_key
         except Exception:
             pass
 
-    # Fallback 3: base form for Mega/Gigantamax/Special forms if no level-up moves found
     has_lvl_moves = any(
         any("L" in code for code in codes) for codes in pokemon_learnset.values()
     )
     if not pokemon_learnset or not has_lvl_moves:
-        # Use pokedex to find the base form via species_id
         try:
             from .pokedex_functions import (
                 search_pokedex_by_id,
                 search_pokedex,
             )
 
-            # Use search_pokedex to handle normalized names and fallbacks
             species_id = search_pokedex(norm_name, "species_id")
 
             if species_id and not isinstance(species_id, list):
@@ -190,10 +176,17 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
         except Exception:
             pass
 
-    moves = {}
+    return norm_name, pokemon_learnset
 
-    # Try the requested generation first, then fallback to all earlier generations
-    for gen in range(generation, 0, -1):  # Try from requested gen down to gen 1
+
+def _get_learnset_moves_with_gen(pokemon_name, pokemon_level, generation=9):
+    """Return ``(moves_dict, matched_gen, norm_name, pokemon_learnset)``."""
+    norm_name, pokemon_learnset = _resolve_pokemon_learnset(pokemon_name)
+
+    moves = {}
+    matched_gen = generation
+
+    for gen in range(generation, 0, -1):
         moves = {}
         target_generation = str(gen)
 
@@ -205,12 +198,6 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
                 if not learn_code or learn_code[0] != target_generation:
                     continue
 
-                # Parse method: L (level-up) and R (relearn) are the only
-                # level-based sources. Every other code (M/E/T/V/D and S) is
-                # ignored. In particular 'S' encodes an event-distribution INDEX
-                # (e.g. Mewtwo "9S8", Charizard "9S11"), NOT a character level, so
-                # parsing its trailing digits as a learn level leaks event-only
-                # moves (Psystrike, Flare Blitz) into ordinary low-level movesets.
                 method = learn_code[1] if len(learn_code) > 1 else ""
                 if method == "L":
                     try:
@@ -218,7 +205,7 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
                     except ValueError:
                         continue
                 elif method == "R":
-                    learn_level = 1  # Relearn moves can be learned at any level >= 1
+                    learn_level = 1
                 else:
                     continue
 
@@ -228,14 +215,25 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
             if best >= 0:
                 moves[move] = best
 
-        # If we found moves, return them
         if moves:
+            matched_gen = gen
             break
 
-    # Ankimon encounters Mega Zygarde as a separate form. Its signature move
-    # takes Core Enforcer's slot at the same learn level in the inherited pool.
     if generation >= 9 and norm_name == "zygardemega" and "coreenforcer" in moves:
         moves["nihillight"] = moves.pop("coreenforcer")
+    return moves, matched_gen, norm_name, pokemon_learnset
+
+
+def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
+    """
+    Return all moves a Pokémon can know at *pokemon_level* in a single *generation*.
+    Falls back to earlier generations if no moves are found.
+    Resolves PokéAPI/Smogon name mismatches and handles Mega/Gigantamax/special
+    forms by falling back to the base form learnset.
+    """
+    moves, _, _, _ = _get_learnset_moves_with_gen(
+        pokemon_name, pokemon_level, generation
+    )
     return moves
 
 
@@ -268,7 +266,20 @@ def get_evolution_moves_for_pokemon(pokemon_name, pokemon_level, generation=9):
     ever reaches, so they can only be granted by evolving. Keep them out of
     get_levelup_move_for_pokemon: that one runs on every single level-up, and a
     move that is never "learned at this level" would be re-offered forever.
+    Check the raw ``<gen>L0`` tag directly as well so moves tagged both ``9L0``
+    and ``9L1`` stay eligible on evolution without losing level-1 eligibility.
     """
-    all_moves = _get_learnset_moves(pokemon_name, pokemon_level, generation)
-
-    return [move for move, learn_level in all_moves.items() if learn_level == 0]
+    all_moves, matched_gen, norm_name, pokemon_learnset = _get_learnset_moves_with_gen(
+        pokemon_name, pokemon_level, generation
+    )
+    evo_tag = f"{matched_gen}L0"
+    excluded = DEOXYS_EXCLUSIONS.get(norm_name, set())
+    evo_moves = [move for move, learn_level in all_moves.items() if learn_level == 0]
+    seen = set(evo_moves)
+    for move, learn_codes in pokemon_learnset.items():
+        if move in excluded or move in seen:
+            continue
+        if evo_tag in learn_codes:
+            evo_moves.append(move)
+            seen.add(move)
+    return evo_moves

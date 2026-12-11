@@ -152,6 +152,7 @@ def draw_gender_symbols(
     painter: QPainter,
     pos_main_pkmn: Optional[tuple[int, int]] = None,
     pos_enemy: Optional[tuple[int, int]] = None,
+    shadow_color: Optional[QColor] = None,
 ) -> None:
     """Draw gender symbols for the main and enemy Pokémon on the given painter canvas.
 
@@ -174,9 +175,14 @@ def draw_gender_symbols(
     get_gender_symbol = lambda gender: {"M": "♂", "F": "♀"}.get(
         gender, ""
     )  # Gets gender symbol. Returns "" by default
-    get_pen_color = lambda gender: (
-        QColor(20, 100, 210) if gender == "M" else QColor(210, 20, 20)
-    )  # Blue if "M", else Red
+    if shadow_color is not None:
+        get_pen_color = lambda gender: (
+            QColor(65, 205, 255) if gender == "M" else QColor(255, 240, 150)
+        )
+    else:
+        get_pen_color = lambda gender: (
+            QColor(20, 100, 210) if gender == "M" else QColor(210, 20, 20)
+        )  # Blue if "M", else Red
 
     enemy_pokemon_gender_symbol = get_gender_symbol(enemy_pokemon.gender)
     main_pokemon_gender_symbol = get_gender_symbol(main_pokemon.gender)
@@ -185,16 +191,22 @@ def draw_gender_symbols(
         painter.pen().color()
     )  # Saving the pen's color to reset it after drawing gender symbols
 
+    pos = pos_enemy or (175, 64)
+    if shadow_color is not None and enemy_pokemon_gender_symbol:
+        painter.setPen(shadow_color)
+        painter.drawText(pos[0] + 1, pos[1] + 1, enemy_pokemon_gender_symbol)
     painter.setPen(
         get_pen_color(enemy_pokemon.gender)
     )  # Text color of the gender symbol
-    pos = pos_enemy or (175, 64)
     painter.drawText(pos[0], pos[1], enemy_pokemon_gender_symbol)
 
+    pos = pos_main_pkmn or (457, 196)
+    if shadow_color is not None and main_pokemon_gender_symbol:
+        painter.setPen(shadow_color)
+        painter.drawText(pos[0] + 1, pos[1] + 1, main_pokemon_gender_symbol)
     painter.setPen(
         get_pen_color(main_pokemon.gender)
     )  # Text color of the gender symbol
-    pos = pos_main_pkmn or (457, 196)
     painter.drawText(pos[0], pos[1], main_pokemon_gender_symbol)
 
     painter.setPen(

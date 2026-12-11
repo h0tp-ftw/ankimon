@@ -13,6 +13,16 @@ from ..services import services
 from .pokemon_obj import PokemonObject
 
 
+def _format_generation_badge(pokedex_id, generation) -> str:
+    """Format the Reviewer HUD generation label, using '(Mariomon)' for 20001+."""
+    try:
+        if int(pokedex_id) >= 20001:
+            return "(Mariomon)"
+    except (TypeError, ValueError):
+        pass
+    return f"(Gen {html_escape(str(generation))})"
+
+
 def _anki_night_mode():
     """Anki's resolved night-mode flag, or False if the theme layer is
     unavailable (older Anki, or a headless context without a theme manager).
@@ -326,8 +336,16 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
+        enemy_battle_max = getattr(self.enemy_pokemon, "battle_max_hp", None)
+        enemy_display_max = (
+            enemy_battle_max
+            if isinstance(enemy_battle_max, int)
+            and not isinstance(enemy_battle_max, bool)
+            and enemy_battle_max > 0
+            else self.enemy_pokemon.max_hp
+        )
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+            self.enemy_pokemon.hp, enemy_display_max
         )
 
         individual_id = getattr(self.main_pokemon, "individual_id", None)
@@ -369,6 +387,15 @@ class Reviewer_Manager:
         if main_max < 1:
             main_max = 1
 
+        battle_max = getattr(self.main_pokemon, "battle_max_hp", None)
+        display_max = (
+            max(main_max, battle_max)
+            if isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > 0
+            else main_max
+        )
+
         live_hp = getattr(self.main_pokemon, "current_hp", None)
         if live_hp is None:
             live_hp = getattr(self.main_pokemon, "hp", None)
@@ -386,7 +413,7 @@ class Reviewer_Manager:
             return
 
         try:
-            main_hp = max(0, min(int(live_hp), main_max))
+            main_hp = max(0, min(int(live_hp), display_max))
         except (TypeError, ValueError, OverflowError):
             if services.logger is not None:
                 services.logger.log(
@@ -403,7 +430,9 @@ class Reviewer_Manager:
         self.main_pokemon.current_hp = main_hp
 
         if saved and individual_id:
-            persisted = self._persist_live_hp(individual_id, saved, main_hp, main_max)
+            persisted = self._persist_live_hp(
+                individual_id, saved, min(main_hp, main_max), main_max
+            )
             # Keyed after the write, so the write itself does not invalidate it.
             self._hp_sync_key = (
                 self._live_hp_sync_key(individual_id) if persisted else None
@@ -417,7 +446,7 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
+        main_hp, main_max_hp = self._safe_hp_pair(main_hp, display_max)
 
         # The Pokeball records a previous catch, including released or evolved
         # Pokemon. Keep exact form IDs and cache the result for this encounter.
@@ -537,6 +566,8 @@ class Reviewer_Manager:
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
             _anki_night_mode(),
+            getattr(self.enemy_pokemon, "battle_form_id", None),
+            getattr(self.main_pokemon, "battle_form_id", None),
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -647,7 +678,7 @@ class Reviewer_Manager:
         ):
             enemy_parts.append("⭐")
         if self.settings.get("gui.hud_pokemon_gen"):
-            enemy_parts.append(f"(Gen {html_escape(str(generation))})")
+            enemy_parts.append(_format_generation_badge(pokedex_id, generation))
         if self.settings.get("gui.hud_pokemon_lvl"):
             enemy_parts.append(f"LvL: {html_escape(str(self.enemy_pokemon.level))}")
 
@@ -714,6 +745,12 @@ class Reviewer_Manager:
             )
             enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
+        try:
+            _enemy_id = int(getattr(self.enemy_pokemon, "id", 0) or 0)
+            enemy_is_mariomon = 20001 <= _enemy_id <= 20162
+        except (TypeError, ValueError, OverflowError):
+            enemy_is_mariomon = False
+
         enemy_status_html = ""
         if not plain_automatic_battle and not (
             show_plain_conditions and enemy_hp > 0 and enemy_condition
@@ -725,6 +762,7 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
             else:
                 enemy_status_html = create_status_html(
@@ -733,12 +771,14 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
 
         if hud_styling_enabled:
             captured_icon = ""
             if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
-                pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
+                badge_file = "plumber-cap.png" if enemy_is_mariomon else "pokeball.png"
+                pokeball_url = f"/_addons/{addon_package}/web/images/{badge_file}"
                 captured_icon = (
                     f'<img id="owned-indicator-badge" src="{pokeball_url}" '
                     'alt="Captured" class="Ankimon">'
@@ -806,7 +846,9 @@ class Reviewer_Manager:
             ):
                 main_parts.append("⭐")
             if self.settings.get("gui.hud_pokemon_gen"):
-                main_parts.append(f"(Gen {html_escape(str(main_generation))})")
+                main_parts.append(
+                    _format_generation_badge(main_pokedex_id, main_generation)
+                )
             if self.settings.get("gui.hud_pokemon_lvl"):
                 main_parts.append(f"LvL: {html_escape(str(self.main_pokemon.level))}")
 

@@ -95,8 +95,10 @@ class MovePickerDialog(QDialog):
         current_moves,
         parent=None,
         force_show_current=False,
+        mariomon=False,
     ):
         super().__init__(parent)
+        self.mariomon = bool(mariomon)
         self.setWindowTitle("Move Selection & Details")
         self.setMinimumSize(1000, 650)
 
@@ -229,7 +231,7 @@ class MovePickerDialog(QDialog):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        for i, width in [(1, 60), (2, 60), (3, 75), (4, 85), (5, 55)]:
+        for i, width in [(1, 68), (2, 85), (3, 75), (4, 85), (5, 55)]:
             header.setSectionResizeMode(i, QHeaderView.ResizeMode.Fixed)
             self.table.setColumnWidth(i, width)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
@@ -323,7 +325,11 @@ class MovePickerDialog(QDialog):
             # Type Icon (``or`` also covers a key present with a None value)
             m_type = move.get("type") or "Normal"
             type_item = SortableIconTableWidgetItem("")
-            t_icon_path = type_icon_path(m_type.lower())
+            t_icon_path = (
+                type_icon_path(m_type.lower(), mariomon=True)
+                if self.mariomon
+                else type_icon_path(m_type.lower())
+            )
             if t_icon_path.exists():
                 type_item.setIcon(QIcon(str(t_icon_path)))
             from ..localized_text import type_name as _type_name
@@ -335,7 +341,11 @@ class MovePickerDialog(QDialog):
             # Category Icon
             cat = move.get("category") or "Status"
             cat_item = SortableIconTableWidgetItem("")
-            c_icon_path = move_category_path(cat)
+            c_icon_path = (
+                move_category_path(cat, mariomon=True)
+                if self.mariomon
+                else move_category_path(cat)
+            )
             if c_icon_path.exists():
                 cat_item.setIcon(QIcon(str(c_icon_path)))
             cat_item.setToolTip(cat)

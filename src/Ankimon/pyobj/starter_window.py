@@ -32,12 +32,17 @@ from ..pyobj.settings import Settings
 from ..pyobj.InfoLogger import ShowInfoLogger
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.battle_functions import calculate_hp
-from ..functions.pokedex_functions import get_base_experience, get_growth_rate, search_pokedex
+from ..functions.pokedex_functions import (
+    get_base_experience,
+    get_growth_rate,
+    get_pretty_name_for_name,
+    search_pokedex,
+)
 from ..functions.pokemon_functions import get_random_moves_for_pokemon, pick_random_gender
 from ..services import services
 from ..utils import load_custom_font, close_anki, is_alive
 from ..resources import addon_dir, frontdefault
-from ..const import total_generations
+from ..const import MARIOMON_GEN_ID, MARIOMON_MAX_ID, MARIOMON_MIN_ID, gen_ids
 from .error_handler import show_warning_with_traceback
 
 class StarterWindow(QWidget):
@@ -81,7 +86,8 @@ class StarterWindow(QWidget):
         if event.key() == Qt.Key.Key_G:  # Updated to Key_G for PyQt 6
             # First encounter image
             if not self.starter:
-                self.current_gen = (self.current_gen + 1) % total_generations
+                groups = StarterWindow._enabled_starter_groups(self)
+                self.current_gen = (self.current_gen + 1) % max(1, len(groups))
                 self.display_starter_pokemon()
             # If self.starter is True, simply pass (do nothing)
             else:
@@ -92,6 +98,11 @@ class StarterWindow(QWidget):
         # add all new values like hp as max_hp, evolution_data, description and growth rate
         name = search_pokedex(starter_name, "name")
         id = search_pokedex(starter_name, "species_id")
+        if not self._is_starter_gen_enabled(id):
+            self.logger.log_and_showinfo(
+                "warning", "This starter's generation is disabled in settings."
+            )
+            return
         base_stats = search_pokedex(starter_name, "baseStats")
         abilities = search_pokedex(starter_name, "abilities")
         gender = pick_random_gender(name.lower())
@@ -155,7 +166,15 @@ class StarterWindow(QWidget):
         db.save_pokemon(caught_pokemon_data)
         db.save_main_pokemon(main_pokemon.to_dict())
 
-        self.logger.log_and_showinfo("info",f"{name.capitalize()} has been chosen as Starter Pokemon !")
+        try:
+            _starter_is_mariomon = MARIOMON_MIN_ID <= int(id) <= MARIOMON_MAX_ID
+        except (TypeError, ValueError, OverflowError):
+            _starter_is_mariomon = False
+        _starter_noun = "Mariomon" if _starter_is_mariomon else "Pokemon"
+        self.logger.log_and_showinfo(
+            "info",
+            f"{get_pretty_name_for_name(name)} has been chosen as Starter {_starter_noun} !",
+        )
 
         self.display_chosen_starter_pokemon(starter_name)
 
@@ -166,27 +185,80 @@ class StarterWindow(QWidget):
 
         close_anki()
 
+    def _is_starter_gen_enabled(self, species_id) -> bool:
+        if isinstance(species_id, int) and MARIOMON_MIN_ID <= species_id <= MARIOMON_MAX_ID:
+            return bool(self.settings_obj.get("misc.mariomon"))
+        if isinstance(species_id, int) and species_id > 0:
+            for gen_key, max_id in gen_ids.items():
+                if species_id <= max_id:
+                    gen_num = int(gen_key.split("_")[1])
+                    return bool(self.settings_obj.get(f"misc.gen{gen_num}", True))
+        return True
+
+    def _collect_starter_groups(self, *, enabled_only: bool):
+        is_enabled = getattr(
+            self,
+            "_is_starter_gen_enabled",
+            lambda sid: StarterWindow._is_starter_gen_enabled(self, sid),
+        )
+        grouped = {}
+        for pokemon in starters.STARTER:
+            species_id = search_pokedex(pokemon, "species_id")
+            is_mariomon = (
+                isinstance(species_id, int)
+                and MARIOMON_MIN_ID <= species_id <= MARIOMON_MAX_ID
+            )
+            if enabled_only:
+                if not is_enabled(species_id):
+                    continue
+            elif is_mariomon:
+                continue
+
+            if is_mariomon:
+                group_key = MARIOMON_GEN_ID
+                label = "Mariomon"
+            else:
+                group_key = None
+                label = "Gen 1"
+                if isinstance(species_id, int) and species_id > 0:
+                    for gen_key, max_id in gen_ids.items():
+                        if species_id <= max_id:
+                            group_key = int(gen_key.split("_")[1])
+                            label = f"Gen {group_key}"
+                            break
+                if group_key is None:
+                    group_key = 1
+                    label = "Gen 1"
+
+            bucket = grouped.setdefault(group_key, {"label": label, "starters": {}})
+            for ptype in search_pokedex(pokemon, "types") or ():
+                if ptype in ("Water", "Fire", "Grass"):
+                    bucket["starters"].setdefault(ptype, pokemon)
+
+        return [
+            (
+                entry["label"],
+                entry["starters"]["Water"],
+                entry["starters"]["Fire"],
+                entry["starters"]["Grass"],
+            )
+            for entry in grouped.values()
+            if all(t in entry["starters"] for t in ("Water", "Fire", "Grass"))
+        ]
+
+    def _enabled_starter_groups(self):
+        groups = StarterWindow._collect_starter_groups(self, enabled_only=True)
+        if groups:
+            return groups
+        return StarterWindow._collect_starter_groups(self, enabled_only=False)
+
     def get_starters_of_gen(self):
         try:
-            # Reload the JSON data from the file
-            # Convert the input to lowercase to match the values in our JSON data
-            # Filter the Pokémon data to only include those in the given tier
-            water_starter = []
-            fire_starter = []
-            grass_starter = []
-            for pokemon in starters.STARTER:
-                types = search_pokedex(pokemon, "types")
-                for type in types:
-                    if type == "Grass":
-                        grass_starter.append(pokemon)
-                    elif type == "Fire":
-                        fire_starter.append(pokemon)
-                    elif type == "Water":
-                        water_starter.append(pokemon)
-            water_start = f"{water_starter[self.current_gen]}"
-            fire_start = f"{fire_starter[self.current_gen]}"
-            grass_start = f"{grass_starter[self.current_gen]}"
-            return water_start, fire_start, grass_start
+            groups = StarterWindow._enabled_starter_groups(self)
+            _, water_start, fire_start, grass_start = groups[
+                self.current_gen % len(groups)
+            ]
+            return f"{water_start}", f"{fire_start}", f"{grass_start}"
         except Exception as e:
             show_warning_with_traceback(parent=mw, exception=e, message=f"Error in get_starters_of_gen: {e}")
             return None, None, None
@@ -238,21 +310,24 @@ class StarterWindow(QWidget):
         self.logger.log_and_showinfo("info","You have received your Fossil Pokemon ! \n You can now close this window !")
 
     def pokemon_display_starter_buttons(self, water_start, fire_start, grass_start):
+        water_label = search_pokedex(water_start, "name") or water_start.capitalize()
+        fire_label = search_pokedex(fire_start, "name") or fire_start.capitalize()
+        grass_label = search_pokedex(grass_start, "name") or grass_start.capitalize()
         # Create buttons for catching and killing the Pokémon
-        water_starter_button = QPushButton(f"{(water_start).capitalize()}")
+        water_starter_button = QPushButton(f"{water_label}")
         water_starter_button.setFont(QFont("Arial",12))  # Adjust the font size and style as needed
         water_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(water_starter_button.clicked, choose_pokemon)
         qconnect(water_starter_button.clicked, lambda: self.choose_pokemon(water_start))
 
-        fire_starter_button = QPushButton(f"{(fire_start).capitalize()}")
+        fire_starter_button = QPushButton(f"{fire_label}")
         fire_starter_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
         fire_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(fire_starter_button.clicked, choose_pokemon)
         qconnect(fire_starter_button.clicked, lambda: self.choose_pokemon(fire_start))
         # Set the merged image as the pixmap for the QLabel
 
-        grass_start_button = QPushButton(f"{(grass_start).capitalize()}")
+        grass_start_button = QPushButton(f"{grass_label}")
         grass_start_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
         grass_start_button.setStyleSheet("background-color: rgb(44,44,44);")
         #qconnect(grass_start_button.clicked, choose_pokemon)
@@ -317,9 +392,15 @@ class StarterWindow(QWidget):
             painter.drawPixmap(182,-5,fire_pixmap)
             painter.drawPixmap(311,-3,grass_pixmap)
 
+        groups = StarterWindow._enabled_starter_groups(self)
+        cur_label = groups[self.current_gen % len(groups)][0] if groups else ""
         # custom font
         custom_font = load_custom_font(28, int(self.settings_obj.get("misc.language")))
-        message_box_text = "Choose your Starter Pokemon"
+        message_box_text = (
+            "Choose your Starter Mariomon"
+            if cur_label == "Mariomon"
+            else "Choose your Starter Pokemon"
+        )
         # Draw the text on top of the image
         # Adjust the font size as needed
         painter.setFont(custom_font)
@@ -327,8 +408,8 @@ class StarterWindow(QWidget):
         painter.drawText(110, 310, message_box_text)
         custom_font = load_custom_font(20, int(self.settings_obj.get("misc.language")))
         painter.setFont(custom_font)
-        next_gen = (self.current_gen + 1) % total_generations + 1
-        painter.drawText(10, 330, f"Press G for Gen {next_gen}")
+        next_label = groups[(self.current_gen + 1) % len(groups)][0]
+        painter.drawText(10, 330, f"Press G for {next_label}")
         painter.end()
         # Set the merged image as the pixmap for the QLabel
         starter_label = QLabel()
@@ -361,7 +442,7 @@ class StarterWindow(QWidget):
 
         # custom font
         custom_font = load_custom_font(32, int(self.settings_obj.get("misc.language")))
-        message_box_text = f"{(starter_name).capitalize()} was chosen as Starter !"
+        message_box_text = f"{get_pretty_name_for_name(starter_name)} was chosen as Starter !"
         # Draw the text on top of the image
         # Adjust the font size as needed
         painter.setFont(custom_font)

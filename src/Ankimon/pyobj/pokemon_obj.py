@@ -161,6 +161,9 @@ class PokemonObject:
 
         self.is_favorite = is_favorite
         self.captured_date = captured_date
+        self.battle_form_id = None
+        self.battle_form_name = None
+        self.battle_max_hp = None
 
     @property
     def display_name(self) -> str:
@@ -262,6 +265,16 @@ class PokemonObject:
 
             actual_id = int(self.id)
 
+            try:
+                from ..const import MARIOMON_GEN_ID, MARIOMON_MAX_ID, MARIOMON_MIN_ID
+            except Exception:
+                MARIOMON_MIN_ID, MARIOMON_MAX_ID, MARIOMON_GEN_ID = 20001, 20162, 200
+            min_id = MARIOMON_MIN_ID if isinstance(MARIOMON_MIN_ID, int) else 20001
+            max_id = MARIOMON_MAX_ID if isinstance(MARIOMON_MAX_ID, int) else 20162
+            gen_id = MARIOMON_GEN_ID if isinstance(MARIOMON_GEN_ID, int) else 200
+            if min_id <= actual_id <= max_id:
+                return gen_id
+
             # 1. Check for a regional-form intro gen first. REGIONAL_FORME_GEN is
             # owned by the encounter-overhaul leaf (functions/encounter_data.py);
             # until that lands this getattr yields {} and regional forms fall
@@ -298,8 +311,10 @@ class PokemonObject:
             # int-cast defensively: a str id would crash the fallback itself.
             try:
                 sid = int(getattr(self, "id", 1))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 sid = 1
+            if 20001 <= sid <= 20162:
+                return 200
             if sid <= 151:
                 return 1
             if sid <= 251:
@@ -554,28 +569,63 @@ class PokemonObject:
             kwargs = dict(kwargs)
             kwargs.pop("hp", None)
             kwargs["current_hp"] = resolved
+        prev_identity = (
+            getattr(self, "individual_id", None),
+            getattr(self, "id", None),
+            getattr(self, "name", None),
+        )
+        old_max_hp = getattr(self, "max_hp", None)
         for key, value in kwargs.items():
             if key not in self._WRITABLE_ATTRS:
                 continue
             setattr(self, key, value)
+        new_identity = (
+            getattr(self, "individual_id", None),
+            getattr(self, "id", None),
+            getattr(self, "name", None),
+        )
+        if ("name" in kwargs or "id" in kwargs) and new_identity != prev_identity:
+            self.clear_battle_form(clamp_hp=False)
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.
         self.max_hp = self.calculate_max_hp()
+        hp_cap = self.max_hp
+        battle_max_hp = getattr(self, "battle_max_hp", None)
+        if isinstance(battle_max_hp, int) and battle_max_hp > 0 and new_identity == prev_identity:
+            if isinstance(old_max_hp, int) and old_max_hp > 0 and self.max_hp != old_max_hp:
+                battle_max_hp = max(1, battle_max_hp + (self.max_hp - old_max_hp))
+                self.battle_max_hp = battle_max_hp
+            hp_cap = max(self.max_hp, battle_max_hp)
         raw_current_hp = getattr(self, "current_hp", None)
         if "current_hp" in kwargs:
             current_hp = kwargs["current_hp"]
         else:
             current_hp = raw_current_hp
-        self.hp = self._normalize_hp(current_hp, self.max_hp, self.max_hp)
+        self.hp = self._normalize_hp(current_hp, hp_cap, hp_cap)
         self.current_hp = self.hp
         self.battle_status = self._normalize_battle_status(
             getattr(self, "battle_status", None)
         )
         self._update_battle_stats()  # Update battle stats
 
+    def clear_battle_form(self, clamp_hp: bool = True):
+        """Clear transient mid-battle form overrides and clamp HP to max_hp."""
+        self.battle_form_id = None
+        self.battle_form_name = None
+        self.battle_max_hp = None
+        if clamp_hp:
+            max_hp = getattr(self, "max_hp", None)
+            if isinstance(max_hp, (int, float)) and not isinstance(max_hp, bool) and max_hp > 0:
+                max_hp_int = int(max_hp)
+                raw_hp = getattr(self, "current_hp", getattr(self, "hp", max_hp_int))
+                clamped = self._normalize_hp(raw_hp, max_hp_int, max_hp_int)
+                self.hp = clamped
+                self.current_hp = clamped
+
     def reset_stats(self):
         """Reset temporary battle state without restoring lost HP."""
         self.battle_status = "fighting"
+        self.clear_battle_form()
         self._update_battle_stats()
 
     def _update_battle_stats(self):
@@ -601,12 +651,30 @@ class PokemonObject:
         return hp
 
     def get_sprite_path(self, side, sprite_type):
+        sprite_id = getattr(self, "battle_form_id", None) or self.id
+        sprite_name = getattr(self, "battle_form_name", None) or self.name
         return get_sprite_path(
-            side, sprite_type, self.id, self.shiny, self.gender, pokemon_name=self.name
+            side,
+            sprite_type,
+            sprite_id,
+            self.shiny,
+            self.gender,
+            pokemon_name=sprite_name,
         )
 
     def to_engine_format(self):
         from ..poke_engine.helpers import normalize_name
+
+        max_hp = self.max_hp
+        hp_val = self.current_hp
+        if (
+            isinstance(max_hp, (int, float))
+            and not isinstance(max_hp, bool)
+            and max_hp > 0
+            and isinstance(hp_val, (int, float))
+            and not isinstance(hp_val, bool)
+        ):
+            hp_val = max(0, min(int(hp_val), int(max_hp)))
 
         return {
             "identifier": normalize_name(self.name),
@@ -621,7 +689,7 @@ class PokemonObject:
                 self.ev.get("spe", 0),
             ),
             "types": [normalize_name(t) for t in self.type],
-            "hp": self.current_hp,
+            "hp": hp_val,
             "maxhp": self.max_hp,
             "ability": normalize_name(self.ability) if self.ability else "none",
             "item": normalize_name(self.held_item) if self.held_item else None,

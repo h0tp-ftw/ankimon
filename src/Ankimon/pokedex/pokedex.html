@@ -314,7 +314,18 @@
 
   <script>
     document.addEventListener("DOMContentLoaded", async function () {
-      const totalPokemon = 1025;
+      const urlParams = new URLSearchParams(window.location.search);
+      const showMariomon = urlParams.get("mariomon") === "1";
+      const parsedVanillaMax = parseInt(urlParams.get("vanilla_max"), 10);
+      const vanillaMax = Number.isFinite(parsedVanillaMax) && parsedVanillaMax > 0 ? parsedVanillaMax : 1025;
+      const allNumbers = Array.from({ length: vanillaMax }, (_, i) => i + 1);
+      if (showMariomon) {
+        for (let id = 20001; id <= 20152; id++) {
+          allNumbers.push(id);
+        }
+        allNumbers.push(20160, 20161);
+      }
+      const totalPokemon = allNumbers.length;
       const pokemonGrid = document.getElementById("pokemon-grid");
       const obtainedCount = document.getElementById("obtained-count");
       const seenCount = document.getElementById("seen-count");
@@ -401,7 +412,6 @@
 
       const givenNumbers = getNumbersFromURL();
       const givenShinyNumbers = getShinyNumbersFromURL();
-      const allNumbers = Array.from({ length: totalPokemon }, (_, i) => i + 1);
       const caughtNumbers = allNumbers.filter(number => givenNumbers.includes(number));
       const shinyNumbers = allNumbers.filter(number => givenShinyNumbers.includes(number));
       const defeatedCount = getDefeatedCountFromURL();
@@ -415,14 +425,15 @@
       const shinyCount = shinyNumbers.length;
 
       function updateCounts() {
+        const subjectLabel = showMariomon ? "Pokémon / Mariomon" : "Pokémon";
         if (useShiny) {
           obtainedCount.textContent = `Shiny Obtained: ${shinyCount}`;
           // For shiny, "Seen" = "Obtained" since we don't track defeated shiny separately
           // (you can only "see" a shiny if you've caught it)
-          seenCount.textContent = `Pokémon Seen: ${seenTotal}`;
+          seenCount.textContent = `${subjectLabel} Seen: ${seenTotal}`;
         } else {
-          obtainedCount.textContent = `Pokémon Obtained: ${caughtCount}`;
-          seenCount.textContent = `Pokémon Seen: ${seenTotal}`;
+          obtainedCount.textContent = `${subjectLabel} Obtained: ${caughtCount}`;
+          seenCount.textContent = `${subjectLabel} Seen: ${seenTotal}`;
         }
       }
       updateCounts();
@@ -518,7 +529,9 @@
           const pokemonItem = document.createElement("div");
           pokemonItem.className = "pokemon-item";
 
-          const formattedId = i.toString().padStart(3, '0');
+          const formattedId = i >= 20001
+            ? `M${(i - 20000).toString().padStart(3, '0')}`
+            : i.toString().padStart(3, '0');
           const spriteFolder = useGif ? "front_default_gif" : "front_default";
           // In shiny mode, always use shiny sprites; in normal mode, use normal sprites
           const shinyPath = useShiny ? "shiny/" : "";

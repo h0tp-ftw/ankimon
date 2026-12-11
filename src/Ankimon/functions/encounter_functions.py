@@ -48,7 +48,14 @@ from ..utils import (
     scale_ev_spread_to_level,
 )
 from ..business import calc_experience, calculate_cp_from_dict
+from .. import const as _const_mod
 from ..const import gen_ids
+
+_MARIOMON_GEN_ID = (
+    _const_mod.MARIOMON_GEN_ID
+    if isinstance(getattr(_const_mod, "MARIOMON_GEN_ID", None), int)
+    else 200
+)
 from .hp_recovery import keep_rest_clock
 from . import encounter_data
 
@@ -343,10 +350,19 @@ def calculate_mastery_index_ep(total_reviews, daily_average, trainer_level):
                 else:
                     caught_species.add(pid)
 
+            mariomon_enabled = bool(
+                settings_obj.get("misc.mariomon", False)
+                if settings_obj is not None
+                else False
+            )
             unique_species_in_game = {
                 safe_int(v.get("species_id"))
                 for v in pokedex_data.values()
                 if v.get("species_id")
+                and (
+                    mariomon_enabled
+                    or not (20001 <= safe_int(v.get("species_id")) <= 20162)
+                )
             }
             unique_species_in_game.discard(0)
             total_species_count = (
@@ -778,6 +794,9 @@ def check_id_ok(id_num: Union[int, list[int]]):
     if not isinstance(id_num, int):
         return False
 
+    if 20001 <= id_num <= 20162:
+        return bool(settings_obj.get("misc.mariomon"))
+
     # Mega/Gmax forms have actual_ids >= 10000, which fall outside
     # the normal gen ranges. Resolve to base species for generation check.
     if id_num >= 10000:
@@ -786,7 +805,6 @@ def check_id_ok(id_num: Union[int, list[int]]):
             return True  # fallback
 
         species_id = safe_int(search_pokedex(name, "species_id"))
-        gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
 
         # Check base species generation
         base_gen = 0
@@ -796,7 +814,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
                 break
         if base_gen == 0:
             return True  # fallback
-        if not gen_config[base_gen - 1]:
+        if not settings_obj.get(f"misc.gen{base_gen}"):
             return False  # base gen disabled
 
         # For regional forms, also require the form's intro gen to be enabled
@@ -808,7 +826,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
                     intro_gen = g
                     break
 
-            if intro_gen and not gen_config[intro_gen - 1]:
+            if intro_gen and not settings_obj.get(f"misc.gen{intro_gen}"):
                 return False  # regional form's intro gen disabled
 
         return True
@@ -817,9 +835,7 @@ def check_id_ok(id_num: Union[int, list[int]]):
     for gen, max_id in gen_ids.items():
         if id_num <= max_id:
             generation = int(gen.split("_")[1])
-
-            gen_config = [settings_obj.get(f"misc.gen{i}") for i in range(1, 10)]
-            return gen_config[generation - 1]
+            return settings_obj.get(f"misc.gen{generation}")
 
     return False
 
@@ -836,6 +852,7 @@ def get_boosted_gens_for_region(region: str) -> list[int]:
         "galar": [8],
         "paldea": [9],
         "hisui": [4, 8],
+        "mushroom_kingdom": [_MARIOMON_GEN_ID],
     }
     return mapping.get(region, [])
 
@@ -845,6 +862,8 @@ def get_boosted_pool_chance(region: str) -> float:
 
 
 def get_base_species_gen(actual_id: int) -> int:
+    if 20001 <= actual_id <= 20162:
+        return _MARIOMON_GEN_ID
     species_id = actual_id
     if actual_id >= 10000:
         name = search_pokedex_by_id(actual_id)
@@ -1068,15 +1087,20 @@ def generate_random_pokemon(
 
     # Final fallback if somehow everything failed (e.g. settings restrict all IDs)
     if not selected_pokemon_id:
-        selected_pokemon_id = 19  # Rattata
+        selected_pokemon_id = (
+            20010 if (not check_id_ok(19) and check_id_ok(20010)) else 19
+        )
         selected_tier = "Normal"
+        _fb_is_mariomon = selected_pokemon_id == 20010
+        _fb_name = "Goomba" if _fb_is_mariomon else "Rattata"
+        _fb_noun = "Mariomon" if _fb_is_mariomon else "Pokémon"
         warn_msg = (
-            "Failed to generate a valid Pokémon. Please ensure at least one "
-            "generation is enabled in the settings. Defaulting to Rattata."
+            f"Failed to generate a valid {_fb_noun}. Please ensure at least one "
+            f"generation is enabled in the settings. Defaulting to {_fb_name}."
         )
         if not check_id_ok(selected_pokemon_id):
             warn_msg = (
-                "Failed to generate a valid Pokémon and the default (Rattata) is "
+                f"Failed to generate a valid {_fb_noun} and the default ({_fb_name}) is "
                 "also restricted by the current settings. Please enable at least "
                 "one generation."
             )
@@ -1247,6 +1271,21 @@ def new_pokemon(
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
         main_pokemon.volatile_status = set()
+    for _pkmn in (main_pokemon, pokemon):
+        if _pkmn is None:
+            continue
+        if hasattr(_pkmn, "clear_battle_form"):
+            _pkmn.clear_battle_form()
+        else:
+            _pkmn.battle_form_id = None
+            _pkmn.battle_form_name = None
+            _pkmn.battle_max_hp = None
+            max_hp = getattr(_pkmn, "max_hp", None)
+            if isinstance(max_hp, int) and not isinstance(max_hp, bool) and max_hp > 0:
+                for _attr in ("current_hp", "hp"):
+                    _val = getattr(_pkmn, _attr, None)
+                    if isinstance(_val, int) and not isinstance(_val, bool) and _val > max_hp:
+                        setattr(_pkmn, _attr, max_hp)
 
     # Force HUD update on next card/refresh via the HUD leaf's public
     # invalidation method, so this call site never has to track the leaf's
@@ -1660,16 +1699,20 @@ def save_main_pokemon_progress(
             settings_obj.get("misc.remove_level_cap"),
         )
     )
-    notify(
-        translator.translate(
-            "mainpokemon_gained_xp",
-            main_pokemon_name=_disp_name(main_pokemon),
-            exp=exp,
-            experience_till_next_level=experience_till_next_level,
-            main_pokemon_xp=main_pokemon.xp,
-        ),
-        "#a17cf7",
+    xp_msg = translator.translate(
+        "mainpokemon_gained_xp",
+        main_pokemon_name=_disp_name(main_pokemon),
+        exp=exp,
+        experience_till_next_level=experience_till_next_level,
+        main_pokemon_xp=main_pokemon.xp,
     )
+    try:
+        _xp_pid = int(getattr(main_pokemon, "id", 0) or 0)
+        if 20001 <= _xp_pid <= 20162:
+            xp_msg = xp_msg.replace("Pokémon", "Mariomon").replace("pokemon", "Mariomon")
+    except (TypeError, ValueError, OverflowError):
+        pass
+    notify(xp_msg, "#a17cf7")
 
     # Skip the friendship-evolution offer when the evo window is dead/None
     # (F31 lazy singletons can leave services.evo_window None):
@@ -1924,6 +1967,17 @@ def save_caught_pokemon(
         check = check_for_badge(achievements, 7)
         if check is False:
             achievements = receive_badge(7, achievements)
+        try:
+            caught_id = int(enemy_pokemon.id)
+        except (TypeError, ValueError):
+            caught_id = 0
+        if 20001 <= caught_id <= 20162:
+            if not check_for_badge(achievements, 201):
+                achievements = receive_badge(201, achievements)
+            if enemy_pokemon.tier in ("Legendary", "Mythical") and not check_for_badge(
+                achievements, 202
+            ):
+                achievements = receive_badge(202, achievements)
 
     try:
         from ..singletons import notify_stats_changed
@@ -1931,6 +1985,7 @@ def save_caught_pokemon(
         notify_stats_changed()
     except Exception:
         pass
+    return bool(save_success)
 
 
 def catch_pokemon(
@@ -1941,20 +1996,33 @@ def catch_pokemon(
     collected_pokemon_ids: Union[set, None] = None,
     achievements: Union[dict, None] = None,
 ):
-    ankimon_tracker_obj.caught += 1
-    if ankimon_tracker_obj.caught > 1:
+    if ankimon_tracker_obj.caught >= 1:
+        ankimon_tracker_obj.caught += 1
         if settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True:
+            caught_msg = translator.translate("already_caught_pokemon")
+            try:
+                _c_pid = int(getattr(enemy_pokemon, "id", 0) or 0)
+                if 20001 <= _c_pid <= 20162:
+                    caught_msg = caught_msg.replace("Pokémon", "Mariomon").replace(
+                        "pokemon", "Mariomon"
+                    )
+            except (TypeError, ValueError, OverflowError):
+                pass
             show_battle_info(
-                logger, translator.translate("already_caught_pokemon")
+                logger, caught_msg
             )  # Display a message when the Pokémon is caught
         return
 
-    # If we arrive here, this means that ankimon_tracker_obj.caught == 1
+    # If we arrive here, this means that ankimon_tracker_obj.caught == 0
     if not nickname:
         nickname = get_pretty_name_for_name(enemy_pokemon.name)
+    saved = save_caught_pokemon(enemy_pokemon, nickname, achievements)
+    if saved is False:
+        raise RuntimeError(f"Failed to save caught Pokémon: {enemy_pokemon.name}")
+    # Only mark caught after the DB save succeeds so a failed write can still be retried/refunded.
+    ankimon_tracker_obj.caught += 1
     if collected_pokemon_ids is not None:
         collected_pokemon_ids.add(enemy_pokemon.id)  # Update cache
-    save_caught_pokemon(enemy_pokemon, nickname, achievements)
     events.emit(
         "catch",
         pokemon=enemy_pokemon.name,
@@ -2246,7 +2314,12 @@ def handle_main_pokemon_faint(
     )
     tooltipWithColour(msg, "#E12939")
     events.emit("faint", who="main", pokemon=main_pokemon.name)
-    play_effect_sound(settings_obj, "Fainted")
+    try:
+        _faint_pid = int(getattr(main_pokemon, "id", 0) or 0)
+        _faint_mariomon = 20001 <= _faint_pid <= 20162
+    except (TypeError, ValueError, OverflowError):
+        _faint_mariomon = False
+    play_effect_sound(settings_obj, "Fainted", mariomon=_faint_mariomon)
 
     main_pokemon.hp = main_pokemon.max_hp
     main_pokemon.current_hp = main_pokemon.max_hp

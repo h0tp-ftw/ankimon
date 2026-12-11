@@ -25,6 +25,7 @@ from aqt.qt import (
 from aqt.utils import showWarning
 from aqt import mw
 from aqt.theme import theme_manager
+from .. import const as _const_mod
 from ..services import services
 from ..utils import is_alive
 from .settings import (
@@ -253,6 +254,7 @@ class SettingsWindow(QMainWindow):
                 ("galar", "Galar (Gen 8)"),
                 ("hisui", "Hisui (Gen 8)"),
                 ("paldea", "Paldea (Gen 9)"),
+                ("mushroom_kingdom", "Mushroom Kingdom (Mariomon)"),
             ]
             combo = QComboBox()
             for val, region_label in region_options:
@@ -283,7 +285,7 @@ class SettingsWindow(QMainWindow):
             button_group = QButtonGroup(self)
             button_group.addButton(true_radio, 1)
             button_group.addButton(false_radio, 0)
-            if key.startswith("misc.gen"):
+            if key.startswith("misc.gen") or key == "misc.mariomon":
                 button_group.buttonClicked.connect(lambda: self._on_gen_toggled())
             if key in HUD_TOGGLE_AUTO_SYNC_KEYS:
                 button_group.buttonClicked.connect(
@@ -466,7 +468,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Status Badge",
-                            "Show Pokéball Icon",
+                            "Show Pokéball / Cap Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",
                             "Show Text Message Box in Reviewer",
@@ -503,6 +505,7 @@ class SettingsWindow(QMainWindow):
                     "Generation 7",
                     "Generation 8",
                     "Generation 9",
+                    "Mariomon",
                 ]
             },
             "Leaderboard": {
@@ -726,7 +729,7 @@ class SettingsWindow(QMainWindow):
                     widgets.setEnabled(styling_enabled)
 
         captured_label = (
-            "Show Pokéball Icon" if styling_enabled else "Show Captured State"
+            "Show Pokéball / Cap Icon" if styling_enabled else "Show Captured State"
         )
         label = self.setting_label_widgets.get("gui.hud_owned_indicator")
         if label is not None:
@@ -751,6 +754,7 @@ class SettingsWindow(QMainWindow):
             "galar": "misc.gen8",
             "hisui": "misc.gen8",
             "paldea": "misc.gen9",
+            "mushroom_kingdom": "misc.mariomon",
         }
         model = combo.model()
         current_region = combo.itemData(combo.currentIndex())
@@ -758,7 +762,9 @@ class SettingsWindow(QMainWindow):
         should_reset = False
         for i in range(combo.count()):
             val = combo.itemData(i)
-            if val in region_to_gen:
+            if val == "mushroom_kingdom":
+                model.item(i).setEnabled(True)
+            elif val in region_to_gen:
                 is_gen_enabled = self._gen_enabled_in_ui(region_to_gen[val])
                 model.item(i).setEnabled(is_gen_enabled)
                 if not is_gen_enabled and val == current_region:
@@ -919,8 +925,17 @@ class SettingsWindow(QMainWindow):
                 f"Some values were adjusted to stay within fair play bounds:\n\n{adjustment_msg}",
             )
 
+        if (
+            working_config.get("misc.active_region") == "mushroom_kingdom"
+            and not working_config.get("misc.mariomon", False)
+        ):
+            working_config["misc.mariomon"] = True
+
         # Check if all generations are disabled
-        gen_keys = [f"misc.gen{i}" for i in range(1, 10)]
+        fn = getattr(_const_mod, "all_gen_setting_keys", None)
+        gen_keys = fn() if callable(fn) else None
+        if not isinstance(gen_keys, list) or not gen_keys:
+            gen_keys = [f"misc.gen{i}" for i in range(1, 10)] + ["misc.mariomon"]
         all_gens_disabled = all(working_config.get(key) is False for key in gen_keys)
 
         if all_gens_disabled:
@@ -1033,6 +1048,36 @@ class SettingsWindow(QMainWindow):
                 QMessageBox.information(
                     self, "Config changes", f"Changed settings:\n{changed_message}"
                 )
+                if not original_config.get("misc.mariomon", False) and self.config.get(
+                    "misc.mariomon", False
+                ):
+                    from .. import resources
+                    from .sprite_updater import (
+                        has_mariomon_sprites,
+                        start_mariomon_sprite_download,
+                    )
+
+                    if not has_mariomon_sprites(resources.frontdefault.parent):
+                        started = start_mariomon_sprite_download()
+                        if started:
+                            notice = (
+                                "Mariomon sprites are not installed yet (missing 20001.png). "
+                                "Downloading Mariomon sprites from ankimon-sprites#5 in the background..."
+                            )
+                        else:
+                            notice = (
+                                "Mariomon sprites are not installed yet (missing 20001.png). "
+                                "Re-download sprites once ankimon-sprites updates, or Mariomon "
+                                "will show a placeholder."
+                            )
+                        if getattr(services, "logger", None) is not None:
+                            services.logger.log("warning", notice)
+                        try:
+                            from ..functions.drawing_utils import tooltipWithColour
+
+                            tooltipWithColour(notice, "#F5B041")
+                        except Exception:
+                            pass
                 # Update baseline only after successful comparison
                 self.original_config = self.config.copy()
             else:

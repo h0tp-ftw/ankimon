@@ -1,8 +1,19 @@
 import json
 from typing import List, Set
 
-from ..resources import badgebag_path
+from ..resources import addon_dir, badgebag_path, badges_path
 from ..services import services
+
+
+def get_badge_sprite_path(badge_num):
+    """Return user badge sprite path if downloaded, else bundled fallback if present."""
+    user_icon = badges_path / f"{badge_num}.png"
+    if user_icon.is_file():
+        return user_icon
+    bundled = addon_dir / "addon_sprites" / "badges" / f"{badge_num}.png"
+    if bundled.is_file():
+        return bundled
+    return user_icon
 
 
 def get_achieved_badges() -> List[int]:
@@ -50,10 +61,15 @@ def receive_badge(badge_num, achievements):
     """Awards a badge and saves to database atomically."""
     # Build the collection
     badges_collection = []
-    for num in range(1, 69):
-        if achievements.get(str(num)) is True:
-            badges_collection.append(int(num))
-    badges_collection.append(badge_num)
+    for key, achieved in achievements.items():
+        if achieved is True:
+            try:
+                badges_collection.append(int(key))
+            except (TypeError, ValueError):
+                continue
+    target_badge = int(badge_num)
+    if target_badge not in badges_collection:
+        badges_collection.append(target_badge)
     
     db = services.db
     if db is None:

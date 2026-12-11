@@ -5,6 +5,9 @@ from PyQt6.QtCore import QUrlQuery
 from aqt.qt import Qt, QFile, QUrl, QFrame, QPushButton
 from aqt.utils import showInfo
 
+from .. import const as _const_mod
+from ..services import services
+
 
 class Pokedex(QDialog):
     def __init__(self, addon_dir, ankimon_tracker):
@@ -88,6 +91,22 @@ class Pokedex(QDialog):
         # Add shiny Pokémon IDs
         str_shiny_pokemon_ids = ",".join(map(str, shiny_pokemon_ids)) if shiny_pokemon_ids else ""
         query.addQueryItem("shinies", str_shiny_pokemon_ids)
+        settings_obj = getattr(services, "settings", None)
+        show_mariomon = bool(
+            settings_obj and settings_obj.get("misc.mariomon", False)
+        ) or any(
+            20001 <= int(pid) <= 20162
+            for pid in (self.owned_pokemon_ids or [])
+            if str(pid).isdigit()
+        )
+        query.addQueryItem("mariomon", "1" if show_mariomon else "0")
+        raw_gen_ids = getattr(_const_mod, "gen_ids", None)
+        vanilla_max = (
+            max(raw_gen_ids.values())
+            if isinstance(raw_gen_ids, dict) and raw_gen_ids
+            else 1025
+        )
+        query.addQueryItem("vanilla_max", str(vanilla_max))
         url.setQuery(query)
         #print("POKEDEX_DEBUG: Final URL:", url.toString())
 

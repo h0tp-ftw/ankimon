@@ -4,8 +4,10 @@
 
 // State Management
 const state = {
-  allPokemon: [], // Raw data from pokedex.json
+  rawAllPokemon: [], // Full loaded dataset from pokedex.json
+  allPokemon: [], // Visible data filtered by active catalog toggles
   speciesMap: {}, // actual_id -> species object
+  mariomonEnabled: false,
   i18n: {}, // localized text overlay for the current language (see initializeAnkidex)
   collection: {
     owned: new Set(),
@@ -45,6 +47,10 @@ const state = {
   mapRendered: false, // Track if map has been rendered at least once
 };
 
+const MARIOMON_GEN_ID = 200;
+const MARIOMON_MIN_ID = 20001;
+const MARIOMON_MAX_ID = 20162;
+
 // Configuration
 const GEN_RANGES = [
   { id: 1, name: "Gen I", start: 1, end: 151 },
@@ -56,7 +62,69 @@ const GEN_RANGES = [
   { id: 7, name: "Gen VII", start: 722, end: 809 },
   { id: 8, name: "Gen VIII", start: 810, end: 905 },
   { id: 9, name: "Gen IX", start: 906, end: 1025 },
+  { id: MARIOMON_GEN_ID, name: "Mariomon", start: MARIOMON_MIN_ID, end: MARIOMON_MAX_ID },
 ];
+
+function isMariomonId(id) {
+  return id >= MARIOMON_MIN_ID && id <= MARIOMON_MAX_ID;
+}
+
+function getDiscoveredMariomonSpecies() {
+  const discovered = new Set();
+  for (const p of state.rawAllPokemon) {
+    if (!isMariomonId(p.species_id) && !isMariomonId(p.actual_id)) continue;
+    const actualId = resolveActualId(p.actual_id);
+    if (
+      state.collection.owned.has(actualId) ||
+      state.collection.seen.has(actualId) ||
+      state.collection.owned.has(p.species_id) ||
+      state.collection.seen.has(p.species_id)
+    ) {
+      discovered.add(p.species_id);
+    }
+  }
+  return discovered;
+}
+
+function shouldShowMariomon() {
+  if (state.mariomonEnabled) return true;
+  for (const id of state.collection.owned) {
+    if (isMariomonId(id)) return true;
+  }
+  for (const id of state.collection.seen) {
+    if (isMariomonId(id)) return true;
+  }
+  return false;
+}
+
+function rebuildVisibleCatalog() {
+  const showMariomon = shouldShowMariomon();
+  if (state.mariomonEnabled) {
+    state.allPokemon = state.rawAllPokemon.slice();
+  } else {
+    const discovered = getDiscoveredMariomonSpecies();
+    state.allPokemon = state.rawAllPokemon.filter((p) => {
+      if (!isMariomonId(p.species_id) && !isMariomonId(p.actual_id)) {
+        return true;
+      }
+      const actualId = resolveActualId(p.actual_id);
+      if (p.actual_id === p.species_id) {
+        return discovered.has(p.species_id);
+      }
+      return (
+        state.collection.owned.has(actualId) ||
+        state.collection.seen.has(actualId)
+      );
+    });
+  }
+  if (!showMariomon && state.ui.currentScope === MARIOMON_GEN_ID) {
+    state.ui.currentScope = "national";
+    const natBtn = document.querySelector('.nav-item[data-scope="national"]');
+    if (natBtn) natBtn.classList.add("active");
+  }
+  const uniqueSpecies = new Set(state.allPokemon.map((p) => p.species_id));
+  state.counts.total = uniqueSpecies.size;
+}
 
 const TYPES = [
   "Normal",
@@ -79,17 +147,85 @@ const TYPES = [
   "Fairy",
 ];
 
+const MARIOMON_TYPE_ABBR = {
+  Normal: "NML",
+  Fire: "FIR",
+  Water: "WTR",
+  Grass: "GRS",
+  Electric: "ELC",
+  Ice: "ICE",
+  Fighting: "FHT",
+  Poison: "PSN",
+  Ground: "GRD",
+  Flying: "FLY",
+  Psychic: "PSY",
+  Bug: "BUG",
+  Rock: "RCK",
+  Ghost: "GHO",
+  Dragon: "DGN",
+  Dark: "DRK",
+  Steel: "STL",
+  Fairy: "FAI",
+};
+
+function mariomonTypeIconSrc(typeName) {
+  return `../addon_sprites/Types/mariomon/${String(typeName || "").toLowerCase()}.png`;
+}
+
+function useMariomonTypesForSpecies(p) {
+  return (
+    state.ui.currentScope === MARIOMON_GEN_ID ||
+    Boolean(p && isMariomonId(p.actual_id))
+  );
+}
+
+function buildMariomonTypeImage(typeName, imgClass, label) {
+  const img = document.createElement("img");
+  img.className = imgClass;
+  img.src = mariomonTypeIconSrc(typeName);
+  img.alt = label;
+  img.title = label;
+  img.draggable = false;
+  return img;
+}
+
+function renderTypeBadgeList(container, p, types) {
+  const useMariomon = useMariomonTypesForSpecies(p);
+  types.forEach((t, i) => {
+    const label = localTypeLabel(p, t, i);
+    const shortLabel = MARIOMON_TYPE_ABBR[t] || label.substring(0, 3);
+    const badge = document.createElement("span");
+    badge.className = "mini-type";
+    badge.title = label;
+    if (useMariomon) {
+      badge.classList.add("mariomon-type");
+      const img = buildMariomonTypeImage(t, "mini-type-img", label);
+      img.onerror = () => {
+        badge.classList.remove("mariomon-type");
+        badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
+        badge.textContent = shortLabel;
+      };
+      badge.appendChild(img);
+    } else {
+      badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
+      badge.textContent = label.substring(0, 3);
+    }
+    container.appendChild(badge);
+  });
+}
+
 // Entry point called from Python
 window.initializeAnkidex = async function (data) {
   state.collection.owned = new Set(data.owned);
   state.collection.shinies = new Set(data.shinies);
   state.collection.seen = new Set(data.seen);
   state.collection.encounterable = new Set(data.encounterable || []);
+  state.mariomonEnabled = Boolean(data.mariomonEnabled);
   // Localized in-game text for the current language (empty for English).
   // { names:{id:str}, types:{English:str}, abilities:{slug:str},
   //   abilityDesc:{slug:str}, flavor:{speciesId:str} }
   state.i18n = data.i18n || {};
-  if (state.allPokemon.length) {
+  if (state.rawAllPokemon.length) {
     applyI18nToSpecies();
     Object.assign(state.flavor, state.i18n.flavor || {});
   }
@@ -105,9 +241,12 @@ window.initializeAnkidex = async function (data) {
   }
 
   // Update collection hash to detect status changes
-  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${data.owned.slice(0, 10).join(",")}`;
+  const newHash = `${data.owned.length}-${data.seen.length}-${data.shinies.length}-${state.mariomonEnabled ? 1 : 0}-${data.owned.slice(0, 10).join(",")}`;
   const collectionChanged = state.collectionHash !== newHash;
   state.collectionHash = newHash;
+  if (collectionChanged) {
+    state.mapDirty = true;
+  }
 
   // A concurrent push during the async first-load has now been applied above;
   // the in-flight initialization will render the latest collection when it
@@ -117,12 +256,15 @@ window.initializeAnkidex = async function (data) {
   }
   state.isInitializing = true;
 
-  if (state.allPokemon.length === 0) {
+  if (state.rawAllPokemon.length === 0) {
     await loadSpeciesData();
     await loadFlavorData();
     await loadAbilityData();
+    rebuildVisibleCatalog();
     setupEventListeners();
     applyInitialUIState();
+  } else {
+    rebuildVisibleCatalog();
   }
 
   renderSidebarFilters();
@@ -137,7 +279,7 @@ window.initializeAnkidex = async function (data) {
 function applyI18nToSpecies() {
   const names = (state.i18n && state.i18n.names) || {};
   const types = (state.i18n && state.i18n.types) || {};
-  state.allPokemon.forEach((p) => {
+  (state.rawAllPokemon || state.allPokemon || []).forEach((p) => {
     if (p._enName === undefined) p._enName = p.name;
     // A missing form translation must retain its form designation. Applying
     // the translated base name to a Mega/Gmax would make distinct forms equal.
@@ -305,10 +447,10 @@ async function loadSpeciesData() {
         uniqueActual.set(id, p);
       }
     });
-    state.allPokemon = Array.from(uniqueActual.values());
+    state.rawAllPokemon = Array.from(uniqueActual.values());
     state.fullSpeciesMap = fullMap;
 
-    state.allPokemon.sort((a, b) => {
+    state.rawAllPokemon.sort((a, b) => {
       if (a.species_id !== b.species_id) return a.species_id - b.species_id;
       const isBaseA =
         a.actual_id === a.species_id ||
@@ -321,13 +463,11 @@ async function loadSpeciesData() {
       return a.actual_id - b.actual_id;
     });
 
-    state.allPokemon.forEach((p) => {
+    state.rawAllPokemon.forEach((p) => {
       state.speciesMap[p.actual_id] = p;
     });
     applyI18nToSpecies();
-
-    const uniqueSpecies = new Set(state.allPokemon.map((p) => p.species_id));
-    state.counts.total = uniqueSpecies.size;
+    rebuildVisibleCatalog();
   } catch (err) {
     console.error("Failed to load species data:", err);
   }
@@ -370,6 +510,7 @@ function setupEventListeners() {
         document
           .querySelectorAll(".nav-item[data-scope]")
           .forEach((b) => b.classList.remove("active"));
+        renderTypeFilters();
       }
       if (filter) {
         state.ui.activeFilter = filter;
@@ -434,6 +575,7 @@ function setupEventListeners() {
     document
       .querySelectorAll(".type-filter")
       .forEach((b) => b.classList.remove("active"));
+    renderTypeFilters();
     applyFiltersAndRender();
   });
 
@@ -655,6 +797,7 @@ function renderSidebarFilters() {
   const genContainer = document.getElementById("gen-filters");
   genContainer.innerHTML = "";
   GEN_RANGES.forEach((gen) => {
+    if (gen.id === MARIOMON_GEN_ID && !shouldShowMariomon()) return;
     const btn = document.createElement("button");
     btn.className = "nav-item";
     btn.dataset.scope = gen.id;
@@ -688,19 +831,85 @@ function renderSidebarFilters() {
         .querySelectorAll(".nav-item[data-scope]")
         .forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      renderTypeFilters();
       applyFiltersAndRender();
     };
     genContainer.appendChild(btn);
   });
 
+  renderTypeFilters();
+}
+
+function updateScopeChrome() {
+  const useMariomon = state.ui.currentScope === MARIOMON_GEN_ID;
+  const appLogo = document.querySelector("#nav-trigger .app-logo");
+  if (appLogo) {
+    appLogo.src = useMariomon
+      ? "../addon_sprites/items/plumber-cap.png"
+      : "../user_files/sprites/items/poke-ball.png";
+  }
+  const searchIcon = document.querySelector(".search-container .search-icon");
+  if (searchIcon) {
+    searchIcon.classList.toggle("mariomon-cap-icon", useMariomon);
+  }
+  const allFilterBtn = document.querySelector(
+    '#collection-filters [data-filter="all"]',
+  );
+  if (allFilterBtn) {
+    allFilterBtn.textContent = useMariomon ? "All Mariomon" : "All Pokémon";
+  }
+  const emptyTitle = document.querySelector("#empty-state h2");
+  if (emptyTitle) {
+    emptyTitle.textContent = useMariomon
+      ? "No Mariomon found"
+      : "No Pokémon found";
+  }
+  const emptyIcon = document.querySelector("#empty-state .empty-icon");
+  if (emptyIcon) {
+    emptyIcon.classList.toggle("mariomon-empty-icon", useMariomon);
+    delete emptyIcon.dataset.fallbackApplied;
+    if (useMariomon) {
+      emptyIcon.onerror = () => {
+        if (emptyIcon.dataset.fallbackApplied) return;
+        emptyIcon.dataset.fallbackApplied = "1";
+        emptyIcon.src = "../addon_sprites/items/yoshi-cookie.png";
+      };
+      emptyIcon.src = "../user_files/sprites/back_default/20037.png";
+    } else {
+      emptyIcon.onerror = null;
+      emptyIcon.src = "../user_files/sprites/items/poke-doll.png";
+    }
+  }
+  return useMariomon;
+}
+
+function renderTypeFilters() {
   const typeContainer = document.getElementById("type-filters");
+  if (!typeContainer) return;
   typeContainer.innerHTML = "";
+  const useMariomon = updateScopeChrome();
   TYPES.forEach((type) => {
     const btn = document.createElement("div");
     btn.className = "type-filter";
-    btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
-    btn.textContent = type.substring(0, 3);
+    btn.dataset.type = type;
     btn.title = type;
+    if (state.ui.selectedTypes.has(type)) {
+      btn.classList.add("active");
+    }
+    if (useMariomon) {
+      btn.classList.add("mariomon-type-filter");
+      const abbr = MARIOMON_TYPE_ABBR[type] || type.substring(0, 3);
+      const img = buildMariomonTypeImage(type, "mariomon-type-badge", type);
+      img.onerror = () => {
+        btn.classList.remove("mariomon-type-filter");
+        btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
+        btn.textContent = abbr;
+      };
+      btn.appendChild(img);
+    } else {
+      btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
+      btn.textContent = type.substring(0, 3);
+    }
     btn.onclick = () => {
       if (state.ui.selectedTypes.has(type)) {
         state.ui.selectedTypes.delete(type);
@@ -718,14 +927,18 @@ function renderSidebarFilters() {
 let lastGlobalPct = -1;
 let lastGlobalCaught = -1;
 let lastGlobalSeen = -1;
+let lastGlobalTotal = -1;
 
 function updateGlobalProgress() {
   const total = state.counts.total;
   const caughtSpecies = new Set();
   const seenSpecies = new Set();
+  const showMariomon = shouldShowMariomon();
   state.collection.owned.forEach((id) => {
     const p = state.speciesMap[id];
-    if (p) caughtSpecies.add(p.species_id);
+    if (p && (showMariomon || !isMariomonId(p.species_id))) {
+      caughtSpecies.add(p.species_id);
+    }
   });
   state.collection.seen.forEach((id) => {
     const p = state.allPokemon.find((x) => x.actual_id === id);
@@ -737,12 +950,14 @@ function updateGlobalProgress() {
   if (
     percent === lastGlobalPct &&
     caughtCount === lastGlobalCaught &&
-    seenCount === lastGlobalSeen
+    seenCount === lastGlobalSeen &&
+    total === lastGlobalTotal
   )
     return;
   lastGlobalPct = percent;
   lastGlobalCaught = caughtCount;
   lastGlobalSeen = seenCount;
+  lastGlobalTotal = total;
 
   document.getElementById("global-progress-percent").textContent =
     `${percent}%`;
@@ -894,6 +1109,7 @@ function switchMode(mode) {
   // views stale to reflect any collection changes applied in the meantime.
   state.mapDirty = true;
   state.lastRenderState = null;
+  updateScopeChrome();
   if (mode === "discovery") {
     state.ui.selectedPokemonId = null;
     document
@@ -976,7 +1192,8 @@ function renderGrid() {
     if (!group.hideHeader) {
       const header = document.createElement("div");
       header.className = "gen-header";
-      header.innerHTML = `<h3>${group.name}</h3><span>${group.ids.length} pokemon</span>`;
+      const unit = group.name === "Mariomon" ? "mariomon" : "pokemon";
+      header.innerHTML = `<h3>${group.name}</h3><span>${group.ids.length} ${unit}</span>`;
       section.appendChild(header);
     }
 
@@ -1011,13 +1228,7 @@ function renderGrid() {
 
       const typeContainer = card.querySelector(".card-types");
       if (visState >= 1) {
-        p.types.forEach((t, i) => {
-          const badge = document.createElement("span");
-          badge.className = "mini-type";
-          badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-          badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-          typeContainer.appendChild(badge);
-        });
+        renderTypeBadgeList(typeContainer, p, p.types);
       }
 
       card.addEventListener("click", () => {
@@ -1079,13 +1290,7 @@ function selectPokemon(id, cardElement = null) {
   const typeContainer = document.getElementById("det-types");
   typeContainer.innerHTML = "";
   if (visState >= 1) {
-    types.forEach((t, i) => {
-      const badge = document.createElement("span");
-      badge.className = "mini-type";
-      badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-      badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-      typeContainer.appendChild(badge);
-    });
+    renderTypeBadgeList(typeContainer, p, types);
   }
   const statsContainer = document.getElementById("det-stats");
   statsContainer.innerHTML = "";
@@ -1124,6 +1329,7 @@ function selectPokemon(id, cardElement = null) {
   renderEvolution(p);
   renderRequirements(p);
   const descEl = document.getElementById("det-description");
+  const speciesLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
   if (visState === 2) {
     if (state.flavor[p.actual_id]) {
       descEl.textContent = state.flavor[p.actual_id];
@@ -1134,7 +1340,7 @@ function selectPokemon(id, cardElement = null) {
       const formType = p.forme.includes("Mega")
         ? "Mega Evolution"
         : "Gigantamaxing";
-      descEl.textContent = `${p.name} Research: The energy of ${formType} has surged through this Pokémon, drastically enhancing its natural power and altering its physiological structure for peak combat performance.`;
+      descEl.textContent = `${p.name} Research: The energy of ${formType} has surged through this ${speciesLabel}, drastically enhancing its natural power and altering its physiological structure for peak combat performance.`;
     } else {
       descEl.textContent =
         state.flavor[p.species_id] ||
@@ -1142,7 +1348,7 @@ function selectPokemon(id, cardElement = null) {
     }
     descEl.style.opacity = "1";
   } else if (visState === 1) {
-    descEl.textContent = "Data restricted until Pokémon is captured.";
+    descEl.textContent = `Data restricted until ${speciesLabel} is captured.`;
     descEl.style.opacity = "0.5";
   } else {
     descEl.textContent = "No data available.";
@@ -1417,11 +1623,12 @@ function renderBriefing(p, id, visState, displayId) {
 
     if (boostedRegions.length > 0) {
       const regionTags = boostedRegions
-        .map((r) => `<span class="hint-region-tag">${r}</span>`)
+        .map((r) => `<span class="hint-region-tag">${r.replace(/_/g, " ")}</span>`)
         .join(" or ");
       let hintHtml = `Field reports indicate higher encounter rates in ${regionTags}.`;
       if (!isOwned) {
-        hintHtml += ` Consider traveling there to capture this Pokémon.`;
+        const targetLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
+        hintHtml += ` Consider traveling there to capture this ${targetLabel}.`;
       }
       hintTextEl.innerHTML = hintHtml;
       hintsSection.classList.remove("hidden");
@@ -1475,7 +1682,11 @@ function renderEvolution(p) {
   let root = p;
   const findNode = (name) => {
     const norm = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return state.allPokemon.find(
+    const source =
+      state.rawAllPokemon && state.rawAllPokemon.length > 0
+        ? state.rawAllPokemon
+        : state.allPokemon;
+    return source.find(
       (x) => (x._enName || x.name).toLowerCase().replace(/[^a-z0-9]/g, "") === norm,
     );
   };
@@ -1693,7 +1904,8 @@ function renderAbilities(p, visState) {
     } else {
       const descEl = document.createElement("div");
       descEl.className = "ability-desc";
-      descEl.textContent = "Detailed data restricted to captured Pokémon.";
+      const targetLabel = isMariomonId(p.species_id) ? "Mariomon" : "Pokémon";
+      descEl.textContent = `Detailed data restricted to captured ${targetLabel}.`;
       descEl.style.opacity = "0.5";
       item.appendChild(descEl);
     }
@@ -1769,9 +1981,12 @@ function renderRequirements(p) {
 // ============================================================
 
 const APEX_IDS = new Set([493, 890, 1024, 1025, 800, 905]);
+const MARIOMON_APEX_IDS = new Set([20152]);
 const TARGET_IDS = new Set([
   150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 896, 897,
 ]);
+const MARIOMON_TARGET_IDS = new Set([20146, 20149, 20150]);
+const MARIOMON_TIER2_IDS = new Set([20146, 20149, 20150, 20151]);
 const LEGENDARY_PREREQUISITE_IDS = new Set([
   483, 484, 243, 244, 245, 144, 145, 146, 377, 378, 379, 894, 895, 641, 642,
   640, 638, 639, 716, 717, 791, 792, 888, 889, 1014, 1015, 1016, 489, 898,
@@ -1785,6 +2000,9 @@ function buildMapNodes() {
     150, 249, 250, 384, 487, 490, 486, 645, 646, 647, 718, 773, 800, 890, 896,
     897, 905, 1024, 1025, 493,
   ];
+  if (shouldShowMariomon()) {
+    legendaryTargetKeys.push(20146, 20149, 20150, 20152);
+  }
 
   const stack = [...legendaryTargetKeys];
   while (stack.length > 0) {
@@ -1858,8 +2076,13 @@ function buildMapNodes() {
   }
 
   allIds.forEach((id) => {
-    if (APEX_IDS.has(id)) nodes[id].tier = 3;
-    else if (TARGET_IDS.has(id)) nodes[id].tier = 2;
+    if (APEX_IDS.has(id) || (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)))
+      nodes[id].tier = 3;
+    else if (
+      TARGET_IDS.has(id) ||
+      (state.mariomonEnabled && MARIOMON_TIER2_IDS.has(id))
+    )
+      nodes[id].tier = 2;
   });
 
   const nodeTargets = {};
@@ -1874,7 +2097,10 @@ function buildMapNodes() {
     });
   });
   const apexKeys = legendaryTargetKeys.filter(
-    (id) => !allPrereqIds.has(id) || APEX_IDS.has(id),
+    (id) =>
+      !allPrereqIds.has(id) ||
+      APEX_IDS.has(id) ||
+      (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)),
   );
 
   apexKeys.forEach((targetId) => {
@@ -2177,6 +2403,9 @@ function renderDiscoveryMap() {
 let lastMapPct = -1;
 let lastChainPct = -1;
 let lastMapCaught = -1;
+let lastMapTotal = -1;
+let lastChainTotal = -1;
+let lastCompletedChains = -1;
 
 function updateMapProgress(nodes, chains, finalTargets) {
   let totalNodes = 0;
@@ -2193,7 +2422,7 @@ function updateMapProgress(nodes, chains, finalTargets) {
   // We count the actual number of visual groups created by the layout engine.
   // This reliably gives us the 17 distinct chains visible on the map.
   const visualChains = Object.keys(chains).filter((gk) => gk !== "independent");
-  const totalChains = 17;
+  const totalChains = visualChains.length;
 
   // For completion, we count how many of these groups have their target caught.
   let completedChains = 0;
@@ -2201,7 +2430,10 @@ function updateMapProgress(nodes, chains, finalTargets) {
     const groupIds = chains[gk].ids;
     const isDone = groupIds.some(
       (id) =>
-        (APEX_IDS.has(id) || TARGET_IDS.has(id)) &&
+        (APEX_IDS.has(id) ||
+          TARGET_IDS.has(id) ||
+          (state.mariomonEnabled &&
+            (MARIOMON_APEX_IDS.has(id) || MARIOMON_TARGET_IDS.has(id)))) &&
         state.collection.owned.has(resolveActualId(id)),
     );
     if (isDone) completedChains++;
@@ -2216,12 +2448,18 @@ function updateMapProgress(nodes, chains, finalTargets) {
   const dataChanged =
     percent !== lastMapPct ||
     chainsPercent !== lastChainPct ||
-    caughtNodes !== lastMapCaught;
+    caughtNodes !== lastMapCaught ||
+    totalNodes !== lastMapTotal ||
+    totalChains !== lastChainTotal ||
+    completedChains !== lastCompletedChains;
   if (!dataChanged) return;
 
   lastMapPct = percent;
   lastChainPct = chainsPercent;
   lastMapCaught = caughtNodes;
+  lastMapTotal = totalNodes;
+  lastChainTotal = totalChains;
+  lastCompletedChains = completedChains;
 
   const pctEl = document.getElementById("map-progress-percent");
   const fillEl = document.getElementById("map-progress-fill");
