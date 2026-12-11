@@ -56,11 +56,24 @@ GROUPS = [
                         ("battle.auto_catch_legendary", "Legendary"),
                         ("battle.auto_catch_mythical", "Mythical"),
                         ("battle.auto_catch_ultra", "Ultra Beast"),
-                        ("battle.auto_catch_starter", "Starter"),
                         ("battle.auto_catch_mega", "Mega"),
                         ("battle.auto_catch_gmax", "Gigantamax"),
                         ("battle.auto_catch_regional", "Regional Form"),
+                        ("battle.auto_catch_starter", "Starter"),
                     ],
+                    "note": {
+                        "icon_label": "About Starter encounters",
+                        "html": (
+                            "Starters are currently event-exclusive and unavailable "
+                            "through wild encounters. Keep an eye on the "
+                            '<a href="https://discord.gg/BDF9XJ2mqa" '
+                            'class="settings-note-link" '
+                            'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a> '
+                            "for events and giveaways - especially announcements in #announcements - "
+                            "and check out the many other channels for active community activities, "
+                            "such as #count-to-xxx!"
+                        ),
+                    },
                 },
             },
             {

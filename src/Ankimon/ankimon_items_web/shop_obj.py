@@ -324,6 +324,24 @@ class SettingsBridge(QObject):
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
 
+    @pyqtSlot(str, result=bool)
+    def openExternalLink(self, url):
+        """Open a validated https link in the user's default browser.
+
+        QWebEngine pages must not navigate away from the settings screen for
+        outbound links, so the page routes them through here instead.
+        """
+        target = QUrl(url)
+        if (
+            not target.isValid()
+            or target.scheme().lower() != "https"
+            or not target.host()
+            or target.userName()
+            or target.password()
+        ):
+            return False
+        return bool(QDesktopServices.openUrl(target))
+
     @pyqtSlot(str, result="QVariant")
     def searchPokemon(self, query):
         """Return up to 20 Pokédex entries whose name contains `query`."""
@@ -502,7 +520,8 @@ class MobileBridge(QObject):
                     settings_obj.get("battle.auto_catch_legendary", True)
                     or settings_obj.get("battle.auto_catch_mythical", True)
                     or settings_obj.get("battle.auto_catch_ultra", True)
-                    or settings_obj.get("battle.auto_catch_starter", True)
+                    # Starter is event-exclusive and cannot be toggled off in the
+                    # settings UI, so it must not keep this status stuck ON.
                     or settings_obj.get("battle.auto_catch_mega", True)
                     or settings_obj.get("battle.auto_catch_gmax", True)
                     or settings_obj.get("battle.auto_catch_regional", True)
@@ -3351,13 +3370,16 @@ class AnkimonItemsWeb(QDialog):
                     "value": bool(val),
                 }
             )
-        return {
+        entry = {
             "key": "__chips__" + chip_def["label"].lower().replace(" ", "_"),
             "label": chip_def["label"],
             "description": chip_def.get("description", ""),
             "type": "chips",
             "chips": chips,
         }
+        if chip_def.get("note"):
+            entry["note"] = chip_def["note"]
+        return entry
 
     def _serialize_settings_list(
         self, friendly_names, key_by_friendly, name_map, desc_map, config
