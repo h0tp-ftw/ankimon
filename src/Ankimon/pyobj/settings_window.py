@@ -462,6 +462,7 @@ class SettingsWindow(QMainWindow):
                             "Show HP Text",
                             "Show Pokémon ID",
                             "Show Pokémon Generation",
+                            "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Status Badge",
