@@ -688,6 +688,19 @@ def test_callback_path_falls_back_when_evo_name_missing(details):
     assert "THE NEXT FORM" in button.text()
 
 
+def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch):
+    seen = []
+
+    def _capture_readiness(pokemon, now=None):
+        seen.append(dict(pokemon))
+        return dict(_NOT_READY)
+
+    monkeypatch.setattr(details, "evolution_readiness", _capture_readiness)
+    details.PokemonCollectionDetailsSplit(**_details_kwargs(nature="Modest"))
+    assert len(seen) == 1
+    assert seen[0]["nature"] == "Modest"
+
+
 # ---------------------------------------------------------------------------
 # Stat bars
 # ---------------------------------------------------------------------------

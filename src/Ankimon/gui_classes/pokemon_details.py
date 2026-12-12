@@ -146,9 +146,11 @@ def PokemonCollectionDetailsSplit(
             "pokemon_defeated": pokemon_defeated,
             "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
-            # Salazzle): without it this panel's status line would silently skip
-            # a gate the PC grid and the automatic level-up path both enforce.
+            # Salazzle) and nature-split forms (Toxel -> Toxtricity Amped/Low-Key):
+            # without them this panel's status line would silently skip gates
+            # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
+            "nature": nature,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
