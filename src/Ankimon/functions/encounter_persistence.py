@@ -57,12 +57,43 @@ def encounter_to_dict(pokemon) -> dict:
     return data
 
 
+# The database whose encounter the live enemy currently is. Until startup has
+# restored or rolled an encounter for a database, the live enemy is still the
+# placeholder built at import (a named Rattata), and saving it on close would
+# overwrite the encounter that database actually holds. Saving a rolled
+# encounter or restoring a saved one marks the database; closing clears it.
+_active_db = None
+
+
+def mark_encounter_active(db) -> None:
+    """Record that the live enemy is ``db``'s real encounter (restored or rolled)."""
+    global _active_db
+    _active_db = db
+
+
 def save_current_encounter(db, pokemon) -> bool:
     """Store ``pokemon`` as the profile's current encounter. True on success."""
     if db is None or pokemon is None or not getattr(pokemon, "name", None):
         return False
     db.set_user_data(ENCOUNTER_KEY, encounter_to_dict(pokemon))
+    mark_encounter_active(db)
     return True
+
+
+def save_encounter_on_close(db, pokemon) -> bool:
+    """Store the live encounter's HP on profile close, then forget the database.
+
+    Saves only when this session restored or rolled an encounter for ``db``:
+    if startup stopped early (missing assets, say), the live enemy is the
+    placeholder and the saved encounter must be left as it is.
+    """
+    global _active_db
+    try:
+        if db is None or db is not _active_db:
+            return False
+        return save_current_encounter(db, pokemon)
+    finally:
+        _active_db = None
 
 
 def _is_int(value: Any) -> bool:
@@ -80,11 +111,16 @@ def load_current_encounter(db) -> Optional[dict]:
         return None
     if not _is_int(data.get("id")) or not _is_int(data.get("level")):
         return None
-    if not 1 <= data["level"] <= 100:
+    # No upper bound: with misc.remove_level_cap, wild levels go past 100.
+    if data["level"] < 1:
         return None
     if not isinstance(data.get("base_stats"), dict):
         return None
-    if not isinstance(data.get("attacks"), list):
+    attacks = data.get("attacks")
+    if not isinstance(attacks, list):
+        return None
+    # The battle engine normalizes each move name as a string.
+    if not all(isinstance(move, str) and move for move in attacks):
         return None
     if not _is_int(data.get("current_hp")) or data["current_hp"] < 0:
         return None

@@ -31,6 +31,7 @@ from .functions.encounter_functions import check_id_ok, generate_random_pokemon
 from .functions.encounter_persistence import (
     apply_saved_encounter,
     load_current_encounter,
+    mark_encounter_active,
     save_current_encounter,
 )
 from .functions.hp_recovery import regenerates
@@ -362,6 +363,7 @@ def _apply_first_enemy(enemy_info):
     if isinstance(enemy_info, dict) and "saved" in enemy_info:
         try:
             apply_saved_encounter(enemy_pokemon, enemy_info["saved"])
+            mark_encounter_active(ankimon_db)
             ankimon_tracker_obj.randomize_battle_scene()
             return
         except Exception as e:

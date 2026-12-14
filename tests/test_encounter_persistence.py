@@ -17,7 +17,9 @@ from Ankimon.functions.encounter_persistence import (  # noqa: E402
     ENCOUNTER_KEY,
     encounter_to_dict,
     load_current_encounter,
+    mark_encounter_active,
     save_current_encounter,
+    save_encounter_on_close,
 )
 
 
@@ -74,9 +76,12 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"id": "143"},
         {"id": True},
         {"level": 0},
-        {"level": 101},
+        {"level": -5},
         {"base_stats": None},
         {"attacks": "body-slam"},
+        {"attacks": [123]},
+        {"attacks": ["body-slam", None]},
+        {"attacks": [""]},
         {"current_hp": -1},
         {"current_hp": "77"},
     ],
@@ -91,3 +96,45 @@ def test_non_dict_save_is_ignored():
     db = FakeDB()
     db.user_data[ENCOUNTER_KEY] = "Snorlax"
     assert load_current_encounter(db) is None
+
+
+@pytest.mark.parametrize("level", [101, 104, 250])
+def test_uncapped_levels_are_kept(level):
+    # misc.remove_level_cap lets a level-100 main roll a level-101+ encounter;
+    # that save is valid and must not be rerolled on startup.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "level": level}
+    assert load_current_encounter(db)["level"] == level
+
+
+class Placeholder(Enemy):
+    name = "Rattata"
+    id = 19
+
+
+def test_close_without_restored_encounter_keeps_the_save():
+    # Startup stopped early (missing assets): nothing was restored or rolled,
+    # so the live enemy is the placeholder. Closing must not save it.
+    db = FakeDB()
+    save_current_encounter(db, Enemy())
+    save_encounter_on_close(db, Enemy())  # previous session closes normally
+    assert save_encounter_on_close(db, Placeholder()) is False
+    assert load_current_encounter(db)["name"] == "Snorlax"
+
+
+def test_close_after_restore_saves_live_hp():
+    db = FakeDB()
+    save_current_encounter(db, Enemy())
+    save_encounter_on_close(db, Enemy())
+    mark_encounter_active(db)  # startup restored it
+    wounded = Enemy()
+    wounded.current_hp = 12
+    assert save_encounter_on_close(db, wounded) is True
+    assert load_current_encounter(db)["current_hp"] == 12
+
+
+def test_close_only_saves_to_the_database_the_encounter_belongs_to():
+    db, other = FakeDB(), FakeDB()
+    save_current_encounter(db, Enemy())
+    assert save_encounter_on_close(other, Placeholder()) is False
+    assert ENCOUNTER_KEY not in other.user_data
