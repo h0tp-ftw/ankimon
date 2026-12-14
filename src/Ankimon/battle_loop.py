@@ -5,7 +5,11 @@ from typing import Any, NamedTuple, Optional
 
 from .services import services
 from .events import events
-from .functions.encounter_functions import handle_enemy_faint, handle_main_pokemon_faint
+from .functions.encounter_functions import (
+    handle_enemy_faint,
+    handle_main_pokemon_faint,
+    new_pokemon,
+)
 from .functions.badges_functions import (
     handle_review_count_achievement,
     check_for_badge,
@@ -425,6 +429,13 @@ def on_review_card(*args):
         if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
+            # A flee queued from the reviewer's More menu takes this turn: the
+            # battle ends with no exp and no capture, and a new wild Pokemon
+            # appears. Not once the enemy has fainted: then the catch/defeat
+            # decision is pending, and resolving it rolls the next encounter.
+            if getattr(ankimon_tracker_obj, "flee_requested", False) and enemy_pokemon.hp > 0:
+                _flee_from_battle()
+                return
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
@@ -817,6 +828,25 @@ def on_review_card(*args):
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
         )
+
+
+def _flee_from_battle():
+    """End the wild battle without exp or capture and roll a new encounter."""
+    fled_from = enemy_pokemon.name
+    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
+    ankimon_tracker_obj.general_card_count_for_battle = 0
+    events.emit("flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level)
+    test_window = services.test_window
+    new_pokemon(
+        enemy_pokemon,
+        test_window if is_alive(test_window) else None,
+        ankimon_tracker_obj,
+        reviewer_obj,
+        update_hud=True,
+    )
+    tooltipWithColour(
+        services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
+    )
 
 
 class _MoveUseOffer(NamedTuple):

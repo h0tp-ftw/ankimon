@@ -20,6 +20,7 @@ from .pyobj.pokemon_trade import check_and_award_monthly_pokemon
 from .pyobj.error_handler import show_warning_with_traceback
 from .functions.pokedex_functions import clear_pokedex_caches
 from .functions.learnset_retrieval import clear_learnset_cache
+from .functions.encounter_persistence import save_current_encounter
 from .functions.encounter_functions import (
     clear_encounter_cache,
     clear_auto_battle_override,
@@ -58,6 +59,14 @@ def _on_profile_close():
         clear_utils_caches()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
+
+
+def _save_encounter_on_close():
+    """Store the wild encounter's current HP so the next session resumes it."""
+    try:
+        save_current_encounter(services.db, services.enemy_pokemon)
+    except Exception as e:
+        logger.log("error", f"Error saving the current encounter on close: {e}")
 
 
 def _on_profile_did_open(online_connectivity, backup_manager=None):
@@ -334,6 +343,8 @@ def register_profile_hooks(
         did_open_handler()
 
     def backup_handler():
+        # Before the close backup, so the backup holds the encounter's live HP.
+        _save_encounter_on_close()
         backup_manager.invalidate_context()
         backup_manager.on_anki_close()
 

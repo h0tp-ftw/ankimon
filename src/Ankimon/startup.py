@@ -27,7 +27,12 @@ from .utils import (
     load_collected_pokemon_ids,
     count_items_and_rewrite,
 )
-from .functions.encounter_functions import generate_random_pokemon
+from .functions.encounter_functions import check_id_ok, generate_random_pokemon
+from .functions.encounter_persistence import (
+    apply_saved_encounter,
+    load_current_encounter,
+    save_current_encounter,
+)
 from .functions.hp_recovery import regenerates
 from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
@@ -335,6 +340,15 @@ def _generate_first_enemy_background():
     except Exception:
         pass
 
+    # Resume the encounter from the last session instead of rolling a new one,
+    # unless its generation has since been switched off in the settings.
+    try:
+        saved = load_current_encounter(ankimon_db)
+        if saved is not None and check_id_ok(saved["id"]):
+            return {"saved": saved}
+    except Exception as e:
+        logger.log("error", f"Could not load the saved encounter: {e}")
+
     main_pokemon_level = main_pokemon.level if hasattr(main_pokemon, "level") else 5
 
     try:
@@ -345,6 +359,16 @@ def _generate_first_enemy_background():
 
 
 def _apply_first_enemy(enemy_info):
+    if isinstance(enemy_info, dict) and "saved" in enemy_info:
+        try:
+            apply_saved_encounter(enemy_pokemon, enemy_info["saved"])
+            ankimon_tracker_obj.randomize_battle_scene()
+            return
+        except Exception as e:
+            logger.log("error", f"Could not restore the saved encounter: {e}")
+            enemy_info = generate_random_pokemon(
+                getattr(main_pokemon, "level", 5), ankimon_tracker_obj
+            )
     (
         name,
         id,
@@ -391,3 +415,9 @@ def _apply_first_enemy(enemy_info):
     enemy_pokemon.hp = max_hp
     enemy_pokemon.max_hp = max_hp
     ankimon_tracker_obj.randomize_battle_scene()
+    # Remember it right away, so a restart before the first new encounter
+    # resumes this one too.
+    try:
+        save_current_encounter(ankimon_db, enemy_pokemon)
+    except Exception as e:
+        logger.log("error", f"Could not save the current encounter: {e}")

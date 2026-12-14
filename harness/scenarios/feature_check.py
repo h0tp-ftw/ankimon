@@ -239,8 +239,45 @@ def check_update_dialog_git_mode(d, app, db, pc, pool):
     return ("update_dialog (git checkout mode)", not problems, "; ".join(problems) or "3 checkout states OK")
 
 
+def check_flee_from_more_menu(d, app, db, pc, pool):
+    """The More menu's "Flee" entry (real reviewer_will_show_context_menu hook):
+    clicking it queues a flee; the next battle turn ends the battle with no exp
+    and no capture and rolls a new wild encounter."""
+    from PyQt6.QtWidgets import QMenu
+
+    s = d.services
+    d.encounter()
+    s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = max(1, s.enemy_pokemon.max_hp)
+    s.settings.set("battle.cards_per_round", 2)
+    s.tracker.cards_battle_round = 0
+    token = getattr(s.enemy_pokemon, "_ankimon_encounter_token", None)
+    count, xp = db.get_pokemon_count(), s.main_pokemon.xp
+
+    menu = QMenu()
+    d.gui_hooks.reviewer_will_show_context_menu(None, menu)   # Anki builds "More" this way
+    flee = [a for a in menu.actions() if a.text().startswith("Flee")]
+    if len(flee) != 1:
+        return ("flee_from_more_menu", False, "expected one Flee entry, got %r"
+                % [a.text() for a in menu.actions()])
+    flee[0].trigger()
+    app.processEvents()
+    queued = s.tracker.flee_requested
+
+    first = [e["type"] for e in d.answer("good")]    # not a battle turn yet
+    second = [e["type"] for e in d.answer("good")]   # completes the round -> flee
+    app.processEvents()
+    new_encounter = getattr(s.enemy_pokemon, "_ankimon_encounter_token", None) is not token
+    ok = (queued and "flee" not in first and "flee" in second and "battle" not in second
+          and new_encounter and not s.tracker.flee_requested
+          and db.get_pokemon_count() == count and s.main_pokemon.xp == xp)
+    return ("flee_from_more_menu", ok,
+            "queued=%s turn1=%s turn2=%s new_encounter=%s caught %d->%d xp %s->%s"
+            % (queued, "flee" in first, "flee" in second, new_encounter,
+               count, db.get_pokemon_count(), xp, s.main_pokemon.xp))
+
+
 CHECKS = [check_rename, check_make_favorite, check_catch_grows_collection, check_update_channel,
-          check_update_dialog_git_mode]
+          check_update_dialog_git_mode, check_flee_from_more_menu]
 
 
 def _boot():
