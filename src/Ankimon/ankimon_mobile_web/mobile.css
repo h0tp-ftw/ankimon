@@ -404,6 +404,12 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   transform: scale(0.98);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .btn-primary {
   background: var(--accent-blue);
   color: #06111f;
