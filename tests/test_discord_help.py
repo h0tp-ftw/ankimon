@@ -519,7 +519,7 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertTrue(view["history_incomplete"])
         self.assertIn("How many moves", json.dumps(view))
 
-    def test_scan_ignores_other_bots_and_webhooks_but_keeps_our_reply_history(self):
+    def test_scan_keeps_other_bots_as_other_bot_and_ignores_webhooks(self):
         own_reply = make_message(str(int(NEXT_MESSAGE) + 1), "Choose four moves.", BOT)
         other_bot = make_message(str(int(NEXT_MESSAGE) + 2), "Try this unrelated advice.", OTHER_BOT)
         webhook = make_message(str(int(NEXT_MESSAGE) + 3), "Webhook update.")
@@ -534,14 +534,15 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(view["reply_to"], latest_human["id"])
         self.assertEqual(
             [message["id"] for message in view["messages"]],
-            [THREAD, own_reply["id"], missing_author["id"], latest_human["id"]],
+            [THREAD, own_reply["id"], other_bot["id"], missing_author["id"], latest_human["id"]],
         )
         self.assertIn("help bot", [message["speaker"] for message in view["messages"]])
-        self.assertNotIn("other app", [message["speaker"] for message in view["messages"]])
+        other_bot_row = next(item for item in view["messages"] if item["id"] == other_bot["id"])
+        self.assertEqual(other_bot_row["speaker"], "other bot")
+        self.assertNotIn("author_role", other_bot_row)
         missing_author_row = next(item for item in view["messages"] if item["id"] == missing_author["id"])
         self.assertNotIn("author_role", missing_author_row)
         self.assertEqual(self.discord.member_requests, [HUMAN])
-        self.assertNotIn(other_bot["id"], json.dumps(view))
         self.assertNotIn(webhook["id"], json.dumps(view))
 
     def test_author_roles_use_authenticated_ids_and_server_roles_with_precedence(self):

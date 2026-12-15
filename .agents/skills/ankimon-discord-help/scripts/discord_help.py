@@ -769,16 +769,13 @@ class Forum:
                 if exc.status != 404:
                     raise
         messages = [starter, *recent] if starter is not None and starter["id"] != recent[0]["id"] else recent
-        # Keep our own replies for deduplication and context, but exclude other
-        # bots and webhook posts from every downstream decision and snapshot.
+        # Keep our own replies and other non-webhook bot replies for context,
+        # while excluding webhook posts from every downstream decision and snapshot.
         messages = [message for message in messages if self._keep_message(message)]
         return messages, history_incomplete
 
     def _keep_message(self, message):
-        if message.get("webhook_id"):
-            return False
-        author = message.get("author", {})
-        return author.get("id") == self.bot_id or not author.get("bot")
+        return not message.get("webhook_id")
 
     def author_role(self, message):
         """Return a role label from authenticated Discord author/member metadata."""
@@ -845,6 +842,9 @@ class Forum:
             "messages": [],
         }
         for message in messages:
+            author = message.get("author", {})
+            if author.get("bot") and author.get("id") != self.bot_id:
+                continue
             state["messages"].append([
                 message["id"], message.get("content", ""), message.get("edited_timestamp"),
                 [attachment["id"] for attachment in message.get("attachments", [])],
@@ -956,11 +956,14 @@ class Forum:
         for message in ordered:
             author = message.get("author", {})
             author_id = author.get("id")
-            speaker = members.setdefault(author_id, f"member {len(members) + 1}")
             if author_id == self.bot_id:
                 speaker = "help bot"
+            elif author.get("bot"):
+                speaker = "other bot"
             elif author_id == thread.get("owner_id"):
                 speaker = "original poster"
+            else:
+                speaker = members.setdefault(author_id, f"member {len(members) + 1}")
             row = {
                 "id": message["id"],
                 "speaker": speaker,
