@@ -119,12 +119,6 @@ def _load_pokedex_cache():
                     _pokedex_cache["ursaluna"]["evoRegion"] = "Hisui"
                     _pokedex_cache["ursaluna"]["evoType"] = "useItem"
                     _pokedex_cache["ursaluna"]["evoItem"] = "Peat Block"
-
-                # Wyrdeer
-                if "wyrdeer" in _pokedex_cache:
-                    _pokedex_cache["wyrdeer"]["evoRegion"] = "Hisui"
-                    _pokedex_cache["wyrdeer"]["evoType"] = "levelMove"
-                    _pokedex_cache["wyrdeer"]["evoMove"] = "Psyshield Bash"
         except Exception as e:
             print(f"Error loading pokedex cache: {e}")
             _pokedex_cache = {}
@@ -1718,8 +1712,26 @@ def check_evolution_for_pokemon(
                             not in ("useItem", "trade", "levelFriendship")
                         )
 
-                        # Move-based level-up evolution (e.g. Wyrdeer, Mr. Mime-Galar).
-                        if target_data.get("evoType") == "levelMove":
+                        # Move-use evolutions (e.g. Wyrdeer) count uses on the
+                        # individual's record (see condition_evolutions); unlike
+                        # plain levelMove ones, the move need not still be known.
+                        required_move_uses = safe_int(
+                            target_data.get("evoMoveUses")
+                        )
+                        if required_move_uses > 0:
+                            from .condition_evolutions import recorded_move_uses
+
+                            record = services.db.get_pokemon(individual_id) or {}
+                            is_level_evo = (
+                                recorded_move_uses(
+                                    individual_id, record.get("evo_condition")
+                                )
+                                >= required_move_uses
+                                and level >= min_level
+                            )
+
+                        # Move-based level-up evolution (e.g. Mr. Mime-Galar).
+                        elif target_data.get("evoType") == "levelMove":
                             required_move = target_data.get("evoMove")
                             knows_move = False
 

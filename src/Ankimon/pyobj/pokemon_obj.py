@@ -50,6 +50,7 @@ class PokemonObject:
         pokemon_defeated=0,
         is_favorite=False,
         held_item: Union[str, None] = None,
+        evo_condition=None,
         **kwargs,
     ):
         # Unique identifier
@@ -65,6 +66,7 @@ class PokemonObject:
         self.tier = tier
         self.everstone = everstone
         self.evolution_rejected = evolution_rejected
+        self.evo_condition = self._normalize_evo_condition(evo_condition)
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -429,12 +431,15 @@ class PokemonObject:
         return 1.0
 
     def to_dict(self):
-        return {
+        data = {
             "name": self.name,
             "nickname": self.nickname,
             "level": self.level,
-            "gender": self.gender,
             "id": self.id,
+            # ``tier`` sits right after ``id``: it is derived from the species
+            # id, and can hold several memberships ("Paradox, Legendary").
+            "tier": self.tier,
+            "gender": self.gender,
             "ability": self.ability,
             "type": self.type,
             "base_stats": self.base_stats,
@@ -456,12 +461,15 @@ class PokemonObject:
             "xp": self.xp,
             "friendship": self.friendship,
             "pokemon_defeated": self.pokemon_defeated,
-            "tier": self.tier,  # Added tier
             "is_favorite": getattr(self, "is_favorite", False),  # Added with default
             # Additional fields from your example
             "current_hp": getattr(self, "current_hp", self.hp),
             "held_item": self.held_item,
         }
+        # Only Pokémon working toward a move-use evolution carry a count.
+        if getattr(self, "evo_condition", None) is not None:
+            data["evo_condition"] = self.evo_condition
+        return data
 
     @classmethod
     def from_dict(cls, data):
@@ -483,6 +491,15 @@ class PokemonObject:
         "held_item", "hp", "current_hp", "is_favorite", "captured_date",
         "mega", "special_form"
     })
+
+    @staticmethod
+    def _normalize_evo_condition(value):
+        if value is None:
+            return None
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     @staticmethod
     def _normalize_battle_status(value):
@@ -521,6 +538,10 @@ class PokemonObject:
 
     def update_stats(self, **kwargs):
         """Update the attributes of the Pokémon object with keyword arguments."""
+        # Switching a copied or shared live object loads a complete individual.
+        # A legacy row with no move-use counter must clear the outgoing value.
+        if "individual_id" in kwargs or "evo_condition" in kwargs:
+            self.evo_condition = self._normalize_evo_condition(kwargs.get("evo_condition"))
         has_hp_kwarg = "hp" in kwargs
         has_current_hp_kwarg = "current_hp" in kwargs
         if has_hp_kwarg or has_current_hp_kwarg:

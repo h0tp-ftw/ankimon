@@ -119,6 +119,7 @@ def PokemonCollectionDetailsSplit(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Build the details panel as split components.
 
@@ -143,6 +144,7 @@ def PokemonCollectionDetailsSplit(
             "everstone": everstone,
             "attacks": attacks,
             "pokemon_defeated": pokemon_defeated,
+            "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
             # Salazzle): without it this panel's status line would silently skip
             # a gate the PC grid and the automatic level-up path both enforce.
@@ -468,13 +470,14 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
+        status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
         if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
             evolution_req_label = QLabel(readiness["status_text"])
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
             evolution_req_label.setFixedWidth(230)
             evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            evolution_req_label.setStyleSheet("color: #FF69B4;")
+            evolution_req_label.setStyleSheet(f"color: {status_color};")
             evolution_req_widget = evolution_req_label
 
         first_layout = QHBoxLayout()
@@ -655,7 +658,7 @@ def PokemonCollectionDetailsSplit(
                 evolution_req_label.setWordWrap(True)
                 evolution_req_label.setFixedWidth(230)
                 evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                evolution_req_label.setStyleSheet("color: #FF69B4;")
+                evolution_req_label.setStyleSheet(f"color: {status_color};")
                 TopR_layout_Box.addWidget(evolution_req_label)
 
         TopR_widget = QWidget()
@@ -798,6 +801,7 @@ def PokemonCollectionDetails(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Classic single-layout details panel (backward-compatible entrypoint).
 
@@ -841,6 +845,7 @@ def PokemonCollectionDetails(
             friendship_time_enabled=friendship_time_enabled,
             trigger_evo_callback=trigger_evo_callback,
             show_sprites=show_sprites,
+            evo_condition=evo_condition,
         )
     )
     layout = QVBoxLayout()

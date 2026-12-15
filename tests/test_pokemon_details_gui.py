@@ -166,6 +166,7 @@ def details(qapp, tmp_path):
         "Ankimon.functions.pokedex_functions",
         "Ankimon.functions.pokemon_functions",
         "Ankimon.functions.friendship_evolution",
+        "Ankimon.functions.condition_evolutions",
         "Ankimon.functions.gui_functions",
         "Ankimon.functions.sprite_functions",
         "Ankimon.gui_entities",
@@ -595,6 +596,39 @@ def test_status_text_requirement_line_is_shown_when_not_ready(details):
     )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("40 friendship to evolve into Raichu" in t for t in _labels(header))
+
+
+def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
+    from PyQt6.QtWidgets import QLabel
+
+    seen = {}
+
+    def readiness(pokemon):
+        seen["evo_condition"] = pokemon["evo_condition"]
+        text = "Need to land Psyshield Bash 8 more times to evolve"
+        return {
+            **_NOT_READY,
+            "evolvable": True,
+            "method": "level",
+            "status_text": text,
+            "move_use_progress": True,
+        }
+
+    details.evolution_readiness = readiness
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(id=234, name="stantler", evo_condition=12)
+    )
+
+    assert seen["evo_condition"] == 12
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
+        header
+    )
+    evolution_label = next(
+        label
+        for label in header.findChildren(QLabel)
+        if "Need to land Psyshield Bash" in label.text()
+    )
+    assert "#008000" in evolution_label.styleSheet()
 
 
 @pytest.mark.parametrize(

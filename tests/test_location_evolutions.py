@@ -224,6 +224,53 @@ def test_mrmime_evolution_distinction():
     assert "Mr. Rime" in result_galar["evo_name"]
 
 
+def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
+    _set_region("hisui")
+    stantler = {
+        "id": 234,
+        "level": 21,
+        "attacks": [],
+        "evo_condition": 19,
+        "evolution_rejected": True,
+    }
+
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["evolvable"] is True
+    assert result["ready"] is False
+    assert result["status_text"] == (
+        "Need to land Psyshield Bash 1 more time to evolve "
+        "(current: 19/20)"
+    )
+
+    stantler["evo_condition"] = 20
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["ready"] is True
+    assert result["evo_id"] == 899
+    assert result["status_text"] == (
+        "Evolution rejected — tap Evolve now to override"
+    )
+
+    stantler["everstone"] = True
+    blocked = fe.evolution_readiness(stantler)
+    assert not blocked["ready"]
+    assert blocked["status_text"] == "Everstone prevents evolution"
+    stantler["everstone"] = False
+
+    _set_region("No Region")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["ready"] is False
+    assert result["status_text"] == "Bring Stantler to Hisui!"
+
+    _set_region("Hisui")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["ready"] is True
+
+    _set_region("galar")
+    result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
+    assert result["ready"] is False
+    assert result["status_text"] == "Bring Stantler to Hisui!"
+
+
 # --------------------------------------------------------------------------- #
 # Region-aware AUTOMATIC evolution (F17 — pokedex_functions; deferred/skipped)
 # --------------------------------------------------------------------------- #

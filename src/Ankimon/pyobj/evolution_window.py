@@ -800,6 +800,10 @@ class EvoWindow(QWidget):
             # the auto prompt resumes for the new form's future evolutions.
             pokemon["evolution_rejected"] = False
 
+            # A move-use count (e.g. Psyshield Bash uses) only ever counts
+            # toward the evolution that has just happened.
+            pokemon.pop("evo_condition", None)
+
             # Commit only after all move dialogs finish.
             if item_name:
                 target_data = {

@@ -235,6 +235,46 @@ def _call(module, stored, db=None):
     return outgoing, db
 
 
+def test_switch_stantlers_keeps_each_individuals_saved_uses(
+    collection_dialog, tmp_path, monkeypatch
+):
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    path = tmp_path / "stantlers.db"
+    db = AnkimonDB(db_path=path)
+    collection_dialog.mw.ankimon_db = db
+    monkeypatch.setattr(collection_dialog, "search_pokedex_by_id", lambda _: "stantler")
+    live = collection_dialog._PokemonObject(
+        **_stored_pokemon(id=234, name="stantler", individual_id="first", evo_condition=19),
+        base_stats=dict(_BASE_STATS),
+    )
+    try:
+        db.save_main_pokemon(live.to_dict())
+        for individual_id, extra in (("second", {"evo_condition": 7}), ("legacy", {})):
+            db.save_pokemon(_stored_pokemon(
+                id=234, name="stantler", individual_id=individual_id, **extra
+            ))
+        for individual_id, count in (("second", 7), ("legacy", None), ("first", 19)):
+            collection_dialog.MainPokemon(
+                db.get_pokemon(individual_id), live, MagicMock(), MagicMock(),
+                MagicMock(), MagicMock(),
+            )
+            assert live.individual_id == individual_id
+            assert getattr(live, "evo_condition", None) == count
+            db.save_main_pokemon(live.to_dict())
+    finally:
+        db.close()
+
+    reopened = AnkimonDB(db_path=path)
+    try:
+        assert reopened.get_main_pokemon()["individual_id"] == "first"
+        assert reopened.get_pokemon("first")["evo_condition"] == 19
+        assert reopened.get_pokemon("second")["evo_condition"] == 7
+        assert "evo_condition" not in reopened.get_pokemon("legacy")
+    finally:
+        reopened.close()
+
+
 def test_switch_preserves_wounded_hp(collection_dialog):
     """A wounded Pokemon is not silently full-healed by being made main."""
     main, db = _call(collection_dialog, _stored_pokemon())

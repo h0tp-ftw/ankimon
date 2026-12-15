@@ -632,6 +632,79 @@ def test_evolve_pokemon_persists_evolution_only_move():
         patch.stopall()
 
 
+def test_successful_stantler_evolution_removes_move_use_condition():
+    evo_mod, pokedex_funcs = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.save_pokemon.return_value = True
+    mock_db.get_pokemon.return_value = {
+        "individual_id": "stantler-uuid",
+        "id": 234,
+        "name": "Stantler",
+        "nickname": "Stantler",
+        "level": 21,
+        "attacks": ["psyshieldbash"],
+        "evo_condition": 20,
+        "iv": {},
+        "ev": {},
+        "xp": 0,
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Normal"]
+            if key == "types"
+            else {"hp": 105}
+            if key == "baseStats"
+            else {"0": "Intimidate"}
+        )
+        pokedex_funcs.get_pretty_name_for_id = lambda pokemon_id: (
+            "Stantler" if int(pokemon_id) == 234 else "Wyrdeer"
+        )
+
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon(
+            individual_id="stantler-uuid",
+            prevo_id=234,
+            prevo_name="stantler",
+            evo_id=899,
+            evo_name="wyrdeer",
+            main_pokemon=None,
+        )
+
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 899
+        assert "evo_condition" not in saved
+    finally:
+        patch.stopall()
+
+
+def test_declining_stantler_evolution_keeps_move_use_condition():
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.get_pokemon.return_value = {
+        "individual_id": "stantler-uuid",
+        "id": 234,
+        "name": "Stantler",
+        "level": 21,
+        "attacks": ["psyshieldbash"],
+        "evo_condition": 20,
+    }
+    evo_mod.services.db = mock_db
+
+    with patch(
+        "Ankimon.pyobj.evolution_window.get_levelup_move_for_pokemon",
+        return_value=[],
+    ):
+        win = _make_evo_window(evo_mod)
+        win.main_pokemon = None
+        win.cancel_evolution("stantler-uuid", "stantler")
+
+    saved = mock_db.save_pokemon.call_args.args[0]
+    assert saved["evo_condition"] == 20
+    assert saved["evolution_rejected"] is True
+
+
 def test_cancel_evolution_grants_levelup_moves_but_not_evolution_moves():
     """Declining keeps the Pokemon as its pre-evolution, so it may still learn
     this level's ordinary move, but never the evolution-only "9L0" move."""

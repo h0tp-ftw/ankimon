@@ -127,6 +127,12 @@ FAKE_LEARNSET = {
             "petalblizzard": ["9L0"],
         }
     },
+    "stantler": {
+        "learnset": {
+            "tackle": ["9L1"],
+            "psyshieldbash": ["9L21"],
+        }
+    },
 }
 
 _FAKE_JSON = json.dumps(FAKE_LEARNSET)
@@ -231,6 +237,12 @@ class TestGetLevelupMove:
     def test_no_match_returns_empty_list(self):
         result = get_levelup_move_for_pokemon("slowpoke", 13, 9)
         assert result == []
+
+    def test_stantler_learns_psyshield_bash_at_level_21_and_above(self):
+        assert get_levelup_move_for_pokemon("stantler", 21, 9) == ["psyshieldbash"]
+        assert "psyshieldbash" not in get_levelup_move_for_pokemon("stantler", 20, 9)
+        assert "psyshieldbash" in get_all_pokemon_moves("stantler", 21, 9)
+        assert "psyshieldbash" in get_all_pokemon_moves("stantler", 50, 9)
 
 
 class TestEvolutionMovesAreNotLevelupMoves:

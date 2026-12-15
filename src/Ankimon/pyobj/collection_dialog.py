@@ -164,6 +164,7 @@ def MainPokemon(
         nickname=pokemon_data.get("nickname", ""),
         # Add common extra fields if constructor supports them
         friendship=pokemon_data.get("friendship", 0),
+        evo_condition=pokemon_data.get("evo_condition"),
         pokemon_defeated=pokemon_data.get("pokemon_defeated", 0),
         everstone=pokemon_data.get("everstone", False),
         evolution_rejected=pokemon_data.get("evolution_rejected", False),

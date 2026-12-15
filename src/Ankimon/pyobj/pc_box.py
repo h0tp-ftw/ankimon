@@ -48,6 +48,8 @@ from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
     get_tier_by_id,
+    repair_pokemon_tier,
+    sql_tier_membership_clause,
     is_alive,
     format_move_name,
     format_pokemon_name,
@@ -1218,6 +1220,7 @@ class PokemonPC(QDialog):
                 "Mythical",
                 "Baby",
                 "Ultra",
+                "Paradox",
                 "Fossil",
                 "Starter",
                 "Mega",
@@ -2051,6 +2054,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.friendship') as friendship, "
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
+            "json_extract(data, '$.evo_condition') as evo_condition, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2073,10 +2077,12 @@ class PokemonPC(QDialog):
             query_parts.append("AND json_extract(data, '$.type') LIKE ?")
             params.append(type_text)
 
-        # Tier filtering
+        # Tier filtering. A Pokémon can hold several tiers at once (a Paradox
+        # Legendary stores "Paradox, Legendary"), so match membership inside the
+        # comma-separated field instead of comparing the whole string.
         if self.tier_combo is not None and self.tier_combo.currentIndex() != 0:
-            query_parts.append("AND json_extract(data, '$.tier') = ?")
-            params.append(self.tier_combo.currentText())
+            query_parts.append("AND " + sql_tier_membership_clause())
+            params.append(self.tier_combo.currentText().replace(" ", ""))
 
         # Favorites filtering
         if self.filter_favorites is not None and self.filter_favorites.isChecked():
@@ -2181,6 +2187,7 @@ class PokemonPC(QDialog):
                     "friendship": int(row["friendship"] or 0),
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
+                    "evo_condition": row["evo_condition"] or 0,
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
@@ -2415,6 +2422,7 @@ class PokemonPC(QDialog):
             nickname=pokemon.get("nickname"),
             individual_id=pokemon.get("individual_id"),
             pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+            evo_condition=pokemon.get("evo_condition", 0),
             everstone=pokemon.get("everstone", False),
             captured_date=pokemon.get("captured_date", "Missing"),
             language=int(self.settings.get("misc.language")),
@@ -2818,6 +2826,7 @@ class PokemonPC(QDialog):
         is_migration_needed = any(
             any(key not in pokemon for key in default_keys)
             or pokemon_cp_is_stale(pokemon)
+            or repair_pokemon_tier(pokemon) is not None
             for pokemon in pokemon_list
             if isinstance(pokemon, dict)
         )
@@ -2826,7 +2835,6 @@ class PokemonPC(QDialog):
             return  # All Pokémon are up-to-date, exit early.
 
         # --- FULL MIGRATION (only if needed) ---
-        needs_update = False
         default_values = {
             "nickname": "",
             "gender": "N",
@@ -2844,15 +2852,18 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: get_tier_by_id(p.get("id", 0)) or "Normal",
+            "tier": lambda p: repair_pokemon_tier(p)
+            or p.get("tier")
+            or get_tier_by_id(p.get("id", 0))
+            or "Normal",
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),
         }
 
-        for i, pokemon in enumerate(pokemon_list):
-            if not isinstance(pokemon, dict):
-                continue
+        def repair_row(pokemon: dict) -> bool:
+            """Apply the sweep's repairs in place; return whether anything changed."""
+            changed = False
 
             # Always recalculate CP to ensure it matches the current formula in business.py.
             # This runs for every row on PC-box open, so a single malformed
@@ -2863,21 +2874,58 @@ class PokemonPC(QDialog):
             except Exception:
                 new_cp = old_cp
             if old_cp != new_cp:
-                needs_update = True
-                pokemon_list[i]["cp"] = new_cp
+                pokemon["cp"] = new_cp
+                changed = True
+
+            # A row can carry a stale tier even when the key exists: Paradox
+            # Pokémon caught before the tier existed still say "Normal", which
+            # hides them from the Paradox filter. Rewire to the canonical
+            # (possibly multi-tier) value.
+            repaired_tier = repair_pokemon_tier(pokemon)
+            if repaired_tier is not None:
+                pokemon["tier"] = repaired_tier
+                changed = True
 
             for key, default_generator in default_values.items():
                 if key not in pokemon:
-                    needs_update = True
                     if callable(default_generator):
                         value = default_generator(pokemon)
                     else:
                         value = default_generator
-                    pokemon_list[i][key] = value
+                    pokemon[key] = value
+                    changed = True
 
-        if needs_update:
-            for pokemon in pokemon_list:
-                services.db.save_pokemon(pokemon)
+            return changed
+
+        for pokemon in pokemon_list:
+            if not isinstance(pokemon, dict):
+                continue
+
+            # Decide from the scan snapshot, so an up-to-date collection takes
+            # no write intent at all. The snapshot itself is never written back.
+            if not repair_row(pokemon):
+                continue
+            individual_id = pokemon.get("individual_id")
+            if not individual_id:
+                continue
+
+            # Repair one row at a time under write intent, re-reading it inside
+            # its own transaction (the ``pokemon_reward_transaction`` pattern).
+            # The scan above can be stale: another writer -- a mobile reward
+            # committed while this sweep runs, for example -- may have changed
+            # this row or a neighbouring one since, and writing our snapshot
+            # back would restore the old values over that committed work.
+            repaired_id = None
+            with services.db.pokemon_reward_transaction(individual_id) as fresh:
+                if fresh is not None and repair_row(fresh):
+                    repaired_id = fresh.get("id")
+
+            # Same Pokedex bookkeeping the former whole-collection save did.
+            if repaired_id:
+                try:
+                    services.db.mark_as_caught(int(repaired_id))
+                except Exception:
+                    pass
 
     def on_window_close(self):
         if self.pokemon_details_layout is not None:

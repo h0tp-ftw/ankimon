@@ -85,6 +85,33 @@ def test_erratic_curve_above_142():
         assert xp_req >= 1
 
 
+class _FakeRewardDB:
+    """The reward API save_main_pokemon_progress uses, over one stored record."""
+
+    db_path = ":fake:"
+
+    def __init__(self, record):
+        self.record = record
+
+    def identity_token(self):
+        return ("fake",)
+
+    def _derived_max_hp(self, record):
+        return None
+
+    def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
+        import contextlib
+        import copy
+
+        @contextlib.contextmanager
+        def transaction():
+            work = copy.deepcopy(self.record)
+            yield work
+            self.record = work
+
+        return transaction()
+
+
 def test_save_main_pokemon_progress_caps_at_10_levelups():
     from Ankimon.functions.pokemon_functions import find_experience_for_level
     from Ankimon.functions.encounter_functions import save_main_pokemon_progress
@@ -111,8 +138,9 @@ def test_save_main_pokemon_progress_caps_at_10_levelups():
     from Ankimon.services import services
 
     services.settings = settings
-    services.db = mock.MagicMock()
-    services.db.get_main_pokemon.return_value = {
+    services.db = _FakeRewardDB({
+        "individual_id": "iid",
+        "growth_rate": "erratic",
         "name": "Feebas",
         "attacks": ["Tackle"],
         "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
@@ -122,7 +150,7 @@ def test_save_main_pokemon_progress_caps_at_10_levelups():
         "level": 52,
         "xp": 0,
         "friendship": 300,
-    }
+    })
     services.logger = mock.MagicMock()
 
     # Let's mock checks and other functions that are not related to level up math

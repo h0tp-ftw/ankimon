@@ -440,6 +440,63 @@ def test_base_form_uses_supplied_history(monkeypatch, collected_ids, expected):
     unread.assert_not_called()
 
 
+_REWARD_RULES_KEY = "__reward_rules_find_experience_for_level"
+
+
+def _never_level_up_in_reward_rules(orig):
+    """The shared reward rules (mobile_sync._calculate_mobile_reward) read the
+    level curve from pokemon_functions; pin it so no level is ever reached."""
+    module = sys.modules.get("Ankimon.functions.pokemon_functions")
+    if module is None:
+        import Ankimon.functions.pokemon_functions as module
+    orig[_REWARD_RULES_KEY] = (module, module.find_experience_for_level)
+    module.find_experience_for_level = lambda *a, **k: 10**9
+
+
+def _restore_reward_rules(orig):
+    saved = orig.get(_REWARD_RULES_KEY)
+    if saved is not None:
+        module, function = saved
+        module.find_experience_for_level = function
+
+
+class _FakeRewardDB:
+    """The reward API save_main_pokemon_progress uses, over one stored record.
+
+    Like AnkimonDB it reads the record by individual_id (compared as text) and
+    yields None for any other individual."""
+
+    db_path = ":fake:"
+
+    def __init__(self, record):
+        self.record = record
+        self.saved = []
+
+    def identity_token(self):
+        return ("fake",)
+
+    def _derived_max_hp(self, record):
+        return None
+
+    def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
+        import contextlib
+        import copy
+
+        @contextlib.contextmanager
+        def transaction():
+            stored_id = None if self.record is None else self.record.get("individual_id")
+            # Like SQL's "individual_id = ?", a missing id never matches.
+            if stored_id is None or individual_id is None or str(stored_id) != str(individual_id):
+                yield None
+                return
+            work = copy.deepcopy(self.record)
+            yield work
+            self.record = work
+            self.saved.append(copy.deepcopy(work))
+
+        return transaction()
+
+
 def test_save_main_pokemon_progress_persists_when_evo_window_none():
     """A friendship-evo-ready main Pokemon defeated while the evo window is
     dead/None (F31 lazy singletons) must still persist its level/xp/EV/friendship.
@@ -465,6 +522,7 @@ def test_save_main_pokemon_progress_persists_when_evo_window_none():
     orig = {n: getattr(ef, n) for n in names}
     try:
         main_data = {
+            "individual_id": "iid",
             "name": "Pikachu",
             "attacks": ["Tackle"],
             "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
@@ -487,11 +545,12 @@ def test_save_main_pokemon_progress_persists_when_evo_window_none():
         ef.translator.translate = lambda *a, **k: "msg"
 
         ef.services = mock.MagicMock()
-        ef.services.db.get_main_pokemon.return_value = main_data
+        ef.services.db = save = _FakeRewardDB(main_data)
         ef.ankimon_db = mock.MagicMock()
 
         # Never level up (keeps the friendship path the only evolution branch).
         ef.find_experience_for_level = lambda *a, **k: 10**9
+        _never_level_up_in_reward_rules(orig)
         ef.limit_ev_yield = lambda have, add: {
             "hp": 0,
             "attack": 0,
@@ -536,12 +595,14 @@ def test_save_main_pokemon_progress_persists_when_evo_window_none():
             main, enemy, 5, {}, mock.MagicMock(), None
         )
 
-        ef.ankimon_db.save_main_pokemon.assert_called_once()  # persistence intact
+        assert len(save.saved) == 1  # persistence intact
         ef.check_friendship_evolution_for_pokemon.assert_not_called()  # offer skipped
         assert result == 50
     finally:
         for n, v in orig.items():
-            setattr(ef, n, v)
+            if n != _REWARD_RULES_KEY:
+                setattr(ef, n, v)
+        _restore_reward_rules(orig)
 
 
 def test_tier_fallback_degrades_straight_to_normal(monkeypatch):
@@ -591,9 +652,9 @@ def test_explicit_main_level_overrides_global_for_tier_gates():
 def _run_victory_with_stored_row(stored_individual_id, main_individual_id):
     """Drive one no-level-up victory and report what the checkers were handed.
 
-    Returns the ``attacks=`` kwarg ``check_friendship_evolution_for_pokemon``
-    received. ``None`` means the seed was declined and the checker falls back to
-    its own ``get_pokemon(individual_id)`` lookup.
+    Returns ``(attacks, save)``: the ``attacks=`` kwarg
+    ``check_friendship_evolution_for_pokemon`` received (``"not called"`` if it
+    never ran) and the fake save, whose ``saved`` list shows what was written.
     """
     import types
 
@@ -630,10 +691,11 @@ def _run_victory_with_stored_row(stored_individual_id, main_individual_id):
         ef.translator = mock.MagicMock()
         ef.translator.translate = lambda *a, **k: "msg"
         ef.services = mock.MagicMock()
-        ef.services.db.get_main_pokemon.return_value = main_data
+        ef.services.db = save = _FakeRewardDB(main_data)
         ef.ankimon_db = mock.MagicMock()
         # Never level up: this is the no-level-up victory the seed exists for.
         ef.find_experience_for_level = lambda *a, **k: 10**9
+        _never_level_up_in_reward_rules(orig)
         ef.limit_ev_yield = lambda have, add: {
             "hp": 0,
             "attack": 0,
@@ -672,49 +734,50 @@ def _run_victory_with_stored_row(stored_individual_id, main_individual_id):
             main, enemy, 5, {}, mock.MagicMock(), mock.MagicMock()
         )
 
-        ef.check_friendship_evolution_for_pokemon.assert_called_once()
-        return ef.check_friendship_evolution_for_pokemon.call_args.kwargs.get("attacks")
+        checker = ef.check_friendship_evolution_for_pokemon
+        if not checker.called:
+            return "not called", save
+        checker.assert_called_once()
+        return checker.call_args.kwargs.get("attacks"), save
     finally:
         for n, v in orig.items():
-            setattr(ef, n, v)
+            if n != _REWARD_RULES_KEY:
+                setattr(ef, n, v)
+        _restore_reward_rules(orig)
 
 
 def test_victory_seeds_the_moveset_when_the_stored_row_is_this_pokemon():
-    # The happy path the seed exists for: one fewer DB query per no-level-up
-    # victory, with the exact list the checker's own fallback would have read.
-    assert _run_victory_with_stored_row("iid", "iid") == ["Tackle", "Charm"]
+    # The checker gets this Pokemon's own committed moveset, so it needs no
+    # DB read of its own on the review path.
+    attacks, save = _run_victory_with_stored_row("iid", "iid")
+    assert attacks == ["Tackle", "Charm"]
+    assert len(save.saved) == 1
 
 
-def test_victory_declines_the_seed_when_the_stored_row_is_another_pokemon():
-    """A mismatched is_main row must not feed its moveset to the checkers.
+@pytest.mark.parametrize(
+    "stored_id,main_id",
+    [("someone-else", "iid"), (None, "iid"), (None, None)],
+    ids=["another-pokemon", "record-without-id", "neither-has-an-id"],
+)
+def test_victory_never_rewards_or_reads_another_pokemons_record(stored_id, main_id):
+    """The reward reads and writes this Pokemon's record by individual_id.
 
-    ``is_main`` has no uniqueness constraint and ``get_main_pokemon()``
-    ``fetchone()``s whatever it finds, so the stored row and the in-memory
-    ``main_pokemon`` can name different Pokemon — the level-up merge below the
-    seed guards itself against exactly that before touching the moveset. Seeding
-    past the same mismatch evaluates a ``levelMove`` / ``known_move_type`` gate
-    against ANOTHER Pokemon's moves (a Charm here would offer Sylveon to an Eevee
-    that knows no Fairy move). ``None`` restores the checker's own
-    ``get_pokemon(individual_id)`` lookup, which is keyed correctly.
+    A record that cannot be shown to be this Pokemon's (another individual, or
+    no id on either side) is never rewarded and its moveset never reaches the
+    evolution checkers: a Charm there would offer Sylveon to an Eevee that
+    knows no Fairy move.
     """
-    assert _run_victory_with_stored_row("someone-else", "iid") is None
-
-
-def test_victory_declines_the_seed_when_the_stored_row_has_no_id():
-    # A row that cannot prove its identity is treated as a mismatch, not a match.
-    assert _run_victory_with_stored_row(None, "iid") is None
-
-
-def test_victory_declines_the_seed_when_neither_side_has_an_id():
-    # Two missing ids must not compare equal into a match: there is nothing to
-    # verify, which is precisely the case the check exists to refuse.
-    assert _run_victory_with_stored_row(None, None) is None
+    attacks, save = _run_victory_with_stored_row(stored_id, main_id)
+    assert attacks == "not called"
+    assert save.saved == []
 
 
 def test_victory_seed_tolerates_int_vs_str_id_drift():
     # individual_id is TEXT in the schema but callers have passed ints; the
-    # guard must not decline a genuine match over the type alone.
-    assert _run_victory_with_stored_row(7, "7") == ["Tackle", "Charm"]
+    # reward must not skip a genuine match over the type alone.
+    attacks, save = _run_victory_with_stored_row(7, "7")
+    assert attacks == ["Tackle", "Charm"]
+    assert len(save.saved) == 1
 
 
 def test_soothe_bell_boosts_friendship_gain_by_half(monkeypatch):
@@ -747,6 +810,7 @@ def test_soothe_bell_boosts_friendship_gain_by_half(monkeypatch):
         ef.services = mock.MagicMock()
         ef.ankimon_db = mock.MagicMock()
         ef.find_experience_for_level = lambda *a, **k: 10**9  # never level up
+        _never_level_up_in_reward_rules(orig)
         ef.limit_ev_yield = lambda have, add: {
             "hp": 0,
             "attack": 0,
@@ -782,26 +846,37 @@ def test_soothe_bell_boosts_friendship_gain_by_half(monkeypatch):
 
         enemy = types.SimpleNamespace(ev_yield={})
 
+        def _save(held_item):
+            return _FakeRewardDB({
+                "individual_id": "iid",
+                "name": "Pikachu",
+                "level": 50,
+                "xp": 0,
+                "friendship": 300,
+                "held_item": held_item,
+                "attacks": ["Tackle"],
+                "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            })
+
         main_no_item = _make_main(None)
-        ef.services.db.get_main_pokemon.return_value = {
-            "individual_id": "iid",
-            "attacks": ["Tackle"],
-            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
-        }
+        ef.services.db = save = _save(None)
         ef.save_main_pokemon_progress(
             main_no_item, enemy, 5, {}, mock.MagicMock(), None
         )
-        assert ef.ankimon_db.save_main_pokemon.call_args.args[0]["friendship"] == 306
+        assert save.saved[-1]["friendship"] == 306
 
         main_soothe = _make_main("soothe-bell")
+        ef.services.db = save = _save("soothe-bell")
         ef.save_main_pokemon_progress(main_soothe, enemy, 5, {}, mock.MagicMock(), None)
-        assert ef.ankimon_db.save_main_pokemon.call_args.args[0]["friendship"] == 309
+        assert save.saved[-1]["friendship"] == 309
 
         assert main_no_item.friendship == 300 + 6
         assert main_soothe.friendship == 300 + int(6 * 1.5)
     finally:
         for n, v in orig.items():
-            setattr(ef, n, v)
+            if n != _REWARD_RULES_KEY:
+                setattr(ef, n, v)
+        _restore_reward_rules(orig)
 
 
 def test_new_pokemon_clears_the_players_volatile_status(monkeypatch):

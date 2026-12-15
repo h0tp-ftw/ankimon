@@ -389,7 +389,6 @@ class SettingsWindow(QMainWindow):
                 },
             },
             "Battle": {
-                "settings": [],
                 "subgroups": {
                     "Auto-Battle Rules": {
                         "settings": [
@@ -400,6 +399,7 @@ class SettingsWindow(QMainWindow):
                             "Always Catch: Legendary",
                             "Always Catch: Mythical",
                             "Always Catch: Ultra Beast",
+                            "Always Catch: Paradox",
                             "Always Catch: Starter",
                             "Always Catch: Mega Evolution",
                             "Always Catch: Gigantamax",
@@ -478,6 +478,7 @@ class SettingsWindow(QMainWindow):
                             "Show HP Text",
                             "Show Pokémon ID",
                             "Show Pokémon Generation",
+                            "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
                             "Show Status Badge",
