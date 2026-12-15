@@ -285,7 +285,7 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
 
 
 def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
-    from .ankimon_hooks_to_poke_engine import pending_two_turn_moves
+    from .ankimon_hooks_to_poke_engine import locked_in_moves, pending_two_turn_moves
 
     def pick_move(pokemon, forced):
         if forced:
@@ -298,7 +298,13 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
     user_forced, enemy_forced = pending_two_turn_moves(
         state, companion, mutator_full_reset
     )
-    return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
+    user_locked, enemy_locked = locked_in_moves(
+        state, companion, enemy, mutator_full_reset
+    )
+    return (
+        pick_move(companion, user_forced or user_locked),
+        pick_move(enemy, enemy_forced or enemy_locked),
+    )
 
 
 def multiplier_from_reviews(reviews, settings_obj) -> float:
