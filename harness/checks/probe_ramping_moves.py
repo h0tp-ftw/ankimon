@@ -342,26 +342,58 @@ class RollingLockIn(unittest.TestCase):
 
 
 class MobileLockIn(unittest.TestCase):
-    def test_mobile_turns_honor_the_lock(self):
-        driver = start(
+    """Mobile's wild Pokémon attack every turn, so a correct answer only ends a roll."""
+
+    def setUp(self):
+        self.driver = start(
             {"species": "Snorlax", "level": 50, "moves": ["rollout", "tackle"]},
             {"species": "Blissey", "level": 100, "moves": ["rollout", "tackle"]},
         )
         from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
         from Ankimon.functions.mobile_sync import _mobile_turn_moves
 
-        main, enemy = driver.services.main_pokemon, driver.services.enemy_pokemon
+        self.select = _mobile_turn_moves
+        self.main = self.driver.services.main_pokemon
+        self.enemy = self.driver.services.enemy_pokemon
+        self.bridge = bridge
+        self.state, self.reset = None, 1
+        self.play("rollout", "rollout")
+
+    def play(self, move, enemy_move):
         with patch.object(random, "choices", Connects()):
-            results = bridge.simulate_battle_with_poke_engine(
-                main, enemy, "rollout", "rollout", 1, None
+            results = self.bridge.simulate_battle_with_poke_engine(
+                self.main, self.enemy, move, enemy_move, self.reset, self.state
             )
-        with patch.object(random, "choice", lambda options: "tackle"):
-            self.assertEqual(
-                _mobile_turn_moves(main, enemy, results[1], 0), ("rollout", "rollout")
+        self.state, self.reset = results[1], results[4]
+        return results[2]
+
+    def moves(self, multiplier, pick="tackle"):
+        with patch.object(random, "choice", lambda options: pick):
+            return self.select(
+                self.main, self.enemy, self.state, self.reset, multiplier
             )
-            self.assertEqual(
-                _mobile_turn_moves(main, enemy, None, 1), ("tackle", "tackle")
-            )
+
+    def test_both_sides_stay_locked_on_a_wrong_answer(self):
+        self.assertEqual(self.moves(0.5), ("rollout", "rollout"))
+
+    def test_a_correct_answer_releases_only_the_wild_pokemon(self):
+        self.assertEqual(self.moves(1.0), ("rollout", "tackle"))
+
+    def test_a_correct_answer_restarts_a_roll_picked_again(self):
+        first = self.state.opponent.hit_streak
+        self.assertEqual(first, ("rollout", 1))
+        self.assertEqual(self.moves(1.0, pick="rollout"), ("rollout", "rollout"))
+        self.play("splash", "rollout")
+        self.assertEqual(self.state.opponent.hit_streak, ("rollout", 1))
+
+    def test_a_new_fight_locks_nobody(self):
+        self.state, self.reset = None, 1
+        self.assertEqual(self.moves(0.5), ("tackle", "tackle"))
+
+    def test_a_correct_answer_does_not_interrupt_a_two_turn_move(self):
+        self.enemy.attacks = ["dig", "tackle"]
+        self.play("splash", "dig")
+        self.assertEqual(self.moves(1.0)[1], "dig")
 
 
 if __name__ == "__main__":

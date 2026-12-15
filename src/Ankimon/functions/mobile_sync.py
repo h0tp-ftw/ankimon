@@ -284,8 +284,9 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
     return ease
 
 
-def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
+def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
     from .ankimon_hooks_to_poke_engine import locked_in_moves, pending_two_turn_moves
+    from .ramping_moves import break_hit_streak
 
     def pick_move(pokemon, forced):
         if forced:
@@ -298,6 +299,10 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
     user_forced, enemy_forced = pending_two_turn_moves(
         state, companion, mutator_full_reset
     )
+    if state is not None and multiplier >= 1:
+        # Desktop's wild Pokémon sits out a correct answer, which ends its Rollout.
+        # Mobile's attacks every turn, so end the chain here and let it pick afresh.
+        break_hit_streak(state.opponent)
     user_locked, enemy_locked = locked_in_moves(
         state, companion, enemy, mutator_full_reset
     )
@@ -1350,15 +1355,16 @@ def _run_mobile_battles_impl(
             companion_max_hp = getattr(main_pokemon_clone, "max_hp", 100)
             enemy_max_hp = getattr(current_enemy_pokemon, "max_hp", 100)
 
+            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
+
             # Select moves
             user_attack, enemy_attack = _mobile_turn_moves(
                 main_pokemon_clone,
                 current_enemy_pokemon,
                 engine_state,
                 mutator_full_reset,
+                turn_multiplier,
             )
-
-            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
 
             orig_multiplier = 1.0
             has_tracker = tracker and hasattr(tracker, "multiplier")
@@ -1934,15 +1940,16 @@ def _run_mobile_battles_impl(
                     engine_state = None
 
                 # Turn simulation
+                turn_multiplier = multiplier_from_reviews(
+                    current_turn_reviews, settings_obj
+                )
+
                 user_attack, enemy_attack = _mobile_turn_moves(
                     main_pokemon_clone,
                     current_enemy_pokemon,
                     engine_state,
                     mutator_full_reset,
-                )
-
-                turn_multiplier = multiplier_from_reviews(
-                    current_turn_reviews, settings_obj
+                    turn_multiplier,
                 )
 
                 orig_multiplier = 1.0
