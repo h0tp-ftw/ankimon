@@ -5,22 +5,42 @@ from html import escape as html_escape
 from aqt import gui_hooks, mw, utils
 from aqt.utils import showInfo
 
+from .. import const as _const
 from ..const import status_colors_html
+from ..functions import create_css_for_reviewer as _css_mod
 from ..functions.create_css_for_reviewer import create_css_for_reviewer
 from ..functions.create_gui_functions import create_status_html
 from ..functions.pokemon_functions import find_experience_for_level
 from ..services import services
 from .pokemon_obj import PokemonObject
 
+_MARIOMON_MIN_ID = int(getattr(_const, "MARIOMON_MIN_ID", 20001))
+_MARIOMON_MAX_ID = int(getattr(_const, "MARIOMON_MAX_ID", 20162))
+_raw_mariomon_css = getattr(_css_mod, "MARIOMON_SPRITE_CSS", "")
+MARIOMON_SPRITE_CSS = _raw_mariomon_css if isinstance(_raw_mariomon_css, str) else ""
+
 
 def _format_generation_badge(pokedex_id, generation) -> str:
     """Format the Reviewer HUD generation label, using '(Mariomon)' for 20001+."""
     try:
-        if int(pokedex_id) >= 20001:
+        if int(pokedex_id) >= _MARIOMON_MIN_ID:
             return "(Mariomon)"
     except (TypeError, ValueError):
         pass
     return f"(Gen {html_escape(str(generation))})"
+
+
+def _is_mariomon_pokemon(pokemon) -> bool:
+    """Return True when the rendered sprite species ID falls in the Mariomon range."""
+    if pokemon is None:
+        return False
+    try:
+        species_id = int(
+            getattr(pokemon, "battle_form_id", None) or getattr(pokemon, "id", 0) or 0
+        )
+        return _MARIOMON_MIN_ID <= species_id <= _MARIOMON_MAX_ID
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _anki_night_mode():
@@ -714,11 +734,8 @@ class Reviewer_Manager:
             )
             enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
-        try:
-            _enemy_id = int(getattr(self.enemy_pokemon, "id", 0) or 0)
-            enemy_is_mariomon = 20001 <= _enemy_id <= 20162
-        except (TypeError, ValueError, OverflowError):
-            enemy_is_mariomon = False
+        enemy_is_mariomon = _is_mariomon_pokemon(self.enemy_pokemon)
+        main_is_mariomon = _is_mariomon_pokemon(self.main_pokemon)
 
         enemy_status_html = ""
         if not plain_automatic_battle and not (
@@ -771,21 +788,33 @@ class Reviewer_Manager:
             enemy_poke_animation_style = (
                 f"animation: ankimon-shake-normal {self.seconds}s ease;"
             )
-            enemy_hud_html += f'<div id="PokeImage" class="Ankimon"><img src="{enemy_sprite_url}" alt="PokeImage" style="{enemy_poke_animation_style}"></div>'
+            enemy_img_class = ' class="mariomon-sprite"' if enemy_is_mariomon else ""
+            enemy_hud_html += (
+                f'<div id="PokeImage" class="Ankimon">'
+                f'<img src="{enemy_sprite_url}" alt="PokeImage"{enemy_img_class} style="{enemy_poke_animation_style}">'
+                f"</div>"
+            )
 
         if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) > 0:
             if self.settings.get("gui.hud_player_sprite"):
-                my_poke_html_attributes = ""
+                my_poke_classes = []
                 # SPECIAL CASE: For front-facing GIFs, the animation conflicts with the transform.
                 # We will sacrifice the animation in this case to force the flip using a static class.
                 if image_format == "gif" and side == "front":
-                    my_poke_html_attributes = 'class="force-flip"'
-                else:
+                    my_poke_classes.append("force-flip")
+                if main_is_mariomon:
+                    my_poke_classes.append("mariomon-sprite")
+
+                my_poke_attr_parts = []
+                if my_poke_classes:
+                    my_poke_attr_parts.append(f'class="{" ".join(my_poke_classes)}"')
+                if not (image_format == "gif" and side == "front"):
                     # For all other cases, the flipped animation works correctly.
                     animation_style = (
                         f"animation: ankimon-shake-flipped {self.myseconds}s ease;"
                     )
-                    my_poke_html_attributes = f'style="{animation_style}"'
+                    my_poke_attr_parts.append(f'style="{animation_style}"')
+                my_poke_html_attributes = " ".join(my_poke_attr_parts)
 
                 main_hud_html += (
                     f'<div id="MyPokeImage" class="Ankimon">'
@@ -965,7 +994,9 @@ class Reviewer_Manager:
             }
             """
         else:
-            hud_css = ""
+            hud_css = (
+                MARIOMON_SPRITE_CSS if (enemy_is_mariomon or main_is_mariomon) else ""
+            )
 
         # Use reviewer.web.eval to call the portal
         # Store HUD data and auto-render if not hidden on startup
