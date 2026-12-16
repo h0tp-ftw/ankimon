@@ -743,12 +743,17 @@ class DiscordHelpTests(unittest.TestCase):
             "order_token": order_token,
             "errors": [],
         }
-        padding = 1600 - 1 - help_cli.size(expected_result)
-        self.assertGreaterEqual(padding, 0)
+        self.assertLess(help_cli.size(expected_result), 1600)
+        budgets = []
 
-        def view(thread, _budget):
-            text = "x" * padding if thread["id"] == thread_ids[-1] else ""
-            return {"thread_id": thread["id"], "text": text}
+        def view(thread, budget):
+            budgets.append(budget)
+            row = {"thread_id": thread["id"], "text": ""}
+            if thread["id"] == thread_ids[-1]:
+                # Fill the final row to exactly the budget that a real view may use.
+                row["text"] = "x" * (budget - 1 - help_cli.size(row))
+                self.assertEqual(help_cli.size(row) + 1, budget)
+            return row
 
         with patch.object(self.forum, "queue", return_value=threads), patch.object(
             self.forum, "view", side_effect=view
@@ -763,19 +768,58 @@ class DiscordHelpTests(unittest.TestCase):
 
         self.assertEqual(result["inspected"], 10)
         self.assertIsNone(result["next_offset"])
+        self.assertEqual(len(budgets), 10)
+        self.assertLess(budgets[-1], budgets[0])
+        self.assertTrue(result["threads"][-1]["text"])
         self.assertLessEqual(help_cli.size(result) + 1, 1600)
 
     def test_ignored_bot_and_webhook_arrivals_after_scan_do_not_block_reply(self):
+        self.discord.thread["last_message_id"] = THREAD
         view = self.forum.view(self.discord.thread, 3500)
         other_bot = make_message(str(int(NEXT_MESSAGE) + 1), "Other bot message.", OTHER_BOT)
         webhook = make_message(str(int(NEXT_MESSAGE) + 2), "Webhook message.")
         webhook["webhook_id"] = "100000000000000007"
         self.discord.messages.extend([other_bot, webhook])
+        self.discord.thread["last_message_id"] = webhook["id"]
 
         posted = self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four distinct moves.")
 
         self.assertIn(NEXT_MESSAGE, posted["posted"])
         self.assertEqual(len(self.discord.posts), 1)
+
+    def test_human_arrival_after_scan_still_blocks_reply_and_close(self):
+        view = self.forum.view(self.discord.thread, 3500)
+        self.discord.messages.append(make_message(
+            str(int(NEXT_MESSAGE) + 1), "It still fails.", HUMAN_TWO
+        ))
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed or already has"):
+            self.forum.reply(THREAD, view["reply_to"], view["snapshot"], "Select four.")
+        with self.assertRaisesRegex(help_cli.DiscordError, "The thread changed"):
+            self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.patches, [])
+
+    def test_allow_followup_permits_one_correction_after_the_bots_own_reply(self):
+        self.discord.messages.append(make_message(NEXT_MESSAGE, "Select three moves.", BOT))
+        view = self.forum.view(self.discord.thread, 3500)
+        self.assertIsNone(view["reply_to"])
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "already has a bot reply"):
+            self.forum.reply(THREAD, THREAD, view["snapshot"], "Correction: select four.")
+        self.assertEqual(self.discord.posts, [])
+
+        self.forum.reply(
+            THREAD, THREAD, view["snapshot"], "Correction: select four.", allow_followup=True
+        )
+
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertLessEqual(len(self.discord.posts[0]["nonce"]), 25)
+        with self.assertRaisesRegex(help_cli.DiscordError, "changed"):
+            self.forum.reply(
+                THREAD, THREAD, view["snapshot"], "Correction: select four.", allow_followup=True
+            )
 
     def test_reply_cli_accepts_ping_message_id(self):
         args = help_cli.parser().parse_args([
@@ -972,6 +1016,30 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertEqual(len(queued), len(queued_ids))
         self.assertNotIn(archived_resolved["id"], queued_ids)
         self.assertNotIn(foreign_active["id"], queued_ids)
+
+    def test_queue_uses_the_newer_record_when_a_post_is_in_both_lists(self):
+        def record(archived, second, tags=()):
+            return make_thread(
+                applied_tags=list(tags),
+                thread_metadata={
+                    "archived": archived,
+                    "locked": False,
+                    "archive_timestamp": f"2026-12-01T00:00:0{second}.000000+00:00",
+                },
+            )
+
+        # The post was resolved and archived between the two requests.
+        self.discord.active_threads = [record(False, 1, [QUESTION_TAG_ID])]
+        self.discord.archived_threads = [record(True, 2, [RESOLVED_TAG_ID])]
+        self.assertEqual(self.forum.queue(), [])
+        self.assertEqual(self.forum.queue(tag="Question"), [])
+        self.assertTrue(self.forum.is_archived(self.forum.queue(tag="Resolved")[0]))
+
+        # An older archive record must not hide a post that was reopened.
+        self.discord.active_threads = [record(False, 3, [RESOLVED_TAG_ID])]
+        queued = self.forum.queue()
+        self.assertEqual([thread["id"] for thread in queued], [THREAD])
+        self.assertFalse(self.forum.is_archived(queued[0]))
 
     def test_archived_queue_paginates_in_pages_of_100_using_archive_timestamp(self):
         self.discord.active_threads = []
@@ -1267,6 +1335,37 @@ class DiscordHelpTests(unittest.TestCase):
         )
         self.assertEqual(self.discord.posts, [])
 
+    def test_close_archived_thread_accepts_reordered_tags_after_reopen(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        snapshot = self.forum.view(self.discord.thread, 3500)["snapshot"]
+        self.discord.on_reopen = lambda: self.discord.thread.update(
+            applied_tags=[BUG_TAG_ID, QUESTION_TAG_ID]
+        )
+
+        result = self.forum.close(THREAD, snapshot)
+
+        self.assertTrue(result["closed"])
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(
+            self.discord.patches[-1]["body"]["applied_tags"],
+            [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
+        )
+
+    def test_failed_close_rearchives_when_discord_reorders_tags(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        snapshot = self.forum.view(self.discord.thread, 3500)["snapshot"]
+        self.discord.fail_patch_at = 2
+        self.discord.on_patch_failure = lambda: self.discord.thread.update(
+            applied_tags=[BUG_TAG_ID, QUESTION_TAG_ID]
+        )
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "re-archived without changing its tags"):
+            self.forum.close(THREAD, snapshot)
+
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+
     def test_close_leaves_archived_thread_open_if_activity_arrives_during_reopen(self):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
         self.discord.thread["thread_metadata"]["archived"] = True
@@ -1491,6 +1590,58 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertTrue(all(part.count("```") == 2 for part in parts))
         self.assertTrue(all(part.startswith("```\n") for part in parts))
         self.assertTrue(all(part.endswith("```") for part in parts))
+
+    def test_split_keeps_link_intact_after_an_unmatched_bracket(self):
+        link = "[guide](https://example.com/some/path)"
+        content = "[" + "a" * 1989 + link + " tail " + "z" * 50
+
+        parts = help_cli.split_reply_content(content)
+
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(any(link in part for part in parts))
+
+    def test_split_treats_link_syntax_in_fenced_code_as_literal(self):
+        line = "[x](" + "a" * 1990 + ")"
+
+        parts = help_cli.split_reply_content(f"```\n{line}\n```")
+
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        self.assertTrue(all(part.startswith("```\n") and part.endswith("\n```") for part in parts))
+        self.assertEqual("".join(part[4:-4] for part in parts), line)
+
+        # Prose links next to a fence are still protected.
+        link = "[guide](https://example.com/" + "b" * 60 + ")"
+        parts = help_cli.split_reply_content("```\n[x](\n```\n" + "c" * 1950 + link)
+        self.assertTrue(any(link in part for part in parts))
+
+    def test_split_never_turns_literal_backticks_into_fence_markers(self):
+        cases = {
+            "backticks at the start of a continuation": (
+                "```\n" + "a" * 1992 + "```\nnext code line\n```", "next code line"
+            ),
+            "backticks at the end of a part": (
+                "```\n" + "a" * 1987 + "\n```not a closer\nnext code line\n```", "next code line"
+            ),
+        }
+        for label, (content, code_line) in cases.items():
+            with self.subTest(label):
+                for part in help_cli.split_reply_content(content):
+                    self.assertLessEqual(utf16_units(part), 2000)
+                    states, _markers = help_cli._fence_layout(part)
+                    self.assertIsNone(states[-1])
+                    if code_line in part:
+                        self.assertIsNotNone(states[part.index(code_line)])
+
+    def test_first_ping_post_contains_code_rather_than_an_empty_fence(self):
+        mention = f"<@{HUMAN}>\n"
+
+        parts = help_cli.split_reply_content(
+            "```python\n" + "a" * 1975 + "\n```", first_prefix=mention
+        )
+
+        self.assertTrue(parts[0].startswith(mention + "```python\na"))
+        self.assertTrue(all(utf16_units(part) <= 2000 for part in parts))
+        self.assertEqual(sum(part.count("a") for part in parts), 1975)
 
     def test_multipart_reply_preserves_text_nonces_and_duplicate_guard(self):
         view = self.forum.view(self.discord.thread, 3500)

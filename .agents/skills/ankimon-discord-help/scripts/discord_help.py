@@ -108,62 +108,53 @@ def _fence_layout(content):
     return states, marker_interiors
 
 
-def _is_markdown_escaped(value, offset):
-    backslashes = 0
-    offset -= 1
-    while offset >= 0 and value[offset] == "\\":
-        backslashes += 1
-        offset -= 1
-    return backslashes % 2 == 1
+def _on_fence_marker(marker_interiors, offset):
+    """Return whether a source character belongs to a fence marker line."""
+    return marker_interiors[offset] or marker_interiors[offset + 1]
 
 
 def _markdown_link_spans(content):
-    """Find ordinary inline Markdown links so a split can keep each token intact."""
+    """Find inline Markdown links outside fenced code so a split can keep each intact."""
+    fence_states, marker_interiors = _fence_layout(content)
+
+    def in_fence(offset):
+        return fence_states[offset] is not None or _on_fence_marker(marker_interiors, offset)
+
     spans = []
+    openers = []
     index = 0
     while index < len(content):
-        if content[index] != "[" or _is_markdown_escaped(content, index):
+        if in_fence(index):
+            # Links cannot start in, or continue across, a fenced block.
+            openers.clear()
             index += 1
             continue
-
-        label_end = index + 1
-        depth = 1
-        while label_end < len(content):
-            character = content[label_end]
-            if character == "\\":
-                label_end += 2
-                continue
-            if character == "[":
-                depth += 1
-            elif character == "]":
-                depth -= 1
-                if depth == 0:
-                    break
-            label_end += 1
-        if label_end >= len(content):
-            break
-        if label_end + 1 >= len(content) or content[label_end + 1] != "(":
-            index = label_end + 1
+        character = content[index]
+        if character == "\\":
+            index += 2
             continue
-
-        link_end = label_end + 2
-        depth = 1
-        while link_end < len(content):
-            character = content[link_end]
-            if character == "\\":
-                link_end += 2
-                continue
-            if character == "(":
-                depth += 1
-            elif character == ")":
-                depth -= 1
-                if depth == 0:
-                    spans.append((index, link_end + 1))
-                    index = link_end + 1
-                    break
-            link_end += 1
-        else:
-            index = label_end + 1
+        if character == "[":
+            openers.append(index)
+        elif character == "]" and openers:
+            start = openers.pop()
+            if index + 1 < len(content) and content[index + 1] == "(":
+                link_end = index + 2
+                depth = 1
+                while link_end < len(content) and not in_fence(link_end):
+                    character = content[link_end]
+                    if character == "\\":
+                        link_end += 2
+                        continue
+                    if character == "(":
+                        depth += 1
+                    elif character == ")":
+                        depth -= 1
+                        if depth == 0:
+                            spans.append((start, link_end + 1))
+                            index = link_end
+                            break
+                    link_end += 1
+        index += 1
     return spans
 
 
@@ -220,8 +211,14 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
     if not content:
         raise DiscordError("Provide a non-empty reply.")
 
+    fence_states, marker_interiors = _fence_layout(content)
+
+    # The first post must carry answer text, not just a ping or an empty code block.
     first_body_offset = len(first_prefix)
-    while first_body_offset < len(content) and content[first_body_offset].isspace():
+    while first_body_offset < len(content) and (
+        content[first_body_offset].isspace()
+        or _on_fence_marker(marker_interiors, first_body_offset)
+    ):
         first_body_offset += 1
     first_chunk_min_end = (
         first_body_offset + 1 if first_body_offset < len(content) else len(content) + 1
@@ -231,7 +228,6 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
     for character in content:
         units.append(units[-1] + (2 if ord(character) > 0xFFFF else 1))
 
-    fence_states, marker_interiors = _fence_layout(content)
     link_spans = _markdown_link_spans(content)
     priorities, inside_link = _reply_boundaries(content, link_spans)
     candidates_by_priority = {}
@@ -253,6 +249,19 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
         state = fence_states[end]
         suffix = suffix_for(end, state)
         return prefix_units + units[end] - units[start] + _utf16_units(suffix) <= limit
+
+    def keeps_fences(start, end):
+        """Reject mid-line cuts that turn literal backticks into a fence marker."""
+        line_start = content.rfind("\n", 0, end) + 1
+        if line_start == end:
+            return True
+        newline = content.find("\n", end)
+        line_end = len(content) if newline < 0 else newline + 1
+        state = fence_states[end]
+        return not any(
+            _fence_line_transition(fragment, state)[1]
+            for fragment in (content[max(line_start, start):end], content[end:line_end])
+        )
 
     for link_start, link_end in link_spans:
         prefix_units = _utf16_units(prefix_for(fence_states[link_start]))
@@ -290,6 +299,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
                     and not inside_link[offset]
                     and remainder_units - (units[offset] - units[start]) <= (slots - 1) * limit
                     and fits(start, offset, prefix_units)
+                    and keeps_fences(start, offset)
                 ):
                     choices.append((priority, offset))
         choices.sort(key=lambda choice: (choice[0], choice[1]), reverse=True)
@@ -318,6 +328,7 @@ def split_reply_content(content, limit=REPLY_PART_LIMIT, max_parts=REPLY_MAX_PAR
                 or inside_link[offset]
                 or remainder_units - (units[offset] - units[start]) > (slots - 1) * limit
                 or not fits(start, offset, prefix_units)
+                or not keeps_fences(start, offset)
             ):
                 continue
             tail = plan(offset, slots - 1, memo)
@@ -671,6 +682,7 @@ class Forum:
         wanted_tag_id = self.tag_id(tag) if tag is not None else None
         by_id = {}
         active_threads = self.active()
+        active_by_id = {thread["id"]: thread for thread in active_threads}
         for thread in active_threads:
             applied_tags = thread.get("applied_tags", [])
             if not isinstance(applied_tags, list) or any(not isinstance(tag_id, str) for tag_id in applied_tags):
@@ -680,7 +692,7 @@ class Forum:
             by_id[thread["id"]] = thread
 
         before = None
-        seen_ids = {thread["id"] for thread in active_threads}
+        seen_ids = set(active_by_id)
         seen_cursors = set()
         while True:
             query = {"limit": 100}
@@ -707,13 +719,22 @@ class Forum:
                 if isinstance(thread_id, str) and thread_id not in seen_ids:
                     new_ids.add(thread_id)
                     seen_ids.add(thread_id)
-                metadata = thread.get("thread_metadata", {})
-                timestamp = metadata.get("archive_timestamp") if isinstance(metadata, dict) else None
+                timestamp = self._thread_archive_timestamp(thread)
                 parsed = self._archive_timestamp(timestamp)
                 if parsed is not None:
                     timestamps.append((parsed, timestamp))
                 if not self.is_scoped(thread):
                     continue
+                active_thread = active_by_id.get(thread_id)
+                if active_thread is not None:
+                    # A post can be archived between the two requests. Discord moves
+                    # archive_timestamp on each archive change, so use a newer archive record.
+                    active_parsed = self._archive_timestamp(
+                        self._thread_archive_timestamp(active_thread)
+                    )
+                    if parsed is None or active_parsed is None or parsed <= active_parsed:
+                        continue
+                    by_id.pop(thread_id, None)
                 if wanted_tag_id is not None:
                     if wanted_tag_id not in applied_tags:
                         continue
@@ -740,6 +761,11 @@ class Forum:
             key=lambda thread: int(thread.get("last_message_id") or thread["id"]),
             reverse=True,
         )
+
+    @staticmethod
+    def _thread_archive_timestamp(thread):
+        metadata = thread.get("thread_metadata", {})
+        return metadata.get("archive_timestamp") if isinstance(metadata, dict) else None
 
     @staticmethod
     def _archive_timestamp(value):
@@ -820,9 +846,14 @@ class Forum:
         return role
 
     def snapshot(self, thread, messages):
-        return self._snapshot_digest(thread, messages)
+        # Webhooks and other bots advance last_message_id too. Their posts are left
+        # out of the digest, so their arrival must not make a scan stale.
+        return self._snapshot_digest(thread, messages, ignore_last_message=True)
 
-    def _snapshot_digest(self, thread, messages, *, ignore_archive_transition=False, ignore_tags=False):
+    def _snapshot_digest(
+        self, thread, messages, *,
+        ignore_archive_transition=False, ignore_tags=False, ignore_last_message=False,
+    ):
         metadata = thread.get("thread_metadata", {})
         metadata = dict(metadata) if isinstance(metadata, dict) else {}
         if ignore_archive_transition:
@@ -836,7 +867,7 @@ class Forum:
             "guild_id": thread.get("guild_id"),
             "type": thread.get("type"),
             "owner_id": thread.get("owner_id"),
-            "last_message_id": thread.get("last_message_id"),
+            "last_message_id": None if ignore_last_message else thread.get("last_message_id"),
             "thread_metadata": metadata,
             "applied_tags": None if ignore_tags else sorted(thread.get("applied_tags", [])),
             "messages": [],
@@ -1101,6 +1132,10 @@ class Forum:
             raise DiscordError("Discord returned invalid forum tag metadata.")
         return list(applied)
 
+    def _has_tags(self, thread, expected_tags):
+        """Compare tags by membership because Discord may return them in another order."""
+        return sorted(self._applied_tags(thread)) == sorted(expected_tags)
+
     def _confirm_thread_update(
         self, updated, *, expected_tags, archived, locked, action, reference_thread=None
     ):
@@ -1158,7 +1193,7 @@ class Forum:
             current, current_messages = reopened_state
             unchanged = (
                 self._stable_thread_state(current) == self._stable_thread_state(thread)
-                and self._applied_tags(current) == original_tags
+                and self._has_tags(current, original_tags)
                 and self.is_locked(current) is locked
                 and self._activity_fingerprint(current, current_messages) == original_activity
             )
@@ -1178,7 +1213,7 @@ class Forum:
         unchanged = (
             not self.is_archived(reopened)
             and self._stable_thread_state(reopened) == self._stable_thread_state(thread)
-            and self._applied_tags(reopened) == original_tags
+            and self._has_tags(reopened, original_tags)
             and self.is_locked(reopened) is locked
             and self._snapshot_digest(
                 reopened,
@@ -1208,18 +1243,16 @@ class Forum:
             and self._activity_fingerprint(current, current_messages)
             == self._activity_fingerprint(thread, original_messages)
         )
-        current_tags = self._applied_tags(current)
         if (
             same_activity
             and self.is_archived(current)
-            and set(current_tags) == set(desired_tags)
-            and len(current_tags) == len(desired_tags)
+            and self._has_tags(current, desired_tags)
         ):
             return "confirmed"
         if (
             same_activity
             and not self.is_archived(current)
-            and current_tags == original_tags
+            and self._has_tags(current, original_tags)
         ):
             try:
                 restored = self.discord.request(
@@ -1244,7 +1277,7 @@ class Forum:
                 if (
                     self.is_archived(after_restore)
                     and self.is_locked(after_restore) is locked
-                    and self._applied_tags(after_restore) == original_tags
+                    and self._has_tags(after_restore, original_tags)
                     and self._activity_fingerprint(after_restore, after_messages)
                     == self._activity_fingerprint(thread, original_messages)
                 ):
