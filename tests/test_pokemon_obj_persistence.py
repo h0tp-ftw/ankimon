@@ -834,11 +834,119 @@ def test_pokemon_object_ignores_non_dict_base_stats():
         pkm.update_stats(base_stats=valid_stats)
         assert pkm.base_stats == valid_stats
 
-        # Non-dict or empty updates must not overwrite valid base_stats
-        pkm.update_stats(base_stats=[])
-        pkm.update_stats(base_stats=None)
-        pkm.update_stats(base_stats={})
-        assert pkm.base_stats == valid_stats
+        # Non-dict, empty, or non-numeric updates must not overwrite valid base_stats
+        for bad_stats in (
+            [],
+            None,
+            {},
+            {"hp": None},
+            {"hp": "bad"},
+            {"hp": True},
+            {"hp": float("nan")},
+            {"foo": 100},
+        ):
+            pkm.update_stats(base_stats=bad_stats)
+            assert pkm.base_stats == valid_stats
+            bad_pkm = _make_pokemon(PokemonObject, base_stats=bad_stats)
+            assert bad_pkm.base_stats == PokemonObject._DEFAULT_BASE_STATS
+            assert bad_pkm.calculate_max_hp() > 1
         assert pkm.calculate_max_hp() > 1
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_existing_instance_resets_corrupt_base_stats():
+    mewtwo_stats = {"hp": 106, "atk": 110, "def": 90, "spa": 154, "spd": 90, "spe": 130}
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "individual_id": "new-unknown-id",
+        "level": 50,
+        "base_stats": {"hp": None},
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    existing_main = _make_pokemon(
+        PokemonObject,
+        id=150,
+        name="mewtwo",
+        individual_id="old-mewtwo-id",
+        level=50,
+        base_stats=mewtwo_stats,
+    )
+    try:
+        pokemon, is_empty = ump.update_main_pokemon(existing_main)
+
+        assert is_empty is False
+        assert pokemon is existing_main
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.base_stats != mewtwo_stats
+    finally:
+        services.reset()
+
+
+def test_legacy_json_preserves_saved_stats_on_pokedex_miss(tmp_path):
+    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "stats": stored_base_stats,
+        "current_hp": 161,
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        {}, name_lookup="Pokémon not found", migrated=False
+    )
+    ump.search_pokedex = lambda name, var: []
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.name == "angrysun"
+        assert pokemon.base_stats == stored_base_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["base_stats"] == stored_base_stats
+    finally:
+        services.reset()
+
+
+def test_legacy_json_drops_corrupt_base_stats_on_pokedex_miss(tmp_path):
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 5,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "base_stats": [],
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(
+        {}, name_lookup="Pokémon not found", migrated=False
+    )
+    ump.search_pokedex = lambda name, var: []
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
     finally:
         services.reset()

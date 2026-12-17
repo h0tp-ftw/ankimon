@@ -1,8 +1,8 @@
-from typing import Union
-import uuid
+from typing import Optional, Union
 import json
+import math
 import os
-from typing import Optional
+import uuid
 
 from ..services import services
 from .database_manager import canonicalize_pokemon_record
@@ -18,6 +18,34 @@ from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
 
 
 class PokemonObject:
+    _DEFAULT_BASE_STATS = {
+        "hp": 1,
+        "atk": 1,
+        "def": 1,
+        "spa": 1,
+        "spd": 1,
+        "spe": 1,
+    }
+    _STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+    @classmethod
+    def sanitize_base_stats(cls, base_stats) -> Optional[dict]:
+        """Return a copied dict if base_stats is non-empty with valid numeric stat values."""
+        if not isinstance(base_stats, dict) or not base_stats:
+            return None
+        has_stat_key = False
+        for key, value in base_stats.items():
+            if key in cls._STAT_KEYS:
+                has_stat_key = True
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or value < 0
+                ):
+                    return None
+        return dict(base_stats) if has_stat_key else None
+
     def __init__(
         self,
         type,
@@ -76,16 +104,7 @@ class PokemonObject:
 
         # Stats
         self.base_stats = (
-            base_stats
-            if isinstance(base_stats, dict) and base_stats
-            else {
-                "hp": 1,
-                "atk": 1,
-                "def": 1,
-                "spa": 1,
-                "spd": 1,
-                "spe": 1,
-            }
+            self.sanitize_base_stats(base_stats) or dict(self._DEFAULT_BASE_STATS)
         )
         self.ev = {
             k: int(v)
@@ -563,8 +582,11 @@ class PokemonObject:
         for key, value in kwargs.items():
             if key not in self._WRITABLE_ATTRS:
                 continue
-            if key == "base_stats" and not (isinstance(value, dict) and value):
-                continue
+            if key == "base_stats":
+                sanitized = self.sanitize_base_stats(value)
+                if sanitized is None:
+                    continue
+                value = sanitized
             setattr(self, key, value)
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.

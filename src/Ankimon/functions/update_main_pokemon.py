@@ -32,16 +32,18 @@ MAIN_POKEMON_DEFAULT = {
 }
 
 
-def _apply_looked_up_base_stats(pokemon_name, pokemon_data):
+def _apply_looked_up_base_stats(pokemon_name, pokemon_data, *, legacy_stats_fallback=False):
     """Prefer live Pokedex baseStats when valid; preserve valid stored stats on miss."""
-    base_stats = search_pokedex(pokemon_name, "baseStats")
-    if isinstance(base_stats, dict) and base_stats:
-        pokemon_data["base_stats"] = base_stats
-    elif not (
-        isinstance(pokemon_data.get("base_stats"), dict)
-        and pokemon_data.get("base_stats")
-    ):
-        pokemon_data.pop("base_stats", None)
+    base_stats = PokemonObject.sanitize_base_stats(
+        search_pokedex(pokemon_name, "baseStats")
+    )
+    if base_stats is None:
+        base_stats = PokemonObject.sanitize_base_stats(pokemon_data.get("base_stats"))
+    if base_stats is None and legacy_stats_fallback:
+        base_stats = PokemonObject.sanitize_base_stats(pokemon_data.get("stats"))
+    pokemon_data["base_stats"] = (
+        base_stats if base_stats is not None else dict(MAIN_POKEMON_DEFAULT["base_stats"])
+    )
 
 
 def _normalize_loaded_hp(pokemon_data, max_hp):
@@ -119,7 +121,13 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 if main_pokemon_data:
                     mainpokemon_empty = False
                     pokemon_name = search_pokedex_by_id(main_pokemon_data[0]["id"])
-                    _apply_looked_up_base_stats(pokemon_name, main_pokemon_data[0])
+                    if not pokemon_name or pokemon_name == "Pokémon not found":
+                        pokemon_name = main_pokemon_data[0].get("name") or pokemon_name
+                    _apply_looked_up_base_stats(
+                        pokemon_name,
+                        main_pokemon_data[0],
+                        legacy_stats_fallback=True,
+                    )
                     main_pokemon_data[0].pop(
                         "stats", None
                     )  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
