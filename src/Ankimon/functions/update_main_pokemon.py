@@ -32,6 +32,18 @@ MAIN_POKEMON_DEFAULT = {
 }
 
 
+def _apply_looked_up_base_stats(pokemon_name, pokemon_data):
+    """Prefer live Pokedex baseStats when valid; preserve valid stored stats on miss."""
+    base_stats = search_pokedex(pokemon_name, "baseStats")
+    if isinstance(base_stats, dict) and base_stats:
+        pokemon_data["base_stats"] = base_stats
+    elif not (
+        isinstance(pokemon_data.get("base_stats"), dict)
+        and pokemon_data.get("base_stats")
+    ):
+        pokemon_data.pop("base_stats", None)
+
+
 def _normalize_loaded_hp(pokemon_data, max_hp):
     """Resolve current HP, fall back to legacy HP, and clamp it to max HP."""
     normalized = canonicalize_pokemon_record(
@@ -86,7 +98,7 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 pokemon_name = search_pokedex_by_id(main_pokemon_data["id"])
                 main_pokemon_data["name"] = pokemon_name
 
-            main_pokemon_data["base_stats"] = search_pokedex(pokemon_name, "baseStats")
+            _apply_looked_up_base_stats(pokemon_name, main_pokemon_data)
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
             original_current_hp = main_pokemon_data.get("current_hp")
@@ -107,14 +119,10 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 if main_pokemon_data:
                     mainpokemon_empty = False
                     pokemon_name = search_pokedex_by_id(main_pokemon_data[0]["id"])
-                    main_pokemon_data[0]["base_stats"] = search_pokedex(
-                        pokemon_name, "baseStats"
-                    )
-                    del main_pokemon_data[
-                        0
-                    ][
-                        "stats"
-                    ]  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
+                    _apply_looked_up_base_stats(pokemon_name, main_pokemon_data[0])
+                    main_pokemon_data[0].pop(
+                        "stats", None
+                    )  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
                     main_pokemon.update_stats(**main_pokemon_data[0])
                     _apply_loaded_hp(main_pokemon, main_pokemon_data[0])
                     save_main_pokemon(

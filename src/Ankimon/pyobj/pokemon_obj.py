@@ -75,14 +75,18 @@ class PokemonObject:
             self.ability = ability
 
         # Stats
-        self.base_stats = base_stats or {
-            "hp": 1,
-            "atk": 1,
-            "def": 1,
-            "spa": 1,
-            "spd": 1,
-            "spe": 1,
-        }
+        self.base_stats = (
+            base_stats
+            if isinstance(base_stats, dict) and base_stats
+            else {
+                "hp": 1,
+                "atk": 1,
+                "def": 1,
+                "spa": 1,
+                "spd": 1,
+                "spe": 1,
+            }
+        )
         self.ev = {
             k: int(v)
             for k, v in (
@@ -558,6 +562,8 @@ class PokemonObject:
             kwargs["current_hp"] = resolved
         for key, value in kwargs.items():
             if key not in self._WRITABLE_ATTRS:
+                continue
+            if key == "base_stats" and not (isinstance(value, dict) and value):
                 continue
             setattr(self, key, value)
         # Derived caches — recompute from the (possibly updated)

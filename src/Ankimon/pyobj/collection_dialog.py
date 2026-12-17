@@ -125,6 +125,8 @@ def MainPokemon(
     pokemon_id = pokemon_data.get("id")
     pokemon_name = search_pokedex_by_id(pokemon_id)
     base_stats = search_pokedex(pokemon_name, "baseStats")
+    if not (isinstance(base_stats, dict) and base_stats):
+        base_stats = pokemon_data.get("base_stats")
     # HP: hand the constructor the PERSISTED value and let PokemonObject
     # normalize it. Passing a freshly computed max-HP stat here (the old
     # behaviour) silently full-healed the incoming main and, via

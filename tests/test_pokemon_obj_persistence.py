@@ -773,3 +773,72 @@ def test_legacy_json_malformed_current_hp_falls_back_to_legacy_hp(tmp_path):
         assert "hp" not in saved
     finally:
         services.reset()
+
+
+def test_update_main_pokemon_preserves_saved_base_stats_on_pokedex_miss():
+    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "base_stats": stored_base_stats,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "current_hp": 161,
+    }
+    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    # Simulate search_pokedex returning [] when species is absent from pokedex.json
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == stored_base_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_drops_corrupt_base_stats_on_pokedex_miss():
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 5,
+        "base_stats": [],
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert isinstance(pokemon.base_stats, dict)
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
+    finally:
+        services.reset()
+
+
+def test_pokemon_object_ignores_non_dict_base_stats():
+    services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    try:
+        pkm = _make_pokemon(PokemonObject, base_stats=["bad"])
+        assert isinstance(pkm.base_stats, dict)
+        assert pkm.base_stats["hp"] == 1
+
+        valid_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+        pkm.update_stats(base_stats=valid_stats)
+        assert pkm.base_stats == valid_stats
+
+        # Non-dict or empty updates must not overwrite valid base_stats
+        pkm.update_stats(base_stats=[])
+        pkm.update_stats(base_stats=None)
+        pkm.update_stats(base_stats={})
+        assert pkm.base_stats == valid_stats
+        assert pkm.calculate_max_hp() > 1
+    finally:
+        services.reset()
