@@ -6,12 +6,16 @@ This Codex workflow runs each time a maintainer invokes it. Codex researches que
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an app for Ankimon Help or select a dedicated existing app. In **Bot**, enable **Message Content Intent** and copy the bot token.
 2. Install the app to the server using **Guild Install** with the `bot` scope. In the help forum, grant the bot **View Channel**, **Read Message History**, **Send Messages in Threads**, and **Manage Threads**. Restrict the bot's channel access to the help forum. [Discord thread permissions](https://docs.discord.com/developers/topics/permissions#inherited-permissions-threads) The workflow is configured for forum `1511268531369545869`. In the forum settings, confirm that a tag named `resolved` exists, or create it. Capitalization does not matter. The `close` command fails without this tag, and the connection check does not test for it.
-3. Store the token outside the checkout. A Codex process started with `ANKIMON_DISCORD_BOT_TOKEN` in its environment will use that token. To use a local token file, create it with access limited to your account before writing the secret. Keep the token out of chat.
+3. Give the helper the bot token. A Codex process started with `ANKIMON_DISCORD_BOT_TOKEN` in its environment will use that token. Otherwise, the helper reads `.config/discord-bot-token` in the repository root. Git ignores that folder, and the steps below stop if it does not. They also limit access to your account before writing the secret. Each checkout or worktree needs its own copy, and `git clean -fdx` deletes it. Keep the token out of chat.
 
    **Windows PowerShell**
 
    ```powershell
-   $ankimonTokenDir = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.config/ankimon'
+   $ankimonRoot = git rev-parse --show-toplevel
+   if (-not $ankimonRoot) { throw 'Run this from the Ankimon checkout.' }
+   git -C $ankimonRoot check-ignore -q .config/discord-bot-token
+   if ($LASTEXITCODE -ne 0) { throw 'Git does not ignore .config. Update the checkout first.' }
+   $ankimonTokenDir = Join-Path $ankimonRoot '.config'
    $ankimonTokenPath = Join-Path $ankimonTokenDir 'discord-bot-token'
    New-Item -ItemType Directory -Force -Path $ankimonTokenDir -ErrorAction Stop | Out-Null
    if (Test-Path -LiteralPath $ankimonTokenPath) {
@@ -35,8 +39,13 @@ This Codex workflow runs each time a maintainer invokes it. Codex researches que
    ```bash
    (
      umask 077
-     mkdir -p "$HOME/.config/ankimon" || exit 1
-     ankimon_token_path="$HOME/.config/ankimon/discord-bot-token"
+     ankimon_root="$(git rev-parse --show-toplevel)" || exit 1
+     git -C "$ankimon_root" check-ignore -q .config/discord-bot-token || {
+       printf '%s\n' 'Git does not ignore .config. Update the checkout first.' >&2
+       exit 1
+     }
+     mkdir -p "$ankimon_root/.config" || exit 1
+     ankimon_token_path="$ankimon_root/.config/discord-bot-token"
      if [[ -e "$ankimon_token_path" || -L "$ankimon_token_path" ]]; then
        ls -ld "$ankimon_token_path"
        printf '%s\n' 'The token file already exists. Verify its permissions before use.' >&2

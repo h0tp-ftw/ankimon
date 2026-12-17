@@ -264,6 +264,26 @@ class DiscordHelpTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertRegex(result.stdout, rf"\b{command}\b")
 
+    def test_token_file_stays_in_the_repository_and_is_ignored_by_git(self):
+        self.assertEqual(help_cli.TOKEN_FILE, REPO_ROOT / ".config" / "discord-bot-token")
+        ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("/.config/", ignored)
+
+    def test_load_token_prefers_environment_then_file_and_names_the_path_when_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token_file = Path(directory) / "discord-bot-token"
+            with patch.object(help_cli, "TOKEN_FILE", token_file), patch.dict(
+                help_cli.os.environ, {"ANKIMON_DISCORD_BOT_TOKEN": ""}
+            ):
+                with self.assertRaisesRegex(
+                    help_cli.DiscordError, r"\.config/discord-bot-token"
+                ):
+                    help_cli.load_token()
+                token_file.write_text("file-token\n", encoding="utf-8")
+                self.assertEqual(help_cli.load_token(), "file-token")
+                help_cli.os.environ["ANKIMON_DISCORD_BOT_TOKEN"] = "env-token"
+                self.assertEqual(help_cli.load_token(), "env-token")
+
     def test_screenshot_cli_takes_thread_message_and_attachment_ids(self):
         args = help_cli.parser().parse_args([
             "screenshot", "--thread", THREAD, "--message", NEXT_MESSAGE,

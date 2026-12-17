@@ -20,7 +20,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 FORUM_ID = "1511268531369545869"
 API = "https://discord.com/api/v10"
-TOKEN_FILE = Path.home() / ".config" / "ankimon" / "discord-bot-token"
+REPO_ROOT = Path(__file__).resolve().parents[4]
+TOKEN_FILE = REPO_ROOT / ".config" / "discord-bot-token"  # Ignored by git.
 MESSAGE_LIMIT = 50
 REPLY_PART_LIMIT = 2000
 REPLY_MAX_PARTS = 4
@@ -484,7 +485,7 @@ def write_screenshot_temp(data, width, height):
     try:
         with tempfile.NamedTemporaryFile(
             mode="wb",
-            dir=Path(__file__).resolve().parents[4],
+            dir=REPO_ROOT,
             prefix=".ankimon-discord-screenshot-",
             suffix=".png",
             delete=False,
@@ -509,7 +510,10 @@ def load_token():
         except OSError:
             pass
     if not token or any(character.isspace() for character in token):
-        raise DiscordError("Set ANKIMON_DISCORD_BOT_TOKEN or configure the local token file in the setup guide.")
+        raise DiscordError(
+            "Set ANKIMON_DISCORD_BOT_TOKEN or save the token to .config/discord-bot-token "
+            "in the repository root. See the setup guide."
+        )
     return token
 
 
