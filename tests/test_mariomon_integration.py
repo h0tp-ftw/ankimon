@@ -2917,7 +2917,7 @@ def test_coderabbit_pr1105_fixes():
         mock_sw_db.save_pokemon.assert_not_called()
         sw.logger.log_and_showinfo.assert_called_once()
 
-        # 11. Mariomon sprite downloader manifest & PR #5 fallback
+        # 11. Mariomon sprite downloader manifest, commit-pinned SHA verification & PR #5 fallback
         su_mod = importlib.import_module("Ankimon.pyobj.sprite_updater")
         paths = su_mod._mariomon_sprite_paths()
         assert len(paths) == 1140, len(paths)
@@ -2925,17 +2925,36 @@ def test_coderabbit_pr1105_fixes():
         assert "front_default/female/20099.png" in paths
         assert "badges/201.png" in paths and "badges/202.png" in paths
         assert "sounds/20162.ogg" in paths
+        assert not hasattr(su_mod, "_MARIOMON_UPSTREAM_RAW_BASE")
+
+        valid_bytes = b"pngbytes"
+        existing_bytes = b"existing"
+        valid_sha = su_mod._git_blob_sha1(valid_bytes)
+        existing_sha = su_mod._git_blob_sha1(existing_bytes)
+        tree_items = [
+            {
+                "path": rel,
+                "type": "blob",
+                "sha": existing_sha if rel == "front_default/20001.png" else valid_sha,
+            }
+            for rel in paths
+        ]
 
         class _FakeResp:
-            def __init__(self, status_code, content=b"data"):
+            def __init__(self, status_code, content=b"data", json_data=None):
                 self.status_code = status_code
                 self.content = content
+                self._json_data = json_data
+
+            def json(self):
+                return self._json_data
 
             def raise_for_status(self):
                 if self.status_code >= 400:
                     raise RuntimeError(f"HTTP {self.status_code}")
 
         seen_urls = []
+        corrupt_path = {"target": None}
 
         class _FakeSession:
             def __enter__(self):
@@ -2944,38 +2963,128 @@ def test_coderabbit_pr1105_fixes():
             def __exit__(self, *a):
                 return False
 
-            def head(self, url, timeout=10):
-                seen_urls.append(("HEAD", url))
-                return _FakeResp(404)
+            def close(self):
+                pass
 
             def get(self, url, timeout=15):
                 seen_urls.append(("GET", url))
-                return _FakeResp(200, b"pngbytes")
+                if url.endswith("/commits/main"):
+                    return _FakeResp(404)
+                if f"/repos/{su_mod._MARIOMON_PR_REPO}/git/trees/{su_mod._MARIOMON_PR_COMMIT_SHA}" in url:
+                    return _FakeResp(200, json_data={"truncated": False, "tree": tree_items})
+                if corrupt_path["target"] and url.endswith("/" + corrupt_path["target"]):
+                    return _FakeResp(200, content=b"tampered")
+                if url.endswith("/front_default/20001.png"):
+                    return _FakeResp(200, content=existing_bytes)
+                return _FakeResp(200, content=valid_bytes)
 
         orig_session = getattr(su_mod.requests, "Session", None)
         su_mod.requests.Session = _FakeSession
         try:
             with tempfile.TemporaryDirectory() as tmp_sp:
                 sp_dir = Path(tmp_sp)
-                # Pre-seed 1 existing file to confirm incremental skip
+                # Pre-seed 1 matching file (skipped) + 1 stale-SHA file (re-downloaded)
                 (sp_dir / "front_default").mkdir(parents=True)
-                (sp_dir / "front_default" / "20001.png").write_bytes(b"existing")
+                (sp_dir / "front_default" / "20001.png").write_bytes(existing_bytes)
+                (sp_dir / "front_default" / "20002.png").write_bytes(b"stale-revision")
                 dl, fail = su_mod.download_mariomon_sprites(sp_dir)
                 assert dl == 1139 and fail == 0, (dl, fail)
-                assert (sp_dir / ".mariomon_sprites_complete").is_file()
+                marker = json.loads((sp_dir / ".mariomon_sprites_complete").read_text("utf-8"))
+                assert marker["commit_sha"] == su_mod._MARIOMON_PR_COMMIT_SHA
+                assert marker["files"] == 1140
                 assert su_mod.has_mariomon_sprites(sp_dir) is True
-                assert (sp_dir / "front_default" / "20001.png").read_bytes() == b"existing"
-                assert (sp_dir / "badges" / "201.png").read_bytes() == b"pngbytes"
-                assert (sp_dir / "sounds" / "20162.ogg").read_bytes() == b"pngbytes"
+                assert (sp_dir / "front_default" / "20001.png").read_bytes() == existing_bytes
+                assert (sp_dir / "front_default" / "20002.png").read_bytes() == valid_bytes
+                assert (sp_dir / "badges" / "201.png").read_bytes() == valid_bytes
+                assert (sp_dir / "sounds" / "20162.ogg").read_bytes() == valid_bytes
                 assert any(
                     op == "GET" and su_mod._MARIOMON_PR_RAW_BASE in u
                     for op, u in seen_urls
                 )
+                assert not any("/main/" in u for _, u in seen_urls)
+
+            # Corrupt payload must be rejected by SHA check and leave no completion marker
+            with tempfile.TemporaryDirectory() as tmp_bad:
+                bad_dir = Path(tmp_bad)
+                corrupt_path["target"] = "badges/202.png"
+                dl_bad, fail_bad = su_mod.download_mariomon_sprites(bad_dir)
+                assert dl_bad == 1139 and fail_bad == 1, (dl_bad, fail_bad)
+                assert not (bad_dir / "badges" / "202.png").exists()
+                assert not (bad_dir / ".mariomon_sprites_complete").exists()
         finally:
             if orig_session is None:
                 delattr(su_mod.requests, "Session")
             else:
                 su_mod.requests.Session = orig_session
+
+        # start_mariomon_sprite_download invalidates cached sprite misses BEFORE on_complete runs
+        def _test_mariomon_cache_invalidation():
+            from unittest.mock import patch
+
+            sf_mod = importlib.import_module("Ankimon.functions.sprite_functions")
+            bg_mod = importlib.import_module("Ankimon.background_ops")
+            with tempfile.TemporaryDirectory() as tmp_cache:
+                sp_root = Path(tmp_cache) / "sprites"
+                (sp_root / "front_default").mkdir(parents=True)
+                orig_folder = sf_mod.pkmnimgfolder
+                orig_buildinfo = sys.modules.get("anki.buildinfo")
+                orig_run_query = bg_mod.run_query
+                orig_dl = su_mod.download_mariomon_sprites
+                orig_active = su_mod._mariomon_download_active
+                aqt_mod = sys.modules["aqt"]
+                orig_mw = getattr(aqt_mod, "mw", None)
+                sf_mod.pkmnimgfolder = str(sp_root)
+                sf_mod._clear_sprite_cache()
+                try:
+                    # Warm a miss in _PATH_VALIDITY_CACHE for 20001.png before download
+                    miss = sf_mod.get_sprite_path("front", "png", 20001, False, "M")
+                    assert miss.endswith("substitute.png"), miss
+
+                    def _fake_dl():
+                        target = sp_root / "front_default" / "20001.png"
+                        target.write_bytes(b"new-sprite")
+                        return (1, 0)
+
+                    observed_on_complete = []
+                    sys.modules["anki.buildinfo"] = types.SimpleNamespace(version="24.11")
+                    aqt_mod.mw = types.SimpleNamespace(col=object())
+                    su_mod._mariomon_download_active = False
+                    su_mod.download_mariomon_sprites = _fake_dl
+                    bg_mod.run_query = lambda fn, done, fail: done(fn())
+
+                    def _on_complete(dl_count, fail_count):
+                        observed_on_complete.append(
+                            (
+                                dl_count,
+                                fail_count,
+                                sf_mod.get_sprite_path("front", "png", 20001, False, "M"),
+                            )
+                        )
+
+                    with patch.dict(os.environ, {}, clear=False):
+                        os.environ.pop("ANKIMON_SKIP_MARIOMON_DOWNLOAD", None)
+                        started = su_mod.start_mariomon_sprite_download(
+                            on_complete=_on_complete
+                        )
+                    assert started is True
+                    assert len(observed_on_complete) == 1
+                    assert observed_on_complete[0][0:2] == (1, 0)
+                    assert observed_on_complete[0][2].endswith("/front_default/20001.png"), (
+                        observed_on_complete[0]
+                    )
+                finally:
+                    sf_mod._clear_sprite_cache()
+                    sf_mod.pkmnimgfolder = orig_folder
+                    su_mod.download_mariomon_sprites = orig_dl
+                    su_mod._mariomon_download_active = orig_active
+                    bg_mod.run_query = orig_run_query
+                    aqt_mod.mw = orig_mw
+                    if orig_buildinfo is None:
+                        sys.modules.pop("anki.buildinfo", None)
+                    else:
+                        sys.modules["anki.buildinfo"] = orig_buildinfo
+
+        _test_mariomon_cache_invalidation()
 
         # 12. Mariomon adaptations: move_category_path (case-safe), HUD badge, SFX path check, shop.js
         gui_fn_mod = importlib.import_module("Ankimon.functions.gui_functions")
@@ -3529,6 +3638,159 @@ def test_coderabbit_pr1105_fixes():
             assert "allNumbers.push(20160, 20161)" in phtml
 
         _with_clean_modules(_test_final_cr_fixes)
+
+        # 17. PokemonTrade Mariomon version isolation, domain-separated password, and catalogue checks
+        def _test_mariomon_trade_contract():
+            from unittest.mock import patch
+
+            _ensure_mock_ankimon_env()
+            class _FakeFont:
+                Weight = types.SimpleNamespace(Bold=75)
+
+                def __init__(self, *a, **kw):
+                    pass
+
+            pt_mod = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+            pt_mod.QFrame = lambda *a, **kw: MagicMock()
+            pt_mod.QVBoxLayout = lambda *a, **kw: MagicMock()
+            pt_mod.QHBoxLayout = lambda *a, **kw: MagicMock()
+            pt_mod.QLabel = lambda *a, **kw: MagicMock()
+            pt_mod.QPushButton = lambda *a, **kw: MagicMock()
+            pt_mod.QFont = _FakeFont
+
+            class _FakeLineEdit:
+                def __init__(self, text=""):
+                    self._text = text
+                    self.hidden = False
+
+                def text(self):
+                    return self._text
+
+                def setText(self, val):
+                    self._text = val
+
+                def setReadOnly(self, val):
+                    pass
+
+                def setFont(self, font):
+                    pass
+
+                def setPlaceholderText(self, text):
+                    pass
+
+                def hide(self):
+                    self.hidden = True
+
+            pt_mod.QLineEdit = _FakeLineEdit
+
+            class _FakeCheckbox:
+                def __init__(self, checked=False):
+                    self._checked = checked
+
+                def isChecked(self):
+                    return self._checked
+
+            class _FakeWidget:
+                def __init__(self):
+                    self.hidden = False
+
+                def hide(self):
+                    self.hidden = True
+
+            class _FakeWindow:
+                def layout(self):
+                    return types.SimpleNamespace(addWidget=lambda *a: None)
+
+            def _make_trade(species_id, code1, code2, legacy=False):
+                tr = pt_mod.PokemonTrade.__new__(pt_mod.PokemonTrade)
+                tr.id = species_id
+                tr.name = "piranhaplant" if species_id >= 20001 else "pikachu"
+                tr.display_name = tr.name
+                tr.individual_id = "ind-1"
+                tr.parent_window = None
+                tr.logger = MagicMock()
+                tr.trade_code_display = _FakeLineEdit(code1)
+                tr.trade_code_input = _FakeLineEdit(code2)
+                tr.legacy_checkbox = _FakeCheckbox(legacy)
+                tr.your_code_label = _FakeWidget()
+                tr.copy_button = _FakeWidget()
+                tr.their_code_label = _FakeWidget()
+                tr.trade_button = _FakeWidget()
+                tr.other_password_input = _FakeLineEdit("")
+                return tr
+
+            mario_code = "-200,20001,15,0,0,0,0,0,0,0,0,15,15,15,15,15,15,12,33,33,33,33"
+            vanilla_code = "-200,25,15,0,0,0,0,0,0,0,0,15,15,15,15,15,15,12,33,33,33,33"
+            bulba_code = "-200,1,15,0,0,0,0,0,0,0,0,15,15,15,15,15,15,12,33,33,33,33"
+            unknown_code = "-200,999999,15,0,0,0,0,0,0,0,0,15,15,15,15,15,15,12,33,33,33,33"
+            legacy_vanilla = "25,15,0,0,0,0,0,0,0,0,15,15,15,15,15,15,33,33,33,33"
+
+            # Vanilla <-> Vanilla preserves TRADE_VERSION "02" and base hash
+            t_van = _make_trade(25, vanilla_code, bulba_code)
+            with patch.object(pt_mod, "showWarning") as warn_mock:
+                t_van.generate_and_show_passwords(_FakeWindow())
+                warn_mock.assert_not_called()
+            assert t_van._expected_trade_version == pt_mod.PokemonTrade.TRADE_VERSION
+            assert t_van._their_password_part.endswith("02")
+
+            # Mariomon <-> Vanilla requires MARIOMON_TRADE_VERSION "M2" and rejects both "02" and spoofed "02"->"M2"
+            t_mario = _make_trade(20001, mario_code, vanilla_code)
+            t_partner = _make_trade(25, vanilla_code, mario_code)
+            with patch.object(pt_mod, "showWarning") as warn_mock:
+                t_mario.generate_and_show_passwords(_FakeWindow())
+                t_partner.generate_and_show_passwords(_FakeWindow())
+                warn_mock.assert_not_called()
+            assert t_mario._expected_trade_version == "M2"
+            assert t_mario._their_password_part.endswith("M2")
+
+            # Base-client un-namespaced password (suffix "02" or suffix swapped to "M2") must fail
+            _base_my, base_their = t_mario._compute_trade_password_parts(
+                mario_code,
+                vanilla_code,
+                pt_mod.parse_to_canonical(mario_code),
+                pt_mod.parse_to_canonical(vanilla_code),
+                False,
+                pt_mod.PokemonTrade.TRADE_VERSION,
+            )
+            assert base_their.endswith("02")
+            spoofed_m2 = base_their[:-2] + "M2"
+            assert spoofed_m2 != t_mario._their_password_part
+
+            for bad_pwd in (base_their, spoofed_m2):
+                t_mario.other_password_input.setText(bad_pwd)
+                with (
+                    patch.object(pt_mod, "showWarning") as warn_mock,
+                    patch.object(t_mario, "confirm_trade") as confirm_mock,
+                ):
+                    t_mario.handle_trade_with_password(_FakeWindow())
+                    warn_mock.assert_called_once()
+                    confirm_mock.assert_not_called()
+
+            # Valid partner M2 password succeeds
+            t_mario.other_password_input.setText(t_mario._their_password_part)
+            with (
+                patch.object(pt_mod, "showWarning") as warn_mock,
+                patch.object(t_mario, "confirm_trade") as confirm_mock,
+            ):
+                t_mario.handle_trade_with_password(_FakeWindow())
+                warn_mock.assert_not_called()
+                confirm_mock.assert_called_once()
+
+            # Legacy mode or unversioned code with Mariomon is rejected before hiding inputs
+            t_leg = _make_trade(20001, mario_code, legacy_vanilla)
+            with patch.object(pt_mod, "showWarning") as warn_mock:
+                t_leg.generate_and_show_passwords(_FakeWindow())
+                warn_mock.assert_called_once()
+            assert t_leg.trade_code_input.hidden is False
+
+            # Unknown species ID is rejected before password generation
+            t_unk = _make_trade(25, vanilla_code, unknown_code)
+            with patch.object(pt_mod, "showWarning") as warn_mock:
+                t_unk.generate_and_show_passwords(_FakeWindow())
+                warn_mock.assert_called_once()
+            assert t_unk.trade_code_input.hidden is False
+
+        _with_clean_modules(_test_mariomon_trade_contract)
 
     _with_clean_modules(_run)
 

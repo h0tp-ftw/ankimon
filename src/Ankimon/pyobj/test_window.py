@@ -463,7 +463,7 @@ class TestWindow(QWidget):
         enemy_bp = calculate_present_power(
             enemy_cp,
             getattr(self.enemy_pokemon, "hp", 0),
-            getattr(self.enemy_pokemon, "max_hp", 0),
+            self._display_max_hp(self.enemy_pokemon) or 0,
             enemy_vs_main,
             enemy_stages.get("atk", 0),
             enemy_stages.get("spa", 0),
@@ -471,7 +471,7 @@ class TestWindow(QWidget):
         main_bp = calculate_present_power(
             main_cp,
             getattr(self.main_pokemon, "hp", 0),
-            getattr(self.main_pokemon, "max_hp", 0),
+            self._display_max_hp(self.main_pokemon) or 0,
             main_vs_enemy,
             main_stages.get("atk", 0),
             main_stages.get("spa", 0),
@@ -805,10 +805,10 @@ class TestWindow(QWidget):
         painter.drawPixmap(0, 0, pixmap_bckg)
 
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+            self.enemy_pokemon.hp, self._display_max_hp(self.enemy_pokemon)
         )
         main_hp, main_max_hp = self._safe_hp_pair(
-            self.main_pokemon.hp, self.main_pokemon.max_hp
+            self.main_pokemon.hp, self._display_max_hp(self.main_pokemon)
         )
 
         painter = self.draw_hp_bar(
@@ -865,6 +865,18 @@ class TestWindow(QWidget):
         image_label.setPixmap(merged_pixmap)
 
         return image_label
+
+    @staticmethod
+    def _display_max_hp(pokemon):
+        """Return active battle max HP when valid (e.g. Power Construct), else intrinsic max_hp."""
+        battle_max = getattr(pokemon, "battle_max_hp", None)
+        if (
+            isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > 0
+        ):
+            return battle_max
+        return getattr(pokemon, "max_hp", None)
 
     @staticmethod
     def _safe_hp_pair(hp, max_hp):
@@ -959,10 +971,10 @@ class TestWindow(QWidget):
         painter.drawPixmap(0, 0, pixmap_bckg)
 
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+            self.enemy_pokemon.hp, self._display_max_hp(self.enemy_pokemon)
         )
         main_hp, main_max_hp = self._safe_hp_pair(
-            self.main_pokemon.hp, self.main_pokemon.max_hp
+            self.main_pokemon.hp, self._display_max_hp(self.main_pokemon)
         )
 
         painter = self.draw_hp_bar(

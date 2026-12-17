@@ -334,9 +334,9 @@ def _run(tmp_path: Path) -> int:
         escape_errors = [e for e in escape_events if e.get("type") == "error"]
         assert not escape_errors, escape_errors
 
-        assert "mariomon_battle_ui.png" in str(driver.window._current_battle_ui_path())
-        assert driver.window._is_mariomon_battlescene()
-        hud_lbl = driver.window.pokemon_display_battle()
+        assert "mariomon_battle_ui.png" in str(ts._current_battle_ui_path())
+        assert ts._is_mariomon_battlescene()
+        hud_lbl = ts.pokemon_display_battle()
         assert hud_lbl is not None and hud_lbl.pixmap() is not None and not hud_lbl.pixmap().isNull()
 
         from Ankimon.classes.choose_move_dialog import MoveSelectionDialog

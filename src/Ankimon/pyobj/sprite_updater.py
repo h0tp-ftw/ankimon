@@ -25,6 +25,7 @@ _EXCLUDED_ROOTS = {".github"}
 _EXCLUDED_NAMES = {
     "LICENSE",
     "download_complete.flag",
+    ".mariomon_sprites_complete",
     "sprites.zip",
     "sprites_temp.zip",
 }
@@ -64,12 +65,22 @@ def _write_update_state(state_path: Path, commit_sha: str) -> None:
     temporary_path.replace(state_path)
 
 
-def _fetch_remote_files(commit_sha: str) -> dict[str, str]:
-    tree_url = (
-        "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/git/trees/"
-        f"{commit_sha}?recursive=1"
-    )
-    response = requests.get(tree_url, timeout=15)
+def _git_blob_sha1(data: bytes) -> str:
+    """Return the Git blob SHA-1 hex digest for raw file bytes."""
+    hasher = hashlib.sha1()
+    hasher.update(f"blob {len(data)}\0".encode("utf-8"))
+    hasher.update(data)
+    return hasher.hexdigest()
+
+
+def _fetch_remote_files(
+    commit_sha: str,
+    repo: str = "h0tp-ftw/ankimon-sprites",
+    session=None,
+) -> dict[str, str]:
+    tree_url = f"https://api.github.com/repos/{repo}/git/trees/{commit_sha}?recursive=1"
+    getter = session.get if session is not None else requests.get
+    response = getter(tree_url, timeout=15)
     response.raise_for_status()
     tree_data = response.json()
     if not isinstance(tree_data, dict):
@@ -661,12 +672,11 @@ def trigger_sprites_update_check(parent=None, silent=False):
     )
 
 
-_MARIOMON_UPSTREAM_RAW_BASE = (
-    "https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/main"
-)
+_MARIOMON_UPSTREAM_REPO = "h0tp-ftw/ankimon-sprites"
+_MARIOMON_PR_REPO = "NamelessGO/ankimon-sprites"
+_MARIOMON_PR_COMMIT_SHA = "c8edc95ecbaed0c1e010e6f368082b36c53b0448"
 _MARIOMON_PR_RAW_BASE = (
-    "https://raw.githubusercontent.com/NamelessGO/ankimon-sprites/"
-    "c8edc95ecbaed0c1e010e6f368082b36c53b0448"
+    f"https://raw.githubusercontent.com/{_MARIOMON_PR_REPO}/{_MARIOMON_PR_COMMIT_SHA}"
 )
 _mariomon_download_active = False
 
@@ -699,18 +709,69 @@ def _mariomon_sprite_paths() -> list[str]:
     return paths
 
 
-def _resolve_mariomon_raw_base(session) -> str:
-    """Use upstream main once PR #5 merges, otherwise fall back to the PR head SHA."""
+def _resolve_mariomon_release(session) -> Tuple[str, str, dict[str, str]]:
+    """Resolve a commit-pinned Mariomon asset manifest and raw base URL.
+
+    Never falls back to mutable branch heads: both the URL base and the
+    expected per-file Git blob SHA-1s come from the resolved commit tree.
+    """
+    required_paths = _mariomon_sprite_paths()
+
     try:
-        probe = session.head(f"{_MARIOMON_UPSTREAM_RAW_BASE}/front_default/20001.png", timeout=10)
-        if probe.status_code == 200:
-            return _MARIOMON_UPSTREAM_RAW_BASE
+        commit_resp = session.get(
+            f"https://api.github.com/repos/{_MARIOMON_UPSTREAM_REPO}/commits/main",
+            timeout=10,
+        )
+        commit_resp.raise_for_status()
+        commit_data = commit_resp.json()
+        upstream_sha = (
+            commit_data.get("sha") if isinstance(commit_data, dict) else None
+        )
+        if isinstance(upstream_sha, str) and upstream_sha:
+            upstream_tree = _fetch_remote_files(
+                upstream_sha, repo=_MARIOMON_UPSTREAM_REPO, session=session
+            )
+            if all(rel in upstream_tree for rel in required_paths):
+                return (
+                    f"https://raw.githubusercontent.com/{_MARIOMON_UPSTREAM_REPO}/{upstream_sha}",
+                    upstream_sha,
+                    {rel: upstream_tree[rel] for rel in required_paths},
+                )
     except Exception:
         pass
-    return _MARIOMON_PR_RAW_BASE
+
+    pr_tree = _fetch_remote_files(
+        _MARIOMON_PR_COMMIT_SHA, repo=_MARIOMON_PR_REPO, session=session
+    )
+    missing_in_tree = [rel for rel in required_paths if rel not in pr_tree]
+    if missing_in_tree:
+        raise ValueError(
+            f"Pinned Mariomon sprite tree is incomplete ({len(missing_in_tree)} missing)."
+        )
+    return (
+        _MARIOMON_PR_RAW_BASE,
+        _MARIOMON_PR_COMMIT_SHA,
+        {rel: pr_tree[rel] for rel in required_paths},
+    )
 
 
 _MARIOMON_COMPLETE_MARKER = ".mariomon_sprites_complete"
+
+
+def _invalidate_sprite_caches() -> None:
+    """Clear sprite path caches and utils caches after asset changes."""
+    try:
+        from ..functions.sprite_functions import _clear_sprite_cache
+
+        _clear_sprite_cache()
+    except Exception:
+        pass
+    try:
+        from ..utils import clear_utils_caches
+
+        clear_utils_caches()
+    except Exception:
+        pass
 
 
 def has_mariomon_sprites(dest_dir: Optional[Path] = None) -> bool:
@@ -723,67 +784,122 @@ def has_mariomon_sprites(dest_dir: Optional[Path] = None) -> bool:
 
 
 def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int]:
-    """Download missing Mariomon sprites/badges/cries into ``dest_dir``.
+    """Download and SHA-verify Mariomon sprites/badges/cries into ``dest_dir``.
 
-    Returns ``(downloaded_count, failed_count)``. Existing non-empty files are
-    skipped so interrupted downloads resume incrementally.
+    Returns ``(downloaded_count, failed_count)``. Existing local files are
+    skipped only when their Git blob SHA-1 matches the resolved pinned commit.
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
     import threading
 
     target_dir = Path(dest_dir) if dest_dir is not None else Path(user_path_sprites)
     target_dir.mkdir(parents=True, exist_ok=True)
-
-    missing = [
-        rel
-        for rel in _mariomon_sprite_paths()
-        if not (target_dir / rel).is_file() or (target_dir / rel).stat().st_size == 0
-    ]
-    if not missing:
-        (target_dir / _MARIOMON_COMPLETE_MARKER).write_text("ok\n", encoding="utf-8")
-        return 0, 0
+    required_paths = _mariomon_sprite_paths()
 
     with requests.Session() as probe_session:
-        base_url = _resolve_mariomon_raw_base(probe_session)
+        base_url, commit_sha, expected_shas = _resolve_mariomon_release(probe_session)
+
+    missing: list[str] = []
+    for rel in required_paths:
+        local_file = target_dir / rel
+        if not local_file.is_file():
+            missing.append(rel)
+            continue
+        try:
+            if _git_blob_sha1(local_file.read_bytes()) != expected_shas[rel]:
+                missing.append(rel)
+        except OSError:
+            missing.append(rel)
+
+    marker_path = target_dir / _MARIOMON_COMPLETE_MARKER
+    if not missing:
+        tmp_marker = marker_path.with_name(f"{marker_path.name}.tmp")
+        tmp_marker.write_text(
+            json.dumps({"commit_sha": commit_sha, "files": len(required_paths)}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+        tmp_marker.replace(marker_path)
+        return 0, 0
 
     tls = threading.local()
+    sessions_lock = threading.Lock()
+    created_sessions = []
 
     def _get_session() -> requests.Session:
         sess = getattr(tls, "session", None)
         if sess is None:
             sess = requests.Session()
             tls.session = sess
+            with sessions_lock:
+                created_sessions.append(sess)
         return sess
 
     def _fetch_one(rel: str) -> bool:
         dest_file = target_dir / rel
         dest_file.parent.mkdir(parents=True, exist_ok=True)
         url = f"{base_url}/{rel}"
+        expected_sha = expected_shas[rel]
         sess = _get_session()
         for attempt in range(3):
+            tmp = dest_file.with_name(f"{dest_file.name}.tmp")
             try:
                 resp = sess.get(url, timeout=15)
                 resp.raise_for_status()
-                tmp = dest_file.with_name(f"{dest_file.name}.tmp")
-                tmp.write_bytes(resp.content)
+                content = resp.content
+                if not content or _git_blob_sha1(content) != expected_sha:
+                    raise ValueError(f"Checksum mismatch for {rel}")
+                tmp.write_bytes(content)
                 tmp.replace(dest_file)
                 return True
             except Exception:
+                try:
+                    if tmp.exists():
+                        tmp.unlink()
+                except OSError:
+                    pass
                 if attempt < 2:
                     time.sleep(0.5)
         return False
 
     downloaded = 0
     failed = 0
-    with ThreadPoolExecutor(max_workers=10) as pool:
-        futures = [pool.submit(_fetch_one, rel) for rel in missing]
-        for fut in as_completed(futures):
-            if fut.result():
-                downloaded += 1
-            else:
-                failed += 1
+    try:
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            futures = [pool.submit(_fetch_one, rel) for rel in missing]
+            for fut in as_completed(futures):
+                if fut.result():
+                    downloaded += 1
+                else:
+                    failed += 1
+    finally:
+        for sess in created_sessions:
+            try:
+                sess.close()
+            except Exception:
+                pass
+
+    if downloaded > 0:
+        try:
+            manifest_path = target_dir.parent / "sprites_local_manifest.json"
+            if manifest_path.exists():
+                manifest_path.unlink()
+        except Exception:
+            pass
+        try:
+            if dest_dir is None or target_dir.resolve() == Path(user_path_sprites).resolve():
+                _invalidate_sprite_caches()
+        except Exception:
+            pass
+
     if failed == 0:
-        (target_dir / _MARIOMON_COMPLETE_MARKER).write_text("ok\n", encoding="utf-8")
+        tmp_marker = marker_path.with_name(f"{marker_path.name}.tmp")
+        tmp_marker.write_text(
+            json.dumps({"commit_sha": commit_sha, "files": len(required_paths)}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+        tmp_marker.replace(marker_path)
     return downloaded, failed
 
 
@@ -815,6 +931,7 @@ def start_mariomon_sprite_download(on_complete=None) -> bool:
     def _done(result):
         global _mariomon_download_active
         _mariomon_download_active = False
+        _invalidate_sprite_caches()
         downloaded, failed = result
         if failed == 0:
             msg = f"Mariomon sprites installed ({downloaded} files)."
@@ -839,6 +956,7 @@ def start_mariomon_sprite_download(on_complete=None) -> bool:
     def _fail(exc):
         global _mariomon_download_active
         _mariomon_download_active = False
+        _invalidate_sprite_caches()
         msg = f"Failed to download Mariomon sprites: {exc}"
         if getattr(services, "logger", None) is not None:
             services.logger.log("warning", msg)

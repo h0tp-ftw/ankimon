@@ -1205,3 +1205,40 @@ def test_a_new_shake_retires_the_previous_turns_chain(make_window):
     # Retiring the old chain also settles both sprites, so the side the new
     # chain does not cover cannot stay frozen at a mid-shake offset.
     assert win._main_shake_offset == (0, 0)
+
+
+def test_battle_max_hp_used_in_native_hp_display(make_window, monkeypatch):
+    """Transformed forms (e.g. Spoiler Power Construct) use battle_max_hp without mutating max_hp."""
+    main = _FakePokemon("spoiler", 20151, hp=200, max_hp=150, type=["electric"])
+    main.battle_max_hp = 250
+    enemy = _FakePokemon("charizard", 6, hp=180, max_hp=140, type=["fire", "flying"])
+    enemy.battle_max_hp = 220
+    win = make_window(main=main, enemy=enemy)
+
+    assert win._display_max_hp(main) == 250
+    assert win._display_max_hp(enemy) == 220
+
+    # Invalid/boolean/non-positive battle_max_hp falls back to intrinsic max_hp.
+    for invalid in (None, 0, -5, True):
+        probe = _FakePokemon("pikachu", 25, hp=10, max_hp=42)
+        probe.battle_max_hp = invalid
+        assert win._display_max_hp(probe) == 42
+
+    drawn = []
+    orig_draw_labels = win._draw_hud_labels
+
+    def _record_labels(painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp):
+        drawn.append((enemy_hp, enemy_max_hp, main_hp, main_max_hp))
+        return orig_draw_labels(painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp)
+
+    monkeypatch.setattr(win, "_draw_hud_labels", _record_labels)
+
+    win.window_show(
+        sys.modules[_MODULE_NAME].battlescene_path / "grass_pkmnbattlescene.png",
+        "Pikachu",
+    )
+    win.pokemon_display_battle()
+
+    assert drawn == [(180, 220, 200, 250), (180, 220, 200, 250)]
+    assert main.max_hp == 150
+    assert enemy.max_hp == 140
