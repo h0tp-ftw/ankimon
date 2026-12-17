@@ -11,6 +11,27 @@ from ..move_names import format_move_name
 FAINTED = "fainted"
 FIGHTING = "fighting"
 
+# battle_info["move_outcomes"] (see ankimon_hooks_to_poke_engine.MOVE_MISSED and
+# friends) to the game's own line for it. The line names the TARGET, which is the
+# wild Pokemon when the player attacked, so each has a plain and a "wild" form,
+# exactly as the games word them.
+_MOVE_OUTCOME_KEYS = {
+    "missed": "battle_attack_avoided",
+    "protected": "battle_protected_itself",
+    "substitute": "battle_substitute_took_damage",
+}
+
+
+def _move_outcome_message(battle_info, attacker, target, translator, wild):
+    """The line explaining why ``attacker``'s strike did nothing, or None."""
+    outcomes = battle_info.get("move_outcomes") or {}
+    key = _MOVE_OUTCOME_KEYS.get(outcomes.get(attacker))
+    if key is None:
+        return None
+    if wild:
+        key += "_wild"
+    return translator.translate(key, pokemon_name=target.display_name)
+
 
 def update_pokemon_battle_status(battle_info: dict, enemy_pokemon, main_pokemon):
     """
@@ -729,6 +750,11 @@ def process_battle_data(
                 attack_name=formatted_enemy_attack,  # Use the formatted name
             )
             message_parts.append(enemy_attack_msg)
+            message_parts.append(
+                _move_outcome_message(
+                    battle_info, constants.OPPONENT, main_pokemon, translator, wild=False
+                )
+            )
 
         # 3. User attack section
         if user_attack and user_attack != constants.DO_NOTHING_MOVE:
@@ -762,6 +788,11 @@ def process_battle_data(
                     attack_name=formatted_user_attack,  # Use the formatted name
                 )
                 message_parts.append(user_attack_msg)
+                message_parts.append(
+                    _move_outcome_message(
+                        battle_info, constants.USER, enemy_pokemon, translator, wild=True
+                    )
+                )
 
         # 4. Process all other battle effect instructions
         if isinstance(battle_info, dict) and "instructions" in battle_info:

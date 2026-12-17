@@ -1,0 +1,326 @@
+"""Battle text for a strike that did no damage: a miss, Protect, or a Substitute.
+
+Each of these leaves the target's HP untouched, and before these messages the turn
+read as "X used Y!" with nothing after it, which players reported as attacks that
+should have done damage doing none. The damage wrapper in
+``ankimon_hooks_to_poke_engine`` tags the branch with why, keyed by the attacking
+side, and ``process_battle_data`` prints the game's own line for it.
+
+The lines are the official Scarlet/Violet text (common message bank), so every
+language file must carry all six keys with the ``{pokemon_name}`` placeholder.
+"""
+
+import importlib.util
+import json
+import math
+import sys
+import types
+from collections import defaultdict
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+_src = Path(__file__).parent.parent / "src"
+
+
+def _ensure_pkg(name):
+    """(Re)establish ``name`` as a real package rooted at src/.
+
+    Sibling test modules pollute ``sys.modules`` (e.g. test_database_manager
+    replaces ``sys.modules["Ankimon"]`` with a path-less ModuleType), which breaks
+    ``from Ankimon.*`` imports for whichever test runs next.
+    """
+    mod = sys.modules.get(name)
+    if not isinstance(mod, types.ModuleType) or not getattr(mod, "__path__", None):
+        stub = types.ModuleType(name)
+        stub.__path__ = [str(_src / name.replace(".", "/"))]
+        stub.__package__ = name
+        sys.modules[name] = stub
+
+
+for _pkg in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
+    _ensure_pkg(_pkg)
+
+# The real poke_engine IS needed (these assert on genuine engine output); drop any
+# non-real stand-ins so the actual modules load under Ankimon.__path__.
+for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine")]:
+    _m = sys.modules[_name]
+    if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
+        del sys.modules[_name]
+
+from Ankimon.poke_engine import constants, instruction_generator
+from Ankimon.poke_engine.battle import Pokemon as StatePokemon
+from Ankimon.poke_engine.config import ShowdownConfig
+from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
+from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
+from Ankimon.poke_engine.special_effects.items import modify_attack_against
+
+_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
+
+# The module under test imports the services registry and the error dialog at module
+# scope but does not use them in these paths, so they get stubbed for the import and
+# undone afterwards -- leaving MagicMocks under "Ankimon.*" changes what later test
+# modules see at COLLECTION time, before conftest's autouse restore fixture can run.
+_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
+
+hook = None
+
+
+def _load_hook():
+    """Import the hooks module fresh from its file; importing installs the patches."""
+    saved = {k: sys.modules.get(k) for k in _STUBBED}
+    for name in _STUBBED:
+        sys.modules[name] = MagicMock()
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+    )
+    mod = importlib.util.module_from_spec(spec)
+    saved[spec.name] = sys.modules.get(spec.name)
+    sys.modules[spec.name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        for name, previous in saved.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+    return mod
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _installed():
+    """Install the patches for this module only, then put the engine back."""
+    global hook
+    previous_damage_fn = instruction_generator.get_instructions_from_damage
+    previous_calc_type = ShowdownConfig.damage_calc_type
+    ShowdownConfig.damage_calc_type = "average"
+    hook = _load_hook()
+    yield hook
+    instruction_generator.get_instructions_from_damage = previous_damage_fn
+    ShowdownConfig.damage_calc_type = previous_calc_type
+
+
+def _side(species, level=50):
+    side = Side(
+        Pokemon.from_state_pokemon_dict(StatePokemon(species, level).to_dict()),
+        {},
+        (0, 0),
+        defaultdict(lambda: 0),
+        (0, "some_pkmn"),
+    )
+    # to_dict() yields capitalised types; the damage tables are lowercase.
+    side.active.types = [t.lower() for t in side.active.types]
+    return side
+
+
+def _outcomes(user_move, opponent_move, user="snorlax", opponent="rockruff",
+              user_volatile=None, armed=True):
+    """Every branch of one turn; the opponent attacks the USER side."""
+    state = State(_side(user), _side(opponent), None, None, False)
+    if user_volatile is not None:
+        state.user.active.volatile_status.add(user_volatile)
+    mutator = StateMutator(state)
+    if armed:
+        hook._track_move_outcomes(mutator)
+    return get_all_state_instructions(mutator, user_move, opponent_move)
+
+
+def _marks(outcome, side=constants.OPPONENT):
+    return [
+        instr[2]
+        for instr in outcome.instructions
+        if instr[0] == hook._MOVE_OUTCOME and instr[1] == side
+    ]
+
+
+def _user_damaged(outcome):
+    return any(
+        instr[0] == constants.MUTATOR_DAMAGE and instr[1] == constants.USER
+        for instr in outcome.instructions
+    )
+
+
+def test_a_miss_is_marked_on_the_miss_branch_only():
+    # Thunder is 70% accurate, so the turn has both a hit and a miss branch.
+    outcomes = _outcomes("splash", "thunder")
+    hit = [o for o in outcomes if _user_damaged(o)]
+    missed = [o for o in outcomes if not _user_damaged(o)]
+    assert hit and missed, outcomes
+    for outcome in hit:
+        assert _marks(outcome) == []
+    for outcome in missed:
+        assert _marks(outcome) == [hook.MOVE_MISSED]
+    assert math.isclose(sum(o.percentage for o in missed), 0.3, abs_tol=0.005)
+
+
+def test_a_sure_hit_is_never_marked():
+    for outcome in _outcomes("splash", "tackle"):
+        assert _marks(outcome) == []
+
+
+def test_a_hit_into_protect_is_marked_protected_not_missed():
+    outcomes = _outcomes("protect", "tackle")
+    assert outcomes
+    for outcome in outcomes:
+        assert not _user_damaged(outcome)
+        assert _marks(outcome) == [hook.MOVE_PROTECTED]
+
+
+def test_a_hit_on_a_substitute_is_marked():
+    outcomes = _outcomes("splash", "tackle", user_volatile=constants.SUBSTITUTE)
+    assert outcomes
+    for outcome in outcomes:
+        assert not _user_damaged(outcome)
+        assert _marks(outcome) == [hook.MOVE_HIT_SUBSTITUTE]
+
+
+def test_a_sound_move_through_a_substitute_is_not_marked():
+    outcomes = _outcomes("splash", "hypervoice", user_volatile=constants.SUBSTITUTE)
+    assert any(_user_damaged(o) for o in outcomes)
+    for outcome in outcomes:
+        assert _marks(outcome) == []
+
+
+def test_an_immunity_is_not_reported_as_a_miss():
+    # Shadow Ball into a Normal type: damage 0, which the engine never rolls.
+    for outcome in _outcomes("splash", "shadowball"):
+        assert _marks(outcome) == []
+
+
+def test_the_players_own_miss_is_keyed_to_the_user_side():
+    outcomes = _outcomes("thunder", "splash", user="zapdos", opponent="snorlax")
+    assert any(_marks(o, constants.USER) == [hook.MOVE_MISSED] for o in outcomes)
+    assert all(_marks(o, constants.OPPONENT) == [] for o in outcomes)
+
+
+def test_an_unarmed_mutator_gets_no_markers():
+    # Mutators outside simulate_battle_with_poke_engine have no no-op registered
+    # for the marker, and applying one there would raise KeyError.
+    for outcome in _outcomes("splash", "thunder", armed=False):
+        assert _marks(outcome) == []
+
+
+def test_move_outcomes_reads_the_first_marker_per_side():
+    instructions = [
+        (constants.MUTATOR_DAMAGE, constants.OPPONENT, 10),
+        (hook._MOVE_OUTCOME, constants.USER, hook.MOVE_HIT_SUBSTITUTE),
+        (hook._MOVE_OUTCOME, constants.USER, hook.MOVE_MISSED),
+        (hook._MOVE_OUTCOME, constants.OPPONENT, hook.MOVE_PROTECTED),
+    ]
+    assert hook._move_outcomes(instructions) == {
+        constants.USER: hook.MOVE_HIT_SUBSTITUTE,
+        constants.OPPONENT: hook.MOVE_PROTECTED,
+    }
+
+
+# --- The text --------------------------------------------------------------------
+
+_LANG = _src / "Ankimon" / "lang"
+_KEYS = (
+    "battle_attack_avoided",
+    "battle_attack_avoided_wild",
+    "battle_protected_itself",
+    "battle_protected_itself_wild",
+    "battle_substitute_took_damage",
+    "battle_substitute_took_damage_wild",
+)
+
+
+@pytest.mark.parametrize("path", sorted(_LANG.glob("*_text.json")), ids=lambda p: p.name)
+def test_every_language_has_the_outcome_lines(path):
+    texts = json.loads(path.read_text(encoding="utf-8"))
+    for key in _KEYS:
+        assert "{pokemon_name}" in texts.get(key, ""), (path.name, key)
+
+
+class _Translator:
+    def __init__(self):
+        self.texts = json.loads((_LANG / "en_text.json").read_text(encoding="utf-8"))
+
+    def translate(self, key, **kwargs):
+        return self.texts[key].format(**kwargs)
+
+
+class _Mon:
+    def __init__(self, name):
+        self.display_name = name
+
+
+_BATTLE_FUNCTIONS_PATH = _src / "Ankimon" / "functions" / "battle_functions.py"
+_BATTLE_FUNCTIONS_STUBS = ("Ankimon.pyobj.error_handler", "Ankimon.move_names")
+
+
+@pytest.fixture(scope="module")
+def battle_functions():
+    """battle_functions read straight from its file.
+
+    Other test modules leave a MagicMock under its name in ``sys.modules``, so a
+    plain import can hand back a mock. Its two helper imports are stubbed for the
+    load and put back afterwards, as ``_load_hook`` does.
+    """
+    saved = {k: sys.modules.get(k) for k in _BATTLE_FUNCTIONS_STUBS}
+    for name in _BATTLE_FUNCTIONS_STUBS:
+        sys.modules[name] = MagicMock()
+    spec = importlib.util.spec_from_file_location(
+        "Ankimon.functions.battle_functions", _BATTLE_FUNCTIONS_PATH
+    )
+    mod = importlib.util.module_from_spec(spec)
+    saved[spec.name] = sys.modules.get(spec.name)
+    sys.modules[spec.name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        for name, previous in saved.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+    # Move names follow the player's language setting; these tests are about the
+    # outcome lines, so a plain title-cased name stands in.
+    mod.format_move_name = lambda move: move.title()
+    return mod
+
+
+@pytest.fixture
+def message(battle_functions):
+    def render(move_outcomes):
+        return battle_functions.process_battle_data(
+            {"instructions": [], "move_outcomes": move_outcomes},
+            1.0,
+            _Mon("Sandslash"),
+            _Mon("Snorunt"),
+            "rollout",
+            "tackle",
+            0,
+            0,
+            100,
+            100,
+            "fighting",
+            0,
+            _Translator(),
+            [],
+            review_based_damage=False,
+        ).split("\n")
+
+    return render
+
+
+def test_the_players_miss_names_the_wild_target_after_the_move(message):
+    assert message({constants.USER: hook.MOVE_MISSED}) == [
+        "Snorunt used Tackle!",
+        "Sandslash used Rollout!",
+        "The wild Snorunt avoided the attack!",
+    ]
+
+
+def test_the_wild_pokemons_strikes_name_the_players_pokemon(message):
+    lines = message({constants.OPPONENT: hook.MOVE_HIT_SUBSTITUTE})
+    assert lines[:2] == ["Snorunt used Tackle!", "The substitute took damage for Sandslash!"]
+    lines = message({constants.OPPONENT: hook.MOVE_PROTECTED})
+    assert lines[1] == "Sandslash protected itself!"
+
+
+def test_no_outcome_adds_no_line(message):
+    assert message({}) == ["Snorunt used Tackle!", "Sandslash used Rollout!"]
