@@ -333,11 +333,13 @@ class EvolutionSpriteTests(unittest.TestCase):
         for movie in movies:
             self.assertEqual(movie.state(), QMovie.MovieState.Running)
             self.assertEqual(movie.frameCount(), 2)
-        self.assertIn(self.canvas().pixelColor(255, 70).name(), frame_colors)
-        self.assertIn(self.canvas().pixelColor(255, 285).name(), frame_colors)
+        self.assertIn(self.canvas().pixelColor(260, 75).name(), frame_colors)
+        self.assertIn(self.canvas().pixelColor(345, 164).name(), frame_colors)
+        self.assertIn(self.canvas().pixelColor(260, 290).name(), frame_colors)
+        self.assertIn(self.canvas().pixelColor(345, 386).name(), frame_colors)
         self.assertTrue(movies[0].jumpToNextFrame())
         self.assertEqual(
-            self.canvas().pixelColor(255, 70).name(),
+            self.canvas().pixelColor(260, 75).name(),
             movies[0].currentPixmap().toImage().pixelColor(0, 0).name(),
         )
 
@@ -358,6 +360,28 @@ class EvolutionSpriteTests(unittest.TestCase):
         self.finish_latest()
         self.assertEqual(self.window._evolution_movies, [])
         self.assertEqual(self.canvas().pixelColor(370, 255).name(), self.NORMAL[2])
+
+    def test_oversized_and_small_prompt_sprites_stay_inside_blue_bands(self):
+        # Species 1 stays 96x96; overwrite species 2 with an oversized 1024x1024 sprite.
+        oversized = QImage(1024, 1024, QImage.Format.Format_ARGB32)
+        oversized.fill(QColor(self.NORMAL[2]))
+        self.assertTrue(oversized.save(str(self.front / "2.png"), "PNG"))
+        self.addCleanup(self.write_sprites)
+        self.sprites._clear_sprite_cache()
+
+        iid = self.pokemon(False)
+        self.window.ask_pokemon_evo(iid, 1, 2)
+        self.finish_latest()
+        image = self.canvas()
+        # Both 96x96 and 1024x1024 fit into 100x100 boxes at (247, 66) and (247, 288).
+        self.assertEqual(image.pixelColor(247, 66).name(), self.NORMAL[1])
+        self.assertEqual(image.pixelColor(346, 165).name(), self.NORMAL[1])
+        self.assertEqual(image.pixelColor(247, 288).name(), self.NORMAL[2])
+        self.assertEqual(image.pixelColor(346, 387).name(), self.NORMAL[2])
+        # Oversized target does not spill above y=288 onto the Evolution logo or below y=388.
+        self.assertNotEqual(image.pixelColor(297, 285).name(), self.NORMAL[2])
+        self.assertNotEqual(image.pixelColor(297, 395).name(), self.NORMAL[2])
+        self.assertNotEqual(image.pixelColor(297, 430).name(), self.NORMAL[2])
 
     def test_missing_shiny_source_and_target_use_ordinary_independently(self):
         iid = self.pokemon(True)
