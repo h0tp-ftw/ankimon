@@ -294,7 +294,7 @@ def random_battle_scene(enemy_id: Optional[int] = None):
     all_scenes = sorted(
         filename
         for filename in os.listdir(battlescene_path)
-        if filename.endswith(".png")
+        if filename.endswith(".png") and filename != "mariomon_battle_ui.png"
     )
     if not all_scenes:
         return "pkmnbattlescene.png"

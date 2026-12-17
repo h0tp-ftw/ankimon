@@ -247,7 +247,8 @@ class TestWindow(QWidget):
             return None
         rows = g.get("rows", [])
         h = len(rows)
-        w = max([g.get("w", 0)] + [len(r) for r in rows])
+        declared_w = int(g.get("w", 0) or 0)
+        w = declared_w if declared_w > 0 else max((len(r) for r in rows), default=0)
         if w <= 0 or h <= 0:
             return None
         from PyQt6.QtGui import QImage
@@ -256,7 +257,7 @@ class TestWindow(QWidget):
         fg_c = QColor(*fg_rgba)
         sh_c = QColor(*sh_rgba)
         for ry, row in enumerate(rows):
-            for rx, cell in enumerate(row):
+            for rx, cell in enumerate(row[:w]):
                 if cell == "1":
                     img.setPixelColor(rx, ry, fg_c)
                 elif cell == "2":
@@ -586,29 +587,46 @@ class TestWindow(QWidget):
                 glyphs = self._get_mariomon_font().get("glyphs", {})
                 if glyphs and all(ch in glyphs or ch == "\n" for ch in self.last_message_text):
                     max_w = text_rect.width()
-                    lines = []
-                    for para in self.last_message_text.splitlines():
-                        cur = ""
-                        for word in para.split(" "):
-                            cand = f"{cur} {word}".strip() if cur else word
-                            if cur and self._measure_mariomon_text(cand) > max_w:
-                                lines.append(cur)
-                                cur = word
-                            else:
-                                cur = cand
-                        if cur or not lines:
-                            lines.append(cur)
-                    ly = text_rect.top() + 26
-                    for ln in lines[:3]:
-                        self._draw_mariomon_text(
-                            painter,
-                            text_rect.left(),
-                            ly,
-                            ln,
-                            fg_rgba=(255, 255, 255, 255),
-                            sh_rgba=(72, 64, 64, 255),
-                        )
-                        ly += 28
+
+                    def _wrap(scale):
+                        wrapped = []
+                        for para in self.last_message_text.splitlines():
+                            cur = ""
+                            for word in para.split(" "):
+                                cand = f"{cur} {word}".strip() if cur else word
+                                if cur and self._measure_mariomon_text(cand, scale=scale) > max_w:
+                                    wrapped.append(cur)
+                                    cur = word
+                                else:
+                                    cur = cand
+                            if cur or not wrapped:
+                                wrapped.append(cur)
+                        return wrapped
+
+                    scale = 2
+                    lines = _wrap(scale)
+                    if len(lines) > 2:
+                        scale = 1
+                        lines = _wrap(scale)
+                    line_step = 28 if scale == 2 else 18
+                    max_lines = 2 if scale == 2 else 3
+                    ly = text_rect.top() + 13 * scale
+                    painter.save()
+                    painter.setClipRect(text_rect)
+                    try:
+                        for ln in lines[:max_lines]:
+                            self._draw_mariomon_text(
+                                painter,
+                                text_rect.left(),
+                                ly,
+                                ln,
+                                fg_rgba=(255, 255, 255, 255),
+                                sh_rgba=(72, 64, 64, 255),
+                                scale=scale,
+                            )
+                            ly += line_step
+                    finally:
+                        painter.restore()
                 else:
                     painter.setPen(QColor(72, 64, 64))
                     painter.drawText(text_rect.translated(2, 2), flags, self.last_message_text)

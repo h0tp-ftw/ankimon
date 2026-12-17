@@ -16,7 +16,7 @@ def _is_mariomon_move_ui() -> bool:
     try:
         from ..services import services
 
-        tracker = getattr(services, "ankimon_tracker_obj", None)
+        tracker = getattr(services, "tracker", None)
         scene = str(getattr(tracker, "battlescene_file", "") or "")
         if scene.startswith("mariomon_"):
             return True

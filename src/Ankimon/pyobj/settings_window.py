@@ -269,6 +269,7 @@ class SettingsWindow(QMainWindow):
                 if val == current:
                     combo.setCurrentIndex(i)
                     break
+            combo.activated.connect(self._on_region_activated)
             self.input_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
@@ -688,6 +689,16 @@ class SettingsWindow(QMainWindow):
         if region_combo is not None:
             self._refresh_region_dropdown(region_combo)
 
+    def _on_region_activated(self, _index):
+        region_combo = self.input_widgets.get("misc.active_region")
+        if region_combo is None or region_combo.currentData() != "mushroom_kingdom":
+            return
+        mariomon_group = self.input_widgets.get("misc.mariomon")
+        if isinstance(mariomon_group, QButtonGroup):
+            enabled_btn = mariomon_group.button(1)
+            if enabled_btn is not None and not enabled_btn.isChecked():
+                enabled_btn.setChecked(True)
+
     def _on_hud_toggle_clicked(self, key):
         # Track explicit HUD toggle changes so the autosync rule does not
         # override a user choice made in the same save transaction.
@@ -763,6 +774,8 @@ class SettingsWindow(QMainWindow):
             val = combo.itemData(i)
             if val == "mushroom_kingdom":
                 model.item(i).setEnabled(True)
+                if not self._gen_enabled_in_ui("misc.mariomon") and val == current_region:
+                    should_reset = True
             elif val in region_to_gen:
                 is_gen_enabled = self._gen_enabled_in_ui(region_to_gen[val])
                 model.item(i).setEnabled(is_gen_enabled)
@@ -928,7 +941,13 @@ class SettingsWindow(QMainWindow):
             working_config.get("misc.active_region") == "mushroom_kingdom"
             and not working_config.get("misc.mariomon", False)
         ):
-            working_config["misc.mariomon"] = True
+            if (
+                original_config.get("misc.mariomon", False)
+                and original_config.get("misc.active_region") == "mushroom_kingdom"
+            ):
+                working_config["misc.active_region"] = None
+            else:
+                working_config["misc.mariomon"] = True
 
         # Check if all generations are disabled
         fn = getattr(_const_mod, "all_gen_setting_keys", None)
