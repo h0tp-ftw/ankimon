@@ -137,49 +137,67 @@ def _tracks_move_outcomes(mutator):
     return isinstance(apply_instructions, dict) and _MOVE_OUTCOME in apply_instructions
 
 
-def _strikes_substitute(mutator, defender, attacking_move, instruction):
-    """Whether this strike lands on the defender's Substitute.
+def _defender_guard(mutator, defender, attacking_move, instruction):
+    """What stands in front of the defender for this strike: Protect, a Substitute, or None.
 
-    The engine's own test in ``get_instructions_from_damage``, read from the state
-    that call works on: the turn so far applied, then put back exactly as found.
+    Both are the engine's own tests (``get_state_instructions_from_move`` for Protect,
+    ``get_instructions_from_damage`` for a Substitute), read from the state that call
+    works on: the turn so far applied, then put back exactly as found. Protect is
+    checked from the target's state rather than from ``accuracy is False``, which
+    the engine also uses for Soundproof and Armor Tail; the game does not say
+    "protected itself" for those.
     """
-    if constants.SOUND in attacking_move.get(constants.FLAGS, {}):
-        return False
+    flags = attacking_move.get(constants.FLAGS, {})
     attacker = instruction_generator.opposite_side[defender]
     mutator.apply(instruction.instructions)
     try:
+        attacking = instruction_generator.get_side_from_state(mutator.state, attacker).active
+        defending = instruction_generator.get_side_from_state(mutator.state, defender).active
         if (
-            instruction_generator.get_side_from_state(mutator.state, attacker).active.ability
-            == "infiltrator"
+            constants.PROTECT in flags
+            and any(
+                vs in constants.PROTECT_VOLATILE_STATUSES
+                for vs in defending.volatile_status
+            )
+            and not (attacking.ability == "unseenfist" and constants.CONTACT in flags)
         ):
-            return False
-        return (
-            constants.SUBSTITUTE
-            in instruction_generator.get_side_from_state(
-                mutator.state, defender
-            ).active.volatile_status
-        )
+            return MOVE_PROTECTED
+        if (
+            constants.SUBSTITUTE in defending.volatile_status
+            and constants.SOUND not in flags
+            and attacking.ability != "infiltrator"
+        ):
+            return MOVE_HIT_SUBSTITUTE
+        return None
     finally:
         mutator.reverse(instruction.instructions)
 
 
-def _mark_move_outcomes(defender, accuracy, instruction, hit_substitute, results):
+def _mark_move_outcomes(defender, accuracy, damage, instruction, guard, results):
     """Tag each branch of one strike with why it did no damage, if it did none.
 
     The engine resolves a strike in place: the branch where it hits is
-    ``instruction`` itself, and the branch where it misses is a frozen copy. Protect
-    reaches the engine as ``accuracy is False``. A numeric 0 is a move that fails on
-    its own (Sucker Punch into a status move), which is not a miss, so it is left
-    unmarked.
+    ``instruction`` itself, and the branch where it misses is a frozen copy.
+
+      * Protected: every branch, which is all frozen. A protected OHKO move has
+        damage 0, so the engine returns ``instruction`` itself, frozen, rather
+        than a miss copy.
+      * Otherwise damage 0 is an immunity, which the engine never rolls: no mark.
+      * A Substitute is marked on the hit branch.
+      * A frozen copy is a miss, unless accuracy was ``False`` (blocked by an
+        ability such as Soundproof) or a numeric 0 (a move that fails on its own,
+        such as Sucker Punch into a status move).
     """
     attacker = instruction_generator.opposite_side[defender]
     for outcome in results:
-        if outcome is instruction:
-            kind = MOVE_HIT_SUBSTITUTE if hit_substitute else None
-        elif not outcome.frozen:
+        if guard == MOVE_PROTECTED:
+            kind = MOVE_PROTECTED if outcome.frozen else None
+        elif damage == 0:
             kind = None
-        elif accuracy is False:
-            kind = MOVE_PROTECTED
+        elif outcome is instruction:
+            kind = guard
+        elif not outcome.frozen or accuracy is False:
+            kind = None
         elif accuracy is True or accuracy:
             kind = MOVE_MISSED
         else:
@@ -372,15 +390,14 @@ if (
         ):
             instruction.add_instruction(used_marker)
 
-        # A strike the engine will actually roll: not already prevented, a damaging
-        # move, and not an immunity (damage 0, which freezes without rolling).
+        # A damaging strike that was not already prevented. Immunities (damage 0)
+        # are told apart from a protected OHKO move inside _mark_move_outcomes.
         marking_outcomes = (
             _tracks_move_outcomes(mutator)
             and not instruction.frozen
             and damage is not None
-            and damage != 0
         )
-        hit_substitute = marking_outcomes and _strikes_substitute(
+        guard = marking_outcomes and _defender_guard(
             mutator, defender, attacking_move, instruction
         )
 
@@ -401,7 +418,9 @@ if (
         # Before the on-hit item fan-out below copies branches, while the hit
         # branch is still ``instruction`` itself.
         if marking_outcomes:
-            _mark_move_outcomes(defender, accuracy, instruction, hit_substitute, results)
+            _mark_move_outcomes(
+                defender, accuracy, damage, instruction, guard, results
+            )
 
         # Reaching this call already establishes what an on-hit item needs: the move
         # survived every ability and item hook as a damaging move, so the Electric

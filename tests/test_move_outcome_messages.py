@@ -116,11 +116,13 @@ def _side(species, level=50):
 
 
 def _outcomes(user_move, opponent_move, user="snorlax", opponent="rockruff",
-              user_volatile=None, armed=True):
+              user_volatile=None, user_ability=None, armed=True):
     """Every branch of one turn; the opponent attacks the USER side."""
     state = State(_side(user), _side(opponent), None, None, False)
     if user_volatile is not None:
         state.user.active.volatile_status.add(user_volatile)
+    if user_ability is not None:
+        state.user.active.ability = user_ability
     mutator = StateMutator(state)
     if armed:
         hook._track_move_outcomes(mutator)
@@ -186,6 +188,34 @@ def test_a_sound_move_through_a_substitute_is_not_marked():
 def test_an_immunity_is_not_reported_as_a_miss():
     # Shadow Ball into a Normal type: damage 0, which the engine never rolls.
     for outcome in _outcomes("splash", "shadowball"):
+        assert _marks(outcome) == []
+
+
+def test_an_ohko_into_protect_is_marked_protected():
+    # The OHKO calculator returns [0] for a protected strike, and the engine then
+    # freezes and returns the original instruction rather than a miss copy.
+    outcomes = _outcomes("protect", "fissure")
+    assert outcomes
+    for outcome in outcomes:
+        assert not _user_damaged(outcome)
+        assert _marks(outcome) == [hook.MOVE_PROTECTED]
+
+
+def test_an_ohko_into_an_immune_target_is_not_marked():
+    # Fissure into a Flying type: an immunity, not Protect and not a miss.
+    for outcome in _outcomes("splash", "fissure", user="pidgeot"):
+        assert _marks(outcome) == []
+
+
+@pytest.mark.parametrize(
+    "ability, move",
+    [("soundproof", "hypervoice"), ("armortail", "quickattack")],
+)
+def test_an_ability_that_blocks_the_move_is_not_called_protect(ability, move):
+    # The engine blocks both with accuracy False, the same signal as Protect, but
+    # the game does not say "protected itself" for them.
+    for outcome in _outcomes("splash", move, user_ability=ability):
+        assert not _user_damaged(outcome)
         assert _marks(outcome) == []
 
 
@@ -285,7 +315,7 @@ def battle_functions():
 
 @pytest.fixture
 def message(battle_functions):
-    def render(move_outcomes):
+    def render(move_outcomes, battle_status="fighting"):
         return battle_functions.process_battle_data(
             {"instructions": [], "move_outcomes": move_outcomes},
             1.0,
@@ -297,7 +327,7 @@ def message(battle_functions):
             0,
             100,
             100,
-            "fighting",
+            battle_status,
             0,
             _Translator(),
             [],
@@ -324,3 +354,22 @@ def test_the_wild_pokemons_strikes_name_the_players_pokemon(message):
 
 def test_no_outcome_adds_no_line(message):
     assert message({}) == ["Snorunt used Tackle!", "Sandslash used Rollout!"]
+
+
+def test_a_status_condition_does_not_hide_a_recorded_outcome(message):
+    # A burned Pokemon still attacks: its miss is recorded, so the move and the
+    # miss are both announced after the status line.
+    assert message({constants.USER: hook.MOVE_MISSED}, battle_status="brn") == [
+        "Snorunt used Tackle!",
+        "Sandslash is hurt by its burn!",
+        "Sandslash used Rollout!",
+        "The wild Snorunt avoided the attack!",
+    ]
+
+
+def test_a_status_condition_without_an_outcome_keeps_the_status_line_alone(message):
+    # A fully paralysed Pokemon never moved, so nothing was recorded for it.
+    assert message({}, battle_status="par") == [
+        "Snorunt used Tackle!",
+        "Sandslash is paralyzed! It can't move!",
+    ]

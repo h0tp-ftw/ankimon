@@ -771,13 +771,21 @@ def process_battle_data(
             # its own dedicated message (player_pokemon_fainted, raised by
             # handle_main_pokemon_faint), so skip the special-status branch and
             # let the normal "X used Y!" announcement print instead.
+            user_outcome_msg = _move_outcome_message(
+                battle_info, constants.USER, enemy_pokemon, translator, wild=True
+            )
+            # A status line stands in for the move announcement, but a burned,
+            # poisoned or not-fully-paralysed Pokemon still attacks. A recorded
+            # outcome means the move was used, so announce it and say why it did
+            # no damage; a Pokemon that never moved has nothing recorded.
+            status_msg = None
             if battle_status and battle_status not in (FIGHTING, FAINTED):
                 status_msg = _handle_special_battle_status(
                     main_pokemon, battle_status, translator
                 )
                 if status_msg:
                     message_parts.append(status_msg)
-            else:
+            if not status_msg or user_outcome_msg is not None:
                 # --- NEW: Format user move name ---
                 formatted_user_attack = format_move_name(user_attack)
 
@@ -788,11 +796,7 @@ def process_battle_data(
                     attack_name=formatted_user_attack,  # Use the formatted name
                 )
                 message_parts.append(user_attack_msg)
-                message_parts.append(
-                    _move_outcome_message(
-                        battle_info, constants.USER, enemy_pokemon, translator, wild=True
-                    )
-                )
+                message_parts.append(user_outcome_msg)
 
         # 4. Process all other battle effect instructions
         if isinstance(battle_info, dict) and "instructions" in battle_info:
