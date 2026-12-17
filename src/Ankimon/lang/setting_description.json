@@ -38,6 +38,7 @@
     "gui.review_hp_bar_thickness": "Set the HP bar thickness for reviews [2: 8px, 3: 12px, 4: 16px, 5: 20px].",
     "gui.reviewer_image_gif": "Display Pokémon GIFs in the reviewer window.",
     "gui.show_reviewer_popups": "Show battle messages, item rewards, and other Ankimon notifications during card review. Turn this off to hide them all. You still earn rewards and can choose moves and evolutions.",
+    "gui.show_missed_and_blocked_attacks": "Add a line to the battle message when an attack misses, is stopped by Protect, or hits a Substitute, so it is clear why it did no damage.",
     "gui.reviewer_text_message_box": "Enable colorful pop-up messages in the reviewer.",
     "gui.reviewer_text_message_box_time": "Duration for message box display in seconds [1-5].",
     "gui.show_mainpkmn_in_reviewer": "Show main Pokémon in reviewer. [0: Hide, 1: Same level view, 2: Battle view]",

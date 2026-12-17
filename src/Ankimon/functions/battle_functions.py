@@ -715,6 +715,7 @@ def process_battle_data(
     translator,
     changes,
     review_based_damage: bool = True,
+    explain_no_damage: bool = True,
 ) -> str:
     """
     Generate complete battle message from battle data.
@@ -738,6 +739,10 @@ def process_battle_data(
                     "battle_multiplier_display", multiplier=formatted_multiplier
                 )
             )
+
+        # "Show Missed & Blocked Attacks" off: drop the outcome lines only.
+        if not explain_no_damage:
+            battle_info = {**battle_info, "move_outcomes": {}}
 
         # 2. Enemy attack section
         if enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:

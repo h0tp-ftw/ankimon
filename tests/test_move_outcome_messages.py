@@ -315,7 +315,7 @@ def battle_functions():
 
 @pytest.fixture
 def message(battle_functions):
-    def render(move_outcomes, battle_status="fighting"):
+    def render(move_outcomes, battle_status="fighting", explain_no_damage=True):
         return battle_functions.process_battle_data(
             {"instructions": [], "move_outcomes": move_outcomes},
             1.0,
@@ -332,6 +332,7 @@ def message(battle_functions):
             _Translator(),
             [],
             review_based_damage=False,
+            explain_no_damage=explain_no_damage,
         ).split("\n")
 
     return render
@@ -372,4 +373,18 @@ def test_a_status_condition_without_an_outcome_keeps_the_status_line_alone(messa
     assert message({}, battle_status="par") == [
         "Snorunt used Tackle!",
         "Sandslash is paralyzed! It can't move!",
+    ]
+
+
+def test_the_setting_off_hides_only_the_outcome_lines(message):
+    # "Show Missed & Blocked Attacks" off: the turn reads as it did before.
+    outcomes = {constants.USER: hook.MOVE_MISSED, constants.OPPONENT: hook.MOVE_PROTECTED}
+    assert message(outcomes, explain_no_damage=False) == [
+        "Snorunt used Tackle!",
+        "Sandslash used Rollout!",
+    ]
+    assert message({constants.USER: hook.MOVE_MISSED}, battle_status="brn",
+                   explain_no_damage=False) == [
+        "Snorunt used Tackle!",
+        "Sandslash is hurt by its burn!",
     ]
