@@ -23,8 +23,17 @@ from Ankimon.functions.encounter_persistence import (  # noqa: E402
 )
 
 
+@pytest.fixture(autouse=True)
+def new_session():
+    """Each test starts like a fresh Anki process: no encounter is live yet."""
+    mark_encounter_active(None)
+    yield
+    mark_encounter_active(None)
+
+
 class FakeDB:
-    def __init__(self):
+    def __init__(self, db_path="ankimon.db"):
+        self.db_path = db_path
         self.user_data = {}
 
     def get_user_data(self, key, default=None):
@@ -82,6 +91,8 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"attacks": [123]},
         {"attacks": ["body-slam", None]},
         {"attacks": [""]},
+        {"attacks": ["   "]},
+        {"attacks": ["body-slam", "not-a-real-move"]},
         {"current_hp": -1},
         {"current_hp": "77"},
     ],
@@ -90,6 +101,14 @@ def test_malformed_saves_are_ignored(change):
     db = FakeDB()
     db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), **change}
     assert load_current_encounter(db) is None
+
+
+@pytest.mark.parametrize("attacks", [["body-slam", "Body Slam", "bodyslam"], []])
+def test_moves_the_engine_accepts_are_kept(attacks):
+    # No moves is fine too: the battle loop falls back to Splash.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "attacks": attacks}
+    assert load_current_encounter(db)["attacks"] == attacks
 
 
 def test_non_dict_save_is_ignored():
@@ -116,21 +135,59 @@ def test_close_without_restored_encounter_keeps_the_save():
     # Startup stopped early (missing assets): nothing was restored or rolled,
     # so the live enemy is the placeholder. Closing must not save it.
     db = FakeDB()
-    save_current_encounter(db, Enemy())
-    save_encounter_on_close(db, Enemy())  # previous session closes normally
+    db.user_data[ENCOUNTER_KEY] = encounter_to_dict(Enemy())
+    assert save_encounter_on_close(db, Placeholder()) is False
+    # Nor after the profile is reopened and closed again.
     assert save_encounter_on_close(db, Placeholder()) is False
     assert load_current_encounter(db)["name"] == "Snorlax"
 
 
 def test_close_after_restore_saves_live_hp():
     db = FakeDB()
-    save_current_encounter(db, Enemy())
-    save_encounter_on_close(db, Enemy())
     mark_encounter_active(db)  # startup restored it
     wounded = Enemy()
     wounded.current_hp = 12
     assert save_encounter_on_close(db, wounded) is True
     assert load_current_encounter(db)["current_hp"] == 12
+
+
+def test_close_saves_again_after_the_profile_is_reopened():
+    # Anki reopens a profile without reloading add-ons: the enemy stays live
+    # and startup does not run again.
+    db = FakeDB()
+    enemy = Enemy()
+    save_current_encounter(db, enemy)
+    assert save_encounter_on_close(db, enemy) is True
+    enemy.current_hp = 12
+    assert save_encounter_on_close(db, enemy) is True
+    assert load_current_encounter(db)["current_hp"] == 12
+
+
+def test_close_retries_an_encounter_whose_first_save_failed():
+    class LockedDB(FakeDB):
+        locked = True
+
+        def set_user_data(self, key, value):
+            if self.locked:
+                raise RuntimeError("database is locked")
+            super().set_user_data(key, value)
+
+    db = LockedDB()
+    with pytest.raises(RuntimeError):
+        save_current_encounter(db, Enemy())
+    db.locked = False
+    assert save_encounter_on_close(db, Enemy()) is True
+    assert load_current_encounter(db)["name"] == "Snorlax"
+
+
+def test_close_does_not_save_after_the_db_object_switches_files():
+    # The dev-account switch repoints the same AnkimonDB object at another
+    # file; until an encounter is rolled there, the live enemy is the old one.
+    db = FakeDB("ankimon.db")
+    save_current_encounter(db, Enemy())
+    db.db_path, db.user_data = "ankimonDEV.db", {}
+    assert save_encounter_on_close(db, Enemy()) is False
+    assert ENCOUNTER_KEY not in db.user_data
 
 
 def test_close_only_saves_to_the_database_the_encounter_belongs_to():

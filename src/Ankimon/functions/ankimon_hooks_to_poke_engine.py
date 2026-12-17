@@ -48,6 +48,13 @@ _USER_MOVE_MARKERS = (_USER_MOVE_USED, _USER_MOVE_HIT)
 _TRACKED_USER_MOVE = "_ankimon_tracked_user_move"
 
 
+def is_engine_move(move_name: str) -> bool:
+    """Whether the engine can simulate ``move_name`` (it raises on unknown moves)."""
+    from ..poke_engine.data import all_move_json
+
+    return normalize_name(move_name) in all_move_json
+
+
 def _no_state_change(*_args):
     return None
 

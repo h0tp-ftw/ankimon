@@ -57,43 +57,45 @@ def encounter_to_dict(pokemon) -> dict:
     return data
 
 
-# The database whose encounter the live enemy currently is. Until startup has
-# restored or rolled an encounter for a database, the live enemy is still the
+# The database whose encounter the live enemy currently is, as (db, db_path):
+# the dev-account switch points the same db object at another file. Until
+# startup has restored or rolled an encounter, the live enemy is still the
 # placeholder built at import (a named Rattata), and saving it on close would
-# overwrite the encounter that database actually holds. Saving a rolled
-# encounter or restoring a saved one marks the database; closing clears it.
-_active_db = None
+# overwrite the encounter the database actually holds. Closing a profile keeps
+# this: Anki can reopen one without reloading add-ons, and the enemy stays live.
+_owner = None
+
+
+def _owner_key(db):
+    return None if db is None else (db, getattr(db, "db_path", None))
 
 
 def mark_encounter_active(db) -> None:
     """Record that the live enemy is ``db``'s real encounter (restored or rolled)."""
-    global _active_db
-    _active_db = db
+    global _owner
+    _owner = _owner_key(db)
 
 
 def save_current_encounter(db, pokemon) -> bool:
-    """Store ``pokemon`` as the profile's current encounter. True on success."""
+    """Store ``pokemon``, a real encounter, as the current one. True on success."""
     if db is None or pokemon is None or not getattr(pokemon, "name", None):
         return False
-    db.set_user_data(ENCOUNTER_KEY, encounter_to_dict(pokemon))
+    # Before the write: if it raises, the close save can still retry.
     mark_encounter_active(db)
+    db.set_user_data(ENCOUNTER_KEY, encounter_to_dict(pokemon))
     return True
 
 
 def save_encounter_on_close(db, pokemon) -> bool:
-    """Store the live encounter's HP on profile close, then forget the database.
+    """Store the live encounter's HP on profile close.
 
     Saves only when this session restored or rolled an encounter for ``db``:
     if startup stopped early (missing assets, say), the live enemy is the
     placeholder and the saved encounter must be left as it is.
     """
-    global _active_db
-    try:
-        if db is None or db is not _active_db:
-            return False
-        return save_current_encounter(db, pokemon)
-    finally:
-        _active_db = None
+    if db is None or _owner != _owner_key(db):
+        return False
+    return save_current_encounter(db, pokemon)
 
 
 def _is_int(value: Any) -> bool:
@@ -116,11 +118,13 @@ def load_current_encounter(db) -> Optional[dict]:
         return None
     if not isinstance(data.get("base_stats"), dict):
         return None
+    # Lazy: the bridge pulls in the whole battle engine.
+    from .ankimon_hooks_to_poke_engine import is_engine_move
+
     attacks = data.get("attacks")
     if not isinstance(attacks, list):
         return None
-    # The battle engine normalizes each move name as a string.
-    if not all(isinstance(move, str) and move for move in attacks):
+    if not all(isinstance(move, str) and is_engine_move(move) for move in attacks):
         return None
     if not _is_int(data.get("current_hp")) or data["current_hp"] < 0:
         return None
