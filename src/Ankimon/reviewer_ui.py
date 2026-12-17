@@ -1,7 +1,6 @@
 import copy
 
 from anki.hooks import wrap
-from aqt import gui_hooks
 from aqt.reviewer import Reviewer
 from aqt.utils import downArrow, tr
 
@@ -292,31 +291,6 @@ def flee_menu_function():
     tooltip(translate(key, pokemon_name=name))
 
 
-def _add_flee_to_more_menu(reviewer, menu):
-    """reviewer_will_show_context_menu: the "More" menu / right-click menu."""
-    from aqt.qt import QAction
-
-    action = QAction(services.translator.translate("flee_menu_action"), menu)
-    action.setCheckable(True)
-    action.setChecked(bool(getattr(ankimon_tracker_obj, "flee_requested", False)))
-    action.triggered.connect(lambda *_: flee_menu_function())
-    menu.addSeparator()
-    menu.addAction(action)
-
-
-# Registration record on the services registry (F31 pattern), so an add-on
-# reload swaps the handler in place instead of stacking a second menu entry.
-_FLEE_MENU_HANDLER_RECORD = "_reviewer_flee_menu_handler"
-
-
-def _install_flee_menu():
-    previous = getattr(services, _FLEE_MENU_HANDLER_RECORD, None)
-    if previous is not None:
-        gui_hooks.reviewer_will_show_context_menu.remove(previous)
-    gui_hooks.reviewer_will_show_context_menu.append(_add_flee_to_more_menu)
-    setattr(services, _FLEE_MENU_HANDLER_RECORD, _add_flee_to_more_menu)
-
-
 def team_cycle_shortcut_function():
     """Callback for the team-cycle hotkey."""
     cycle_team_pokemon()
@@ -375,7 +349,6 @@ def setup_reviewer_ui(
     _current_keys["catch"] = str(catch_shortcut).lower()
     _current_keys["defeat"] = str(defeat_shortcut).lower()
     _current_keys["team_cycle"] = _resolve_team_cycle_key(team_cycle_shortcut)
-    _install_flee_menu()
 
     if not _original_shortcutkeys_wrapped:
         # Reload-teardown contract: capture the pristine method once, and always

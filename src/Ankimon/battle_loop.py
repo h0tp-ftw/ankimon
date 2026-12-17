@@ -5,6 +5,7 @@ from typing import Any, NamedTuple, Optional
 
 from .services import services
 from .events import events
+from .ui_port import FLEE_CHOICE
 from .functions.encounter_functions import (
     handle_enemy_faint,
     handle_main_pokemon_faint,
@@ -429,7 +430,7 @@ def on_review_card(*args):
         if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
-            # A flee queued from the reviewer's More menu takes this turn: the
+            # A flee queued from the Ankimon > Game menu takes this turn: the
             # battle ends with no exp and no capture, and a new wild Pokemon
             # appears. Not once the enemy has fainted: then the catch/defeat
             # decision is pending, and resolving it rolls the next encounter.
@@ -487,6 +488,9 @@ def on_review_card(*args):
                         user_attack = (
                             services.ui.choose_move(main_pokemon.attacks) or user_attack
                         )
+                        if user_attack == FLEE_CHOICE:
+                            _flee_from_battle()
+                            return
                 color_move = user_attack
 
             color = "#F0B27A"

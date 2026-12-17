@@ -7,10 +7,12 @@ harness/checks/probe_flee_and_resume.py — no free rerolls, and fleeing works.
    the encounter the way closing the profile does, boots a FRESH session on a
    copy of the save, and restores it the way startup.py does
    (load_current_encounter -> check_id_ok -> apply_saved_encounter).
-2. Flee: a flee queued from the reviewer's More menu ends the battle on the
+2. Flee: a flee queued from the Ankimon > Game menu ends the battle on the
    next battle turn with no exp and no capture, and rolls a new encounter. It
    does nothing before that turn, and does not fire on a fainted enemy (that
    is the catch/defeat decision).
+3. Flee from the move popup: choosing Flee instead of a move ends the battle on
+   that same turn, with the same outcome.
 
 Run:  python3 harness/checks/probe_flee_and_resume.py
 """
@@ -134,9 +136,42 @@ def check_flee():
     print("flee: ends the battle on the next turn, no exp/capture, new encounter rolled")
 
 
+def check_flee_from_move_popup():
+    d = Driver(
+        seed={"main": {"species": "Magikarp", "level": 5, "moves": ["Splash"]}},
+        settings_overrides={
+            "battle.cards_per_round": 1,
+            "controls.allow_to_choose_moves": True,
+        },
+    )
+    from Ankimon.ui_port import FLEE_CHOICE
+
+    s = d.services
+    _no_errors(d.set_enemy(species="Snorlax", level=60), "set_enemy")
+    state0 = d.get_state()
+
+    d.set_move(FLEE_CHOICE)
+    evs = _no_errors(d.answer("again"), "answer choosing flee")
+    types = [e["type"] for e in evs]
+    assert types.count("flee") == 1, ("expected a flee event", types)
+    assert "encounter" in types, ("expected a new encounter after fleeing", types)
+    assert "battle" not in types, ("no attacks on the turn you flee", types)
+    state1 = d.get_state()
+    assert state1["collection"]["count"] == state0["collection"]["count"], "flee must not catch"
+    assert state1["main"]["xp"] == state0["main"]["xp"], "flee must not give exp"
+    assert state1["main"]["hp"] == state0["main"]["hp"], "the enemy must not attack"
+
+    # Choosing a move again fights the new encounter as usual.
+    d.set_move("splash")
+    types = [e["type"] for e in _no_errors(d.answer("good"), "answer after flee")]
+    assert "battle" in types and "flee" not in types, types
+    print("flee from the move popup: ends the battle on that turn")
+
+
 def main():
     check_resume()
     check_flee()
+    check_flee_from_move_popup()
     print("probe_flee_and_resume: OK")
 
 

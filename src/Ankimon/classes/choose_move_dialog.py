@@ -6,6 +6,8 @@ from PyQt6.QtCore import Qt, QEvent, QTimer
 
 from ..functions.pokedex_functions import find_details_move
 from ..move_names import format_move_name, format_move_description
+from ..services import services
+from ..ui_port import FLEE_CHOICE
 import random
 
 
@@ -35,6 +37,8 @@ class MoveSelectionDialog(QDialog):
         self.resize(300, 200)
         self.selected_move = None
         self.mainpokemon_attacks = list(mainpokemon_attacks)
+        # What each row selects: the moves, then fleeing as the last row.
+        self.choices = [*self.mainpokemon_attacks, FLEE_CHOICE] if self.mainpokemon_attacks else []
         self.current_selection = 0
 
         # Close on the next event-loop turn so a controller's synchronous
@@ -59,7 +63,7 @@ class MoveSelectionDialog(QDialog):
         layout.addWidget(title_label)
 
         self.move_labels = []
-        for index, move in enumerate(self.mainpokemon_attacks):
+        for index, move in enumerate(self.choices):
             if index < DIGIT_SHORTCUT_COUNT:
                 shortcut = QShortcut(QKeySequence(str(index + 1)), self)
                 # Controller tools that send keys to focusObject() need only
@@ -68,15 +72,19 @@ class MoveSelectionDialog(QDialog):
                 shortcut.setAutoRepeat(False)
                 shortcut.activated.connect(partial(self.select_move, index))
 
-            # find_details_move returns None on its exception path; fall back to
-            # the raw name rather than raising out of the constructor, which
-            # would kill the turn before exec() ever ran.
-            move_detail = find_details_move(move) or {}
-            move_name = format_move_name(move_detail.get('name', move))
-            short_desc = format_move_description(move, move_detail.get('shortDesc', 'Unknown'))
-            long_desc = format_move_description(move, move_detail.get('desc', 'No description available'))
-            move_label = QLabel(f"{index + 1}. {move_name}({move_detail.get('basePower', 'Unknown')}): {short_desc}")
-            move_label.setToolTip(long_desc)
+            if move == FLEE_CHOICE:
+                flee_text = services.translator.translate("flee_menu_action")
+                move_label = QLabel(f"{index + 1}. {flee_text}")
+            else:
+                # find_details_move returns None on its exception path; fall back to
+                # the raw name rather than raising out of the constructor, which
+                # would kill the turn before exec() ever ran.
+                move_detail = find_details_move(move) or {}
+                move_name = format_move_name(move_detail.get('name', move))
+                short_desc = format_move_description(move, move_detail.get('shortDesc', 'Unknown'))
+                long_desc = format_move_description(move, move_detail.get('desc', 'No description available'))
+                move_label = QLabel(f"{index + 1}. {move_name}({move_detail.get('basePower', 'Unknown')}): {short_desc}")
+                move_label.setToolTip(long_desc)
             move_label.setFont(QFont("Arial", 12))
             move_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             # One filter on the dialog, rather than a closure per label: an
@@ -107,19 +115,19 @@ class MoveSelectionDialog(QDialog):
     def select_move(self, index):
         """Latch one choice until the dialog closes; duplicate input is harmless."""
         if (not self.isVisible() or self.selected_move is not None
-                or not 0 <= index < len(self.mainpokemon_attacks)):
+                or not 0 <= index < len(self.choices)):
             return
-        self.selected_move = self.mainpokemon_attacks[index]
+        self.selected_move = self.choices[index]
         self.current_selection = index
         self.update_highlight()
         self._accept_timer.start(0)
 
     def _index_for_digit(self, key):
-        """Map Key_1..Key_9 to a move index, or None when there is no such move."""
+        """Map Key_1..Key_9 to a row index, or None when there is no such row."""
         if not Qt.Key.Key_1 <= key <= Qt.Key.Key_9:
             return None
         index = key - Qt.Key.Key_1
-        return index if index < len(self.mainpokemon_attacks) else None
+        return index if index < len(self.choices) else None
 
     def handle_navigation_key(self, key) -> bool:
         """Handle plain keys delivered to this dialog, including synthetic input."""
@@ -134,11 +142,11 @@ class MoveSelectionDialog(QDialog):
         if self.selected_move is not None:
             return True
         if key == Qt.Key.Key_Up:
-            self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
+            self.current_selection = (self.current_selection - 1) % len(self.choices)
             self.update_highlight()
             return True
         if key == Qt.Key.Key_Down:
-            self.current_selection = (self.current_selection + 1) % len(self.mainpokemon_attacks)
+            self.current_selection = (self.current_selection + 1) % len(self.choices)
             self.update_highlight()
             return True
         if key in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Space):

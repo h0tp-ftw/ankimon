@@ -88,7 +88,7 @@ class AnkimonTracker:
         )
         self.caught = 0  # check if pokemon is caught
         self.faint_processed = False  # guard against duplicate faint processing
-        # Set from the reviewer's More menu: flee from the wild Pokemon on the
+        # Set from the Ankimon > Game menu: flee from the wild Pokemon on the
         # next battle round. Cleared whenever a new encounter is rolled.
         self.flee_requested = False
 
