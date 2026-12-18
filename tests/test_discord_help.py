@@ -269,6 +269,16 @@ class DiscordHelpTests(unittest.TestCase):
         ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("/.config/", ignored)
 
+    def test_skill_only_opens_draft_pull_requests(self):
+        skill_dir = REPO_ROOT / ".agents" / "skills" / "ankimon-discord-help"
+        skill = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+        guide = (skill_dir / "references" / "setup.md").read_text(encoding="utf-8")
+        for doc in (skill, guide):
+            self.assertNotIn("`gh pr create`", doc)
+        self.assertIn("`gh pr create --draft`", skill)
+        self.assertIn("never open a ready-for-review pull request or run `gh pr ready`", skill)
+        self.assertIn("only opens draft PRs", guide)
+
     def test_load_token_prefers_environment_then_file_and_names_the_path_when_missing(self):
         with tempfile.TemporaryDirectory() as directory:
             token_file = Path(directory) / "discord-bot-token"

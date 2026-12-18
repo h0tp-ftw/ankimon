@@ -285,7 +285,7 @@ If you add a new module that crashes during import without Anki, add it to `igno
 
 ## Discord help forum
 
-When a maintainer asks to run the Ankimon Discord help batch, follow `.agents/skills/ankimon-discord-help/SKILL.md`. Connection checks and dry runs are read-only.
+When a maintainer asks to run the Ankimon Discord help batch, follow `.agents/skills/ankimon-discord-help/SKILL.md`. Connection checks and dry runs are read-only. A batch only opens draft pull requests; a maintainer marks them ready for review.
 
 ## External Repos
 
