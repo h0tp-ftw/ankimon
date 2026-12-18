@@ -32,6 +32,27 @@ MAIN_POKEMON_DEFAULT = {
 }
 
 
+def _apply_looked_up_base_stats(pokemon_name, pokemon_data) -> bool:
+    """Resolve valid base_stats from Pokedex, stored base_stats, or legacy stats.
+
+    Returns ``True`` when real base stats were resolved, or ``False`` when falling
+    back to ``MAIN_POKEMON_DEFAULT["base_stats"]`` so callers avoid persisting
+    synthetic defaults over an unresolved record.
+    """
+    base_stats = PokemonObject.sanitize_base_stats(
+        search_pokedex(pokemon_name, "baseStats")
+    )
+    if base_stats is None:
+        base_stats = PokemonObject.sanitize_base_stats(pokemon_data.get("base_stats"))
+    if base_stats is None:
+        base_stats = PokemonObject.sanitize_base_stats(pokemon_data.get("stats"))
+    if base_stats is not None:
+        pokemon_data["base_stats"] = base_stats
+        return True
+    pokemon_data["base_stats"] = dict(MAIN_POKEMON_DEFAULT["base_stats"])
+    return False
+
+
 def _normalize_loaded_hp(pokemon_data, max_hp):
     """Resolve current HP, fall back to legacy HP, and clamp it to max HP."""
     normalized = canonicalize_pokemon_record(
@@ -86,14 +107,16 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 pokemon_name = search_pokedex_by_id(main_pokemon_data["id"])
                 main_pokemon_data["name"] = pokemon_name
 
-            main_pokemon_data["base_stats"] = search_pokedex(pokemon_name, "baseStats")
+            resolved_base_stats = _apply_looked_up_base_stats(
+                pokemon_name, main_pokemon_data
+            )
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
             original_current_hp = main_pokemon_data.get("current_hp")
             main_pokemon.update_stats(**main_pokemon_data)
 
             current_hp = _apply_loaded_hp(main_pokemon, main_pokemon_data)
-            if original_current_hp != current_hp:
+            if original_current_hp != current_hp and resolved_base_stats:
                 save_main_pokemon(main_pokemon)
             return main_pokemon, mainpokemon_empty
         else:
@@ -107,19 +130,21 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                 if main_pokemon_data:
                     mainpokemon_empty = False
                     pokemon_name = search_pokedex_by_id(main_pokemon_data[0]["id"])
-                    main_pokemon_data[0]["base_stats"] = search_pokedex(
-                        pokemon_name, "baseStats"
+                    if not pokemon_name or pokemon_name == "Pokémon not found":
+                        pokemon_name = main_pokemon_data[0].get("name") or pokemon_name
+                    resolved_base_stats = _apply_looked_up_base_stats(
+                        pokemon_name,
+                        main_pokemon_data[0],
                     )
-                    del main_pokemon_data[
-                        0
-                    ][
-                        "stats"
-                    ]  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
+                    main_pokemon_data[0].pop(
+                        "stats", None
+                    )  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
                     main_pokemon.update_stats(**main_pokemon_data[0])
                     _apply_loaded_hp(main_pokemon, main_pokemon_data[0])
-                    save_main_pokemon(
-                        main_pokemon
-                    )  # Save the updated main Pokémon data
+                    if resolved_base_stats:
+                        save_main_pokemon(
+                            main_pokemon
+                        )  # Save the updated main Pokémon data
                 # if file does load or is empty use default value
                 else:
                     main_pokemon = PokemonObject(**MAIN_POKEMON_DEFAULT)
