@@ -116,9 +116,11 @@ def _side(species, level=50):
 
 
 def _outcomes(user_move, opponent_move, user="snorlax", opponent="rockruff",
-              user_volatile=None, user_ability=None, armed=True):
+              user_volatile=None, user_ability=None, armed=True, user_status=None):
     """Every branch of one turn; the opponent attacks the USER side."""
     state = State(_side(user), _side(opponent), None, None, False)
+    if user_status is not None:
+        state.user.active.status = user_status
     if user_volatile is not None:
         state.user.active.volatile_status.add(user_volatile)
     if user_ability is not None:
@@ -232,6 +234,31 @@ def test_an_unarmed_mutator_gets_no_markers():
         assert _marks(outcome) == []
 
 
+def _acted(outcome, side=constants.USER):
+    return hook._ACTED[side] in outcome.instructions
+
+
+def test_full_paralysis_is_the_only_branch_that_did_not_act():
+    outcomes = _outcomes("tackle", "splash", user_status=constants.PARALYZED)
+    stopped = [o for o in outcomes if not _acted(o)]
+    assert stopped and any(_acted(o) for o in outcomes)
+    assert math.isclose(
+        sum(o.percentage for o in stopped), constants.FULLY_PARALYZED_PERCENT,
+        abs_tol=0.005,
+    )
+    assert all(_acted(o, constants.OPPONENT) for o in outcomes)
+
+
+def test_a_miss_still_acted():
+    for outcome in _outcomes("splash", "thunder"):
+        assert _acted(outcome, constants.OPPONENT)
+
+
+def test_an_unarmed_mutator_gets_no_acted_markers():
+    for outcome in _outcomes("tackle", "tackle", armed=False):
+        assert not _acted(outcome) and not _acted(outcome, constants.OPPONENT)
+
+
 def test_move_outcomes_reads_the_first_marker_per_side():
     instructions = [
         (constants.MUTATOR_DAMAGE, constants.OPPONENT, 10),
@@ -274,8 +301,9 @@ class _Translator:
 
 
 class _Mon:
-    def __init__(self, name):
+    def __init__(self, name, battle_status=None):
         self.display_name = name
+        self.battle_status = battle_status
 
 
 _BATTLE_FUNCTIONS_PATH = _src / "Ankimon" / "functions" / "battle_functions.py"
@@ -315,12 +343,16 @@ def battle_functions():
 
 @pytest.fixture
 def message(battle_functions):
-    def render(move_outcomes, battle_status="fighting", explain_no_damage=True):
+    def render(move_outcomes, battle_status="fighting", explain_no_damage=True,
+               acted=None, enemy_status=None):
+        battle_info = {"instructions": [], "move_outcomes": move_outcomes}
+        if acted is not None:
+            battle_info["acted"] = acted
         return battle_functions.process_battle_data(
-            {"instructions": [], "move_outcomes": move_outcomes},
+            battle_info,
             1.0,
-            _Mon("Sandslash"),
-            _Mon("Snorunt"),
+            _Mon("Sandslash", battle_status),
+            _Mon("Snorunt", enemy_status),
             "rollout",
             "tackle",
             0,
@@ -357,22 +389,57 @@ def test_no_outcome_adds_no_line(message):
     assert message({}) == ["Snorunt used Tackle!", "Sandslash used Rollout!"]
 
 
-def test_a_status_condition_does_not_hide_a_recorded_outcome(message):
-    # A burned Pokemon still attacks: its miss is recorded, so the move and the
-    # miss are both announced after the status line.
+def test_burn_hurts_after_the_move_and_its_outcome(message):
+    # A burned Pokemon still attacks, and the burn hurts at the end of the turn.
     assert message({constants.USER: hook.MOVE_MISSED}, battle_status="brn") == [
         "Snorunt used Tackle!",
+        "Sandslash used Rollout!",
+        "The wild Snorunt avoided the attack!",
         "Sandslash is hurt by its burn!",
+    ]
+
+
+def test_full_paralysis_replaces_the_move(message):
+    both_acted = {constants.USER: False, constants.OPPONENT: True}
+    for acted in (both_acted, None):  # None: a turn that did not record it
+        assert message({}, battle_status="par", acted=acted) == [
+            "Snorunt used Tackle!",
+            "Sandslash is paralyzed! It can't move!",
+        ]
+
+
+def test_a_paralyzed_pokemon_that_moves_says_only_that_it_moved(message):
+    # The reported bug: "Sandslash is paralyzed! It can't move!" followed by
+    # "Sandslash used Rollout!".
+    acted = {constants.USER: True, constants.OPPONENT: True}
+    assert message({}, battle_status="par", acted=acted) == [
+        "Snorunt used Tackle!",
+        "Sandslash used Rollout!",
+    ]
+
+
+def test_a_recorded_outcome_means_the_paralyzed_pokemon_moved(message):
+    assert message({constants.USER: hook.MOVE_MISSED}, battle_status="par") == [
+        "Snorunt used Tackle!",
         "Sandslash used Rollout!",
         "The wild Snorunt avoided the attack!",
     ]
 
 
-def test_a_status_condition_without_an_outcome_keeps_the_status_line_alone(message):
-    # A fully paralysed Pokemon never moved, so nothing was recorded for it.
-    assert message({}, battle_status="par") == [
+def test_confusion_comes_before_the_move(message):
+    acted = {constants.USER: True, constants.OPPONENT: True}
+    assert message({}, battle_status="confusion", acted=acted) == [
         "Snorunt used Tackle!",
-        "Sandslash is paralyzed! It can't move!",
+        "Sandslash is confused!",
+        "Sandslash used Rollout!",
+    ]
+
+
+def test_the_wild_pokemons_full_paralysis_replaces_its_move(message):
+    acted = {constants.USER: True, constants.OPPONENT: False}
+    assert message({}, acted=acted, enemy_status="par") == [
+        "Snorunt is paralyzed! It can't move!",
+        "Sandslash used Rollout!",
     ]
 
 
@@ -386,5 +453,6 @@ def test_the_setting_off_hides_only_the_outcome_lines(message):
     assert message({constants.USER: hook.MOVE_MISSED}, battle_status="brn",
                    explain_no_damage=False) == [
         "Snorunt used Tackle!",
+        "Sandslash used Rollout!",
         "Sandslash is hurt by its burn!",
     ]

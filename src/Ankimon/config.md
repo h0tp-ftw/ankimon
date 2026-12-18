@@ -75,6 +75,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
+- `gui.show_missed_and_blocked_attacks` [true/false] (default: true): When an attack does no damage because it missed, was stopped by Protect, or hit a Substitute, add a line to the battle message saying so. Turn it off to show only the "used" line for those attacks.
 - `gui.pop_up_dialog_message_on_defeat` [true/false]: Show Anki popups when a wild Pokémon is defeated or your Pokémon levels up.
 
 ### HUD styling and bars

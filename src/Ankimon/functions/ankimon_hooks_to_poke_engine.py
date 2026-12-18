@@ -126,10 +126,22 @@ MOVE_PROTECTED = "protected"
 MOVE_HIT_SUBSTITUTE = "substitute"
 
 
+# Whether a side got to act at all, or was stopped by its own condition first: full
+# paralysis, sleep, freeze or a flinch. The battle text needs it to say "X is
+# paralyzed! It can't move!" only on the turns it really couldn't. Armed together
+# with the outcome markers, and stripped the same way.
+_ACTED = {
+    constants.USER: ("_ankimon_user_acted",),
+    constants.OPPONENT: ("_ankimon_opponent_acted",),
+}
+
+
 def _track_move_outcomes(mutator):
-    """Have this mutator's simulated strikes record a miss, Protect or Substitute."""
-    mutator.apply_instructions[_MOVE_OUTCOME] = _no_state_change
-    mutator.reverse_instructions[_MOVE_OUTCOME] = _no_state_change
+    """Have this mutator's simulated strikes record a miss, Protect or Substitute,
+    and whether each side acted."""
+    for opcode in (_MOVE_OUTCOME, *(marker[0] for marker in _ACTED.values())):
+        mutator.apply_instructions[opcode] = _no_state_change
+        mutator.reverse_instructions[opcode] = _no_state_change
 
 
 def _tracks_move_outcomes(mutator):
@@ -900,6 +912,9 @@ def _install_ohko_reversal_flail_logic():
     def freeze_failed_ohko(
         mutator, attacker, defender, move, opponent_move, instruction
     ):
+        # Frozen on arrival: the attacker flinched. A failed OHKO, frozen below,
+        # was still used.
+        could_act = not instruction.frozen
         if move.get("ohko") and (
             move.get("_ankimon_ohko_failed")
             or (
@@ -917,6 +932,10 @@ def _install_ohko_reversal_flail_logic():
         # attacker never gets here. A two-turn move is used on the turn it strikes.
         if _is_tracked_move(mutator, attacker, move) and not _charging_turn(move):
             _mark_unfrozen(outcomes, _MOVE_MARKERS[attacker][0])
+        # ``instruction`` is the branch where the attacker's condition let it
+        # act; full paralysis, sleep and freeze were split off as frozen copies.
+        if could_act and _tracks_move_outcomes(mutator):
+            instruction.add_instruction(_ACTED[attacker])
         return outcomes
 
     can_apply_volatile = instruction_generator.can_be_volatile_statused
@@ -2042,10 +2061,16 @@ def simulate_battle_with_poke_engine(
         if tracking:
             _, user_move_used, user_move_hit = turn_result[constants.USER]
         move_outcomes = _move_outcomes(chosen_outcome.instructions)
+        acted = {
+            side: marker in chosen_outcome.instructions
+            for side, marker in _ACTED.items()
+        }
         chosen_outcome.instructions = [
             instr
             for instr in chosen_outcome.instructions
-            if instr not in _ALL_MOVE_MARKERS and instr[0] != _MOVE_OUTCOME
+            if instr not in _ALL_MOVE_MARKERS
+            and instr not in _ACTED.values()
+            and instr[0] != _MOVE_OUTCOME
         ]
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
@@ -2175,6 +2200,9 @@ def simulate_battle_with_poke_engine(
             # Why a strike did nothing, keyed by the side that attacked:
             # MOVE_MISSED, MOVE_PROTECTED or MOVE_HIT_SUBSTITUTE.
             "move_outcomes": move_outcomes,
+            # Per side, whether it acted rather than being stopped by full
+            # paralysis, sleep, freeze or a flinch.
+            "acted": acted,
             "state": new_state,
         }
 
