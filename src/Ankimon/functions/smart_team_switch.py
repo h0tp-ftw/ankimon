@@ -160,10 +160,9 @@ def _load_candidate(main_pokemon, individual_id):
     pkmn.update_stats(**data)
     _apply_loaded_hp(pkmn, dict(data))
     pkmn.reset_bonuses()
-    # Status is not saved with a team row, so it would be the outgoing
-    # Pokémon's (see _switch_to).
-    pkmn.reset_stats()
     pkmn.volatile_status = set()
+    # No reset_stats(): update_stats gave the candidate its own lasting status
+    # (the one it had when benched), not the outgoing Pokémon's.
     pkmn.held_item = data.get("held_item")
     return pkmn, data
 
@@ -224,12 +223,11 @@ def _switch_to(main_pokemon, incoming_id, data, settings):
     if swap_heals(settings):
         # Classic swap rule: the incoming Pokémon arrives fully healed.
         incoming.hp = incoming.current_hp = incoming.max_hp
+        incoming.battle_status = "fighting"
     incoming.reset_bonuses()
-    # A status condition is not saved with a team row, so the copy would keep
-    # the OUTGOING Pokémon's (paralysis, burn, even "fainted"). Arrive without
-    # one, as a Pokémon picked from the PC does.
-    incoming.reset_stats()
     incoming.volatile_status = set()
+    # No reset_stats(): update_stats gave the incoming Pokémon its own lasting
+    # status (the one it had when benched), not the outgoing Pokémon's.
 
     # to_dict() carries no rest clock, so the save keeps the stored one.
     if not db.save_main_pokemon(incoming.to_dict()):

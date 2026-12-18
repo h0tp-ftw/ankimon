@@ -1450,6 +1450,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
         state.user.active = player
+        # The badly-poisoned counter restarts on a switch (the engine's own
+        # switch-out ends it; this swap bypasses that).
+        state.user.side_conditions[constants.TOXIC_COUNT] = 0
         ramping_moves.break_hit_streak(state.user)
         state._ankimon_booster_sides.discard(constants.USER)
     else:

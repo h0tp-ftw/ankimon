@@ -17,6 +17,33 @@ from ..poke_engine.objects import Pokemon
 from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
 
 
+# Status conditions that stay with a Pokémon when it switches out, as in the
+# games. Confusion and other volatile conditions end on a switch, and fainting
+# is not a condition a Pokémon brings back.
+_LASTING_STATUSES = frozenset({"brn", "frz", "par", "psn", "tox", "slp"})
+
+# The lasting status of each benched individual, for this session. A team row
+# stores no status (nor does the active Pokémon's save), so this is where a
+# poisoned Pokémon's poison waits until it switches back in.
+_benched_statuses = {}
+
+
+def _bench_key(individual_id):
+    return None if individual_id is None else str(individual_id)
+
+
+def _bench_status(individual_id, status):
+    """Remember ``individual_id``'s lasting status as it leaves, or forget it."""
+    key = _bench_key(individual_id)
+    if key is None:
+        return
+    status = str(status or "").strip().lower()
+    if status in _LASTING_STATUSES:
+        _benched_statuses[key] = status
+    else:
+        _benched_statuses.pop(key, None)
+
+
 class PokemonObject:
     _DEFAULT_BASE_STATS = {
         "hp": 1,
@@ -578,6 +605,22 @@ class PokemonObject:
         # A legacy row with no move-use counter must clear the outgoing value.
         if "individual_id" in kwargs or "evo_condition" in kwargs:
             self.evo_condition = self._normalize_evo_condition(kwargs.get("evo_condition"))
+        # Loading another individual is a switch. A team row stores no status
+        # condition or stat stages, so without this the incoming Pokémon would
+        # take over the outgoing one's poison, confusion or boosts.
+        outgoing_id = getattr(self, "individual_id", None)
+        if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
+            _bench_status(outgoing_id, getattr(self, "battle_status", None))
+            if "battle_status" not in kwargs:
+                # Read, not taken: the auto-switch loads candidates it may not
+                # switch to. An entry is rewritten whenever its Pokémon leaves.
+                self.battle_status = _benched_statuses.get(
+                    _bench_key(kwargs["individual_id"]), "fighting"
+                )
+            if "volatile_status" not in kwargs:
+                self.volatile_status = set()
+            if "stat_stages" not in kwargs:
+                self.reset_bonuses()
         has_hp_kwarg = "hp" in kwargs
         has_current_hp_kwarg = "current_hp" in kwargs
         if has_hp_kwarg or has_current_hp_kwarg:

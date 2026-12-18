@@ -173,6 +173,7 @@ def cycle_team_pokemon():
             if swap_heals(getattr(services, "settings", None)):
                 # Classic swap rule: the incoming Pokémon arrives fully healed.
                 incoming.hp = incoming.current_hp = incoming.max_hp
+                incoming.battle_status = "fighting"
             incoming.reset_bonuses()
 
             # to_dict() carries no rest clock, so the save keeps the stored one.
