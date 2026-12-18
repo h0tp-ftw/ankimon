@@ -473,6 +473,7 @@ _MARIOMON_CAPTURE_CAPS = frozenset(
 )
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+    "shiny-charm": addon_dir / "addon_sprites" / "items" / "shiny-charm.png",
 }
 for _item_name in _MARIOMON_BUNDLED_ITEMS:
     _BUNDLED_ITEM_SPRITES[_item_name] = addon_dir / "addon_sprites" / "items" / f"{_item_name}.png"
@@ -497,6 +498,9 @@ def clear_utils_caches():
     global _random_item_cache
     _random_item_cache = None
 
+    from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
+
 
 def random_item() -> Optional[str]:
     """Grant and return a random item with an available sprite.
@@ -514,10 +518,11 @@ def random_item() -> Optional[str]:
                 return
             seen_names.add(name)
 
-            # The EV reset is sold through the rotating Mart; capture caps are
-            # Mariomon-only catch items (keep vanilla bottle-cap rewards intact).
+            # The EV reset is sold through the rotating Mart; keep shiny-charm out
+            # of random drops; capture caps are Mariomon-only catch items (keep
+            # vanilla bottle-cap rewards intact).
             if (
-                name == "fresh-start-mochi"
+                name in ("fresh-start-mochi", "shiny-charm")
                 or name in USELESS_ITEMS
                 or name in _MARIOMON_CAPTURE_CAPS
             ):
@@ -652,6 +657,15 @@ def daily_item_list():
 # Function to give an item to the player
 def give_item(item_name: str, item_type: Optional[str] = None):
     """Gives an item to the user."""
+    if item_name == "shiny-charm":
+        # The shiny-odds lookup is cached until invalidated, so a charm that
+        # arrives through the shop (or a drop) must force a fresh read before
+        # the next encounter rolls.
+        # Lazy import: utils <-> pokemon_functions import cycle.
+        from .functions.pokemon_functions import invalidate_shiny_charm_cache
+
+        invalidate_shiny_charm_cache()
+
     db = services.db
 
     # Get current item or create new

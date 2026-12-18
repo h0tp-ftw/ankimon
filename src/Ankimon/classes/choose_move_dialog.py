@@ -7,6 +7,8 @@ from PyQt6.QtCore import Qt, QEvent, QTimer
 from ..functions.pokedex_functions import find_details_move
 from ..move_names import format_move_name, format_move_description
 from ..resources import addon_dir
+from ..services import services
+from ..ui_port import FLEE_CHOICE
 from ..utils import load_custom_font
 import random
 
@@ -14,8 +16,6 @@ import random
 def _is_mariomon_move_ui() -> bool:
     """Return True when the active battle/companion uses the Mariomon UI."""
     try:
-        from ..services import services
-
         tracker = getattr(services, "tracker", None)
         scene = str(getattr(tracker, "battlescene_file", "") or "")
         if scene.startswith("mariomon_"):
@@ -56,6 +56,8 @@ class MoveSelectionDialog(QDialog):
         self.resize(300, 200)
         self.selected_move = None
         self.mainpokemon_attacks = list(mainpokemon_attacks)
+        # What each row selects: the moves, then fleeing as the last row.
+        self.choices = [*self.mainpokemon_attacks, FLEE_CHOICE] if self.mainpokemon_attacks else []
         self.current_selection = 0
         self._mariomon_ui = _is_mariomon_move_ui() and bool(self.mainpokemon_attacks)
         self._move_details = []
@@ -89,7 +91,8 @@ class MoveSelectionDialog(QDialog):
         title_label.setFont(QFont("Arial", 14, QFont.Weight.Bold))
         layout.addWidget(title_label)
 
-        for index, move in enumerate(self.mainpokemon_attacks):
+        self.move_labels = []
+        for index, move in enumerate(self.choices):
             if index < DIGIT_SHORTCUT_COUNT:
                 shortcut = QShortcut(QKeySequence(str(index + 1)), self)
                 # Controller tools that send keys to focusObject() need only
@@ -98,15 +101,19 @@ class MoveSelectionDialog(QDialog):
                 shortcut.setAutoRepeat(False)
                 shortcut.activated.connect(partial(self.select_move, index))
 
-            # find_details_move returns None on its exception path; fall back to
-            # the raw name rather than raising out of the constructor, which
-            # would kill the turn before exec() ever ran.
-            move_detail = find_details_move(move) or {}
-            move_name = format_move_name(move_detail.get('name', move))
-            short_desc = format_move_description(move, move_detail.get('shortDesc', 'Unknown'))
-            long_desc = format_move_description(move, move_detail.get('desc', 'No description available'))
-            move_label = QLabel(f"{index + 1}. {move_name}({move_detail.get('basePower', 'Unknown')}): {short_desc}")
-            move_label.setToolTip(long_desc)
+            if move == FLEE_CHOICE:
+                flee_text = services.translator.translate("flee_menu_action")
+                move_label = QLabel(f"{index + 1}. {flee_text}")
+            else:
+                # find_details_move returns None on its exception path; fall back to
+                # the raw name rather than raising out of the constructor, which
+                # would kill the turn before exec() ever ran.
+                move_detail = find_details_move(move) or {}
+                move_name = format_move_name(move_detail.get('name', move))
+                short_desc = format_move_description(move, move_detail.get('shortDesc', 'Unknown'))
+                long_desc = format_move_description(move, move_detail.get('desc', 'No description available'))
+                move_label = QLabel(f"{index + 1}. {move_name}({move_detail.get('basePower', 'Unknown')}): {short_desc}")
+                move_label.setToolTip(long_desc)
             move_label.setFont(QFont("Arial", 12))
             move_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             # One filter on the dialog, rather than a closure per label: an
@@ -118,7 +125,7 @@ class MoveSelectionDialog(QDialog):
 
     def _build_mariomon_layout(self):
         self.setWindowTitle("Select a Move")
-        self.resize(560, 170)
+        self.resize(560, 195)
         self.setStyleSheet(
             "QDialog { background-color: #384048; }"
             "QFrame#mariomonPanel { background-color: #F8F8F8; border: 4px solid #8E7AE6; border-radius: 4px; }"
@@ -135,12 +142,36 @@ class MoveSelectionDialog(QDialog):
         grid.setVerticalSpacing(10)
 
         move_font = load_custom_font(28, 1)
-        for index, move in enumerate(self.mainpokemon_attacks):
+        flee_font = load_custom_font(22, 1)
+        move_count = len(self.mainpokemon_attacks)
+        self.move_labels = []
+        for index, move in enumerate(self.choices):
             if index < DIGIT_SHORTCUT_COUNT:
                 shortcut = QShortcut(QKeySequence(str(index + 1)), self)
                 shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
                 shortcut.setAutoRepeat(False)
                 shortcut.activated.connect(partial(self.select_move, index))
+
+            if move == FLEE_CHOICE:
+                flee_text = services.translator.translate("flee_menu_action")
+                self._move_details.append(
+                    {
+                        "name": f"{index + 1}. {flee_text}",
+                        "type": "Run",
+                        "power": "—",
+                        "short": "End the wild encounter without gaining EXP or catching.",
+                        "is_flee": True,
+                    }
+                )
+                lbl = QLabel(f"  {index + 1}. {flee_text}")
+                lbl.setFont(flee_font)
+                lbl.setToolTip(flee_text)
+                lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+                lbl.installEventFilter(self)
+                grid.addWidget(lbl, (move_count + 1) // 2, 0, 1, 2)
+                self.move_labels.append(lbl)
+                continue
 
             move_detail = find_details_move(move) or {}
             move_name = format_move_name(move_detail.get("name", move))
@@ -213,18 +244,24 @@ class MoveSelectionDialog(QDialog):
                     )
             if 0 <= self.current_selection < len(self._move_details):
                 det = self._move_details[self.current_selection]
-                pwr = det["power"] if det["power"] not in (None, 0, "") else "—"
-                self._info_pwr_label.setText(f"PWR {pwr}")
-                self._info_type_label.setText(f"TYPE/{det['type']}")
-                self._info_desc_label.setText(det["short"])
-                icon_file = addon_dir / "addon_sprites" / "Types" / "mariomon" / f"{det['type'].lower()}.png"
-                if icon_file.is_file():
-                    pix = QPixmap(str(icon_file)).scaledToHeight(
-                        20, Qt.TransformationMode.FastTransformation
-                    )
-                    self._info_type_icon.setPixmap(pix)
-                else:
+                if det.get("is_flee"):
+                    self._info_pwr_label.setText("RUN")
+                    self._info_type_label.setText("ACTION/Flee")
+                    self._info_desc_label.setText(det["short"])
                     self._info_type_icon.clear()
+                else:
+                    pwr = det["power"] if det["power"] not in (None, 0, "") else "—"
+                    self._info_pwr_label.setText(f"PWR {pwr}")
+                    self._info_type_label.setText(f"TYPE/{det['type']}")
+                    self._info_desc_label.setText(det["short"])
+                    icon_file = addon_dir / "addon_sprites" / "Types" / "mariomon" / f"{det['type'].lower()}.png"
+                    if icon_file.is_file():
+                        pix = QPixmap(str(icon_file)).scaledToHeight(
+                            20, Qt.TransformationMode.FastTransformation
+                        )
+                        self._info_type_icon.setPixmap(pix)
+                    else:
+                        self._info_type_icon.clear()
             return
         for i, label in enumerate(self.move_labels):
             if i == self.current_selection:
@@ -244,19 +281,19 @@ class MoveSelectionDialog(QDialog):
     def select_move(self, index):
         """Latch one choice until the dialog closes; duplicate input is harmless."""
         if (not self.isVisible() or self.selected_move is not None
-                or not 0 <= index < len(self.mainpokemon_attacks)):
+                or not 0 <= index < len(self.choices)):
             return
-        self.selected_move = self.mainpokemon_attacks[index]
+        self.selected_move = self.choices[index]
         self.current_selection = index
         self.update_highlight()
         self._accept_timer.start(0)
 
     def _index_for_digit(self, key):
-        """Map Key_1..Key_9 to a move index, or None when there is no such move."""
+        """Map Key_1..Key_9 to a row index, or None when there is no such row."""
         if not Qt.Key.Key_1 <= key <= Qt.Key.Key_9:
             return None
         index = key - Qt.Key.Key_1
-        return index if index < len(self.mainpokemon_attacks) else None
+        return index if index < len(self.choices) else None
 
     def handle_navigation_key(self, key) -> bool:
         """Handle plain keys delivered to this dialog, including synthetic input."""
@@ -270,28 +307,38 @@ class MoveSelectionDialog(QDialog):
             return False
         if self.selected_move is not None:
             return True
+        n = len(self.choices)
         if key == Qt.Key.Key_Up:
-            if self._mariomon_ui and len(self.mainpokemon_attacks) > 2:
-                target = self.current_selection - 2
-                self.current_selection = target if target >= 0 else self.current_selection
+            if self._mariomon_ui:
+                if self.current_selection == n - 1 and self.mainpokemon_attacks:
+                    last_row = (len(self.mainpokemon_attacks) - 1) // 2
+                    self.current_selection = last_row * 2
+                else:
+                    target = self.current_selection - 2
+                    self.current_selection = target if target >= 0 else n - 1
             else:
-                self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
+                self.current_selection = (self.current_selection - 1) % n
             self.update_highlight()
             return True
         if key == Qt.Key.Key_Down:
-            if self._mariomon_ui and len(self.mainpokemon_attacks) > 2:
-                target = self.current_selection + 2
-                self.current_selection = target if target < len(self.mainpokemon_attacks) else self.current_selection
+            if self._mariomon_ui:
+                if self.current_selection == n - 1:
+                    self.current_selection = 0
+                else:
+                    target = self.current_selection + 2
+                    self.current_selection = (
+                        target if target < len(self.mainpokemon_attacks) else n - 1
+                    )
             else:
-                self.current_selection = (self.current_selection + 1) % len(self.mainpokemon_attacks)
+                self.current_selection = (self.current_selection + 1) % n
             self.update_highlight()
             return True
         if self._mariomon_ui and key == Qt.Key.Key_Left:
-            self.current_selection = (self.current_selection - 1) % len(self.mainpokemon_attacks)
+            self.current_selection = (self.current_selection - 1) % n
             self.update_highlight()
             return True
         if self._mariomon_ui and key == Qt.Key.Key_Right:
-            self.current_selection = (self.current_selection + 1) % len(self.mainpokemon_attacks)
+            self.current_selection = (self.current_selection + 1) % n
             self.update_highlight()
             return True
         if key in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Space):

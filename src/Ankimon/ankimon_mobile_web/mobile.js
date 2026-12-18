@@ -835,8 +835,11 @@ function renderReplayBattle(result) {
     enemySprite.className = 'battle-sprite enemy-battle-sprite'; // remove caught/fainted fade classes
 
     const playerSprite = document.getElementById('replay-player-sprite');
-    if (playerSprite && result.companion_sprite) {
-        playerSprite.src = result.companion_sprite;
+    if (playerSprite) {
+        if (result.companion_sprite) {
+            playerSprite.src = result.companion_sprite;
+        }
+        playerSprite.className = 'battle-sprite player-battle-sprite'; // remove fainted-fade class
     }
 
     setPokemonName(
@@ -895,8 +898,16 @@ function renderReplayBattle(result) {
                 // was lost, so there is nothing to catch. Only allow acknowledging.
                 if (choiceBox) {
                     choiceBox.classList.remove('hidden');
-                    if (catchBtn) catchBtn.disabled = true;
-                    if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_continue'); }
+                    if (catchBtn) {
+                        catchBtn.disabled = true;
+                        catchBtn.classList.add('hidden');
+                    }
+                    if (defeatBtn) {
+                        defeatBtn.disabled = false;
+                        defeatBtn.textContent = mt('btn_continue');
+                        defeatBtn.classList.remove('btn-danger');
+                        defeatBtn.classList.add('btn-secondary');
+                    }
                 }
                 if (narrateEl) {
                     narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
@@ -906,8 +917,16 @@ function renderReplayBattle(result) {
             // Battle finished, show choice controls
             if (choiceBox) {
                 choiceBox.classList.remove('hidden');
-                if (catchBtn) catchBtn.disabled = false;
-                if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_defeat'); }
+                if (catchBtn) {
+                    catchBtn.disabled = false;
+                    catchBtn.classList.remove('hidden');
+                }
+                if (defeatBtn) {
+                    defeatBtn.disabled = false;
+                    defeatBtn.textContent = mt('btn_defeat');
+                    defeatBtn.classList.remove('btn-secondary');
+                    defeatBtn.classList.add('btn-danger');
+                }
             }
             if (narrateEl) {
                 narrateEl.innerHTML = mt('enemy_vulnerable', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
@@ -1026,7 +1045,11 @@ function chooseOutcome(choice) {
                 }
                 // Nothing was saved: let the player try again. A lost battle
                 // still has nothing to catch.
-                if (catchBtn) catchBtn.disabled = replayCompanionFainted(battle);
+                const lostBattle = replayCompanionFainted(battle);
+                if (catchBtn) {
+                    catchBtn.disabled = lostBattle;
+                    catchBtn.classList.toggle('hidden', lostBattle);
+                }
                 if (defeatBtn) defeatBtn.disabled = false;
                 return;
             }

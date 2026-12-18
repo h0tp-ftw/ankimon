@@ -173,6 +173,30 @@ def create_menu_actions(
         ankimon_window_action.setShortcut(QKeySequence(f"{ankimon_key}"))
         qconnect(ankimon_window_action.triggered, test_window.open_dynamic_window)
 
+        # Flee from the wild Pokemon on the next battle turn. Ticked while a flee
+        # is queued; the queue also clears on its own (new encounter), so the
+        # tick is refreshed from the tracker whenever the menu opens.
+        flee_action = QAction(mw.translator.translate("flee_menu_action"), mw)
+        flee_action.setMenuRole(QAction.MenuRole.NoRole)
+        flee_action.setCheckable(True)
+
+        def _refresh_flee_action():
+            from .services import services
+
+            flee_action.setChecked(
+                bool(getattr(services.tracker, "flee_requested", False))
+            )
+
+        def _toggle_flee():
+            from .reviewer_ui import flee_menu_function
+
+            flee_menu_function()
+            _refresh_flee_action()
+
+        flee_action.triggered.connect(lambda *_: _toggle_flee())
+        game_menu.aboutToShow.connect(_refresh_flee_action)
+        game_menu.addAction(flee_action)
+
         # Item Bag — unified web shell, Items screen on the owned (Bag) view.
         itembag_action = QAction(mw.translator.translate("itembag_button"), mw)
         itembag_action.setMenuRole(QAction.MenuRole.NoRole)

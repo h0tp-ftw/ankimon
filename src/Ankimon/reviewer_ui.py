@@ -288,6 +288,24 @@ def defeat_shortcut_function():
             toggle_auto_battle_override("defeat")
 
 
+def flee_menu_function():
+    """Queue (or cancel) fleeing from the wild Pokemon on the next battle turn.
+
+    The flee itself happens in battle_loop.on_review_card, so the player still
+    has to answer cards to reach the next encounter.
+    """
+    translate = services.translator.translate
+    if enemy_pokemon.hp < 1:
+        tooltip(translate("flee_enemy_fainted"))
+        return
+    ankimon_tracker_obj.flee_requested = not getattr(
+        ankimon_tracker_obj, "flee_requested", False
+    )
+    name = getattr(enemy_pokemon, "display_name", None) or enemy_pokemon.name
+    key = "flee_queued" if ankimon_tracker_obj.flee_requested else "flee_cancelled"
+    tooltip(translate(key, pokemon_name=name))
+
+
 def team_cycle_shortcut_function():
     """Callback for the team-cycle hotkey."""
     cycle_team_pokemon()

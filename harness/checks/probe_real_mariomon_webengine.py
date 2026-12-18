@@ -344,9 +344,16 @@ def _run(tmp_path: Path) -> int:
         assert not escape_errors, escape_errors
 
         from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
+        from Ankimon.ui_port import FLEE_CHOICE
+        from PyQt6.QtCore import Qt as _Qt
 
         move_dlg = MoveSelectionDialog(["tackle", "ember", "watergun", "growl"])
-        assert move_dlg._mariomon_ui is True and len(move_dlg.move_labels) == 4
+        assert move_dlg._mariomon_ui is True and len(move_dlg.move_labels) == 5
+        assert move_dlg.choices[-1] == FLEE_CHOICE
+        assert move_dlg.handle_navigation_key(_Qt.Key.Key_Up)
+        assert move_dlg.current_selection == 4
+        assert move_dlg.handle_navigation_key(_Qt.Key.Key_Down)
+        assert move_dlg.current_selection == 0
         move_dlg.close()
 
         # 6. AnkiDex: verify Mariomon tab renders Mariomon entries and excludes vanilla
