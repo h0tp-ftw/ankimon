@@ -673,6 +673,9 @@ def clear_encounter_cache():
     }
 
 
+_EXTRA_BASE_FORM_IDS = {10314: (10025,)}
+
+
 def _player_owns_base_form(actual_id: int, collected_ids: set) -> bool:
     """Return whether the caught-history snapshot includes this form's base."""
     name = search_pokedex_by_id(actual_id)
@@ -681,7 +684,14 @@ def _player_owns_base_form(actual_id: int, collected_ids: set) -> bool:
     species_id = safe_int(search_pokedex(name, "species_id"))
     if not species_id:
         return True
-    return species_id in collected_ids
+    owned_ids = {species_id}
+    owned_ids.update(_EXTRA_BASE_FORM_IDS.get(actual_id, ()))
+    base_name = search_pokedex_by_id(species_id)
+    if base_name and base_name != "Pokémon not found":
+        base_actual_id = safe_int(search_pokedex(base_name, "actual_id"))
+        if base_actual_id:
+            owned_ids.add(base_actual_id)
+    return bool(owned_ids.intersection(collected_ids))
 
 
 def _meets_prerequisites(pokemon_id: int, collected_ids: set) -> bool:

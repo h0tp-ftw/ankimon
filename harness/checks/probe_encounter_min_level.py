@@ -21,9 +21,10 @@ from harness.bootstrap import bootstrap
 # SHA256 covers JSON [[canonical_name, minimum], ...], sorted by name, with
 # separators=(",", ":") and ensure_ascii=True. CI requires neither Git nor a
 # second copy of the algorithm; any species/form minimum change needs review.
-BASELINE_SPECIES_COUNT = 1384
+
+BASELINE_SPECIES_COUNT = 1385
 BASELINE_MINIMUMS_SHA256 = (
-    "18a28802299053de4fe32b90c241101173e4b69a0d9621120655b73a3caac1a7"
+    "9cde9b6458a03a9f1f4b3b633ede41ab6bf69d5a8f3de66a8c2fab43eb44091f"
 )
 
 

@@ -1184,6 +1184,7 @@ MEGA_AND_SPECIAL = [
     10311,  # heatranmega            (species=485)  [Sub-Legendary tag — still Mega]
     10312,  # darkraimega            (species=491)  [Mythical tag — still Mega]
     10313,  # golurkmega             (species=623)
+    10314,  # meowsticmega           (species=678)
     10315,  # crabominablemega       (species=740)
     10316,  # golisopodmega          (species=768)
     10317,  # magearnamega           (species=801)
