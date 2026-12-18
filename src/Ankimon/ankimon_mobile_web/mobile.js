@@ -709,6 +709,9 @@ let _replayTotal = 0;
 let _replayResolved = 0;
 let _currentReplayResult = null;
 let _replayTimeouts = [];
+// The replay commit waiting for its result, as {id, handle(result)}.
+let _replayCommit = null;
+let _commitSequence = 0;
 
 function clearReplayTimeouts() {
     _replayTimeouts.forEach(clearTimeout);
@@ -744,6 +747,8 @@ function startReplay() {
 }
 
 function loadNextBattle() {
+    // The previous battle is settled; never commit it again from here on.
+    _currentReplayResult = null;
     if (!mobileBridge || !_replayRunning) return;
     // Disable button while loading
     const btn = document.getElementById('replay-next-btn');
@@ -754,6 +759,12 @@ function loadNextBattle() {
 
     mobileBridge.resolveNext(companionOverrideId, function(result) {
         if (result && result.loading) {
+            return;
+        }
+        if (result && result.busy) {
+            // A battle is still being saved; ask again shortly.
+            _replayCompanionOverride = companionOverrideId || null;
+            _replayTimeouts.push(setTimeout(loadNextBattle, 250));
             return;
         }
         if (result.done) {
@@ -813,8 +824,11 @@ function renderReplayBattle(result) {
     enemySprite.className = 'battle-sprite enemy-battle-sprite'; // remove caught/fainted fade classes
 
     const playerSprite = document.getElementById('replay-player-sprite');
-    if (playerSprite && result.companion_sprite) {
-        playerSprite.src = result.companion_sprite;
+    if (playerSprite) {
+        if (result.companion_sprite) {
+            playerSprite.src = result.companion_sprite;
+        }
+        playerSprite.className = 'battle-sprite player-battle-sprite'; // remove fainted-fade class
     }
 
     setPokemonName(
@@ -873,8 +887,16 @@ function renderReplayBattle(result) {
                 // was lost, so there is nothing to catch. Only allow acknowledging.
                 if (choiceBox) {
                     choiceBox.classList.remove('hidden');
-                    if (catchBtn) catchBtn.disabled = true;
-                    if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_continue'); }
+                    if (catchBtn) {
+                        catchBtn.disabled = true;
+                        catchBtn.classList.add('hidden');
+                    }
+                    if (defeatBtn) {
+                        defeatBtn.disabled = false;
+                        defeatBtn.textContent = mt('btn_continue');
+                        defeatBtn.classList.remove('btn-danger');
+                        defeatBtn.classList.add('btn-secondary');
+                    }
                 }
                 if (narrateEl) {
                     narrateEl.innerHTML = mt('companion_lost', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
@@ -884,8 +906,16 @@ function renderReplayBattle(result) {
             // Battle finished, show choice controls
             if (choiceBox) {
                 choiceBox.classList.remove('hidden');
-                if (catchBtn) catchBtn.disabled = false;
-                if (defeatBtn) { defeatBtn.disabled = false; defeatBtn.textContent = mt('btn_defeat'); }
+                if (catchBtn) {
+                    catchBtn.disabled = false;
+                    catchBtn.classList.remove('hidden');
+                }
+                if (defeatBtn) {
+                    defeatBtn.disabled = false;
+                    defeatBtn.textContent = mt('btn_defeat');
+                    defeatBtn.classList.remove('btn-secondary');
+                    defeatBtn.classList.add('btn-danger');
+                }
             }
             if (narrateEl) {
                 narrateEl.innerHTML = mt('enemy_vulnerable', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` });
@@ -970,32 +1000,66 @@ function renderReplayBattle(result) {
 
 }
 
+// The bridge pushes each commit's result here once the save has committed
+// (or failed). It can arrive before commitReplayOutcome's own reply.
+window.onReplayCommitted = function(requestId, res) {
+    const commit = _replayCommit;
+    if (!commit || commit.id !== requestId) return;
+    _replayCommit = null;
+    commit.handle(res || {});
+};
+
 function chooseOutcome(choice) {
-    if (!mobileBridge || !_replayRunning || !_currentReplayResult) return;
+    // One commit at a time: a second click while saving does nothing.
+    if (!mobileBridge || !_replayRunning || !_currentReplayResult || _replayCommit) return;
 
     const catchBtn = document.getElementById('replay-catch-btn');
     const defeatBtn = document.getElementById('replay-defeat-btn');
     if (catchBtn) catchBtn.disabled = true;
     if (defeatBtn) defeatBtn.disabled = true;
 
-    mobileBridge.commitReplayOutcome(choice, function(res) {
-        if (res.error) {
-            showAlert("Outcome error: " + res.error);
-            if (catchBtn) catchBtn.disabled = false;
-            if (defeatBtn) defeatBtn.disabled = false;
-            return;
-        }
+    const battle = _currentReplayResult;
+    const requestId = Date.now() + "-" + (++_commitSequence);
+    _replayCommit = {
+        id: requestId,
+        handle: function(res) {
+            // The player may have left this battle while it was being saved.
+            if (!_replayRunning || _currentReplayResult !== battle) return;
+            if (!res.success) {
+                showAlert("Outcome error: " + (res.error || "unknown error"));
+                if (res.stale) {
+                    // Already saved, or the queue changed: start over from it.
+                    pauseReplay();
+                    return;
+                }
+                // Nothing was saved: let the player try again. A lost battle
+                // still has nothing to catch.
+                const lostBattle = replayCompanionFainted(battle);
+                if (catchBtn) {
+                    catchBtn.disabled = lostBattle;
+                    catchBtn.classList.toggle('hidden', lostBattle);
+                }
+                if (defeatBtn) defeatBtn.disabled = false;
+                return;
+            }
 
-        const choiceBox = document.getElementById('replay-choice-controls');
-        if (choiceBox) {
-            choiceBox.classList.add('hidden');
-        }
+            const choiceBox = document.getElementById('replay-choice-controls');
+            if (choiceBox) {
+                choiceBox.classList.add('hidden');
+            }
 
-        _replayResolved++;
-        if (res && res.success && typeof res.cash_gained !== 'undefined') {
-            _currentReplayResult.cash_gained = res.cash_gained;
-        }
-        animateResolution(res.outcome, res.xp_gained, res.remaining);
+            _replayResolved++;
+            if (typeof res.cash_gained !== 'undefined') {
+                battle.cash_gained = res.cash_gained;
+            }
+            animateResolution(res.outcome, res.xp_gained, res.remaining);
+        },
+    };
+
+    mobileBridge.commitReplayOutcome(choice, requestId, function(res) {
+        // {loading: true}: the result follows through onReplayCommitted.
+        if (res && res.loading) return;
+        window.onReplayCommitted(requestId, res);
     });
 }
 
@@ -1053,6 +1117,8 @@ function nextReplayBattle() {
 
 function pauseReplay() {
     _replayRunning = false;
+    // A paused battle is never committed; Replay previews it afresh.
+    _currentReplayResult = null;
     clearReplayTimeouts();
     // Return to pending state (or empty if all resolved)
     loadStatus();
@@ -1103,11 +1169,13 @@ function renderReplayTeamSelector(activeCompanionId) {
             setPokemonName(card.querySelector('.replay-member-name'), member.name, member.shiny);
             card.onclick = function() {
                 if (card.classList.contains('active-selected')) return;
+                // Never swap the battle while its outcome is being saved.
+                if (_replayCommit) return;
 
                 // Re-simulate with new companion
                 _replayCompanionOverride = member.individual_id;
                 mobileBridge.resolveNext(member.individual_id, function(result) {
-                    if (result && result.loading) {
+                    if (result && (result.loading || result.busy)) {
                         return;
                     }
                     if (result.error) {

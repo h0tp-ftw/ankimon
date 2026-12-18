@@ -25,6 +25,26 @@ def _anki_night_mode():
         return False
 
 
+def _hud_gender_symbol(pokemon, name_shown):
+    """The ♂/♀ part for a Pokémon's HUD name line, or "" for none.
+
+    Gender is stored as "M"/"F", with "N" or "Genderless" for genderless
+    species. Older saves may use "Male"/"Female", and saves can lack the field.
+    Anything unrecognised shows nothing. Some species already carry the symbol
+    in their name (Nidoran♀/♂), so skip it when the name is shown.
+    """
+    gender = str(getattr(pokemon, "gender", None) or "").strip().upper()
+    if gender in ("M", "MALE"):
+        symbol = "♂"
+    elif gender in ("F", "FEMALE"):
+        symbol = "♀"
+    else:
+        return ""
+    if name_shown and symbol in str(getattr(pokemon, "display_name", "") or ""):
+        return ""
+    return symbol
+
+
 class Reviewer_Manager:
     def __init__(self, settings_obj, main_pokemon, enemy_pokemon, ankimon_tracker):
         self.settings = settings_obj
@@ -500,6 +520,11 @@ class Reviewer_Manager:
             self.settings.get("gui.hud_hp_text"),
             self.settings.get("gui.hud_pokemon_id"),
             self.settings.get("gui.hud_pokemon_gen"),
+            self.settings.get("gui.hud_pokemon_gender"),
+            # The symbol is rendered from these, and two encounters of the same
+            # species can otherwise share every other value in this key.
+            getattr(self.enemy_pokemon, "gender", None),
+            getattr(self.main_pokemon, "gender", None),
             self.settings.get("gui.hud_pokemon_lvl"),
             self.settings.get("gui.hud_pokemon_name"),
             self.settings.get("gui.hud_status_badge"),
@@ -611,6 +636,12 @@ class Reviewer_Manager:
             enemy_parts.append(f"[#{html_escape(str(pokedex_id))}]")
         if self.settings.get("gui.hud_pokemon_name"):
             enemy_parts.append(enemy_lang_name)
+        if self.settings.get("gui.hud_pokemon_gender"):
+            enemy_gender = _hud_gender_symbol(
+                self.enemy_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
+            )
+            if enemy_gender:
+                enemy_parts.append(enemy_gender)
         if self.enemy_pokemon.shiny and self.settings.get(
             "gui.hud_enemy_shiny_indicator"
         ):
@@ -764,6 +795,12 @@ class Reviewer_Manager:
                 main_parts.append(f"[#{html_escape(str(main_pokedex_id))}]")
             if self.settings.get("gui.hud_pokemon_name"):
                 main_parts.append(main_lang_name)
+            if self.settings.get("gui.hud_pokemon_gender"):
+                main_gender = _hud_gender_symbol(
+                    self.main_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
+                )
+                if main_gender:
+                    main_parts.append(main_gender)
             if self.main_pokemon.shiny and self.settings.get(
                 "gui.hud_player_shiny_indicator"
             ):

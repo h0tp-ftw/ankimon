@@ -235,6 +235,46 @@ def _call(module, stored, db=None):
     return outgoing, db
 
 
+def test_switch_stantlers_keeps_each_individuals_saved_uses(
+    collection_dialog, tmp_path, monkeypatch
+):
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    path = tmp_path / "stantlers.db"
+    db = AnkimonDB(db_path=path)
+    collection_dialog.mw.ankimon_db = db
+    monkeypatch.setattr(collection_dialog, "search_pokedex_by_id", lambda _: "stantler")
+    live = collection_dialog._PokemonObject(
+        **_stored_pokemon(id=234, name="stantler", individual_id="first", evo_condition=19),
+        base_stats=dict(_BASE_STATS),
+    )
+    try:
+        db.save_main_pokemon(live.to_dict())
+        for individual_id, extra in (("second", {"evo_condition": 7}), ("legacy", {})):
+            db.save_pokemon(_stored_pokemon(
+                id=234, name="stantler", individual_id=individual_id, **extra
+            ))
+        for individual_id, count in (("second", 7), ("legacy", None), ("first", 19)):
+            collection_dialog.MainPokemon(
+                db.get_pokemon(individual_id), live, MagicMock(), MagicMock(),
+                MagicMock(), MagicMock(),
+            )
+            assert live.individual_id == individual_id
+            assert getattr(live, "evo_condition", None) == count
+            db.save_main_pokemon(live.to_dict())
+    finally:
+        db.close()
+
+    reopened = AnkimonDB(db_path=path)
+    try:
+        assert reopened.get_main_pokemon()["individual_id"] == "first"
+        assert reopened.get_pokemon("first")["evo_condition"] == 19
+        assert reopened.get_pokemon("second")["evo_condition"] == 7
+        assert "evo_condition" not in reopened.get_pokemon("legacy")
+    finally:
+        reopened.close()
+
+
 def test_switch_preserves_wounded_hp(collection_dialog):
     """A wounded Pokemon is not silently full-healed by being made main."""
     main, db = _call(collection_dialog, _stored_pokemon())
@@ -623,3 +663,59 @@ def test_reselecting_the_current_main_does_not_cost_a_turn(collection_dialog):
     sys.modules["Ankimon.battle_loop"].mark_swap_turn_lost.assert_not_called()
     # Its HP did not change either, so the battle has nothing new to learn.
     sys.modules["Ankimon.battle_loop"].publish_active_hp.assert_not_called()
+
+
+def test_switch_missing_pokedex_species_preserves_name_and_base_stats(
+    collection_dialog, monkeypatch
+):
+    """Switching to a custom/Mariomon Pokémon not in pokedex.json must keep its name and base_stats."""
+    monkeypatch.setattr(
+        collection_dialog, "search_pokedex_by_id", lambda _: "Pokémon not found"
+    )
+    looked_up = []
+
+    def _fake_search_pokedex(name, key):
+        looked_up.append((name, key))
+        return []
+
+    monkeypatch.setattr(collection_dialog, "search_pokedex", _fake_search_pokedex)
+    custom_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    stored = _stored_pokemon(
+        id=20108,
+        name="angrysun",
+        base_stats=custom_stats,
+        current_hp=120,
+        hp=120,
+    )
+
+    main, db = _call(collection_dialog, stored)
+
+    assert ("angrysun", "baseStats") in looked_up
+    assert main.name == "angrysun"
+    assert main.base_stats == custom_stats
+    assert main.hp == 120
+    assert db.saved_main[-1]["name"] == "angrysun"
+    assert db.saved_main[-1]["base_stats"] == custom_stats
+
+
+def test_switch_missing_pokedex_with_corrupt_base_stats_does_not_crash(
+    collection_dialog, monkeypatch
+):
+    monkeypatch.setattr(
+        collection_dialog, "search_pokedex_by_id", lambda _: "Pokémon not found"
+    )
+    monkeypatch.setattr(collection_dialog, "search_pokedex", lambda _n, _k: [])
+    stored = _stored_pokemon(
+        id=99999,
+        name="unknownmon",
+        base_stats={"hp": None},
+        current_hp=10,
+        hp=10,
+    )
+
+    main, db = _call(collection_dialog, stored)
+
+    assert main.name == "unknownmon"
+    assert main.base_stats == collection_dialog._PokemonObject._DEFAULT_BASE_STATS
+    assert main.max_hp > 0
+    assert db.saved_main[-1]["base_stats"] == main.base_stats

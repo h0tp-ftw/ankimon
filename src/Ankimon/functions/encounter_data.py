@@ -180,6 +180,38 @@ ULTRA = [
     806,  # stakataka, blacephalon
 ]
 
+PARADOX = [
+    # Generation 9 — ancient/future Paradox Pokémon.
+    # Paradox Legendaries (Koraidon, Miraidon, Walking Wake, Iron Leaves,
+    # Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown) are listed BOTH here
+    # and in LEGENDARY above: they are Paradox and Legendary, so either tier's
+    # filters/auto-catch match them. Wild rolls are Legendary-only, though:
+    # ``get_all_pokemon_in_tier("Paradox")`` drops anything in LEGENDARY, so
+    # their encounter rarity is exactly a Legendary's.
+    1007,
+    1008,  # koraidon, miraidon
+    1009,
+    1010,  # walking-wake, iron-leaves
+    1020,
+    1021,
+    1022,
+    1023,  # gouging-fire, raging-bolt, iron-boulder, iron-crown
+    984,
+    985,
+    986,  # great-tusk, scream-tail, brute-bonnet
+    987,
+    988,
+    989,  # flutter-mane, slither-wing, sandy-shocks
+    990,
+    991,
+    992,  # iron-treads, iron-bundle, iron-hands
+    993,
+    994,
+    995,  # iron-jugulis, iron-moth, iron-thorns
+    1005,  # roaring-moon
+    1006,  # iron-valiant
+]
+
 NORMAL = [
     # Generation 1
     10,
@@ -955,27 +987,13 @@ NORMAL = [
     981,
     982,
     983,  # farigiraf, dudunsparce, kingambit
-    984,
-    985,
-    986,  # great-tusk, scream-tail, brute-bonnet
-    987,
-    988,
-    989,  # flutter-mane, slither-wing, sandy-shocks
-    990,
-    991,
-    992,  # iron-treads, iron-bundle, iron-hands
-    993,
-    994,
-    995,  # iron-jugulis, iron-moth, iron-thorns
     996,
     997,
     998,  # frigibax, arctibax, baxcalibur
     999,
-    1000,
-    1005,  # gimmighoul, gholdengo, roaring-moon
-    1006,
+    1000,  # gimmighoul, gholdengo
     1011,
-    1012,  # iron-valiant, dipplin, poltchageist
+    1012,  # dipplin, poltchageist
     1013,
     1018,
     1019,  # sinistcha, archaludon, hydrapple

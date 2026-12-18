@@ -142,11 +142,40 @@ class EvoWindow(QWidget):
         except Exception:
             return True
 
-    def _add_evolution_sprite(
-        self, parent, sprite, x, y, max_width, max_height, upscale=False
-    ):
-        """Draw a sprite fitted into the box; ``upscale`` also enlarges small ones."""
+    @staticmethod
+    def _fit_evolution_sprite_box(
+        src_w: int,
+        src_h: int,
+        x: int,
+        y: int,
+        max_width: int,
+        max_height: int,
+        upscale: bool = False,
+        center: bool = False,
+    ) -> Optional[tuple[int, int, int, int]]:
+        """Return ``(draw_x, draw_y, draw_w, draw_h)`` fitted inside the target box."""
+        if src_w <= 0 or src_h <= 0 or max_width <= 0 or max_height <= 0:
+            return None
         limit = float("inf") if upscale else 1
+        scale = min(limit, max_width / src_w, max_height / src_h)
+        draw_w = max(1, round(src_w * scale))
+        draw_h = max(1, round(src_h * scale))
+        draw_x = x + (max_width - draw_w) // 2 if center else x
+        draw_y = y + (max_height - draw_h) // 2 if center else y
+        return draw_x, draw_y, draw_w, draw_h
+
+    def _add_evolution_sprite(
+        self,
+        parent,
+        sprite,
+        x,
+        y,
+        max_width,
+        max_height,
+        upscale=False,
+        center=False,
+    ):
+        """Draw a sprite fitted into the box; ``upscale`` enlarges small ones and ``center`` centers it."""
         sprite_data, animated = sprite
         if not sprite_data or self._evolution_base_pixmap is None:
             return
@@ -160,20 +189,26 @@ class EvoWindow(QWidget):
                 # Measure independently so QMovie decodes every frame at the
                 # requested size, including the first cached frame.
                 frame = QImage.fromData(sprite_data)
-                if not frame.isNull():
-                    scale = min(
-                        limit,
-                        max_width / frame.width(),
-                        max_height / frame.height(),
+                fitted = (
+                    self._fit_evolution_sprite_box(
+                        frame.width(),
+                        frame.height(),
+                        x,
+                        y,
+                        max_width,
+                        max_height,
+                        upscale=upscale,
+                        center=center,
                     )
-                    size = QSize(
-                        max(1, round(frame.width() * scale)),
-                        max(1, round(frame.height() * scale)),
-                    )
-                    movie.setScaledSize(size)
+                    if not frame.isNull()
+                    else None
+                )
+                if fitted is not None:
+                    draw_x, draw_y, draw_w, draw_h = fitted
+                    movie.setScaledSize(QSize(draw_w, draw_h))
                     movie.setCacheMode(QMovie.CacheMode.CacheAll)
                     movie.jumpToFrame(0)
-                    self._evolution_movies.append((buffer, movie, x, y))
+                    self._evolution_movies.append((buffer, movie, draw_x, draw_y))
                     self._evolution_canvas = parent
                     movie.frameChanged.connect(
                         lambda _frame: self._refresh_evolution_canvas()
@@ -181,21 +216,32 @@ class EvoWindow(QWidget):
                     self._refresh_evolution_canvas()
                     movie.start()
                     return
+                movie.setDevice(None)
+                buffer.close()
+                movie.deleteLater()
+                buffer.deleteLater()
+            else:
+                buffer.deleteLater()
 
         pixmap = QPixmap()
         if not pixmap.loadFromData(sprite_data):
             return
-        scale = min(
-            limit,
-            max_width / pixmap.width(),
-            max_height / pixmap.height(),
+        fitted = self._fit_evolution_sprite_box(
+            pixmap.width(),
+            pixmap.height(),
+            x,
+            y,
+            max_width,
+            max_height,
+            upscale=upscale,
+            center=center,
         )
-        pixmap = pixmap.scaled(
-            max(1, round(pixmap.width() * scale)),
-            max(1, round(pixmap.height() * scale)),
-        )
+        if fitted is None:
+            return
+        draw_x, draw_y, draw_w, draw_h = fitted
+        pixmap = pixmap.scaled(draw_w, draw_h)
         painter = QPainter(self._evolution_base_pixmap)
-        painter.drawPixmap(x, y, pixmap)
+        painter.drawPixmap(draw_x, draw_y, pixmap)
         self._draw_evolution_instruction(painter)
         painter.end()
         parent.setPixmap(self._evolution_base_pixmap)
@@ -604,11 +650,14 @@ class EvoWindow(QWidget):
         evo_image_label.setFixedSize(merged_pixmap.size())
         self._evolution_base_pixmap = merged_pixmap.copy()
         if show_sprites and sprites:
+            # Keep both sprites centered within evo_temp.jpg's (594x448) top and
+            # bottom blue bands (y=66..166 and y=288..388), clear of the central
+            # Evolution logo (y=167..284) and the bottom prompt text (y=430).
             self._add_evolution_sprite(
-                evo_image_label, sprites[0], 255, 70, 200, 200
+                evo_image_label, sprites[0], 247, 66, 100, 100, upscale=True, center=True
             )
             self._add_evolution_sprite(
-                evo_image_label, sprites[1], 255, 285, 200, 200
+                evo_image_label, sprites[1], 247, 288, 100, 100, upscale=True, center=True
             )
 
         return evo_image_label, evolve_button, dont_evolve_button
@@ -799,6 +848,10 @@ class EvoWindow(QWidget):
             # Evolving from a previously-rejected state clears the soft flag so
             # the auto prompt resumes for the new form's future evolutions.
             pokemon["evolution_rejected"] = False
+
+            # A move-use count (e.g. Psyshield Bash uses) only ever counts
+            # toward the evolution that has just happened.
+            pokemon.pop("evo_condition", None)
 
             # Commit only after all move dialogs finish.
             if item_name:

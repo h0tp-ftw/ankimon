@@ -107,7 +107,7 @@ class MoveSelectionTests(unittest.TestCase):
             with self.subTest(confirm=confirm):
                 dialog = self.dialog()
                 self.key(dialog, Qt.Key.Key_Up)
-                self.assertEqual(dialog.current_selection, 3)
+                self.assertEqual(dialog.current_selection, 4)   # the Flee row
                 self.key(dialog, Qt.Key.Key_Down)
                 self.assertEqual(dialog.current_selection, 0)
                 self.key(dialog, Qt.Key.Key_Down)
@@ -115,6 +115,30 @@ class MoveSelectionTests(unittest.TestCase):
                 QTest.qWait(80)
                 self.assertEqual(dialog.selected_move, "growl")
                 self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def test_flee_is_the_last_row_and_selectable(self):
+        from Ankimon.ui_port import FLEE_CHOICE
+
+        def click(dialog):
+            QTest.mouseClick(dialog.move_labels[-1], Qt.MouseButton.LeftButton)
+
+        def navigate(dialog):
+            self.key(dialog, Qt.Key.Key_Up)
+            self.key(dialog, Qt.Key.Key_Return)
+
+        for moves in (MOVES, ["tackle"]):
+            digit = Qt.Key(Qt.Key.Key_1 + len(moves))
+            for name, choose in (("click", click), ("navigate", navigate),
+                                 ("digit", lambda dialog: self.key(dialog, digit))):
+                with self.subTest(moves=len(moves), how=name):
+                    dialog = self.dialog(moves)
+                    self.assertEqual(len(dialog.move_labels), len(moves) + 1)
+                    self.assertTrue(dialog.move_labels[-1].text().startswith(
+                        f"{len(moves) + 1}. Flee"))
+                    choose(dialog)
+                    QTest.qWait(80)
+                    self.assertEqual(dialog.selected_move, FLEE_CHOICE)
+                    self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
 
     def test_first_selection_wins_during_deferred_close(self):
         dialog = self.dialog()
@@ -208,7 +232,7 @@ class MoveSelectionTests(unittest.TestCase):
         # test_invalid_number_does_not_close_dialog.
         dialog = self.dialog()
         shortcuts = dialog.findChildren(QShortcut)
-        self.assertEqual([s.key().toString() for s in shortcuts], ["1", "2", "3", "4"])
+        self.assertEqual([s.key().toString() for s in shortcuts], ["1", "2", "3", "4", "5"])
         shortcuts[1].activated.emit()
         QTest.qWait(20)
         self.assertEqual(dialog.selected_move, "growl")

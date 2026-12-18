@@ -1,11 +1,16 @@
 import copy
 import random
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from .services import services
 from .events import events
-from .functions.encounter_functions import handle_enemy_faint, handle_main_pokemon_faint
+from .ui_port import FLEE_CHOICE
+from .functions.encounter_functions import (
+    handle_enemy_faint,
+    handle_main_pokemon_faint,
+    new_pokemon,
+)
 from .functions.badges_functions import (
     handle_review_count_achievement,
     check_for_badge,
@@ -26,6 +31,7 @@ from .utils import (
 )
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
+    locked_in_moves,
     pending_two_turn_moves,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
@@ -38,6 +44,12 @@ from .functions.hp_recovery import (
 )
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
+from .functions.condition_evolutions import (
+    flush_unsaved_move_uses,
+    move_use_evolution_due,
+    record_move_use,
+    tracked_move,
+)
 from .pyobj.error_handler import show_warning_with_traceback
 
 # Shared game state used as bare module globals below. core.bind_runtime_globals()
@@ -311,8 +323,12 @@ def on_review_card(*args):
     """Process a review event and advance the current battle state."""
     global _state
     s = _state
+    # The Pokémon a move-use evolution is due for this turn, if any.
+    move_use_offer = None
 
     try:
+        # Uses a busy database refused on earlier turns.
+        flush_unsaved_move_uses()
         battle_sounds = settings_obj.get("audio.battle_sounds")
 
         ankimon_tracker_obj.cards_battle_round += 1
@@ -415,6 +431,13 @@ def on_review_card(*args):
         if ankimon_tracker_obj.cards_battle_round >= _get_cards_per_round():
             ankimon_tracker_obj.cards_battle_round = 0
             ankimon_tracker_obj.attack_counter = 0
+            # A flee queued from the Ankimon > Game menu takes this turn: the
+            # battle ends with no exp and no capture, and a new wild Pokemon
+            # appears. Not once the enemy has fainted: then the catch/defeat
+            # decision is pending, and resolving it rolls the next encounter.
+            if getattr(ankimon_tracker_obj, "flee_requested", False) and enemy_pokemon.hp > 0:
+                _flee_from_battle()
+                return
             ankimon_tracker_obj.pokemon_encounter += 1
             multiplier = ankimon_tracker_obj.multiplier
             review_grade = ankimon_tracker_obj.last_review_grade
@@ -426,6 +449,10 @@ def on_review_card(*args):
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
             )
+            user_locked, opponent_locked = locked_in_moves(
+                s.new_state, main_pokemon, enemy_pokemon, s.mutator_full_reset
+            )
+            user_forced = user_forced or user_locked
 
             enemy_active = (
                 ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
@@ -433,8 +460,10 @@ def on_review_card(*args):
             enemy_attack = "splash"
             color_move = None
             if enemy_active and (opponent_forced or multiplier < 1):
-                enemy_attack = opponent_forced or random.choice(
-                    enemy_pokemon.attacks or ["splash"]
+                enemy_attack = (
+                    opponent_forced
+                    or opponent_locked
+                    or random.choice(enemy_pokemon.attacks or ["splash"])
                 )
                 color_move = enemy_attack
 
@@ -466,6 +495,9 @@ def on_review_card(*args):
                         user_attack = (
                             services.ui.choose_move(main_pokemon.attacks) or user_attack
                         )
+                        if user_attack == FLEE_CHOICE:
+                            _flee_from_battle()
+                            return
                 color_move = user_attack
 
             color = "#F0B27A"
@@ -483,6 +515,7 @@ def on_review_card(*args):
                 s.mutator_full_reset,
                 s.new_state,
                 review_grade,
+                track_move=tracked_move(main_pokemon.id),
             )
 
             battle_info = results[0]
@@ -513,6 +546,21 @@ def on_review_card(*args):
             if true_dmg_from_user_move < 0:
                 heals_to_opponent += abs(true_dmg_from_user_move)
                 true_dmg_from_user_move = 0
+
+            # Count a landed use toward a move-use evolution (e.g. Stantler ->
+            # Wyrdeer). Offer it on the use that completes it, and again at the
+            # start of each battle while it stays due (say, until the player
+            # travels to the required region).
+            if record_move_use(main_pokemon, battle_info) or (
+                ankimon_tracker_obj.pokemon_encounter == 1
+                and move_use_evolution_due(main_pokemon)
+            ):
+                move_use_offer = _MoveUseOffer(
+                    main_pokemon.individual_id,
+                    main_pokemon.id,
+                    main_pokemon.level,
+                    getattr(main_pokemon, "gender", None),
+                )
 
             main_pokemon.hp = s.new_state.user.active.hp
             main_pokemon.current_hp = s.new_state.user.active.hp
@@ -784,7 +832,83 @@ def on_review_card(*args):
                 )
             except RuntimeError:
                 pass
+
+        if move_use_offer is not None:
+            _offer_move_use_evolution(move_use_offer)
     except Exception as e:
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
+        )
+
+
+def _flee_from_battle():
+    """End the wild battle without exp or capture and roll a new encounter."""
+    fled_from = enemy_pokemon.name
+    name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
+    ankimon_tracker_obj.general_card_count_for_battle = 0
+    events.emit("flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level)
+    test_window = services.test_window
+    new_pokemon(
+        enemy_pokemon,
+        test_window if is_alive(test_window) else None,
+        ankimon_tracker_obj,
+        reviewer_obj,
+        update_hud=True,
+    )
+    tooltipWithColour(
+        services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
+    )
+
+
+class _MoveUseOffer(NamedTuple):
+    """The Pokémon a move-use evolution became due for, as it was that turn."""
+
+    individual_id: str
+    id: int
+    level: int
+    gender: Optional[str]
+
+
+def _offer_move_use_evolution(offer):
+    """Offer the evolution to the Pokémon that earned it this turn.
+
+    A faint or a reward this turn can switch the active companion, so the offer
+    goes to the individual that made the use, wherever it now is. A level-up of
+    that individual this turn has already run the evolution check, and an
+    evolution has changed its species; either way there is nothing to offer.
+    """
+    from .functions.pokedex_functions import check_evolution_for_pokemon, safe_int
+
+    if getattr(main_pokemon, "individual_id", None) == offer.individual_id:
+        pokemon = main_pokemon
+        species, level = pokemon.id, pokemon.level
+        everstone = pokemon.everstone
+        rejected = getattr(pokemon, "evolution_rejected", False)
+        name = pokemon.name
+    else:
+        record = services.db.get_pokemon(offer.individual_id)
+        if not record:
+            return
+        species, level = record.get("id"), record.get("level")
+        everstone = record.get("everstone", False)
+        rejected = record.get("evolution_rejected", False)
+        name = record.get("name")
+    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
+        return
+    evo_id = check_evolution_for_pokemon(
+        offer.individual_id,
+        offer.id,
+        offer.level,
+        services.ui.get_evolution_window(),
+        everstone,
+        rejected,
+        gender=offer.gender,
+    )
+    if evo_id is not None:
+        events.emit(
+            "evolution_offered",
+            pokemon=name,
+            individual_id=offer.individual_id,
+            trigger="move_use",
+            evo_id=evo_id,
         )

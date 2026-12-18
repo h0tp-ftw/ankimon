@@ -124,7 +124,13 @@ def MainPokemon(
     # --- Now proceed to set the new mainpokemon as before ---
     pokemon_id = pokemon_data.get("id")
     pokemon_name = search_pokedex_by_id(pokemon_id)
-    base_stats = search_pokedex(pokemon_name, "baseStats")
+    if not pokemon_name or pokemon_name == "Pokémon not found":
+        pokemon_name = pokemon_data.get("name") or pokemon_name
+    base_stats = PokemonObject.sanitize_base_stats(
+        search_pokedex(pokemon_name, "baseStats")
+    )
+    if base_stats is None:
+        base_stats = PokemonObject.sanitize_base_stats(pokemon_data.get("base_stats"))
     # HP: hand the constructor the PERSISTED value and let PokemonObject
     # normalize it. Passing a freshly computed max-HP stat here (the old
     # behaviour) silently full-healed the incoming main and, via
@@ -164,6 +170,7 @@ def MainPokemon(
         nickname=pokemon_data.get("nickname", ""),
         # Add common extra fields if constructor supports them
         friendship=pokemon_data.get("friendship", 0),
+        evo_condition=pokemon_data.get("evo_condition"),
         pokemon_defeated=pokemon_data.get("pokemon_defeated", 0),
         everstone=pokemon_data.get("everstone", False),
         evolution_rejected=pokemon_data.get("evolution_rejected", False),

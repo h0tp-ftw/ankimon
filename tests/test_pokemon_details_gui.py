@@ -166,6 +166,7 @@ def details(qapp, tmp_path):
         "Ankimon.functions.pokedex_functions",
         "Ankimon.functions.pokemon_functions",
         "Ankimon.functions.friendship_evolution",
+        "Ankimon.functions.condition_evolutions",
         "Ankimon.functions.gui_functions",
         "Ankimon.functions.sprite_functions",
         "Ankimon.gui_entities",
@@ -456,6 +457,33 @@ def test_split_returns_components_and_freshly_computed_stats(details):
     }
 
 
+@pytest.mark.parametrize(
+    ("source_size", "display_size"),
+    [((40, 80), (75, 150)), ((80, 40), (150, 75)), ((80, 80), (150, 150))],
+)
+def test_png_sprite_fits_details_label(
+    details, tmp_path, monkeypatch, source_size, display_size
+):
+    from PyQt6.QtGui import QPixmap
+    from PyQt6.QtWidgets import QLabel
+
+    path = tmp_path / "sprite.png"
+    sprite = QPixmap(*source_size)
+    sprite.fill()
+    assert sprite.save(str(path))
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
+    header.adjustSize()
+    (label,) = [
+        label for label in header.findChildren(QLabel) if not label.pixmap().isNull()
+    ]
+    pixmap = label.pixmap()
+    assert (pixmap.width(), pixmap.height()) == display_size
+    assert pixmap.width() <= label.contentsRect().width()
+    assert pixmap.height() <= label.contentsRect().height()
+
+
 def test_stats_dict_tolerates_missing_iv_ev_keys(details):
     # Persisted records may predate full IV/EV dicts: missing keys default to 0
     # instead of raising KeyError (which the error-handler stub would surface
@@ -568,6 +596,39 @@ def test_status_text_requirement_line_is_shown_when_not_ready(details):
     )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("40 friendship to evolve into Raichu" in t for t in _labels(header))
+
+
+def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
+    from PyQt6.QtWidgets import QLabel
+
+    seen = {}
+
+    def readiness(pokemon):
+        seen["evo_condition"] = pokemon["evo_condition"]
+        text = "Need to land Psyshield Bash 8 more times to evolve"
+        return {
+            **_NOT_READY,
+            "evolvable": True,
+            "method": "level",
+            "status_text": text,
+            "move_use_progress": True,
+        }
+
+    details.evolution_readiness = readiness
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(id=234, name="stantler", evo_condition=12)
+    )
+
+    assert seen["evo_condition"] == 12
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
+        header
+    )
+    evolution_label = next(
+        label
+        for label in header.findChildren(QLabel)
+        if "Need to land Psyshield Bash" in label.text()
+    )
+    assert "#008000" in evolution_label.styleSheet()
 
 
 @pytest.mark.parametrize(

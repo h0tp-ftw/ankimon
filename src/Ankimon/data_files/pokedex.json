@@ -41635,6 +41635,8 @@
     "prevo": "Stantler",
     "evoType": "levelMove",
     "evoMove": "Psyshield Bash",
+    "evoMoveUses": 20,
+    "evoRegion": "Hisui",
     "eggGroups": [
       "Field"
     ],

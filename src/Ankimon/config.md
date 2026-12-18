@@ -87,6 +87,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_hp_text` [true/false]: Current and maximum HP.
 - `gui.hud_pokemon_id` [true/false]: Pokédex number.
 - `gui.hud_pokemon_gen` [true/false]: Generation.
+- `gui.hud_pokemon_gender` [true/false]: Gender symbol (♂/♀) next to the name. Genderless Pokémon show nothing.
 - `gui.hud_pokemon_lvl` [true/false]: Level.
 - `gui.hud_pokemon_name` [true/false]: Pokémon names.
 - `gui.hud_enemy_shiny_indicator` [true/false]: A star for shiny wild Pokémon.

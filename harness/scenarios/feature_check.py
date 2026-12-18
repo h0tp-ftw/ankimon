@@ -239,8 +239,67 @@ def check_update_dialog_git_mode(d, app, db, pc, pool):
     return ("update_dialog (git checkout mode)", not problems, "; ".join(problems) or "3 checkout states OK")
 
 
+def check_flee_from_game_menu(d, app, db, pc, pool):
+    """The Ankimon > Game menu's "Flee" entry: clicking it queues a flee (and
+    ticks the entry); the next battle turn ends the battle with no exp and no
+    capture, rolls a new wild encounter and unticks the entry. Anki's own More
+    menu no longer carries it."""
+    from PyQt6.QtWidgets import QMenu
+    from Ankimon import menu_buttons
+
+    s = d.services
+    d.encounter()
+    s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = max(1, s.enemy_pokemon.max_hp)
+    s.settings.set("battle.cards_per_round", 2)
+    s.tracker.cards_battle_round = 0
+    token = getattr(s.enemy_pokemon, "_ankimon_encounter_token", None)
+    count, xp = db.get_pokemon_count(), s.main_pokemon.xp
+
+    more = QMenu()
+    d.gui_hooks.reviewer_will_show_context_menu(None, more)   # Anki builds "More" this way
+    in_more = any(a.text().startswith("Flee") for a in more.actions())
+    game_menu = menu_buttons.game_menu
+    flee = [a for a in game_menu.actions() if a.text().startswith("Flee")]
+    if len(flee) != 1 or in_more:
+        return ("flee_from_game_menu", False, "in More=%s, Game entries=%r"
+                % (in_more, [a.text() for a in game_menu.actions()]))
+    flee = flee[0]
+
+    def ticked():
+        game_menu.aboutToShow.emit()   # what opening the menu does
+        return flee.isChecked()
+
+    # A fainted enemy can't be fled from: nothing is queued or ticked.
+    hp = s.enemy_pokemon.hp
+    s.enemy_pokemon.hp = 0
+    flee.trigger()
+    refused = not s.tracker.flee_requested and not flee.isChecked()
+    s.enemy_pokemon.hp = hp
+
+    # Click, click again to cancel, click once more to queue it for real.
+    flee.trigger()
+    queued = s.tracker.flee_requested and ticked()
+    flee.trigger()
+    cancelled = not s.tracker.flee_requested and not ticked()
+    flee.trigger()
+    app.processEvents()
+
+    first = [e["type"] for e in d.answer("good")]    # not a battle turn yet
+    second = [e["type"] for e in d.answer("good")]   # completes the round -> flee
+    app.processEvents()
+    new_encounter = getattr(s.enemy_pokemon, "_ankimon_encounter_token", None) is not token
+    ok = (refused and queued and cancelled and not ticked()
+          and "flee" not in first and "flee" in second and "battle" not in second
+          and new_encounter and not s.tracker.flee_requested
+          and db.get_pokemon_count() == count and s.main_pokemon.xp == xp)
+    return ("flee_from_game_menu", ok,
+            "refused_on_faint=%s queued=%s cancelled=%s turn1=%s turn2=%s new_encounter=%s caught %d->%d xp %s->%s"
+            % (refused, queued, cancelled, "flee" in first, "flee" in second, new_encounter,
+               count, db.get_pokemon_count(), xp, s.main_pokemon.xp))
+
+
 CHECKS = [check_rename, check_make_favorite, check_catch_grows_collection, check_update_channel,
-          check_update_dialog_git_mode]
+          check_update_dialog_git_mode, check_flee_from_game_menu]
 
 
 def _boot():
