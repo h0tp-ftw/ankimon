@@ -320,6 +320,60 @@ class TestWindow(QWidget):
             painter.setPen(self._BOX_INK)
             painter.drawText(int(x), int(y), text)
 
+    def _fit_mariomon_hud_name(self, painter, base_name, shiny, gsym, max_width):
+        """Choose scale (2 then 1, then ellipsis) so name+gender fits before Lv."""
+        glyphs = self._get_mariomon_font().get("glyphs", {})
+        shiny_suffix = " 🌠 " if shiny else ""
+        # Use a temporary tighter font when a fallback (non-bitmap glyph) string overflows.
+        base_font = painter.font()
+        pt_size = base_font.pointSize()
+
+        def _measure_piece(text, scale):
+            if glyphs and all(ch in glyphs for ch in text):
+                return self._measure_mariomon_text(text, scale=scale)
+            return painter.fontMetrics().horizontalAdvance(text)
+
+        def _total_width(name_txt, scale):
+            w = _measure_piece(name_txt, scale)
+            if gsym:
+                w += 2 + _measure_piece(gsym, scale)
+            return w
+
+        full_text = f"{base_name}{shiny_suffix}"
+        if _total_width(full_text, 2) <= max_width:
+            return full_text, 2, None
+        if glyphs and all(ch in glyphs for ch in (full_text + gsym)):
+            if _total_width(full_text, 1) <= max_width:
+                return full_text, 1, None
+        elif pt_size > 14:
+            # Halve custom Qt font point size (~scale 2 -> 1) before truncating.
+            small_font = QFont(base_font)
+            small_font.setPointSize(max(10, pt_size // 2))
+            painter.setFont(small_font)
+            try:
+                if _total_width(full_text, 1) <= max_width:
+                    return full_text, 1, small_font
+            finally:
+                painter.setFont(base_font)
+
+        # Still too wide at smaller scale: trim base_name cleanly with "..."
+        ellipsis = "..."
+        use_font = None
+        if not (glyphs and all(ch in glyphs for ch in (full_text + gsym))) and pt_size > 14:
+            use_font = QFont(base_font)
+            use_font.setPointSize(max(10, pt_size // 2))
+            painter.setFont(use_font)
+        try:
+            for trim in range(len(base_name), -1, -1):
+                head = base_name[:trim].rstrip()
+                cand = f"{head}{ellipsis}{shiny_suffix}" if trim < len(base_name) else full_text
+                if _total_width(cand, 1) <= max_width or trim == 0:
+                    return cand, 1, use_font
+        finally:
+            if use_font is not None:
+                painter.setFont(base_font)
+        return full_text, 1, use_font
+
     def _draw_hud_labels(self, painter, enemy_hp, enemy_max_hp, main_hp, main_max_hp):
         lang = int(self.settings_obj.get("misc.language"))
         is_mariomon = self._is_mariomon_battlescene()
@@ -328,29 +382,39 @@ class TestWindow(QWidget):
 
         painter.setFont(custom_font)
 
-        enemy_name = self._get_display_name(self.enemy_pokemon)
-        main_name = self._get_display_name(self.main_pokemon)
-
-        if self.enemy_pokemon.shiny:
-            enemy_name += " 🌠 "
-
-        if self.main_pokemon.shiny:
-            main_name += " 🌠 "
-
-        self._draw_hud_text(painter, 48, 67, enemy_name)
-        self._draw_hud_text(painter, 326, 200, main_name)
+        enemy_raw_name = self._get_display_name(self.enemy_pokemon)
+        main_raw_name = self._get_display_name(self.main_pokemon)
 
         if is_mariomon:
-            for mon, bx, by, mname in (
-                (self.enemy_pokemon, 48, 67, enemy_name),
-                (self.main_pokemon, 326, 200, main_name),
+            glyphs = self._get_mariomon_font().get("glyphs", {})
+            for mon, bx, by, raw_name, lv_x in (
+                (self.enemy_pokemon, 48, 67, enemy_raw_name, 190),
+                (self.main_pokemon, 326, 200, main_raw_name, 472),
             ):
                 gsym = {"M": "♂", "F": "♀"}.get(getattr(mon, "gender", None), "")
+                max_w = lv_x - bx - 4
+                draw_name, scale, override_font = self._fit_mariomon_hud_name(
+                    painter, raw_name, bool(mon.shiny), gsym, max_w
+                )
+                if override_font is not None:
+                    painter.setFont(override_font)
+                self._draw_mariomon_text(painter, bx, by, draw_name, scale=scale)
                 if gsym:
                     gcol = (65, 205, 255, 255) if gsym == "♂" else (255, 240, 150, 255)
-                    gx = bx + self._measure_mariomon_text(mname) + 2
-                    self._draw_mariomon_text(painter, gx, by, gsym, fg_rgba=gcol)
+                    name_w = (
+                        self._measure_mariomon_text(draw_name, scale=scale)
+                        if (glyphs and all(ch in glyphs for ch in draw_name))
+                        else painter.fontMetrics().horizontalAdvance(draw_name)
+                    )
+                    gx = bx + name_w + 2
+                    self._draw_mariomon_text(painter, gx, by, gsym, fg_rgba=gcol, scale=scale)
+                if override_font is not None:
+                    painter.setFont(custom_font)
         else:
+            enemy_name = enemy_raw_name + (" 🌠 " if self.enemy_pokemon.shiny else "")
+            main_name = main_raw_name + (" 🌠 " if self.main_pokemon.shiny else "")
+            self._draw_hud_text(painter, 48, 67, enemy_name)
+            self._draw_hud_text(painter, 326, 200, main_name)
             draw_gender_symbols(
                 self.main_pokemon,
                 self.enemy_pokemon,

@@ -1161,7 +1161,14 @@ class UpdateDialog(QDialog):
             try:
                 status = result.get("status")
                 if status == "up_to_date":
-                    self.sprites_status.setText("Sprites are already up to date!")
+                    from .sprite_updater import _maybe_repair_mariomon_sprites_after_update
+
+                    started_mariomon = _maybe_repair_mariomon_sprites_after_update(dest_dir)
+                    self.sprites_status.setText(
+                        "Base sprites are up to date; installing missing Mariomon sprites in the background."
+                        if started_mariomon
+                        else "Sprites are already up to date!"
+                    )
                     self.sprites_progress.setValue(100)
                     self.sprites_progress.setVisible(True)
                 elif status == "error":
@@ -1240,6 +1247,14 @@ class UpdateDialog(QDialog):
                                 )
                                 if manifest_path.exists():
                                     manifest_path.unlink()
+                            except Exception:
+                                pass
+                            try:
+                                from .sprite_updater import (
+                                    _maybe_repair_mariomon_sprites_after_update,
+                                )
+
+                                _maybe_repair_mariomon_sprites_after_update(dest_dir)
                             except Exception:
                                 pass
                             self.sprites_status.setText("Update complete! " + message)

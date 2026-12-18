@@ -199,7 +199,14 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # Version 6 applies Endure to every direct strike after review scaling.
 # Version 7 marks the branches in which the player's tracked move connects.
 # Version 8 marks them for the opponent's tracked move too.
-_DAMAGE_WRAPPER_VERSION = 8
+# Version 9 records uncapped raw damage for Uproot Disguise multi-hit splits.
+_DAMAGE_WRAPPER_VERSION = 9
+
+
+if not hasattr(instruction_generator, "_ankimon_disguise_tl"):
+    import threading as _threading
+
+    instruction_generator._ankimon_disguise_tl = _threading.local()
 
 
 def _damage_wrapper_version(fn):
@@ -338,6 +345,21 @@ if (
         # (flinch, sleep, freeze, paralysis) arrives frozen and stays so.
         if tracked and damage is not None:
             _mark_unfrozen(results, hit_marker)
+        disguise_tl = getattr(instruction_generator, "_ankimon_disguise_tl", None)
+        target_def = (
+            getattr(disguise_tl, "defender", None)
+            if disguise_tl is not None
+            else None
+        )
+        if target_def is not None and defender == target_def and damage and damage > 0:
+            for branch in results:
+                if any(
+                    instr[0] == constants.MUTATOR_DAMAGE
+                    and instr[1] == defender
+                    and instr[2] > 0
+                    for instr in branch.instructions
+                ):
+                    branch.instructions.append(("_ankimon_disguise_raw_dmg", damage))
         return results
 
     _wrapped_get_instructions_from_damage._ankimon_review_wrapped = True
@@ -845,7 +867,8 @@ def _install_mariomon_form_abilities():
             defending_pokemon,
         ):
             if (
-                defending_pokemon.status == constants.SLEEP
+                getattr(attacking_pokemon, "id", None) == "antasma"
+                and defending_pokemon.status == constants.SLEEP
                 and defending_pokemon.hp > 0
                 and defending_pokemon.ability != "magicguard"
             ):
@@ -912,20 +935,19 @@ def _install_mariomon_form_abilities():
             first_move,
             instructions,
         ):
-            outcomes = resolve_move(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
             if (
                 attacking_move.get(constants.CATEGORY)
                 not in constants.DAMAGING_CATEGORIES
             ):
-                return outcomes
+                return resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
 
             mutator.apply(instructions.instructions)
             try:
@@ -949,9 +971,16 @@ def _install_mariomon_form_abilities():
                 mutator.reverse(instructions.instructions)
 
             if not can_bust:
-                return outcomes
+                return resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
 
-            prefix_len = len(instructions.instructions)
             multihit = attacking_move.get("multihit")
             if isinstance(multihit, int) and multihit >= 2:
                 hit_count = multihit
@@ -959,6 +988,30 @@ def _install_mariomon_form_abilities():
                 hit_count = max(2, int(multihit[0]))
             else:
                 hit_count = 1
+
+            disguise_tl = instruction_generator._ankimon_disguise_tl
+            prev_defender = getattr(disguise_tl, "defender", None)
+            # Only tag multihit moves that do not pivot via switch-out, since
+            # get_best_switch_pokemon applies instructions directly.
+            capture_raw = (
+                hit_count >= 2
+                and attacking_move.get(constants.ID) not in constants.SWITCH_OUT_MOVES
+            )
+            disguise_tl.defender = defender if capture_raw else None
+            try:
+                outcomes = resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
+            finally:
+                disguise_tl.defender = prev_defender
+
+            prefix_len = len(instructions.instructions)
             blocked_defender_mutators = (
                 {constants.MUTATOR_DAMAGE}
                 if hit_count >= 2
@@ -978,6 +1031,14 @@ def _install_mariomon_form_abilities():
             disguise_outcomes = []
             for outcome in outcomes:
                 post = outcome.instructions[prefix_len:]
+                raw_dmg = next(
+                    (
+                        instr[1]
+                        for instr in post
+                        if instr[0] == "_ankimon_disguise_raw_dmg"
+                    ),
+                    None,
+                )
                 blocked_dmg = sum(
                     instr[2]
                     for instr in post
@@ -986,13 +1047,24 @@ def _install_mariomon_form_abilities():
                     and instr[2] > 0
                 )
                 if blocked_dmg <= 0:
+                    if raw_dmg is not None:
+                        outcome = TransposeInstruction(
+                            outcome.percentage,
+                            [
+                                instr
+                                for instr in outcome.instructions
+                                if instr[0] != "_ankimon_disguise_raw_dmg"
+                            ],
+                            outcome.frozen,
+                        )
                     patched.append(outcome)
                     continue
 
+                uncapped_dmg = raw_dmg if raw_dmg is not None else blocked_dmg
                 follow_up_dmg = (
                     min(
                         max(0, def_hp - chip),
-                        max(1, int(blocked_dmg * (hit_count - 1) / hit_count)),
+                        max(1, int(uncapped_dmg * (hit_count - 1) / hit_count)),
                     )
                     if hit_count >= 2
                     else 0
@@ -1012,6 +1084,8 @@ def _install_mariomon_form_abilities():
 
                 kept_post = []
                 for instr in post:
+                    if instr[0] == "_ankimon_disguise_raw_dmg":
+                        continue
                     if (
                         len(instr) >= 2
                         and instr[1] == defender
@@ -2478,6 +2552,15 @@ def sync_active_pokemon_stats(state, main_pokemon):
     else:
         active.maxhp = main_pokemon.max_hp
     active.hp = min(active.hp, active.maxhp)
+    try:
+        cap = int(active.maxhp)
+        live_hp = int(main_pokemon.current_hp)
+        if live_hp > cap:
+            main_pokemon.hp = main_pokemon.current_hp = cap
+        if getattr(main_pokemon, "battle_max_hp", None) and int(main_pokemon.current_hp) >= cap:
+            main_pokemon._battle_hp_regen_at = None
+    except (TypeError, ValueError, OverflowError):
+        pass
     active.level = main_pokemon.level
     active.nature = main_pokemon.nature
     active.evs = new_evs

@@ -955,6 +955,13 @@ class UpdateManagerBridge(QObject):
             )
             self._sprite_check_up_to_date = result.get("status") == "up_to_date"
             _sprite_check_up_to_date = self._sprite_check_up_to_date
+            if self._sprite_check_up_to_date:
+                try:
+                    from .sprite_updater import _maybe_repair_mariomon_sprites_after_update
+
+                    _maybe_repair_mariomon_sprites_after_update(dest_dir)
+                except Exception:
+                    pass
             self._send("onSpritesChecked", result)
 
         def failed(error):
@@ -1050,6 +1057,12 @@ class UpdateManagerBridge(QObject):
                     manifest_path.unlink()
             except OSError as error:
                 self._report_code_error(error)
+            try:
+                from .sprite_updater import _maybe_repair_mariomon_sprites_after_update
+
+                _maybe_repair_mariomon_sprites_after_update(Path(user_path_sprites))
+            except Exception:
+                pass
             self._sprite_diff = None
         try:
             self._send(

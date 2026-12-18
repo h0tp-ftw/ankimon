@@ -356,6 +356,15 @@ def _run(tmp_path: Path) -> int:
         assert move_dlg.current_selection == 0
         move_dlg.close()
 
+        from PyQt6.QtGui import QPainter as _QPainter, QPixmap as _QPixmap
+        _hud_pix = _QPixmap(600, 360)
+        _hud_p = _QPainter(_hud_pix)
+        try:
+            _fit_n, _fit_s, _ = ts._fit_mariomon_hud_name(_hud_p, "Horned Ant Trooper", False, "♂", 138)
+            assert _fit_s == 1 and ts._measure_mariomon_text(_fit_n, scale=_fit_s) + 2 + ts._measure_mariomon_text("♂", scale=_fit_s) <= 138
+        finally:
+            _hud_p.end()
+
         # 6. AnkiDex: verify Mariomon tab renders Mariomon entries and excludes vanilla
         window.load_screen(SCREEN_ANKIDEX)
         _capture_js_errors()

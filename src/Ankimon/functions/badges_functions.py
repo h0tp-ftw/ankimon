@@ -16,11 +16,64 @@ def get_badge_sprite_path(badge_num):
     return user_icon
 
 
+_MARIOMON_LEGENDARY_IDS = frozenset({20146, 20147, 20148, 20149, 20150, 20151, 20152})
+
+
+def reconcile_mariomon_badges(achievements=None, db=None):
+    """Award missing Mariomon badges (201/202) from committed catch history."""
+    db = db or services.db
+    if db is None:
+        return achievements
+    get_caught = getattr(db, "get_caught_ids", None)
+    if not callable(get_caught):
+        return achievements
+    try:
+        raw_ids = get_caught() or ()
+        caught_ids = set()
+        for pid in raw_ids:
+            try:
+                caught_ids.add(int(pid))
+            except (TypeError, ValueError):
+                continue
+    except Exception:
+        return achievements
+
+    needs_201 = any(20001 <= pid <= 20162 for pid in caught_ids)
+    needs_202 = bool(caught_ids & _MARIOMON_LEGENDARY_IDS)
+    if not needs_201 and not needs_202:
+        return achievements
+
+    target_ach = achievements
+    if target_ach is None:
+        existing = services.achievements
+        if isinstance(existing, dict):
+            target_ach = existing
+        else:
+            target_ach = {}
+            try:
+                if db.is_migrated():
+                    for b in db.get_all_badges():
+                        if b.get("achieved") in [True, 1, "true", "True"]:
+                            target_ach[str(b["badge_id"])] = True
+            except Exception:
+                pass
+
+    if needs_201 and not check_for_badge(target_ach, 201):
+        target_ach = receive_badge(201, target_ach)
+    if needs_202 and not check_for_badge(target_ach, 202):
+        target_ach = receive_badge(202, target_ach)
+    return achievements if achievements is None else target_ach
+
+
 def get_achieved_badges() -> List[int]:
     """Gets list of achieved badge IDs from the database."""
     db = services.db
     
     if db.is_migrated():
+        try:
+            reconcile_mariomon_badges(services.achievements, db=db)
+        except Exception:
+            pass
         badges = db.get_all_badges()
         # Filter for only achieved badges
         return [int(b["badge_id"]) for b in badges if b.get("achieved") in [True, 1, "true", "True"]]
@@ -38,6 +91,7 @@ def populate_achievements_from_badges(achievements):
     try:
         for badge_num in get_achieved_badges():
             achievements[str(badge_num)] = True
+        reconcile_mariomon_badges(achievements)
     except Exception:
         pass
     return achievements

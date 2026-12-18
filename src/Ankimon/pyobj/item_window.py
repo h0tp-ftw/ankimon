@@ -1165,6 +1165,8 @@ class ItemWindow(QWidget):
         self.main_pokemon.hp = healed_hp
         self.main_pokemon.current_hp = healed_hp
         self.main_pokemon.max_hp = max_hp
+        if healed_hp >= effective_max_hp:
+            self.main_pokemon._battle_hp_regen_at = None
 
         # Keep an ongoing encounter's engine state aligned with the committed heal.
         try:

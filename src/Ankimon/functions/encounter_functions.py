@@ -38,7 +38,11 @@ from ..functions.friendship_evolution import (
 )
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..functions.trainer_functions import xp_share_gain_exp
-from ..functions.badges_functions import check_for_badge, receive_badge
+from ..functions.badges_functions import (
+    check_for_badge,
+    receive_badge,
+    reconcile_mariomon_badges,
+)
 from ..functions.drawing_utils import tooltipWithColour
 from ..move_names import format_move_name
 from ..utils import (
@@ -2081,6 +2085,7 @@ def save_caught_pokemon(
                 achievements, 202
             ):
                 achievements = receive_badge(202, achievements)
+        achievements = reconcile_mariomon_badges(achievements, db=db)
 
     try:
         from ..singletons import notify_stats_changed

@@ -321,8 +321,17 @@ def test_encounter_toggle_sprites_and_credits():
     finally:
         encounter_functions.settings_obj = orig_settings
 
-    # Opt-in full-pack validation: missing sentinel fails loudly instead of silently skipping
+    # Opt-in full-pack validation: check every manifest path in the installed pack
     if os.environ.get("ANKIMON_VALIDATE_MARIOMON_PACK") == "1":
+        from Ankimon.pyobj.sprite_updater import _mariomon_sprite_paths
+
+        missing_paths = [
+            rel for rel in _mariomon_sprite_paths() if not (SPRITES_DIR / rel).is_file()
+        ]
+        assert not missing_paths, (
+            f"Missing {len(missing_paths)} Mariomon assets in {SPRITES_DIR}: "
+            f"{missing_paths[:10]}"
+        )
         assert (SPRITES_DIR / "front_default" / "20001.png").is_file()
         assert (SPRITES_DIR / "front_default" / "female" / "20099.png").is_file()
         assert (SPRITES_DIR / "front_default" / "shiny" / "20162.png").is_file()
@@ -3810,6 +3819,229 @@ def test_coderabbit_pr1105_fixes():
     _with_clean_modules(_run)
 
 
+def test_coderabbit_round2_fixes():
+    """Regression coverage for CodeRabbit round-2 findings on PR #1105."""
+    import importlib
+    from collections import defaultdict
+    from unittest.mock import patch
+
+    def _run():
+        _ensure_mock_ankimon_env()
+        _install_web_shell_stubs(mock_pokemon_obj=False, mock_starter_window=False)
+
+        # 1. Ankidex retained Mariomon chains must not gate completion on mariomonEnabled
+        ankidex_js = (ANKIMON_DIR / "ankidex" / "ankidex.js").read_text("utf-8")
+        assert "state.mariomonEnabled && (MARIOMON_APEX_IDS" not in ankidex_js
+        assert "state.mariomonEnabled && MARIOMON_APEX_IDS" not in ankidex_js
+        assert "MARIOMON_TARGET_IDS.has(id)" in ankidex_js
+
+        # 2. Bad Dreams handler only applies to Antasma, leaving Darkrai unchanged
+        hooks_mod = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+        hooks_mod._install_mariomon_form_abilities()
+        from Ankimon.poke_engine import constants as pe_const
+        from Ankimon.poke_engine.objects import Pokemon as PE_Mon, Side as PE_Side, State as PE_State
+        from Ankimon.poke_engine.special_effects.abilities.end_of_turn import ability_end_of_turn
+
+        darkrai = PE_Mon("darkrai", 50, ["dark"], 145, 145, "baddreams", None, 90, 90, 135, 90, 125, "serious", (0,) * 6)
+        sleep_target = PE_Mon("goomba", 50, ["normal"], 160, 160, "runaway", None, 80, 80, 80, 80, 80, "serious", (0,) * 6, status=pe_const.SLEEP)
+        st_dark = PE_State(PE_Side(darkrai, {}, (0, None), defaultdict(int), (0, None)), PE_Side(sleep_target, {}, (0, None), defaultdict(int), (0, None)), None, None, False)
+        assert ability_end_of_turn("baddreams", st_dark, pe_const.USER, darkrai, pe_const.OPPONENT, sleep_target) is None
+        antasma = PE_Mon("antasma", 50, ["dark"], 150, 150, "baddreams", None, 60, 70, 120, 70, 110, "serious", (0,) * 6)
+        st_ant = PE_State(PE_Side(antasma, {}, (0, None), defaultdict(int), (0, None)), PE_Side(sleep_target, {}, (0, None), defaultdict(int), (0, None)), None, None, False)
+        assert ability_end_of_turn("baddreams", st_ant, pe_const.USER, antasma, pe_const.OPPONENT, sleep_target) == (pe_const.MUTATOR_DAMAGE, pe_const.OPPONENT, 20)
+
+        # 3. Uproot Disguise multi-hit uses uncapped raw aggregate damage (KO at 100/160 HP)
+        from Ankimon.poke_engine.find_state_instructions import get_state_instructions_from_move
+        from Ankimon.poke_engine.objects import StateMutator, TransposeInstruction
+
+        bb_atk = PE_Mon("pidgeot", 50, ["normal", "flying"], 150, 150, "beastboost", None, 220, 80, 70, 70, 100, "serious", (0,) * 6, moves=[{"id": "dualwingbeat"}])
+        hurt_uproot = PE_Mon("uproot", 50, ["grass", "dark"], 100, 160, "disguise", None, 90, 90, 80, 90, 80, "serious", (0,) * 6, moves=[{"id": "tackle"}])
+        st_ko = hooks_mod._AnkimonEngineState(hooks_mod.reset_side(bb_atk), hooks_mod.reset_side(hurt_uproot), None, None, False)
+        dual_mv = {
+            pe_const.ID: "dualwingbeat",
+            pe_const.NAME: "Dual Wingbeat",
+            pe_const.TYPE: "flying",
+            pe_const.CATEGORY: pe_const.PHYSICAL,
+            pe_const.BASE_POWER: 40,
+            pe_const.ACCURACY: 100,
+            pe_const.PP: 10,
+            pe_const.PRIORITY: 0,
+            pe_const.FLAGS: {"contact": 1, "protect": 1, "mirror": 1},
+            pe_const.SECONDARY: None,
+            pe_const.TARGET: "normal",
+            "multihit": 2,
+        }
+        ko_outcomes = get_state_instructions_from_move(
+            StateMutator(st_ko),
+            dual_mv,
+            {"id": "tackle", "category": "physical"},
+            pe_const.USER,
+            pe_const.OPPONENT,
+            True,
+            TransposeInstruction(1.0, [], False),
+        )
+        assert len(ko_outcomes) == 1
+        dmg_taken = sum(
+            i[2] for i in ko_outcomes[0].instructions
+            if i[0] == pe_const.MUTATOR_DAMAGE and i[1] == pe_const.OPPONENT
+        )
+        assert dmg_taken == 100
+        assert (pe_const.MUTATOR_BOOST, pe_const.USER, pe_const.ATTACK, 1) in ko_outcomes[0].instructions
+        ko_mut = StateMutator(st_ko)
+        ko_mut.apply(ko_outcomes[0].instructions)
+        assert st_ko.opponent.active.hp == 0
+        ko_mut.reverse(ko_outcomes[0].instructions)
+
+        # 4. EV reset lowering transformed max HP clamps live PokemonObject HP too
+        from Ankimon.pyobj.pokemon_obj import PokemonObject
+
+        supersonic = PokemonObject(
+            name="Spoiler",
+            gender="M",
+            level=55,
+            id=20161,
+            ability="Chaos Emeralds",
+            type=["Electric"],
+            base_stats={"hp": 70, "atk": 95, "def": 70, "spa": 115, "spd": 80, "spe": 120},
+            ev={"hp": 4, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            iv={"hp": 31, "atk": 31, "def": 31, "spa": 31, "spd": 31, "spe": 31},
+            attacks=["Tackle"],
+            base_experience=200,
+            current_hp=219,
+            growth_rate="medium",
+            individual_id="sp-ev-clamp",
+            shiny=False,
+            captured_date="2026-01-01 00:00:00",
+            tier="Normal",
+        )
+        supersonic.battle_max_hp = 219
+        supersonic.hp = supersonic.current_hp = 219
+        supersonic.battle_form_id = 20162
+        supersonic.battle_form_name = "supersonic"
+        eng_ss = PE_Mon("spoiler", 55, ["electric", "flying"], 219, 219, "chaosemeralds", None, 100, 100, 100, 100, 100, "serious", (4, 0, 0, 0, 0, 0), volatile_status={"powerconstruct_transformed"})
+        st_ss = hooks_mod._AnkimonEngineState(PE_Side(eng_ss, {}, (0, None), defaultdict(int), (0, None)), PE_Side(sleep_target, {}, (0, None), defaultdict(int), (0, None)), None, None, False)
+        st_ss._ankimon_main_individual_id = "sp-ev-clamp"
+        st_ss._ankimon_main_stats = dict(supersonic.stats)
+        supersonic.update_stats(ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0})
+        assert supersonic.current_hp == 219  # EV=4 -> EV=0 kept intrinsic 159 unchanged
+        assert hooks_mod.sync_active_pokemon_stats(st_ss, supersonic) is True
+        assert supersonic.battle_max_hp == 218
+        assert supersonic.current_hp == supersonic.hp == 218
+
+        # 5 & 6. Transformed rest credit stays pending if DB refuses save; healing clears regen clock
+        bl_mod = importlib.import_module("Ankimon.battle_loop")
+        srv_mod = importlib.import_module("Ankimon.services")
+        events_mod = importlib.import_module("Ankimon.events")
+        events_mod.events.clear()
+        events_mod.events.enable()
+        tr_mon = PokemonObject(
+            name="Spoiler",
+            gender="M",
+            level=50,
+            id=20161,
+            ability="Chaos Emeralds",
+            type=["Electric"],
+            base_stats={"hp": 70, "atk": 95, "def": 70, "spa": 115, "spd": 80, "spe": 120},
+            ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            iv={"hp": 31, "atk": 31, "def": 31, "spa": 31, "spd": 31, "spe": 31},
+            attacks=["Tackle"],
+            base_experience=200,
+            current_hp=100,
+            growth_rate="medium",
+            individual_id="sp-rest-pending",
+            shiny=False,
+            captured_date="2026-01-01 00:00:00",
+            tier="Normal",
+        )
+        tr_mon.battle_max_hp = 200
+        tr_mon.hp = tr_mon.current_hp = 100
+        tr_mon._battle_hp_regen_at = 1000.0
+        refusing_db = MagicMock()
+        refusing_db.update_pokemon_current_hp.return_value = False
+        srv_mod.services.db = refusing_db
+        bl_mod._last_rest_credit = None
+        try:
+            with (
+                patch.object(bl_mod, "settings_obj", MagicMock(get=lambda k, d=None: True if k == "battle.hp_regeneration" else d)),
+                patch.object(bl_mod, "logger", MagicMock()),
+                patch.object(bl_mod, "current_timestamp", return_value=5000.0),
+                patch.object(bl_mod, "sync_active_pokemon_hp"),
+            ):
+                bl_mod._credit_rest_to_active(tr_mon, None)
+            assert tr_mon.current_hp == 100
+            assert tr_mon._battle_hp_regen_at == 1000.0
+            assert bl_mod._last_rest_credit is None
+            assert not [e for e in events_mod.events.drain() if e.get("type") == "regen"]
+        finally:
+            events_mod.events.disable()
+
+        # Healing item filling transformed max HP clears _battle_hp_regen_at
+        iw_mod = importlib.import_module("Ankimon.pyobj.item_window")
+        heal_bag = iw_mod.ItemWindow.__new__(iw_mod.ItemWindow)
+        heal_bag.logger = MagicMock()
+        heal_bag.settings_obj = MagicMock(get=lambda k, d=None: d)
+        heal_bag.main_pokemon = tr_mon
+        heal_bag.enemy_pokemon = None
+        heal_bag.achievements = {}
+        heal_bag._refresh_bag = MagicMock()
+        heal_db = MagicMock()
+        heal_db.get_main_pokemon.return_value = tr_mon.to_dict()
+        heal_db.update_pokemon_current_hp.return_value = True
+        heal_db._derived_max_hp.return_value = tr_mon.max_hp
+        heal_db.consume_item_and_save_main_pokemon.return_value = True
+        srv_mod.services.db = heal_db
+        srv_mod.services.reviewer = None
+        tr_mon._battle_hp_regen_at = 1000.0
+        assert heal_bag.Check_Heal_Item("Spoiler", 0, "full-restore", heal_bag.achievements) is True
+        assert tr_mon.current_hp == 200 and tr_mon._battle_hp_regen_at is None
+
+        # 7. Badge reconciliation recovers missed Mariomon badges (201/202) independently of future catches
+        bf_mod = importlib.import_module("Ankimon.functions.badges_functions")
+        rec_db = MagicMock()
+        rec_db.is_migrated.return_value = True
+        rec_db.get_caught_ids.return_value = {25, 20150}
+        rec_db.get_all_badges.return_value = []
+        ach_map = {str(i): False for i in range(1, 69)}
+        bf_mod.reconcile_mariomon_badges(ach_map, db=rec_db)
+        assert ach_map["201"] is True and ach_map["202"] is True
+
+        # 8. Sprite update up_to_date triggers Mariomon installer when assets are missing
+        su_mod = importlib.import_module("Ankimon.pyobj.sprite_updater")
+        srv_mod.services.settings = MagicMock(get=lambda k, d=None: True if k == "misc.mariomon" else d)
+        with (
+            patch.object(su_mod, "has_mariomon_sprites", return_value=False),
+            patch.object(su_mod, "start_mariomon_sprite_download", return_value=True) as mock_dl,
+        ):
+            assert su_mod._maybe_repair_mariomon_sprites_after_update() is True
+            mock_dl.assert_called_once()
+
+        # 9. TestWindow scales long Mariomon names ("Horned Ant Trooper") before Lv label
+        qt_core = sys.modules["PyQt6.QtCore"]
+        orig_qrect = getattr(qt_core, "QRect", None)
+        orig_tw = sys.modules.pop("Ankimon.pyobj.test_window", None)
+        qt_core.QRect = lambda *a, **kw: MagicMock()
+        try:
+            tw_mod = importlib.import_module("Ankimon.pyobj.test_window")
+            tw = tw_mod.TestWindow.__new__(tw_mod.TestWindow)
+            fake_painter = MagicMock()
+            fake_painter.font.return_value = MagicMock(pointSize=lambda: 15)
+            draw_name, scale, _ = tw._fit_mariomon_hud_name(fake_painter, "Horned Ant Trooper", False, "♂", 138)
+            assert scale == 1 and tw._measure_mariomon_text(draw_name, scale=scale) + 2 + tw._measure_mariomon_text("♂", scale=scale) <= 138
+            trim_name, trim_scale, _ = tw._fit_mariomon_hud_name(fake_painter, "SuperUltraLongMariomonName12345", False, "♀", 138)
+            assert trim_scale == 1 and trim_name.endswith("...")
+            assert tw._measure_mariomon_text(trim_name, scale=1) + 2 + tw._measure_mariomon_text("♀", scale=1) <= 138
+        finally:
+            if orig_qrect is None:
+                delattr(qt_core, "QRect")
+            else:
+                qt_core.QRect = orig_qrect
+            sys.modules.pop("Ankimon.pyobj.test_window", None)
+            if orig_tw is not None:
+                sys.modules["Ankimon.pyobj.test_window"] = orig_tw
+
+    _with_clean_modules(_run)
+
+
 if __name__ == "__main__":
     for _fn in (
         test_default_flag_and_schema,
@@ -3843,6 +4075,7 @@ if __name__ == "__main__":
         test_coderabbit_ui_starter_ankidex_and_simulator_fixes,
         test_mariomon_type_badges_in_ankidex_and_pc_box,
         test_coderabbit_pr1105_fixes,
+        test_coderabbit_round2_fixes,
     ):
         _with_clean_modules(_fn)
     print("ALL MARIOMON INTEGRATION TESTS PASSED")

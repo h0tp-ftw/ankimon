@@ -277,10 +277,17 @@ class SpriteUpdateDialog(QDialog):
     def on_diff_finished(self, result):
         status = result.get("status")
         if status == "up_to_date":
+            started_mariomon = _maybe_repair_mariomon_sprites_after_update(
+                self.dest_dir
+            )
             if self.silent_on_up_to_date:
                 self.accept()
             else:
-                self.status_label.setText("Sprites are already up to date!")
+                self.status_label.setText(
+                    "Base sprites are up to date; installing missing Mariomon sprites in the background."
+                    if started_mariomon
+                    else "Sprites are already up to date!"
+                )
                 self.cancel_button.setText("Close")
                 self.progress_bar.setValue(100)
         elif status == "error":
@@ -398,6 +405,7 @@ class SpriteUpdateDialog(QDialog):
                     manifest_path.unlink()
             except Exception:
                 pass
+            _maybe_repair_mariomon_sprites_after_update(self.dest_dir)
             QMessageBox.information(self, "Update Complete", message)
             self.accept()
         else:
@@ -636,11 +644,17 @@ def trigger_sprites_update_check(parent=None, silent=False):
             )
             dialog.exec()
         elif status == "up_to_date":
+            started_mariomon = _maybe_repair_mariomon_sprites_after_update(dest_dir)
             if not silent:
+                msg = (
+                    "Base sprites are already up to date; installing missing Mariomon sprites in the background."
+                    if started_mariomon
+                    else "Sprites are already up to date!"
+                )
                 QMessageBox.information(
                     parent or mw,
                     "Ankimon Sprites Update",
-                    "Sprites are already up to date!",
+                    msg,
                 )
         elif status == "error":
             print(f"Sprite update check error: {result.get('error')}")
@@ -901,6 +915,24 @@ def download_mariomon_sprites(dest_dir: Optional[Path] = None) -> Tuple[int, int
         )
         tmp_marker.replace(marker_path)
     return downloaded, failed
+
+
+def _maybe_repair_mariomon_sprites_after_update(
+    dest_dir: Optional[Path] = None,
+    on_complete=None,
+) -> bool:
+    """Install/repair companion Mariomon sprites during sprite updates if enabled."""
+    try:
+        from ..services import services
+
+        settings = getattr(services, "settings", None)
+        if settings is None or not settings.get("misc.mariomon", False):
+            return False
+    except Exception:
+        return False
+    if has_mariomon_sprites(dest_dir):
+        return False
+    return start_mariomon_sprite_download(on_complete=on_complete)
 
 
 def start_mariomon_sprite_download(on_complete=None) -> bool:

@@ -175,6 +175,9 @@ def _credit_rest_to_active(main_pokemon, state):
         battle_max = int(getattr(main_pokemon, "battle_max_hp", None) or 0)
         if battle_max > intrinsic_max:
             effective_max = battle_max
+            if live_hp >= effective_max:
+                main_pokemon._battle_hp_regen_at = None
+                return
             stored_at = getattr(main_pokemon, "_battle_hp_regen_at", None)
             if stored_at is None and hasattr(db, "get_pokemon"):
                 saved = db.get_pokemon(str(individual_id))
@@ -186,15 +189,17 @@ def _credit_rest_to_active(main_pokemon, state):
                 )
             else:
                 new_hp, new_regen_at = live_hp, now
-            main_pokemon._battle_hp_regen_at = (
-                None if new_hp >= effective_max else new_regen_at
-            )
             gained = new_hp - live_hp
             # Keep the saved DB row capped at intrinsic_max and its rest clock
             # settled so leaving battle cannot double-credit the same window.
             saved_cap = min(new_hp, intrinsic_max)
             if gained > 0 and hasattr(db, "update_pokemon_current_hp"):
-                db.update_pokemon_current_hp(str(individual_id), saved_cap)
+                if db.update_pokemon_current_hp(str(individual_id), saved_cap) is False:
+                    _last_rest_credit = None
+                    return
+            main_pokemon._battle_hp_regen_at = (
+                None if new_hp >= effective_max else new_regen_at
+            )
             if saved_cap < intrinsic_max:
                 db.regenerate_pokemon_hp(str(individual_id), now=now, heal=False)
         else:

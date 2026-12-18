@@ -498,8 +498,13 @@ def clear_utils_caches():
     global _random_item_cache
     _random_item_cache = None
 
-    from .functions.pokemon_functions import invalidate_shiny_charm_cache
-    invalidate_shiny_charm_cache()
+    import sys
+
+    pkg = __package__ or "Ankimon"
+    pf = sys.modules.get(f"{pkg}.functions.pokemon_functions")
+    invalidate = getattr(pf, "invalidate_shiny_charm_cache", None)
+    if callable(invalidate):
+        invalidate()
 
 
 def random_item() -> Optional[str]:

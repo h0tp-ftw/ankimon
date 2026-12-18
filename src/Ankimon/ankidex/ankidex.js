@@ -2083,11 +2083,11 @@ function buildMapNodes() {
   }
 
   allIds.forEach((id) => {
-    if (APEX_IDS.has(id) || (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)))
+    if (APEX_IDS.has(id) || MARIOMON_APEX_IDS.has(id))
       nodes[id].tier = 3;
     else if (
       TARGET_IDS.has(id) ||
-      (state.mariomonEnabled && MARIOMON_TIER2_IDS.has(id))
+      MARIOMON_TIER2_IDS.has(id)
     )
       nodes[id].tier = 2;
   });
@@ -2107,7 +2107,7 @@ function buildMapNodes() {
     (id) =>
       !allPrereqIds.has(id) ||
       APEX_IDS.has(id) ||
-      (state.mariomonEnabled && MARIOMON_APEX_IDS.has(id)),
+      MARIOMON_APEX_IDS.has(id),
   );
 
   apexKeys.forEach((targetId) => {
@@ -2439,8 +2439,7 @@ function updateMapProgress(nodes, chains, finalTargets) {
       (id) =>
         (APEX_IDS.has(id) ||
           TARGET_IDS.has(id) ||
-          (state.mariomonEnabled &&
-            (MARIOMON_APEX_IDS.has(id) || MARIOMON_TARGET_IDS.has(id)))) &&
+          MARIOMON_APEX_IDS.has(id) || MARIOMON_TARGET_IDS.has(id)) &&
         state.collection.owned.has(resolveActualId(id)),
     );
     if (isDone) completedChains++;
