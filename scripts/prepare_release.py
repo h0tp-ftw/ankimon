@@ -24,6 +24,21 @@ _BOT_EMAIL_MARKERS = ("[bot]", "github-actions", "noreply@anthropic.com")
 # human contributors to acknowledge or add to the contributors table.
 _BOT_LOGINS = frozenset({"copilot", "copilot-swe-agent", "dependabot", "jules-invoke"})
 
+# Logins (lowercase) always listed last in the thank-you roll-call, whatever their
+# PR count (#1137).
+_ALWAYS_LAST_LOGINS = frozenset({"scotej"})
+
+
+def order_contributors(logins, pr_counts: Dict[str, int]) -> List[str]:
+    """Order the thank-you roll-call: most PRs in this release first, ties broken
+    case-insensitively by login, and ``_ALWAYS_LAST_LOGINS`` at the very end.
+    Logins missing from ``pr_counts`` (branch-only / co-author contributors)
+    count as 0 PRs."""
+    return sorted(
+        logins,
+        key=lambda u: (u.lower() in _ALWAYS_LAST_LOGINS, -pr_counts.get(u, 0), u.lower()),
+    )
+
 
 def _is_bot_login(login: str) -> bool:
     """True for bot / AI-agent GitHub logins that must never be credited."""
@@ -261,14 +276,16 @@ def generate_changelogs(version: str, pull_requests: List[Dict], highlights: str
     }
     
     contributors = set()
-    
+    pr_counts: Dict[str, int] = {}
+
     for pr in pull_requests:
         labels = [l["name"].lower() for l in pr.get("labels", [])]
         if any(l in labels for l in ["ignore-for-changelog", "exclude-from-changelog"]):
             continue
-            
+
         login = pr["user"]["login"]
         contributors.add(login)
+        pr_counts[login] = pr_counts.get(login, 0) + 1
         nick_data = nicknames.get(login, {})
         
         # App Entry (needs explicit markdown links)
@@ -314,7 +331,7 @@ def generate_changelogs(version: str, pull_requests: List[Dict], highlights: str
         thank_you = "Thank you to all contributors! <3"
         if acknowledged:
             c_links = []
-            for u in sorted(acknowledged):
+            for u in order_contributors(acknowledged, pr_counts):
                 nick = nicknames.get(u, {}).get('nickname')
                 link = f"[@{u}](https://github.com/{u})"
                 if nick and nick != u and nick != PENDING_PROFILE:

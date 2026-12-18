@@ -135,3 +135,53 @@ def test_empty_inputs():
     assert pr.parse_contributor_emails("") == []
     assert pr.logins_from_emails([]) == set()
     assert pr.fetch_commit_contributors(None) == set()
+
+
+# --- thank-you roll-call ordering (#1137) ---
+
+
+def test_order_contributors_most_prs_first():
+    counts = {"alice": 1, "bob": 3, "carol": 2}
+    assert pr.order_contributors({"alice", "bob", "carol"}, counts) == ["bob", "carol", "alice"]
+
+
+def test_order_contributors_ties_are_case_insensitive_alphabetical():
+    counts = {"zed": 2, "Amy": 2, "bea": 2}
+    assert pr.order_contributors({"zed", "Amy", "bea"}, counts) == ["Amy", "bea", "zed"]
+
+
+def test_order_contributors_branch_only_contributors_count_as_zero():
+    # Branch-only / co-author contributors have no base=main PRs, so they follow
+    # everyone with at least one PR.
+    counts = {"alice": 1}
+    assert pr.order_contributors({"alice", "Aaron"}, counts) == ["alice", "Aaron"]
+
+
+def test_order_contributors_scotej_always_last():
+    counts = {"scotej": 10, "alice": 1}
+    assert pr.order_contributors({"scotej", "alice", "bob"}, counts) == ["alice", "bob", "scotej"]
+    assert pr.order_contributors({"SCOTEJ", "alice"}, counts)[-1] == "SCOTEJ"
+
+
+def test_generate_changelogs_orders_thank_you_by_pr_count(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def mk(num, login, labels=()):
+        return {"number": num, "title": f"pr {num}", "user": {"login": login},
+                "labels": [{"name": n} for n in labels]}
+
+    prs = [
+        mk(1, "scotej"), mk(2, "scotej"), mk(3, "scotej"),
+        mk(4, "alice"),
+        mk(5, "Nut2026"), mk(6, "Nut2026"),
+        # Ignored PRs don't count toward the ordering.
+        mk(7, "alice", ["ignore-for-changelog"]), mk(8, "alice", ["ignore-for-changelog"]),
+    ]
+    nicknames = {"Nut2026": {"nickname": "Nuz"}}
+    pr.generate_changelogs("9.9", prs, "", nicknames, extra_contributors={"branchy"})
+
+    text = (tmp_path / "assets" / "changelogs" / "9.9.md").read_text(encoding="utf-8")
+    thank_you = next(line for line in text.splitlines() if line.startswith("A huge thank you"))
+    order = [thank_you.index(f"[@{u}]") for u in ("Nut2026", "alice", "branchy", "scotej")]
+    assert order == sorted(order), thank_you
+    assert "[@Nut2026](https://github.com/Nut2026) (Nuz)" in thank_you
