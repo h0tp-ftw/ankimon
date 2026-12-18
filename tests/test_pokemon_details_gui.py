@@ -254,10 +254,16 @@ def details(qapp, tmp_path):
     sys.modules["Ankimon.pyobj.error_handler"] = eh
 
     po = types.ModuleType("Ankimon.pyobj.pokemon_obj")
+    calc_stat_calls = []
 
     class PokemonObject:
         @staticmethod
-        def calc_stat(key, base, level, iv, ev, nature):
+        def calc_stat(
+            key, base, level, iv, ev, nature, pokemon_id=None, pokemon_name=None
+        ):
+            # The panel must hand over the species: calc_stat cannot apply a
+            # species rule (Shedinja is always 1 HP) without it.
+            calc_stat_calls.append((key, pokemon_id, pokemon_name))
             return base + level  # deterministic, checkable
 
     po.PokemonObject = PokemonObject
@@ -350,6 +356,7 @@ def details(qapp, tmp_path):
     # Handy handles for the tests
     module._test_services = sv.services
     module._test_readiness = fe.READINESS
+    module._test_calc_stat_calls = calc_stat_calls
 
     try:
         yield module
@@ -496,6 +503,22 @@ def test_stats_dict_tolerates_missing_iv_ev_keys(details):
     )
     # calc_stat stub returns base+level, so every core stat is still computed.
     assert stats["hp"] == 47 and stats["spe"] == 102
+
+
+def test_stats_calculation_is_told_the_species(details):
+    """``calc_stat`` needs the species to apply rules such as Shedinja's 1 HP.
+
+    Without it the panel showed a Lv. 33 Shedinja with the formula's 47 HP
+    while its battle max HP was 1 (#1109).
+    """
+    details._test_calc_stat_calls.clear()
+    _, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(name="shedinja", id=292)
+    )
+    assert details._test_calc_stat_calls == [
+        (stat, 292, "shedinja")
+        for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+    ]
 
 
 def test_header_shows_dex_prefix_and_suppresses_redundant_nickname(details):

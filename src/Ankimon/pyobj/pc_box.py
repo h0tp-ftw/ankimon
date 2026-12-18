@@ -2231,7 +2231,14 @@ class PokemonPC(QDialog):
                         ev_val = ev_dict.get(target_stat, 0)
 
                         p["_sort_value"] = PokemonObject.calc_stat(
-                            target_stat, base_val, level, iv_val, ev_val, nature
+                            target_stat,
+                            base_val,
+                            level,
+                            iv_val,
+                            ev_val,
+                            nature,
+                            pokemon_id=row["id"],
+                            pokemon_name=row["name"],
                         )
                     elif sort_key_str == "cp":
                         # Re-calculate CP for sorting to ensure it uses the new formula

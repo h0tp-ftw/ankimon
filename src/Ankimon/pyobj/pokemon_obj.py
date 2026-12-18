@@ -5,7 +5,7 @@ import os
 import uuid
 
 from ..services import services
-from .database_manager import canonicalize_pokemon_record
+from .database_manager import canonicalize_pokemon_record, is_shedinja
 
 # NOTE: give_item is imported lazily inside give_back_held_item() (below) rather
 # than here. utils imports pokedex_functions which imports this module, so a
@@ -350,8 +350,14 @@ class PokemonObject:
         iv: int,
         ev: int,
         nature: str,
+        pokemon_id=None,
+        pokemon_name=None,
     ) -> int:
+        # Pass the species for an "hp" lookup: Shedinja (#292) is always 1 HP,
+        # whatever its level, IVs or EVs would otherwise give it.
         if stat_name == "hp":
+            if is_shedinja(pokemon_id, pokemon_name):
+                return 1
             hp = (
                 10 + level + int((2 * base_stat_val + iv + int(ev / 4)) * level / 100)
             )  # Formula found on bulbapedia
@@ -373,7 +379,14 @@ class PokemonObject:
             if key not in ("hp", "atk", "def", "spa", "spd", "spe"):
                 continue
             _dict[key] = PokemonObject.calc_stat(
-                key, val, self.level, self.iv[key], self.ev[key], self.nature
+                key,
+                val,
+                self.level,
+                self.iv[key],
+                self.ev[key],
+                self.nature,
+                pokemon_id=self.id,
+                pokemon_name=self.name,
             )
         return _dict
 
@@ -617,6 +630,8 @@ class PokemonObject:
                 self._battle_stats[key] = value
 
     def calculate_max_hp(self):
+        if is_shedinja(getattr(self, "id", None), getattr(self, "name", None)):
+            return 1
         ev, iv = self.ev.get("hp", 0), self.iv.get("hp", 15)
         hp = (
             10

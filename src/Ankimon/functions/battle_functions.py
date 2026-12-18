@@ -1,6 +1,7 @@
 import copy
 import json
 from ..poke_engine import constants
+from ..pyobj.database_manager import is_shedinja
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..move_names import format_move_name
 
@@ -839,7 +840,9 @@ def _handle_special_battle_status(main_pokemon, battle_status: str, translator) 
         )
 
 
-def calculate_hp(base_stat_hp, level, ev, iv):
+def calculate_hp(base_stat_hp, level, ev, iv, pokemon_id=None, pokemon_name=None):
+    if is_shedinja(pokemon_id, pokemon_name):
+        return 1
     ev_value = ev["hp"] / 4
     iv_value = iv["hp"]
     # hp = int(((iv + 2 * (base_stat_hp + ev) + 100) * level) / 100 + 10)

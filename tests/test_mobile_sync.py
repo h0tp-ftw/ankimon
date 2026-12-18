@@ -664,8 +664,13 @@ def test_make_safe_clone_does_not_mask_stats_property(monkeypatch):
     importlib.reload(Ankimon.pyobj.pokemon_obj)
     PokemonObject = Ankimon.pyobj.pokemon_obj.PokemonObject
 
-    # Now patch calc_stat on the fresh, real class
-    monkeypatch.setattr(PokemonObject, "calc_stat", lambda stat, val, level, iv, ev, nature: 10 + ev)
+    # Now patch calc_stat on the fresh, real class. ``stats`` passes the species
+    # along (Shedinja is always 1 HP), so the stand-in takes it too.
+    monkeypatch.setattr(
+        PokemonObject,
+        "calc_stat",
+        lambda stat, val, level, iv, ev, nature, **species: 10 + ev,
+    )
     
     p = PokemonObject(
         type=["Electric"], name="Pikachu", id=25, shiny=False, level=5,
@@ -804,6 +809,83 @@ def test_mobile_reward_keeps_legacy_hp_when_base_stats_cannot_be_resolved(monkey
 
     assert "hp" not in record
     assert record["current_hp"] == 7
+
+
+@pytest.fixture
+def reward_stack(tmp_path, monkeypatch):
+    """``_calculate_mobile_reward`` on the genuine stat and XP helpers.
+
+    Like ``friendship_companion`` below: isolate the whole namespace so no
+    stub or mock another test file left behind stands in for the real code.
+    """
+    import importlib
+    from conftest import isolated_modules
+
+    with isolated_modules("Ankimon", "aqt"):
+        for name in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
+            package = types.ModuleType(name)
+            package.__path__ = [str(_SRC / name.replace(".", "/"))]
+            package.__package__ = name
+            sys.modules[name] = package
+        sys.modules["aqt"] = None
+        monkeypatch.setenv("ANKIMON_USER_PATH", str(tmp_path))
+        yield types.SimpleNamespace(
+            sync=importlib.import_module("Ankimon.functions.mobile_sync"),
+            pokemon_functions=importlib.import_module("Ankimon.functions.pokemon_functions"),
+        )
+
+
+def test_mobile_reward_keeps_a_leveling_shedinja_at_one_hp(reward_stack):
+    """A replayed mobile level-up recomputes max HP through ``calc_stat``.
+
+    Levelling fully heals to the new max, so the formula's 74 was written back
+    as the HP of a Pokemon whose maximum is 1 -- and revived a fainted
+    Shedinja to 74 (#1109).
+    """
+    find_experience_for_level = reward_stack.pokemon_functions.find_experience_for_level
+    level_up_xp = int(find_experience_for_level("erratic", 32, False)) + 1
+
+    def shedinja(**state):
+        return {
+            "individual_id": "SHED",
+            "name": "shedinja",
+            "id": 292,
+            "level": 32,
+            "xp": 0,
+            "growth_rate": "erratic",
+            "base_stats": {
+                "hp": 1, "atk": 90, "def": 45, "spa": 30, "spd": 30, "spe": 40,
+            },
+            "iv": {"hp": 31, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "ev": {"hp": 252, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "attacks": ["shadow-claw"],
+            **state,
+        }
+
+    leveled = shedinja(current_hp=1)
+    reward_stack.sync._calculate_mobile_reward(
+        leveled, level_up_xp, {}, _Settings(), 1, xp_share=True
+    )
+    assert leveled["level"] == 33
+    assert leveled["current_hp"] == 1
+    assert leveled["stats"]["hp"] == 1
+
+    # A level-up revives a fainted Pokemon: to its real maximum, 1.
+    revived = shedinja(current_hp=0, battle_status="fainted")
+    reward_stack.sync._calculate_mobile_reward(
+        revived, level_up_xp, {}, _Settings(), 1, xp_share=True
+    )
+    assert revived["battle_status"] == "fighting"
+    assert revived["current_hp"] == 1
+
+    # Without a level-up the stored HP is kept, clamped to the real maximum.
+    rested = shedinja(current_hp=1)
+    reward_stack.sync._calculate_mobile_reward(
+        rested, 0, {}, _Settings(), 1, xp_share=True
+    )
+    assert rested["level"] == 32
+    assert rested["current_hp"] == 1
+    assert rested["stats"]["hp"] == 1
 
 
 @pytest.fixture

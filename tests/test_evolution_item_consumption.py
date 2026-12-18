@@ -884,6 +884,58 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
         patch.stopall()
 
 
+def test_evolve_pokemon_tells_calculate_hp_the_evolved_species():
+    """Nincada evolves into Shedinja here, so the HP formula must be told.
+
+    ``calculate_hp`` only enforces Shedinja's 1 max HP when it is given the
+    species; without it a fresh Shedinja was saved with the formula's HP
+    (#1109).
+    """
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    evo_mod.services.db = mock_db
+
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Bug", "Ghost"]
+            if key == "types"
+            else {"hp": 1, "atk": 90, "def": 45, "spa": 30, "spd": 30, "spe": 40}
+            if key == "baseStats"
+            else {}
+        )
+        handles["hp"].return_value = 1
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "some-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "level": 20,
+            "attacks": [],
+            "iv": {"hp": 31},
+            "ev": {"hp": 252},
+            "xp": 100,
+        }
+
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon(
+            individual_id="some-uuid",
+            prevo_id=290,
+            prevo_name="nincada",
+            evo_id=292,
+            evo_name="shedinja",
+            main_pokemon=None,
+        )
+
+        handles["hp"].assert_called_once_with(
+            1, 20, {"hp": 252}, {"hp": 31}, pokemon_id=292, pokemon_name="shedinja"
+        )
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 292
+        assert saved["current_hp"] == 1
+    finally:
+        patch.stopall()
+
+
 @pytest.mark.parametrize("item_name", [None, "fire-stone"])
 def test_evolution_fully_heals_to_the_new_max_hp(item_name):
     """Evolving restores current HP to the evolved form's max HP (#975).
