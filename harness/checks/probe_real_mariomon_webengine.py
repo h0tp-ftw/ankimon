@@ -250,6 +250,14 @@ def _run(tmp_path: Path) -> int:
         ts = driver.services.test_window
         ts.open_dynamic_window()
         ts.display_battle()
+        assert "mariomon_battle_ui.png" in str(ts._current_battle_ui_path())
+        assert ts._is_mariomon_battlescene()
+        hud_lbl = ts.pokemon_display_battle()
+        assert (
+            hud_lbl is not None
+            and hud_lbl.pixmap() is not None
+            and not hud_lbl.pixmap().isNull()
+        )
         battle_shot = screenshot.grab(
             ts, shots_dir / "mariomon_battle.png", size=(720, 540)
         )
@@ -334,11 +342,6 @@ def _run(tmp_path: Path) -> int:
         assert any(e.get("type") == "encounter" for e in escape_events), escape_events
         escape_errors = [e for e in escape_events if e.get("type") == "error"]
         assert not escape_errors, escape_errors
-
-        assert "mariomon_battle_ui.png" in str(ts._current_battle_ui_path())
-        assert ts._is_mariomon_battlescene()
-        hud_lbl = ts.pokemon_display_battle()
-        assert hud_lbl is not None and hud_lbl.pixmap() is not None and not hud_lbl.pixmap().isNull()
 
         from Ankimon.classes.choose_move_dialog import MoveSelectionDialog
 
