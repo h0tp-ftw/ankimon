@@ -590,7 +590,7 @@ def on_review_card(*args):
                 changes=current_battle_info_changes,
                 review_based_damage=is_review_based_damage_enabled,
                 explain_no_damage=settings_obj.get(
-                    "gui.show_missed_and_blocked_attacks", True
+                    "gui.show_missed_and_blocked_attacks", False
                 ),
             )
 
