@@ -40,6 +40,7 @@ def hook_env(monkeypatch):
     constants = _module(
         "Ankimon.poke_engine.constants",
         WEIGHT="weight",
+        USER="user",
         OPPONENT="opponent",
         MOVE_TARGET_SELF=[],
         MUTATOR_CHANGE_STATS="change_stats",
@@ -122,6 +123,12 @@ def hook_env(monkeypatch):
             "Ankimon.pyobj.error_handler",
             show_warning_with_traceback=lambda *a, **k: None,
         ),
+    )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.ramping_moves",
+        _module("Ankimon.functions.ramping_moves", MOVE_POWERS={}),
     )
 
     spec = importlib.util.spec_from_file_location(

@@ -284,8 +284,9 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
     return ease
 
 
-def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
-    from .ankimon_hooks_to_poke_engine import pending_two_turn_moves
+def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
+    from .ankimon_hooks_to_poke_engine import locked_in_moves, pending_two_turn_moves
+    from .ramping_moves import break_hit_streak
 
     def pick_move(pokemon, forced):
         if forced:
@@ -298,7 +299,17 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
     user_forced, enemy_forced = pending_two_turn_moves(
         state, companion, mutator_full_reset
     )
-    return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
+    if state is not None and multiplier >= 1:
+        # Desktop's wild Pokémon sits out a correct answer, which ends its Rollout.
+        # Mobile's attacks every turn, so end the chain here and let it pick afresh.
+        break_hit_streak(state.opponent)
+    user_locked, enemy_locked = locked_in_moves(
+        state, companion, enemy, mutator_full_reset
+    )
+    return (
+        pick_move(companion, user_forced or user_locked),
+        pick_move(enemy, enemy_forced or enemy_locked),
+    )
 
 
 def multiplier_from_reviews(reviews, settings_obj) -> float:
@@ -359,6 +370,22 @@ def _xp_share_split(
         return earned_xp, {}
     share_half = int(earned_xp * 0.5)
     return earned_xp - share_half, {xp_share_id: share_half}
+
+
+def _trainer_xp_for_tier(tier, fallback: int = 10) -> float:
+    """Trainer XP for a defeated tier.
+
+    A Pokémon can hold several tiers (a Paradox Legendary is "Paradox,
+    Legendary"); it pays the rarest tier's reward, exactly like the
+    single-tier values did before overlap existed.
+    """
+    from ..pyobj.trainer_card import POKEMON_TIERS
+    from ..utils import split_tiers
+
+    return max(
+        (POKEMON_TIERS.get(name.lower(), fallback) for name in split_tiers(tier)),
+        default=fallback,
+    )
 
 
 def _compute_initial_reviews(db, tracker, day_cutoff: int) -> int:
@@ -1328,15 +1355,16 @@ def _run_mobile_battles_impl(
             companion_max_hp = getattr(main_pokemon_clone, "max_hp", 100)
             enemy_max_hp = getattr(current_enemy_pokemon, "max_hp", 100)
 
+            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
+
             # Select moves
             user_attack, enemy_attack = _mobile_turn_moves(
                 main_pokemon_clone,
                 current_enemy_pokemon,
                 engine_state,
                 mutator_full_reset,
+                turn_multiplier,
             )
-
-            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
 
             orig_multiplier = 1.0
             has_tracker = tracker and hasattr(tracker, "multiplier")
@@ -1407,9 +1435,7 @@ def _run_mobile_battles_impl(
                 exp = 100
             battle_xp = exp
 
-            from ..pyobj.trainer_card import POKEMON_TIERS
-
-            txp = POKEMON_TIERS.get(current_enemy_pokemon.tier.lower(), 10)
+            txp = _trainer_xp_for_tier(current_enemy_pokemon.tier)
             allow_to_choose_move = (
                 settings_obj.get("controls.allow_to_choose_moves")
                 if settings_obj
@@ -1635,6 +1661,7 @@ def _run_mobile_battles_impl(
     auto_catch_starter = True
     auto_catch_mega = True
     auto_catch_gmax = True
+    auto_catch_paradox = True
     auto_catch_regional = True
     xp_multiplier = 1.0
     choose_moves_penalty = 1.0
@@ -1647,6 +1674,7 @@ def _run_mobile_battles_impl(
         auto_catch_starter = settings_obj.get("battle.auto_catch_starter", True)
         auto_catch_mega = settings_obj.get("battle.auto_catch_mega", True)
         auto_catch_gmax = settings_obj.get("battle.auto_catch_gmax", True)
+        auto_catch_paradox = settings_obj.get("battle.auto_catch_paradox", True)
         auto_catch_regional = settings_obj.get("battle.auto_catch_regional", True)
         xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
         if settings_obj.get("controls.allow_to_choose_moves", False):
@@ -1912,15 +1940,16 @@ def _run_mobile_battles_impl(
                     engine_state = None
 
                 # Turn simulation
+                turn_multiplier = multiplier_from_reviews(
+                    current_turn_reviews, settings_obj
+                )
+
                 user_attack, enemy_attack = _mobile_turn_moves(
                     main_pokemon_clone,
                     current_enemy_pokemon,
                     engine_state,
                     mutator_full_reset,
-                )
-
-                turn_multiplier = multiplier_from_reviews(
-                    current_turn_reviews, settings_obj
+                    turn_multiplier,
                 )
 
                 orig_multiplier = 1.0
@@ -1961,22 +1990,31 @@ def _run_mobile_battles_impl(
                     is_mega = current_enemy_pokemon.id in MEGA
                     is_gmax = current_enemy_pokemon.id in GMAX
                     is_regional = current_enemy_pokemon.id in REGIONAL_FORM_REGION
+                    from ..utils import has_tier
+
                     should_catch_always = (
                         (
-                            current_enemy_pokemon.tier == "Legendary"
+                            has_tier(current_enemy_pokemon.tier, "Legendary")
                             and auto_catch_legendary
                         )
                         or (
-                            current_enemy_pokemon.tier == "Mythical"
+                            has_tier(current_enemy_pokemon.tier, "Mythical")
                             and auto_catch_mythical
                         )
-                        or (current_enemy_pokemon.tier == "Ultra" and auto_catch_ultra)
                         or (
-                            current_enemy_pokemon.tier == "Starter"
+                            has_tier(current_enemy_pokemon.tier, "Ultra")
+                            and auto_catch_ultra
+                        )
+                        or (
+                            has_tier(current_enemy_pokemon.tier, "Starter")
                             and auto_catch_starter
                         )
                         or (is_mega and auto_catch_mega)
                         or (is_gmax and auto_catch_gmax)
+                        or (
+                            has_tier(current_enemy_pokemon.tier, "Paradox")
+                            and auto_catch_paradox
+                        )
                         or (is_regional and auto_catch_regional)
                         or (current_enemy_pokemon.id in wishlist)
                     )
@@ -2085,11 +2123,7 @@ def _run_mobile_battles_impl(
                     if commit:
                         # Insert history for caught or defeated
                         try:
-                            from ..pyobj.trainer_card import POKEMON_TIERS
-
-                            txp = POKEMON_TIERS.get(
-                                current_enemy_pokemon.tier.lower(), 10
-                            )
+                            txp = _trainer_xp_for_tier(current_enemy_pokemon.tier)
                             allow_to_choose_move = (
                                 settings_obj.get("controls.allow_to_choose_moves")
                                 if settings_obj
@@ -2292,7 +2326,6 @@ def _run_mobile_battles_impl(
         _commit_move_uses(db, move_uses, after_commit)
 
         total_trainer_xp = 0
-        from ..pyobj.trainer_card import POKEMON_TIERS
 
         allow_to_choose_move = (
             settings_obj.get("controls.allow_to_choose_moves")
@@ -2300,7 +2333,7 @@ def _run_mobile_battles_impl(
             else False
         )
         for enc in defeated_encounters:
-            txp = POKEMON_TIERS.get(enc.get("tier", "normal").lower(), 10)
+            txp = _trainer_xp_for_tier(enc.get("tier", "normal"))
             if allow_to_choose_move:
                 txp *= 0.5
             total_trainer_xp += txp

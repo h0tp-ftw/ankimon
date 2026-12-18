@@ -27,6 +27,7 @@ from .utils import (
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
     extract_ivs_tuple,
+    locked_in_moves,
     pending_two_turn_moves,
     resolve_mariomon_battle_form,
     simulate_battle_with_poke_engine,
@@ -475,6 +476,10 @@ def on_review_card(*args):
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
             )
+            user_locked, opponent_locked = locked_in_moves(
+                s.new_state, main_pokemon, enemy_pokemon, s.mutator_full_reset
+            )
+            user_forced = user_forced or user_locked
 
             enemy_active = (
                 ankimon_tracker_obj.pokemon_encounter > 0 and enemy_pokemon.hp > 0
@@ -482,8 +487,10 @@ def on_review_card(*args):
             enemy_attack = "splash"
             color_move = None
             if enemy_active and (opponent_forced or multiplier < 1):
-                enemy_attack = opponent_forced or random.choice(
-                    enemy_pokemon.attacks or ["splash"]
+                enemy_attack = (
+                    opponent_forced
+                    or opponent_locked
+                    or random.choice(enemy_pokemon.attacks or ["splash"])
                 )
                 color_move = enemy_attack
 

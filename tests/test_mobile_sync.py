@@ -103,8 +103,8 @@ def test_mobile_turn_moves_reuse_charges_until_battle_resets():
         opponent=types.SimpleNamespace(active=opponent),
     )
 
-    assert ms._mobile_turn_moves(companion, enemy, state, 0) == ("dig", "dive")
-    assert ms._mobile_turn_moves(companion, enemy, state, 1) == ("tackle", "splash")
+    assert ms._mobile_turn_moves(companion, enemy, state, 0, 1.0) == ("dig", "dive")
+    assert ms._mobile_turn_moves(companion, enemy, state, 1, 1.0) == ("tackle", "splash")
 
 
 # --- DB mobile accessors ----------------------------------------------------
