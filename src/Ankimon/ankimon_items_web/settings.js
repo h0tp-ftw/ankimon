@@ -30,6 +30,12 @@
     const GIF_TOGGLE_AUTO_SYNC_KEYS = [
         'gui.reviewer_image_gif',
     ];
+    // Event-exclusive tiers (Starter): never persisted as a toggle. Clicking
+    // only flashes the chip's border light blue, so the control still responds
+    // without pretending the tier can be enabled.
+    const EVENT_ONLY_CHIP_KEYS = [
+        'battle.auto_catch_starter',
+    ];
 
     function initChannel(cb) {
         if (typeof qt === 'undefined' || !qt.webChannelTransport) {
@@ -175,6 +181,10 @@
         control.className = 'setting-control';
         control.appendChild(buildControl(setting));
         row.appendChild(control);
+
+        if (setting.note && setting.note.html) {
+            row.appendChild(buildSettingNote(setting.note));
+        }
 
         return row;
     }
@@ -551,10 +561,23 @@
             btn.type = 'button';
             btn.className = 'setting-chip';
             btn.dataset.key = chip.key;
+            const eventOnly = EVENT_ONLY_CHIP_KEYS.includes(chip.key);
+            if (eventOnly) btn.classList.add('event-exclusive');
             const current = (Object.prototype.hasOwnProperty.call(state.edits, chip.key))
                 ? state.edits[chip.key] : chip.value;
-            if (current) btn.classList.add('active');
+            if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
+            if (eventOnly) {
+                btn.addEventListener('click', () => {
+                    // Restart the flash when clicked repeatedly mid-animation.
+                    btn.classList.remove('flash');
+                    void btn.offsetWidth;
+                    btn.classList.add('flash');
+                });
+                btn.addEventListener('animationend', () => btn.classList.remove('flash'));
+                wrap.appendChild(btn);
+                return;
+            }
             btn.addEventListener('click', () => {
                 if (
                     ['gui.hud_xp_bar', 'gui.hud_hp_bars'].includes(chip.key)
@@ -581,6 +604,35 @@
             wrap.appendChild(btn);
         });
         return wrap;
+    }
+
+    function buildSettingNote(note) {
+        const row = document.createElement('div');
+        row.className = 'settings-note';
+        const icon = document.createElement('span');
+        icon.className = 'settings-note-icon';
+        if (note.icon_label) icon.setAttribute('aria-label', note.icon_label);
+        icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            + '<circle cx="12" cy="12" r="9.25"></circle>'
+            + '<circle cx="12" cy="7.5" r="1.25" fill="currentColor" stroke="none"></circle>'
+            + '<path d="M12 11v6" stroke-linecap="round"></path>'
+            + '</svg>';
+        const text = document.createElement('p');
+        text.className = 'settings-note-text';
+        text.innerHTML = note.html;
+        // Outbound links open in the user's default browser, never in the
+        // embedded web view (which would navigate away from Settings).
+        text.querySelectorAll('a.settings-note-link').forEach((link) => {
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                const url = link.dataset.url;
+                if (bridge && bridge.openExternalLink && url) {
+                    bridge.openExternalLink(url);
+                }
+            });
+        });
+        row.append(icon, text);
+        return row;
     }
 
     function markChipRowDirty(rowKey) {

@@ -429,6 +429,99 @@
     box-shadow: 0 10px 30px rgba(255, 157, 50, 0.25);
 }
 
+/* Event-exclusive chips (Starter) never toggle: clicking only flashes the
+ * border light blue, then returns to the normal/hover border colour. */
+.setting-chip.event-exclusive.active,
+.setting-chip.event-exclusive.active:hover {
+    background: var(--bg-darker);
+    border-color: var(--border-main);
+    color: var(--text-muted);
+    box-shadow: none;
+}
+
+/* The flash starts and ends on the chip's current rest border colour, which is
+ * the hover colour while the pointer is still over the chip. That keeps the
+ * end of the flash from snapping back to grey and then fading to the hover
+ * colour. */
+.setting-chip.event-exclusive {
+    --chip-rest-border: var(--border-main);
+}
+
+.setting-chip.event-exclusive:hover {
+    --chip-rest-border: var(--text-muted);
+}
+
+.setting-chip.event-exclusive.flash {
+    animation: chip-border-flash 0.6s ease;
+}
+
+@keyframes chip-border-flash {
+    0%   { border-color: var(--chip-rest-border, var(--border-main)); }
+    35%  { border-color: var(--accent-blue); }
+    100% { border-color: var(--chip-rest-border, var(--border-main)); }
+}
+
+/* Always-visible hint attached below a chip row (info icon + text). */
+.settings-note {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 2px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-main);
+    border-radius: 10px;
+    background: var(--bg-darker);
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+
+.settings-note-icon {
+    flex: 0 0 20px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    color: var(--text-main);
+}
+
+.settings-note-icon svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    overflow: visible;
+}
+
+.settings-note-icon svg circle:last-of-type {
+    fill: currentColor;
+    stroke: none;
+}
+
+.settings-note-icon svg circle:first-of-type {
+    stroke-width: 1.35;
+}
+
+.settings-note-text {
+    margin: 0;
+}
+
+.settings-note-text a {
+    color: var(--accent-blue);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.settings-note-text a:hover {
+    text-decoration: underline;
+}
+
 /* Chip rows are wider than form inputs — let them spill across the control column. */
 .setting-row:has(.setting-chips) {
     grid-template-columns: 1fr 360px;
