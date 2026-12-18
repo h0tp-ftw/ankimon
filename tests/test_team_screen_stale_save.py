@@ -247,3 +247,24 @@ def test_unreadable_team_table_refuses_the_save_without_calling_it_stale(env):
         env.db.get_team = original
     assert res["ok"] is False and not res.get("stale")
     assert _team(env.db) == ["a"]
+
+
+def test_companion_that_cannot_be_applied_still_reports_the_committed_team(env, monkeypatch):
+    """The team is committed before the companion is applied, so a companion
+    failure is reported on a successful save: the page's baseline must follow
+    the stored party, or its next save would be refused as stale."""
+    battle_loop = MagicMock()
+    battle_loop._main_faint_pending_for.return_value = False
+    monkeypatch.setitem(sys.modules, "Ankimon.battle_loop", battle_loop)
+    monkeypatch.setitem(sys.modules, "Ankimon.functions.hp_recovery", MagicMock())
+    env.db.save_team([{"individual_id": "a"}])
+    monkeypatch.setattr(
+        env.profile,
+        "_apply_companion",
+        MagicMock(side_effect=RuntimeError("The selected companion was not found")),
+    )
+    res = env.profile.handle_save_team(["a", "b"], None, "b", loaded_team_ids=["a"])
+    assert res["ok"] is True
+    assert "companion was not applied" in res["message"]
+    assert res["team_ids"] == ["a", "b"] == _team(env.db)
+    env.profile._apply_companion.assert_called_once()

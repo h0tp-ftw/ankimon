@@ -3127,20 +3127,23 @@ class AnkimonDB:
 
     def save_team(self, team_list: List[Dict[str, Any]], *, commit: bool = True):
         """Replace the team; commit=False lets a caller include it in a transaction."""
-        conn = self._get_connection()
-        with conn.cursor() as cursor:
-            # clear existing team
-            cursor.execute("DELETE FROM team")
+        # The lease spans the statements and the commit, so a profile switch
+        # cannot close this connection in between (leases nest, so a caller
+        # already holding one for its own transaction is unaffected).
+        with self.lease_connection() as conn:
+            with conn.cursor() as cursor:
+                # clear existing team
+                cursor.execute("DELETE FROM team")
 
-            for i, member in enumerate(team_list):
-                individual_id = member.get("individual_id")
-                if individual_id:
-                    cursor.execute(
-                        "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
-                        (i + 1, individual_id),
-                    )
-        if commit:
-            conn.commit()
+                for i, member in enumerate(team_list):
+                    individual_id = member.get("individual_id")
+                    if individual_id:
+                        cursor.execute(
+                            "INSERT INTO team (slot_position, individual_id) VALUES (?, ?)",
+                            (i + 1, individual_id),
+                        )
+            if commit:
+                conn.commit()
         return True
 
     def get_team(self) -> List[Dict[str, Any]]:

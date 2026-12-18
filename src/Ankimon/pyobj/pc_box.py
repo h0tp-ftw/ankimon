@@ -3538,7 +3538,14 @@ class PokemonPC(QDialog):
         dict
             Always has ``individual_id`` and ``name`` so messages can be built.
         """
-        record = services.db.get_pokemon(individual_id) if individual_id else None
+        # Only used to name the Pokémon in a message: a failed read must not
+        # escape the drop callback or hide the outcome of the party edit.
+        try:
+            record = services.db.get_pokemon(individual_id) if individual_id else None
+        except Exception as e:
+            if self.logger is not None:
+                self.logger.log("warning", f"Could not read Pokémon {individual_id}: {e}")
+            record = None
         if not record:
             return {"individual_id": individual_id, "name": "???"}
         return record

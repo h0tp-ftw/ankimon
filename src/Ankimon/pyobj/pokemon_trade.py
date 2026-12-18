@@ -2583,6 +2583,11 @@ class PokemonTrade:
             self.logger.log_and_showinfo(
                 "warning", f"Successfully traded for {new_pokemon['name']}!"
             )
+            # The incoming Pokémon took over any party slot; keep an open Team
+            # screen in step (notify_team_screen never raises).
+            from ..functions.team_functions import notify_team_screen
+
+            notify_team_screen(self.logger)
             self.refresh_callback()
 
         except Exception as e:

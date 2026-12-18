@@ -1772,4 +1772,8 @@ def PokemonFree(
 
     logger.log_and_showinfo("info", f"{name.capitalize()} has been let free.")
 
+    # The release also freed any party slot; keep an open Team screen in step.
+    from ..functions.team_functions import notify_team_screen
+
+    notify_team_screen(logger)
     refresh_callback()

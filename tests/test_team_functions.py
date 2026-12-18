@@ -311,6 +311,46 @@ def test_write_notifies_an_open_team_screen_best_effort(team_env):
         services.items_web = None
 
 
+def test_notify_team_screen_is_best_effort(team_env):
+    """The shared notifier used after a release or trade pokes an open Team
+    screen, does nothing without one, and never raises."""
+    team_functions, services = team_env.team, team_env.services
+    services.items_web = None
+    team_functions.notify_team_screen()  # no shell: no-op
+    shell = MagicMock()
+    services.items_web = shell
+    try:
+        team_functions.notify_team_screen()
+        shell.notify_team_changed.assert_called_once_with()
+        shell.notify_team_changed.side_effect = RuntimeError("window gone")
+        logger = MockLogger()
+        team_functions.notify_team_screen(logger)
+        assert any("not notified" in msg for _, msg in logger.calls)
+    finally:
+        services.items_web = None
+
+
+def test_save_team_holds_its_lease_through_the_commit(team_env):
+    """A committing ``save_team`` keeps its connection leased until the commit
+    returns, so a profile switch cannot close the connection in between."""
+    db = team_env.db
+    (a,) = _seed(db, "a")
+    conn = db._get_connection()
+    leases_at_commit = []
+    real_commit = conn.commit
+
+    def recording_commit():
+        """Record the lease count the commit runs under."""
+        leases_at_commit.append(conn._lease_count)
+        return real_commit()
+
+    with patch.object(conn, "commit", side_effect=recording_commit):
+        db.save_team([{"individual_id": a}])
+    assert leases_at_commit and leases_at_commit[0] > 0
+    assert conn._lease_count == 0
+    assert _team_ids(db) == [a]
+
+
 def test_db_error_leaves_table_untouched(team_env):
     """A failing ``save_team`` surfaces as ``db_error`` with nothing written."""
     db, team_functions = team_env.db, team_env.team

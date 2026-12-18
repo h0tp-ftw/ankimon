@@ -26,6 +26,7 @@ whole module skips cleanly where PyQt6 is absent OR has been mocked in
 import importlib.util
 import sys
 import types
+from unittest.mock import MagicMock
 from pathlib import Path
 
 import pytest
@@ -965,7 +966,7 @@ def _accept_release(details):
     details.QMessageBox = _YesBox
 
 
-def test_pokemon_free_clears_xp_share_before_delete(details):
+def test_pokemon_free_clears_xp_share_before_delete(details, monkeypatch):
     _accept_release(details)
     db = _FakeDB(
         pokemon={
@@ -980,6 +981,14 @@ def test_pokemon_free_clears_xp_share_before_delete(details):
     settings = _FakeSettings({"trainer.xp_share": "uuid-1"})
     details._test_services.db = db
     details._test_services.settings = settings
+    # Whichever team_functions earlier tests left loaded is bound to its own
+    # services, so record the notifier call through a stand-in module instead.
+    notify = MagicMock()
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.team_functions",
+        types.SimpleNamespace(notify_team_screen=notify),
+    )
 
     details.PokemonFree("uuid-1", "pikachu", _RecorderLogger(), lambda: None)
 
@@ -988,6 +997,8 @@ def test_pokemon_free_clears_xp_share_before_delete(details):
     assert ("trainer.xp_share", None) in settings.sets
     assert db.deleted == ["uuid-1"]
     assert db.history and db.history[0]["individual_id"] == "uuid-1"
+    # The release freed any party slot, so an open Team screen is told.
+    notify.assert_called_once()
 
 
 def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):

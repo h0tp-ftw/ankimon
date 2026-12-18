@@ -137,6 +137,8 @@ def pc_box(qapp):
         "Ankimon.utils": {
             "load_custom_font": lambda *a, **k: QFont(),
             "get_tier_by_id": lambda *a, **k: "Normal",
+            "repair_pokemon_tier": lambda *a, **k: None,  # stored tier already right
+            "sql_tier_membership_clause": lambda *a, **k: "1 = 1",
             "is_alive": _is_alive_like_utils,
             "format_move_name": lambda s: str(s).replace("-", " ").title(),
             "format_pokemon_name": lambda s: str(s).title(),
@@ -652,6 +654,26 @@ def test_drop_handlers_route_to_place_move_and_remove(pc_box, monkeypatch):
     # Messages are built from the stored record, with a stand-in when it is gone.
     fake_db.get_pokemon.return_value = None
     assert host._record_for_message("gone") == {"individual_id": "gone", "name": "???"}
+
+
+def test_failed_name_lookup_still_reports_the_party_edit(pc_box, monkeypatch):
+    """A read error while naming the Pokémon for the message must not escape the
+    drop callback: the edit's outcome is still reported, with a stand-in name."""
+    team_mod = sys.modules["Ankimon.functions.team_functions"]
+    fake_db = mock.MagicMock()
+    fake_db.get_pokemon.side_effect = RuntimeError("database is locked")
+    pc_box._services_obj.db = fake_db
+    remove = mock.MagicMock(return_value=team_mod.TeamChange(False, "db_error"))
+    monkeypatch.setattr(pc_box, "remove_from_party", remove)
+    host = mock.MagicMock()
+    host._record_for_message = types.MethodType(pc_box.PokemonPC._record_for_message, host)
+
+    pc_box.PokemonPC.on_box_drop(host, "p", "party")
+    remove.assert_called_once_with(fake_db, "p", host.logger)
+    result, stub = host._report_team_change.call_args.args
+    assert result.outcome == "db_error"
+    assert stub == {"individual_id": "p", "name": "???"}
+    assert "database is locked" in host.logger.log.call_args.args[1]
 
 
 def test_report_team_change_swapped_names_the_replaced_pokemon(pc_box):

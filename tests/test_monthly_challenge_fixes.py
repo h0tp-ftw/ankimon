@@ -1062,26 +1062,31 @@ def test_trade_reports_failure_when_the_db_rolls_back():
     db = MagicMock()
     db.replace_pokemon.return_value = False
     with patch("Ankimon.pyobj.pokemon_trade.services.db", db), \
-         patch("Ankimon.pyobj.pokemon_trade.services.settings", None):
+         patch("Ankimon.pyobj.pokemon_trade.services.settings", None), \
+         patch("Ankimon.functions.team_functions.notify_team_screen") as notify:
         pokemon_trade_module.PokemonTrade.replace_pokemon(
             host, {"name": "eevee", "individual_id": "new"}
         )
     host.refresh_callback.assert_not_called()
+    notify.assert_not_called()
     level, message = host.logger.log_and_showinfo.call_args.args
     assert level == "error" and "unchanged" in message
 
 
 def test_trade_announces_success_after_a_committed_replace():
-    """A True from db.replace_pokemon shows the success message and refreshes."""
+    """A True from db.replace_pokemon shows the success message, refreshes, and
+    tells an open Team screen that the party slot changed hands."""
     host = _trade_host()
     db = MagicMock()
     db.replace_pokemon.return_value = True
     with patch("Ankimon.pyobj.pokemon_trade.services.db", db), \
-         patch("Ankimon.pyobj.pokemon_trade.services.settings", None):
+         patch("Ankimon.pyobj.pokemon_trade.services.settings", None), \
+         patch("Ankimon.functions.team_functions.notify_team_screen") as notify:
         pokemon_trade_module.PokemonTrade.replace_pokemon(
             host, {"name": "eevee", "individual_id": "new"}
         )
     host.refresh_callback.assert_called_once()
+    notify.assert_called_once_with(host.logger)
     level, message = host.logger.log_and_showinfo.call_args.args
     assert "Successfully traded" in message
 

@@ -282,14 +282,29 @@ def _write_team(db, ids: list[str], logger=None) -> bool:
             _log(
                 "warning", f"Party saved but the trainer card did not refresh: {e}", logger
             )
-    # An open Team screen must not keep showing (and later save) the old party.
-    items_web = services.items_web
-    if items_web is not None:
-        try:
-            items_web.notify_team_changed()
-        except Exception as e:
-            _log("warning", f"Party saved but the Team screen was not notified: {e}", logger)
+    notify_team_screen(logger)
     return True
+
+
+def notify_team_screen(logger=None) -> None:
+    """Tell an open web Team screen that the stored party changed.
+
+    Call it after any committed write to the ``team`` table made outside the
+    Team screen (PC party edits, a release, a trade), so the screen never keeps
+    showing, and later tries to save, the old party. Never raises.
+
+    Parameters
+    ----------
+    logger : object, optional
+        Logger for a failed notification.
+    """
+    items_web = getattr(services, "items_web", None)
+    if items_web is None:
+        return
+    try:
+        items_web.notify_team_changed()
+    except Exception as e:
+        _log("warning", f"Party saved but the Team screen was not notified: {e}", logger)
 
 
 def add_to_party(db, individual_id, logger=None) -> TeamChange:
