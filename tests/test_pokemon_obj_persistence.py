@@ -950,3 +950,54 @@ def test_legacy_json_drops_corrupt_base_stats_on_pokedex_miss(tmp_path):
         assert pokemon.max_hp > 0
     finally:
         services.reset()
+
+
+def test_update_main_pokemon_db_recovers_legacy_stats_without_hp_on_pokedex_miss():
+    legacy_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "stats": legacy_stats,
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == legacy_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["base_stats"] == legacy_stats
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_db_skips_save_when_base_stats_unresolved_without_hp():
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 12,
+        "base_stats": [],
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
+        calls["db"].save_main_pokemon.assert_not_called()
+    finally:
+        services.reset()
