@@ -314,6 +314,9 @@ def PokemonCollectionDetailsSplit(
                     (iv or {}).get(key, 0),
                     (ev or {}).get(key, 0),
                     nature,
+                    # Species-aware: Shedinja's HP row is 1, not the formula.
+                    pokemon_id=id,
+                    pokemon_name=name,
                 )
         _stats_dict["xp"] = detail_stats.get("xp", 0)
         _stats_dict["friendship"] = friendship

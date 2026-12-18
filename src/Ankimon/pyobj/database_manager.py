@@ -710,7 +710,8 @@ class AnkimonDB:
             base_stats.get("hp") if isinstance(base_stats, dict) else None
         )
         if base_hp is not None:
-            if is_shedinja(data.get("id"), data.get("name")):
+            # legacy_species_id also reads a legacy ``species_id`` alias.
+            if is_shedinja(legacy_species_id(data), data.get("name")):
                 return 1
             ev_hp = max(0, cls._hp_integer(ev.get("hp")) or 0)
             iv_hp = cls._hp_integer(iv.get("hp"))

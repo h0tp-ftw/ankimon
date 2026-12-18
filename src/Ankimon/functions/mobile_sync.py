@@ -3327,6 +3327,9 @@ def _calculate_mobile_reward(
                 pkmndata["iv"][k],
                 pkmndata["ev"][k],
                 pkmndata.get("nature", "serious"),
+                # Species-aware so the hp entry is a true max HP (Shedinja: 1).
+                pokemon_id=pkmndata.get("id"),
+                pokemon_name=pkmndata.get("name"),
             )
             for k, val in base_stats.items()
             if k in ("hp", "atk", "def", "spa", "spd", "spe")

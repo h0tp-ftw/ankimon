@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import MagicMock, patch, call
 
+from conftest import isolated_modules
+
 # Mock Anki dependencies
 sys.modules["aqt"] = MagicMock()
 sys.modules["aqt.qt"] = MagicMock()
@@ -1045,3 +1047,55 @@ def test_cancelling_deferred_monthly_prompt_releases_request(monthly_case, monke
     idle[0]()
     case.add.assert_not_called()
     assert pokemon_trade_module.services._monthly_challenge_request is None
+
+
+def test_monthly_challenge_and_traded_shedinja_have_one_hp():
+    """A Shedinja from a monthly challenge or a trade code has 1 HP (#1109).
+
+    Both calculations ask ``database_manager`` for the species rule, so run
+    them against the genuine module rather than whatever copy of it earlier
+    test files left in ``sys.modules``.
+    """
+    with isolated_modules(extra=("Ankimon.pyobj.database_manager",)):
+        challenge = pokemon_trade_module.create_monthly_challenge_pokemon(
+            {
+                "name": "shedinja",
+                "id": 292,
+                "individual_id": "monthly-shedinja",
+                "level": 33,
+                "stats": {
+                    "hp": 1,
+                    "atk": 90,
+                    "def": 45,
+                    "spa": 30,
+                    "spd": 30,
+                    "spe": 40,
+                },
+                "iv": {"hp": 31, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+                "ev": {"hp": 252, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            }
+        )
+        assert challenge["current_hp"] == 1
+
+        trade = pokemon_trade_module.PokemonTrade.__new__(
+            pokemon_trade_module.PokemonTrade
+        )
+        assert (
+            trade.calculate_max_hp(
+                1,
+                33,
+                {"hp": 252},
+                {"hp": 31},
+                pokemon_id=292,
+                pokemon_name="shedinja",
+            )
+            == 1
+        )
+        # By name alone, and any other species keeps the formula.
+        assert (
+            trade.calculate_max_hp(1, 33, {"hp": 0}, {"hp": 0}, pokemon_name="Shedinja")
+            == 1
+        )
+        assert (
+            trade.calculate_max_hp(61, 33, {"hp": 0}, {"hp": 12}, pokemon_id=291) == 87
+        )

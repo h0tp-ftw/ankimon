@@ -27,6 +27,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from conftest import isolated_modules
+
 _src = Path(__file__).parent.parent / "src"
 
 
@@ -470,7 +472,30 @@ def test_generation_emergency_fallback_int_casts_string_id():
 # --------------------------------------------------------------------------- #
 
 
-def _load_pokemon_functions_with_stubs(base_stats):
+# The stand-ins ``save_fossil_pokemon`` is loaded against. They are isolated
+# so they cannot outlive the fossil tests: a leaked ``battle_functions`` stub
+# kept replacing the real ``calculate_hp`` for later test files, which made
+# ``tests/test_shedinja_hp.py`` fail depending on file order.
+_FOSSIL_STUB_MODULES = (
+    "Ankimon.functions.pokedex_functions",
+    "Ankimon.functions.battle_functions",
+    "Ankimon.functions.learnset_retrieval",
+    "Ankimon.functions.pokemon_functions",
+)
+
+
+@pytest.fixture
+def fossil_stubs():
+    """Load ``save_fossil_pokemon`` against stand-ins, for the whole test.
+
+    ``pokemon_functions`` also imports some siblings lazily at call time, so
+    the isolation has to span the test body, not just the load.
+    """
+    with isolated_modules(extra=_FOSSIL_STUB_MODULES):
+        yield _load_pokemon_functions_against_stubs
+
+
+def _load_pokemon_functions_against_stubs(base_stats):
     _stub_aqt()
     _register_packages()
     sys.modules["Ankimon.resources"] = _MockResources()
@@ -493,7 +518,15 @@ def _load_pokemon_functions_with_stubs(base_stats):
     setattr(sys.modules["Ankimon.functions"], "pokedex_functions", pdx)
 
     bf = types.ModuleType("Ankimon.functions.battle_functions")
-    bf.calculate_hp = lambda base_hp, level, ev, iv: 10 + int(base_hp)
+    # calculate_hp takes the species so a fixed-max-HP species (Shedinja, #292)
+    # is honoured; remember what the caller passed so the tests can check it.
+    species_seen = {}
+
+    def _calculate_hp(base_hp, level, ev, iv, **species):
+        species_seen.update(species)
+        return 10 + int(base_hp)
+
+    bf.calculate_hp = _calculate_hp
     sys.modules["Ankimon.functions.battle_functions"] = bf
     setattr(sys.modules["Ankimon.functions"], "battle_functions", bf)
 
@@ -517,24 +550,26 @@ def _load_pokemon_functions_with_stubs(base_stats):
         "Ankimon.functions.pokemon_functions",
         _src / "Ankimon" / "functions" / "pokemon_functions.py",
     )
-    return pf, services, captured
+    return pf, services, captured, species_seen
 
 
-def test_save_fossil_tags_fossil_tier():
-    pf, services, captured = _load_pokemon_functions_with_stubs(
+def test_save_fossil_tags_fossil_tier(fossil_stubs):
+    pf, services, captured, species = fossil_stubs(
         base_stats={"hp": 30, "atk": 20, "def": 40, "spa": 20, "spd": 40, "spe": 20}
     )
     try:
         pf.save_fossil_pokemon(140)
         assert captured["tier"] == "Fossil"
         assert captured["current_hp"] == 40  # calculate_hp(30, ...) via stub
+        # The species reaches calculate_hp, so Shedinja-like rules apply here.
+        assert species == {"pokemon_id": 140, "pokemon_name": "kabuto"}
     finally:
         services.reset()
 
 
-def test_save_fossil_safe_int_hp_no_crash_on_missing_hp():
+def test_save_fossil_safe_int_hp_no_crash_on_missing_hp(fossil_stubs):
     # Old code did int(stats["hp"]) -> KeyError; safe_int(stats.get("hp", 0)) must not crash.
-    pf, services, captured = _load_pokemon_functions_with_stubs(base_stats={})
+    pf, services, captured, _species = fossil_stubs(base_stats={})
     try:
         pf.save_fossil_pokemon(140)
         assert captured["tier"] == "Fossil"
