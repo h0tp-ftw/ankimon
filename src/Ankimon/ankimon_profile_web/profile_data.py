@@ -674,7 +674,12 @@ class ProfileData:
             cycle_count = self.settings_obj.get("controls.team_cycle_count", 3)
             sprite_mode = self.settings_obj.get(
                 "ankidex.spriteMode",
-                self.settings_obj.get("pokedex_v2.spriteMode", "static")
+                self.settings_obj.get(
+                    "pokedex_v2.spriteMode",
+                    "animated"
+                    if self.settings_obj.get("gui.gif_in_collection", True)
+                    else "static",
+                ),
             )
         except Exception:
             xp_share = None
@@ -845,6 +850,54 @@ class ProfileData:
         except Exception:
             pass
 
+    def _apply_companion(self, companion_id, outgoing_id, switching):
+        """Make ``companion_id`` the active Pokémon after the team is committed.
+
+        Parameters
+        ----------
+        companion_id : str
+            Individual id of the new active Pokémon.
+        outgoing_id : str or None
+            Individual id of the Pokémon it replaces.
+        switching : bool
+            True when the companion differs from the current active Pokémon
+            (a real switch: costs a turn, or heals under the classic rule).
+
+        Raises
+        ------
+        RuntimeError
+            When the companion cannot be found or loaded.
+        """
+        from ..functions.hp_recovery import USER_ACTION_WAIT_MS
+        from ..functions.update_main_pokemon import update_main_pokemon
+
+        db = services.db
+        if not db.set_main_pokemon(companion_id):
+            raise RuntimeError("The selected companion was not found")
+        new_main, mainpokemon_empty = update_main_pokemon(services.main_pokemon)
+        if new_main is not None and new_main is not services.main_pokemon:
+            services.main_pokemon.update_stats(**new_main.to_dict())
+        if mainpokemon_empty:
+            raise RuntimeError("The selected companion could not be loaded")
+        if outgoing_id is not None and switching:
+            from ..battle_loop import _cancel_main_faint_deferral, mark_swap_turn_lost
+            from ..functions.hp_recovery import swap_heals
+
+            # The outgoing Pokemon's deferred faint was settled before the save.
+            _cancel_main_faint_deferral()
+            mark_swap_turn_lost()
+            if swap_heals(self.settings_obj):
+                # Classic swap rule: the incoming Pokémon arrives fully healed.
+                incoming = services.main_pokemon
+                incoming.hp = incoming.current_hp = incoming.max_hp
+                db.update_pokemon_current_hp(
+                    str(companion_id),
+                    incoming.max_hp,
+                    wait_ms=USER_ACTION_WAIT_MS,
+                )
+        if services.reviewer is not None:
+            services.reviewer.refresh_hud()
+
     def handle_save_team(self, team_ids, xp_share_id, companion_id, loaded_team_ids=None):
         """Persist the chosen team + XP Share holder.
 
@@ -909,6 +962,38 @@ class ProfileData:
         # after that commit returns.
         db = services.db
         try:
+            active = services.main_pokemon
+            # Read before the switch: the main singleton is updated in place.
+            outgoing_id = getattr(active, "individual_id", None)
+            from ..functions.hp_recovery import USER_ACTION_WAIT_MS
+
+            if companion_id:
+                from ..battle_loop import (
+                    _main_faint_pending_for,
+                    outgoing_hp_for_swap,
+                )
+
+                # Re-selecting the active companion while both Pokémon are
+                # fainted is not a switch (see MainPokemon): reloading it would
+                # heal it and strand the pending enemy choice.
+                if _main_faint_pending_for(active, companion_id):
+                    companion_id = None
+            switching = bool(companion_id) and str(outgoing_id) != str(companion_id)
+            if companion_id and outgoing_id and db.get_main_pokemon():
+                # Before anything is committed, so a refused save leaves the
+                # team and XP Share untouched as well. Re-saving the team with
+                # the same companion is not a swap and keeps its live HP.
+                outgoing_hp = (
+                    outgoing_hp_for_swap(active) if switching else active.current_hp
+                )
+                if not db.update_pokemon_current_hp(
+                    str(outgoing_id),
+                    outgoing_hp,
+                    wait_ms=USER_ACTION_WAIT_MS,
+                ):
+                    raise RuntimeError(
+                        "Could not save the active Pokémon before switching"
+                    )
             with db.lease_connection() as conn:
                 try:
                     db.save_team(team_data, commit=False)
@@ -928,13 +1013,16 @@ class ProfileData:
             self.settings_obj.set("trainer.xp_share", xp_share_id)
         except Exception as e:
             self._log_safely("warning", f"XP Share committed but the in-memory setting lagged: {e}")
+        message = "Team saved."
         if companion_id:
+            # The party is already committed, so a companion that cannot be
+            # applied is reported on a successful save rather than as a failed
+            # one (which would leave the page's baseline behind the stored team).
             try:
-                db.set_main_pokemon(companion_id)
-                from ..functions.update_main_pokemon import update_main_pokemon
-                update_main_pokemon(services.main_pokemon)
+                self._apply_companion(companion_id, outgoing_id, switching)
             except Exception as e:
                 self._log_safely("warning", f"Team saved but the companion was not applied: {e}")
+                message = f"Team saved, but the companion was not applied: {e}"
 
         try:
             if self.trainer_card is not None:
@@ -957,7 +1045,7 @@ class ProfileData:
         self._roster_cache = None
         # team_ids: what was actually stored (deduplicated, capped), so the page
         # takes its baseline from the backend rather than its own draft.
-        return {"ok": True, "message": "Team saved.", "count": len(team_data), "team_ids": clean_ids}
+        return {"ok": True, "message": message, "count": len(team_data), "team_ids": clean_ids}
 
     # ------------------------------------------------------------------
     # Trainer sprite picker

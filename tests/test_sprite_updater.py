@@ -93,9 +93,11 @@ def test_download_completion_refreshes_sprite_fallbacks(
 ):
     """Even failed downloads may install files that supersede cached misses."""
     from Ankimon.functions import sprite_functions as sf
+    from Ankimon import utils
 
     updater, downloader = sprite_download_modules
     monkeypatch.setattr(sf.services, "logger", mock.Mock())
+    utils._random_item_cache = ["stale-item"]
     root = tmp_path / "sprites"
     (root / "front_default").mkdir(parents=True)
     (root / "front_default" / "25.png").touch()
@@ -127,7 +129,8 @@ def test_download_completion_refreshes_sprite_fallbacks(
         )
         dialog_type.on_download_finished(dialog, success, "Download finished")
 
-        assert sf.get_sprite_path("front", "png", 25, False, "F") == str(preferred)
+        assert utils._random_item_cache is None
+        assert Path(sf.get_sprite_path("front", "png", 25, False, "F")) == preferred
     finally:
         sf._clear_sprite_cache()
 
@@ -211,7 +214,13 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
 
     monkeypatch.setattr(requests, "get", mock_get)
 
-    result = su.calculate_sprite_diff(dest_dir)
+    progress_events = []
+    result = su.calculate_sprite_diff(
+        dest_dir,
+        progress_callback=lambda percent, message: progress_events.append(
+            (percent, message)
+        ),
+    )
 
     assert result["status"] == "update_available"
     assert result["remote_sha"] == "new_remote_sha"
@@ -223,6 +232,29 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
     assert "README.md" not in result["added"]
     assert "LICENSE" not in result["added"]
     assert "download_complete.flag" not in su.get_local_sprites_manifest(dest_dir)
+    assert progress_events[0][0] == 5
+    assert progress_events[-1] == (100, "Sprite update check complete.")
+    assert [percent for percent, _message in progress_events] == sorted(
+        percent for percent, _message in progress_events
+    )
+
+
+def test_sprite_rate_limit_is_reported_as_a_distinct_error(tmp_path, monkeypatch):
+    dest_dir = tmp_path / "sprites"
+    response = mock.Mock(
+        status_code=403,
+        headers={"X-RateLimit-Remaining": "0"},
+        text='{"message":"API rate limit exceeded"}',
+    )
+    response.raise_for_status.side_effect = requests.HTTPError(
+        "403 Client Error", response=response
+    )
+    monkeypatch.setattr(requests, "get", mock.Mock(return_value=response))
+
+    result = su.calculate_sprite_diff(dest_dir)
+
+    assert result["status"] == "error"
+    assert result["rate_limited"] is True
 
 
 def test_sprite_updater_snooze(tmp_path, monkeypatch):

@@ -276,6 +276,9 @@ def run_proof():
                         def without_collection(self):
                             return self
 
+                        def failure(self, callback):
+                            return self
+
                         def run_in_background(self):
                             tasks.append((pool.submit(self.op, None), self.success))
 
@@ -308,6 +311,8 @@ def run_proof():
                         "review_ids": [queue_id],
                     }
 
+                    completions = []
+
                     def start_worker():
                         result = mobile_sync.commit_replay_outcome(
                             "defeat",
@@ -318,8 +323,9 @@ def run_proof():
                             s.main_pokemon,
                             s.achievements,
                             s.logger,
+                            on_complete=completions.append,
                         )
-                        assert result["success"], result
+                        assert result == {"loading": True}
                         assert ready.wait(5)
 
                     conn = db._get_connection()
@@ -337,6 +343,7 @@ def run_proof():
                             assert len(tasks) == 1
                             future, success = tasks[0]
                             success(future.result(timeout=10))
+                            assert completions[0]["success"], completions
                     finally:
                         release.set()
                         conn._conn.set_trace_callback(None)

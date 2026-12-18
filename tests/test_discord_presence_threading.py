@@ -71,6 +71,8 @@ def discord_env(monkeypatch):
         "Ankimon.addon_files.lib": _package("Ankimon.addon_files.lib"),
         "aqt": _package("aqt"),
     }
+    modules["Ankimon"].__path__ = [str(Path(__file__).parents[1] / "src" / "Ankimon")]
+    monkeypatch.delitem(sys.modules, "Ankimon.reviewer_notifications", raising=False)
     modules["aqt"].mw = mw
 
     aqt_utils = types.ModuleType("aqt.utils")
@@ -110,7 +112,7 @@ def discord_env(monkeypatch):
 
     services_module = types.ModuleType("Ankimon.services")
     services_module.services = types.SimpleNamespace(
-        ui=types.SimpleNamespace(notify=presenter_notify)
+        settings={}, ui=types.SimpleNamespace(notify=presenter_notify)
     )
     modules[services_module.__name__] = services_module
 
@@ -140,6 +142,7 @@ def discord_env(monkeypatch):
         logger=logger,
         module=module,
         mw=mw,
+        settings=services_module.services.settings,
         presenter_notify=presenter_notify,
         taskman=taskman,
         tooltip=tooltip,
@@ -156,6 +159,15 @@ def _assert_queued_tooltip(env, message):
 
     env.tooltip.assert_called_once_with(message)
     env.presenter_notify.assert_not_called()
+
+
+def test_queued_tooltip_honors_mute_when_delivered(discord_env):
+    discord_env.module._show_discord_error("Disconnected")
+    discord_env.mw.state = "review"
+    discord_env.settings["gui.show_reviewer_popups"] = False
+    discord_env.taskman.callbacks.pop()()
+    discord_env.tooltip.assert_not_called()
+    discord_env.event_emit.assert_called_once_with("tooltip", message="Disconnected")
 
 
 def _presence_without_init(env, **overrides):
@@ -257,9 +269,7 @@ def test_setup_failure_queues_non_modal_tooltip(discord_env, monkeypatch):
 
     assert instance.thread.is_alive() is False
     assert instance.loop is False
-    _assert_queued_tooltip(
-        discord_env, "Error with Discord setup. Is Discord running?"
-    )
+    _assert_queued_tooltip(discord_env, "Error with Discord setup. Is Discord running?")
 
 
 def test_update_failure_queues_tooltip_from_worker(discord_env, monkeypatch):
@@ -477,9 +487,7 @@ def test_stop_does_not_orphan_a_live_worker(discord_env, monkeypatch):
             return None
 
     instance = _presence_without_init(discord_env, RPC=_RPC())
-    monkeypatch.setattr(
-        discord_env.module.time, "sleep", lambda _s: parked.wait(5)
-    )
+    monkeypatch.setattr(discord_env.module.time, "sleep", lambda _s: parked.wait(5))
 
     instance.start()  # a card is answered: worker A starts and parks
     worker_a = instance.thread
@@ -519,9 +527,7 @@ def test_start_resumes_a_worker_parked_after_a_break(discord_env, monkeypatch):
             return None
 
     instance = _presence_without_init(discord_env, RPC=_RPC())
-    monkeypatch.setattr(
-        discord_env.module.time, "sleep", lambda _s: parked.wait(5)
-    )
+    monkeypatch.setattr(discord_env.module.time, "sleep", lambda _s: parked.wait(5))
 
     instance.start()
     for _ in range(500):
@@ -650,9 +656,7 @@ def test_reconnect_is_throttled_on_a_monotonic_clock(discord_env, monkeypatch):
                 raise RuntimeError("Discord is closed")
 
     monkeypatch.setattr(discord_env.module, "Presence", _FlakyPresence)
-    instance = _presence_without_init(
-        discord_env, connected=False, _first_attempt=True
-    )
+    instance = _presence_without_init(discord_env, connected=False, _first_attempt=True)
 
     assert instance._connect() is False  # the first attempt is never throttled
     assert attempts["n"] == 1
@@ -701,9 +705,7 @@ def test_no_thread_per_card_while_discord_is_closed(discord_env, monkeypatch):
 
     monkeypatch.setattr(discord_env.module.threading, "Thread", _CountingThread)
 
-    instance = _presence_without_init(
-        discord_env, connected=False, _first_attempt=True
-    )
+    instance = _presence_without_init(discord_env, connected=False, _first_attempt=True)
     for _ in range(50):  # 50 answered cards, all within one throttle window
         instance.start()
         if instance.thread is not None:
@@ -713,7 +715,9 @@ def test_no_thread_per_card_while_discord_is_closed(discord_env, monkeypatch):
     assert len(spawned) == 1
 
 
-def test_reconnect_failures_are_logged_at_a_level_the_logger_records(discord_env, monkeypatch):
+def test_reconnect_failures_are_logged_at_a_level_the_logger_records(
+    discord_env, monkeypatch
+):
     """The quiet retries used to log at "debug", which ShowInfoLogger._record
     has no branch for — so nothing reached app.log and a user reporting
     "presence never came back" had no record of them."""

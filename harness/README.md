@@ -127,6 +127,7 @@ export LD_LIBRARY_PATH="$PWD/.tier2/we-libs/extract/usr/lib/$(uname -m)-linux-gn
 python -m harness.checks.probe_real_webengine  # real Chromium Settings page + DOM save
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
+python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
 ```
 
 Drive it from Python (same action surface as Tier 1, via real hooks/windows):
@@ -348,6 +349,7 @@ for _ in range(50):
 | `faint` | a Pokémon faints | who (`enemy`/`main`), pokemon |
 | `catch` / `defeat` | resolution | pokemon, id, tier (catch also: shiny, nickname) |
 | `levelup` | the main levels up | pokemon, level |
+| `regen` | the main regenerates HP between rounds | pokemon, gained, hp |
 | `evolution_offered` | evolution eligible | pokemon, trigger (`level`/`friendship`), evo_id |
 | `tooltip` | on-screen battle/level text | message, color |
 | `sound` | a cry/effect would play | kind, sound / pokemon_id |

@@ -8,6 +8,7 @@
         data: null,           // raw payload from Python
         edits: {},            // key → new value (only present if dirty)
         explicitHudOverrides: new Set(),
+        explicitGifOverrides: new Set(),
         search: '',
         activeGroup: null,    // currently scrolled-into-view group label
     };
@@ -20,12 +21,20 @@
         'gui.hud_player_sprite',
         'gui.hud_enemy_sprite',
         'gui.hud_xp_bar',
-        'gui.hud_xp_values',
         'gui.hud_hp_bars',
         'gui.hud_status_badge',
         'gui.hud_owned_indicator',
         'gui.hud_enemy_shiny_indicator',
         'gui.hud_player_shiny_indicator',
+    ];
+    const GIF_TOGGLE_AUTO_SYNC_KEYS = [
+        'gui.reviewer_image_gif',
+    ];
+    // Event-exclusive tiers (Starter): never persisted as a toggle. Clicking
+    // only flashes the chip's border light blue, so the control still responds
+    // without pretending the tier can be enabled.
+    const EVENT_ONLY_CHIP_KEYS = [
+        'battle.auto_catch_starter',
     ];
 
     function initChannel(cb) {
@@ -47,6 +56,7 @@
         state.data = data || {groups: []};
         state.edits = {};  // fresh data resets dirty state
         state.explicitHudOverrides.clear();
+        state.explicitGifOverrides.clear();
         renderAll();
     };
 
@@ -171,6 +181,10 @@
         control.className = 'setting-control';
         control.appendChild(buildControl(setting));
         row.appendChild(control);
+
+        if (setting.note && setting.note.html) {
+            row.appendChild(buildSettingNote(setting.note));
+        }
 
         return row;
     }
@@ -547,10 +561,23 @@
             btn.type = 'button';
             btn.className = 'setting-chip';
             btn.dataset.key = chip.key;
+            const eventOnly = EVENT_ONLY_CHIP_KEYS.includes(chip.key);
+            if (eventOnly) btn.classList.add('event-exclusive');
             const current = (Object.prototype.hasOwnProperty.call(state.edits, chip.key))
                 ? state.edits[chip.key] : chip.value;
-            if (current) btn.classList.add('active');
+            if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
+            if (eventOnly) {
+                btn.addEventListener('click', () => {
+                    // Restart the flash when clicked repeatedly mid-animation.
+                    btn.classList.remove('flash');
+                    void btn.offsetWidth;
+                    btn.classList.add('flash');
+                });
+                btn.addEventListener('animationend', () => btn.classList.remove('flash'));
+                wrap.appendChild(btn);
+                return;
+            }
             btn.addEventListener('click', () => {
                 if (
                     ['gui.hud_xp_bar', 'gui.hud_hp_bars'].includes(chip.key)
@@ -577,6 +604,35 @@
             wrap.appendChild(btn);
         });
         return wrap;
+    }
+
+    function buildSettingNote(note) {
+        const row = document.createElement('div');
+        row.className = 'settings-note';
+        const icon = document.createElement('span');
+        icon.className = 'settings-note-icon';
+        if (note.icon_label) icon.setAttribute('aria-label', note.icon_label);
+        icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+            + '<circle cx="12" cy="12" r="9.25"></circle>'
+            + '<circle cx="12" cy="7.5" r="1.25" fill="currentColor" stroke="none"></circle>'
+            + '<path d="M12 11v6" stroke-linecap="round"></path>'
+            + '</svg>';
+        const text = document.createElement('p');
+        text.className = 'settings-note-text';
+        text.innerHTML = note.html;
+        // Outbound links open in the user's default browser, never in the
+        // embedded web view (which would navigate away from Settings).
+        text.querySelectorAll('a.settings-note-link').forEach((link) => {
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                const url = link.dataset.url;
+                if (bridge && bridge.openExternalLink && url) {
+                    bridge.openExternalLink(url);
+                }
+            });
+        });
+        row.append(icon, text);
+        return row;
     }
 
     function markChipRowDirty(rowKey) {
@@ -607,9 +663,17 @@
                     setEdit(setting.key, nextValue);
                     syncHudTogglesForSpriteVisibility();
                     HUD_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
+                } else if (setting.key === 'gui.gif_in_collection') {
+                    state.explicitGifOverrides.clear();
+                    setEdit(setting.key, nextValue);
+                    syncGifTogglesForGifVisibility();
+                    GIF_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
                 } else {
                     if (HUD_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
                         state.explicitHudOverrides.add(setting.key);
+                    }
+                    if (GIF_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
+                        state.explicitGifOverrides.add(setting.key);
                     }
                     setEdit(setting.key, nextValue);
                 }
@@ -661,6 +725,17 @@
                 // Programmatic synchronization changes dirty state but must not
                 // mark the HUD key as an explicit user override. setEdit also
                 // correctly removes the edit if sync restores the saved value.
+                setEdit(key, mainValue);
+            }
+        });
+    }
+
+    function syncGifTogglesForGifVisibility() {
+        const mainValue = getSettingValue('gui.gif_in_collection');
+        if (mainValue === undefined) return;
+
+        GIF_TOGGLE_AUTO_SYNC_KEYS.forEach((key) => {
+            if (getSettingValue(key) !== mainValue) {
                 setEdit(key, mainValue);
             }
         });
@@ -886,6 +961,7 @@
         const payload = {
             values: edits,
             explicit_hud_overrides: Array.from(state.explicitHudOverrides),
+            explicit_gif_overrides: Array.from(state.explicitGifOverrides),
         };
         // Stringify so the bridge sees a stable `str` parameter — see the
         // SettingsBridge.saveSettings comment for why we avoid passing the

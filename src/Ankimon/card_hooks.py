@@ -1,7 +1,7 @@
 from aqt import gui_hooks, mw, utils
-from aqt.utils import tooltip
 import logging
 
+from .reviewer_notifications import reviewer_tooltip as tooltip
 from .services import services
 from .singletons import ankimon_tracker_obj, reviewer_obj
 

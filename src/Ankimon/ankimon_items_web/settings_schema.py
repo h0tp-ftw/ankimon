@@ -41,6 +41,8 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "Smart Battle",
+                    "Team Level Gap",
                     "Always Catch Wishlist",
                 ],
                 "chip_group": {
@@ -54,11 +56,25 @@ GROUPS = [
                         ("battle.auto_catch_legendary", "Legendary"),
                         ("battle.auto_catch_mythical",  "Mythical"),
                         ("battle.auto_catch_ultra",     "Ultra Beast"),
-                        ("battle.auto_catch_starter",   "Starter"),
+                        ("battle.auto_catch_paradox",   "Paradox"),
                         ("battle.auto_catch_mega",      "Mega"),
                         ("battle.auto_catch_gmax",      "Gigantamax"),
                         ("battle.auto_catch_regional",  "Regional Form"),
+                        ("battle.auto_catch_starter",   "Starter"),
                     ],
+                    "note": {
+                        "icon_label": "About Starter encounters",
+                        "html": (
+                            "Starters are currently event-exclusive and unavailable "
+                            "through wild encounters. Keep an eye on the "
+                            '<a href="https://discord.gg/BDF9XJ2mqa" '
+                            'class="settings-note-link" '
+                            'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a> '
+                            "for events and giveaways - especially announcements in #announcements - "
+                            "and check out the many other channels for active community activities, "
+                            "such as #count-to-xxx!"
+                        ),
+                    },
                 },
             },
             {
@@ -67,7 +83,10 @@ GROUPS = [
                     "Cards per Round",
                     "Review Based Damage",
                     "Ignore Learning Cards",
+                    "Heal on Swap",
+                    "HP Regeneration",
                     "Friendship & Time Evolution",
+                    "Count Misses for Move Evolutions",
                     "Auto-detect Time Zone",
                     "Time Zone UTC Offset",
                     {
@@ -83,8 +102,14 @@ GROUPS = [
                         ),
                         "type": "select",
                         "options": [
-                            {"value": "classic", "label": "Classic (50/50 split, choose a holder)"},
-                            {"value": "oras", "label": "ORAS-Style (whole team, full XP)"},
+                            {
+                                "value": "classic",
+                                "label": "Classic (50/50 split, choose a holder)",
+                            },
+                            {
+                                "value": "oras",
+                                "label": "ORAS-Style (whole team, full XP)",
+                            },
                         ],
                     },
                 ],
@@ -112,7 +137,7 @@ GROUPS = [
         "settings": [
             "Team Overview in Deck Overview",
             "Animate Time",
-            "Show GIFs in Collection",
+            "Show GIFs Across Ankimon",
             "Show Sprites Across Ankimon",
         ],
     },
@@ -122,6 +147,7 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Show Reviewer Pop-Ups",
             "Message Box Display Time",
             "HP Bar Thickness",
             "Reviewer Image as GIF",
@@ -143,6 +169,7 @@ GROUPS = [
                 ("gui.hud_hp_text", "HP Values"),
                 ("gui.hud_pokemon_id", "Pokémon ID"),
                 ("gui.hud_pokemon_gen", "Pokémon Gen"),
+                ("gui.hud_pokemon_gender", "Pokémon Gender"),
                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                 ("gui.hud_pokemon_name", "Pokémon Name"),
                 ("gui.hud_status_badge", "Status Badge"),
@@ -219,19 +246,15 @@ GROUPS = [
                 "type": "select",
                 "options": [
                     {"value": "manual", "label": "Manual"},
-                    {"value": "auto", "label": "Auto-Resolve"}
-                ]
-            }
-        ]
+                    {"value": "auto", "label": "Auto-Resolve"},
+                ],
+            },
+        ],
     },
     {
         "label": "Leaderboard",
-        "settings": [
-            "Enable Leaderboard Sync",
-            "Username",
-            "API Key"
-        ]
-    }
+        "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+    },
 ]
 
 

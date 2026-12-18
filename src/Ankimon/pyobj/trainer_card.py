@@ -17,6 +17,7 @@ POKEMON_TIERS = {
     "normal": 10,
     "baby": 16,
     "ultra": 30,
+    "paradox": 60,
     "legendary": 120,
     "mythical": 160,
 }
@@ -324,8 +325,17 @@ class TrainerCard:
         )
 
     def gain_xp(self, tier, allow_to_choose_move=False):
-        """Add XP based on defeated Pokémon's tier."""
-        xp_gained = POKEMON_TIERS.get(tier.lower(), 0)
+        """Add XP based on defeated Pokémon's tier.
+
+        A Pokémon can hold several tiers at once (a Paradox Legendary is
+        "Paradox, Legendary") and pays the rarest tier's reward.
+        """
+        from ..utils import split_tiers
+
+        xp_gained = max(
+            (POKEMON_TIERS.get(name.lower(), 0) for name in split_tiers(tier)),
+            default=0,
+        )
         if allow_to_choose_move is True:
             xp_gained = xp_gained * 0.5
         self.settings_obj.set(

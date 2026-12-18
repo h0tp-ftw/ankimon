@@ -16,6 +16,7 @@ Behaviour under test is BRRRR_Experimental's, re-fit onto main's service seam:
 Runs Qt-free (venv_t1); heavy/aqt dependencies are stubbed in ``sys.modules``.
 """
 
+from copy import copy
 import csv
 import importlib.util
 import json
@@ -25,6 +26,8 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+
+from conftest import isolated_modules
 
 _src = Path(__file__).parent.parent / "src"
 
@@ -129,6 +132,39 @@ def _make_pokemon(PokemonObject, **overrides):
     )
     base.update(overrides)
     return PokemonObject(**base)
+
+
+def test_evo_condition_round_trips_in_record_data():
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    stantler = _make_pokemon(
+        PokemonObject, name="stantler", id=234, evo_condition=19
+    )
+
+    record = stantler.to_dict()
+    assert record["evo_condition"] == 19
+    assert list(record)[-1] == "evo_condition"
+    assert PokemonObject.from_dict(record).to_dict()["evo_condition"] == 19
+
+    refreshed = _make_pokemon(PokemonObject, name="stantler", id=234)
+    refreshed.update_stats(evo_condition=19)
+    assert refreshed.to_dict()["evo_condition"] == 19
+
+    # Only a Pokémon that has started counting carries the key at all.
+    assert "evo_condition" not in _make_pokemon(PokemonObject).to_dict()
+
+
+@pytest.mark.parametrize(
+    "stored,expected",
+    [({}, None), ({"evo_condition": "7"}, 7), ({"evo_condition": "bad"}, 0)],
+)
+def test_copying_a_team_member_loads_its_own_counter(stored, expected):
+    _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    outgoing = _make_pokemon(PokemonObject, name="stantler", id=234, evo_condition=19)
+    incoming = copy(outgoing)
+    incoming.update_stats(individual_id="incoming", **stored)
+    assert incoming.evo_condition == expected
+    assert incoming.to_dict().get("evo_condition") == expected
+    assert outgoing.evo_condition == 19
 
 
 @pytest.mark.parametrize("hp", [None, 0, 7])
@@ -436,7 +472,30 @@ def test_generation_emergency_fallback_int_casts_string_id():
 # --------------------------------------------------------------------------- #
 
 
-def _load_pokemon_functions_with_stubs(base_stats):
+# The stand-ins ``save_fossil_pokemon`` is loaded against. They are isolated
+# so they cannot outlive the fossil tests: a leaked ``battle_functions`` stub
+# kept replacing the real ``calculate_hp`` for later test files, which made
+# ``tests/test_shedinja_hp.py`` fail depending on file order.
+_FOSSIL_STUB_MODULES = (
+    "Ankimon.functions.pokedex_functions",
+    "Ankimon.functions.battle_functions",
+    "Ankimon.functions.learnset_retrieval",
+    "Ankimon.functions.pokemon_functions",
+)
+
+
+@pytest.fixture
+def fossil_stubs():
+    """Load ``save_fossil_pokemon`` against stand-ins, for the whole test.
+
+    ``pokemon_functions`` also imports some siblings lazily at call time, so
+    the isolation has to span the test body, not just the load.
+    """
+    with isolated_modules(extra=_FOSSIL_STUB_MODULES):
+        yield _load_pokemon_functions_against_stubs
+
+
+def _load_pokemon_functions_against_stubs(base_stats):
     _stub_aqt()
     _register_packages()
     sys.modules["Ankimon.resources"] = _MockResources()
@@ -459,7 +518,15 @@ def _load_pokemon_functions_with_stubs(base_stats):
     setattr(sys.modules["Ankimon.functions"], "pokedex_functions", pdx)
 
     bf = types.ModuleType("Ankimon.functions.battle_functions")
-    bf.calculate_hp = lambda base_hp, level, ev, iv: 10 + int(base_hp)
+    # calculate_hp takes the species so a fixed-max-HP species (Shedinja, #292)
+    # is honoured; remember what the caller passed so the tests can check it.
+    species_seen = {}
+
+    def _calculate_hp(base_hp, level, ev, iv, **species):
+        species_seen.update(species)
+        return 10 + int(base_hp)
+
+    bf.calculate_hp = _calculate_hp
     sys.modules["Ankimon.functions.battle_functions"] = bf
     setattr(sys.modules["Ankimon.functions"], "battle_functions", bf)
 
@@ -483,24 +550,26 @@ def _load_pokemon_functions_with_stubs(base_stats):
         "Ankimon.functions.pokemon_functions",
         _src / "Ankimon" / "functions" / "pokemon_functions.py",
     )
-    return pf, services, captured
+    return pf, services, captured, species_seen
 
 
-def test_save_fossil_tags_fossil_tier():
-    pf, services, captured = _load_pokemon_functions_with_stubs(
+def test_save_fossil_tags_fossil_tier(fossil_stubs):
+    pf, services, captured, species = fossil_stubs(
         base_stats={"hp": 30, "atk": 20, "def": 40, "spa": 20, "spd": 40, "spe": 20}
     )
     try:
         pf.save_fossil_pokemon(140)
         assert captured["tier"] == "Fossil"
         assert captured["current_hp"] == 40  # calculate_hp(30, ...) via stub
+        # The species reaches calculate_hp, so Shedinja-like rules apply here.
+        assert species == {"pokemon_id": 140, "pokemon_name": "kabuto"}
     finally:
         services.reset()
 
 
-def test_save_fossil_safe_int_hp_no_crash_on_missing_hp():
+def test_save_fossil_safe_int_hp_no_crash_on_missing_hp(fossil_stubs):
     # Old code did int(stats["hp"]) -> KeyError; safe_int(stats.get("hp", 0)) must not crash.
-    pf, services, captured = _load_pokemon_functions_with_stubs(base_stats={})
+    pf, services, captured, _species = fossil_stubs(base_stats={})
     try:
         pf.save_fossil_pokemon(140)
         assert captured["tier"] == "Fossil"
@@ -596,6 +665,46 @@ def test_update_main_pokemon_falls_back_to_id_lookup():
         services.reset()
 
 
+@pytest.mark.parametrize("stored_count", [None, 7])
+def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
+    record = {
+        "id": 234,
+        "name": "stantler",
+        "individual_id": "incoming-stantler",
+        "level": 21,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    if stored_count is not None:
+        record["evo_condition"] = stored_count
+
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="stantler"
+    )
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    main_pokemon = _make_pokemon(
+        PokemonObject,
+        name="stantler",
+        id=234,
+        individual_id="previous-stantler",
+        evo_condition=19,
+    )
+
+    try:
+        refreshed, is_empty = ump.update_main_pokemon(main_pokemon)
+
+        assert is_empty is False
+        assert refreshed is main_pokemon
+        if stored_count is None:
+            assert main_pokemon.evo_condition is None
+            assert "evo_condition" not in main_pokemon.to_dict()
+        else:
+            assert main_pokemon.evo_condition == stored_count
+    finally:
+        services.reset()
+
+
 def test_update_main_pokemon_repairs_none_hp_values():
     record = {
         "id": 25,
@@ -615,8 +724,8 @@ def test_update_main_pokemon_repairs_none_hp_values():
         assert pokemon.hp == pokemon.max_hp
         assert pokemon.current_hp == pokemon.max_hp
         saved = calls["db"].save_main_pokemon.call_args.args[0]
-        assert saved["hp"] == pokemon.max_hp
         assert saved["current_hp"] == pokemon.max_hp
+        assert "hp" not in saved
     finally:
         services.reset()
 
@@ -665,7 +774,265 @@ def test_legacy_json_hp_is_normalized_before_database_save(tmp_path):
         assert pokemon.hp == pokemon.max_hp
         assert pokemon.current_hp == pokemon.max_hp
         saved = calls["db"].save_main_pokemon.call_args.args[0]
-        assert saved["hp"] == pokemon.max_hp
         assert saved["current_hp"] == pokemon.max_hp
+        assert "hp" not in saved
+    finally:
+        services.reset()
+
+
+def test_legacy_json_malformed_current_hp_falls_back_to_legacy_hp(tmp_path):
+    record = {
+        "id": 25,
+        "name": "pikachu",
+        "level": 5,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "stats": {"hp": 35},
+        "hp": 7,
+        "current_hp": "invalid",
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        {}, name_lookup="pikachu", migrated=False
+    )
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.hp == pokemon.current_hp == 7
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["current_hp"] == 7
+        assert "hp" not in saved
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_preserves_saved_base_stats_on_pokedex_miss():
+    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "base_stats": stored_base_stats,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "current_hp": 161,
+    }
+    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    # Simulate search_pokedex returning [] when species is absent from pokedex.json
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == stored_base_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_drops_corrupt_base_stats_on_pokedex_miss():
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 5,
+        "base_stats": [],
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert isinstance(pokemon.base_stats, dict)
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
+    finally:
+        services.reset()
+
+
+def test_pokemon_object_ignores_non_dict_base_stats():
+    services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
+    try:
+        pkm = _make_pokemon(PokemonObject, base_stats=["bad"])
+        assert isinstance(pkm.base_stats, dict)
+        assert pkm.base_stats["hp"] == 1
+
+        valid_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+        pkm.update_stats(base_stats=valid_stats)
+        assert pkm.base_stats == valid_stats
+
+        # Non-dict, empty, or non-numeric updates must not overwrite valid base_stats
+        for bad_stats in (
+            [],
+            None,
+            {},
+            {"hp": None},
+            {"hp": "bad"},
+            {"hp": True},
+            {"hp": float("nan")},
+            {"foo": 100},
+        ):
+            pkm.update_stats(base_stats=bad_stats)
+            assert pkm.base_stats == valid_stats
+            bad_pkm = _make_pokemon(PokemonObject, base_stats=bad_stats)
+            assert bad_pkm.base_stats == PokemonObject._DEFAULT_BASE_STATS
+            assert bad_pkm.calculate_max_hp() > 1
+        assert pkm.calculate_max_hp() > 1
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_existing_instance_resets_corrupt_base_stats():
+    mewtwo_stats = {"hp": 106, "atk": 110, "def": 90, "spa": 154, "spd": 90, "spe": 130}
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "individual_id": "new-unknown-id",
+        "level": 50,
+        "base_stats": {"hp": None},
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
+    existing_main = _make_pokemon(
+        PokemonObject,
+        id=150,
+        name="mewtwo",
+        individual_id="old-mewtwo-id",
+        level=50,
+        base_stats=mewtwo_stats,
+    )
+    try:
+        pokemon, is_empty = ump.update_main_pokemon(existing_main)
+
+        assert is_empty is False
+        assert pokemon is existing_main
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.base_stats != mewtwo_stats
+    finally:
+        services.reset()
+
+
+def test_legacy_json_preserves_saved_stats_on_pokedex_miss(tmp_path):
+    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "stats": stored_base_stats,
+        "current_hp": 161,
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        {}, name_lookup="Pokémon not found", migrated=False
+    )
+    ump.search_pokedex = lambda name, var: []
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.name == "angrysun"
+        assert pokemon.base_stats == stored_base_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["base_stats"] == stored_base_stats
+    finally:
+        services.reset()
+
+
+def test_legacy_json_drops_corrupt_base_stats_on_pokedex_miss(tmp_path):
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 5,
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "base_stats": [],
+        "current_hp": 20,
+    }
+    ump, services, _calls = _load_update_main_pokemon(
+        {}, name_lookup="Pokémon not found", migrated=False
+    )
+    ump.search_pokedex = lambda name, var: []
+    legacy_path = tmp_path / "mainpokemon.json"
+    legacy_path.write_text(json.dumps([record]), encoding="utf-8")
+    ump.mainpokemon_path = legacy_path
+
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_db_recovers_legacy_stats_without_hp_on_pokedex_miss():
+    legacy_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    record = {
+        "id": 20108,
+        "name": "angrysun",
+        "level": 48,
+        "ev": {"hp": 30, "atk": 20, "def": 26, "spa": 19, "spd": 17, "spe": 13},
+        "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
+        "stats": legacy_stats,
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == legacy_stats
+        assert pokemon.max_hp == 161
+        assert pokemon.current_hp == 161
+        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        assert saved["base_stats"] == legacy_stats
+    finally:
+        services.reset()
+
+
+def test_update_main_pokemon_db_skips_save_when_base_stats_unresolved_without_hp():
+    record = {
+        "id": 99999,
+        "name": "unknownmon",
+        "level": 12,
+        "base_stats": [],
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+    }
+    ump, services, calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
+    ump.search_pokedex = lambda name, var: []
+    try:
+        pokemon, is_empty = ump.update_main_pokemon()
+
+        assert is_empty is False
+        assert pokemon.base_stats == ump.MAIN_POKEMON_DEFAULT["base_stats"]
+        assert pokemon.max_hp > 0
+        calls["db"].save_main_pokemon.assert_not_called()
     finally:
         services.reset()

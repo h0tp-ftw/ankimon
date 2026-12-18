@@ -949,5 +949,80 @@
             "held_item": null,
             "evos": []
         }
+    },
+    {
+        "code": "MONTHLY-2026-12-STANTLER",
+        "month": "December 2026",
+        "description": "A festive challenge featuring Stantler!",
+        "previous_challenge_individual_id": "5b1d354f-e0f2-4b1b-9aaf-9970c93f4b0d",
+        "defeat_threshold": 250,
+        "pokemon": {
+            "name": "Stantler",
+            "nickname": "",
+            "id": 234,
+            "level": 5,
+            "ability": "Intimidate",
+            "type": [
+                "Normal"
+            ],
+            "stats": {
+                "hp": 73,
+                "atk": 95,
+                "def": 62,
+                "spa": 85,
+                "spd": 65,
+                "spe": 85,
+                "xp": 0
+            },
+            "base_stats": {
+                "hp": 73,
+                "atk": 95,
+                "def": 62,
+                "spa": 85,
+                "spd": 65,
+                "spe": 85
+            },
+            "ev": {
+                "hp": 0,
+                "atk": 0,
+                "def": 0,
+                "spa": 0,
+                "spd": 0,
+                "spe": 0
+            },
+            "iv": {
+                "hp": 25,
+                "atk": 28,
+                "def": 4,
+                "spa": 12,
+                "spd": 3,
+                "spe": 11
+            },
+            "attacks": [
+                "Leer",
+                "Me first",
+                "Tackle"
+            ],
+            "growth_rate": "slow",
+            "base_experience": 163,
+            "gender": "M",
+            "shiny": false,
+            "nature": "serious",
+            "xp": 0,
+            "current_hp": 73,
+            "friendship": 70,
+            "pokemon_defeated": 0,
+            "everstone": false,
+            "mega": false,
+            "special_form": null,
+            "special-form": null,
+            "tier": "Normal",
+            "captured_date": "2026-11-29 23:19:56",
+            "capture_date": "2026-11-29 23:19:56",
+            "individual_id": "126455ea-f8d7-48e7-9655-d5a7b939ae84",
+            "is_favorite": false,
+            "held_item": null,
+            "evos": []
+        }
     }
 ]

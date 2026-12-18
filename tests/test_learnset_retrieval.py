@@ -127,6 +127,29 @@ FAKE_LEARNSET = {
             "petalblizzard": ["9L0"],
         }
     },
+    "stantler": {
+        "learnset": {
+            "tackle": ["9L1"],
+            "psyshieldbash": ["9L21"],
+        }
+    },
+    "maushold": {
+        "learnset": {
+            "pound": ["9L1"],
+            "tidyup": ["9L41"],
+            "populationbomb": ["9L53"],
+        }
+    },
+    "darmanitan": {
+        "learnset": {
+            "flareblitz": ["9L44"],
+        }
+    },
+    "darmanitangalar": {
+        "learnset": {
+            "iciclecrash": ["9L32"],
+        }
+    },
 }
 
 _FAKE_JSON = json.dumps(FAKE_LEARNSET)
@@ -231,6 +254,12 @@ class TestGetLevelupMove:
     def test_no_match_returns_empty_list(self):
         result = get_levelup_move_for_pokemon("slowpoke", 13, 9)
         assert result == []
+
+    def test_stantler_learns_psyshield_bash_at_level_21_and_above(self):
+        assert get_levelup_move_for_pokemon("stantler", 21, 9) == ["psyshieldbash"]
+        assert "psyshieldbash" not in get_levelup_move_for_pokemon("stantler", 20, 9)
+        assert "psyshieldbash" in get_all_pokemon_moves("stantler", 21, 9)
+        assert "psyshieldbash" in get_all_pokemon_moves("stantler", 50, 9)
 
 
 class TestEvolutionMovesAreNotLevelupMoves:
@@ -381,3 +410,21 @@ class TestLearnsetMismatches:
         assert "spikes" not in moves
         assert "superpower" not in moves
         assert "extremespeed" not in moves
+
+    def test_mausholdfour_and_display_name_inherit_maushold_learnset(self):
+        # Issue #1076: mausholdfour has actual_id == species_id (925) in
+        # pokedex.json, so species_id reverse lookup returns "mausholdfour"
+        # instead of "maushold". Fallback must resolve baseSpecies -> "maushold".
+        for name in ("mausholdfour", "Maushold-Four", "MAUSHOLDFOUR"):
+            all_moves = get_all_pokemon_moves(name, 53, 9)
+            assert set(all_moves) == {"pound", "tidyup", "populationbomb"}
+            assert get_levelup_move_for_pokemon(name, 53, 9) == ["populationbomb"]
+            rand_moves = get_random_moves_for_pokemon(name, 53, 9)
+            assert rand_moves and set(rand_moves) <= {"pound", "tidyup", "populationbomb"}
+
+    def test_battle_only_precedes_base_species_when_form_has_no_learnset(self):
+        # darmanitangalarzen declares battleOnly="Darmanitan-Galar" and
+        # baseSpecies="Darmanitan"; it should inherit Darmanitan-Galar's moves.
+        moves = get_all_pokemon_moves("darmanitangalarzen", 50, 9)
+        assert "iciclecrash" in moves
+        assert "flareblitz" not in moves

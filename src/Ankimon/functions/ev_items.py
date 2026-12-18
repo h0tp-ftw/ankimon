@@ -9,11 +9,12 @@ Scarlet/Violet). The candy tiers mirror Legends: Arceus' S/M/L effort
 candies (+2/+10/+999 — the last always hitting the per-stat cap), mapped
 onto this game's base/``-l``/``-xl`` item names.
 
-``fresh-start-mochi`` resets EVs to 0 rather than training them, so it is
-deliberately not covered here.
+Fresh-Start Mochi removes the entire EV spread.
 """
 
 from __future__ import annotations
+
+FRESH_START_MOCHI = "fresh-start-mochi"
 
 VITAMINS = {
     "hp-up": "hp",
@@ -80,15 +81,15 @@ def ev_item_stat(item_name: str) -> str | None:
 
 
 def apply_ev_item(current_ev: dict, item_name: str) -> tuple[dict, int]:
-    """Train one EV stat with ``item_name``.
+    """Apply a training item or reset the spread with Fresh-Start Mochi.
 
-    Returns ``(new_ev, granted)``: a full ev dict with the trained stat
-    updated, and how many EV points actually landed (0 if the item isn't an
-    EV item, or the stat is already at the 252/510 cap).
+    Returns the updated spread and signed change in total EVs.
     """
     name = item_name.lower()
-    new_ev = dict(current_ev)
+    if name == FRESH_START_MOCHI:
+        return dict.fromkeys(("hp", "atk", "def", "spa", "spd", "spe"), 0), -sum(current_ev.values())
 
+    new_ev = dict(current_ev)
     if name in VITAMINS:
         stat, amount = VITAMINS[name], 10
     elif name in WINGS:

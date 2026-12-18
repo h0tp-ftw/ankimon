@@ -58,6 +58,8 @@ from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
     get_tier_by_id,
+    repair_pokemon_tier,
+    sql_tier_membership_clause,
     is_alive,
     format_move_name,
     format_pokemon_name,
@@ -326,13 +328,17 @@ class MoveManagerWidget(QWidget):
             row = cursor.fetchone()
             if row:
                 data = json.loads(row[0])
-                # Ensure all_attacks is fetched
-                if "all_attacks" not in data:
-                    from ..functions.pokedex_functions import get_all_pokemon_moves
-
-                    data["all_attacks"] = get_all_pokemon_moves(
-                        data.get("name"), data.get("level")
-                    )
+                # Older PC versions saved all_attacks with the equipped moves.
+                # Prefer the current learnset when the saved species/level resolves.
+                name = data.get("name") or search_pokedex_by_id(self.pkmn_id)
+                try:
+                    level = int(data.get("level"))
+                except (TypeError, ValueError, OverflowError):
+                    return data
+                if isinstance(name, str):
+                    moves = get_all_pokemon_moves(name, level)
+                    if moves:
+                        data["all_attacks"] = moves
                 return data
         except Exception:
             pass
@@ -376,6 +382,7 @@ class MoveManagerWidget(QWidget):
                 m_type = move_data.get("type", "Normal")
                 color = MOVE_TYPE_COLORS.get(m_type, "#777")
                 from ..localized_text import type_name as _type_name
+
                 slot["type_chip"].setText(_type_name(m_type, m_type).upper())
                 slot["type_chip"].setStyleSheet(
                     f"background-color: {color}; border-radius: 4px; font-size: 9px; font-weight: bold; color: white;"
@@ -1759,6 +1766,7 @@ class PokemonPC(QDialog):
                 "Mythical",
                 "Baby",
                 "Ultra",
+                "Paradox",
                 "Fossil",
                 "Starter",
                 "Mega",
@@ -1953,12 +1961,14 @@ class PokemonPC(QDialog):
         icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         # Main Prompt
-        prompt_label = QLabel("Choose a Pokémon to view its stats")
-        prompt_label.setWordWrap(True)
-        prompt_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        prompt_label.setStyleSheet(
-            f"color: {text_color}; font-size: 20px; font-weight: 800; margin-top: 25px;"
-        )
+        prompt_label = None
+        if show_sprites:
+            prompt_label = QLabel("Choose a Pokémon to view its stats")
+            prompt_label.setWordWrap(True)
+            prompt_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            prompt_label.setStyleSheet(
+                f"color: {text_color}; font-size: 20px; font-weight: 800; margin-top: 25px;"
+            )
 
         # Subtext
         count = getattr(self, "_total_pokemon_count", 0)
@@ -1970,7 +1980,8 @@ class PokemonPC(QDialog):
 
         layout.addStretch(1)
         layout.addWidget(icon_label)
-        layout.addWidget(prompt_label)
+        if prompt_label is not None:
+            layout.addWidget(prompt_label)
         layout.addWidget(summary_label)
         layout.addStretch(1)
         return widget
@@ -3068,6 +3079,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.friendship') as friendship, "
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
+            "json_extract(data, '$.evo_condition') as evo_condition, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -3095,10 +3107,12 @@ class PokemonPC(QDialog):
             query_parts.append("AND json_extract(data, '$.type') LIKE ?")
             params.append(type_text)
 
-        # Tier filtering
+        # Tier filtering. A Pokémon can hold several tiers at once (a Paradox
+        # Legendary stores "Paradox, Legendary"), so match membership inside the
+        # comma-separated field instead of comparing the whole string.
         if self.tier_combo is not None and self.tier_combo.currentIndex() != 0:
-            query_parts.append("AND json_extract(data, '$.tier') = ?")
-            params.append(self.tier_combo.currentText())
+            query_parts.append("AND " + sql_tier_membership_clause())
+            params.append(self.tier_combo.currentText().replace(" ", ""))
 
         # Favorites filtering
         if self.filter_favorites is not None and self.filter_favorites.isChecked():
@@ -3203,6 +3217,7 @@ class PokemonPC(QDialog):
                     "friendship": int(row["friendship"] or 0),
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
+                    "evo_condition": row["evo_condition"] or 0,
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
@@ -3246,7 +3261,14 @@ class PokemonPC(QDialog):
                         ev_val = ev_dict.get(target_stat, 0)
 
                         p["_sort_value"] = PokemonObject.calc_stat(
-                            target_stat, base_val, level, iv_val, ev_val, nature
+                            target_stat,
+                            base_val,
+                            level,
+                            iv_val,
+                            ev_val,
+                            nature,
+                            pokemon_id=row["id"],
+                            pokemon_name=row["name"],
                         )
                     elif sort_key_str == "cp":
                         # Re-calculate CP for sorting to ensure it uses the new formula
@@ -3653,6 +3675,7 @@ class PokemonPC(QDialog):
             nickname=pokemon.get("nickname"),
             individual_id=pokemon.get("individual_id"),
             pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+            evo_condition=pokemon.get("evo_condition", 0),
             everstone=pokemon.get("everstone", False),
             captured_date=pokemon.get("captured_date", "Missing"),
             language=int(self.settings.get("misc.language")),
@@ -3944,7 +3967,10 @@ class PokemonPC(QDialog):
         for item in items_list:
             item_data = item.get("data") or {}
             if item_data.get("type") is None:
-                items_names.append(item.get("item_name") or item_data.get("item", ""))
+                name = item.get("item_name") or item_data.get("item", "")
+                if name and name != "shiny-charm":
+                    items_names.append(name)
+
         items_names = [n for n in items_names if n]  # Remove empty strings
         pokemon_obj = PokemonObject.from_dict(pokemon)
 
@@ -4056,6 +4082,7 @@ class PokemonPC(QDialog):
         is_migration_needed = any(
             any(key not in pokemon for key in default_keys)
             or pokemon_cp_is_stale(pokemon)
+            or repair_pokemon_tier(pokemon) is not None
             for pokemon in pokemon_list
             if isinstance(pokemon, dict)
         )
@@ -4064,7 +4091,6 @@ class PokemonPC(QDialog):
             return  # All Pokémon are up-to-date, exit early.
 
         # --- FULL MIGRATION (only if needed) ---
-        needs_update = False
         default_values = {
             "nickname": "",
             "gender": "N",
@@ -4082,15 +4108,18 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: get_tier_by_id(p.get("id", 0)) or "Normal",
+            "tier": lambda p: repair_pokemon_tier(p)
+            or p.get("tier")
+            or get_tier_by_id(p.get("id", 0))
+            or "Normal",
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),
         }
 
-        for i, pokemon in enumerate(pokemon_list):
-            if not isinstance(pokemon, dict):
-                continue
+        def repair_row(pokemon: dict) -> bool:
+            """Apply the sweep's repairs in place; return whether anything changed."""
+            changed = False
 
             # Always recalculate CP to ensure it matches the current formula in business.py.
             # This runs for every row on PC-box open, so a single malformed
@@ -4101,21 +4130,58 @@ class PokemonPC(QDialog):
             except Exception:
                 new_cp = old_cp
             if old_cp != new_cp:
-                needs_update = True
-                pokemon_list[i]["cp"] = new_cp
+                pokemon["cp"] = new_cp
+                changed = True
+
+            # A row can carry a stale tier even when the key exists: Paradox
+            # Pokémon caught before the tier existed still say "Normal", which
+            # hides them from the Paradox filter. Rewire to the canonical
+            # (possibly multi-tier) value.
+            repaired_tier = repair_pokemon_tier(pokemon)
+            if repaired_tier is not None:
+                pokemon["tier"] = repaired_tier
+                changed = True
 
             for key, default_generator in default_values.items():
                 if key not in pokemon:
-                    needs_update = True
                     if callable(default_generator):
                         value = default_generator(pokemon)
                     else:
                         value = default_generator
-                    pokemon_list[i][key] = value
+                    pokemon[key] = value
+                    changed = True
 
-        if needs_update:
-            for pokemon in pokemon_list:
-                services.db.save_pokemon(pokemon)
+            return changed
+
+        for pokemon in pokemon_list:
+            if not isinstance(pokemon, dict):
+                continue
+
+            # Decide from the scan snapshot, so an up-to-date collection takes
+            # no write intent at all. The snapshot itself is never written back.
+            if not repair_row(pokemon):
+                continue
+            individual_id = pokemon.get("individual_id")
+            if not individual_id:
+                continue
+
+            # Repair one row at a time under write intent, re-reading it inside
+            # its own transaction (the ``pokemon_reward_transaction`` pattern).
+            # The scan above can be stale: another writer -- a mobile reward
+            # committed while this sweep runs, for example -- may have changed
+            # this row or a neighbouring one since, and writing our snapshot
+            # back would restore the old values over that committed work.
+            repaired_id = None
+            with services.db.pokemon_reward_transaction(individual_id) as fresh:
+                if fresh is not None and repair_row(fresh):
+                    repaired_id = fresh.get("id")
+
+            # Same Pokedex bookkeeping the former whole-collection save did.
+            if repaired_id:
+                try:
+                    services.db.mark_as_caught(int(repaired_id))
+                except Exception:
+                    pass
 
     def on_window_close(self):
         if self.pokemon_details_layout is not None:

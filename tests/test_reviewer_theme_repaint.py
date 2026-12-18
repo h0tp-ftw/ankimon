@@ -273,3 +273,137 @@ def test_hud_escapes_pokemon_display_data_but_preserves_generated_markup():
     assert "&lt;svg/onload=pycmd(2)&gt;" in painted
     assert "<em>BOOST</em>" in painted
     assert "<strong>STATUS</strong>" in painted
+
+
+# ---------------------------------------------------------------------------
+# Gender symbol (gui.hud_pokemon_gender, #1113)
+# ---------------------------------------------------------------------------
+
+import json  # noqa: E402
+import re  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _last_hud_html(reviewer):
+    """The HUD markup of the most recent repaint, decoded from the portal call.
+
+    The markup reaches the webview as a ``json.dumps`` literal, so non-ASCII
+    glyphs like ♂/♀ only appear as ``\\u2642``/``\\u2640`` in the raw eval
+    string. Decode the first argument instead of matching on escapes."""
+    for call in reversed(reviewer.web.eval.call_args_list):
+        js = str(call.args[0])
+        start = js.find("})(")
+        if start != -1:
+            html, _ = json.JSONDecoder().raw_decode(js, start + len("})("))
+            return html
+    raise AssertionError("no HUD repaint reached the webview")
+
+
+def _name_line(html, element_id):
+    match = re.search(rf'<div id="{element_id}" class="Ankimon">([^<]*)', html)
+    assert match, f"#{element_id} missing from the HUD markup"
+    return match.group(1)
+
+
+def _gender_manager(enemy_gender, main_gender="M"):
+    _, mgr, _, _ = _manager()
+    mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.enemy_pokemon.display_name = "Snorunt"
+    mgr.main_pokemon.display_name = "Bulbasaur"
+    if enemy_gender is not None:
+        mgr.enemy_pokemon.gender = enemy_gender
+    if main_gender is not None:
+        mgr.main_pokemon.gender = main_gender
+    return mgr
+
+
+def test_gender_symbol_follows_each_pokemon_name():
+    mgr = _gender_manager("F", "M")
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    assert "Snorunt ♀ (Gen 1)" in _name_line(html, "name-display")
+    assert "Bulbasaur ♂ (Gen 1)" in _name_line(html, "myname-display")
+
+
+def test_gender_symbol_defaults_on_for_saves_without_the_key():
+    """Existing saves have no gui.hud_pokemon_gender row; Settings.get falls
+    back to DEFAULT_CONFIG, which must show the symbol."""
+    mgr = _gender_manager("F")
+    assert "gui.hud_pokemon_gender" not in mgr.settings.values
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "♀" in _name_line(_last_hud_html(reviewer), "name-display")
+
+
+@pytest.mark.parametrize("gender", ["N", "Genderless", "", None])
+def test_genderless_or_missing_gender_shows_no_symbol(gender):
+    mgr = _gender_manager(gender, main_gender=None)
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    for line in (_name_line(html, "name-display"), _name_line(html, "myname-display")):
+        assert "♂" not in line and "♀" not in line
+        assert "  " not in line, "an empty gender part left a double space"
+
+
+@pytest.mark.parametrize("gender,symbol", [("Male", "♂"), ("female", "♀")])
+def test_long_form_gender_values_still_render(gender, symbol):
+    mgr = _gender_manager(gender)
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert f"Snorunt {symbol}" in _name_line(_last_hud_html(reviewer), "name-display")
+
+
+def test_gender_toggle_off_hides_the_symbol():
+    mgr = _gender_manager("F", "M")
+    mgr.settings.values["gui.hud_pokemon_gender"] = False
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    assert "♀" not in _name_line(html, "name-display")
+    assert "♂" not in _name_line(html, "myname-display")
+
+
+def test_name_that_already_carries_the_symbol_is_not_doubled():
+    mgr = _gender_manager("F")
+    mgr.enemy_pokemon.display_name = "Nidoran♀"
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    line = _name_line(_last_hud_html(reviewer), "name-display")
+    assert line.count("♀") == 1, line
+
+    # With the name hidden, the symbol is the only place the gender shows.
+    mgr.settings.values["gui.hud_pokemon_name"] = False
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "♀" in _name_line(_last_hud_html(reviewer), "name-display")
+
+
+def test_flipping_the_gender_toggle_repaints_the_hud():
+    mgr = _gender_manager("F")
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "♀" in _name_line(_last_hud_html(reviewer), "name-display")
+
+    mgr.settings.values["gui.hud_pokemon_gender"] = False
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "♀" not in _name_line(_last_hud_html(reviewer), "name-display"), (
+        "the toggle is missing from the HUD repaint cache key, so switching "
+        "it off left the old symbol on screen"
+    )
+
+
+def test_same_species_with_another_gender_repaints_the_hud():
+    """Two encounters of one species can match on id, HP and status; the
+    gender has to be in the repaint key or the old symbol stays."""
+    mgr = _gender_manager("F")
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+
+    mgr.enemy_pokemon.gender = "M"
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "Snorunt ♂" in _name_line(_last_hud_html(reviewer), "name-display")
