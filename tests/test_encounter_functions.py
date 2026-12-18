@@ -454,6 +454,22 @@ def test_base_form_accepts_base_form_actual_id(monkeypatch, collected_ids, expec
     unread.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "collected_ids,expected",
+    [({678}, True), ({10025}, True), ({10314}, False), (set(), False)],
+)
+def test_mega_meowstic_accepts_female_base_form(
+    monkeypatch, collected_ids, expected
+):
+    unread = mock.Mock(side_effect=AssertionError("must use the supplied snapshot"))
+    monkeypatch.setattr(ef, "load_collected_pokemon_ids", unread)
+    monkeypatch.setattr(
+        sys.modules["Ankimon.utils"], "load_collected_pokemon_ids", unread
+    )
+    assert ef._player_owns_base_form(10314, collected_ids) is expected
+    unread.assert_not_called()
+
+
 _REWARD_RULES_KEY = "__reward_rules_find_experience_for_level"
 
 
