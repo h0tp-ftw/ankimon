@@ -604,6 +604,21 @@ def fetch_releases(per_page: Optional[int] = None) -> list[dict]:
     ]
 
 
+def fetch_release_by_tag(tag: str) -> Optional[dict]:
+    """The raw GitHub release published for ``tag``, or None.
+
+    On None, :func:`consume_api_error` (same thread) tells a definitive
+    ``"not_found"`` (no published release; drafts 404 for anonymous callers)
+    apart from a transient failure. A tag unsafe to put in an API path is
+    reported as ``"not_found"`` — it can't name a release either.
+    """
+    if not _is_safe_ref(tag):
+        _api_request_state.error = "not_found"
+        return None
+    data = _api_get(f"releases/tags/{tag}")
+    return data if isinstance(data, dict) else None
+
+
 def order_tags_by_release_order(tags: list[dict], releases: list[dict]) -> list[dict]:
     """Keep tag picker entries in the same newest-first order as the releases."""
     release_order = {
