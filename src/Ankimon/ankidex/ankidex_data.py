@@ -139,6 +139,26 @@ def build_encounterable_ids(settings):
     return ids
 
 
+def _user_sprites_base():
+    """Return a file:// base URI when user_path_sprites overrides the addon's default user_files dir."""
+    try:
+        from pathlib import Path
+        from .. import resources as _res
+
+        sprites_dir = getattr(_res, "user_path_sprites", None)
+        if not isinstance(sprites_dir, (str, Path)) or not sprites_dir:
+            return ""
+        resolved = Path(sprites_dir).resolve()
+        default_dir = (
+            Path(__file__).resolve().parent.parent / "user_files" / "sprites"
+        ).resolve()
+        if resolved != default_dir:
+            return resolved.as_uri().rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
 def _empty_payload():
     """Empty-but-valid payload so the SPA still renders when the DB is absent."""
     return {
@@ -156,6 +176,7 @@ def _empty_payload():
         "regional_data": {"boosts": {}, "forms": {}},
         "evolutionNote": "",
         "mariomonEnabled": False,
+        "userSpritesBase": _user_sprites_base(),
     }
 
 
@@ -310,4 +331,5 @@ def get_ankidex_data(db, settings, tracker=None):
             if settings is not None
             else False
         ),
+        "userSpritesBase": _user_sprites_base(),
     }

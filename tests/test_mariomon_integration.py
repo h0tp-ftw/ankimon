@@ -338,6 +338,7 @@ def test_encounter_toggle_sprites_and_credits():
 
 def test_ankidex_gating_and_config_docs():
     _ensure_mock_ankimon_env()
+    import importlib
     import sqlite3
     import tempfile
 
@@ -365,21 +366,27 @@ def test_ankidex_gating_and_config_docs():
             return set()
 
     with tempfile.TemporaryDirectory(prefix="ankimon_dex_probe_") as tmpdir:
-        del tmpdir
         fake_db = _FakeDB()
         orig_build = ankidex_data.build_encounterable_ids
         orig_i18n = ankidex_data._ankidex_i18n
+        res_mod = importlib.import_module("Ankimon.resources")
+        orig_user_sprites = res_mod.user_path_sprites
         try:
             ankidex_data.build_encounterable_ids = lambda _settings: set()
             ankidex_data._ankidex_i18n = lambda _settings, _ids=None: {}
+            res_mod.user_path_sprites = ANKIMON_DIR / "user_files" / "sprites"
             payload_off = ankidex_data.get_ankidex_data(
                 fake_db, {"misc.mariomon": False}
             )
             assert payload_off["mariomonEnabled"] is False
+            assert payload_off["userSpritesBase"] == ""
 
+            res_mod.user_path_sprites = Path(tmpdir) / "sprites"
             payload_on = ankidex_data.get_ankidex_data(fake_db, {"misc.mariomon": True})
             assert payload_on["mariomonEnabled"] is True
+            assert payload_on["userSpritesBase"] == (Path(tmpdir) / "sprites").resolve().as_uri()
         finally:
+            res_mod.user_path_sprites = orig_user_sprites
             ankidex_data.build_encounterable_ids = orig_build
             ankidex_data._ankidex_i18n = orig_i18n
             fake_db.conn.close()

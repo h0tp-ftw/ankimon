@@ -8,6 +8,7 @@ const state = {
   allPokemon: [], // Visible data filtered by active catalog toggles
   speciesMap: {}, // actual_id -> species object
   mariomonEnabled: false,
+  userSpritesBase: "",
   i18n: {}, // localized text overlay for the current language (see initializeAnkidex)
   collection: {
     owned: new Set(),
@@ -172,6 +173,11 @@ function mariomonTypeIconSrc(typeName) {
   return `../addon_sprites/Types/mariomon/${String(typeName || "").toLowerCase()}.png`;
 }
 
+function userSpriteUrl(relPath) {
+  const base = state.userSpritesBase || "../user_files/sprites";
+  return `${base}/${relPath}`;
+}
+
 function useMariomonTypesForSpecies(p) {
   return (
     state.ui.currentScope === MARIOMON_GEN_ID ||
@@ -221,6 +227,7 @@ window.initializeAnkidex = async function (data) {
   state.collection.seen = new Set(data.seen);
   state.collection.encounterable = new Set(data.encounterable || []);
   state.mariomonEnabled = Boolean(data.mariomonEnabled);
+  state.userSpritesBase = typeof data.userSpritesBase === "string" ? data.userSpritesBase : "";
   // Localized in-game text for the current language (empty for English).
   // { names:{id:str}, types:{English:str}, abilities:{slug:str},
   //   abilityDesc:{slug:str}, flavor:{speciesId:str} }
@@ -846,7 +853,7 @@ function updateScopeChrome() {
   if (appLogo) {
     appLogo.src = useMariomon
       ? "../addon_sprites/items/plumber-cap.png"
-      : "../user_files/sprites/items/poke-ball.png";
+      : userSpriteUrl("items/poke-ball.png");
   }
   const searchIcon = document.querySelector(".search-container .search-icon");
   if (searchIcon) {
@@ -874,10 +881,10 @@ function updateScopeChrome() {
         emptyIcon.dataset.fallbackApplied = "1";
         emptyIcon.src = "../addon_sprites/items/yoshi-cookie.png";
       };
-      emptyIcon.src = "../user_files/sprites/back_default/20037.png";
+      emptyIcon.src = userSpriteUrl("back_default/20037.png");
     } else {
       emptyIcon.onerror = null;
-      emptyIcon.src = "../user_files/sprites/items/poke-doll.png";
+      emptyIcon.src = userSpriteUrl("items/poke-doll.png");
     }
   }
   return useMariomon;
@@ -1132,21 +1139,21 @@ function getDisplayId(p) {
 
 function getSpritePath(id, mode = state.ui.spriteMode) {
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${id}.gif`;
-  return `../user_files/sprites/front_default/${id}.png`;
+    return userSpriteUrl(`front_default_gif/${id}.gif`);
+  return userSpriteUrl(`front_default/${id}.png`);
 }
 
 function handleSpriteError(img, id, speciesId) {
   if (img.src.endsWith(".gif")) {
-    img.src = `../user_files/sprites/front_default/${id}.png`;
+    img.src = userSpriteUrl(`front_default/${id}.png`);
     return;
   }
   if (id !== speciesId) {
-    img.src = `../user_files/sprites/front_default/${speciesId}.png`;
+    img.src = userSpriteUrl(`front_default/${speciesId}.png`);
     return;
   }
   if (!img.src.endsWith("0.png"))
-    img.src = "../user_files/sprites/front_default/0.png";
+    img.src = userSpriteUrl("front_default/0.png");
 }
 
 function renderGrid() {
