@@ -2135,19 +2135,34 @@ def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
         db = services.db
     if db is None:
         return False
-    existing = db.get_item("shiny-charm")
-    if isinstance(existing, dict) and safe_int(existing.get("quantity")) > 0:
+    # A reward must never break the save that earned it (catch, evolution,
+    # trade, fossil revival): on any failure the next new dex entry, evolution
+    # or trade simply retries the grant.
+    try:
+        existing = db.get_item("shiny-charm")
+        if isinstance(existing, dict) and safe_int(existing.get("quantity")) > 0:
+            return False
+        if not is_pokedex_complete(db):
+            return False
+        db.add_item("shiny-charm", 1)
+    except Exception as e:
+        logger = services.logger
+        if logger is not None:
+            logger.log("error", f"Could not grant the Shiny Charm: {e}")
         return False
-    if not is_pokedex_complete(db):
-        return False
-    db.add_item("shiny-charm", 1)
     from .pokemon_functions import invalidate_shiny_charm_cache
     invalidate_shiny_charm_cache()
 
     if not silent:
         from .drawing_utils import tooltipWithColour
 
-        tooltipWithColour(
-            "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
-        )
+        try:
+            tooltipWithColour(
+                "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
+            )
+        except Exception as e:
+            # The charm is already granted; only the announcement failed.
+            logger = services.logger
+            if logger is not None:
+                logger.log("error", f"Could not announce the Shiny Charm: {e}")
     return True

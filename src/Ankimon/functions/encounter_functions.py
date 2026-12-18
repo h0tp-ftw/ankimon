@@ -1858,11 +1858,19 @@ def kill_pokemon(
     ankimon_tracker_obj.general_card_count_for_battle = 0
 
 
+# The save whose first catch already ran the Shiny Charm dex scan in
+# save_caught_pokemon. Keyed on the database identity so a profile switch or a
+# save swap starts over.
+_SHINY_CHARM_SCAN_NEVER = object()
+_shiny_charm_catch_scan_save = _SHINY_CHARM_SCAN_NEVER
+
+
 def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
     achievements: Union[dict, None] = None,
 ):
+    global _shiny_charm_catch_scan_save
     # Create a dictionary to store the Pokémon's data
     # add all new values like hp as max_hp, evolution_data, description and growth rate
     if enemy_pokemon.tier is not None and achievements is not None:
@@ -1922,7 +1930,21 @@ def save_caught_pokemon(
     if db is None:
         return
 
-    is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+    # A later catch can only complete the dex by adding a new species. The
+    # first catch against a save scans regardless, so a player whose dex was
+    # already complete when the charm arrived still receives it. If that does
+    # not grant, the new-species, evolution, trade and fossil paths take over.
+    save_identity = (
+        db.identity_token()
+        if callable(getattr(db, "identity_token", None))
+        else None
+    )
+    first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
+    _shiny_charm_catch_scan_save = save_identity
+    if first_catch_for_save:
+        is_new_dex_entry = True
+    else:
+        is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
 
     # Save to database (replaces JSON file I/O for performance)
     save_success = db.save_pokemon(caught_pokemon)

@@ -159,7 +159,17 @@ def has_shiny_charm() -> bool:
     if _shiny_charm_cache is not None and _shiny_charm_cache[0] == cache_key:
         return _shiny_charm_cache[1]
 
-    item = db.get_item("shiny-charm")
+    try:
+        item = db.get_item("shiny-charm")
+    except Exception as e:
+        # This runs inside the encounter generator. Before the charm existed the
+        # roll could not fail and it must stay that way: fall back to the base
+        # odds (uncached, so the next roll retries) instead of aborting the
+        # encounter.
+        logger = services.logger
+        if logger is not None:
+            logger.log("warning", f"Shiny Charm lookup failed, using base odds: {e}")
+        return False
     owned = bool(isinstance(item, dict) and safe_int(item.get("quantity", 0)) > 0)
     _shiny_charm_cache = (cache_key, owned)
     return owned
@@ -295,11 +305,9 @@ def save_fossil_pokemon(pokemon_id):
     }
     # Save to database
     db = services.db
-    if db is not None and db.save_pokemon(caught_pokemon):
+    if db.save_pokemon(caught_pokemon):
         from .pokedex_functions import maybe_grant_shiny_charm
         maybe_grant_shiny_charm(db)
-
-    db.save_pokemon(caught_pokemon)
 
 from .learnset_retrieval import get_levelup_move_for_pokemon  # noqa: F401,E303 — re-export for backwards compat
 from .learnset_retrieval import get_evolution_moves_for_pokemon  # noqa: F401,E303 — re-export for backwards compat

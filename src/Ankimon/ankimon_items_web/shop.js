@@ -600,13 +600,14 @@
         hint.className = 'affordability-hint';
 
         const ownedQty = item.owned_quantity || 0;
-        const blockedTm = item.is_tm && ownedQty > 0;
+        // TMs and the Shiny Charm can only be bought once.
+        const alreadyOwned = ownedQty > 0 && (item.is_tm || item.name === 'shiny-charm');
         const unaffordable = state.data.cash < (item.price || 0);
 
         if (item.in_shop) {
             const buy = document.createElement('button');
             buy.className = 'det-action-btn buy';
-            if (blockedTm) {
+            if (alreadyOwned) {
                 buy.disabled = true;
                 buy.innerHTML = '<span>Already Owned</span>';
             } else if (unaffordable) {
@@ -630,11 +631,11 @@
 
         if (actions.childElementCount === 0) {
             hint.textContent = 'Nothing to do for this item right now.';
-        } else if (item.in_shop && unaffordable && !blockedTm) {
+        } else if (item.in_shop && unaffordable && !alreadyOwned) {
             const shortBy = (item.price || 0) - state.data.cash;
             hint.textContent = `Need ${formatMoney(shortBy)}¥ more to buy.`;
             hint.classList.add('error');
-        } else if (item.in_shop && !blockedTm) {
+        } else if (item.in_shop && !alreadyOwned) {
             const after = state.data.cash - (item.price || 0);
             hint.textContent = `Balance after buy: ${formatMoney(after)}¥`;
         }
@@ -642,6 +643,7 @@
 
     function useLabelFor(item) {
         if (item.name === 'fresh-start-mochi') return 'Reset EVs';
+        if (item.name === 'shiny-charm') return 'Passive (Key Item)';
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';

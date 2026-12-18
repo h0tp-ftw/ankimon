@@ -25,6 +25,9 @@ def _reset_shiny_charm_cache():
     invalidate = getattr(pokemon_functions, "invalidate_shiny_charm_cache", None)
     if callable(invalidate):
         invalidate()
+    never_scanned = getattr(encounter_functions, "_SHINY_CHARM_SCAN_NEVER", None)
+    if never_scanned is not None:
+        encounter_functions._shiny_charm_catch_scan_save = never_scanned
     yield
     if callable(invalidate):
         invalidate()
@@ -81,6 +84,68 @@ def test_has_shiny_charm_caches_db_lookup_until_invalidated(monkeypatch):
     token[0] = "save-v2"
     assert pokemon_functions.has_shiny_charm() is False
     assert fake_db.get_item.call_count == 3
+
+
+def test_has_shiny_charm_never_raises_on_db_error(monkeypatch):
+    fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
+    fake_db.get_item.side_effect = RuntimeError("database is locked")
+    monkeypatch.setattr(services, "db", fake_db)
+
+    # The roll lives in the encounter generator: a failed read means base odds.
+    assert pokemon_functions.has_shiny_charm() is False
+
+    # Not cached, so the next roll retries the lookup.
+    fake_db.get_item.side_effect = None
+    fake_db.get_item.return_value = {"item_name": "shiny-charm", "quantity": 1}
+    assert pokemon_functions.has_shiny_charm() is True
+
+
+def test_give_item_invalidates_shiny_charm_cache_after_purchase(monkeypatch):
+    # Resolve through sys.modules: other suites re-import the Ankimon package,
+    # so the modules bound at collection time may no longer be the live ones.
+    utils = importlib.import_module("Ankimon.utils")
+    pokemon_functions = importlib.import_module("Ankimon.functions.pokemon_functions")
+    registry = importlib.import_module("Ankimon.services").services
+
+    fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
+    monkeypatch.setattr(registry, "db", fake_db)
+
+    # An encounter caches "not owned" before the player buys the charm.
+    fake_db.get_item.return_value = None
+    assert pokemon_functions.has_shiny_charm() is False
+
+    # The shop's purchase path is give_item().
+    fake_db.get_item.return_value = {"item_name": "shiny-charm", "quantity": 1}
+    utils.give_item("shiny-charm")
+
+    assert pokemon_functions.has_shiny_charm() is True
+    assert fake_db.get_item.call_count == 3
+
+
+def test_maybe_grant_shiny_charm_never_raises(monkeypatch):
+    fake_db = MagicMock()
+    monkeypatch.setattr(services, "db", fake_db)
+    monkeypatch.setattr(pokedex_functions, "is_pokedex_complete", lambda db: True)
+
+    # A failed reward write must not abort the catch/evolution/trade/fossil save.
+    fake_db.get_item.return_value = None
+    fake_db.add_item.side_effect = RuntimeError("database is locked")
+    assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is False
+
+    # So must a failed ownership read.
+    fake_db.get_item.side_effect = RuntimeError("database is locked")
+    assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is False
+
+    # And a failed announcement: the charm is already the player's by then.
+    fake_db.get_item.side_effect = None
+    fake_db.add_item.side_effect = None
+    monkeypatch.setattr(
+        "Ankimon.functions.drawing_utils.tooltipWithColour",
+        MagicMock(side_effect=RuntimeError("reviewer closed")),
+    )
+    assert pokedex_functions.maybe_grant_shiny_charm(fake_db) is True
 
 
 @pytest.mark.parametrize(
@@ -265,8 +330,11 @@ def test_save_caught_pokemon_does_not_grant_if_already_owned(monkeypatch):
 
 def test_save_caught_pokemon_skips_completion_check_for_duplicate_catch(monkeypatch):
     fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
     fake_db.get_caught_ids.return_value = {1, 4, 25}  # 25 already caught
     fake_db.save_pokemon.return_value = True
+    # An earlier catch against this save already ran the dex scan.
+    encounter_functions._shiny_charm_catch_scan_save = "save-v1"
 
     monkeypatch.setattr(services, "db", fake_db)
     grant_mock = MagicMock(return_value=True)
@@ -278,6 +346,47 @@ def test_save_caught_pokemon_skips_completion_check_for_duplicate_catch(monkeypa
     fake_db.add_item.assert_not_called()
 
 
+def test_save_caught_pokemon_scans_dex_on_first_catch_for_a_save(monkeypatch):
+    fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
+    fake_db.get_caught_ids.return_value = {1, 4, 25}  # the catch adds no species
+    fake_db.save_pokemon.return_value = True
+
+    monkeypatch.setattr(services, "db", fake_db)
+    grant_mock = MagicMock(return_value=False)
+    monkeypatch.setattr(encounter_functions, "maybe_grant_shiny_charm", grant_mock)
+
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+
+    # The dex may already have been complete when the charm arrived, so the
+    # first catch against a save scans even for a duplicate species.
+    grant_mock.assert_called_once()
+
+    # From then on only a catch that adds a new species can complete the dex.
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    assert grant_mock.call_count == 1
+    fake_db.get_caught_ids.return_value = {1, 4}
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    assert grant_mock.call_count == 2
+
+
+def test_save_caught_pokemon_first_catch_scan_restarts_for_a_new_save(monkeypatch):
+    fake_db = MagicMock()
+    fake_db.identity_token.return_value = "save-v1"
+    fake_db.get_caught_ids.return_value = {1, 4, 25}
+    fake_db.save_pokemon.return_value = True
+
+    monkeypatch.setattr(services, "db", fake_db)
+    grant_mock = MagicMock(return_value=False)
+    monkeypatch.setattr(encounter_functions, "maybe_grant_shiny_charm", grant_mock)
+
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+    fake_db.identity_token.return_value = "save-v2"  # profile switch / save swap
+    encounter_functions.save_caught_pokemon(_make_enemy(25))
+
+    assert grant_mock.call_count == 2
+
+
 # ---------------------------------------------------------------------------
 # 4. items.csv, Sprite, Random-Drop Exclusion & Held-Item Protection
 # ---------------------------------------------------------------------------
@@ -286,7 +395,7 @@ def test_save_caught_pokemon_skips_completion_check_for_duplicate_catch(monkeypa
 def test_items_csv_shiny_charm_cost():
     row = pokedex_functions.load_items_cost_index().get("shiny-charm")
     assert row is not None
-    assert int(row["cost"]) == 100000
+    assert int(row["cost"]) == 150000
 
 
 def test_shiny_charm_bundled_sprite_exists():
@@ -485,7 +594,7 @@ def _make_stub_shop(cash=200_000):
             set_callback=lambda key, val: state.__setitem__(key, val),
             _state=state,
         ),
-        _lookup_price=lambda name: 100_000 if name == "shiny-charm" else 0,
+        _lookup_price=lambda name: 150_000 if name == "shiny-charm" else 0,
         _serialize_item=lambda **kwargs: kwargs,
         _find_serialized=lambda name: None,
         _get_skip_reroll_today=lambda: False,
@@ -495,7 +604,7 @@ def _make_stub_shop(cash=200_000):
 def test_handle_buy_shiny_charm_succeeds_once_and_blocks_duplicate(
     shop_obj, monkeypatch
 ):
-    w = _make_stub_shop(cash=150_000)
+    w = _make_stub_shop(cash=200_000)
     give_mock = MagicMock()
     monkeypatch.setattr(shop_obj, "give_item", give_mock)
 
@@ -504,7 +613,7 @@ def test_handle_buy_shiny_charm_succeeds_once_and_blocks_duplicate(
         "name": "shiny-charm",
         "ui_name": "Shiny Charm",
         "in_shop": True,
-        "price": 100_000,
+        "price": 150_000,
         "owned_quantity": 0,
         "item_type": None,
     }
@@ -519,7 +628,7 @@ def test_handle_buy_shiny_charm_succeeds_once_and_blocks_duplicate(
         "name": "shiny-charm",
         "ui_name": "Shiny Charm",
         "in_shop": True,
-        "price": 100_000,
+        "price": 150_000,
         "owned_quantity": 1,
         "item_type": None,
     }
