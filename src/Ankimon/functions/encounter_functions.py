@@ -30,6 +30,8 @@ from ..functions.pokedex_functions import (
     safe_int,
     search_pokedex,
     search_pokedex_by_id,
+    is_pokedex_complete,
+    maybe_grant_shiny_charm
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
@@ -1920,11 +1922,19 @@ def kill_pokemon(
     ankimon_tracker_obj.general_card_count_for_battle = 0
 
 
+# The save whose first catch already ran the Shiny Charm dex scan in
+# save_caught_pokemon. Keyed on the database identity so a profile switch or a
+# save swap starts over.
+_SHINY_CHARM_SCAN_NEVER = object()
+_shiny_charm_catch_scan_save = _SHINY_CHARM_SCAN_NEVER
+
+
 def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
     achievements: Union[dict, None] = None,
 ):
+    global _shiny_charm_catch_scan_save
     # Create a dictionary to store the Pokémon's data
     # add all new values like hp as max_hp, evolution_data, description and growth rate
     if enemy_pokemon.tier is not None and achievements is not None:
@@ -1980,8 +1990,31 @@ def save_caught_pokemon(
     # Recompute CP against the overridden (zeroed) EVs.
     caught_pokemon["cp"] = calculate_cp_from_dict(caught_pokemon)
 
+    db = services.db
+    if db is None:
+        return
+
+    # A later catch can only complete the dex by adding a new species. The
+    # first catch against a save scans regardless, so a player whose dex was
+    # already complete when the charm arrived still receives it. If that does
+    # not grant, the new-species, evolution, trade and fossil paths take over.
+    save_identity = (
+        db.identity_token()
+        if callable(getattr(db, "identity_token", None))
+        else None
+    )
+    first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
+    _shiny_charm_catch_scan_save = save_identity
+    if first_catch_for_save:
+        is_new_dex_entry = True
+    else:
+        is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+
     # Save to database (replaces JSON file I/O for performance)
-    save_success = ankimon_db.save_pokemon(caught_pokemon)
+    save_success = db.save_pokemon(caught_pokemon)
+
+    if save_success and is_new_dex_entry:
+        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
 
     # Only award Badge 7 ("First Pokemon Caught !") if the save was successful
     if save_success and achievements is not None:
