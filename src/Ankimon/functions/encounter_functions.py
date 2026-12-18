@@ -52,6 +52,7 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
+from .encounter_persistence import save_current_encounter
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -1277,6 +1278,8 @@ def new_pokemon(
 
     ankimon_tracker.faint_processed = False
     ankimon_tracker.caught = 0
+    # A queued flee belongs to the encounter it was requested in.
+    ankimon_tracker.flee_requested = False
 
     # Reset the battle simulation state in the battle loop
     try:
@@ -1412,10 +1415,18 @@ def new_pokemon(
             except Exception:
                 pass
 
+    # Remember this encounter so restarting Anki resumes it instead of
+    # rolling a new one (which made restarts a free reroll).
+    db = services.db
+    try:
+        save_current_encounter(db, pokemon)
+    except Exception as e:
+        if services.logger is not None:
+            services.logger.log("error", f"Could not save the current encounter: {e}")
+
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
     # sighting is lost either way.
-    db = services.db
     if db is not None:
         if hasattr(db, "mark_as_seen"):
             db.mark_as_seen(pkmn_id)
