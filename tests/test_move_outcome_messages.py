@@ -54,6 +54,7 @@ from Ankimon.poke_engine.battle import Pokemon as StatePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
+from Ankimon.poke_engine.objects import TransposeInstruction
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
 _HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
@@ -301,9 +302,10 @@ class _Translator:
 
 
 class _Mon:
-    def __init__(self, name, battle_status=None):
+    def __init__(self, name, battle_status=None, ability=None):
         self.display_name = name
         self.battle_status = battle_status
+        self.ability = ability
 
 
 _BATTLE_FUNCTIONS_PATH = _src / "Ankimon" / "functions" / "battle_functions.py"
@@ -344,15 +346,18 @@ def battle_functions():
 @pytest.fixture
 def message(battle_functions):
     def render(move_outcomes, battle_status="fighting", explain_no_damage=True,
-               acted=None, enemy_status=None):
+               acted=None, enemy_status=None, ability=None, enemy_ability=None,
+               state=None, changes=()):
         battle_info = {"instructions": [], "move_outcomes": move_outcomes}
         if acted is not None:
             battle_info["acted"] = acted
+        if state is not None:
+            battle_info["state"] = state
         return battle_functions.process_battle_data(
             battle_info,
             1.0,
-            _Mon("Sandslash", battle_status),
-            _Mon("Snorunt", enemy_status),
+            _Mon("Sandslash", battle_status, ability),
+            _Mon("Snorunt", enemy_status, enemy_ability),
             "rollout",
             "tackle",
             0,
@@ -362,7 +367,7 @@ def message(battle_functions):
             battle_status,
             0,
             _Translator(),
-            [],
+            list(changes),
             review_based_damage=False,
             explain_no_damage=explain_no_damage,
         ).split("\n")
@@ -456,3 +461,121 @@ def test_the_setting_off_hides_only_the_outcome_lines(message):
         "Sandslash used Rollout!",
         "Sandslash is hurt by its burn!",
     ]
+
+
+def _engine_turn(user_ability=None, opponent_ability=None):
+    """What a real turn carries for the "still <status>" reminder: the resulting
+    state and its change list (here one no-op change)."""
+    from types import SimpleNamespace as NS
+    state = NS(weather=None,
+               user=NS(active=NS(ability=user_ability)),
+               opponent=NS(active=NS(ability=opponent_ability)))
+    return {"state": state, "changes": [{"key": "user.hp", "before": 50, "after": 50}]}
+
+
+def test_burn_damage_states_the_hurt_line_once_without_a_reminder(message):
+    lines = message({}, battle_status="brn", **_engine_turn())
+    assert lines[-1] == "Sandslash is hurt by its burn!"
+    assert "Sandslash is still burned!" not in lines
+
+
+def test_magic_guard_takes_no_burn_damage_so_only_the_reminder_shows(message):
+    # The engine skips burn damage under Magic Guard, so "is hurt by its burn!"
+    # would be wrong; the neutral reminder shows instead.
+    lines = message({}, enemy_status="brn", enemy_ability="Magic Guard", **_engine_turn())
+    assert "Snorunt is hurt by its burn!" not in lines
+    assert "Snorunt is still burned!" in lines
+
+
+def test_poison_heal_and_magic_guard_take_no_poison_damage(message):
+    for status, reminder in (("psn", "Sandslash is still poisoned!"),
+                             ("tox", "Sandslash is still badly poisoned!")):
+        for ability in ("Poison Heal", "Magic Guard"):
+            lines = message({}, battle_status=status, ability=ability, **_engine_turn())
+            assert "Sandslash is hurt by poison!" not in lines
+            assert "Sandslash is badly poisoned!" not in lines
+            assert reminder in lines
+
+
+def test_poison_heal_does_not_stop_burn_damage(message):
+    lines = message({}, battle_status="brn", ability="Poison Heal", **_engine_turn())
+    assert lines[-1] == "Sandslash is hurt by its burn!"
+
+
+def test_the_ability_is_read_from_the_turns_engine_state(message):
+    # The engine state wins over the stored ability (e.g. changed mid-battle).
+    lines = message({}, battle_status="brn", ability="Blaze",
+                    **_engine_turn(user_ability="magicguard"))
+    assert "Sandslash is hurt by its burn!" not in lines
+    assert "Sandslash is still burned!" in lines
+
+
+# --- The table against the engine ------------------------------------------------
+#
+# battle_functions._NO_RESIDUAL_DAMAGE restates the engine's rule for which abilities
+# take no burn or poison damage. This runs the engine's real end-of-turn step for
+# EVERY ability it knows, so an engine update that adds, drops or changes a blocking
+# ability fails here, naming it, instead of quietly bringing the wrong line back.
+
+
+def _engine_ability_names():
+    from Ankimon.poke_engine.data import pokedex
+    from Ankimon.poke_engine.helpers import normalize_name
+    from Ankimon.poke_engine.special_effects.abilities import end_of_turn
+
+    names = {
+        normalize_name(ability)
+        for entry in pokedex.values()
+        for ability in entry.get(constants.ABILITIES, {}).values()
+    }
+    # Any ability the end-of-turn step handles, even one no species lists.
+    names.update(
+        name
+        for name, fn in vars(end_of_turn).items()
+        if callable(fn)
+        and getattr(fn, "__module__", None) == end_of_turn.__name__
+        and name != "ability_end_of_turn"  # the dispatcher, not an ability
+    )
+    return sorted(names)
+
+
+def _user_damage(ability, status):
+    """Per outcome of one end of turn (no moves), the damage the user takes, as a
+    Counter of amounts. Healing is left out on purpose: Poison Heal's heal must not
+    hide poison damage that is still dealt."""
+    from collections import Counter
+
+    state = State(_side("pikachu"), _side("pikachu"), None, None, False)
+    active = state.user.active
+    active.ability = ability
+    active.status = status
+    active.hp = active.maxhp // 2  # an ability that heals gets the chance to
+    noop = {constants.ID: constants.DO_NOTHING_MOVE}
+    branches = instruction_generator.get_end_of_turn_instructions(
+        StateMutator(state), TransposeInstruction(1.0, [], False), noop, noop, True
+    )
+    return [
+        Counter(
+            ins[2]
+            for ins in branch.instructions
+            if ins[0] == constants.MUTATOR_DAMAGE and ins[1] == constants.USER
+        )
+        for branch in branches
+    ]
+
+
+def test_the_no_residual_damage_table_matches_the_engine(battle_functions):
+    table = battle_functions._NO_RESIDUAL_DAMAGE
+    found = {status: set() for status in table}
+    for ability in _engine_ability_names():
+        baseline = _user_damage(ability, None)
+        for status in table:
+            # Burn or poison hurt when an outcome has damage that the same turn
+            # without the status does not; what the ability does anyway is in both.
+            hurt = any(
+                all(outcome - base for base in baseline)
+                for outcome in _user_damage(ability, status)
+            )
+            if not hurt:
+                found[status].add(ability)
+    assert found == {status: set(abilities) for status, abilities in table.items()}

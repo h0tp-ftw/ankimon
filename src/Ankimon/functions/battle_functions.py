@@ -33,15 +33,45 @@ _RESIDUAL_STATUSES = {
 }
 _ALWAYS_SHOWN_BEFORE_THE_MOVE = {constants.CONFUSION}
 
+# Abilities with which the engine deals no burn or poison damage at the end of the
+# turn (poke_engine instruction_generator, the "poison, toxic, and burn damage"
+# step): Magic Guard skips it all, Poison Heal replaces poison damage with healing.
+# Then "is hurt by" would be wrong, and the neutral "still <status>" reminder shows.
+_NO_RESIDUAL_DAMAGE = {
+    constants.BURN: frozenset({"magicguard"}),
+    constants.POISON: frozenset({"magicguard", "poisonheal"}),
+    constants.TOXIC: frozenset({"magicguard", "poisonheal"}),
+}
 
-def _side_status_lines(pokemon, status, acted, translator):
+
+def _engine_ability(battle_info, side, pokemon):
+    """``side``'s ability as the engine resolved it this turn, normalized.
+
+    Read from the turn's resulting state when there is one (it reflects anything
+    that changed the ability mid-turn), else from the Pokemon itself.
+    """
+    state = battle_info.get("state") if isinstance(battle_info, dict) else None
+    active = getattr(getattr(state, side, None), "active", None)
+    ability = getattr(active, "ability", None)
+    if not isinstance(ability, str):
+        ability = getattr(pokemon, "ability", None)
+    if not isinstance(ability, str):
+        return ""
+    return "".join(c for c in ability.lower() if c.isalnum())
+
+
+def _side_status_lines(pokemon, status, acted, translator, ability=""):
     """``(line before the move, announce the move?, line at the end of the turn)``.
 
     ``acted`` is None when the turn did not say (an older engine hook); then only a
     condition that can stop a Pokemon is taken to have stopped it, as before.
+    ``ability`` (normalized) decides whether burn or poison actually hurt.
     """
     if not status or status in (FIGHTING, FAINTED):
         return None, True, None
+    if ability in _NO_RESIDUAL_DAMAGE.get(status, ()):
+        # No damage this turn: no line here, so the "still <status>" reminder shows.
+        return None, True if acted is None else acted, None
     if status in _RESIDUAL_STATUSES:
         line = translator.translate(
             _RESIDUAL_STATUSES[status], pokemon_name=pokemon.display_name
@@ -808,7 +838,11 @@ def process_battle_data(
                 battle_info, side, target, translator, wild=wild
             )
             before, announce, after = _side_status_lines(
-                pokemon, status, _turn_acted(battle_info, side, outcome_msg), translator
+                pokemon,
+                status,
+                _turn_acted(battle_info, side, outcome_msg),
+                translator,
+                _engine_ability(battle_info, side, pokemon),
             )
             if before or after:
                 stated_status_sides.add(side)
