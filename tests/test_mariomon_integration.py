@@ -760,25 +760,33 @@ def test_mushroom_kingdom_region_boost_and_badges():
     profile_data_mod = importlib.import_module(
         "Ankimon.ankimon_profile_web.profile_data"
     )
-    card_none = MagicMock(badges=[])
-    grid_off = profile_data_mod.ProfileData(
-        ANKIMON_DIR, card_none, {"misc.mariomon": False}, None
-    )._badge_grid()
-    assert {201, 202}.isdisjoint({b["id"] for b in grid_off})
+    import tempfile
 
-    card_one = MagicMock(badges=[201])
-    grid_unlocked = profile_data_mod.ProfileData(
-        ANKIMON_DIR, card_one, {"misc.mariomon": False}, None
-    )._badge_grid()
-    assert 201 in {b["id"] for b in grid_unlocked}
+    orig_badges_path = profile_data_mod._user_badges_path
+    with tempfile.TemporaryDirectory() as empty_badges_dir:
+        profile_data_mod._user_badges_path = Path(empty_badges_dir)
+        try:
+            card_none = MagicMock(badges=[])
+            grid_off = profile_data_mod.ProfileData(
+                ANKIMON_DIR, card_none, {"misc.mariomon": False}, None
+            )._badge_grid()
+            assert {201, 202}.isdisjoint({b["id"] for b in grid_off})
 
-    grid_on = profile_data_mod.ProfileData(
-        ANKIMON_DIR, card_none, {"misc.mariomon": True}, None
-    )._badge_grid()
-    by_id = {b["id"]: b for b in grid_on}
-    assert {201, 202} <= set(by_id)
-    assert by_id[201]["url"] == "../addon_sprites/badges/201.png"
-    assert by_id[202]["url"] == "../addon_sprites/badges/202.png"
+            card_one = MagicMock(badges=[201])
+            grid_unlocked = profile_data_mod.ProfileData(
+                ANKIMON_DIR, card_one, {"misc.mariomon": False}, None
+            )._badge_grid()
+            assert 201 in {b["id"] for b in grid_unlocked}
+
+            grid_on = profile_data_mod.ProfileData(
+                ANKIMON_DIR, card_none, {"misc.mariomon": True}, None
+            )._badge_grid()
+            by_id = {b["id"]: b for b in grid_on}
+            assert {201, 202} <= set(by_id)
+            assert by_id[201]["url"] == "../addon_sprites/badges/201.png"
+            assert by_id[202]["url"] == "../addon_sprites/badges/202.png"
+        finally:
+            profile_data_mod._user_badges_path = orig_badges_path
 
     from Ankimon.functions import badges_functions as bf
     from Ankimon.services import services as _srv
