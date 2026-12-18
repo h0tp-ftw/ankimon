@@ -440,6 +440,20 @@ def test_base_form_uses_supplied_history(monkeypatch, collected_ids, expected):
     unread.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "collected_ids,expected",
+    [({10119}, True), ({718}, True), ({10301}, False), (set(), False)],
+)
+def test_base_form_accepts_base_form_actual_id(monkeypatch, collected_ids, expected):
+    unread = mock.Mock(side_effect=AssertionError("must use the supplied snapshot"))
+    monkeypatch.setattr(ef, "load_collected_pokemon_ids", unread)
+    monkeypatch.setattr(
+        sys.modules["Ankimon.utils"], "load_collected_pokemon_ids", unread
+    )
+    assert ef._player_owns_base_form(10301, collected_ids) is expected
+    unread.assert_not_called()
+
+
 _REWARD_RULES_KEY = "__reward_rules_find_experience_for_level"
 
 
