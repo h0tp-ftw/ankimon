@@ -26,6 +26,15 @@ NINJASK_BASE_STATS = {
 ZERO_EVS = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
 
+_ISOLATED = (
+    "Ankimon.pyobj.database_manager",
+    "Ankimon.pyobj.pokemon_obj",
+    "Ankimon.functions.battle_functions",
+    # to_dict() computes CP through ..business, imported lazily at call time.
+    "Ankimon.business",
+)
+
+
 @pytest.fixture
 def real():
     """The genuine HP modules, whatever stand-ins earlier tests left behind.
@@ -33,15 +42,11 @@ def real():
     Several test files install stubs for these modules in ``sys.modules``.
     Importing them here in isolation keeps this file true in any order; left
     to plain imports, ``calculate_hp`` was a leaked 4-argument stub whenever
-    ``test_pokemon_obj_persistence.py`` ran first.
+    ``test_pokemon_obj_persistence.py`` ran first, and ``to_dict()`` raised
+    when ``test_evolution_item_consumption.py`` had left ``business`` a bare
+    mock.
     """
-    with isolated_modules(
-        extra=(
-            "Ankimon.pyobj.database_manager",
-            "Ankimon.pyobj.pokemon_obj",
-            "Ankimon.functions.battle_functions",
-        )
-    ):
+    with isolated_modules(extra=_ISOLATED):
         yield SimpleNamespace(
             db=importlib.import_module("Ankimon.pyobj.database_manager"),
             PokemonObject=importlib.import_module(
