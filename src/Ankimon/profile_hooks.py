@@ -51,6 +51,8 @@ _PROFILE_LOADED_HANDLER_RECORD = "_profile_loaded_handler"
 
 def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
+    # Closing a profile can dismiss a modal. That isn't a decision to decline.
+    services._offering_mobile_moves = False
     try:
         clear_pokedex_caches(preserve_evolution=True)
         clear_learnset_cache()
@@ -147,6 +149,11 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                                 logger=logger,
                             )
                         update_mobile_badge(db.get_pending_mobile_count())
+                        # Anki may have quit after a reward committed but before
+                        # its move picker ran. No new reviews are needed to resume.
+                        from .functions.mobile_moves import schedule_mobile_moves
+
+                        schedule_mobile_moves(db)
                     return True
                 except Exception as e:
                     logger.log("error", f"Failed to initialize mobile watermark: {e}")
