@@ -24,6 +24,7 @@ from .functions.encounter_functions import (
     new_pokemon,
     toggle_auto_battle_override,
 )
+from .functions.encounter_persistence import changes_encounter
 from .texts import _bottomHTML_template, button_style
 
 # Developer-mode gate (detects "dev_"/"_dev" in the profile or trainer name).
@@ -312,6 +313,7 @@ def team_cycle_shortcut_function():
     cycle_team_pokemon()
 
 
+@changes_encounter
 def test_encounter_shortcut_function():
     """Dev-only hotkey (0): trigger a new pokemon encounter immediately."""
     if is_dev_mode():

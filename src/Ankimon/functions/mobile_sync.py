@@ -17,7 +17,7 @@ class MobileSyncBusy(RuntimeError):
 
 
 @contextmanager
-def mobile_sync_guard():
+def mobile_sync_guard(*, wait=True):
     """Serialize mobile work without making the GUI wait for a worker.
 
     Bulk replay can pause until the user resumes it. Waiting for its lock on
@@ -25,7 +25,7 @@ def mobile_sync_guard():
     Workers may wait normally; GUI callers must retry or display a busy result.
     """
     on_gui_thread = threading.current_thread() is threading.main_thread()
-    if not _mobile_sync_lock.acquire(blocking=not on_gui_thread):
+    if not _mobile_sync_lock.acquire(blocking=wait and not on_gui_thread):
         raise MobileSyncBusy(
             "Mobile battles are already running. Resume or stop the current "
             "replay, then try again."
@@ -95,10 +95,16 @@ def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
         try:
             from ..services import services
 
-            if _mobile_sync_configured(services.settings):
-                db = services.db
-                if db is not None:
-                    db.record_desktop_processed_review(revlog_id, card_id)
+            db = services.db
+            # A paired computer can have mobile detection enabled even when
+            # this one doesn't. It needs the same exclusions with the game.
+            sync = getattr(services, "_save_sync", None)
+            if db is not None and (
+                _mobile_sync_configured(services.settings)
+                or db.db_path in getattr(sync, "paired_targets", ())
+                or db.db_path == getattr(sync, "pairing", None)
+            ):
+                db.record_desktop_processed_review(revlog_id, card_id)
         except Exception:
             pass
     if card_id is not None:
