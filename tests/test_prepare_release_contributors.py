@@ -1,10 +1,11 @@
 """Unit tests for contributor acknowledgement in scripts/prepare_release.py.
 
-Everyone whose work reached main is thanked. An included PR gives its author
+People whose work reached main are thanked. An included PR gives its author
 full credit and each distinct co-author half credit for the thank-you order.
 Only the PR itself gets a changelog entry.
 """
 
+import json
 import pathlib
 import re
 import sys
@@ -94,6 +95,14 @@ def test_bots_and_tools_are_skipped():
         "noreply@github.com",  # non-users.noreply address
         "1+Copilot@users.noreply.github.com",
         "dependabot@users.noreply.github.com",
+        "12+SquirtleAI@users.noreply.github.com",
+        "claude-code@users.noreply.github.com",
+        "13+OpenAI-Codex@users.noreply.github.com",
+        "chatgpt-codex-connector@users.noreply.github.com",
+        "cursoragent@users.noreply.github.com",
+        "gemini-code-assist@users.noreply.github.com",
+        "google-labs-jules@users.noreply.github.com",
+        "coderabbitai@users.noreply.github.com",
     ]
     assert pr.logins_from_emails(emails) == set()
 
@@ -144,6 +153,21 @@ def test_coauthor_trailer_is_case_insensitive():
     logins, coauthors = pr.parse_commit_contributors(log)
     assert logins == {"author", "lowertrailer"}
     assert coauthors == {"sha1": {"lowertrailer"}}
+
+
+def test_only_human_trailers_reach_pr_matching():
+    log = (
+        "bots\n1+SquirtleAI@users.noreply.github.com\n"
+        "Co-authored-by: new-agent[BOT] <2+new-agent@users.noreply.github.com>\n"
+        "Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"
+        "Co-authored-by: Codex <3+openai-codex@users.noreply.github.com>\n\0"
+        "mixed\n4+AIbrahimv2@users.noreply.github.com\n"
+        "Co-authored-by: Squirtle Bot <SquirtleAI@users.noreply.github.com>\n"
+        "Co-authored-by: Claude <5+Claude-Smith@users.noreply.github.com>\n"
+    )
+    people, by_commit = pr.parse_commit_contributors(log)
+    assert people == {"AIbrahimv2", "Claude-Smith"}
+    assert by_commit == {"mixed": {"Claude-Smith"}}
 
 
 def test_empty_inputs():
@@ -206,7 +230,15 @@ def test_pr_points_use_case_sensitive_title_prefixes():
 
 def test_pr_credits_give_each_coauthor_half_without_diluting_the_author():
     for title, full in [("MAJOR change", 5), ("CRIT fix", 3), ("Update", 1)]:
-        coauthors = ["Alice", "BOB", "bob", "Cal"]
+        coauthors = [
+            "Alice",
+            "BOB",
+            "bob",
+            "Cal",
+            "Copilot",
+            "agent[bot]",
+            "SquirtleAI",
+        ]
         assert pr._pr_credits(title, "alice", coauthors) == {
             "alice": full,
             "bob": full / 2,
@@ -250,6 +282,42 @@ def _pr(num, login, title="Regular PR", *labels):
         "user": {"login": login},
         "labels": [{"name": n} for n in labels],
     }
+
+
+def test_release_excludes_bots_from_all_sources(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    profiles = tmp_path / ".all-contributorsrc"
+    profiles.write_text('{"contributors": []}', encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["prepare_release.py", "--version", "9.9"])
+    monkeypatch.setattr(pr, "get_previous_tag", lambda version: "9.8")
+    monkeypatch.setattr(pr, "update_manifest", Mock())
+    prs = [_pr(1, "Alice"), _pr(2, "NewAgent"), _pr(3, "squirtleai")]
+    prs[1]["user"]["type"] = "Bot"
+    for item in prs:
+        item.update(
+            merged_at="2026-07-06T00:00:00Z", merge_commit_sha=str(item["number"])
+        )
+    page = Mock()
+    page.json.side_effect = [prs, []]
+    monkeypatch.setattr(pr.requests, "get", Mock(return_value=page))
+    log = (
+        "1\nAlice@users.noreply.github.com\n"
+        "Co-authored-by: Bob <Bob@users.noreply.github.com>\n"
+        "Co-authored-by: NewAgent <42+newagent@users.noreply.github.com>\n"
+        "Co-authored-by: Squirtle Bot <SquirtleAI@users.noreply.github.com>\n\0"
+        "2\nNewAgent@users.noreply.github.com\n\0"
+        "3\nSquirtleAI@users.noreply.github.com\n\0"
+    )
+    monkeypatch.setattr(
+        pr, "run_command", Mock(side_effect=["2026-07-05T00:00:00Z", log])
+    )
+    pr.main()
+
+    entries = json.loads(profiles.read_text(encoding="utf-8"))["contributors"]
+    assert [entry["login"] for entry in entries] == ["Alice", "Bob"]
+    text = (tmp_path / "assets/changelogs/9.9.md").read_text(encoding="utf-8")
+    assert re.findall(r"\[@(.*?)\]", text) == ["Alice", "Bob", "Alice"]
+    assert re.findall(r"/pull/(\d+)", text) == ["1"]
 
 
 def test_generate_changelogs_weights_only_the_thank_you_order(tmp_path, monkeypatch):
@@ -296,9 +364,10 @@ def test_coauthors_earn_half_per_included_pr(tmp_path, monkeypatch):
         _pr(3, "Amy", "Regular PR"),
         _pr(4, "bob", "MAJOR: Ignored", "ignore-for-changelog"),
         _pr(5, "bob", "CRIT: Excluded", "exclude-from-changelog"),
+        _pr(6, "squirtleai", "Bot PR"),
     ]
     coauthors = {
-        1: {"amy", "Cal", "CAL", "ZOE"},
+        1: {"amy", "Cal", "CAL", "ZOE", "Copilot", "new-agent[bot]"},
         2: {"Dee", "amy"},
         3: {"Eve", "BOB"},
         4: {"Eve"},
@@ -310,7 +379,7 @@ def test_coauthors_earn_half_per_included_pr(tmp_path, monkeypatch):
         prs,
         "",
         {"Amy": {"nickname": "Amelia"}, "Cal": {"nickname": "Calvin"}},
-        extra_contributors={"Aaron", "AMY", "cal"},
+        extra_contributors={"Aaron", "AMY", "cal", "Claude-Code"},
         coauthors=coauthors,
     )
 
@@ -331,6 +400,7 @@ def test_coauthors_earn_half_per_included_pr(tmp_path, monkeypatch):
     ]
     assert "[@Amy](https://github.com/Amy) (Amelia)" in thank_you
     assert "[@Cal](https://github.com/Cal) (Calvin)" in thank_you
+    assert "new-agent[bot]" not in text
     assert "3 merged pull requests with 1 enhancements and 1 bug fixes" in text
     assert text.count("](https://github.com/h0tp-ftw/ankimon/pull/") == 3
     assert "[@Eve]" not in text.split("Full changelog")[1]
