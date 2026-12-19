@@ -1,5 +1,5 @@
 import math
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 import re
 
 from aqt import mw, qconnect
@@ -111,7 +111,7 @@ def PokemonCollectionDetailsSplit(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
@@ -146,9 +146,11 @@ def PokemonCollectionDetailsSplit(
             "pokemon_defeated": pokemon_defeated,
             "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
-            # Salazzle): without it this panel's status line would silently skip
-            # a gate the PC grid and the automatic level-up path both enforce.
+            # Salazzle) and nature-split forms (Toxel -> Toxtricity Amped/Low-Key):
+            # without them this panel's status line would silently skip gates
+            # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
+            "nature": nature,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -297,10 +299,14 @@ def PokemonCollectionDetailsSplit(
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
         from ..localized_text import ability_name, ability_description, nature_name
+
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
         ability_txt = f" Ability: {ability_local}"
         ability_desc_local = ability_description(ability) if ability else ""
-        nature_display = nature_name(nature or "serious", (nature or "serious").strip().title())
+        # Apply the neutral fallback only after readiness. A saved Serious
+        # nature selects Low-Key Toxtricity, while a missing one keeps Amped.
+        nature = nature or "serious"
+        nature_display = nature_name(nature, nature.strip().title())
         nature_txt = f" Nature: {nature_display}"
         _stats_dict = {}
         for key in ("hp", "atk", "def", "spa", "spd", "spe"):
@@ -474,7 +480,11 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
         status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
-        if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
+        if (
+            show_evolution_ui
+            and not readiness["ready"]
+            and readiness.get("status_text")
+        ):
             evolution_req_label = QLabel(readiness["status_text"])
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
@@ -796,7 +806,7 @@ def PokemonCollectionDetails(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,

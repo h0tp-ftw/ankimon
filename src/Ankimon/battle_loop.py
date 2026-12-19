@@ -888,6 +888,7 @@ def _offer_move_use_evolution(offer):
         everstone = pokemon.everstone
         rejected = getattr(pokemon, "evolution_rejected", False)
         name = pokemon.name
+        nature = getattr(pokemon, "nature", None)
     else:
         record = services.db.get_pokemon(offer.individual_id)
         if not record:
@@ -896,6 +897,7 @@ def _offer_move_use_evolution(offer):
         everstone = record.get("everstone", False)
         rejected = record.get("evolution_rejected", False)
         name = record.get("name")
+        nature = record.get("nature")
     if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
         return
     evo_id = check_evolution_for_pokemon(
@@ -906,6 +908,7 @@ def _offer_move_use_evolution(offer):
         everstone,
         rejected,
         gender=offer.gender,
+        nature=nature,
     )
     if evo_id is not None:
         events.emit(

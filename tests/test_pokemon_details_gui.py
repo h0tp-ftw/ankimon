@@ -588,7 +588,9 @@ def test_item_only_route_shows_requirement_without_held_item_button(details):
 
 def test_ready_level_route_shows_item_alternative(details):
     _make_ready(details, method="level")
-    details._test_readiness["item_status_text"] = "Evolves into Gallade using a Dawn Stone"
+    details._test_readiness["item_status_text"] = (
+        "Evolves into Gallade using a Dawn Stone"
+    )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("Evolve into Raichu now" in b.text() for b in _buttons(header))
     assert "Evolves into Gallade using a Dawn Stone" in _labels(header)
@@ -643,9 +645,7 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
     )
 
     assert seen["evo_condition"] == 12
-    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
-        header
-    )
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(header)
     evolution_label = next(
         label
         for label in header.findChildren(QLabel)
@@ -680,9 +680,7 @@ def test_callback_path_keeps_requirement_text_when_not_ready(
     )
 
     assert status_text in _labels(header)
-    assert not any(
-        b.objectName() == "evolveNowButton" for b in _buttons(header)
-    )
+    assert not any(b.objectName() == "evolveNowButton" for b in _buttons(header))
 
 
 def test_callback_path_renders_button_and_invokes_callback(details):
@@ -709,6 +707,24 @@ def test_callback_path_falls_back_when_evo_name_missing(details):
     )
     button = next(b for b in _buttons(header) if b.objectName() == "evolveNowButton")
     assert "THE NEXT FORM" in button.text()
+
+
+@pytest.mark.parametrize("nature", ["Modest", "serious", None])
+def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, nature):
+    seen = []
+
+    def _capture_readiness(pokemon, now=None):
+        seen.append(dict(pokemon))
+        return dict(_NOT_READY)
+
+    monkeypatch.setattr(details, "evolution_readiness", _capture_readiness)
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(nature=nature)
+    )
+    assert len(seen) == 1
+    assert seen[0]["nature"] == nature
+    if nature is None:
+        assert any("Nature: Serious" in t for t in _labels(header))
 
 
 # ---------------------------------------------------------------------------

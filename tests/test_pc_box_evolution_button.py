@@ -217,6 +217,41 @@ def pc_box(qapp):
                 sys.modules[name] = val
 
 
+@pytest.mark.parametrize("saved", [{}, {"nature": "serious"}])
+def test_toxel_preview_and_evolve_use_same_nature(pc_box, monkeypatch, saved):
+    """A missing nature must stay distinct from a saved Serious nature."""
+    pokemon = {
+        "individual_id": "toxel-1",
+        "id": 848,
+        "name": "toxel",
+        "level": 30,
+        "stats": {"hp": 40},
+        "ability": "static",
+        "type": ["Electric", "Poison"],
+        "attacks": [],
+        "base_experience": 48,
+        "growth_rate": "medium",
+        "iv": {},
+        "ev": {},
+        "gender": "M",
+        **saved,
+    }
+    pc = mock.MagicMock()
+    pc._selected_individual_id = pokemon["individual_id"]
+    pc_box._services_obj.db = mock.Mock()
+    pc_box._services_obj.db.get_pokemon.return_value = pokemon
+    panel = mock.Mock(return_value=(None, None, None, {}))
+    readiness = mock.Mock(return_value={"ready": False})
+    monkeypatch.setattr(pc_box, "PokemonCollectionDetailsSplit", panel)
+    monkeypatch.setattr(pc_box, "evolution_readiness", readiness)
+
+    pc_box.PokemonPC.show_pokemon_details(pc, pokemon)
+    preview = panel.call_args.kwargs
+    preview["trigger_evo_callback"]("level")
+    assert preview["nature"] == saved.get("nature")
+    assert readiness.call_args.args[0].get("nature") == preview["nature"]
+
+
 def test_integrate_move_manager_replaces_evolution_button(pc_box, monkeypatch):
     """The move manager is mounted and the evolve button is pushed to the end."""
     # Mock the widget itself so we test the layout wiring, not Qt construction.
