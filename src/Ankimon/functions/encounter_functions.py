@@ -1626,22 +1626,6 @@ def save_main_pokemon_progress(
             logger.log(kind, message)
     _refresh_live_progress(main_pokemon, record, levels_gained)
 
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_can_learn_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-            )
-            + "".join(
-                translator.translate(
-                    "mainpokemon_learned_new_attack",
-                    new_attack_name=format_move_name(new_attack),
-                    main_pokemon_name=_disp_name(main_pokemon),
-                )
-                for new_attack in learned
-            )
-        )
-
     # Moves with no free slot are asked after the commit, in ONE checklist
     # (the same one XP Share recipients get), then saved by a patch that only
     # applies to the moveset the prompt was shown (another writer may have
@@ -1660,6 +1644,7 @@ def save_main_pokemon_progress(
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
+            learned = []  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
                 "Could not teach new moves: "
@@ -1675,21 +1660,21 @@ def save_main_pokemon_progress(
                 main_pokemon.attacks = list(attacks)
         else:
             record = updated
-            known = {normalize_move_id(m) for m in attacks}
+            # The checklist can replace a move that just filled a free slot.
+            # Compare the saved selection with the moves known before the reward.
+            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
-            # One message naming every move kept, like XP Share recipients get.
-            learned_now = [m for m in attacks if normalize_move_id(m) not in known]
-            if learned_now:
-                notify(
-                    translator.translate(
-                        "mainpokemon_learned_new_attack",
-                        main_pokemon_name=_disp_name(main_pokemon),
-                        new_attack_name=", ".join(
-                            format_move_name(m) for m in learned_now
-                        ),
-                    )
-                )
+            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
+
+    if learned:
+        notify(
+            translator.translate(
+                "mainpokemon_learned_new_attack",
+                main_pokemon_name=_disp_name(main_pokemon),
+                new_attack_name=", ".join(format_move_name(m) for m in learned),
+            )
+        )
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution

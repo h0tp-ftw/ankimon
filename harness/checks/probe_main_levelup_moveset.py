@@ -1,6 +1,6 @@
 """The active Pokémon learns level-up moves through ONE moveset checklist (#973).
 
-Free slots fill silently; moves with no free slot are offered together in a
+Free slots fill automatically. Moves with no free slot are offered together in a
 single ``choose_moveset`` prompt — the same one XP Share recipients get —
 instead of one ``choose_attack_to_replace`` prompt per move.
 """
@@ -13,6 +13,14 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from harness.driver import Driver
+
+
+def learned_messages(events):
+    return [
+        e["message"]
+        for e in events
+        if e["type"] == "tooltip" and "learned" in e["message"]
+    ]
 
 
 class MainLevelUpMoveset(unittest.TestCase):
@@ -66,8 +74,11 @@ class MainLevelUpMoveset(unittest.TestCase):
 
     def test_a_free_slot_is_filled_without_a_prompt(self):
         self.boot("Charmander", 7, ["scratch", "ember", "growl"])
-        self.defeat()
+        events = self.defeat()
         self.assertEqual(self.asked, [])
+        self.assertEqual(
+            learned_messages(events), ["Your Charmander learned Smokescreen !"]
+        )
         self.assertEqual(
             self.saved()["attacks"], ["scratch", "ember", "growl", "smokescreen"]
         )
@@ -78,9 +89,11 @@ class MainLevelUpMoveset(unittest.TestCase):
         events = self.defeat(
             answer=["tackle", "poisonpowder", "vinewhip", "sleeppowder"]
         )
-        tooltips = [e["message"] for e in events if e["type"] == "tooltip"]
         # One message naming both moves, worded like XP Share's.
-        self.assertIn("Your Bulbasaur learned Poison Powder, Sleep Powder !", tooltips)
+        self.assertEqual(
+            learned_messages(events),
+            ["Your Bulbasaur learned Poison Powder, Sleep Powder !"],
+        )
         self.assertEqual(len(self.asked), 1)
         self.assertEqual(self.asked[0][2], ["poisonpowder", "sleeppowder"])
         # Kept moves stay in their slots; new moves fill the freed ones.
@@ -99,6 +112,34 @@ class MainLevelUpMoveset(unittest.TestCase):
         self.assertEqual(
             self.saved()["attacks"], ["tackle", "growl", "astonish", "psyshieldbash"]
         )
+
+    def test_mixed_prompt_only_announces_the_moves_kept(self):
+        original = ["tackle", "growl", "vinewhip"]
+        for answer, expected, names in (
+            (original + ["sleeppowder"], original + ["sleeppowder"], "Sleep Powder"),
+            (None, original + ["poisonpowder"], "Poison Powder"),
+            (
+                ["tackle", "vinewhip", "poisonpowder", "sleeppowder"],
+                ["tackle", "sleeppowder", "vinewhip", "poisonpowder"],
+                "Sleep Powder, Poison Powder",
+            ),
+        ):
+            with self.subTest(answer=answer):
+                self.boot("Bulbasaur", 14, original)
+                events = self.defeat(answer=answer)
+                self.assertEqual(self.saved()["attacks"], expected)
+                self.assertEqual(self.main.attacks, expected)
+                self.assertEqual(
+                    learned_messages(events), [f"Your Bulbasaur learned {names} !"]
+                )
+
+    def test_a_stale_choice_does_not_announce_the_automatic_move(self):
+        original = ["tackle", "growl", "vinewhip"]
+        self.boot("Bulbasaur", 14, original)
+        with patch.object(self.db, "update_pokemon_attacks", return_value=None) as save:
+            events = self.defeat(answer=original + ["sleeppowder"])
+        save.assert_called_once()
+        self.assertEqual(learned_messages(events), [])
 
     def test_declining_keeps_the_moves_and_the_level(self):
         self.boot("Charmander", 7, ["scratch", "ember", "growl", "leer"])
