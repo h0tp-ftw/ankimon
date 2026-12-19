@@ -59,8 +59,10 @@ def run(root, url):
             auth = col.sync_login("test", "temporary", url)
             auth.endpoint = url
             col.sync_media(auth)
+            # In 2.1.66 sync_media itself blocks until the transfer finishes.
+            status = getattr(col, "media_sync_status", None)
             start = time.monotonic()
-            while col.media_sync_status().active:
+            while status and status().active:
                 if time.monotonic() - start > 30:
                     raise TimeoutError("Local Anki media sync stalled")
                 time.sleep(0.05)

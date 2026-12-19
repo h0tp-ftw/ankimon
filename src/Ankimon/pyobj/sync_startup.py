@@ -27,6 +27,8 @@ def start_after_sync(mw, hooks, folder, start):
         _check_profile,
         _exclusive,
         _owner,
+        _publication_hook,
+        _queue_publication,
         _same_profile,
     )
     from .save_transfer import guard_media_saves_now
@@ -102,9 +104,7 @@ def start_after_sync(mw, hooks, folder, start):
                     failures.append(error)
 
         try:
-            mw.taskman.run_in_background(
-                lambda: _exclusive(lambda _: store.publish()), done
-            )
+            _queue_publication(mw, lambda: _exclusive(lambda _: store.publish()), done)
         except Exception as error:
             failures.append(error)
 
@@ -122,7 +122,7 @@ def start_after_sync(mw, hooks, folder, start):
             if session is not current:
                 return
             close()
-            hooks.sync_will_start.remove(send)
+            send_hook.remove(send_callback)
             hooks.profile_did_open.remove(opened)
             hooks.profile_will_close.remove(close)
             hooks.media_sync_did_start_or_stop.remove(media_changed)
@@ -182,10 +182,11 @@ def start_after_sync(mw, hooks, folder, start):
 
         call_when_anki_idle(check, "AnkiSync startup")
 
-    hooks.sync_will_start.append(send)
+    send_hook, send_callback = _publication_hook(mw, hooks, send)
     hooks.profile_did_open.append(opened)
     hooks.profile_will_close.append(close)
     hooks.media_sync_did_start_or_stop.append(media_changed)
+    send_hook.append(send_callback)
 
 
 def _receive(stores):

@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from concurrent.futures import TimeoutError as WorkerTimeout
 from pathlib import Path
 
 from ..background_ops import call_when_anki_idle, run_in_background
@@ -51,6 +52,31 @@ def _exclusive(task):
             return task(lease)
     finally:
         lease.release()
+
+
+def _publication_hook(mw, hooks, send):
+    # In Anki 2.1.66 sync_will_start fires AFTER the media worker starts.
+    # Its media-start hook runs just before the worker is submitted instead.
+    if hasattr(mw.media_syncer, "start_monitoring"):
+        return hooks.sync_will_start, send
+    return (
+        hooks.media_sync_did_start_or_stop,
+        lambda running: send() if running else None,
+    )
+
+
+def _queue_publication(mw, work, done):
+    # Anki 23.10+ queues these jobs in order on the collection executor.
+    # 2.1.66 has a shared pool. Give only the outgoing snapshot a bounded
+    # head start there. Never wait for a GUI callback or scan on this hook.
+    future = mw.taskman.run_in_background(work, done)
+    if not hasattr(mw.media_syncer, "start_monitoring"):
+        try:
+            future.exception(timeout=0.5)
+        except WorkerTimeout:
+            raise TimeoutError(
+                "Anki began syncing before the save was ready. Run Sync again to send it."
+            ) from None
 
 
 class SaveSync:
@@ -166,10 +192,7 @@ class SaveSync:
             call_when_anki_idle(deliver, "AnkiSync")
 
         if before_sync:
-            # Deliberately queue just the outgoing snapshot on Anki's FIFO
-            # collection executor before sync_collection. This also works at
-            # shutdown. Media scans never run on that executor.
-            self.mw.taskman.run_in_background(work, done)
+            _queue_publication(self.mw, work, done)
         else:
             run_in_background(work, done, taskman=self.mw.taskman)
 
@@ -476,8 +499,8 @@ def register_save_sync(mw, hooks, manager):
             hook.remove(callback)
     session = SaveSync(mw, manager)
     session.hooks = (
-        (hooks.sync_will_start, session.before_sync),
         (hooks.media_sync_did_start_or_stop, session.media_changed),
+        _publication_hook(mw, hooks, session.before_sync),
         (hooks.profile_will_close, session.close),
     )
     for hook, callback in session.hooks:

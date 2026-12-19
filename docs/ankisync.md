@@ -41,6 +41,11 @@ If Anki’s automatic sync is off, run **Sync** on both computers and let media
 finish. Only Anki can upload a revision. Seeing a file in the local media
 folder cannot confirm delivery.
 
+On Anki 2.1.66, media starts before collection sync. Ankimon gives the
+outgoing save up to half a second to finish before media starts. If a slow
+save misses that window, run **Sync** on the sending computer again. For
+large saves on this version, use **Compare or publish saves** before syncing.
+
 **If the download finishes while the game is open**, restart Anki to load
 it. The game you’re playing stays live. Playing further on this computer can
 create a conflict. AnkiSync checks again on startup before applying anything.
@@ -146,7 +151,8 @@ rechecks the single continuation and takes a verified backup. The shared rows
 and install token commit together after a round-trip check. This path never
 stages a future import. Manual receiving instead stages a private local copy.
 At restart the final recovery snapshot must still match the state confirmed
-by the player.
+by the player. An interrupted automatic transfer can retry only after a new
+check. Canceling a manual transfer keeps it canceled.
 
 Run `python3 harness/check.py` for the randomized offline scenario and
 `python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py` for

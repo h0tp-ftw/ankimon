@@ -48,7 +48,7 @@ def host(tmp_path, monkeypatch):
     mw = SimpleNamespace(
         pm=pm,
         col=object(),
-        media_syncer=SimpleNamespace(is_syncing=lambda: False),
+        media_syncer=SimpleNamespace(is_syncing=lambda: False, start_monitoring=Mock()),
         taskman=SimpleNamespace(
             run_in_background=lambda task, done, uses_collection=True: queue.append(
                 (task, done, uses_collection)
@@ -99,6 +99,36 @@ def test_sync_uses_fifo_for_send_and_background_for_scan(host):
     assert not h.queue[0][2]
     h.drain()
     h.session.resume_reviews.assert_called_once()
+
+
+def test_media_first_client_publishes_before_media_submission(host):
+    h = host
+    del h.mw.media_syncer.start_monitoring  # Anki 2.1.66
+    session = integration.register_save_sync(h.mw, h.hooks, h.manager)
+    store = session._capture()
+    store.create()
+    change(store, 250)
+    with ThreadPoolExecutor() as pool:
+        h.mw.taskman.run_in_background = lambda work, done: pool.submit(work)
+        for hook in h.hooks.media_sync_did_start_or_stop:
+            hook(True)
+        # This is where the old host first starts reading the media directory.
+        assert store.inspect().heads[0].cash == 250
+        assert not h.hooks.sync_will_start
+        assert not h.idle
+
+
+def test_media_first_client_does_not_wait_indefinitely(host):
+    h = host
+    del h.mw.media_syncer.start_monitoring
+    future = Mock()
+    future.exception.side_effect = integration.WorkerTimeout
+    h.mw.taskman.run_in_background = Mock(return_value=future)
+    h.session._capture().create()
+    h.session.before_sync()
+    future.exception.assert_called_once_with(timeout=0.5)
+    h.drain()
+    assert "Run Sync again" in h.ui.warn.call_args.args[0]
 
 
 def test_late_download_holds_reviews_and_offers_once(host, tmp_path):
@@ -288,6 +318,7 @@ def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
         "busy",
         "playing",
         "offline",
+        "offline_legacy",
         "disk",
     ],
 )
@@ -311,6 +342,8 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     h.hooks.profile_will_close = []
     h.hooks.sync_will_start = []
     h.hooks.media_sync_did_start_or_stop = []
+    if interrupt == "offline_legacy":
+        del h.mw.media_syncer.start_monitoring
     monkeypatch.setattr(sync_startup, "services", h.services)
     monkeypatch.setattr(
         sync_startup, "call_when_anki_idle", lambda f, *a, **kw: h.idle.append(f)
@@ -336,10 +369,21 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     h.mw.col = object()
     h.hooks.profile_did_open[0]()
     guard.assert_called_once()
-    if interrupt == "offline":
+    if interrupt in ("offline", "offline_legacy"):
         change(store, 950)
-        h.hooks.sync_will_start[0]()
-        assert h.queue[0][2]  # FIFO, before the main collection sync
+        if interrupt == "offline_legacy":
+            with ThreadPoolExecutor() as pool, monkeypatch.context() as patch:
+                patch.setattr(
+                    h.mw.taskman,
+                    "run_in_background",
+                    lambda work, done: pool.submit(work),
+                )
+                for hook in h.hooks.media_sync_did_start_or_stop:
+                    hook(True)
+                assert {r.cash for r in store.inspect().heads} == {75, 950}
+        else:
+            h.hooks.sync_will_start[0]()
+            assert h.queue[0][2]  # FIFO, before the main collection sync
         h.drain()
         assert {r.cash for r in store.inspect().heads} == {75, 950}
         assert starts == [(True, 950)]
