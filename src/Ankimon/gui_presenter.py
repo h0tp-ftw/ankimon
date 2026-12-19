@@ -147,6 +147,13 @@ class QtPresenter:
         finally:
             dialog.deleteLater()
 
+    def refresh_mobile(self):
+        """Update the open review screen without creating a window or sending stats."""
+        from .singletons import _items_web_window as window, is_alive
+
+        if is_alive(window) and window.current_screen == "mobile":
+            window.refresh_live_screen()
+
     def enter_sync_code(self):
         from aqt.qt import QInputDialog
 

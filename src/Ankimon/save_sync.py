@@ -41,7 +41,11 @@ _TABLES = {
     "config": "key,value",
 }
 _KEYS = {
-    "metadata": ("mobile_revlog_watermark", "mobile_resolved_encounters_count"),
+    "metadata": (
+        "mobile_revlog_watermark",
+        "mobile_resolved_encounters_count",
+        "mobile_undo",
+    ),
     "user_data": (
         "pokedex_seen",
         "pokedex_caught",
@@ -152,6 +156,8 @@ class Revision:
     # Only this prefix of history is a straight line of gameplay. A manual
     # resolution or rollback also supersedes saves it did NOT continue.
     depth: int = 0
+    watermark: int = 0
+    pending: int = 0
 
     def continues(self, base):
         return base in self.history[: self.depth]
@@ -161,6 +167,7 @@ class Revision:
             f"{self.trainer} · Lv {self.level} · {self.xp:,} XP · ¥{self.cash:,}"
             + ("" if local else f" · {self.id[:8]}")
             + f"\n{self.main} · {self.caught} Pokémon · {self.badges} badges · {self.items:,} items"
+            + (f" · {self.pending:,} pending reviews" if self.pending else "")
         )
 
 
@@ -196,6 +203,8 @@ def _summary(game, revision="", history=(), depth=0):
         caught=len(team),
         main=active[0] if active else "No active Pokémon",
         badges=badges,
+        watermark=int(dict(game["metadata"]).get("mobile_revlog_watermark", 0)),
+        pending=sum(not row[7] for row in game["pending_mobile_battles"]),
     )
 
 
@@ -236,8 +245,16 @@ def _install(
     ) as db:
         db.execute("PRAGMA synchronous=FULL")
         db.execute("BEGIN IMMEDIATE")
-        check(db)
+        carry = check(db)
         previous = saves._retain_current_save(target, recovery, logger, deadline)
+        # Collection sync can be ahead of media on either computer. Preserve
+        # local phone answers the sender hasn't seen. Local queue IDs can
+        # collide across machines, so allocate new ones and match by revlog.
+        if carry:
+            queue = game["pending_mobile_battles"]
+            first = queue[-1][0] + 1 if queue else 1
+            extra = [(i, *row, 0, None) for i, row in enumerate(carry, first)]
+            game = dict(game, pending_mobile_battles=queue + extra)
         _replace(db, game)
         db.executemany(
             "INSERT OR REPLACE INTO metadata VALUES (?, ?)",
@@ -251,6 +268,24 @@ def _install(
         saves._budget(deadline)
         guard(db.commit)
     return previous
+
+
+def _unclaimed(pending, game):
+    seen = {row[1] for row in game["pending_mobile_battles"]}
+    seen.update(dict(game["desktop_processed_reviews"]))
+    return [row[1:7] for row in pending if row[1] not in seen]
+
+
+def _carry(db, game, after):
+    if after is None:
+        return []
+    watermark = int(dict(game["metadata"]).get("mobile_revlog_watermark", 0))
+    pending = db.execute(
+        "SELECT id,revlog_id,card_id,ease,review_time,review_type,queued_at "
+        "FROM pending_mobile_battles WHERE resolved=0 AND id>? AND revlog_id>? ORDER BY id",
+        (after, watermark),
+    )
+    return _unclaimed(pending, game)
 
 
 def install_confirmed(target, info, logger, deadline):
@@ -270,6 +305,7 @@ def install_confirmed(target, info, logger, deadline):
                 "Local progress changed after AnkiSync confirmation. "
                 "Cancel Pending Save Import and compare the saves again."
             )
+        return _carry(db, game, choice.get("carry_after"))
 
     return _install(
         target, game, token, info["recovery_path"], deadline, check, logger=logger
@@ -372,6 +408,7 @@ class View:
     token: str
     older: tuple
     can_receive: bool
+    overlap: int = 0
 
     @property
     def incoming(self):
@@ -393,27 +430,67 @@ def _lineage(revisions):
     return list(dict.fromkeys(ids))[:_MAX_HISTORY]
 
 
+def paired_review_boundary(boundary, desktop, mobile):
+    """Allow a phone a week to upload older answers. Never reopen a retired ID."""
+    latest = max(desktop, default=0)
+    for revlog_id, resolved in mobile:
+        if not resolved and revlog_id > boundary:
+            return boundary
+        latest = max(latest, revlog_id)
+    # Both peers compute the same cutoff from Anki's millisecond review IDs.
+    return max(boundary, latest - 7 * 24 * 60 * 60 * 1000)
+
+
 def _position(rid, history, depth, digest, token, game):
     cursor = dict(id=rid, history=history, depth=depth, digest=digest, token=token)
+    queue = game["pending_mobile_battles"]
+    cursor["queue_end"] = queue[-1][0] if queue else 0
     reviews = game["desktop_processed_reviews"]
-    if reviews:
+    if reviews or queue:
         # The collection sync *after* publication can prune exactly these
         # desktop exclusions as it advances the watermark. Recognize that
         # one equivalent state, without ignoring any review or reward field.
         metadata = dict(game["metadata"])
         watermark = "mobile_revlog_watermark"
-        last = reviews[-1][0]  # _read orders these by revlog_id
-        if last > int(metadata.get(watermark, 0)):
+        boundary = int(metadata.get(watermark, 0))
+        last = paired_review_boundary(
+            boundary, (r[0] for r in reviews), ((r[1], r[7]) for r in queue)
+        )
+        if last > boundary:
             metadata[watermark] = str(last)
             settled = dict(
-                game, metadata=sorted(metadata.items()), desktop_processed_reviews=[]
+                game,
+                metadata=sorted(metadata.items()),
+                desktop_processed_reviews=[r for r in reviews if r[0] > last],
             )
             cursor["settled"] = _hash(_encode(settled))
     return cursor
 
 
-def _changed(base, local):
-    return not base or local.digest not in (base["digest"], base.get("settled"))
+def _changed(base, local, game):
+    if not base:
+        return True
+    accepted = (base["digest"], base.get("settled"))
+    if local.digest in accepted:
+        return False
+    # Two computers can discover the same phone answers at different times.
+    # Only append-only, unresolved rows above the collection boundary are
+    # reproducible. Keep every published row, desktop answer and reward in
+    # the comparison. Even one changed or missing original row is a fork.
+    queue = game["pending_mobile_battles"]
+    end = base.get("queue_end")
+    if end is None or not queue or queue[-1][0] <= end:
+        return True
+    watermark = int(dict(game["metadata"]).get("mobile_revlog_watermark", 0))
+    desktop = dict(game["desktop_processed_reviews"])
+    i = len(queue)
+    while i and queue[i - 1][0] > end:
+        row = queue[i - 1]
+        if row[1] <= watermark or row[1] in desktop or row[7] or row[8] is not None:
+            return True
+        i -= 1
+    original = dict(game, pending_mobile_battles=queue[:i])
+    return _hash(_encode(original)) not in accepted
 
 
 class SyncStore:
@@ -499,16 +576,25 @@ class SyncStore:
                     self._save(data)
         return data
 
-    def _key(self, code):
+    def check_pairing(self):
+        """An approved review queue is valid only for the link that was scanned."""
+        data = _binding(self.target)
+        if data["owner"] != self.owner or self.key != self._pairing_key(data["code"]):
+            raise ValueError("The pairing changed. Check AnkiSync again.")
+
+    def _pairing_key(self, code):
         if not re.fullmatch("[a-f0-9]{32}", code):
             raise ValueError(
                 "Enter the 32-character pairing code from your other computer."
             )
         if saves._is_link(self.media) or not self.media.is_dir():
             raise ValueError("Anki media folder is missing or linked.")
-        self.key = hmac.digest(
+        return hmac.digest(
             bytes.fromhex(code), _encode([self.target.name, self.account]), "sha256"
         )
+
+    def _key(self, code):
+        self.key = self._pairing_key(code)
         self.prefix = "_ankimon_" + _hash(self.key)[:16] + "_"
 
     def create(self):
@@ -644,7 +730,7 @@ class SyncStore:
             return False
         if base.get("resolve"):
             return self._send(state, game, local, token, base["resolve"])
-        if not _changed(base, local):
+        if not _changed(base, local, game):
             return False
         history = [base["id"], *base["history"]][:_MAX_HISTORY]
         depth = min(len(history), base.get("depth", 0) + 1)
@@ -653,7 +739,7 @@ class SyncStore:
     def inspect(self, *, history=False):
         self._check_pending()
         state = self._load()
-        _, local, token = self._snapshot()
+        game, local, token = self._snapshot()
         base = self._base(state, token)
         revisions = self._scan(base, history=history)
         seen = {p for r in revisions for p in r.history}
@@ -669,11 +755,32 @@ class SyncStore:
         if older:
             order = _lineage(heads)
             older.sort(key=lambda r: order.index(r.id) if r.id in order else len(order))
-        changed = _changed(base, local)
+        changed = _changed(base, local, game)
         base_id = base["id"] if base else ""
         pending = state.get("pending")
+        overlap = 0
+        queue = game["pending_mobile_battles"]
+        if (
+            not changed
+            and len(heads) == 1
+            and heads[0].continues(base_id)
+            and queue
+            and queue[-1][0] > base.get("queue_end", queue[-1][0])
+        ):
+            # If a peer already pruned desktop IDs, an older local discovery
+            # might be a real phone answer or a desktop turn. Never silently
+            # discard it or pay it twice. Ask which ledger to keep.
+            uncertain = [
+                r
+                for r in queue
+                if r[0] > base["queue_end"] and r[1] <= heads[0].watermark
+            ]
+            if uncertain:
+                incoming, _ = _unpack(self.key, self._media_path(heads[0]), heads[0].id)
+                overlap = len(_unclaimed(uncertain, incoming))
         can_receive = (
             not changed
+            and not overlap
             and len(heads) == 1
             and heads[0].continues(base_id)
             and state.get("automatic") is True
@@ -682,7 +789,9 @@ class SyncStore:
             # automatic transaction can retry after all the same checks.
             and (pending is None or pending == base or pending.get("automatic") is True)
         )
-        return View(local, heads, base_id, changed, token, tuple(older), can_receive)
+        return View(
+            local, heads, base_id, changed, token, tuple(older), can_receive, overlap
+        )
 
     def _media_path(self, revision):
         return self.media / (self.prefix + revision.id + ".bin")
@@ -718,7 +827,10 @@ class SyncStore:
                 raise ValueError("Saves changed during automatic sync. Check again.")
             # A crash on either side of commit leaves exactly one matching
             # cursor. No other process can confuse a failed write with a win.
-            self._remember(self._load(), view, chosen, token, game, automatic=True)
+            state = self._load()
+            carry = _carry(_db, game, self._base(state, view.token).get("queue_end"))
+            self._remember(state, view, chosen, token, game, automatic=True)
+            return carry
 
         _install(
             self.target,
@@ -739,6 +851,8 @@ class SyncStore:
             cursor["automatic"] = True
         elif view.heads != (chosen,):
             cursor["resolve"] = _lineage(view.heads)
+        elif not view.changed and chosen.continues(view.base):
+            cursor["carry_after"] = self._base(state, view.token).get("queue_end")
         # Cancelling a second import must leave the last *installed* cursor.
         state["base"] = self._base(state, view.token)
         state["pending"] = cursor

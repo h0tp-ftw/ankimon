@@ -97,6 +97,32 @@ body {
   display: none;
 }
 
+#mobile-handoff:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 0 auto 18px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-blue);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#mobile-handoff.waiting { border-left-color: var(--accent-orange); }
+#handoff-detail { color: var(--text-muted); font-size: 13px; }
+#mobile-handoff button { width: auto; flex-shrink: 0; }
+#mobile-handoff button[hidden], .in-replay #mobile-handoff:not([hidden]),
+#mobile-handoff.waiting ~ #state-pending .card-estimates { display: none; }
+#mobile-handoff.waiting ~ #state-pending .team-card { pointer-events: none; }
+.actions-box { display: grid; gap: 10px; }
+.actions-box button:disabled { opacity: 0.5; cursor: default; }
+
 /* Loading State */
 .loading-state {
   display: flex;

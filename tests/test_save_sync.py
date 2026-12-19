@@ -761,16 +761,27 @@ else:
     assert not a.publish() and not a.receive_at_startup()
 
 
-def test_desktop_exclusion_pruning_is_quiet_on_both_computers(peers):
-    a, b = peers
+@pytest.fixture
+def week_of_reviews(tmp_path):
+    a = make_peer(tmp_path / "a", 200)
+    b = make_peer(tmp_path / "b", 100, media=a.media)
+    recent = 201 + 7 * 86_400_000
+    with closing(AnkimonDB(db_path=a.target)) as db:
+        db.record_desktop_processed_review(recent, 1234)
+    b.join(a.create())
+    return a, b, recent
+
+
+def test_desktop_exclusion_pruning_is_quiet_on_both_computers(week_of_reviews):
+    a, b, recent = week_of_reviews
     v = b.inspect()
     b.choose(v, v.heads[0].id)
     boot(b)
     for peer in (a, b):
         db = AnkimonDB(db_path=peer.target)
-        assert db.get_desktop_processed_revlog_ids() == {201}
+        assert db.get_desktop_processed_revlog_ids() == {201, recent}
         db.set_mobile_watermark(201)
-        assert db.get_desktop_processed_revlog_ids() == set()
+        assert db.get_desktop_processed_revlog_ids() == {recent}
         db.close()
         assert not peer.inspect().changed and not peer.publish()
     change(b, 38)
@@ -781,8 +792,8 @@ def test_desktop_exclusion_pruning_is_quiet_on_both_computers(peers):
 
 
 @pytest.mark.parametrize("edit", ["old", "new", "different", "queue", "progress"])
-def test_only_exact_desktop_pruning_is_equivalent(peers, edit):
-    a, _ = peers
+def test_only_exact_desktop_pruning_is_equivalent(week_of_reviews, edit):
+    a, _, _ = week_of_reviews
     db = AnkimonDB(db_path=a.target)
     db.set_mobile_watermark(201)
     if edit == "old":

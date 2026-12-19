@@ -208,8 +208,63 @@ def test_paired_detection_waits_for_media_and_respects_peer_ledger(wired):
     sync.resume_reviews()
     sync.resume_reviews()
     assert db.get_pending_mobile_count() == 1
-    assert db.get_mobile_watermark() == 12
+    # Discovery alone must not publish a different game. Keep 11 eligible
+    # until it is claimed, and never lose evidence that 12 was a desktop turn.
+    assert db.get_mobile_watermark() == 10
+    assert db.get_desktop_processed_revlog_ids() == {12}
     assert not bridge.resolveAll.called
+
+
+def test_paired_backlog_waits_for_room_and_retires_only_confirmed_reviews(
+    wired, monkeypatch
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, bridge = wired
+    monkeypatch.setattr(ms, "MOBILE_QUEUE_CAP", 2)
+    sync = MagicMock()
+    sync.active.return_value = True
+    build([11, 12, 13, 14, 15, 16], resolution_mode="auto", save_sync=sync)
+    db.set_mobile_watermark(10)
+    db.record_desktop_processed_review(15)
+    for expected in ([11, 12], [13, 14], [16]):
+        sync.resume_reviews()
+        sync.resume_reviews()
+        assert [
+            r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)
+        ] == expected
+        assert db.get_mobile_watermark() == 10
+        assert ms.dismiss_mobile_reviews(db) == len(expected)
+    recent = 16 + 7 * 86_400_000
+    db.record_desktop_processed_review(recent)
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 0
+    assert db.get_mobile_watermark() == 16
+    assert db.get_desktop_processed_revlog_ids() == {recent}
+    assert not bridge.resolveAll.called
+
+
+def test_phone_upload_after_a_newer_desktop_sync_is_found_once(wired):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    sync = MagicMock()
+    sync.active.return_value = True
+    day = 86_400_000
+    db.set_mobile_watermark(day)
+    db.record_desktop_processed_review(2 * day)
+    db.record_desktop_processed_review(10 * day)
+    build([2 * day, 10 * day], save_sync=sync)
+    sync.resume_reviews()
+    assert db.get_mobile_watermark() == 3 * day
+    assert db.get_desktop_processed_revlog_ids() == {10 * day}
+    # The phone was offline for six days. A retired ID is never reopened.
+    services.col = _FakeCol([2 * day, 3 * day, 4 * day, 10 * day])
+    sync.resume_reviews()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [4 * day]
+    assert ms.dismiss_mobile_reviews(db) == 1
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 0
 
 
 def test_inactive_paired_save_is_never_advanced_by_the_other_mode(wired):

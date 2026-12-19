@@ -3860,6 +3860,8 @@ class AnkimonDB:
         None for attacks means the offers were declined or no longer apply.
         A stale moveset returns False and leaves the offers for another pass.
         """
+        from ..functions.mobile_undo import include_move_choice
+
         with self.mobile_move_connection() as conn:
             if (
                 self.identity_token() != expected_db_identity
@@ -3867,7 +3869,7 @@ class AnkimonDB:
                 or conn._disable_commit
             ):
                 return False
-            with conn:
+            with conn, include_move_choice(conn, rows):
                 if attacks is not None:
                     updated = self.update_pokemon_attacks(
                         rows[0]["individual_id"],
@@ -3921,10 +3923,12 @@ class AnkimonDB:
         revlog_id = row[0] if row else None
 
         with self._get_connection():
-            self._get_connection().execute(
-                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id=?",
+            updated = self._get_connection().execute(
+                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id=? AND resolved=0",
                 (now, queue_id),
             )
+            if updated.rowcount != 1:
+                raise ValueError("This mobile review is no longer pending.")
 
         if revlog_id:
             if self._deferred_mirror_revlog_ids is not None:
@@ -4076,8 +4080,17 @@ class AnkimonDB:
         else:
             return
 
-        other_path = user_path / other_name
+        other_path = self.db_path.with_name(other_name)
         if not other_path.is_file():
+            return
+
+        # Paired games each own their review ledger. A best-effort mirror
+        # cannot validate the other game's media or participate in its undo.
+        from ..save_sync import pairing_path
+
+        if any(
+            os.path.lexists(pairing_path(path)) for path in (self.db_path, other_path)
+        ):
             return
 
         try:

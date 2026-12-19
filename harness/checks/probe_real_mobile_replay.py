@@ -460,6 +460,47 @@ def main() -> int:
             f"and level {main.level} on the GUI thread after commit"
         )
 
+        # 7. Undo is available even with an empty queue. The same control must
+        # leave the game alone on cancel and refresh live state on confirmation.
+        confirmations = []
+        choose = services.ui.choose_sync
+
+        def confirm(title, message, options):
+            confirmations.append((title, message, options))
+            return None if len(confirmations) == 1 else 0
+
+        services.ui.choose_sync = confirm
+        try:
+            js("loadStatus(); true")
+            available = "!!document.getElementById('undo-mobile').offsetWidth"
+            assert _wait_until(lambda: js(available)), js("document.body.innerText")
+            click = "document.getElementById('undo-mobile').click(); true"
+            js(click)
+            assert _wait_until(
+                lambda: (
+                    confirmations
+                    and js("!document.getElementById('undo-mobile').disabled")
+                )
+            )
+            assert saved() == after and main.level == level_before + 1
+            js(click)
+            assert _wait_until(lambda: len(confirmations) == 2 and not js(available)), (
+                dismiss_alerts()
+            )
+            assert (
+                "scheduling" in confirmations[0][1]
+                and confirmations[0] == confirmations[1]
+            )
+            assert saved() == before, (saved(), before)
+            assert main.level == level_before and main.evo_condition == before["uses"]
+            assert engine._ankimon_main_stats == dict(main.stats)
+            assert engine.user.active.maxhp == main.max_hp
+        finally:
+            services.ui.choose_sync = choose
+        print(
+            "PASS: cancelling preserves the reward and Undo restores the queue, history and battle"
+        )
+
         mobile_sync.commit_replay_outcome = commit_replay_outcome
         window.close()
     return 0

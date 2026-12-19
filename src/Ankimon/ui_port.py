@@ -156,6 +156,9 @@ class HeadlessPresenter:
         events.emit("dialog", dialog="save_sync", title=title)
         return None
 
+    def refresh_mobile(self):
+        events.emit("mobile_status_changed")
+
     def enter_sync_code(self):
         return None
 

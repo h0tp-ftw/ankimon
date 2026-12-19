@@ -1,6 +1,7 @@
 """Run the save lifecycle with real workers and a deterministic GUI queue."""
 
 import importlib.util
+import json
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -341,6 +342,54 @@ def _remote_progress(h, tmp_path):
     remote.join(store.create())
     continue_game(store, remote)
     return store
+
+
+def test_only_an_approved_media_scan_allows_mobile_actions(host, tmp_path):
+    from test_save_sync import continue_game
+
+    h = host
+    session = h.session
+    store = session._capture()
+    assert session.mobile_permission(h.db) is None
+    remote = make_peer(tmp_path / "remote", 200, media=h.peer.media)
+    remote.account = store.account
+    remote.join(store.create())
+    with pytest.raises(ValueError, match="Finish syncing"):
+        session.mobile_permission(h.db)
+    session.scan()
+    h.drain()
+    token = session.mobile_permission(h.db)
+    assert token is not None
+    accepted = store.state.read_bytes()
+    replaced = json.loads(accepted)
+    replaced["code"] = "ab" * 16
+    store.state.write_text(json.dumps(replaced))
+    with pytest.raises(ValueError, match="pairing changed"):
+        session.mobile_permission(h.db)
+    store.state.write_bytes(accepted)
+    assert session.mobile_permission(h.db) is token
+    session.media_changed(True)
+    with pytest.raises(ValueError, match="finish syncing"):
+        session.mobile_permission(h.db)
+    session.media_changed(False)
+    h.drain()
+    assert session.mobile_permission(h.db) != token
+    h.profile["syncUser"] = "Other account"
+    with pytest.raises(RuntimeError, match="account"):
+        session.mobile_permission(h.db)
+    h.profile["syncUser"] = "Trainer"
+    continue_game(store, remote)
+    h.ui.refresh_mobile.reset_mock()
+    session.media_changed(False)
+    h.drain()
+    h.ui.refresh_mobile.assert_called()
+    with pytest.raises(ValueError, match="Restart Anki"):
+        session.mobile_permission(h.db)
+    change(store, 400)
+    session.scan()
+    h.drain()
+    with pytest.raises(ValueError, match="Choose which game"):
+        session.mobile_permission(h.db)
 
 
 def test_live_download_leaves_runtime_alone_and_manual_comparison_available(

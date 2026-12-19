@@ -12,6 +12,11 @@ import time
 BASE_XP = 50  # Base XP required for level 1
 EXPONENTIAL_FACTOR = 1.5  # Scaling factor for exponential XP curve
 
+
+def xp_for_level(level):
+    return int(BASE_XP * math.pow(level, EXPONENTIAL_FACTOR))
+
+
 # Tier-based XP rewards (can be extended)
 POKEMON_TIERS = {
     "normal": 10,
@@ -328,7 +333,7 @@ class TrainerCard:
 
     def xp_for_next_level(self):
         """Calculate XP required for the next level."""
-        return int(BASE_XP * math.pow(self.level, EXPONENTIAL_FACTOR))
+        return xp_for_level(self.level)
 
     def on_level_up(self):
         """Triggered when leveling up."""

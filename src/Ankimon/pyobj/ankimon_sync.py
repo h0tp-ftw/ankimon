@@ -497,9 +497,38 @@ def setup_ankimon_sync_hooks(
                         excluded = desktop_ids
                         if save is not db:
                             excluded |= save.get_desktop_processed_revlog_ids()
-                        reviews = detect_mobile_reviews(
-                            col, save.get_mobile_watermark(), excluded
-                        )
+                        boundary = save.get_mobile_watermark()
+                        if approved:
+                            # A second desktop may already have paid these
+                            # reviews. Reading the collection must not move the
+                            # shared boundary past as-yet unclaimed answers.
+                            known = save.execute(
+                                "SELECT revlog_id, resolved FROM pending_mobile_battles WHERE revlog_id>?",
+                                (boundary,),
+                            ).fetchall()
+                            excluded = excluded.union(row[0] for row in known)
+                        reviews = detect_mobile_reviews(col, boundary, excluded)
+                        if approved:
+                            # Leave excess reviews in Anki for a later pass.
+                            # Never turn a queue limit into a permanent skip.
+                            if reviews:
+                                room = max(
+                                    0,
+                                    MOBILE_QUEUE_CAP - save.get_pending_mobile_count(),
+                                )
+                                if room:
+                                    queued[save.db_path.name] = (
+                                        save.queue_mobile_battles(reviews[:room])
+                                    )
+                            else:
+                                from ..save_sync import paired_review_boundary
+
+                                last = paired_review_boundary(
+                                    boundary, desktop_ids, known
+                                )
+                                if last > boundary:
+                                    save.set_mobile_watermark(last)
+                            return
                         if reviews:
                             reviews = _cap_mobile(reviews)
                             queued[save.db_path.name] = save.queue_mobile_battles(
@@ -613,6 +642,9 @@ def setup_ankimon_sync_hooks(
                     notify_stats_changed()
                 except Exception:
                     pass
+            elif approved:
+                # Even with detection disabled an existing queue can be unlocked.
+                services.ui.refresh_mobile()
         except Exception as e:
             from ..functions.mobile_sync import MobileSyncBusy
 
