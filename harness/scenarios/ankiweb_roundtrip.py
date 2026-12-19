@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from harness.bootstrap import bootstrap, quiet
@@ -56,6 +56,7 @@ def run(root, url):
     from anki.collection import Collection
 
     from Ankimon import save_import
+    from Ankimon.functions import mobile_sync, mobile_undo
     from Ankimon.pyobj.database_manager import AnkimonDB
     from Ankimon.save_sync import SyncStore
 
@@ -138,8 +139,34 @@ def run(root, url):
     assert a.receive_at_startup().cash == 41
     assert a.inspect().local.digest == b.inspect().local.digest
     assert not a.publish() and not a.receive_at_startup()
+
+    # Collection sync can show the same phone answers on both computers
+    # before media arrives. Only the dismissal and Undo create revisions.
+    reviews = [
+        dict(id=1_760_000_000_000 + i, cid=7, ease=3, time=500, type=1)
+        for i in range(12)
+    ]
+    for peer in (a, b):
+        with closing(AnkimonDB(db_path=peer.target)) as db:
+            assert db.queue_mobile_battles(reviews) == 12
+        assert not peer.publish()
+    with closing(AnkimonDB(db_path=b.target)) as db:
+        assert mobile_sync.dismiss_mobile_reviews(db) == 12
+    assert b.publish()
+    sync(b)
+    sync(a)
+    assert a.receive_at_startup()
+    with closing(AnkimonDB(db_path=a.target)) as db:
+        assert db.get_pending_mobile_count() == 0
+        assert mobile_undo.undo(db, mobile_undo.latest(db)["id"]) == 12
+    assert a.publish()
+    sync(a)
+    sync(b)
+    assert b.receive_at_startup().pending == 12
+    assert a.inspect().local.digest == b.inspect().local.digest
+    assert not b.publish()
     print(
-        "Real Anki media: three clients, fork, resolution, archive, automatic handoff and Check Media passed"
+        "Real Anki media: fork, resolution, archive, automatic handoff, mobile Undo and Check Media passed"
     )
 
 

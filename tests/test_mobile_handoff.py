@@ -4,7 +4,10 @@ import importlib
 import json
 import random
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -548,3 +551,66 @@ def test_paid_queue_can_settle_without_causing_a_fork(peers):
     assert a.receive_at_startup()
     with closing(AnkimonDB(db_path=a.target)) as db:
         assert db.get_pending_mobile_count() == 3
+
+
+@pytest.mark.parametrize("journal", ["delete", "wal"])
+def test_process_exit_on_both_sides_of_reward_and_undo_commit(tmp_path, journal):
+    """Lose the process without unwinding the transaction, then reopen the same save."""
+    from Ankimon.pyobj.database_manager import AnkimonDB
+
+    target = tmp_path / "ankimon.db"
+    with closing(AnkimonDB(db_path=target, wal=journal == "wal")) as db:
+        db.set_config_value("trainer.cash", 42)
+        _queue(db, 10_000)
+
+    worker = """
+import os, sys
+from pathlib import Path
+from harness.bootstrap import bootstrap
+root, journal, action, phase = sys.argv[1:]
+bootstrap(root)
+from Ankimon.functions import mobile_sync, mobile_undo
+from Ankimon.pyobj.database_manager import AnkimonDB
+db = AnkimonDB(db_path=Path(root) / "ankimon.db", wal=journal == "wal")
+conn = db._get_connection()
+assert conn.execute("PRAGMA journal_mode").fetchone()[0] == journal
+conn.execute("PRAGMA cache_size=12")
+commit = conn._commit
+def stop():
+    if phase == "after":
+        commit()
+    os._exit(87)
+conn._commit = stop
+if action == "undo":
+    mobile_undo.undo(db, mobile_undo.latest(db)["id"])
+else:
+    with mobile_sync.mobile_sync_guard(), mobile_sync._mobile_transaction(db, kind="bulk"):
+        conn.execute("UPDATE config SET value='97' WHERE key='trainer.cash'")
+        conn.execute("UPDATE pending_mobile_battles SET resolved=1, resolved_at=1876")
+        assert db.add_mobile_history_entry(dict(timestamp=1876, outcome="defeated"))
+"""
+    pending = (10_000, 42, 0, 0)
+    claimed = (0, 97, 1, 1)
+    for action, phase, expected in (
+        ("claim", "before", pending),
+        ("claim", "after", claimed),
+        ("undo", "before", claimed),
+        ("undo", "after", pending),
+    ):
+        proc = subprocess.run(
+            [sys.executable, "-c", worker, str(tmp_path), journal, action, phase],
+            cwd=Path(__file__).resolve().parents[1],
+            timeout=30,
+        )
+        assert proc.returncode == 87
+        with closing(AnkimonDB(db_path=target, wal=journal == "wal")) as db:
+            assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            actual = (
+                db.get_pending_mobile_count(),
+                db.get_config_value("trainer.cash"),
+                len(db.get_mobile_history()),
+                db.execute(
+                    "SELECT COUNT(*) FROM metadata WHERE key='mobile_undo'"
+                ).fetchone()[0],
+            )
+            assert actual == expected, (action, phase)
