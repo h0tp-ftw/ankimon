@@ -43,7 +43,12 @@ from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.ev_items import (
-    VITAMINS, WINGS, MOCHI, CANDIES, FRESH_START_MOCHI, apply_ev_item,
+    VITAMINS,
+    WINGS,
+    MOCHI,
+    CANDIES,
+    FRESH_START_MOCHI,
+    apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
 from ..services import services
@@ -96,7 +101,9 @@ class ItemWindow(QWidget):
         # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"
         # branch below.
-        self.ev_items = set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
+        self.ev_items = (
+            set(VITAMINS) | set(WINGS) | set(MOCHI) | set(CANDIES) | {FRESH_START_MOCHI}
+        )
 
         self.pokeball_chances = {
             "dive-ball": 11,  # Increased chance when fishing or underwater
@@ -254,7 +261,9 @@ class ItemWindow(QWidget):
                 5: self.pokeball_chances,
             }
             if category_index == 2:
-                filtered_items = [item for item in filtered_items if item.get("type") == "TM"]
+                filtered_items = [
+                    item for item in filtered_items if item.get("type") == "TM"
+                ]
             elif category_index in categories:
                 members = categories[category_index]
                 filtered_items = [
@@ -294,7 +303,9 @@ class ItemWindow(QWidget):
 
     def _give_held_item_by_id(self, individual_id, item_name):
         if item_name.lower() == "shiny-charm":
-            self.logger.log_and_showinfo("error", "shiny-charm cannot be given to a pokemon")
+            self.logger.log_and_showinfo(
+                "error", "shiny-charm cannot be given to a pokemon"
+            )
             return
 
         if not individual_id:
@@ -423,7 +434,9 @@ class ItemWindow(QWidget):
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
         elif name in self.ev_items:
-            label = "Reset EVs" if name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
+            label = (
+                "Reset EVs" if name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
+            )
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
         elif (
@@ -529,7 +542,7 @@ class ItemWindow(QWidget):
                     "ok": True,
                     "message": f"Used {name}, but it had no effect on {self.main_pokemon.name}.",
                 }
-            if name == "shiny-charm": # we check on bottom having shiny charm is rare.
+            if name == "shiny-charm":  # we check on bottom having shiny charm is rare.
                 return {
                     "ok": False,
                     "message": "The Shiny Charm works automatically while in your bag.",
@@ -772,7 +785,9 @@ class ItemWindow(QWidget):
     def Handle_Pokeball(self, item_name: str):
         name = item_name.lower()
         if name in self.pokeball_chances:
-            catch_chance = self.modified_pokeball_chances(name, self.pokeball_chances[name])
+            catch_chance = self.modified_pokeball_chances(
+                name, self.pokeball_chances[name]
+            )
 
             # Simulate catching the Pokémon based on the catch chance
             if random.randint(1, 100) <= catch_chance:
@@ -1044,7 +1059,9 @@ class ItemWindow(QWidget):
             # player approved, then recheck under the lock before spending.
             confirmed_evs = dict(main.ev)
             if not any(confirmed_evs.values()):
-                self.logger.log_and_showinfo("info", "This Pokémon already has zero EVs.")
+                self.logger.log_and_showinfo(
+                    "info", "This Pokémon already has zero EVs."
+                )
                 return False, 0
             confirmed_save = db.identity_token()
             name = getattr(main, "nickname", None) or main.name
@@ -1058,7 +1075,8 @@ class ItemWindow(QWidget):
                 or main.ev != confirmed_evs
             ):
                 self.logger.log_and_showinfo(
-                    "info", "The save, active Pokémon, or its EVs changed. Please confirm again."
+                    "info",
+                    "The save, active Pokémon, or its EVs changed. Please confirm again.",
                 )
                 return False, 0
 
@@ -1078,7 +1096,10 @@ class ItemWindow(QWidget):
                 if (
                     not expected
                     or expected.get("individual_id") != main_id
-                    or (confirmed_evs is not None and expected.get("ev") != confirmed_evs)
+                    or (
+                        confirmed_evs is not None
+                        and expected.get("ev") != confirmed_evs
+                    )
                 ):
                     saved = False
                 else:
@@ -1099,7 +1120,9 @@ class ItemWindow(QWidget):
                     candidate_data = candidate.to_dict()
                     pokemon_data = {**expected, **candidate_data}
                     saved = db.consume_item_and_save_main_pokemon(
-                        item_name, pokemon_data, expected_pokemon_data=expected,
+                        item_name,
+                        pokemon_data,
+                        expected_pokemon_data=expected,
                         expected_db_identity=confirmed_save,
                     )
             except Exception as exc:
@@ -1137,7 +1160,9 @@ class ItemWindow(QWidget):
         try:
             play_effect_sound(self.settings_obj, "HpHeal")
             if identifier == FRESH_START_MOCHI:
-                self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
+                self.logger.log_and_showinfo(
+                    "info", f"Reset all six EVs. Removed {-granted} EVs."
+                )
             elif granted > 0:
                 self.logger.log_and_showinfo(
                     "info", f"{main.name}'s stats rose! (+{granted} EV)"
