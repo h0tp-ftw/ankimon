@@ -7,8 +7,9 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import patch
 import unittest
+from unittest.mock import patch
+from urllib.parse import unquote
 
 try:
     from PIL import Image, PngImagePlugin
@@ -38,6 +39,7 @@ RESOLVED_TAG_ID = "1"
 QUESTION_TAG_ID = "2"
 BUG_TAG_ID = "3"
 SOLVED_TAG_ID = "7"
+LOCKED_TAG_ID = "8"
 
 
 def make_thread(thread_id=THREAD, **fields):
@@ -118,6 +120,18 @@ class FakeDiscord:
         self.posts = []
         self.post_attempts = []
         self.fail_post_at = None
+        self.reactions = []
+        self.fail_reaction_at = None
+        self.available_tags = [
+            {"id": RESOLVED_TAG_ID, "name": "Resolved"},
+            {"id": QUESTION_TAG_ID, "name": "Question"},
+            {"id": BUG_TAG_ID, "name": "Bug report"},
+            {"id": "4", "name": "Account"},
+            {"id": "5", "name": "Installation"},
+            {"id": "6", "name": "Gameplay"},
+            {"id": SOLVED_TAG_ID, "name": "Solved"},
+            {"id": LOCKED_TAG_ID, "name": "Locked"},
+        ]
         self.post_content_override = None
         self.member_roles = {}
         self.member_responses = {}
@@ -147,15 +161,7 @@ class FakeDiscord:
             return {
                 "type": 15,
                 "guild_id": GUILD,
-                "available_tags": [
-                    {"id": RESOLVED_TAG_ID, "name": "Resolved"},
-                    {"id": QUESTION_TAG_ID, "name": "Question"},
-                    {"id": BUG_TAG_ID, "name": "Bug report"},
-                    {"id": "4", "name": "Account"},
-                    {"id": "5", "name": "Installation"},
-                    {"id": "6", "name": "Gameplay"},
-                    {"id": SOLVED_TAG_ID, "name": "Solved"},
-                ],
+                "available_tags": self.available_tags,
             }
         if path == f"/guilds/{GUILD}/threads/active":
             return {"threads": self.active_threads}
@@ -205,6 +211,19 @@ class FakeDiscord:
                 raise help_cli.DiscordError("Not found.", 404)
             return self.starter
         message_prefix = f"/channels/{THREAD}/messages/"
+        if "/reactions/" in path:
+            message_id, remainder = path[len(message_prefix):].split("/reactions/", 1)
+            emoji, target = remainder.rsplit("/", 1)
+            if message_id not in {item["id"] for item in self.messages}:
+                raise help_cli.DiscordError("Not found.", 404)
+            self.reactions.append({
+                "message_id": message_id,
+                "emoji": unquote(emoji),
+                "target": target,
+            })
+            if self.fail_reaction_at == len(self.reactions):
+                raise help_cli.DiscordError("simulated Discord reaction failure", 403)
+            return None
         if path.startswith(message_prefix):
             message_id = path[len(message_prefix):]
             message = next((item for item in self.messages if item["id"] == message_id), None)
@@ -226,6 +245,7 @@ class FakeDiscord:
             )
             posted_message = make_message(message_id, response_content, BOT)
             self.messages.append(posted_message)
+            self.thread["last_message_id"] = message_id
             return self.messages[-1]
         if path.startswith(f"/guilds/{GUILD}/members/"):
             author_id = path.rsplit("/", 1)[1]
@@ -1210,12 +1230,12 @@ class DiscordHelpTests(unittest.TestCase):
         result = self.forum.tag(
             THREAD,
             view["snapshot"],
-            add=("Resolved", "Solved", "Resolved"),
-            remove=("Bug report", "Account", "Account"),
+            add=("Solved", "Account", "Solved"),
+            remove=("Bug report", "Installation", "Installation"),
         )
 
-        expected_tag_ids = [QUESTION_TAG_ID, "5", "6", RESOLVED_TAG_ID, SOLVED_TAG_ID]
-        expected_tag_names = ["Question", "Installation", "Gameplay", "Resolved", "Solved"]
+        expected_tag_ids = [QUESTION_TAG_ID, "4", "6", SOLVED_TAG_ID]
+        expected_tag_names = ["Question", "Account", "Gameplay", "Solved"]
         self.assertEqual(len(self.discord.patches), 1)
         self.assertEqual(
             self.discord.patches[0],
@@ -1223,9 +1243,8 @@ class DiscordHelpTests(unittest.TestCase):
         )
         self.assertEqual(self.discord.thread["applied_tags"], expected_tag_ids)
         self.assertEqual(result["thread_id"], THREAD)
-        self.assertEqual(set(result["added"]), {"Resolved", "Solved"})
-        self.assertEqual(len(result["added"]), 2)
-        self.assertEqual(set(result["removed"]), {"Bug report", "Account"})
+        self.assertEqual(result["added"], ["Solved"])
+        self.assertEqual(set(result["removed"]), {"Bug report", "Installation"})
         self.assertEqual(len(result["removed"]), 2)
         self.assertEqual(result["tags"], expected_tag_names)
         self.assertEqual(self.discord.posts, [])
@@ -1311,34 +1330,237 @@ class DiscordHelpTests(unittest.TestCase):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID, "4", "5", "6"]
         full_view = self.forum.view(self.discord.thread, 3500)
         with self.assertRaisesRegex(help_cli.DiscordError, "five"):
-            self.forum.tag(THREAD, full_view["snapshot"], "Resolved")
+            self.forum.tag(THREAD, full_view["snapshot"], "Solved")
         self.assertEqual(self.discord.patches, [])
         self.assertEqual(self.discord.posts, [])
 
-    def test_close_adds_resolved_and_archives_once_while_preserving_existing_tags(self):
+    def test_close_leaves_only_the_resolved_tag_and_preserves_the_lock_state(self):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
         self.discord.thread["thread_metadata"]["locked"] = True
         view = self.forum.view(self.discord.thread, 3500)
 
-        self.forum.close(THREAD, view["snapshot"])
+        result = self.forum.close(THREAD, view["snapshot"])
 
         self.assertEqual(len(self.discord.patches), 1)
         self.assertEqual(
             self.discord.patches[0],
             {
                 "thread_id": THREAD,
-                "body": {
-                    "applied_tags": [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
-                    "archived": True,
-                },
+                "body": {"applied_tags": [RESOLVED_TAG_ID], "archived": True},
             },
         )
         self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
         self.assertTrue(self.discord.thread["thread_metadata"]["locked"])
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+        self.assertEqual(result["removed_tags"], ["Question", "Bug report"])
+        self.assertEqual(len(self.discord.posts), 1)
+
+    def test_close_keeps_a_locked_tag_and_drops_every_other_tag(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, LOCKED_TAG_ID, BUG_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.close(THREAD, view["snapshot"])
+
         self.assertEqual(
-            self.discord.thread["applied_tags"],
-            [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
+            self.discord.patches,
+            [{
+                "thread_id": THREAD,
+                "body": {"applied_tags": [RESOLVED_TAG_ID, LOCKED_TAG_ID], "archived": True},
+            }],
         )
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID, LOCKED_TAG_ID])
+        self.assertEqual(result["removed_tags"], ["Question", "Bug report"])
+        self.assertEqual(len(self.discord.posts), 1)
+
+    def test_close_leaves_resolved_alone_when_the_forum_has_no_locked_tag(self):
+        self.discord.available_tags = [
+            tag for tag in self.discord.available_tags if tag["id"] != LOCKED_TAG_ID
+        ]
+        forum = help_cli.Forum(self.discord, FORUM_ID)
+        self.assertIsNone(forum.locked_tag_id)
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID, "4", "5", "6"]
+        view = forum.view(self.discord.thread, 3500)
+
+        result = forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            self.discord.patches[0]["body"],
+            {"applied_tags": [RESOLVED_TAG_ID], "archived": True},
+        )
+        self.assertEqual(
+            result["removed_tags"],
+            ["Question", "Bug report", "Account", "Installation", "Gameplay"],
+        )
+
+    def test_close_posts_the_feedback_prompt_with_stars_below_the_answer_before_archiving(self):
+        answer_id = str(int(NEXT_MESSAGE) + 3)
+        self.discord.messages.append(make_message(answer_id, "Select four distinct moves.", BOT))
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(len(self.discord.posts), 1)
+        prompt_id = str(int(NEXT_MESSAGE) + len(self.discord.posts) - 1)
+        self.assertEqual(self.discord.posts[0], {
+            "content": help_cli.FEEDBACK_MESSAGE,
+            "allowed_mentions": {"parse": [], "replied_user": False},
+            "flags": 4,
+            "nonce": f"fb-{answer_id}",
+            "enforce_nonce": True,
+        })
+        self.assertLessEqual(len(self.discord.posts[0]["nonce"]), 25)
+        self.assertEqual(
+            self.discord.reactions,
+            [
+                {"message_id": prompt_id, "emoji": emoji, "target": "@me"}
+                for emoji in help_cli.FEEDBACK_EMOJI
+            ],
+        )
+        calls = self.discord.request_calls
+        prompt_call = next(
+            index for index, call in enumerate(calls)
+            if call["path"] == f"/channels/{THREAD}/messages" and call["body"] is not None
+        )
+        star_calls = [index for index, call in enumerate(calls) if call["method"] == "PUT"]
+        archive_call = next(index for index, call in enumerate(calls) if call["method"] == "PATCH")
+        self.assertLess(prompt_call, star_calls[0])
+        self.assertLess(star_calls[-1], archive_call)
+        self.assertEqual(self.discord.messages[-1]["id"], prompt_id)
+        self.assertEqual(
+            result,
+            {
+                "thread_id": THREAD,
+                "closed": True,
+                "already_closed": False,
+                "feedback": f"https://discord.com/channels/{GUILD}/{THREAD}/{prompt_id}",
+            },
+        )
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+
+    def test_close_reuses_the_feedback_prompt_already_below_the_last_answer(self):
+        prompt_id = str(int(NEXT_MESSAGE) + 1)
+        self.discord.messages.append(make_message(prompt_id, help_cli.FEEDBACK_MESSAGE, BOT))
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(len(self.discord.reactions), len(help_cli.FEEDBACK_EMOJI))
+        self.assertTrue(all(item["message_id"] == prompt_id for item in self.discord.reactions))
+        self.assertEqual(
+            result["feedback"],
+            f"https://discord.com/channels/{GUILD}/{THREAD}/{prompt_id}",
+        )
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+
+    def test_close_reports_a_missing_star_but_still_resolves_the_post(self):
+        self.discord.fail_reaction_at = 3
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(len(self.discord.reactions), 3)
+        self.assertEqual(result["closed"], True)
+        self.assertIn("simulated Discord reaction failure", result["feedback_reaction_error"])
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+
+    def test_close_rearchives_an_archived_post_when_the_feedback_prompt_cannot_be_posted(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        self.discord.fail_post_at = 1
+        view = self.forum.view(self.discord.thread, 3500)
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "feedback prompt.*re-archived"):
+            self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [{"archived": False}, {"archived": True}],
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
+        self.assertEqual(self.discord.reactions, [])
+
+    def test_close_of_an_already_closed_post_posts_nothing(self):
+        self.discord.thread["applied_tags"] = [RESOLVED_TAG_ID, QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.close(THREAD, view["snapshot"])
+
+        self.assertEqual(result, {"thread_id": THREAD, "closed": True, "already_closed": True})
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.patches, [])
+
+    def test_tag_adding_resolved_keeps_only_locked_and_posts_the_feedback_prompt(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, LOCKED_TAG_ID, BUG_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(THREAD, view["snapshot"], add=("Resolved",))
+
+        self.assertEqual(
+            self.discord.patches,
+            [{
+                "thread_id": THREAD,
+                "body": {"applied_tags": [RESOLVED_TAG_ID, LOCKED_TAG_ID]},
+            }],
+        )
+        self.assertEqual(result["added"], ["Resolved"])
+        self.assertEqual(result["removed"], ["Question", "Bug report"])
+        self.assertEqual(result["tags"], ["Resolved", "Locked"])
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertIn(f"https://discord.com/channels/{GUILD}/{THREAD}/", result["feedback"])
+        self.assertFalse(self.discord.thread["thread_metadata"]["archived"])
+
+    def test_tag_rejects_other_tags_beside_resolved_without_posting(self):
+        view = self.forum.view(self.discord.thread, 3500)
+
+        with self.assertRaisesRegex(help_cli.DiscordError, "locked"):
+            self.forum.tag(THREAD, view["snapshot"], add=("Resolved", "Bug report"))
+
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.thread.get("applied_tags", []), [])
+
+        self.discord.thread["applied_tags"] = [RESOLVED_TAG_ID]
+        resolved_view = self.forum.view(self.discord.thread, 3500)
+        with self.assertRaisesRegex(help_cli.DiscordError, "locked"):
+            self.forum.tag(THREAD, resolved_view["snapshot"], "Bug report")
+
+        self.assertEqual(self.discord.patches, [])
+        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+
+    def test_tag_adding_resolved_to_an_archived_post_rearchives_it(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
+        self.discord.thread["thread_metadata"]["archived"] = True
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(THREAD, view["snapshot"], add=("Resolved",))
+
+        self.assertEqual(
+            [patch["body"] for patch in self.discord.patches],
+            [{"archived": False}, {"applied_tags": [RESOLVED_TAG_ID], "archived": True}],
+        )
+        self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
+        self.assertEqual(len(self.discord.posts), 1)
+        self.assertIn("feedback", result)
+
+    def test_tag_removing_a_stray_tag_from_a_resolved_post_posts_no_feedback_prompt(self):
+        self.discord.thread["applied_tags"] = [RESOLVED_TAG_ID, QUESTION_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+
+        result = self.forum.tag(THREAD, view["snapshot"], remove=("Question",))
+
+        self.assertEqual(
+            self.discord.patches,
+            [{"thread_id": THREAD, "body": {"applied_tags": [RESOLVED_TAG_ID]}}],
+        )
+        self.assertEqual(result["removed"], ["Question"])
+        self.assertNotIn("feedback", result)
         self.assertEqual(self.discord.posts, [])
 
     def test_close_archived_thread_reopens_checks_freshness_then_closes_with_resolved(self):
@@ -1352,18 +1574,12 @@ class DiscordHelpTests(unittest.TestCase):
             [patch["body"] for patch in self.discord.patches],
             [
                 {"archived": False},
-                {
-                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
-                    "archived": True,
-                },
+                {"applied_tags": [RESOLVED_TAG_ID], "archived": True},
             ],
         )
         self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
-        self.assertEqual(
-            self.discord.thread["applied_tags"],
-            [QUESTION_TAG_ID, RESOLVED_TAG_ID],
-        )
-        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(self.discord.thread["applied_tags"], [RESOLVED_TAG_ID])
+        self.assertEqual(len(self.discord.posts), 1)
 
     def test_close_archived_thread_accepts_reordered_tags_after_reopen(self):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
@@ -1379,8 +1595,10 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
         self.assertEqual(
             self.discord.patches[-1]["body"]["applied_tags"],
-            [QUESTION_TAG_ID, BUG_TAG_ID, RESOLVED_TAG_ID],
+            [RESOLVED_TAG_ID],
         )
+        self.assertEqual(result["removed_tags"], ["Question", "Bug report"])
+        self.assertEqual(len(self.discord.posts), 1)
 
     def test_failed_close_rearchives_when_discord_reorders_tags(self):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, BUG_TAG_ID]
@@ -1430,16 +1648,13 @@ class DiscordHelpTests(unittest.TestCase):
             [patch["body"] for patch in self.discord.patches],
             [
                 {"archived": False},
-                {
-                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
-                    "archived": True,
-                },
+                {"applied_tags": [RESOLVED_TAG_ID], "archived": True},
                 {"archived": True},
             ],
         )
         self.assertTrue(self.discord.thread["thread_metadata"]["archived"])
         self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
-        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(len(self.discord.posts), 1)
 
     def test_archived_close_does_not_rearchive_after_activity_on_failed_final_patch(self):
         self.discord.thread["applied_tags"] = [QUESTION_TAG_ID]
@@ -1459,15 +1674,12 @@ class DiscordHelpTests(unittest.TestCase):
             [patch["body"] for patch in self.discord.patches],
             [
                 {"archived": False},
-                {
-                    "applied_tags": [QUESTION_TAG_ID, RESOLVED_TAG_ID],
-                    "archived": True,
-                },
+                {"applied_tags": [RESOLVED_TAG_ID], "archived": True},
             ],
         )
         self.assertFalse(self.discord.thread["thread_metadata"]["archived"])
         self.assertEqual(self.discord.thread["applied_tags"], [QUESTION_TAG_ID])
-        self.assertEqual(self.discord.posts, [])
+        self.assertEqual(len(self.discord.posts), 1)
 
     def test_tag_rejects_stale_snapshot_and_foreign_thread_without_patching(self):
         view = self.forum.view(self.discord.thread, 3500)
@@ -1802,6 +2014,57 @@ class DiscordHelpTests(unittest.TestCase):
         self.assertTrue(all(utf16_units(post["content"]) <= 2000 for post in self.discord.posts))
         result = json.loads(fake_stdout_buffer.getvalue().decode("utf-8"))
         self.assertIn("posted_parts", result)
+
+    def test_close_cli_returns_the_feedback_link_and_removed_tags(self):
+        self.discord.thread["applied_tags"] = [QUESTION_TAG_ID, LOCKED_TAG_ID]
+        view = self.forum.view(self.discord.thread, 3500)
+        fake_stdout_buffer = BytesIO()
+        fake_stdout = SimpleNamespace(buffer=fake_stdout_buffer)
+        argv = [
+            "discord_help.py", "close", "--thread", THREAD, "--snapshot", view["snapshot"],
+        ]
+
+        with (
+            patch.object(help_cli.sys, "argv", argv),
+            patch.object(help_cli.sys, "stdout", fake_stdout),
+            patch.object(help_cli, "Discord", return_value=self.discord),
+            patch.object(help_cli, "Forum", return_value=self.forum),
+            patch.object(help_cli, "load_token", return_value="test-token"),
+        ):
+            help_cli.main()
+
+        result = json.loads(fake_stdout_buffer.getvalue().decode("utf-8"))
+        self.assertEqual(result["thread_id"], THREAD)
+        self.assertTrue(result["closed"])
+        self.assertEqual(result["removed_tags"], ["Question"])
+        self.assertIn(f"https://discord.com/channels/{GUILD}/{THREAD}/", result["feedback"])
+        self.assertNotIn("feedback_reaction_error", result)
+        self.assertEqual(
+            self.discord.thread["applied_tags"], [RESOLVED_TAG_ID, LOCKED_TAG_ID]
+        )
+
+    def test_request_treats_an_empty_reaction_response_as_success(self):
+        class EmptyResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc_info):
+                return False
+
+            def read(self):
+                return b""
+
+        discord = help_cli.Discord("test-token")
+        with patch.object(discord.opener, "open", return_value=EmptyResponse()) as opened:
+            result = discord.request(
+                "/channels/100000000000000002/messages/100000000000000005/reactions/%E2%AD%90/@me",
+                method="PUT",
+            )
+
+        self.assertIsNone(result)
+        request = opened.call_args.args[0]
+        self.assertEqual(request.get_method(), "PUT")
+        self.assertTrue(request.full_url.endswith("/reactions/%E2%AD%90/@me"))
 
     def test_edited_messages_and_moved_threads_require_rechecking(self):
         view = self.forum.view(self.discord.thread, 3500)
