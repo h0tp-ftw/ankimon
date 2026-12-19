@@ -282,7 +282,8 @@ These rules are checked, so they are not repeated above. A failing test explains
 - `tests/test_static_rules.py`: encounter prerequisite chains form a DAG; no
   `backdrop-filter: blur()` in web views; no file reads in the review-path modules;
   `poke_engine` imports nothing from Ankimon; `src/` never imports `harness/`; nothing
-  under `user_files/` is committed.
+  under `user_files/` is committed; add-on code reads `services.db`/`logger`/`translator`/
+  `settings`, never their `mw.*` mirrors (kept in `singletons.py` for other add-ons).
 - `tests/test_addon_integrity.py`: every module in `src/Ankimon` (found on disk) imports
   without error. A module that cannot import outside Anki goes in its `SKIP_MODULES` with
   a comment saying why.

@@ -124,3 +124,35 @@ def test_no_user_data_is_committed():
         pytest.skip("not a git checkout")
     tracked = [f for f in out.splitlines() if f != "src/Ankimon/user_files/README.txt"]
     assert not tracked, "user data is committed:\n" + "\n".join(tracked)
+
+
+# Services singletons.py mirrors onto mw for other add-ons. Ankimon reads `services`.
+MW_SHIMS = {"ankimon_db", "logger", "translator", "settings_obj"}
+
+
+def _is_mw(node):
+    return (isinstance(node, ast.Name) and node.id == "mw") or (
+        isinstance(node, ast.Attribute) and node.attr == "mw"
+    )
+
+
+def test_addon_reads_services_not_mw():
+    """mw.<service> is a back-compat mirror set in singletons.py. Reading it ties
+    the code to Anki's main window, so it cannot run headless; read `services`."""
+    bad = []
+    for path in _addon_files(".py"):
+        if path == SRC / "singletons.py":
+            continue
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Attribute) and node.attr in MW_SHIMS and _is_mw(node.value):
+                bad.append(f"{path.relative_to(SRC)}:{node.lineno} mw.{node.attr}")
+            elif (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "id", None) in ("getattr", "hasattr", "setattr")
+                and len(node.args) >= 2
+                and _is_mw(node.args[0])
+                and isinstance(node.args[1], ast.Constant)
+                and node.args[1].value in MW_SHIMS
+            ):
+                bad.append(f"{path.relative_to(SRC)}:{node.lineno} {node.func.id}(mw, {node.args[1].value!r})")
+    assert not bad, "use services.db/logger/translator/settings instead of:\n" + "\n".join(bad)
