@@ -199,8 +199,10 @@ def _summary(game, revision="", history=(), depth=0):
     )
 
 
-def _local(target, encounter=None):
-    with closing(saves._connect_readonly(target, time.monotonic() + 4)) as db:
+def _local(target, encounter=None, *, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + 4
+    with closing(saves._connect_readonly(target, deadline)) as db:
         db.execute("BEGIN")
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise ValueError("The local save failed its integrity check.")
@@ -209,6 +211,69 @@ def _local(target, encounter=None):
         ).fetchone()
         game = _read(db, encounter)
     return game, _summary(game), token[0] if token else ""
+
+
+def _install(
+    target,
+    game,
+    token,
+    recovery,
+    deadline,
+    check,
+    *,
+    guard=lambda op: op(),
+    logger=None,
+):
+    """Both receiving paths keep the writer reservation through the final commit."""
+    if saves._is_link(target):
+        raise ValueError("Linked saves cannot receive AnkiSync updates.")
+    with closing(
+        sqlite3.connect(
+            saves._sqlite_uri(target, "rw"),
+            uri=True,
+            timeout=min(0.25, saves._budget(deadline)),
+        )
+    ) as db:
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("BEGIN IMMEDIATE")
+        check(db)
+        previous = saves._retain_current_save(target, recovery, logger, deadline)
+        _replace(db, game)
+        db.executemany(
+            "INSERT OR REPLACE INTO metadata VALUES (?, ?)",
+            [
+                ("import_token", token),
+                ("import_rebase_pending", "0"),
+                ("migrated", "true"),
+                ("migrated_phase2", "true"),
+            ],
+        )
+        saves._budget(deadline)
+        guard(db.commit)
+    return previous
+
+
+def install_confirmed(target, info, logger, deadline):
+    """Apply only the shared rows of the privately staged game, never rename over a writer."""
+    game, incoming, token = _local(info["pending_path"], deadline=deadline)
+
+    def check(db):
+        choice = _binding(target).get("pending") or {}
+        if (
+            choice.get("token") != token
+            or token != info["token"]
+            or choice.get("digest") != incoming.digest
+        ):
+            raise ValueError("AnkiSync choice changed. Cancel and compare again.")
+        if _hash(_encode(_read(db, include_private=True))) != info["sync_guard"]:
+            raise ValueError(
+                "Local progress changed after AnkiSync confirmation. "
+                "Cancel Pending Save Import and compare the saves again."
+            )
+
+    return _install(
+        target, game, token, info["recovery_path"], deadline, check, logger=logger
+    )
 
 
 def _valid_history(history, depth):
@@ -361,15 +426,23 @@ class SyncStore:
         *,
         account="",
         encounter=None,
+        check_snapshot=None,
     ):
         self.target = Path(target)
         self.media = Path(media)
         self.owner = owner
         self.account = account
         self.encounter = json.dumps(encounter) if encounter is not None else None
+        self.check_snapshot = check_snapshot
         self.guard = publish_guard
         self.state = pairing_path(self.target)
         self.archive = self.media.parent / "ankimon-sync-history"
+
+    def _snapshot(self, path=None):
+        result = _local(path or self.target, self.encounter)
+        if self.check_snapshot:
+            self.check_snapshot()
+        return result
 
     def disconnect(self):
         """Leave all revisions intact, including those on other computers."""
@@ -396,18 +469,34 @@ class SyncStore:
         chance to play, require a new decision even back on the first profile.
         """
         data = _binding(self.target)
-        if data["owner"] != self.owner and ("base" in data or "pending" in data):
-            data.pop("base", None)
-            data.pop("pending", None)
+        positions = ("base", "pending", "sending")
+        if data["owner"] != self.owner and any(k in data for k in positions):
+            for key in positions:
+                data.pop(key, None)
             self._save(data)
 
-    def _load(self):
+    def _load(self, *, finish_send=False):
         data = _binding(self.target)
         if data["owner"] != self.owner:
             raise ValueError(
                 "This save is paired with a different profile or sync account."
             )
         self._key(data["code"])
+        # If the process died after linking a packet, that packet is the
+        # parent of our next edit. Only an authenticated file can advance us.
+        sending = data.get("sending")
+        if sending:
+            rid = sending["id"]
+            if not _HASH.fullmatch(rid):
+                raise ValueError("Invalid pending AnkiSync revision.")
+            path = self.media / (self.prefix + rid + ".bin")
+            if os.path.lexists(path):
+                revision = _unpack(self.key, path, rid)[1]
+                if revision.digest != sending["digest"]:
+                    raise ValueError("The last AnkiSync publication is damaged.")
+                self._sent(data)
+                if finish_send:
+                    self._save(data)
         return data
 
     def _key(self, code):
@@ -429,7 +518,7 @@ class SyncStore:
         self._key(code)
         self._send(
             {"owner": self.owner, "code": code, "automatic": True},
-            *_local(self.target, self.encounter),
+            *self._snapshot(),
             [],
         )
         return code
@@ -510,10 +599,10 @@ class SyncStore:
         packet = _pack(self.key, game, history, depth)
         rid = _hash(packet)
         cursor = _position(rid, history, depth, local.digest, token, game)
-        if not self.state.exists():
-            # Never publish with a key that only exists in memory. If the
-            # process stops here, the menu can still recover the pairing code.
-            self._save(state)
+        first = not self.state.exists()
+        state["sending"] = cursor
+        self._save(state)
+        if first:
             saves._fsync_directory(self.state.parent.parent)
         _atomic(
             self.media / (self.prefix + rid + ".bin"),
@@ -521,10 +610,14 @@ class SyncStore:
             self.guard,
             immutable=True,
         )
-        state["base"] = cursor
-        state.pop("pending", None)
+        self._sent(state)
         self._save(state)
         return True
+
+    @staticmethod
+    def _sent(state):
+        state["base"] = state.pop("sending")
+        state.pop("pending", None)
 
     def _base(self, state, token):
         # An armed import may be cancelled or fail. Advance only once the
@@ -539,10 +632,15 @@ class SyncStore:
         """Pre-sync worker. Never scan media, open dialogs or change the game."""
         if saves.pending_import_info(self.target):
             return False
-        state = self._load()
-        game, local, token = _local(self.target, self.encounter)
+        state = self._load(finish_send=True)
+        game, local, token = self._snapshot()
         base = self._base(state, token)
         if not base:
+            # An interrupted first publication has a key but no base. Joining
+            # another computer never creates an outgoing publication record.
+            sending = state.get("sending")
+            if sending and not sending["history"] and sending["token"] == token:
+                return self._send(state, game, local, token, [])
             return False
         if base.get("resolve"):
             return self._send(state, game, local, token, base["resolve"])
@@ -555,7 +653,7 @@ class SyncStore:
     def inspect(self, *, history=False):
         self._check_pending()
         state = self._load()
-        _, local, token = _local(self.target, self.encounter)
+        _, local, token = self._snapshot()
         base = self._base(state, token)
         revisions = self._scan(base, history=history)
         seen = {p for r in revisions for p in r.history}
@@ -609,30 +707,28 @@ class SyncStore:
         chosen = view.heads[0]
         game, _ = _unpack(self.key, self._media_path(chosen), chosen.id)
         token = secrets.token_hex(16)
-        recovery = self.target.parent / "ankimon_recovery" / f"pre-import-{token}"
-        with closing(
-            sqlite3.connect(
-                saves._sqlite_uri(self.target, "rw"), uri=True, timeout=0.25
-            )
-        ) as db:
-            db.execute("PRAGMA synchronous=FULL")
-            db.execute("BEGIN IMMEDIATE")
-            # A separate read sees the same committed state while we hold
-            # the writer reservation. Recheck profile, media and local edits.
+        # Identical retries use the importer's bounded retry history. A new
+        # installation token or a different game always gets its own folder.
+        attempt = _hash(_encode([view.token, view.local.digest, chosen.id]))[:32]
+        recovery = self.target.parent / "ankimon_recovery" / f"pre-import-{attempt}"
+
+        def check(_db):
             self.guard(lambda: None)
             if self.inspect() != view:
                 raise ValueError("Saves changed during automatic sync. Check again.")
-            saves._retain_current_save(
-                self.target, recovery / self.target.name, None, time.monotonic() + 5
-            )
-            _replace(db, game)
-            db.execute(
-                "INSERT OR REPLACE INTO metadata VALUES ('import_token', ?)", (token,)
-            )
             # A crash on either side of commit leaves exactly one matching
             # cursor. No other process can confuse a failed write with a win.
             self._remember(self._load(), view, chosen, token, game, automatic=True)
-            self.guard(db.commit)
+
+        _install(
+            self.target,
+            game,
+            token,
+            recovery / self.target.name,
+            time.monotonic() + 5,
+            check,
+            guard=self.guard,
+        )
         return chosen
 
     def _remember(self, state, view, chosen, token, game, *, automatic=False):
@@ -646,6 +742,7 @@ class SyncStore:
         # Cancelling a second import must leave the last *installed* cursor.
         state["base"] = self._base(state, view.token)
         state["pending"] = cursor
+        state.pop("sending", None)
         self._save(state)
 
     def archive_old(self, view):
@@ -693,7 +790,7 @@ class SyncStore:
         if selected is None:
             if not view.changed and not view.incoming and view.heads:
                 return False
-            game, local, token = _local(self.target, self.encounter)
+            game, local, token = self._snapshot()
             if local != view.local or token != view.token:
                 raise ValueError("Local save changed. Check again.")
             history = _lineage(view.heads)
@@ -714,25 +811,25 @@ class SyncStore:
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "local.db"
             saves._snapshot(self.target, copy)
-            _, local, token = _local(copy, self.encounter)
+            _, local, token = self._snapshot(copy)
             if local != view.local or token != view.token:
                 raise ValueError("Local save changed. Check again.")
             guard = local_guard(copy, encounter=self.encounter)
             with closing(sqlite3.connect(copy)) as db, db:
                 _replace(db, game)
-            info = saves.stage_import(
+
+            def prepare_sync(token):
+                self._remember(state, view, chosen, token, game)
+                return guard
+
+            return saves.stage_import(
                 copy,
                 self.target,
                 sanitize_credentials=False,
-                sync_guard=guard,
+                prepare_sync=prepare_sync,
                 publish_guard=self.guard,
                 operation=operation,
             )
-        try:
-            self._remember(state, view, chosen, info["token"], game)
-        except Exception as error:
-            raise saves.ImportStagedError(str(error), info["token"]) from error
-        return info
 
 
 def pairing_path(target):

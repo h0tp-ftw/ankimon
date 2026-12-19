@@ -2,11 +2,13 @@
 
 import hashlib
 import hmac
+import json
 import os
 import sqlite3
 import subprocess
 import sys
 import zlib
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -222,7 +224,18 @@ def test_mode_account_and_profile_are_isolated(tmp_path, peers):
     assert len(list(a.media.iterdir())) == 2
 
 
-def test_publication_crash_does_not_mutate_or_duplicate(peers, monkeypatch):
+def interrupt_checkpoint(peer, patch):
+    save = peer._save
+
+    def stop(state):
+        if "sending" not in state:
+            raise OSError("after publication")
+        save(state)
+
+    patch.setattr(peer, "_save", stop)
+
+
+def test_failing_to_record_outgoing_revision_blocks_publication(peers, monkeypatch):
     a, _b = peers
     change(a, 201)
     original = a.state.read_bytes()
@@ -231,11 +244,53 @@ def test_publication_crash_does_not_mutate_or_duplicate(peers, monkeypatch):
         with pytest.raises(OSError):
             a.publish()
     assert a.state.read_bytes() == original
+    assert len(list(a.media.iterdir())) == 1
+    assert a.publish()
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_recover_publication_before_a_second_edit(peers, monkeypatch, edit):
+    a, _b = peers
+    change(a, 201)
+    with monkeypatch.context() as patch:
+        interrupt_checkpoint(a, patch)
+        with pytest.raises(OSError, match="after publication"):
+            a.publish()
     files = {p: p.read_bytes() for p in a.media.iterdir()}
     assert len(files) == 2
-    assert a.publish()
-    assert {p: p.read_bytes() for p in a.media.iterdir()} == files
+    if edit:
+        change(a, 202)
+    assert a.publish() is edit
+    assert all(p.read_bytes() == data for p, data in files.items())
+    assert len(list(a.media.iterdir())) == 2 + edit
+    (head,) = a.inspect().heads
+    assert head.cash == 201 + edit
+    assert "sending" not in json.loads(a.state.read_bytes())
     assert not a.publish()
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_first_publication_recovers_without_an_extra_pairing(
+    tmp_path, monkeypatch, linked
+):
+    peer = make_peer(tmp_path / "first", 109)
+    with monkeypatch.context() as patch:
+        if linked:
+            interrupt_checkpoint(peer, patch)
+        else:
+
+            def interrupted(*_):
+                raise OSError("before publication")
+
+            patch.setattr(save_sync.os, "link", interrupted)
+        with pytest.raises(OSError, match="publication"):
+            peer.create()
+    code = peer.pairing_code()
+    change(peer, 112)
+    assert peer.publish()
+    assert peer.pairing_code() == code
+    assert [h.cash for h in peer.inspect().heads] == [112]
+    assert not peer.publish()
 
 
 def test_publish_includes_committed_wal_and_no_private_edits(tmp_path):
@@ -333,7 +388,7 @@ def test_all_progress_tables_and_intentional_deletions_round_trip(peers):
             INSERT INTO config VALUES ('trainer.total_xp','1200');
             INSERT INTO config VALUES ('trainer.xp_share','abc');
         """)
-    with sqlite3.connect(b.target) as db:
+    with closing(sqlite3.connect(b.target)) as db, db:
         db.execute("INSERT INTO items (id,item_name,quantity) VALUES (15,'local',50)")
     assert a.publish()
     for _ in range(2):
@@ -375,12 +430,12 @@ def test_preexisting_file_is_never_overwritten_even_on_retry(peers, monkeypatch)
     a, _ = peers
     change(a, 321)
     with monkeypatch.context() as patch:
-        patch.setattr(a, "_save", lambda *_: (_ for _ in ()).throw(OSError("no space")))
+        interrupt_checkpoint(a, patch)
         with pytest.raises(OSError):
             a.publish()
     candidate = next(p for p in a.media.iterdir() if a.inspect().heads[0].id in p.name)
     candidate.write_bytes(b"partial")
-    with pytest.raises(ValueError, match="damaged"):
+    with pytest.raises(ValueError, match="Incomplete"):
         a.publish()
     assert candidate.read_bytes() == b"partial"
 
@@ -452,6 +507,117 @@ def test_automatic_continuation_is_recoverable_and_idempotent(peers):
     change(a, 500)
     a.publish()
     assert b.receive_at_startup().cash == 500
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_manual_choice_is_durable_before_manifest_publication(
+    peers, monkeypatch, cancel
+):
+    a, b = peers
+    continue_game(a, b)
+    view = a.inspect()
+    directory = save_import._paths(a.target)[1]
+    sync = save_import._fsync_directory
+
+    def stop_after_publish(path):
+        if path == directory and (path / "pending.json").exists():
+            raise OSError("after manifest")
+        sync(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(save_import, "_fsync_directory", stop_after_publish)
+        with pytest.raises(save_import.ImportStagedError):
+            a.choose(view, view.heads[0].id)
+    info = save_import.pending_import_info(a.target)
+    assert info["version"] == 2  # v1 readers must refuse this request
+    assert json.loads(a.state.read_bytes())["pending"]["token"] == info["token"]
+    if cancel:
+        assert save_import.cancel_pending_import(a.target)
+        assert a.receive_at_startup() is None
+        assert a.inspect().local == view.local
+    else:
+        boot(a)
+        assert a.inspect().base == view.heads[0].id
+        change(a, 91)
+        assert a.publish()
+        assert b.receive_at_startup().cash == 91
+
+
+def test_missing_manual_cursor_cannot_arm_or_install(peers, monkeypatch):
+    _, b = peers
+    view = b.inspect()
+    old = b.state.read_bytes()
+
+    def fail(*_):
+        raise OSError("no space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(b, "_save", fail)
+        with pytest.raises(OSError, match="no space"):
+            b.choose(view, view.heads[0].id)
+    assert not save_import.pending_import_info(b.target)
+    b.choose(view, view.heads[0].id)
+    b.state.write_bytes(old)
+    assert "choice changed" in boot(b, False)
+    assert save_sync._local(b.target)[1] == view.local
+
+
+@pytest.mark.parametrize("wal", [False, True])
+def test_guarded_install_keeps_writer_out_from_backup_to_commit(
+    peers, monkeypatch, wal
+):
+    _, b = peers
+    if wal:
+        with closing(sqlite3.connect(b.target)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+    v = b.inspect()
+    info = b.choose(v, v.heads[0].id)
+    keep = save_import._retain_current_save
+    attempts = []
+
+    def compete(*args):
+        backup = keep(*args)
+        with closing(sqlite3.connect(b.target, timeout=0)) as writer, writer:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                writer.execute("UPDATE config SET value=500 WHERE key='trainer.cash'")
+        attempts.append(backup)
+        return backup
+
+    monkeypatch.setattr(save_import, "_retain_current_save", compete)
+    monkeypatch.delattr(sys, save_import._PROCESS_ATTRIBUTE)
+    with closing(sqlite3.connect(b.target)) as observer:
+        assert save_import.commit_pending_import(b.target)
+        assert observer.execute(
+            "SELECT value FROM config WHERE key='trainer.cash'"
+        ).fetchone() == ("200",)
+    assert attempts == [info["recovery_path"]]
+    assert save_sync._local(attempts[0])[1].cash == 100
+
+
+def test_retry_retention_is_bounded_and_successes_have_separate_backups(
+    peers, monkeypatch
+):
+    a, b = peers
+    continue_game(a, b)
+
+    def fail(*args):
+        raise OSError("write failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(save_sync, "_replace", fail)
+        for _ in range(4):
+            with pytest.raises(OSError, match="write failed"):
+                a.receive_at_startup()
+    assert a.receive_at_startup().cash == 75
+    root = a.target.parent / "ankimon_recovery"
+    assert len(list(root.rglob("*.db"))) == 2
+    change(b, 99)
+    assert b.publish()
+    assert a.receive_at_startup().cash == 99
+    assert sorted(save_sync._local(p)[1].cash for p in root.glob("*/ankimon.db")) == [
+        75,
+        200,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -536,10 +702,13 @@ def test_auto_receive_failure_never_arms_or_partially_installs(
 
 @pytest.mark.parametrize("journal", ["DELETE", "WAL"])
 @pytest.mark.parametrize("phase", ["write", "before", "after"])
-def test_killed_automatic_transfer_rechecks_before_retry(peers, journal, phase):
+@pytest.mark.parametrize("mode", ["automatic", "manual"])
+def test_killed_transfer_rechecks_before_retry(peers, journal, phase, mode):
     a, b = peers
     continue_game(a, b)
     before = a.inspect()
+    if mode == "manual":
+        a.choose(before, before.heads[0].id)
     # Exit without closing SQLite or unwinding the Python context managers.
     # Force page spill for the in-flight write, including a hot rollback journal.
     code = """
@@ -547,8 +716,8 @@ import os, sqlite3, sys
 from pathlib import Path
 from harness.bootstrap import bootstrap
 bootstrap(sys.argv[1])
-from Ankimon import save_sync
-root, journal, phase = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+from Ankimon import save_import, save_sync
+root, journal, phase, mode = Path(sys.argv[1]), *sys.argv[2:]
 def interrupt(op):
     if getattr(op, "__name__", "") == "commit":
         if phase == "after":
@@ -566,19 +735,28 @@ peer = save_sync.SyncStore(root / "ankimon.db", root / "collection.media", root.
 db = sqlite3.connect(peer.target)
 assert db.execute("PRAGMA journal_mode=" + journal).fetchone()[0].upper() == journal
 db.close()
-peer.receive_at_startup()
+if mode == "manual":
+    install = save_sync._install
+    save_sync._install = lambda *a, **kw: install(*a, **kw, guard=interrupt)
+    save_import.commit_pending_import(peer.target)
+else:
+    peer.receive_at_startup()
 """
     proc = subprocess.run(
-        [sys.executable, "-c", code, str(a.target.parent), journal, phase],
+        [sys.executable, "-c", code, str(a.target.parent), journal, phase, mode],
         cwd=Path(__file__).resolve().parents[1],
         timeout=20,
     )
     assert proc.returncode == 86
-    assert not save_import.pending_import_info(a.target)
+    assert bool(save_import.pending_import_info(a.target)) == (mode == "manual")
     (recovery,) = a.target.parent.glob("ankimon_recovery/pre-import-*/ankimon.db")
     assert save_sync._local(recovery)[1].digest == before.local.digest
-    received = a.receive_at_startup()
-    assert bool(received) == (phase != "after")
+    if mode == "manual":
+        boot(a)
+        assert not save_import.pending_import_info(a.target)
+    else:
+        received = a.receive_at_startup()
+        assert bool(received) == (phase != "after")
     assert a.inspect().local.digest == b.inspect().local.digest
     assert not a.publish() and not a.receive_at_startup()
 

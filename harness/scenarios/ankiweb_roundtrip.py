@@ -40,10 +40,16 @@ def server(root):
                     break
             except OSError:
                 time.sleep(0.05)
+        else:
+            raise TimeoutError("Local Anki server did not become ready")
         yield f"http://{host}:{port}/"
     finally:
         process.terminate()
-        process.wait(timeout=10)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
 
 def run(root, url):

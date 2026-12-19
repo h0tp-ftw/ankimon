@@ -9,6 +9,7 @@ import random
 import sqlite3
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -37,7 +38,7 @@ def exercise(root, seed):
             (peer.media / name).write_bytes(network[name])
 
     def play(peer, delta):
-        with sqlite3.connect(peer.target) as db:
+        with closing(sqlite3.connect(peer.target)) as db, db:
             db.execute(
                 "UPDATE config SET value=CAST(value AS INTEGER)+? WHERE key='trainer.cash'",
                 (delta,),
@@ -147,7 +148,7 @@ def exercise(root, seed):
     # A different Anki profile and a manual restore each invalidate the
     # original publication position, even if the game looks more advanced.
     SyncStore(peer.target, peer.media, "foreign").pause_if_foreign()
-    with sqlite3.connect(other.target) as db:
+    with closing(sqlite3.connect(other.target)) as db, db:
         db.execute("INSERT OR REPLACE INTO metadata VALUES ('import_token','restore')")
     for device in (peer, other):
         play(device, rng.randint(1, 100))
