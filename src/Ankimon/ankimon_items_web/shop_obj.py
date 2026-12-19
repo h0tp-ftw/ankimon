@@ -318,9 +318,7 @@ class SettingsBridge(QObject):
         explicit_overrides = None
         if isinstance(payload, dict) and isinstance(payload.get("values"), dict):
             explicit_overrides = set(payload.get("explicit_hud_overrides") or ())
-            explicit_overrides.update(
-                payload.get("explicit_gif_overrides") or ()
-            )
+            explicit_overrides.update(payload.get("explicit_gif_overrides") or ())
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
 
@@ -1134,8 +1132,7 @@ class MobileBridge(QObject):
             )
             sprite_format = (
                 "gif"
-                if not settings_obj
-                or settings_obj.get("gui.gif_in_collection", True)
+                if not settings_obj or settings_obj.get("gui.gif_in_collection", True)
                 else "png"
             )
             from ..functions.sprite_functions import get_relative_sprite_path
@@ -2725,11 +2722,12 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(name))
             ).toString()
             entry["description"] = _item_desc(
-                name, self._lookup_description(name) or f"A useful item: {ui_name}"
+                name,
+                self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
             # The flavor text quotes the classic flat amount; healing items
             # scale with max HP here.
-            heal_summary = heal_item_summary(name)
+            heal_summary = heal_item_summary(name.lower())
             if heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
@@ -2739,12 +2737,17 @@ class AnkimonItemsWeb(QDialog):
         """Bucket items into the same groups the legacy bag exposed."""
         if is_tm:
             return "tm"
+        # Only fold the lookup. The serialized name identifies the SQLite row.
+        name = name.lower()
         bag = self.item_window
         if bag is not None:
             if name in getattr(bag, "hp_heal_items", {}):
                 return "heal"
             if name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            if name in getattr(bag, "escape_items", {}):
+                return "escape"
             if name in getattr(bag, "pokeball_chances", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
@@ -2838,7 +2841,9 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if (is_tm or item_name == "shiny-charm") and item.get("owned_quantity", 0) > 0:
+        if (is_tm or item_name.lower() == "shiny-charm") and item.get(
+            "owned_quantity", 0
+        ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
@@ -2898,8 +2903,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if (item_name == "shiny-charm"):
-            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
+        if item_name.lower() == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
@@ -2968,13 +2976,8 @@ class AnkimonItemsWeb(QDialog):
             search_pokedex_by_id,
         )
 
-        # Pre-fetch the region setting to avoid repeated lookups
-        active_region = None
         lang = 9
         if services.settings:
-            active_region = services.settings.get("misc.active_region")
-            if active_region:
-                active_region = active_region.strip()
             try:
                 lang = int(services.settings.get("misc.language", 9))
             except (TypeError, ValueError):
@@ -3117,53 +3120,11 @@ class AnkimonItemsWeb(QDialog):
                                     .replace("'", "")
                                 )
                                 if required_item == normalized_item_name:
-                                    target_region = target_data.get("evoRegion")
-
-                                    if target_region:
-                                        if (
-                                            active_region
-                                            and active_region.lower()
-                                            == target_region.lower()
-                                        ):
-                                            entry["e"] = 1
-                                            break
-                                    else:
-                                        # Standard form is only allowed if there is no regional sibling for this region/method
-                                        has_matching_regional_sibling = False
-                                        for sibling_name in evo_list:
-                                            sib_norm = (
-                                                sibling_name.lower()
-                                                .replace(" ", "")
-                                                .replace("-", "")
-                                                .replace("'", "")
-                                                .replace(".", "")
-                                                .replace(":", "")
-                                            )
-                                            sib_data = pokedex_data.get(
-                                                sib_norm
-                                            ) or pokedex_data.get(sibling_name.lower())
-                                            if (
-                                                sib_data
-                                                and sib_data.get("evoRegion")
-                                                and active_region
-                                                and sib_data.get("evoRegion").lower()
-                                                == active_region.lower()
-                                            ):
-                                                if (
-                                                    sib_data.get("evoType")
-                                                    == target_data.get("evoType")
-                                                    and (
-                                                        sib_data.get("evoItem") or ""
-                                                    ).lower()
-                                                    == (
-                                                        target_data.get("evoItem") or ""
-                                                    ).lower()
-                                                ):
-                                                    has_matching_regional_sibling = True
-                                                    break
-                                        if not has_matching_regional_sibling:
-                                            entry["e"] = 1
-                                            break
+                                    # Region ranks targets in check_evolution_by_item.
+                                    # It never disqualifies the source Pokémon, even
+                                    # for a target tagged Hisui like Kleavor (#1005).
+                                    entry["e"] = 1
+                                    break
 
                 choices.append(entry)
             except Exception as e:
@@ -3199,8 +3160,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if (item_name == "shiny-charm"):
-            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
+        if item_name.lower() == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         if not individual_id:
@@ -3492,8 +3456,7 @@ class AnkimonItemsWeb(QDialog):
             explicit_overrides = {
                 key
                 for key in payload
-                if key in HUD_TOGGLE_AUTO_SYNC_KEYS
-                or key in GIF_TOGGLE_AUTO_SYNC_KEYS
+                if key in HUD_TOGGLE_AUTO_SYNC_KEYS or key in GIF_TOGGLE_AUTO_SYNC_KEYS
             }
         elif isinstance(explicit_overrides, (list, tuple, set)):
             explicit_overrides = {
