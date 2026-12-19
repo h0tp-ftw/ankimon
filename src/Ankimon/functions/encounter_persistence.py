@@ -128,7 +128,19 @@ def load_current_encounter(db) -> Optional[dict]:
         return None
     if not _is_int(data.get("current_hp")) or data["current_hp"] < 0:
         return None
-    return {key: data[key] for key in _FIELDS if key in data}
+    encounter = {key: data[key] for key in _FIELDS if key in data}
+    # A wild Pokemon saved before pokedex.json corrected its form's ability
+    # (#1145) would otherwise fight with, and be caught with, the old one.
+    # Best effort: failing to check must never cost the player the encounter.
+    try:
+        from ..pyobj.database_manager import required_species_ability
+
+        ability = required_species_ability(encounter)
+    except Exception:
+        ability = None
+    if ability is not None:
+        encounter["ability"] = ability
+    return encounter
 
 
 def apply_saved_encounter(pokemon, data: dict) -> None:
