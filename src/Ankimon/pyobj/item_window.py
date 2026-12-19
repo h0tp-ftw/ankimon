@@ -245,42 +245,20 @@ class ItemWindow(QWidget):
             return
 
         try:
-            # Filter items based on category index
-            if category_index == 1:  # Fossils
+            # The normalized rows have string names. Keep the original spelling
+            # for ItemLabel and the eventual case-sensitive inventory charge.
+            categories = {
+                1: self.fossil_pokemon,
+                3: self.hp_heal_items,
+                4: self.evolution_items,
+                5: self.pokeball_chances,
+            }
+            if category_index == 2:
+                filtered_items = [item for item in filtered_items if item.get("type") == "TM"]
+            elif category_index in categories:
+                members = categories[category_index]
                 filtered_items = [
-                    item
-                    for item in filtered_items
-                    if isinstance(item, dict)
-                    and "item" in item
-                    and item["item"] in self.fossil_pokemon
-                ]
-            elif category_index == 2:  # TMs and HMs
-                filtered_items = list(
-                    filter(lambda item: item.get("type") == "TM", filtered_items)
-                )
-            elif category_index == 3:  # Heal items
-                filtered_items = [
-                    item
-                    for item in filtered_items
-                    if isinstance(item, dict)
-                    and "item" in item
-                    and item["item"] in self.hp_heal_items
-                ]
-            elif category_index == 4:  # Evolution items
-                filtered_items = [
-                    item
-                    for item in filtered_items
-                    if isinstance(item, dict)
-                    and "item" in item
-                    and item["item"] in self.evolution_items
-                ]
-            elif category_index == 5:  # Pokeballs
-                filtered_items = [
-                    item
-                    for item in filtered_items
-                    if isinstance(item, dict)
-                    and "item" in item
-                    and item["item"] in self.pokeball_chances
+                    item for item in filtered_items if item["item"].lower() in members
                 ]
 
             # Now filter by search
@@ -315,7 +293,7 @@ class ItemWindow(QWidget):
         self._give_held_item_by_id(individual_id, item_name)
 
     def _give_held_item_by_id(self, individual_id, item_name):
-        if item_name == "shiny-charm":
+        if item_name.lower() == "shiny-charm":
             self.logger.log_and_showinfo("error", "shiny-charm cannot be given to a pokemon")
             return
 
@@ -397,18 +375,20 @@ class ItemWindow(QWidget):
         item_frame.addWidget(item_picture_label)
         item_frame.addWidget(item_name_label)
 
-        item_name = item_name.lower()
-        if item_name in self.hp_heal_items:
+        # Lookup tables use lowercase identifiers. Click handlers need the
+        # exact inventory key, including the case of sprite-derived drops.
+        name = item_name.lower()
+        if name in self.hp_heal_items:
             use_item_button = QPushButton("Heal Mainpokemon")
-            hp_heal = self.hp_heal_items[item_name]
+            hp_heal = self.hp_heal_items[name]
             # Resolve the main Pokemon inside the handler, not in the lambda:
             # ``self.main_pokemon.name`` here is evaluated on click and raises
             # before the no-main guard in Check_Heal_Item can report anything.
             use_item_button.clicked.connect(
                 lambda: self._heal_main_pokemon(item_name, hp_heal)
             )
-        elif item_name in self.fossil_pokemon:
-            fossil_id = self.fossil_pokemon[item_name]
+        elif name in self.fossil_pokemon:
+            fossil_id = self.fossil_pokemon[name]
             fossil_pokemon_name = search_pokedex_by_id(fossil_id)
             use_item_button = QPushButton(
                 f"Evolve Fossil to {fossil_pokemon_name.capitalize()}"
@@ -416,10 +396,10 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self.Evolve_Fossil(item_name, fossil_id, fossil_pokemon_name)
             )
-        elif item_name in self.escape_items:
+        elif name in self.escape_items:
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
-        elif item_name in self.pokeball_chances:
+        elif name in self.pokeball_chances:
             use_item_button = QPushButton("Try catching wild Pokemon")
             use_item_button.clicked.connect(lambda: self.Handle_Pokeball(item_name))
         elif item_type == "TM":
@@ -437,23 +417,23 @@ class ItemWindow(QWidget):
             # Optional: Set alignment for better appearance
             info_item_button.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        elif item_name in self.evolution_items:
+        elif name in self.evolution_items:
             use_item_button = QPushButton("Evolve Pokemon")
             use_item_button.clicked.connect(
                 lambda: self._prompt_and_check_evo_item(item_name)
             )
-        elif item_name in self.ev_items:
-            label = "Reset EVs" if item_name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
+        elif name in self.ev_items:
+            label = "Reset EVs" if name == FRESH_START_MOCHI else "Train Mainpokemon's EVs"
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
         elif (
-            item_name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-            or item_name.endswith("-berry")
-            or item_name.endswith("-gem")
+            name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
+            or name.endswith("-berry")
+            or name.endswith("-gem")
         ):
             use_item_button = QLabel("Not implemented yet")
             use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        elif item_name == "shiny-charm":
+        elif name == "shiny-charm":
             use_item_button = QLabel("Passive (Key Item)")
             use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
         else:
@@ -490,7 +470,7 @@ class ItemWindow(QWidget):
                 # Healing can be refused for HP, inventory, or save failures.
                 # Check_Heal_Item reports the specific reason to the player.
                 if not self.Check_Heal_Item(
-                    self.main_pokemon.name, hp_heal, name, self.achievements
+                    self.main_pokemon.name, hp_heal, item_name, self.achievements
                 ):
                     return {
                         "ok": False,
@@ -512,26 +492,26 @@ class ItemWindow(QWidget):
                         "ok": False,
                         "message": "Another item action is already in progress.",
                     }
-                if self.Evolve_Fossil(name, fossil_id, fossil_pokemon_name):
+                if self.Evolve_Fossil(item_name, fossil_id, fossil_pokemon_name):
                     return {"ok": True, "message": f"Revived {fossil_pokemon_name}."}
                 return {
                     "ok": False,
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
             if name in self.escape_items:
-                if self.Handle_EscapeItem(name):
+                if self.Handle_EscapeItem(item_name):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
-                self.Handle_Pokeball(name)
+                self.Handle_Pokeball(item_name)
                 return {"ok": True, "message": f"Threw {name}."}
             if name in self.evolution_items:
-                self._prompt_and_check_evo_item(name)
+                self._prompt_and_check_evo_item(item_name)
                 return {"ok": True, "message": ""}
             if name in self.ev_items:
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to train."}
-                spent, granted = self._use_ev_item(name)
+                spent, granted = self._use_ev_item(item_name)
                 if name == FRESH_START_MOCHI:
                     # The shared action shows the result. Cancelling is silent.
                     return {"ok": spent, "message": ""}
@@ -560,7 +540,7 @@ class ItemWindow(QWidget):
                 or name.endswith("-gem")
             ):
                 return {"ok": False, "message": "This item isn't usable yet."}
-            self._prompt_and_give_held_item(name)
+            self._prompt_and_give_held_item(item_name)
             return {"ok": True, "message": ""}
         except Exception as e:
             return {"ok": False, "message": f"Use failed: {e}"}
@@ -790,10 +770,9 @@ class ItemWindow(QWidget):
         return True
 
     def Handle_Pokeball(self, item_name: str):
-        # Check if the item exists in the pokeball chances
-        if item_name in self.pokeball_chances:
-            catch_chance = self.pokeball_chances[item_name]
-            catch_chance = self.modified_pokeball_chances(item_name, catch_chance)
+        name = item_name.lower()
+        if name in self.pokeball_chances:
+            catch_chance = self.modified_pokeball_chances(name, self.pokeball_chances[name])
 
             # Simulate catching the Pokémon based on the catch chance
             if random.randint(1, 100) <= catch_chance:
@@ -964,7 +943,7 @@ class ItemWindow(QWidget):
             self.logger.log_and_showinfo("info", f"{prevo_name} is already at full HP.")
             return False
 
-        heal_points = heal_item_amount(item_name, max_hp, flat=heal_points)
+        heal_points = heal_item_amount(item_name.lower(), max_hp, flat=heal_points)
         healed_hp = min(current_hp + heal_points, max_hp)
         actual_heal = healed_hp - current_hp
         if actual_heal <= 0:
@@ -1052,14 +1031,15 @@ class ItemWindow(QWidget):
         if main is None:
             self.logger.log_and_showinfo("error", "No active Pokemon to train.")
             return False, 0
-        if item_name not in self.ev_items:
+        identifier = item_name.lower()
+        if identifier not in self.ev_items:
             return False, 0
 
         db = services.db
         main_id = main.individual_id
         confirmed_evs = None
         confirmed_save = None
-        if item_name == FRESH_START_MOCHI:
+        if identifier == FRESH_START_MOCHI:
             # The modal runs a nested Qt event loop. Remember exactly what the
             # player approved, then recheck under the lock before spending.
             confirmed_evs = dict(main.ev)
@@ -1114,7 +1094,7 @@ class ItemWindow(QWidget):
                             "volatile_status": main.volatile_status,
                         }
                     )
-                    new_ev, granted = apply_ev_item(dict(candidate.ev), item_name)
+                    new_ev, granted = apply_ev_item(dict(candidate.ev), identifier)
                     candidate.update_stats(ev=new_ev)
                     candidate_data = candidate.to_dict()
                     pokemon_data = {**expected, **candidate_data}
@@ -1156,7 +1136,7 @@ class ItemWindow(QWidget):
         self._refresh_bag()
         try:
             play_effect_sound(self.settings_obj, "HpHeal")
-            if item_name == FRESH_START_MOCHI:
+            if identifier == FRESH_START_MOCHI:
                 self.logger.log_and_showinfo("info", f"Reset all six EVs. Removed {-granted} EVs.")
             elif granted > 0:
                 self.logger.log_and_showinfo(

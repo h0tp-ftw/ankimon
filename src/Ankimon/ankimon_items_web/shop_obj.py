@@ -2722,11 +2722,12 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(name))
             ).toString()
             entry["description"] = _item_desc(
-                name, self._lookup_description(name) or f"A useful item: {ui_name}"
+                name,
+                self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
             # The flavor text quotes the classic flat amount; healing items
             # scale with max HP here.
-            heal_summary = heal_item_summary(name)
+            heal_summary = heal_item_summary(name.lower())
             if heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
@@ -2736,16 +2737,20 @@ class AnkimonItemsWeb(QDialog):
         """Bucket items into the same groups the legacy bag exposed."""
         if is_tm:
             return "tm"
+        # Only fold the lookup. The serialized name identifies the SQLite row.
+        name = name.lower()
         bag = self.item_window
         if bag is not None:
             if name in getattr(bag, "hp_heal_items", {}):
                 return "heal"
             if name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            if name in getattr(bag, "escape_items", {}):
+                return "escape"
             if name in getattr(bag, "pokeball_chances", {}):
                 return "pokeball"
-            # Sprite drops can retain filename case. Keep the exact key for SQLite.
-            if name.lower() in getattr(bag, "evolution_items", set()):
+            if name in getattr(bag, "evolution_items", set()):
                 return "evolution"
             if name in getattr(bag, "ev_items", set()):
                 return "ev"
@@ -2836,7 +2841,9 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if (is_tm or item_name == "shiny-charm") and item.get("owned_quantity", 0) > 0:
+        if (is_tm or item_name.lower() == "shiny-charm") and item.get(
+            "owned_quantity", 0
+        ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
@@ -2896,7 +2903,7 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if item_name == "shiny-charm":
+        if item_name.lower() == "shiny-charm":
             return {
                 "ok": False,
                 "message": "The Shiny Charm works automatically in your bag.",
@@ -3153,7 +3160,7 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if item_name == "shiny-charm":
+        if item_name.lower() == "shiny-charm":
             return {
                 "ok": False,
                 "message": "The Shiny Charm works automatically in your bag.",

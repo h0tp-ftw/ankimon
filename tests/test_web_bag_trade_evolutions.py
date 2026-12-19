@@ -243,6 +243,32 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
 
 
 @pytest.mark.parametrize(
+    "name,category",
+    [
+        ("Peat-Block", "evolution"),
+        ("Super-Potion", "heal"),
+        ("Helix-Fossil", "fossil"),
+        ("Net-Ball", "pokeball"),
+        ("Smoke-Ball", "escape"),
+        ("Fresh-Start-Mochi", "ev"),
+        ("Leftovers", "other"),
+    ],
+)
+def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
+    bag = types.SimpleNamespace(
+        evolution_items={"peat-block"},
+        hp_heal_items={"super-potion": 60},
+        fossil_pokemon={"helix-fossil": 138},
+        pokeball_chances={"net-ball": 12, "smoke-ball": 1},
+        escape_items={"smoke-ball": True},
+        ev_items={"fresh-start-mochi"},
+    )
+    host = types.SimpleNamespace(item_window=bag)
+    assert shop_obj.AnkimonItemsWeb._categorize(host, name, False) == category
+    assert shop_obj.AnkimonItemsWeb._categorize(host, name, True) == "tm"
+
+
+@pytest.mark.parametrize(
     "item,region",
     [
         ("Black-Augurite", None),

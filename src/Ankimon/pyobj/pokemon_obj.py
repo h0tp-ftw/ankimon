@@ -801,7 +801,8 @@ class PokemonObject:
 
         If the Pokémon is already holding an item, it is removed first.
         """
-        if held_item == "shiny-charm":
+        identifier = held_item.lower()
+        if identifier == "shiny-charm":
             return
 
         db = services.db
@@ -813,29 +814,20 @@ class PokemonObject:
         db.update_item_quantity(held_item, -1)
         self.held_item = held_item
 
-        if held_item == "everstone":
-            self.everstone = True
-        else:
-            self.everstone = False
+        self.everstone = identifier == "everstone"
 
         # Save to captured_pokemon in database
         pokemon_data = db.get_pokemon(self.individual_id)
         if pokemon_data:
             pokemon_data["held_item"] = held_item
-            if held_item == "everstone":
-                pokemon_data["everstone"] = True
-            else:
-                pokemon_data["everstone"] = False
+            pokemon_data["everstone"] = self.everstone
             db.save_pokemon(pokemon_data)
 
         # Also update main_pokemon if this is the main pokemon
         main_pokemon = db.get_main_pokemon()
         if main_pokemon and main_pokemon.get("individual_id") == self.individual_id:
             main_pokemon["held_item"] = held_item
-            if held_item == "everstone":
-                main_pokemon["everstone"] = True
-            else:
-                main_pokemon["everstone"] = False
+            main_pokemon["everstone"] = self.everstone
             db.save_main_pokemon(main_pokemon)
 
         # Sync the in-memory main_pokemon singleton if it is the target.
@@ -845,10 +837,7 @@ class PokemonObject:
             and getattr(main_pkmn, "individual_id", None) == self.individual_id
         ):
             main_pkmn.held_item = held_item
-            if held_item == "everstone":
-                main_pkmn.everstone = True
-            else:
-                main_pkmn.everstone = False
+            main_pkmn.everstone = self.everstone
 
     def remove_held_item(self) -> None:
         """
