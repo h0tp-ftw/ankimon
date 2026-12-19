@@ -153,10 +153,25 @@ def test_empty_inputs():
     assert pr.fetch_commit_contributors(None) == set()
 
 
-# --- thank-you roll-call ordering (#1137) ---
+# --- thank-you roll-call ordering (#1137, #1153) ---
 
 
-def test_order_contributors_most_prs_first():
+def test_pr_points_use_case_sensitive_title_prefixes():
+    assert pr._pr_points("MAJOR: Fix Anki sync") == 5
+    assert pr._pr_points("MAJORITY vote") == 5
+    assert pr._pr_points("CRIT: Fix the leaderboard") == 3
+    assert pr._pr_points("CRITICAL fix") == 3
+    for title in (
+        "fix: sync",
+        "major: sync",
+        " CRIT: sync",
+        "[MAJOR] sync",
+        "fix: CRIT",
+    ):
+        assert pr._pr_points(title) == 1, title
+
+
+def test_order_contributors_most_points_first():
     counts = {"alice": 1, "bob": 3, "carol": 2}
     assert pr.order_contributors({"alice", "bob", "carol"}, counts) == [
         "bob",
@@ -177,7 +192,7 @@ def test_order_contributors_branch_only_contributors_count_as_zero():
     assert pr.order_contributors({"alice", "Aaron"}, counts) == ["alice", "Aaron"]
 
 
-def test_order_contributors_scotej_follows_pr_count():
+def test_order_contributors_scotej_follows_points():
     counts = {"scotej": 10, "alice": 1}
     assert pr.order_contributors({"scotej", "alice", "bob"}, counts) == [
         "scotej",
@@ -186,27 +201,30 @@ def test_order_contributors_scotej_follows_pr_count():
     ]
 
 
-def test_generate_changelogs_orders_thank_you_by_pr_count(tmp_path, monkeypatch):
+def test_generate_changelogs_weights_only_the_thank_you_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    def mk(num, login, labels=()):
+    def mk(num, login, title="Regular PR", *labels):
         return {
             "number": num,
-            "title": f"pr {num}",
+            "title": title,
             "user": {"login": login},
             "labels": [{"name": n} for n in labels],
         }
 
     prs = [
-        mk(1, "scotej"),
-        mk(2, "scotej"),
+        mk(1, "scotej", "Improve the HUD", "enhancement"),
+        mk(2, "scotej", "Fix a typo", "bug"),
         mk(3, "scotej"),
         mk(4, "alice"),
         mk(5, "Nut2026"),
         mk(6, "Nut2026"),
+        mk(7, "zoe", "MAJOR: Improve Anki sync", "enhancement"),
+        mk(8, "bea", "CRIT: Fix the leaderboard", "bug"),
+        mk(9, "bea"),
         # Ignored PRs don't count toward the ordering.
-        mk(7, "alice", ["ignore-for-changelog"]),
-        mk(8, "alice", ["ignore-for-changelog"]),
+        mk(10, "alice", "MAJOR: Ignored", "ignore-for-changelog"),
+        mk(11, "alice", "CRIT: Excluded", "exclude-from-changelog"),
     ]
     nicknames = {"Nut2026": {"nickname": "Nuz"}}
     pr.generate_changelogs("9.9", prs, "", nicknames, extra_contributors={"branchy"})
@@ -215,8 +233,13 @@ def test_generate_changelogs_orders_thank_you_by_pr_count(tmp_path, monkeypatch)
     thank_you = next(
         line for line in text.splitlines() if line.startswith("A huge thank you")
     )
-    order = [
-        thank_you.index(f"[@{u}]") for u in ("scotej", "Nut2026", "alice", "branchy")
-    ]
+    # From 5 points down to 0. Bea's CRIT and ordinary PR add up to 4.
+    expected = ("zoe", "bea", "scotej", "Nut2026", "alice", "branchy")
+    order = [thank_you.index(f"[@{u}]") for u in expected]
     assert order == sorted(order), thank_you
     assert "[@Nut2026](https://github.com/Nut2026) (Nuz)" in thank_you
+    assert "9 merged pull requests with 2 enhancements and 2 bug fixes" in text
+    assert text.count("MAJOR: Improve Anki sync") == 1
+    assert text.count("CRIT: Fix the leaderboard") == 1
+    assert "MAJOR: Ignored" not in text
+    assert "CRIT: Excluded" not in text

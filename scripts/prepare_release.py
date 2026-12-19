@@ -24,17 +24,23 @@ _BOT_EMAIL_MARKERS = ("[bot]", "github-actions", "noreply@anthropic.com")
 # human contributors to acknowledge or add to the contributors table.
 _BOT_LOGINS = frozenset({"copilot", "copilot-swe-agent", "dependabot", "jules-invoke"})
 
-def order_contributors(logins, pr_counts: Dict[str, int]) -> List[str]:
-    """Order the thank-you roll-call: most PRs in this release first, ties broken
-    case-insensitively by login. Logins missing from ``pr_counts`` (branch-only /
-    co-author contributors) count as 0 PRs."""
-    return sorted(
-        logins,
-        key=lambda u: (
-            -pr_counts.get(u, 0),
-            u.lower(),
-        ),
-    )
+
+def _pr_points(title: str) -> int:
+    """Score an included PR for the thank-you list by its case-sensitive title prefix."""
+    if title.startswith("MAJOR"):
+        return 5
+    if title.startswith("CRIT"):
+        return 3
+    return 1
+
+
+def order_contributors(logins, points: Dict[str, int]) -> List[str]:
+    """Rank by release points, breaking ties case-insensitively by login.
+
+    Branch-only contributors and co-authors without a PR have zero points.
+    """
+    return sorted(logins, key=lambda u: (-points.get(u, 0), u.lower()))
+
 
 def _is_bot_login(login: str) -> bool:
     """True for bot / AI-agent GitHub logins that must never be credited."""
@@ -301,8 +307,7 @@ def generate_changelogs(
         "other": [],
     }
 
-    contributors = set()
-    pr_counts: Dict[str, int] = {}
+    points: Dict[str, int] = {}
 
     for pr in pull_requests:
         labels = [l["name"].lower() for l in pr.get("labels", [])]
@@ -310,8 +315,7 @@ def generate_changelogs(
             continue
 
         login = pr["user"]["login"]
-        contributors.add(login)
-        pr_counts[login] = pr_counts.get(login, 0) + 1
+        points[login] = points.get(login, 0) + _pr_points(pr["title"])
         nick_data = nicknames.get(login, {})
 
         # App Entry (needs explicit markdown links)
@@ -347,7 +351,7 @@ def generate_changelogs(
         # and co-authors credited via Co-authored-by trailers. They're thanked in
         # this roll-call but deliberately get NO line-item in the Full changelog
         # below (their internal branch PRs aren't release-worthy entries).
-        acknowledged = set(contributors)
+        acknowledged = set(points)
         seen = {c.lower() for c in acknowledged}
         for login in extra_contributors or ():
             if login.lower() not in seen:
@@ -357,7 +361,7 @@ def generate_changelogs(
         thank_you = "Thank you to all contributors! <3"
         if acknowledged:
             c_links = []
-            for u in order_contributors(acknowledged, pr_counts):
+            for u in order_contributors(acknowledged, points):
                 nick = nicknames.get(u, {}).get("nickname")
                 link = f"[@{u}](https://github.com/{u})"
                 if nick and nick != u and nick != PENDING_PROFILE:
