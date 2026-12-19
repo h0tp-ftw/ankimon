@@ -68,7 +68,7 @@ $$Rate_i(EP) = Base_i \times \left( \frac{Max_i}{Base_i} \right)^{\frac{EP}{100}
 | **Ultra Beast** | 0.35% | 4.50% | The most accessible high-tier rare group. |
 | **Paradox** | 0.20% | 2.00% | Ancient/future Paradox Pokémon; Paradox Legendaries belong to both Paradox and Legendary. |
 | **Gmax** | 0.15% | 2.50% | Highly coveted boss forms. |
-| **Starter** | 0.10% | 1.80% | Configured weights only; the released wild encounter pool is empty. |
+| **Starter** | 0.10% | 1.80% | Overhaul weights only. The Starter pool is empty. |
 | **Mega** | 0.05% | 1.50% | Endgame standard legendary tier scaling. |
 | **Legendary** | 0.05% | 1.50% | Endgame standard legendary tier scaling. |
 | **Mythical** | 0.02% | 0.50% | The ultimate, hyper-rare endgame stretch goal. |
@@ -82,11 +82,18 @@ Regardless of a player's $EP$, a tier's weight is immediately set to `0.0` befor
 *   **Gmax:** Level 65+
 *   **Mythical:** Level 75+
 
-**Starter Pokémon cannot appear in wild encounters at any level.** Raising
-either your main Pokémon's level or your trainer level does not make them
-eligible. The tier thresholds above unlock the corresponding rare pools, not
-starters. The Overhaul has a level-80 gate for its configured Starter roll,
-but the Starter pool is empty, so that roll falls back to the Normal pool.
+### Can starters appear in the wild at level 80?
+
+**The standard forms of starters and their evolutions never appear in the
+wild**, regardless of your main Pokémon's level or your trainer level.
+Some Mega and Gigantamax forms, such as Mega Charizard X and Gigantamax
+Charizard, can appear in their own tiers if you've caught the base species
+and meet the other encounter requirements.
+
+The default Legacy system sets the Starter weight to zero before normalizing
+the other weights. In the Overhaul, the Starter tier can roll once your main
+Pokémon reaches level 80. Its pool is empty, so the game selects from the
+Normal pool instead.
 
 ### Species and Form Minimum Wild Levels
 
@@ -186,7 +193,7 @@ Here is how the calculations diverge across three typical stages of player progr
 #### Legacy Calculations
 *   Review progress ratio = $60 / 100 = 0.60$ (between 0.6 and 0.8).
 *   Ultra rate increases by +3% (Normal rate decreases by -3%).
-*   Main level is 35 (Ultra unlocked; Legendary/Mega/Gmax/Mythical locked). Starters are unavailable.
+*   Main level is 35. Ultra Beast is unlocked. The Starter weight stays at zero.
 *   **Encounter Odds (Normalized):**
     *   **Normal:** 89.54%
     *   **Baby:** 2.09%
@@ -196,7 +203,7 @@ Here is how the calculations diverge across three typical stages of player progr
 *   $T_{norm} = \min\left(\frac{20}{50.0} \times 100, 100\right) = 40.0\%$
 *   $D_{norm} = 20.0\%$, $S_{norm} = 60.0\%$, $C_{norm} = \min\left(\frac{1200}{16000.0} \times 100, 100\right) = 7.5\%$
 *   $EP = 0.25(40.0 + 20.0 + 60.0 + 7.5) = 31.875\%$
-*   Main level is 35 (locks Legendary, Mega, Gmax, and Mythical). Starters are unavailable.
+*   Main level is 35. Only Ultra Beast is unlocked among the level-gated tiers.
 *   Weights:
     *   Normal: $96.98 \times (84.70 / 96.98)^{0.31875} \approx 92.87$
     *   Baby: $2.30 \times (3.00 / 2.30)^{0.31875} \approx 2.50$
@@ -232,7 +239,7 @@ Here is how the calculations diverge across three typical stages of player progr
 #### Overhaul Calculations
 *   $T_{norm} = 100.0\%$, $D_{norm} = 85.0\%$, $S_{norm} = 100.0\%$, $C_{norm} = \min\left(\frac{8000}{16000.0} \times 100, 100\right) = 50.0\%$
 *   $EP = 0.25(100.0 + 85.0 + 100.0 + 50.0) = 83.75\%$
-*   All listed level locks cleared. The Starter pool remains empty.
+*   All level locks cleared. Any Starter roll falls back to Normal.
 *   Weights:
     *   Normal: $96.98 \times (84.70 / 96.98)^{0.8375} \approx 86.55$
     *   Baby: $2.30 \times (3.00 / 2.30)^{0.8375} \approx 2.87$
