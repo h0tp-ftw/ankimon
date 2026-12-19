@@ -55,9 +55,9 @@ def _apply_looked_up_base_stats(pokemon_name, pokemon_data) -> bool:
 
 def _normalize_loaded_hp(pokemon_data, max_hp):
     """Resolve current HP, fall back to legacy HP, and clamp it to max HP."""
-    normalized = canonicalize_pokemon_record(
-        pokemon_data, allow_legacy_hp=True
-    ).get("current_hp")
+    normalized = canonicalize_pokemon_record(pokemon_data, allow_legacy_hp=True).get(
+        "current_hp"
+    )
     if normalized is None:
         return max_hp
     return max(0, min(normalized, max_hp))
@@ -74,6 +74,21 @@ def _apply_loaded_hp(main_pokemon, pokemon_data):
     pokemon_data.pop("hp", None)
     pokemon_data["current_hp"] = current_hp
     return current_hp
+
+
+def _apply_main_stats(main_pokemon, record):
+    # update_stats replaces whole stat blocks. A partial IV or EV block
+    # needs the usual defaults for battle stats, even on the first load
+    # after migration. Keep the original fields intact for identity matching.
+    fields = dict(record)
+    for field, default in (("iv", 15), ("ev", 0)):
+        values = fields.get(field)
+        if isinstance(values, dict):
+            fields[field] = {
+                **dict.fromkeys(PokemonObject._STAT_KEYS, default),
+                **values,
+            }
+    main_pokemon.update_stats(**fields)
 
 
 def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
@@ -113,7 +128,7 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
             original_current_hp = main_pokemon_data.get("current_hp")
-            main_pokemon.update_stats(**main_pokemon_data)
+            _apply_main_stats(main_pokemon, main_pokemon_data)
 
             current_hp = _apply_loaded_hp(main_pokemon, main_pokemon_data)
             if original_current_hp != current_hp and resolved_base_stats:
@@ -122,7 +137,9 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
         else:
             return PokemonObject(**MAIN_POKEMON_DEFAULT), mainpokemon_empty
 
-    # Fallback to JSON for backwards compatibility
+    # Preview the legacy starter in memory only. Migration owns all writes:
+    # a fresh placeholder ID would duplicate an ID-less starter on every
+    # restart, and a matching ID would overwrite checkpointed progress.
     if mainpokemon_path.is_file():
         with open(mainpokemon_path, "r", encoding="utf-8") as mainpokemon_json:
             try:
@@ -132,19 +149,15 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
                     pokemon_name = search_pokedex_by_id(main_pokemon_data[0]["id"])
                     if not pokemon_name or pokemon_name == "Pokémon not found":
                         pokemon_name = main_pokemon_data[0].get("name") or pokemon_name
-                    resolved_base_stats = _apply_looked_up_base_stats(
+                    _apply_looked_up_base_stats(
                         pokemon_name,
                         main_pokemon_data[0],
                     )
                     main_pokemon_data[0].pop(
                         "stats", None
                     )  # For legacy code, i.e. for when "stats" in the JSON actually meant "base_stat"
-                    main_pokemon.update_stats(**main_pokemon_data[0])
+                    _apply_main_stats(main_pokemon, main_pokemon_data[0])
                     _apply_loaded_hp(main_pokemon, main_pokemon_data[0])
-                    if resolved_base_stats:
-                        save_main_pokemon(
-                            main_pokemon
-                        )  # Save the updated main Pokémon data
                 # if file does load or is empty use default value
                 else:
                     main_pokemon = PokemonObject(**MAIN_POKEMON_DEFAULT)
