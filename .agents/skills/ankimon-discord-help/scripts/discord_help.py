@@ -14,7 +14,7 @@ import tempfile
 import time
 import warnings
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -27,13 +27,6 @@ REPLY_PART_LIMIT = 2000
 REPLY_MAX_PARTS = 4
 REPLY_MAX_INPUT_BYTES = REPLY_PART_LIMIT * REPLY_MAX_PARTS * 3
 RESOLVED_TAG_NAME = "resolved"
-LOCKED_TAG_NAME = "locked"
-# Posted below the last message whenever the bot marks a post resolved.
-FEEDBACK_MESSAGE = (
-    "✅ Marked as resolved — glad that's sorted!\n"
-    "How was the help? Leave a rating below."
-)
-FEEDBACK_EMOJI = ("⭐", "🌟", "💫", "✨", "☄️")
 ADMIN_USER_ID = "445586026451173377"
 MAINTAINER_ROLE_ID = "1257348182149431298"
 MODERATOR_ROLE_ID = "1241773562629718152"
@@ -546,9 +539,7 @@ class Discord:
         for attempt in range(3):
             try:
                 with self.opener.open(request, timeout=20) as response:
-                    # Reaction adds return 204 with no body.
-                    body = response.read()
-                    return json.loads(body) if body.strip() else None
+                    return json.load(response)
             except HTTPError as exc:
                 try:
                     error = json.load(exc)
@@ -637,15 +628,11 @@ class Forum:
         ]
         self.tags_by_id = {tag["id"]: tag["name"] for tag in self.available_tags}
         self.tags_by_name = {tag["name"]: tag["id"] for tag in self.available_tags}
-        self.resolved_tag_id = self._tag_id_matching(RESOLVED_TAG_NAME)
-        self.locked_tag_id = self._tag_id_matching(LOCKED_TAG_NAME)
-
-    def _tag_id_matching(self, tag_name):
-        wanted = tag_name.strip().casefold()
-        return next(
-            (tag["id"] for tag in self.available_tags if tag["name"].strip().casefold() == wanted),
+        resolved = next(
+            (tag for tag in self.available_tags if tag["name"].strip().casefold() == RESOLVED_TAG_NAME),
             None,
         )
+        self.resolved_tag_id = resolved["id"] if resolved else None
 
     def is_scoped(self, thread):
         if not isinstance(thread, dict):
@@ -1304,17 +1291,13 @@ class Forum:
             return "activity or thread state changed; the post was left in its current state for review"
         return "Discord left the post in an unexpected state; it was left for review"
 
-    def _apply_tags(
-        self, thread, messages, expected_tags, *, archive_after, action, reopened=False
-    ):
+    def _apply_tags(self, thread, messages, expected_tags, *, archive_after, action):
         original_tags = self._applied_tags(thread)
         locked = self.is_locked(thread)
-        # `reopened` means the caller already reopened an archived post, so `thread`
-        # is its live state and it still has to be archived again after the update.
-        archived = reopened or self.is_archived(thread)
+        archived = self.is_archived(thread)
         reference = (
             self._reopen_archived_for_update(thread, messages, action=action)
-            if archived and not reopened
+            if archived
             else thread
         )
         body = {"applied_tags": expected_tags}
@@ -1364,16 +1347,6 @@ class Forum:
         added_ids = [tag_id for tag_id in add_ids if tag_id not in applied]
         final_tags = [tag_id for tag_id in applied if tag_id not in remove_ids] + added_ids
 
-        resolving = False
-        if self.resolved_tag_id is not None and self.resolved_tag_id in final_tags:
-            if any(tag_id not in (self.resolved_tag_id, self.locked_tag_id) for tag_id in added_ids):
-                raise DiscordError(
-                    "A resolved post can keep only the 'locked' tag. Add other tags without 'resolved'."
-                )
-            final_tags = self._resolved_tags(applied + added_ids)
-            removed_ids = [tag_id for tag_id in applied if tag_id not in final_tags]
-            resolving = self.resolved_tag_id in added_ids
-
         if legacy_single and not added_ids and not removed_ids:
             return {"thread_id": thread_id, "tagged": tag_name, "already_present": True}
         if len(final_tags) > 5:
@@ -1388,23 +1361,14 @@ class Forum:
                 "tags": final_names,
             }
 
-        was_archived = False
-        feedback = None
-        reaction_error = None
-        if resolving:
-            thread, messages, was_archived, feedback, reaction_error = self._with_feedback_prompt(
-                thread, messages, action="tag"
-            )
-
         recovered = False
         if added_ids or removed_ids:
             recovered = self._apply_tags(
                 thread,
                 messages,
                 final_tags,
-                archive_after=was_archived,
+                archive_after=False,
                 action="tag",
-                reopened=was_archived,
             )
 
         if legacy_single:
@@ -1413,91 +1377,12 @@ class Forum:
             result = {
                 "thread_id": thread_id,
                 "added": [self.tags_by_id[tag_id] for tag_id in added_ids],
-                "removed": [self.tags_by_id.get(tag_id, tag_id) for tag_id in removed_ids],
+                "removed": [self.tags_by_id[tag_id] for tag_id in removed_ids],
                 "tags": final_names,
             }
-        self._add_feedback(result, feedback, reaction_error)
         if recovered:
             result["recovered"] = True
         return result
-
-    def _resolved_tags(self, applied):
-        """A resolved post keeps `resolved` and a `locked` tag it already carries."""
-        tags = [self.resolved_tag_id]
-        if self.locked_tag_id is not None and self.locked_tag_id in applied:
-            tags.append(self.locked_tag_id)
-        return tags
-
-    def _post_feedback_prompt(self, thread, messages):
-        """Make the feedback prompt the post's last message and add its rating stars."""
-        tail = messages[-1]
-        prompt = (
-            tail
-            if tail.get("author", {}).get("id") == self.bot_id and tail.get("content") == FEEDBACK_MESSAGE
-            else None
-        )
-        if prompt is None:
-            result = self.discord.request(f"/channels/{thread['id']}/messages", body={
-                "content": FEEDBACK_MESSAGE,
-                "allowed_mentions": {"parse": [], "replied_user": False},
-                "flags": 4,  # SUPPRESS_EMBEDS
-                "nonce": f"fb-{tail['id']}",
-                "enforce_nonce": True,
-            })
-            if not isinstance(result, dict) or not isinstance(result.get("id"), str):
-                raise DiscordError("Discord did not return a message ID for the feedback prompt.")
-            prompt = result
-            messages = [*messages, prompt]
-            thread = dict(thread, last_message_id=prompt["id"])
-        feedback = f"https://discord.com/channels/{self.guild_id}/{thread['id']}/{prompt['id']}"
-        reaction_error = None
-        for emoji in FEEDBACK_EMOJI:
-            try:
-                self.discord.request(
-                    f"/channels/{thread['id']}/messages/{prompt['id']}/reactions/{quote(emoji, safe='')}/@me",
-                    method="PUT",
-                )
-            except DiscordError as exc:
-                # The stars are missing, but the post can still be resolved.
-                reaction_error = str(exc)
-                break
-        return thread, messages, feedback, reaction_error
-
-    def _with_feedback_prompt(self, thread, messages, *, action):
-        """Put the feedback prompt below a post's last message before marking it resolved.
-
-        An archived post is reopened first because a new message reopens it anyway.
-        When the prompt cannot be posted, that post is archived again untouched.
-        """
-        was_archived = self.is_archived(thread)
-        if was_archived:
-            # The reopened post was verified to have the same history.
-            thread = self._reopen_archived_for_update(thread, messages, action=action)
-        try:
-            thread, messages, feedback, reaction_error = self._post_feedback_prompt(thread, messages)
-        except DiscordError as exc:
-            if not was_archived:
-                raise
-            recovery = self._recover_failed_archived_update(
-                thread,
-                messages,
-                self._applied_tags(thread),
-                self.is_locked(thread),
-                self._applied_tags(thread),
-            )
-            if recovery == "confirmed":
-                recovery = "the post is archived"
-            raise DiscordError(
-                f"Discord could not post the feedback prompt ({exc}); {recovery}."
-            ) from exc
-        return thread, messages, was_archived, feedback, reaction_error
-
-    @staticmethod
-    def _add_feedback(result, feedback, reaction_error):
-        if feedback is not None:
-            result["feedback"] = feedback
-        if reaction_error:
-            result["feedback_reaction_error"] = reaction_error
 
     def close(self, thread_id, snapshot):
         if self.resolved_tag_id is None:
@@ -1506,23 +1391,19 @@ class Forum:
         applied = self._applied_tags(thread)
         if self.is_completed(thread):
             return {"thread_id": thread_id, "closed": True, "already_closed": True}
-        expected_tags = self._resolved_tags(applied)
-        thread, messages, was_archived, feedback, reaction_error = self._with_feedback_prompt(
-            thread, messages, action="close"
-        )
+        if self.resolved_tag_id not in applied and len(applied) >= 5:
+            raise DiscordError("Discord forum posts can have at most five tags; remove one before closing this post.")
+        expected_tags = list(applied)
+        if self.resolved_tag_id not in expected_tags:
+            expected_tags.append(self.resolved_tag_id)
         recovered = self._apply_tags(
             thread,
             messages,
             expected_tags,
             archive_after=True,
             action="close",
-            reopened=was_archived,
         )
         result = {"thread_id": thread_id, "closed": True, "already_closed": False}
-        removed = [self.tags_by_id.get(tag_id, tag_id) for tag_id in applied if tag_id not in expected_tags]
-        if removed:
-            result["removed_tags"] = removed
-        self._add_feedback(result, feedback, reaction_error)
         if recovered:
             result["recovered"] = True
         return result
@@ -1691,10 +1572,7 @@ def parser():
         "--remove", action="append", default=[], metavar="TAG",
         help="Existing forum tag name to remove; repeat to remove several.",
     )
-    close = commands.add_parser(
-        "close",
-        help="Post the feedback prompt, keep only the resolved tag, and archive a verified post.",
-    )
+    close = commands.add_parser("close", help="Add the resolved tag and archive a verified post.")
     close.add_argument("--thread", type=snowflake, required=True)
     close.add_argument("--snapshot", required=True)
     return cli
