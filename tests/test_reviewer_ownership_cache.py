@@ -643,6 +643,49 @@ def test_cycle_team_pokemon_disabled_when_count_le_one():
     ui.reviewer_obj.refresh_hud.assert_not_called()
 
 
+def test_cycle_team_pokemon_single_member_when_main_not_on_team():
+    db = FakeDB(
+        team=[{"individual_id": "a"}],
+        pokemon={"id": 25, "name": "Pikachu", "level": 5},
+    )
+    fake_services = types.SimpleNamespace(
+        db=db, settings=FakeSettings({"controls.team_cycle_count": 3})
+    )
+    ui = _load_reviewer_ui(fake_services)
+    sys.modules["Ankimon.functions.pokedex_functions"].search_pokedex.return_value = {
+        "hp": 45,
+        "atk": 49,
+        "def": 49,
+        "spa": 65,
+        "spd": 65,
+        "spe": 90,
+    }
+    ui.main_pokemon = MagicMock()
+    ui.main_pokemon.individual_id = "outside-team"
+    ui.reviewer_obj = MagicMock()
+
+    ui.cycle_team_pokemon()
+
+    assert db.get_pokemon_args == ["a"]
+    ui.reviewer_obj.refresh_hud.assert_called_once()
+
+
+def test_cycle_team_pokemon_single_member_already_active_is_noop():
+    db = FakeDB(team=[{"individual_id": "a"}])
+    fake_services = types.SimpleNamespace(
+        db=db, settings=FakeSettings({"controls.team_cycle_count": 3})
+    )
+    ui = _load_reviewer_ui(fake_services)
+    ui.main_pokemon = MagicMock()
+    ui.main_pokemon.individual_id = "a"
+    ui.reviewer_obj = MagicMock()
+
+    ui.cycle_team_pokemon()
+
+    assert db.get_pokemon_args == []
+    ui.reviewer_obj.refresh_hud.assert_not_called()
+
+
 def test_hotkey_0_triggers_new_encounter_with_update_hud():
     fake_services = types.SimpleNamespace(db=None, settings=FakeSettings())
     ui = _load_reviewer_ui(fake_services)

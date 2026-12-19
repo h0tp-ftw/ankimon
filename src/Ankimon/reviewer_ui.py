@@ -94,7 +94,12 @@ def cycle_team_pokemon():
             return
 
         team_ids = get_team_pokemon_list()
-        if not team_ids or len(team_ids) < 2:
+        active_id = getattr(main_pokemon, "individual_id", None)
+        if not team_ids or (
+            len(team_ids) == 1
+            and active_id is not None
+            and str(active_id) == str(team_ids[0])
+        ):
             tooltip("Not enough team members to cycle (need at least 2)")
             return
 
@@ -102,7 +107,6 @@ def cycle_team_pokemon():
         # outside this hotkey (Team Select / PC) still advances to the member
         # *after* the current one. Fall back to the running index (with a bounds
         # check) when the active pokemon is not among the cycled team slots.
-        active_id = getattr(main_pokemon, "individual_id", None)
         try:
             _team_cycle_index = team_ids.index(active_id)
         except ValueError:
