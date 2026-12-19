@@ -275,6 +275,8 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Background `QueryOp` workers must never touch Qt widgets — return plain data and do all UI work in the main-thread success callback.
 - Mega/Gmax/alternate-form IDs ≥ 10000 must be resolved to a base species via `check_id_ok()` for gen-toggle and dex checks.
 - Encounter prerequisite chains must form a strict DAG — a cycle recurses infinitely and hangs Anki.
+- Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Declare each one in `harness/checks/session_state_manifest.py`; per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`. `probe_session_state.py` enforces both.
+- Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle. `probe_saved_encounter_fuzz.py` checks this for the saved wild encounter.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.
 - Web views: avoid `backdrop-filter: blur()` — it causes Windows DWM compositor flicker under QWebEngine.
 
