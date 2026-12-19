@@ -35,6 +35,7 @@ def check_reviewer_position(driver):
     mw.setCentralWidget(central)
     mw.mainLayout = QVBoxLayout(central)
     card = QLabel("Question text")
+    mw.web = card
     card.setAlignment(Qt.AlignmentFlag.AlignCenter)
     mw.mainLayout.addWidget(card, 1)
     mw.bottomWeb = QPushButton("Show Answer")
@@ -112,7 +113,15 @@ def check_reviewer_position(driver):
         mw.state = "review"
 
     driver.set_setting("gui.show_reviewer_popups", True)
+    check_overlay(driver, row)
+    driver.set_setting("gui.battle_log_position", "below")
     tooltipWithColour("End of session", "#F0B27A")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    assert not card.findChildren(ReviewerMessages)
+    row = mw.findChild(ReviewerMessages)
+    assert row.isVisible() and card.geometry().bottom() < row.geometry().top()
+    assert row.viewport().rect().contains(row.findChild(BattleMessage).geometry())
     battle_window = driver.services.test_window
     battle_window.show()
     battle_window.activateWindow()
@@ -128,6 +137,75 @@ def check_reviewer_position(driver):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert not mw.findChildren(ReviewerMessages)
     assert not mw.findChildren(BattleMessage)
+
+
+def check_overlay(driver, row):
+    from Ankimon.functions.drawing_utils import tooltipWithColour
+    from Ankimon.pyobj.reviewer_messages import BattleMessage, ReviewerMessages
+    from Ankimon.singletons import get_settings_window
+
+    mw = driver.aqt.mw
+    card = mw.web
+    settings = get_settings_window()
+    position = settings.input_widgets["gui.battle_log_position"]
+    assert position.currentData() == "below"
+    mw.resize(800, 600)
+    QApplication.processEvents()
+    card_rect = card.geometry()
+    controls_rect = mw.bottomWeb.geometry()
+    tooltipWithColour("Below the card", "#F0B27A")
+    QApplication.processEvents()
+    assert row.isVisible()
+
+    # Switch with a message still on screen. The next turn must release the
+    # space used by the old row without requiring another review session.
+    position.setCurrentIndex(position.findData("overlay"))
+    assert driver.services.settings.get("gui.battle_log_position") == "below"
+    settings.on_save()
+    assert driver.services.settings.get("gui.battle_log_position") == "overlay"
+    tooltipWithColour("Over the card", "#F0B27A")
+    tooltipWithColour(" -5 HP ", "#F06060", x=200)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
+    overlay = card.findChild(ReviewerMessages)
+    assert overlay and overlay.isVisible()
+    assert mw.mainLayout.count() == 2
+    assert card.geometry() == card_rect
+    assert mw.bottomWeb.geometry() == controls_rect
+    assert overlay.geometry().center() == card.rect().center()
+    assert overlay.width() < card.width()
+    assert len(overlay.findChildren(BattleMessage)) == 2
+    assert not _custom_labels(QApplication.instance())
+
+    damage = overlay.columns[200].itemAt(0).widget()
+    tooltipWithColour("A long turn log. " * 100, "#F0B27A")
+    mw.resize(360, 240)
+    QApplication.processEvents()
+    assert overlay.geometry().center() == card.rect().center()
+    assert card.rect().contains(overlay.geometry())
+    assert overlay.verticalScrollBar().maximum() > 0
+    assert overlay.viewport().rect().contains(damage.geometry())
+    long_log = overlay.columns[0].itemAt(1).widget()
+    assert long_log.height() >= long_log.heightForWidth(long_log.width())
+    for label in (damage, long_log):
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert list(overlay.columns) == [0]
+    assert overlay.verticalScrollBar().maximum() == 0
+
+    driver.set_setting("gui.reviewer_text_message_box_time", 0)
+    tooltipWithColour("Expires immediately", "#F06060", x=-200)
+    QApplication.processEvents()
+    assert list(overlay.columns) == [0]
+    driver.set_setting("gui.reviewer_text_message_box_time", 3)
+    driver.set_setting("gui.show_reviewer_popups", False)
+    tooltipWithColour("Muted", "#F06060")
+    driver.set_setting("gui.show_reviewer_popups", True)
+    driver.set_setting("gui.reviewer_text_message_box", False)
+    tooltipWithColour("Battle log off", "#F06060")
+    assert overlay.columns[0].count() == 1
+    assert not _custom_labels(QApplication.instance())
+    driver.set_setting("gui.reviewer_text_message_box", True)
 
 
 def main() -> int:

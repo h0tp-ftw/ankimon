@@ -28,6 +28,7 @@ from aqt.theme import theme_manager
 from ..services import services
 from ..utils import is_alive
 from .settings import (
+    BATTLE_LOG_POSITIONS,
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
 )
@@ -240,8 +241,9 @@ class SettingsWindow(QMainWindow):
         self.setting_description_widgets[key] = description_label
         created_widgets.extend([label, description_label])
 
+        options = None
         if key == "misc.active_region":
-            region_options = [
+            options = [
                 (None, "No Region"),
                 ("kanto", "Kanto (Gen 1)"),
                 ("johto", "Johto (Gen 2)"),
@@ -254,19 +256,15 @@ class SettingsWindow(QMainWindow):
                 ("hisui", "Hisui (Gen 8)"),
                 ("paldea", "Paldea (Gen 9)"),
             ]
+        elif key == "gui.battle_log_position":
+            options = BATTLE_LOG_POSITIONS
+
+        if options:
             combo = QComboBox()
-            for val, region_label in region_options:
-                combo.addItem(region_label, userData=val)
-            # Set current selection from config (may be None or a region
-            # string). Deliberately NOT connected to currentIndexChanged:
-            # self.config is the live Settings dict, so a live write would
-            # leak the selection even when the user never saves. on_save reads
-            # the widget via currentData() instead.
-            current = self.config.get(key)
-            for i, (val, _) in enumerate(region_options):
-                if val == current:
-                    combo.setCurrentIndex(i)
-                    break
+            for val, option_label in options:
+                combo.addItem(option_label, userData=val)
+            # Read currentData() on Save so closing the window discards edits.
+            combo.setCurrentIndex(max(0, combo.findData(value)))
             self.input_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
@@ -443,6 +441,7 @@ class SettingsWindow(QMainWindow):
                     "Hide HUD on Reviewer Startup",
                     "Show Pokémon Buttons",
                     "Show Reviewer Pop-Ups",
+                    "Battle Log Position",
                     "Show Missed & Blocked Attacks",
                     "Message Box Display Time",
                     "HP Bar Thickness",

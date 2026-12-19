@@ -6,6 +6,8 @@ from ..resources import user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
 
+BATTLE_LOG_POSITIONS = (("below", "Below card"), ("overlay", "Over card (classic)"))
+
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
     # Smart Battle: strongest move + best team member per new wild Pokémon.
@@ -54,6 +56,7 @@ DEFAULT_CONFIG = {
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
+    "gui.battle_log_position": "below",
     "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
