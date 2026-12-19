@@ -752,10 +752,7 @@ class MobileBridge(QObject):
 
     @pyqtSlot(result="QVariant")
     def resolveAll(self) -> dict:
-        """
-        Runs the deterministic auto-resolve for all pending reviews, applying the exact same
-        encounters and outcomes simulated in the preview.
-        """
+        """Resolve pending reviews using current state, which may have changed since the preview."""
         try:
             return self._run_resolve_all()
         except Exception as e:
