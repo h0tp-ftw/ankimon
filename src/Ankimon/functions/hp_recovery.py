@@ -27,6 +27,9 @@ HEAL_ITEMS = {
 
 # Rest that takes a Pokemon from empty to full HP.
 REGEN_FULL_HEAL_SECONDS = 8 * 60 * 60
+# Rest at full HP that cures a lasting status (poison, burn...). A wounded
+# Pokemon is cured instead when regeneration brings it back to full HP.
+STATUS_CURE_SECONDS = REGEN_FULL_HEAL_SECONDS
 # How often the battle loop credits regeneration to the active Pokemon.
 REGEN_TICK_SECONDS = 60
 # How long a player action (switch, potion) waits for a busy database before
@@ -132,12 +135,40 @@ def regenerate(current_hp, max_hp, regen_at, now):
     return current_hp + gained, regen_at + gained * REGEN_FULL_HEAL_SECONDS / max_hp
 
 
+def rest_status(hp, max_hp, since, now, heal=True, reached_full=False):
+    """Credit rest toward curing a lasting status.
+
+    ``since`` is when the Pokemon began resting at full HP with its status (or
+    None). Returns ``(cured, since)``: whether the status is cured now, and the
+    clock to keep (None when there is none to keep). Rest cures a wounded
+    Pokemon's status once regeneration brings it to full HP
+    (``reached_full``), and a healthy one's after ``STATUS_CURE_SECONDS`` at
+    full HP. A wounded or fainted Pokemon keeps no clock. With regeneration off
+    the clock is settled to ``now``, so that time is never credited later.
+    """
+    try:
+        hurt = int(hp) <= 0 or int(hp) < int(max_hp)
+    except (TypeError, ValueError, OverflowError):
+        return False, None
+    if hurt:
+        return False, None
+    if heal and reached_full:
+        return True, None
+    if not heal or not _is_clock(since) or since > now:
+        return False, now
+    if now - since >= STATUS_CURE_SECONDS:
+        return True, None
+    return False, since
+
+
 def credit_rest(db, pokemon_data, logger=None, settings=None):
     """Regenerate a saved Pokemon that is about to become active.
 
     Returns the record to load: the re-read row when rest was credited,
     otherwise ``pokemon_data`` unchanged. A failure never blocks the load.
     With regeneration off (see ``regenerates``) the rest is settled unhealed.
+    Rest that brings a wounded Pokemon to full HP also cures the lasting
+    status it took to the bench.
     """
     individual_id = pokemon_data.get("individual_id")
     if not individual_id:
@@ -149,6 +180,20 @@ def credit_rest(db, pokemon_data, logger=None, settings=None):
         if isinstance(gained, dict) and gained:
             rested = db.get_pokemon(str(individual_id))
             if isinstance(rested, dict):
+                # A row back at full HP keeps no rest clock.
+                if gained.get(str(individual_id), 0) > 0 and not _is_clock(
+                    rested.get("hp_regen_at")
+                ):
+                    from ..pyobj.pokemon_obj import (
+                        REST_CURED_KEY,
+                        cure_benched_status,
+                    )
+
+                    cure_benched_status(individual_id)
+                    # Say so in the record too: reloading the active Pokémon
+                    # keeps its live status unless the record marks a cure
+                    # (see pokemon_obj.with_session_status).
+                    rested[REST_CURED_KEY] = True
                 return rested
     except Exception as exc:
         if logger is not None:
