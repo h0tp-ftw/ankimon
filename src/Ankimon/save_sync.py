@@ -249,7 +249,11 @@ def _unpack(key, path, revision):
     if len(raw) > _MAX_RAW or not stream.eof or stream.unused_data:
         raise ValueError("Invalid or oversized AnkiSync save.")
     record = json.loads(raw)
-    if not isinstance(record, list) or len(record) not in (3, 4):
+    if (
+        not isinstance(record, list)
+        or len(record) not in (3, 4)
+        or type(record[0]) is not int
+    ):
         raise ValueError("Invalid AnkiSync revision.")
     if record[0] == 1 and len(record) == 3:
         # Early pairings have no proof of uninterrupted progress.
@@ -569,14 +573,16 @@ class SyncStore:
             older.sort(key=lambda r: order.index(r.id) if r.id in order else len(order))
         changed = _changed(base, local)
         base_id = base["id"] if base else ""
+        pending = state.get("pending")
         can_receive = (
             not changed
             and len(heads) == 1
             and heads[0].continues(base_id)
             and state.get("automatic") is True
             and not base.get("resolve")
-            # A cancelled manual install must stay cancelled on restart.
-            and ("pending" not in state or state["pending"] == base)
+            # A cancelled manual install must stay cancelled. An interrupted
+            # automatic transaction can retry after all the same checks.
+            and (pending is None or pending == base or pending.get("automatic") is True)
         )
         return View(local, heads, base_id, changed, token, tuple(older), can_receive)
 
@@ -592,6 +598,11 @@ class SyncStore:
         """
         if saves.pending_import_info(self.target) or not automatic_enabled(self.target):
             return None
+        if saves._is_link(self.target):
+            raise ValueError("Linked saves cannot receive automatic updates.")
+        if Path(str(self.target) + "-journal").is_file():
+            # The read-only inspection can't roll back a crashed SQLite writer.
+            saves._recover_hot_journal(self.target, deadline=time.monotonic() + 1)
         view = self.inspect()
         if not view.can_receive:
             return None
@@ -599,8 +610,6 @@ class SyncStore:
         game, _ = _unpack(self.key, self._media_path(chosen), chosen.id)
         token = secrets.token_hex(16)
         recovery = self.target.parent / "ankimon_recovery" / f"pre-import-{token}"
-        if saves._is_link(self.target):
-            raise ValueError("Linked saves cannot receive automatic updates.")
         with closing(
             sqlite3.connect(
                 saves._sqlite_uri(self.target, "rw"), uri=True, timeout=0.25
@@ -622,15 +631,17 @@ class SyncStore:
             )
             # A crash on either side of commit leaves exactly one matching
             # cursor. No other process can confuse a failed write with a win.
-            self._remember(self._load(), view, chosen, token, game)
+            self._remember(self._load(), view, chosen, token, game, automatic=True)
             self.guard(db.commit)
         return chosen
 
-    def _remember(self, state, view, chosen, token, game):
+    def _remember(self, state, view, chosen, token, game, *, automatic=False):
         cursor = _position(
             chosen.id, chosen.history, chosen.depth, chosen.digest, token, game
         )
-        if view.heads != (chosen,):
+        if automatic:
+            cursor["automatic"] = True
+        elif view.heads != (chosen,):
             cursor["resolve"] = _lineage(view.heads)
         # Cancelling a second import must leave the last *installed* cursor.
         state["base"] = self._base(state, view.token)

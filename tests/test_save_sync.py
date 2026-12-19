@@ -534,6 +534,55 @@ def test_auto_receive_failure_never_arms_or_partially_installs(
     assert a.inspect().base and not a.inspect().changed
 
 
+@pytest.mark.parametrize("journal", ["DELETE", "WAL"])
+@pytest.mark.parametrize("phase", ["write", "before", "after"])
+def test_killed_automatic_transfer_rechecks_before_retry(peers, journal, phase):
+    a, b = peers
+    continue_game(a, b)
+    before = a.inspect()
+    # Exit without closing SQLite or unwinding the Python context managers.
+    # Force page spill for the in-flight write, including a hot rollback journal.
+    code = """
+import os, sqlite3, sys
+from pathlib import Path
+from harness.bootstrap import bootstrap
+bootstrap(sys.argv[1])
+from Ankimon import save_sync
+root, journal, phase = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+def interrupt(op):
+    if getattr(op, "__name__", "") == "commit":
+        if phase == "after":
+            op()
+        os._exit(86)
+    return op()
+def partial(db, game):
+    db.execute("PRAGMA cache_size=1")
+    db.execute("DELETE FROM captured_pokemon")
+    db.execute("INSERT INTO user_data VALUES ('partial', zeroblob(1000000))")
+    os._exit(86)
+if phase == "write":
+    save_sync._replace = partial
+peer = save_sync.SyncStore(root / "ankimon.db", root / "collection.media", root.name, interrupt)
+db = sqlite3.connect(peer.target)
+assert db.execute("PRAGMA journal_mode=" + journal).fetchone()[0].upper() == journal
+db.close()
+peer.receive_at_startup()
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(a.target.parent), journal, phase],
+        cwd=Path(__file__).resolve().parents[1],
+        timeout=20,
+    )
+    assert proc.returncode == 86
+    assert not save_import.pending_import_info(a.target)
+    (recovery,) = a.target.parent.glob("ankimon_recovery/pre-import-*/ankimon.db")
+    assert save_sync._local(recovery)[1].digest == before.local.digest
+    received = a.receive_at_startup()
+    assert bool(received) == (phase != "after")
+    assert a.inspect().local.digest == b.inspect().local.digest
+    assert not a.publish() and not a.receive_at_startup()
+
+
 def test_desktop_exclusion_pruning_is_quiet_on_both_computers(peers):
     a, b = peers
     v = b.inspect()
@@ -574,7 +623,7 @@ def test_only_exact_desktop_pruning_is_equivalent(peers, edit):
 
 
 @pytest.mark.parametrize(
-    "kind", ["v1", "future", "invalid-depth", "duplicate", "wrong-type"]
+    "kind", ["v1", "future", "invalid-depth", "duplicate", "wrong-type", "float"]
 )
 def test_only_canonical_continuations_support_automatic_installation(peers, kind):
     a, _ = peers
@@ -587,6 +636,7 @@ def test_only_canonical_continuations_support_automatic_installation(peers, kind
         "invalid-depth": [2, lineage, 2, game],
         "duplicate": [2, lineage * 2, 2, game],
         "wrong-type": [2, lineage, True, game],
+        "float": [2.0, lineage, 1, game],
     }[kind]
     data = zlib.compress(save_sync._encode(record))
     packet = hmac.digest(a.key, data, "sha256") + data
