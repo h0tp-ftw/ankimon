@@ -33,6 +33,22 @@ _RESIDUAL_STATUSES = {
 }
 _ALWAYS_SHOWN_BEFORE_THE_MOVE = {constants.CONFUSION}
 
+# The strong weathers' engine ids read as one squashed word ("Primordialsea"), so
+# they get the names the games give them.
+_WEATHER_NAMES = {
+    constants.DESOLATE_LAND: "Extremely Harsh Sunlight",
+    constants.HEAVY_RAIN: "Heavy Rain",
+    "deltastream": "Strong Winds",
+}
+
+
+def _weather_display_name(weather):
+    return _WEATHER_NAMES.get(weather) or weather.replace("-", " ").title()
+
+
+# Engine weather ids whose "still" line is keyed under a shorter name.
+_WEATHER_STILL_KEYS = {"sunnyday": "sun", "sandstorm": "sand"}
+
 # Abilities with which the engine deals no burn or poison damage at the end of the
 # turn (poke_engine instruction_generator, the "poison, toxic, and burn damage"
 # step): Magic Guard skips it all, Poison Heal replaces poison damage with healing.
@@ -332,11 +348,12 @@ def _process_battle_effects(
             and hasattr(current_state, "weather")
             and current_state.weather
         ):
+            weather_id = normalize_status_name(current_state.weather)
             weather_key = (
-                f"weather_{normalize_status_name(current_state.weather)}_still"
+                f"weather_{_WEATHER_STILL_KEYS.get(weather_id, weather_id)}_still"
             )
             weather_message = safe_translate(
-                weather_key, weather=current_state.weather.replace("-", " ").title()
+                weather_key, weather=_weather_display_name(current_state.weather)
             )
             persistent_messages.append(weather_message)
 
@@ -609,27 +626,50 @@ def _process_battle_effects(
                         )
                         effect_messages.append(message)
 
+            # An ability changes only through Trace copying the foe's on entry
+            # (battle_abilities.apply_trace).
+            elif key.endswith(".active.ability") and before == "trace" and after:
+                from ..localized_text import ability_name as _ability_name
+
+                target = "user" if key.startswith("user.") else "opponent"
+                foe = "opponent" if target == "user" else "user"
+                # The copied ability is the foe's own, so its Pokemon has the
+                # display name ("Sand Stream"); the engine only has the id.
+                foe_pokemon = enemy_pokemon if foe == "opponent" else main_pokemon
+                display = getattr(foe_pokemon, "ability", None)
+                if not isinstance(display, str) or (
+                    "".join(c for c in display.lower() if c.isalnum()) != after
+                ):
+                    display = after.title()
+                message = safe_translate(
+                    "battle_effect_ability_traced",
+                    pokemon_name=get_pokemon_name(target),
+                    foe_name=get_pokemon_name(foe),
+                    ability=_ability_name(after, display),
+                )
+                effect_messages.append(message)
+
             # Handle weather changes
             elif key == "weather":
                 if before != after:
                     # Weather started
                     if before is None and after is not None:
-                        weather_name = after.replace("-", " ").title()
+                        weather_name = _weather_display_name(after)
                         message = safe_translate(
                             "battle_effect_weather_start", weather=weather_name
                         )
                         effect_messages.append(message)
                     # Weather ended
                     elif before is not None and after is None:
-                        weather_name = before.replace("-", " ").title()
+                        weather_name = _weather_display_name(before)
                         message = safe_translate(
                             "battle_effect_weather_end", weather=weather_name
                         )
                         effect_messages.append(message)
                     # Weather changed
                     elif before is not None and after is not None:
-                        old_weather = before.replace("-", " ").title()
-                        new_weather = after.replace("-", " ").title()
+                        old_weather = _weather_display_name(before)
+                        new_weather = _weather_display_name(after)
                         message = safe_translate(
                             "battle_effect_weather_end", weather=old_weather
                         )
@@ -753,8 +793,7 @@ def validate_pokemon_status(pokemon):
     # means healthy. A padded "  par  " must stay "par", not fall through the
     # invalid-status branch and be silently reset to "fighting".
     current_status = (
-        str(getattr(pokemon, "battle_status", None) or "").strip().lower()
-        or "fighting"
+        str(getattr(pokemon, "battle_status", None) or "").strip().lower() or "fighting"
     )
 
     # Ensure volatile_status exists
@@ -833,7 +872,9 @@ def process_battle_data(
         stated_status_sides = set()
         end_of_turn_lines = []
 
-        def attack_section(side, pokemon, status, attack, announcement_key, target, wild):
+        def attack_section(
+            side, pokemon, status, attack, announcement_key, target, wild
+        ):
             outcome_msg = _move_outcome_message(
                 battle_info, side, target, translator, wild=wild
             )
