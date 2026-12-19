@@ -379,7 +379,7 @@ def _copy_within(source: Path, dest: Path, deadline: float = None) -> None:
 
 
 def _prepare_incoming(
-    path: Path, token: str, *, sanitize_credentials: bool = True
+    path: Path, token: str, *, sanitize_credentials: bool = True, rebase: bool = True
 ) -> None:
     """Prepare a staged save for installation.
 
@@ -422,7 +422,9 @@ def _prepare_incoming(
                 "INSERT OR REPLACE INTO metadata VALUES (?, ?)",
                 [
                     ("import_token", token),
-                    ("import_rebase_pending", "1"),
+                    # Paired devices carry the same collection's review ledger.
+                    # Rebasing there would silently skip reviews from shutdown sync.
+                    ("import_rebase_pending", "1" if rebase else "0"),
                     # Do not merge destination legacy JSON into a whole-save import.
                     # Ordinary schema upgrades still run in AnkimonDB construction.
                     ("migrated", "true"),
@@ -466,6 +468,10 @@ def pending_import_info(target: Path) -> dict | None:
         or not isinstance(record.get("process"), str)
         or not isinstance(record.get("digest"), str)
         or not isinstance(record.get("retain_unverified", False), bool)
+        or (
+            "sync_guard" in record
+            and not re.fullmatch("[a-f0-9]{64}", str(record["sync_guard"]))
+        )
         or ("warning" in record and not isinstance(record["warning"], str))
     ):
         raise ValueError("The pending import record does not match this save")
@@ -511,6 +517,7 @@ def stage_import(
     publish_guard=None,
     operation=None,
     wait_for_staging: bool = True,
+    sync_guard: str | None = None,
 ) -> dict:
     """Stage one reserved request; native GUI callers refuse a busy disk lock."""
     owned = operation is None
@@ -531,6 +538,7 @@ def stage_import(
                 retain_unverified=retain_unverified,
                 before_publish=before_publish,
                 publish_guard=publish_guard,
+                sync_guard=sync_guard,
             )
         finally:
             lock.release()
@@ -547,6 +555,7 @@ def _stage_import(
     retain_unverified: bool = False,
     before_publish=None,
     publish_guard=None,
+    sync_guard: str | None = None,
 ) -> dict:
     """Durably retain the chosen save without touching the runtime database.
 
@@ -603,7 +612,12 @@ def _stage_import(
         fd = os.open(incoming, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
         _snapshot(Path(snapshot), incoming)
-        _prepare_incoming(incoming, token, sanitize_credentials=sanitize_credentials)
+        _prepare_incoming(
+            incoming,
+            token,
+            sanitize_credentials=sanitize_credentials,
+            rebase=sync_guard is None,
+        )
         record = {
             "version": 1,
             "target": str(target),
@@ -613,6 +627,8 @@ def _stage_import(
         }
         if retain_unverified:
             record["retain_unverified"] = True
+        if sync_guard is not None:
+            record["sync_guard"] = sync_guard
         with temp_manifest.open("x", encoding="utf-8") as handle:
             json.dump(record, handle)
             handle.flush()
@@ -1625,6 +1641,10 @@ def commit_pending_import(target: Path, logger=None, deadline: float = None) -> 
     _verify_save(incoming, deadline)
     if _digest(incoming, deadline) != info["digest"]:
         raise ValueError("The pending save changed after it was confirmed")
+    if missing and "sync_guard" in info:
+        raise ValueError(
+            "Local save disappeared after AnkiSync confirmation. Cancel and compare again."
+        )
     if missing:
         # A copy kept by an earlier attempt still describes a previous save.
         recovery = _recovery_copy(info)
@@ -1636,6 +1656,14 @@ def commit_pending_import(target: Path, logger=None, deadline: float = None) -> 
             deadline,
             info.get("retain_unverified", False),
         )
+        if "sync_guard" in info:
+            from .save_sync import local_guard
+
+            if local_guard(recovery, deadline) != info["sync_guard"]:
+                raise ValueError(
+                    "Local progress changed after AnkiSync confirmation. "
+                    "Cancel Pending Save Import and compare the saves again."
+                )
         # Let SQLite merge and remove the OLD database's journals itself. Never
         # delete a WAL before replacement: a crash in that gap would lose committed
         # progress. A busy external connection refuses the mode change and import.

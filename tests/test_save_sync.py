@@ -1,0 +1,420 @@
+"""Exercise real SQLite, the media format and the restart-only handoff."""
+
+import hashlib
+import hmac
+import os
+import sqlite3
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+import pytest
+
+from Ankimon import save_import, save_sync
+from Ankimon.pyobj.database_manager import AnkimonDB
+from Ankimon.save_sync import SyncStore
+
+
+def make_peer(folder, cash, name="ankimon.db", media=None, wal=False):
+    folder.mkdir()
+    if media is None:
+        media = folder / "collection.media"
+        media.mkdir()
+    peer = SyncStore(folder / name, media, folder.name)
+    db = AnkimonDB(db_path=peer.target, wal=wal)
+    db.save_main_pokemon(
+        {"individual_id": "abc", "name": "eevee", "id": 133, "level": 5}
+    )
+    db.save_all_config(
+        {
+            "trainer.cash": cash,
+            "leaderboard.api_key": f"secret-{cash}",
+            "leaderboard.username": f"login-{cash}",
+            "gui.language": f"lang-{cash}",
+        }
+    )
+    db.set_user_data("api_key", f"legacy-{cash}")
+    db.set_user_data("custom", "unknown-private-key")
+    db.set_user_data("ankimon_pity_trackers", {"rare": cash})
+    db.set_mobile_watermark(cash)
+    db.record_desktop_processed_review(cash + 1, 1234)
+    db.close()
+    return peer
+
+
+@pytest.fixture
+def peers(tmp_path):
+    a = make_peer(tmp_path / "a", 200)
+    b = make_peer(tmp_path / "b", 100, media=a.media)
+    b.join(a.create())
+    return a, b
+
+
+def boot(peer, success=True):
+    code = """
+import sys
+from pathlib import Path
+from harness.bootstrap import bootstrap
+bootstrap(sys.argv[1])
+from Ankimon.save_import import commit_pending_import
+assert commit_pending_import(Path(sys.argv[2]))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(peer.target.parent), str(peer.target)],
+        check=False,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    assert proc.returncode == (0 if success else 1), proc.stderr
+    return proc.stderr
+
+
+def change(peer, cash):
+    with sqlite3.connect(peer.target) as db:
+        db.execute("UPDATE config SET value=? WHERE key='trainer.cash'", (str(cash),))
+
+
+def test_only_game_state_travels_and_local_preferences_survive(peers):
+    a, b = peers
+    (path,) = a.media.iterdir()
+    raw = zlib.decompress(path.read_bytes()[32:])
+    for private in (
+        "secret-200",
+        "login-200",
+        "legacy-200",
+        "lang-200",
+        "unknown-private-key",
+        a.pairing_code(),
+        "CREATE TABLE",
+    ):
+        assert private.encode() not in raw
+
+    view = b.inspect()
+    assert view.incoming
+    before = b.target.read_bytes()
+    info = b.choose(view, view.heads[0].id)
+    assert before == b.target.read_bytes()
+    assert not b.publish()
+    assert not save_import.commit_pending_import(b.target)
+    boot(b)
+    assert not b.publish()
+    assert not b.inspect().incoming
+    assert b.inspect().local.digest == a.inspect().local.digest
+    db = AnkimonDB(db_path=b.target)
+    assert db.get_config_value("trainer.cash") == 200
+    assert db.get_config_value("leaderboard.api_key") == "secret-100"
+    assert db.get_config_value("gui.language") == "lang-100"
+    assert db.get_user_data("ankimon_pity_trackers") == {"rare": 200}
+    assert db.get_mobile_watermark() == 200
+    assert db.get_desktop_processed_revlog_ids() == {201}
+    assert not save_import.rebase_after_import(db, None)
+    db.close()
+    assert save_sync._local(info["recovery_path"])[1].cash == 100
+
+
+def test_cancel_or_late_local_changes_do_not_advance_or_rewind(peers):
+    _a, b = peers
+    v = b.inspect()
+    b.choose(v, v.heads[0].id)
+    change(b, 800)
+    assert "Local progress changed" in boot(b, False)
+    assert save_sync._local(b.target)[1].cash == 800
+    assert save_import.cancel_pending_import(b.target)
+    assert not b.publish()
+    assert b.inspect().incoming
+
+
+def test_stale_choice_local_and_peer(peers):
+    a, b = peers
+    v = b.inspect()
+    change(a, 10)
+    a.publish()
+    with pytest.raises(ValueError, match="changed"):
+        b.choose(v, v.heads[0].id)
+    v = b.inspect()
+    change(b, 777)
+    with pytest.raises(ValueError, match="changed"):
+        b.choose(v, None)
+    assert not save_import.pending_import_info(b.target)
+
+
+def test_restore_requires_new_decision(peers):
+    a, _b = peers
+    with sqlite3.connect(a.target) as db:
+        db.execute("INSERT INTO metadata VALUES ('import_token','restored')")
+    change(a, 500)
+    assert not a.publish()
+    assert a.inspect().conflict
+    assert len(list(a.media.iterdir())) == 1
+
+
+def test_peer_resolution_only_supersedes_branches_after_install(peers):
+    a, b = peers
+    view = b.inspect()
+    b.choose(view, view.heads[0].id)
+    boot(b)
+    change(a, 600)
+    change(b, 30)
+    a.publish()
+    b.publish()
+    fork = b.inspect()
+    assert fork.conflict
+    chosen = next(h for h in fork.heads if h.cash == 600)
+    b.choose(fork, chosen.id)
+    assert a.inspect().conflict
+    boot(b)
+    assert b.publish()
+    assert not b.publish()
+    assert [r.cash for r in a.inspect().heads] == [600]
+    assert {30, 200, 600} == {r.cash for r in a.inspect(history=True).older}
+
+
+@pytest.mark.parametrize(
+    "kind", ["empty", "torn", "forged", "new_version", "trailing", "linked", "oversize"]
+)
+def test_bad_download_never_votes_or_replaces(kind, peers, monkeypatch):
+    a, b = peers
+    (path,) = a.media.iterdir()
+    data = path.read_bytes()
+    local = b.target.read_bytes()
+    path.unlink()
+    if kind == "linked":
+        other = a.target.parent / "other"
+        other.write_bytes(data)
+        path.symlink_to(other)
+    elif kind == "oversize":
+        path.write_bytes(data)
+        monkeypatch.setattr(save_sync, "_MAX_RAW", 10)
+    elif kind in ("new_version", "trailing", "forged"):
+        body = (
+            zlib.compress(b"[2,[],{}]")
+            if kind == "new_version"
+            else data[32:] + b"junk"
+        )
+        key = b"forged" if kind == "forged" else a.key
+        data = hmac.digest(key, body, "sha256") + body
+        (a.media / (a.prefix + hashlib.sha256(data).hexdigest() + ".bin")).write_bytes(
+            data
+        )
+    else:
+        path.write_bytes(b"" if kind == "empty" else data[:-1])
+    with pytest.raises(ValueError):
+        b.inspect()
+    assert b.target.read_bytes() == local
+    assert not save_import.pending_import_info(b.target)
+
+
+def test_mode_account_and_profile_are_isolated(tmp_path, peers):
+    a, _b = peers
+    dev = make_peer(tmp_path / "dev", 500, "ankimonDEV.db", a.media)
+    with pytest.raises(ValueError, match="No matching"):
+        dev.join(a.pairing_code())
+    dev.account = "other"
+    dev.create()
+    assert len(a.inspect().heads) == 1
+    other = SyncStore(a.target, a.media, "wrong")
+    change(a, 301)
+    with pytest.raises(ValueError, match="different profile"):
+        other.publish()
+    assert len(list(a.media.iterdir())) == 2
+
+
+def test_publication_crash_does_not_mutate_or_duplicate(peers, monkeypatch):
+    a, _b = peers
+    change(a, 201)
+    original = a.state.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(a, "_save", lambda *_: (_ for _ in ()).throw(OSError("no space")))
+        with pytest.raises(OSError):
+            a.publish()
+    assert a.state.read_bytes() == original
+    files = {p: p.read_bytes() for p in a.media.iterdir()}
+    assert len(files) == 2
+    assert a.publish()
+    assert {p: p.read_bytes() for p in a.media.iterdir()} == files
+    assert not a.publish()
+
+
+def test_publish_includes_committed_wal_and_no_private_edits(tmp_path):
+    a = make_peer(tmp_path / "a", 12, wal=True)
+    with sqlite3.connect(a.target) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        a.create()
+        conn.execute(
+            "UPDATE config SET value='changed' WHERE key='leaderboard.api_key'"
+        )
+        conn.commit()
+        assert not a.publish()
+        conn.execute("UPDATE config SET value='15' WHERE key='trainer.cash'")
+        conn.commit()
+        assert Path(str(a.target) + "-wal").stat().st_size
+        assert a.publish()
+        assert a.inspect().heads[0].cash == 15
+
+
+def test_no_use_of_mtimes_or_counter_order(peers):
+    a, b = peers
+    (first,) = a.media.iterdir()
+    change(a, 1)
+    assert a.publish()
+    os.utime(first, (2000000000, 2000000000))
+    assert [r.cash for r in b.inspect().heads] == [1]
+
+
+def test_archive_keeps_current_and_two_parents_and_never_votes(peers):
+    a, b = peers
+    old = next(a.media.iterdir())
+    backup = old.read_bytes()
+    for i in range(5):
+        change(a, 300 + i)
+        a.publish()
+    history = a.inspect(history=True)
+    assert a.archive_old(history) == 3
+    assert len(list(a.media.iterdir())) == 3
+    assert a.inspect(history=True).heads == history.heads
+    assert len(a.inspect(history=True).older) == 5
+    assert not a.inspect().incoming
+    assert not a.publish()
+    old.write_bytes(backup)
+    assert a.archive_old(a.inspect(history=True)) == 1
+    earlier = a.inspect(history=True)
+    chosen = next(h for h in earlier.older if h.cash == 200)
+    a.choose(earlier, chosen.id)
+    boot(a)
+    assert a.inspect().local.cash == 200
+    assert a.publish()
+    assert b.inspect().heads[0].cash == 200
+
+
+def test_ambiguous_history_cannot_be_pruned_and_links_are_refused(peers):
+    a, b = peers
+    v = b.inspect(history=True)
+    with pytest.raises(ValueError):
+        b.archive_old(v)
+    a.archive.symlink_to(a.target.parent, target_is_directory=True)
+    with pytest.raises((OSError, ValueError, RuntimeError)):
+        a.archive_old(a.inspect(history=True))
+
+
+def test_second_cancel_retains_installed_cursor(peers):
+    a, b = peers
+    v = b.inspect()
+    b.choose(v, v.heads[0].id)
+    boot(b)
+    change(a, 300)
+    a.publish()
+    v = b.inspect()
+    b.choose(v, v.heads[0].id)
+    save_import.cancel_pending_import(b.target)
+    assert not b.inspect().conflict
+    change(b, 245)
+    assert b.publish()
+    assert b.inspect().conflict
+
+
+def test_all_progress_tables_and_intentional_deletions_round_trip(peers):
+    a, b = peers
+    with sqlite3.connect(a.target) as db:
+        db.executescript("""
+            INSERT INTO team VALUES (1,'abc');
+            INSERT INTO badges VALUES ('11',1);
+            INSERT INTO items (id,item_name,quantity) VALUES (13,'potion',2);
+            INSERT INTO pokemon_history VALUES (1,'released','{"id":1}');
+            INSERT OR REPLACE INTO user_data VALUES ('pokedex_seen','[1,133]');
+            INSERT OR REPLACE INTO user_data VALUES ('current_encounter','{"name":"pidgey"}');
+            INSERT OR REPLACE INTO user_data VALUES ('monthly_challenge_id','cycle');
+            INSERT INTO metadata VALUES ('mobile_resolved_encounters_count','99');
+            INSERT INTO pending_mobile_moves VALUES (1,'abc','133','tackle');
+            INSERT INTO pending_mobile_battles VALUES (1,209,3,2,1,1,999,0,NULL);
+            INSERT INTO mobile_battle_history VALUES (1,200,1,'bulbasaur',3,0,'eevee',4,0,'won',10,5,20);
+            INSERT INTO config VALUES ('trainer.total_xp','1200');
+            INSERT INTO config VALUES ('trainer.xp_share','abc');
+        """)
+    with sqlite3.connect(b.target) as db:
+        db.execute("INSERT INTO items (id,item_name,quantity) VALUES (15,'local',50)")
+    assert a.publish()
+    for _ in range(2):
+        view = b.inspect()
+        b.choose(view, view.heads[0].id)
+        boot(b)
+        assert save_sync._local(a.target)[0] == save_sync._local(b.target)[0]
+        assert not b.publish()
+        with sqlite3.connect(a.target) as db:
+            db.executescript(
+                "DELETE FROM items; DELETE FROM pending_mobile_moves; DELETE FROM team;"
+            )
+        a.publish()
+    with sqlite3.connect(b.target) as db:
+        for table in ("items", "pending_mobile_moves", "team"):
+            assert db.execute(f"SELECT * FROM {table}").fetchall() == []
+        assert db.execute(
+            "SELECT revlog_id FROM pending_mobile_battles"
+        ).fetchone() == (209,)
+
+
+def test_interrupted_download_retries_and_tampered_pending_is_refused(peers):
+    a, b = peers
+    (path,) = a.media.iterdir()
+    good = path.read_bytes()
+    path.write_bytes(good[:-3])
+    with pytest.raises(ValueError):
+        b.inspect()
+    path.write_bytes(good)
+    v = b.inspect()
+    pending = b.choose(v, v.heads[0].id)
+    with sqlite3.connect(pending["pending_path"]) as db:
+        db.execute("DELETE FROM config")
+    assert "changed after it was confirmed" in boot(b, False)
+    assert save_sync._local(b.target)[1].cash == 100
+
+
+def test_preexisting_file_is_never_overwritten_even_on_retry(peers, monkeypatch):
+    a, _ = peers
+    change(a, 321)
+    with monkeypatch.context() as patch:
+        patch.setattr(a, "_save", lambda *_: (_ for _ in ()).throw(OSError("no space")))
+        with pytest.raises(OSError):
+            a.publish()
+    candidate = next(p for p in a.media.iterdir() if a.inspect().heads[0].id in p.name)
+    candidate.write_bytes(b"partial")
+    with pytest.raises(ValueError, match="damaged"):
+        a.publish()
+    assert candidate.read_bytes() == b"partial"
+
+
+def test_schema_drift_cannot_drop_unknown_columns(peers):
+    _a, b = peers
+    v = b.inspect()
+    with sqlite3.connect(b.target) as db:
+        db.execute("ALTER TABLE captured_pokemon ADD COLUMN future_data TEXT")
+        db.execute("UPDATE captured_pokemon SET future_data='rare'")
+    with pytest.raises(ValueError, match="schema"):
+        b.choose(v, v.heads[0].id)
+    with pytest.raises(ValueError, match="schema"):
+        b.publish()
+    assert not save_import.pending_import_info(b.target)
+    with sqlite3.connect(b.target) as db:
+        assert db.execute("SELECT future_data FROM captured_pokemon").fetchone() == (
+            "rare",
+        )
+
+
+def test_more_than_one_ancestry_block_and_archive(peers, monkeypatch):
+    a, b = peers
+    monkeypatch.setattr(save_sync, "_MAX_HISTORY", 4)
+    for i in range(19):
+        change(a, 900 + i)
+        a.publish()
+    for peer in (a, b):
+        view = peer.inspect()
+        assert [rev.cash for rev in view.heads] == [918]
+        assert peer.inspect(history=True).heads == view.heads
+    history = a.inspect(history=True)
+    assert [rev.cash for rev in history.older[:3]] == [917, 916, 915]
+    assert a.archive_old(history) == 17
+    assert len(list(a.media.iterdir())) == 3
+    assert len(a.inspect(history=True).older) == 19
+    assert b.inspect().heads == history.heads
