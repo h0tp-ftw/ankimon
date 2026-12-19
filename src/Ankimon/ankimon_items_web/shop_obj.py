@@ -50,6 +50,7 @@ from PyQt6.QtWidgets import QStackedWidget
 import csv
 from ..utils import get_item_sprite_path, give_item, is_alive
 from ..pyobj.settings import (
+    BATTLE_LOG_POSITIONS,
     DEFAULT_CONFIG,
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
@@ -3417,6 +3418,12 @@ class AnkimonItemsWeb(QDialog):
         if key == "misc.active_region":
             entry["type"] = "select"
             entry["options"] = settings_schema.ACTIVE_REGION_OPTIONS
+        elif key == "gui.battle_log_position":
+            entry["type"] = "select"
+            entry["options"] = [
+                {"value": option, "label": label}
+                for option, label in BATTLE_LOG_POSITIONS
+            ]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):
