@@ -24,25 +24,17 @@ _BOT_EMAIL_MARKERS = ("[bot]", "github-actions", "noreply@anthropic.com")
 # human contributors to acknowledge or add to the contributors table.
 _BOT_LOGINS = frozenset({"copilot", "copilot-swe-agent", "dependabot", "jules-invoke"})
 
-# Logins (lowercase) always listed last in the thank-you roll-call, whatever their
-# PR count (#1137).
-_ALWAYS_LAST_LOGINS = frozenset({"scotej"})
-
-
 def order_contributors(logins, pr_counts: Dict[str, int]) -> List[str]:
     """Order the thank-you roll-call: most PRs in this release first, ties broken
-    case-insensitively by login, and ``_ALWAYS_LAST_LOGINS`` at the very end.
-    Logins missing from ``pr_counts`` (branch-only / co-author contributors)
-    count as 0 PRs."""
+    case-insensitively by login. Logins missing from ``pr_counts`` (branch-only /
+    co-author contributors) count as 0 PRs."""
     return sorted(
         logins,
         key=lambda u: (
-            u.lower() in _ALWAYS_LAST_LOGINS,
             -pr_counts.get(u, 0),
             u.lower(),
         ),
     )
-
 
 def _is_bot_login(login: str) -> bool:
     """True for bot / AI-agent GitHub logins that must never be credited."""

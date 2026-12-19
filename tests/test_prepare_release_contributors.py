@@ -177,14 +177,13 @@ def test_order_contributors_branch_only_contributors_count_as_zero():
     assert pr.order_contributors({"alice", "Aaron"}, counts) == ["alice", "Aaron"]
 
 
-def test_order_contributors_scotej_always_last():
+def test_order_contributors_scotej_follows_pr_count():
     counts = {"scotej": 10, "alice": 1}
     assert pr.order_contributors({"scotej", "alice", "bob"}, counts) == [
+        "scotej",
         "alice",
         "bob",
-        "scotej",
     ]
-    assert pr.order_contributors({"SCOTEJ", "alice"}, counts)[-1] == "SCOTEJ"
 
 
 def test_generate_changelogs_orders_thank_you_by_pr_count(tmp_path, monkeypatch):
@@ -217,7 +216,7 @@ def test_generate_changelogs_orders_thank_you_by_pr_count(tmp_path, monkeypatch)
         line for line in text.splitlines() if line.startswith("A huge thank you")
     )
     order = [
-        thank_you.index(f"[@{u}]") for u in ("Nut2026", "alice", "branchy", "scotej")
+        thank_you.index(f"[@{u}]") for u in ("scotej", "Nut2026", "alice", "branchy")
     ]
     assert order == sorted(order), thank_you
     assert "[@Nut2026](https://github.com/Nut2026) (Nuz)" in thank_you
