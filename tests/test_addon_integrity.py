@@ -15,12 +15,8 @@ usage as MagicMock iterators generated unbounded object trees.
 We also deliberately do NOT use pkgutil.walk_packages() for the same reason:
 iterating a MagicMock __path__ generates objects indefinitely.
 
-The explicit MODULES_TO_CHECK list is reconciled against main's actual module
-set: it includes main's service-seam / scaffolding modules (core, services,
-events, ui_port, gui_presenter, boot_async, webshell.*) and the developer
-hot-reload module (reloader), and omits Stage-B leaf modules that have not
-landed on this branch yet (e.g. pyobj.move_picker,
-pyobj.encounter_simulator_dialog, ankidex.ankidex_obj).
+MODULES_TO_CHECK is found by walking src/Ankimon on disk, so every module is
+checked; SKIP_MODULES lists the exceptions and why.
 """
 
 import os
@@ -95,117 +91,51 @@ PRE_STUB_MODULES = {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Explicit module list — every importable .py in the package.
+# 4. Module list — every .py file in the package, found on disk.
 #
-#    NEVER switch back to pkgutil.walk_packages(): see module docstring.
-#    When you add a new .py file to the package, add it here too.
+#    Walking the filesystem (not pkgutil.walk_packages(), see module docstring)
+#    means a new module is import-checked without anyone remembering to list it.
 # ---------------------------------------------------------------------------
 
-# Modules we explicitly skip (stubbed above or require full runtime).
-# Listed separately so it is easy to see what we are omitting and why.
+# Modules we explicitly skip (stubbed above or require full runtime), with why.
 SKIP_MODULES = PRE_STUB_MODULES | {
     "Ankimon",  # __init__.py — entry point; runs irreducible side effects
-    "Ankimon.poke_engine.tests",
-    "Ankimon.poke_engine.setup",
+    "Ankimon.poke_engine.tests",  # upstream engine tests, not shipped behaviour
+    "Ankimon.poke_engine.setup",  # upstream packaging script
+    # Upstream engine dev tools (poke_engine is a submodule). They use top-level
+    # imports from the engine's own repo layout and nothing in the add-on runs them.
+    "Ankimon.poke_engine.data.mods.apply_mods",
+    "Ankimon.poke_engine.data.scripts",
 }
 
-MODULES_TO_CHECK = [
-    # top-level helpers & hooks
-    "Ankimon.battle_loop",
-    "Ankimon.business",
-    "Ankimon.card_hooks",
-    "Ankimon.changelog",
-    "Ankimon.const",
-    "Ankimon.discord_integration",
-    "Ankimon.gui_entities",
-    "Ankimon.hook_registry",
-    "Ankimon.hooks",
-    "Ankimon.menu_buttons",
-    "Ankimon.move_names",
-    "Ankimon.profile_hooks",
-    "Ankimon.reloader",
-    "Ankimon.resources",
-    "Ankimon.reviewer_ui",
-    "Ankimon.startup",
-    "Ankimon.texts",
-    "Ankimon.utils",
-    # service seam + scaffolding (main-only foundation modules)
-    "Ankimon.boot_async",
-    "Ankimon.core",
-    "Ankimon.events",
-    "Ankimon.gui_presenter",
-    "Ankimon.services",
-    "Ankimon.ui_port",
-    # webshell frame (main-only; zero screens yet)
-    "Ankimon.webshell",
-    "Ankimon.webshell.host",
-    "Ankimon.webshell.live_update",
-    # functions/
-    "Ankimon.functions",
-    "Ankimon.functions.badges_functions",
-    "Ankimon.functions.battle_functions",
-    "Ankimon.functions.battle_text_functions",
-    "Ankimon.functions.create_css_for_reviewer",
-    "Ankimon.functions.create_gui_functions",
-    "Ankimon.functions.discord_function",
-    "Ankimon.functions.drawing_utils",
-    "Ankimon.functions.encounter_data",
-    "Ankimon.functions.encounter_functions",
-    "Ankimon.functions.friendship_evolution",
-    "Ankimon.functions.gui_functions",
-    "Ankimon.functions.learnset_retrieval",
-    "Ankimon.functions.migration",
-    "Ankimon.functions.pokedex_functions",
-    "Ankimon.functions.pokemon_functions",
-    "Ankimon.functions.pokemon_showdown_functions",
-    "Ankimon.functions.reviewer_iframe",
-    "Ankimon.functions.sprite_functions",
-    "Ankimon.functions.starters",
-    "Ankimon.functions.trainer_functions",
-    "Ankimon.functions.update_main_pokemon",
-    "Ankimon.functions.url_functions",
-    # pyobj/
-    "Ankimon.pyobj",
-    "Ankimon.pyobj.InfoLogger",
-    "Ankimon.pyobj.achievement_window",
-    "Ankimon.pyobj.ankimon_leaderboard",
-    "Ankimon.pyobj.ankimon_shop",
-    "Ankimon.pyobj.ankimon_sync",
-    "Ankimon.pyobj.ankimon_tracker",
-    "Ankimon.pyobj.ankimon_tracker_window",
-    "Ankimon.pyobj.attack_dialog",
-    "Ankimon.pyobj.backup_manager",
-    "Ankimon.pyobj.collection_dialog",
-    "Ankimon.pyobj.credential_store",
-    "Ankimon.pyobj.database_manager",
-    "Ankimon.pyobj.error_handler",
-    "Ankimon.pyobj.evolution_window",
-    "Ankimon.pyobj.github_api",
-    "Ankimon.pyobj.help_window",
-    "Ankimon.pyobj.item_window",
-    "Ankimon.pyobj.pc_box",
-    "Ankimon.pyobj.pokemon_obj",
-    "Ankimon.pyobj.pokemon_trade",
-    "Ankimon.pyobj.reviewer_obj",
-    "Ankimon.pyobj.settings",
-    "Ankimon.pyobj.settings_window",
-    "Ankimon.pyobj.starter_window",
-    "Ankimon.pyobj.test_window",
-    "Ankimon.pyobj.trainer_card",
-    "Ankimon.pyobj.translator",
-    "Ankimon.pyobj.update_dialog",
-    "Ankimon.pyobj.update_manager",
-    # gui_classes/
-    "Ankimon.gui_classes",
-    "Ankimon.gui_classes.backup_manager_dialog",
-    "Ankimon.gui_classes.check_files",
-    "Ankimon.gui_classes.overview_team",
-    "Ankimon.gui_classes.pokemon_details",
-    # classes/
-    "Ankimon.classes.choose_move_dialog",
-    # pokedex/ (legacy; superseded by the future ankidex leaf)
-    "Ankimon.pokedex.pokedex_obj",
-]
+# Directories that hold no add-on code.
+_SKIP_DIRS = {"__pycache__", "user_files"}
+
+
+def _discover_modules():
+    pkg_dir = os.path.join(_SRC, "Ankimon")
+    found = []
+    for dirpath, dirnames, filenames in os.walk(pkg_dir):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        for fn in sorted(filenames):
+            if not fn.endswith(".py"):
+                continue
+            parts = os.path.relpath(os.path.join(dirpath, fn[:-3]), _SRC).split(os.sep)
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            found.append(".".join(parts))
+    return found
+
+
+MODULES_TO_CHECK = _discover_modules()
+
+
+def test_every_module_name_is_importable():
+    """A file whose name is not an identifier (e.g. "x copy.py") can never be
+    imported, so it is dead code shipped in the add-on."""
+    bad = [m for m in MODULES_TO_CHECK if not all(p.isidentifier() for p in m.split("."))]
+    assert not bad, f"unimportable module file names: {bad}"
+
 
 # ---------------------------------------------------------------------------
 # 5. Known-benign error patterns
@@ -329,7 +259,9 @@ def test_ankimon_submodule_integrity(qapp):
     # Vacuity guard: the skip filter must never regress into excluding the
     # whole list (prefix-matching the bare "Ankimon" entry once did exactly
     # that, silently turning this test into a no-op).
-    assert checked >= len(MODULES_TO_CHECK) - len(SKIP_MODULES), (
+    # Skips cover a few files and whole upstream test/script folders, never most
+    # of the package.
+    assert checked >= 0.8 * len(MODULES_TO_CHECK), (
         f"skip filter excluded too much: only {checked} of "
         f"{len(MODULES_TO_CHECK)} modules were import-checked"
     )

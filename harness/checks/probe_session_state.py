@@ -111,8 +111,8 @@ def _modules():
     for dirpath, dirnames, filenames in os.walk(PKG_DIR):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for fn in sorted(filenames):
-            # A space makes a file unimportable (gui_classes/"AnkimonWindow copy.py"),
-            # so it is dead code: nothing it declares can be live state.
+            # A name with a space can't be imported, so it holds no live state
+            # (tests/test_addon_integrity.py rejects such files anyway).
             if not fn.endswith(".py") or " " in fn:
                 continue
             path = os.path.join(dirpath, fn)
