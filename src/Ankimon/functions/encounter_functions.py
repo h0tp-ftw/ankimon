@@ -31,7 +31,7 @@ from ..functions.pokedex_functions import (
     search_pokedex,
     search_pokedex_by_id,
     is_pokedex_complete,
-    maybe_grant_shiny_charm
+    maybe_grant_shiny_charm,
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
@@ -1567,8 +1567,15 @@ def save_main_pokemon_progress(
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield in rewards:
-                    reward_notes, reward_learned, reward_pending = _calculate_mobile_reward(
-                        record, reward_exp, ev_yield, settings_obj, 1, xp_share=False
+                    reward_notes, reward_learned, reward_pending = (
+                        _calculate_mobile_reward(
+                            record,
+                            reward_exp,
+                            ev_yield,
+                            settings_obj,
+                            1,
+                            xp_share=False,
+                        )
                     )
                     notes += reward_notes
                     learned += [m for m in reward_learned if m not in learned]
@@ -2010,9 +2017,7 @@ def save_caught_pokemon(
     # already complete when the charm arrived still receives it. If that does
     # not grant, the new-species, evolution, trade and fossil paths take over.
     save_identity = (
-        db.identity_token()
-        if callable(getattr(db, "identity_token", None))
-        else None
+        db.identity_token() if callable(getattr(db, "identity_token", None)) else None
     )
     first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
     _shiny_charm_catch_scan_save = save_identity
