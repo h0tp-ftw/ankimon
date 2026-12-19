@@ -6,7 +6,7 @@ import requests
 import re
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Dict, Iterable, List, Optional
+from typing import AbstractSet, Dict, Iterable, List, Optional
 
 # Sentinel written into a contributor's nickname/discord_id when a profile entry is
 # auto-created for them (here as a release-time fallback, or by nudge-contributor.yml
@@ -15,15 +15,42 @@ from typing import Dict, Iterable, List, Optional
 # a changelog as a fake nickname or Discord ping.
 PENDING_PROFILE = "PENDING_REVIEW"
 
-# Commit-author / co-author emails containing any of these markers are bots or
-# tools, never human contributors, so they're excluded from acknowledgement.
-_BOT_EMAIL_MARKERS = ("[bot]", "github-actions", "noreply@anthropic.com")
+# Some agents use ordinary accounts or omit "[bot]" in GitHub noreply
+# addresses. Match whole logins so people with similar names keep their credit.
+_BOT_LOGINS = frozenset(
+    {
+        "anthropic-claude",
+        "chatgpt-codex-connector",
+        "claude-code",
+        "claude-code-action",
+        "coderabbitai",
+        "codex-cli",
+        "copilot",
+        "copilot-swe-agent",
+        "cursor-agent",
+        "cursoragent",
+        "dependabot",
+        "devin-ai",
+        "devin-ai-integration",
+        "gemini-cli",
+        "gemini-code-assist",
+        "github-actions",
+        "github-copilot",
+        "google-labs-jules",
+        "jules-invoke",
+        "openai-codex",
+        "squirtleai",
+        "web-flow",
+    }
+)
 
-# Login-based bot / AI-agent detection (complements the email markers above).
-# Covers any "*[bot]" account plus AI coding agents like GitHub Copilot, which
-# open PRs / author commits under a plain login (no "[bot]" suffix) yet are not
-# human contributors to acknowledge or add to the contributors table.
-_BOT_LOGINS = frozenset({"copilot", "copilot-swe-agent", "dependabot", "jules-invoke"})
+
+def _is_bot_login(login: str) -> bool:
+    """True for bot / AI-agent GitHub logins that must never be credited."""
+    if not login:
+        return True
+    lo = login.lower()
+    return lo.endswith("[bot]") or lo in _BOT_LOGINS
 
 
 def _pr_points(title: str) -> int:
@@ -37,8 +64,12 @@ def _pr_points(title: str) -> int:
 
 def _pr_credits(title: str, author: str, coauthors: Iterable[str]) -> Dict[str, float]:
     """Credit each account once. The author's full share wins over any trailer."""
+    if _is_bot_login(author):
+        return {}
     weight = _pr_points(title)
-    shares = {login.lower(): weight / 2 for login in coauthors}
+    shares = {
+        login.lower(): weight / 2 for login in coauthors if not _is_bot_login(login)
+    }
     shares[author.lower()] = weight
     return shares
 
@@ -51,14 +82,6 @@ def order_contributors(logins, points: Dict[str, float]) -> List[str]:
     return sorted(logins, key=lambda u: (-points.get(u, 0), u.lower()))
 
 
-def _is_bot_login(login: str) -> bool:
-    """True for bot / AI-agent GitHub logins that must never be credited."""
-    if not login:
-        return True
-    lo = login.lower()
-    return lo.endswith("[bot]") or lo in _BOT_LOGINS
-
-
 # GitHub "noreply" commit emails encode the account login directly:
 #   12345+login@users.noreply.github.com  (modern, id-prefixed)
 #   login@users.noreply.github.com        (legacy)
@@ -66,7 +89,7 @@ def _is_bot_login(login: str) -> bool:
 _NOREPLY_EMAIL = re.compile(
     r"^(?:\d+\+)?([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)@users\.noreply\.github\.com$"
 )
-_COAUTHOR_TRAILER = re.compile(r"^\s*co-authored-by:\s*.*<([^>]+)>", re.IGNORECASE)
+_COAUTHOR_TRAILER = re.compile(r"^\s*co-authored-by:([^<]*)<([^>]+)>", re.IGNORECASE)
 
 # A release version / tag: digits and dots, optional leading 'v', optional single
 # uppercase channel suffix (2.03, v2.03, 2.02-E). Used both to pick the previous tag
@@ -135,7 +158,8 @@ def _github_headers() -> Dict[str, str]:
     return headers
 
 
-def fetch_prs_since_tag(repo: str, previous_tag: str) -> List[Dict]:
+def fetch_prs_since_tag(repo: str, previous_tag: str) -> tuple[List[Dict], set[str]]:
+    """Return release PRs and GitHub-identified bots to exclude from git history."""
     # Date of the previous tag as a real UTC datetime (see _iso_to_utc for why a raw
     # string compare against the API's UTC timestamps is unsafe).
     tag_dt = _iso_to_utc(
@@ -144,6 +168,7 @@ def fetch_prs_since_tag(repo: str, previous_tag: str) -> List[Dict]:
     headers = _github_headers()
 
     pull_requests = []
+    bot_logins = set()
     page = 1
 
     while True:
@@ -156,12 +181,16 @@ def fetch_prs_since_tag(repo: str, previous_tag: str) -> List[Dict]:
             break
 
         for pr in prs:
+            user = pr.get("user") or {}
+            author = user.get("login") or ""
+            if user.get("type") == "Bot":
+                bot_logins.add(author.lower())
+                continue
             merged_dt = _iso_to_utc(pr.get("merged_at"))
             if merged_dt is None or (tag_dt is not None and merged_dt <= tag_dt):
                 continue
 
             # Filter out automated release PRs
-            author = pr.get("user", {}).get("login", "")
             title = pr.get("title", "")
             if (
                 _is_bot_login(author)
@@ -184,25 +213,22 @@ def fetch_prs_since_tag(repo: str, previous_tag: str) -> List[Dict]:
 
         page += 1
 
-    return pull_requests
+    return pull_requests, bot_logins
 
 
-def logins_from_emails(emails: List[str]) -> set:
+def logins_from_emails(
+    emails: List[str], bot_logins: AbstractSet[str] = frozenset()
+) -> set:
     """Resolve GitHub 'noreply' commit emails to their login (original case
     preserved), skipping bots, GitHub's ``web-flow`` merge author, and any
     private/non-noreply address that can't be mapped to a login offline."""
     logins: Dict[str, str] = {}  # lower-case login -> first-seen canonical case
     for email in emails:
-        email = email.strip()
-        if not email or "@" not in email:
-            continue
-        if any(marker in email.lower() for marker in _BOT_EMAIL_MARKERS):
-            continue
-        m = _NOREPLY_EMAIL.match(email)
+        m = _NOREPLY_EMAIL.match(email.strip())
         if not m:
             continue
         login = m.group(1)
-        if login.lower() == "web-flow" or _is_bot_login(login):
+        if _is_bot_login(login) or login.lower() in bot_logins:
             continue
         logins.setdefault(login.lower(), login)
     return set(logins.values())
@@ -210,6 +236,7 @@ def logins_from_emails(emails: List[str]) -> set:
 
 def parse_commit_contributors(
     git_log_text: str,
+    bot_logins: AbstractSet[str] = frozenset(),
 ) -> tuple[set[str], Dict[str, set[str]]]:
     """Keep all contributors for thanks, and only explicit co-authors for points."""
     emails = []
@@ -219,19 +246,21 @@ def parse_commit_contributors(
             continue
         sha, author, body = record.split("\n", 2)
         trailers = [
-            m.group(1).strip()
+            m.group(2).strip()
             for line in body.splitlines()
             if (m := _COAUTHOR_TRAILER.match(line))
+            and not m.group(1).rstrip().lower().endswith("[bot]")
         ]
         emails.append(author)
         emails.extend(trailers)
-        if logins := logins_from_emails(trailers):
+        if logins := logins_from_emails(trailers, bot_logins):
             coauthors[sha] = logins
-    return logins_from_emails(emails), coauthors
+    return logins_from_emails(emails, bot_logins), coauthors
 
 
 def fetch_commit_contributors(
     previous_tag: Optional[str],
+    bot_logins: AbstractSet[str] = frozenset(),
 ) -> tuple[set[str], Dict[str, set[str]]]:
     if not previous_tag:
         return set(), {}
@@ -243,7 +272,7 @@ def fetch_commit_contributors(
     except Exception as e:
         print(f"Warning: could not read commit contributors from git history: {e}")
         return set(), {}
-    return parse_commit_contributors(raw)
+    return parse_commit_contributors(raw, bot_logins)
 
 
 def coauthors_by_pr(
@@ -309,7 +338,7 @@ def update_contributors(logins):
     new_found = False
 
     for login in sorted(logins):
-        if not login or login.lower() in existing or _is_bot_login(login):
+        if _is_bot_login(login) or login.lower() in existing:
             continue
         print(f"Adding new contributor: {login}")
         data["contributors"].append(
@@ -355,7 +384,7 @@ def generate_changelogs(
 
     # Score by case-insensitive login. Branch-only contributors are still
     # thanked, even when none of their commits belongs to a listed PR.
-    names = {u.lower(): u for u in extra_contributors or ()}
+    names = {u.lower(): u for u in extra_contributors or () if not _is_bot_login(u)}
     points = Counter()
     coauthors = coauthors or {}
 
@@ -366,10 +395,14 @@ def generate_changelogs(
 
         login = pr["user"]["login"]
         collaborators = coauthors.get(pr["number"], ())
-        points.update(_pr_credits(pr["title"], login, collaborators))
+        credits = _pr_credits(pr["title"], login, collaborators)
+        if not credits or pr["user"].get("type") == "Bot":
+            continue
+        points.update(credits)
         names[login.lower()] = login
         for user in collaborators:
-            names.setdefault(user.lower(), user)
+            if user.lower() in credits:
+                names.setdefault(user.lower(), user)
         nick_data = nicknames.get(login, {})
 
         # App Entry (needs explicit markdown links)
@@ -473,8 +506,9 @@ def main():
     print(f"Previous tag: {prev_tag}")
 
     prs = []
+    bot_logins = set()
     if prev_tag:
-        prs = fetch_prs_since_tag(args.repo, prev_tag)
+        prs, bot_logins = fetch_prs_since_tag(args.repo, prev_tag)
     else:
         print("No previous tag found, skipping PR fetch.")
 
@@ -490,7 +524,9 @@ def main():
                 }
 
     # Acknowledge all contributors, but score only the ones tied to listed PRs.
-    commit_contributors, coauthors_by_commit = fetch_commit_contributors(prev_tag)
+    commit_contributors, coauthors_by_commit = fetch_commit_contributors(
+        prev_tag, bot_logins
+    )
     coauthors = coauthors_by_pr(args.repo, prs, coauthors_by_commit)
     if commit_contributors:
         print(
