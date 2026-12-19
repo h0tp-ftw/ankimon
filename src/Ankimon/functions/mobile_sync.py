@@ -3191,10 +3191,11 @@ def _calculate_mobile_reward(
     if remove_cap:
         xp += xp_gained
         level_cap = None
-    elif level != 100:
+    elif level < 100:
         xp += xp_gained
         level_cap = 100
     else:
+        # At (or, with the cap switched back on, above) the cap: nothing to add.
         level_cap = 100
 
     messages, learned, pending = [], [], []
@@ -3243,6 +3244,12 @@ def _calculate_mobile_reward(
                 elif new_attack not in attacks and new_attack not in pending:
                     pending.append(new_attack)
             pkmndata["attacks"] = attacks
+
+    # A Pokémon at the level cap holds no XP: drop what is stored and what is
+    # left over from reaching it, so the XP bar and later rewards never build
+    # on it (#1047).
+    if level_cap is not None and level >= level_cap:
+        xp = 0
 
     pkmndata["level"] = level
     pkmndata["xp"] = xp

@@ -138,19 +138,21 @@ def test_save_main_pokemon_progress_caps_at_10_levelups():
     from Ankimon.services import services
 
     services.settings = settings
-    services.db = _FakeRewardDB({
-        "individual_id": "iid",
-        "growth_rate": "erratic",
-        "name": "Feebas",
-        "attacks": ["Tackle"],
-        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
-        "held_item": None,
-        "pokemon_defeated": 0,
-        "stats": {},
-        "level": 52,
-        "xp": 0,
-        "friendship": 300,
-    })
+    services.db = _FakeRewardDB(
+        {
+            "individual_id": "iid",
+            "growth_rate": "erratic",
+            "name": "Feebas",
+            "attacks": ["Tackle"],
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "held_item": None,
+            "pokemon_defeated": 0,
+            "stats": {},
+            "level": 52,
+            "xp": 0,
+            "friendship": 300,
+        }
+    )
     services.logger = mock.MagicMock()
 
     # Let's mock checks and other functions that are not related to level up math
@@ -305,3 +307,209 @@ def test_mobile_sync_gain_exp_caps_at_10_levelups():
             pf.get_levelup_move_for_pokemon = orig_move
         else:
             delattr(pf, "get_levelup_move_for_pokemon")
+
+
+# --- Level cap: a Pokémon at the cap holds no XP (#1047) -------------------
+
+
+def _cap_settings(remove_cap):
+    settings = mock.MagicMock()
+    settings.get = lambda k, d=None: {
+        "misc.remove_level_cap": remove_cap,
+        "gui.pop_up_dialog_message_on_defeat": False,
+        "gui.hud_styling": False,
+        "gui.reviewer_text_message_box": False,
+        "gui.reviewer_text_message_box_time": 4,
+        "evolution.friendship_time_enabled": False,
+    }.get(k, d)
+    return settings
+
+
+def _reward_record(level, xp, **extra):
+    record = {
+        "individual_id": "iid",
+        "id": 349,
+        "name": "Feebas",
+        "growth_rate": "medium-fast",
+        "level": level,
+        "xp": xp,
+        "attacks": ["Tackle"],
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        "base_stats": {"hp": 20, "atk": 15, "def": 20, "spa": 10, "spd": 55, "spe": 80},
+        "nature": "serious",
+        "held_item": None,
+        "friendship": 0,
+        "pokemon_defeated": 0,
+    }
+    record.update(extra)
+    return record
+
+
+@pytest.fixture
+def no_levelup_moves(monkeypatch):
+    from Ankimon.functions import pokemon_functions as pf
+
+    monkeypatch.setattr(
+        pf, "get_levelup_move_for_pokemon", lambda *a, **k: [], raising=False
+    )
+
+
+@pytest.mark.parametrize("xp_share", [False, True])
+def test_reward_at_cap_clears_stored_xp(no_levelup_moves, xp_share):
+    """A level-100 Pokémon keeps no XP: none is added and stored XP is dropped."""
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+
+    record = _reward_record(100, 5000)
+    _calculate_mobile_reward(
+        record, 1000, {}, _cap_settings(False), 1, xp_share=xp_share
+    )
+    assert record["level"] == 100
+    assert record["xp"] == 0
+    assert record["friendship"] > 0  # friendship is not part of the cap
+
+
+def test_reward_reaching_cap_discards_leftover_xp(no_levelup_moves):
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+    from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+    to_100 = int(find_experience_for_level("medium-fast", 99, False))
+    record = _reward_record(99, to_100 - 10)
+    _calculate_mobile_reward(record, 5000, {}, _cap_settings(False), 1, xp_share=False)
+    assert record["level"] == 100
+    assert record["xp"] == 0
+
+
+def test_reward_above_cap_does_not_accumulate(no_levelup_moves):
+    """Turning the cap back on freezes a level-105 Pokémon's XP as well."""
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+
+    record = _reward_record(105, 10)
+    _calculate_mobile_reward(record, 1000, {}, _cap_settings(False), 1, xp_share=False)
+    assert record["level"] == 105
+    assert record["xp"] == 0
+
+
+def test_reward_without_cap_still_accumulates_past_100(no_levelup_moves):
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+
+    record = _reward_record(100, 0)
+    _calculate_mobile_reward(record, 1000, {}, _cap_settings(True), 1, xp_share=False)
+    assert record["level"] == 100
+    assert record["xp"] == 1000
+
+
+class _XPShareDB:
+    """The reward API _grant_xp_to_pokemon uses, over one stored record."""
+
+    def __init__(self, record):
+        self.record = record
+
+    def identity_token(self):
+        return ("fake",)
+
+    def get_pokemon(self, individual_id):
+        return self.record
+
+    def _derived_max_hp(self, record):
+        return None
+
+    def pokemon_reward_transaction(self, individual_id, *, expected_db_identity=None):
+        import contextlib
+
+        @contextlib.contextmanager
+        def transaction():
+            yield self.record
+
+        return transaction()
+
+
+def _grant(monkeypatch, record, exp, remove_cap=False):
+    from Ankimon.functions import trainer_functions as tf
+    from Ankimon.services import services
+
+    monkeypatch.setattr(services, "db", _XPShareDB(record), raising=False)
+    monkeypatch.setattr(
+        tf, "check_evolution_for_pokemon", mock.MagicMock(return_value=None)
+    )
+    monkeypatch.setattr(tf, "_learn_levelup_moves", mock.MagicMock())
+    logger = mock.MagicMock()
+    assert tf._grant_xp_to_pokemon(logger, _cap_settings(remove_cap), None, "iid", exp)
+    return " ".join(str(c.args[1]) for c in logger.log.call_args_list)
+
+
+def test_xp_share_at_cap_clears_stored_xp(monkeypatch):
+    """The live bug: a level-100 XP Share recipient kept filling its XP bar."""
+    record = _reward_record(100, 500, held_item="lucky-egg")
+    log = _grant(monkeypatch, record, 1000)
+    assert record["level"] == 100
+    assert record["xp"] == 0
+    assert record["friendship"] > 0
+    assert "Lucky Egg" not in log
+
+
+def test_xp_share_reaching_cap_discards_leftover_xp(monkeypatch):
+    from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+    to_100 = int(find_experience_for_level("medium-fast", 99, False))
+    record = _reward_record(99, to_100 - 10)
+    log = _grant(monkeypatch, record, 5000)
+    assert record["level"] == 100
+    assert record["xp"] == 0
+    assert "XP 4990" not in log  # the discarded remainder is not reported
+
+
+def test_xp_share_without_cap_still_accumulates_past_100(monkeypatch):
+    record = _reward_record(100, 500)
+    _grant(monkeypatch, record, 1000, remove_cap=True)
+    assert record["level"] == 100
+    assert record["xp"] == 1500
+
+
+def test_defeat_at_cap_reports_no_xp(monkeypatch, no_levelup_moves):
+    """No 'gained XP / needed for next level' message for a capped Pokémon."""
+    from Ankimon.functions import encounter_functions as ef
+    from Ankimon.services import services
+
+    settings = _cap_settings(False)
+    monkeypatch.setattr(ef, "settings_obj", settings, raising=False)
+    monkeypatch.setattr(ef, "translator", mock.MagicMock(), raising=False)
+    monkeypatch.setattr(ef, "tooltipWithColour", mock.MagicMock(), raising=False)
+    monkeypatch.setattr(
+        ef, "check_evolution_for_pokemon", mock.MagicMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        ef, "check_friendship_evolution_for_pokemon", mock.MagicMock(return_value=None)
+    )
+    monkeypatch.setattr(services, "settings", settings, raising=False)
+    monkeypatch.setattr(services, "logger", mock.MagicMock(), raising=False)
+    monkeypatch.setattr(
+        services, "db", _FakeRewardDB(_reward_record(100, 700)), raising=False
+    )
+    main = types.SimpleNamespace(
+        name="Feebas",
+        growth_rate="medium-fast",
+        level=100,
+        xp=700,
+        individual_id="iid",
+        id=349,
+        everstone=False,
+        friendship=0,
+        stats={},
+        ev={"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+        hp=100,
+        max_hp=100,
+        held_item=None,
+        pokemon_defeated=0,
+        evolution_rejected=False,
+        invalidate_cp_cache=lambda: None,
+        update_stats=lambda: None,
+    )
+    enemy = types.SimpleNamespace(ev_yield={})
+
+    level = ef.save_main_pokemon_progress(main, enemy, 1000, {}, mock.MagicMock(), None)
+    assert level == 100
+    assert main.xp == 0
+    assert services.db.record["xp"] == 0
+    keys = [c.args[0] for c in ef.translator.translate.call_args_list if c.args]
+    assert "mainpokemon_gained_xp" not in keys
