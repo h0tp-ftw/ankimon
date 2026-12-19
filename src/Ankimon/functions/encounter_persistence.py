@@ -139,6 +139,10 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+# The battle engine reads all six base stats, and divides by some of them.
+_BASE_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+
 def load_current_encounter(db) -> Optional[dict]:
     """The stored encounter, or None if there is none or it is malformed."""
     if db is None:
@@ -153,10 +157,22 @@ def load_current_encounter(db) -> Optional[dict]:
     # No upper bound: with misc.remove_level_cap, wild levels go past 100.
     if data["level"] < 1:
         return None
-    if not isinstance(data.get("base_stats"), dict):
+    base_stats = data.get("base_stats")
+    if not isinstance(base_stats, dict):
+        return None
+    if not all(_is_int(base_stats.get(s)) and base_stats[s] > 0 for s in _BASE_STATS):
+        return None
+    # The engine only normalises the ability's name, so any string will do.
+    if data.get("ability") is not None and not isinstance(data["ability"], str):
         return None
     # Lazy: the bridge pulls in the whole battle engine.
-    from .ankimon_hooks_to_poke_engine import is_engine_move
+    from .ankimon_hooks_to_poke_engine import is_engine_move, is_engine_type
+
+    types = data.get("type")
+    if not isinstance(types, list) or not types:
+        return None
+    if not all(isinstance(t, str) and is_engine_type(t) for t in types):
+        return None
 
     attacks = data.get("attacks")
     if not isinstance(attacks, list):

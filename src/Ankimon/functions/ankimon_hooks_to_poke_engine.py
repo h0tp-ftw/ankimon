@@ -263,6 +263,13 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     return matches
 
 
+def is_engine_type(type_name: str) -> bool:
+    """Whether the engine knows the type ``type_name`` (it raises on unknown types)."""
+    from ..poke_engine.damage_calculator import pokemon_type_indicies
+
+    return normalize_name(type_name) in pokemon_type_indicies
+
+
 def _no_state_change(*_args):
     return None
 

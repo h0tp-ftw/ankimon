@@ -49,7 +49,7 @@ class Enemy:
     level = 40
     ability = "thick-fat"
     type = ["Normal"]
-    base_stats = {"hp": 160}
+    base_stats = {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}
     attacks = ["body-slam"]
     iv = {"hp": 31}
     ev = {"hp": 0}
@@ -95,6 +95,20 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"attacks": ["body-slam", "not-a-real-move"]},
         {"current_hp": -1},
         {"current_hp": "77"},
+        # Each of these restored, then failed every battle turn (found by
+        # harness/checks/probe_saved_encounter_fuzz.py).
+        {"type": None},
+        {"type": "Normal"},
+        {"type": []},
+        {"type": ["Normal", -7.5]},
+        {"type": ["not-a-type"]},
+        {"ability": 5},
+        {"ability": ["thick-fat"]},
+        {"base_stats": {}},
+        {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110}},
+        {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": {}, "spe": 30}},
+        {"base_stats": {"hp": 0, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
+        {"base_stats": {"hp": True, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
     ],
 )
 def test_malformed_saves_are_ignored(change):
@@ -109,6 +123,25 @@ def test_moves_the_engine_accepts_are_kept(attacks):
     db = FakeDB()
     db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "attacks": attacks}
     assert load_current_encounter(db)["attacks"] == attacks
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"type": ["Water", "Flying"]},
+        {"type": ["fairy"]},
+        {"ability": None},
+        {"ability": "Not A Real Ability"},
+    ],
+)
+def test_types_and_abilities_the_engine_accepts_are_kept(change):
+    # Unknown abilities are harmless to the engine; only the type is looked up.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), **change}
+    loaded = load_current_encounter(db)
+    assert loaded is not None
+    for key, value in change.items():
+        assert loaded[key] == value
 
 
 def test_non_dict_save_is_ignored():
