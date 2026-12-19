@@ -2344,16 +2344,20 @@ def simulate_battle_with_poke_engine(
         if tracking:
             _track_user_move(mutator, main_move_normalized)
         _track_move_outcomes(mutator)
+        me_first_copy = _resolve_me_first_move(
+            state, main_move_normalized, enemy_move_normalized, me_first_copy_source
+        )
+        # Record the attack that ran for successive-hit power and lock-in.
+        # Keep the selection separate for announcements and evolution counters.
         turn_moves = {
-            constants.USER: main_move_normalized,
+            constants.USER: (
+                me_first_copy[constants.ID] if me_first_copy else main_move_normalized
+            ),
             constants.OPPONENT: enemy_move_normalized,
         }
         for side, move_id in turn_moves.items():
             if move_id in ramping_moves.RAMPING_MOVES:
                 _track_move(mutator, side, move_id)
-        me_first_copy = _resolve_me_first_move(
-            state, main_move_normalized, enemy_move_normalized, me_first_copy_source
-        )
         if me_first_copy is None:
             transpose_instructions = get_all_state_instructions(
                 mutator, main_move_normalized, enemy_move_normalized
@@ -2437,7 +2441,9 @@ def simulate_battle_with_poke_engine(
             state_before, state_after, changes=entry_changes
         )
         # After the diff, so the counters never read as a change to report.
-        ramping_moves.record_turn(mutator.state, turn_result)
+        ramping_moves.record_turn(
+            mutator.state, turn_result, user_caller=ME_FIRST if me_first_copy else None
+        )
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp

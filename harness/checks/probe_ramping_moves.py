@@ -277,6 +277,44 @@ class RollingLockIn(unittest.TestCase):
                 self.assertEqual([self.play("tackle") for _ in range(4)], [move] * 4)
                 self.assertEqual(self.play("tackle"), "tackle")
 
+    def start_copying(self, move):
+        # Good answers leave the opponent idle. Only the copied attack can
+        # advance the streak, and the player knows only Me First and Tackle.
+        self.driver = start(
+            {"species": "Lucario", "level": 50, "moves": ["mefirst", "tackle"]},
+            {"species": "Snorlax", "level": 100, "moves": [move]},
+            **{"controls.allow_to_choose_moves": True},
+        )
+
+    def test_me_first_builds_power_on_successive_copies(self):
+        for move in ("echoedvoice", "furycutter"):
+            with self.subTest(move):
+                self.start_copying(move)
+                damage = []
+                for _ in range(2):
+                    self.driver.set_move("mefirst")
+                    turn = self.review()
+                    self.assertEqual(turn["user_move"], "mefirst")
+                    self.assertEqual(turn["enemy_move"], "splash")
+                    damage.append(turn["dmg_to_enemy"])
+                self.assertGreater(damage[0], 0)
+                self.assertGreater(damage[1], damage[0])
+
+    def test_me_first_forces_four_follow_up_rolls(self):
+        for move in ("rollout", "iceball"):
+            with self.subTest(move):
+                self.start_copying(move)
+                self.assertEqual(self.play("mefirst"), "mefirst")
+                self.assertEqual([self.play("tackle") for _ in range(4)], [move] * 4)
+                self.assertEqual(self.play("tackle"), "tackle")
+
+    def test_forgetting_me_first_releases_a_copied_roll(self):
+        self.start_copying("rollout")
+        self.play("mefirst")
+        self.assertEqual(self.play("tackle"), "rollout")
+        self.driver.services.main_pokemon.attacks = ["tackle"]
+        self.assertEqual(self.play("tackle"), "tackle")
+
     def test_fury_cutter_does_not_lock(self):
         self.start_rolling("furycutter")
         self.assertEqual(self.play("tackle"), "tackle")
@@ -375,6 +413,15 @@ class MobileLockIn(unittest.TestCase):
 
     def test_both_sides_stay_locked_on_a_wrong_answer(self):
         self.assertEqual(self.moves(0.5), ("rollout", "rollout"))
+
+    def test_me_first_locks_the_player_when_copying_a_real_attack(self):
+        # Use the faster battler as the companion so Me First goes first.
+        self.main, self.enemy = self.enemy, self.main
+        self.main.attacks = ["mefirst", "tackle"]
+        self.state, self.reset = None, 1
+        self.play("mefirst", "rollout")
+        self.assertEqual(self.moves(0.5), ("rollout", "rollout"))
+        self.assertEqual(self.moves(1.0), ("rollout", "tackle"))
 
     def test_a_correct_answer_releases_only_the_wild_pokemon(self):
         self.assertEqual(self.moves(1.0), ("rollout", "tackle"))
