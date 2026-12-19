@@ -17,7 +17,7 @@ class MobileSyncBusy(RuntimeError):
 
 
 @contextmanager
-def mobile_sync_guard():
+def mobile_sync_guard(*, wait=True):
     """Serialize mobile work without making the GUI wait for a worker.
 
     Bulk replay can pause until the user resumes it. Waiting for its lock on
@@ -25,7 +25,7 @@ def mobile_sync_guard():
     Workers may wait normally; GUI callers must retry or display a busy result.
     """
     on_gui_thread = threading.current_thread() is threading.main_thread()
-    if not _mobile_sync_lock.acquire(blocking=not on_gui_thread):
+    if not _mobile_sync_lock.acquire(blocking=wait and not on_gui_thread):
         raise MobileSyncBusy(
             "Mobile battles are already running. Resume or stop the current "
             "replay, then try again."

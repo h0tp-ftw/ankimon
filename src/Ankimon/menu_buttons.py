@@ -289,11 +289,22 @@ def create_menu_actions(
     backup_manager_action.triggered.connect(lambda: _open_shell_at("backup_manager"))
     game_menu.addAction(backup_manager_action)
 
-    # Manual save transfer. This is the supported way to move a save between
-    # computers now that the automatic AnkiWeb file-sync is gone; before this
-    # there was no way to do it in either direction (the Backup Manager only
-    # ever wrote to a fixed path it chose itself). Kept next to Backup Manager
-    # rather than split across menus — they are the same kind of operation.
+    def open_save_sync():
+        from .services import services
+
+        session = getattr(services, "_save_sync", None)
+        if session:
+            session.menu()
+        else:
+            services.ui.warn(
+                "Open a profile with Anki media sync support to use AnkiSync."
+            )
+
+    sync_action = QAction("AnkiSync…", mw)
+    sync_action.setMenuRole(QAction.MenuRole.NoRole)
+    sync_action.triggered.connect(open_save_sync)
+    game_menu.addAction(sync_action)
+
     export_save_action = QAction("Export Save File…", mw)
     export_save_action.setMenuRole(QAction.MenuRole.NoRole)
     export_save_action.triggered.connect(lambda: export_save(mw))

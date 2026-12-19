@@ -86,6 +86,13 @@ def save_current_encounter(db, pokemon) -> bool:
     return True
 
 
+def live_encounter(db, pokemon) -> Optional[dict]:
+    """Freeze the active encounter for a close or sync, excluding placeholders."""
+    if db is None or _owner != _owner_key(db) or not getattr(pokemon, "name", None):
+        return None
+    return encounter_to_dict(pokemon)
+
+
 def save_encounter_on_close(db, pokemon) -> bool:
     """Store the live encounter's HP on profile close.
 
@@ -93,9 +100,11 @@ def save_encounter_on_close(db, pokemon) -> bool:
     if startup stopped early (missing assets, say), the live enemy is the
     placeholder and the saved encounter must be left as it is.
     """
-    if db is None or _owner != _owner_key(db):
+    data = live_encounter(db, pokemon)
+    if data is None:
         return False
-    return save_current_encounter(db, pokemon)
+    db.set_user_data(ENCOUNTER_KEY, data)
+    return True
 
 
 def _is_int(value: Any) -> bool:

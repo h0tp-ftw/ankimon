@@ -1,37 +1,8 @@
-"""Mobile-review sync hook, plus the save-file primitives that outlived the
-removed AnkiWeb file-sync.
+"""Mobile/web review replay and the legacy save transfer primitives.
 
-Two unrelated things used to live in this module under the shared word "sync":
-
-* **Mobile/web review replay** — turns reviews done on AnkiDroid/AnkiMobile into
-  battles. It rides Anki's own AnkiWeb COLLECTION sync, reads ``revlog`` from the
-  already-synced collection, and is registered by ``setup_ankimon_sync_hooks``
-  below. **This still works exactly as before and is untouched.**
-
-* **AnkiWeb save-file sync** — copied ``user_files/ankimon.db`` into
-  ``collection.media`` so Anki's MEDIA sync would carry it between devices, and
-  decided which side was newer by comparing filesystem mtimes. **This has been
-  removed**, because the comparison could never work:
-
-  - Anki's media protocol transmits ``{fname, usn, sha1}`` and no timestamp. On
-    download, ``add_file_from_ankiweb`` stamps the file with the LOCAL clock
-    (``let mtime = mtime_as_i64(path)?;``), so the mtime being compared was
-    "when this arrived here", never "when this was authored". Two machines'
-    clocks are unrelated anyway.
-  - When a media file differs on both sides, Anki resolves it silently in the
-    server's favour (``determine_required_change``: ``// differs from server,
-    favour server`` → ``RequiredChange::Download``) with no hook an add-on can
-    use to veto or even observe it.
-  - The import half was registered on ``gui_hooks.sync_did_finish``, which aqt
-    fires from ``on_collection_sync_finished`` while the Rust media sync is
-    still running — so it read the media file from BEFORE the download, every
-    time.
-
-  Successive attempts to tune that comparison (#529, #627, #747, #717, #794)
-  could not have converged, because the quantity being compared does not carry
-  the information the comparison needs. Users get an explicit
-  ``Export save…`` / ``Import save…`` pair instead — see
-  ``pyobj/save_transfer.py``, which reuses the primitives kept below.
+The mutable AnkiWeb database copy was retired in #797. Paired save sync
+(pyobj/ankiweb_sync.py) defers review detection until it has inspected media.
+Unpaired profiles continue to use the collection hook alone (#586).
 """
 
 import base64
@@ -410,7 +381,9 @@ def schedule_mobile_sync(callback, reason):
     call_when_anki_idle(attempt, reason=reason)
 
 
-def setup_ankimon_sync_hooks(settings_obj, logger, *, before_detection=None):
+def setup_ankimon_sync_hooks(
+    settings_obj, logger, *, before_detection=None, save_sync=None
+):
     """Register the post-sync hook that turns mobile/web reviews into battles.
 
     Registered UNCONDITIONALLY (not gated on any setting) so that mobile-review
@@ -422,17 +395,21 @@ def setup_ankimon_sync_hooks(settings_obj, logger, *, before_detection=None):
     #586 fixed. The block inside keeps its own narrower guard and self-gates on
     ``mobile.enabled``.
 
-    This function used to register a SECOND hook, ``sync_will_start``, which
-    staged ``ankimon.db`` into ``collection.media`` for the AnkiWeb file-sync,
-    and a matching import tail on this hook. Both are gone; only mobile-review
-    detection remains. Detection is unaffected by that removal because it reads
-    ``revlog`` from the already-synced collection, never the media folder.
     """
 
-    def on_sync_did_finish():
+    def schedule_reviews():
         # The hook can fire inside Anki's progress event loop while its
         # collection worker is still active. Defer collection reads until idle.
         schedule_mobile_sync(process_reviews, "mobile reviews after sync")
+
+    def on_sync_did_finish():
+        if save_sync and save_sync.active():
+            save_sync.scan()
+        else:
+            schedule_reviews()
+
+    if save_sync:
+        save_sync.resume_reviews = schedule_reviews
 
     def process_reviews():
         """Detect mobile reviews on the GUI once Anki is idle."""
@@ -493,52 +470,32 @@ def setup_ankimon_sync_hooks(settings_obj, logger, *, before_detection=None):
                 with mobile_sync_guard():
                     original_db_name = db.db_path.name
                     desktop_ids = get_desktop_session_revlog_ids(col)
-                    try:
-                        # 1. Queue to ankimon.db
-                        if db.db_path.name != "ankimon.db":
-                            db.switch_database("ankimon.db")
+
+                    def enqueue(path):
+                        # An inactive paired save has not inspected its own
+                        # revisions yet. Do not advance its ledger behind it.
+                        if db.db_path.name != path.name:
+                            if save_sync and save_sync.paired(path):
+                                return 0
+                            db.switch_database(path.name)
                         rebase_after_import(db, col)
-                        watermark_normal = db.get_mobile_watermark()
-                        all_mobile_normal = detect_mobile_reviews(
-                            col, watermark_normal, desktop_ids
-                        )
-                        if all_mobile_normal:
-                            all_mobile_normal = _cap_mobile(all_mobile_normal)
-                            newly_queued_normal = db.queue_mobile_battles(
-                                all_mobile_normal
-                            )
-                            db.set_mobile_watermark(
-                                max(r["id"] for r in all_mobile_normal)
-                            )
-
-                        max_revlog_id = col.db.scalar("SELECT MAX(id) FROM revlog")
+                        watermark = db.get_mobile_watermark()
+                        reviews = detect_mobile_reviews(col, watermark, desktop_ids)
+                        count = 0
+                        if reviews:
+                            reviews = _cap_mobile(reviews)
+                            count = db.queue_mobile_battles(reviews)
+                            db.set_mobile_watermark(max(r["id"] for r in reviews))
                         if isinstance(max_revlog_id, (int, float)):
-                            current_watermark = db.get_mobile_watermark()
-                            if max_revlog_id > current_watermark:
+                            if max_revlog_id > db.get_mobile_watermark():
                                 db.set_mobile_watermark(max_revlog_id)
+                        return count
 
-                        # 2. Queue to ankimonDEV.db if present
+                    try:
+                        max_revlog_id = col.db.scalar("SELECT MAX(id) FROM revlog")
+                        newly_queued_normal = enqueue(user_path / "ankimon.db")
                         if dev_db_path.is_file():
-                            if db.db_path.name != "ankimonDEV.db":
-                                db.switch_database("ankimonDEV.db")
-                            rebase_after_import(db, col)
-                            watermark_dev = db.get_mobile_watermark()
-                            all_mobile_dev = detect_mobile_reviews(
-                                col, watermark_dev, desktop_ids
-                            )
-                            if all_mobile_dev:
-                                all_mobile_dev = _cap_mobile(all_mobile_dev)
-                                newly_queued_dev = db.queue_mobile_battles(
-                                    all_mobile_dev
-                                )
-                                db.set_mobile_watermark(
-                                    max(r["id"] for r in all_mobile_dev)
-                                )
-
-                            if isinstance(max_revlog_id, (int, float)):
-                                current_watermark = db.get_mobile_watermark()
-                                if max_revlog_id > current_watermark:
-                                    db.set_mobile_watermark(max_revlog_id)
+                            newly_queued_dev = enqueue(dev_db_path)
                     finally:
                         if db.db_path.name != original_db_name:
                             db.switch_database(original_db_name)
@@ -569,7 +526,11 @@ def setup_ankimon_sync_hooks(settings_obj, logger, *, before_detection=None):
                         "mobile.resolution_mode", "manual"
                     )
 
-                    if resolution_mode == "auto":
+                    # A peer's revlog rows can arrive before its media. Until
+                    # its ledger arrives they look identical to phone reviews.
+                    if resolution_mode == "auto" and not (
+                        save_sync and save_sync.active()
+                    ):
                         try:
                             from ..ankimon_items_web.shop_obj import MobileBridge
 
