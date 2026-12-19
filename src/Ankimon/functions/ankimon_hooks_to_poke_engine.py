@@ -1953,6 +1953,31 @@ def sync_active_pokemon_hp(state, main_pokemon):
     return True
 
 
+def round_interrupts_status_rest(battle_info):
+    """Whether a round damaged the player's Pokémon or ended its status.
+
+    Either restarts its rest toward a status cure, even when the round ends
+    with the Pokémon back at full HP (healed) or asleep again (re-applied).
+    """
+    instructions = (
+        battle_info.get("instructions") if isinstance(battle_info, dict) else None
+    )
+    for instr in instructions or ():
+        if not isinstance(instr, (list, tuple)) or len(instr) < 2:
+            continue
+        if instr[1] != constants.USER:
+            continue
+        if instr[0] == constants.MUTATOR_REMOVE_STATUS:
+            return True
+        if instr[0] == constants.MUTATOR_DAMAGE:
+            try:
+                if len(instr) >= 3 and float(instr[2]) > 0:
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
 def clear_active_pokemon_status(state, main_pokemon):
     """Cure the lasting status of this individual's ongoing battle, if any."""
     individual_id = getattr(main_pokemon, "individual_id", None)

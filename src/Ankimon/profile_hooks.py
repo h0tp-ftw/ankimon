@@ -26,6 +26,7 @@ from .functions.encounter_functions import (
     clear_auto_battle_override,
 )
 from .utils import clear_utils_caches
+from .pyobj.pokemon_obj import clear_session_statuses
 
 # Cache-clear-on-close (F20): the pokedex / learnset / encounter in-memory
 # caches live for the whole Python process, so without this a profile switch
@@ -59,6 +60,9 @@ def _on_profile_close():
         clear_encounter_cache()
         clear_auto_battle_override()
         clear_utils_caches()
+        # Benched statuses and their rest clocks are keyed by individual only:
+        # none may cross into the next profile's save.
+        clear_session_statuses()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
 

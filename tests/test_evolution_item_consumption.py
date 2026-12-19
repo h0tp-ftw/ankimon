@@ -938,7 +938,8 @@ def test_evolve_pokemon_tells_calculate_hp_the_evolved_species():
 
 @pytest.mark.parametrize("item_name", [None, "fire-stone"])
 def test_evolution_fully_heals_to_the_new_max_hp(item_name):
-    """Evolving restores current HP to the evolved form's max HP (#975).
+    """Evolving restores current HP to the evolved form's max HP (#975),
+    and cures its status.
 
     Covers both the level-up save path and the atomic item-evolution path,
     and checks the legacy duplicate ``hp`` field is not written back.
@@ -987,6 +988,11 @@ def test_evolution_fully_heals_to_the_new_max_hp(item_name):
         assert evolved["current_hp"] == 100
         assert "hp" not in evolved
         assert evolved["battle_status"] == "fighting"
+        # A benched Pokémon's lasting status is cured too, or switching it
+        # back in would restore it (PR #1150 review).
+        sys.modules[
+            "Ankimon.pyobj.pokemon_obj"
+        ].cure_benched_status.assert_called_with("some-uuid")
     finally:
         patch.stopall()
 

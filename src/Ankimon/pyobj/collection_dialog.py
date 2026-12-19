@@ -141,7 +141,7 @@ def MainPokemon(
     # The constructor below starts healthy, so carry the status over: the
     # active Pokémon keeps its own, and an incoming one brings back the lasting
     # status it took to the bench.
-    from ..pyobj.pokemon_obj import bench_status, benched_status
+    from ..pyobj.pokemon_obj import bench_outgoing, benched_status
 
     if same_individual:
         incoming_status = main_pokemon.battle_status
@@ -219,8 +219,9 @@ def MainPokemon(
 
     _cancel_main_faint_deferral()
     if not same_individual:
-        # The outgoing Pokémon takes its lasting status to the bench.
-        bench_status(outgoing_id, getattr(main_pokemon, "battle_status", None))
+        # The outgoing Pokémon takes its lasting status to the bench (unless
+        # Natural Cure or the classic swap rule ends it).
+        bench_outgoing(main_pokemon)
     main_pokemon.__dict__.update(new_main_pokemon.__dict__)
     if str(outgoing_id) != str(pokemon_data.get("individual_id")):
         # Swapping straight back returns to a battle that kept the old HP.

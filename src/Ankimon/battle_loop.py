@@ -32,6 +32,7 @@ from .utils import (
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
     clear_active_pokemon_status,
+    round_interrupts_status_rest,
     locked_in_moves,
     pending_two_turn_moves,
     sample_me_first_copy_source,
@@ -133,6 +134,27 @@ def publish_active_hp(main_pokemon):
     except Exception as error:
         if logger is not None:
             logger.log("warning", f"Could not publish the active Pokemon's HP: {error}")
+        return False
+
+
+def publish_active_status(main_pokemon):
+    """Cure the engine's status for this individual if it no longer has one.
+
+    For a status cured outside a battle round (rest credited while reloading
+    the active Pokemon): the next round would otherwise continue the snapshot
+    that still has it.
+    """
+    from .pyobj.pokemon_obj import is_lasting_status
+
+    try:
+        if is_lasting_status(getattr(main_pokemon, "battle_status", None)):
+            return False
+        return clear_active_pokemon_status(_state.new_state, main_pokemon)
+    except Exception as error:
+        if logger is not None:
+            logger.log(
+                "warning", f"Could not publish the active Pokemon's status: {error}"
+            )
         return False
 
 
@@ -625,6 +647,13 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
+            if round_interrupts_status_rest(battle_info):
+                # Rest counts from the last hit or the end of the last status,
+                # even if the round healed it back to full or put it back to
+                # sleep.
+                from .pyobj.pokemon_obj import restart_status_rest
+
+                restart_status_rest(getattr(main_pokemon, "individual_id", None))
             # A status that landed this round starts resting toward a cure.
             _rest_active_status(main_pokemon, s.new_state)
 

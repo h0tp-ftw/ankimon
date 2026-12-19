@@ -3,7 +3,7 @@
 Pins the two contracts of the ported scaffolding without Qt:
 
 * ``_on_profile_close()`` drops the three in-memory performance caches
-  (pokedex / learnset / encounter) and never lets an exception escape onto
+  (pokedex / learnset / encounter), and the session's benched statuses, and never lets an exception escape onto
   Anki's ``profile_will_close`` hook chain.
 * The close handler is registered *idempotently*. Its registration record
   lives on the services registry, so neither a second ``register_profile_hooks``
@@ -70,6 +70,7 @@ def _exec_profile_hooks(monkeypatch, gui_hooks):
     clear_auto_battle = MagicMock(name="clear_auto_battle_override")
     warm_evolution = MagicMock(name="warm_evolution_caches", return_value=507)
     clear_utils = MagicMock(name="clear_utils_caches")
+    clear_statuses = MagicMock(name="clear_session_statuses")
 
     monkeypatch.setitem(
         sys.modules,
@@ -163,6 +164,14 @@ def _exec_profile_hooks(monkeypatch, gui_hooks):
         ),
     )
 
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.pyobj.pokemon_obj",
+        _stub_module(
+            "Ankimon.pyobj.pokemon_obj", clear_session_statuses=clear_statuses
+        ),
+    )
+
     spec = importlib.util.spec_from_file_location(
         "Ankimon.profile_hooks", _src / "Ankimon" / "profile_hooks.py"
     )
@@ -175,6 +184,7 @@ def _exec_profile_hooks(monkeypatch, gui_hooks):
         clear_encounter,
         clear_auto_battle,
         clear_utils,
+        clear_statuses,
     )
     profile_hooks._warm = warm_evolution
     return profile_hooks

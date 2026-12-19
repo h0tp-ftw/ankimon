@@ -28,6 +28,11 @@ _LASTING_STATUSES = frozenset({"brn", "frz", "par", "psn", "tox", "slp"})
 _benched_statuses = {}
 
 
+def is_lasting_status(status):
+    """Whether ``status`` stays with a Pokémon through a switch."""
+    return str(status or "").strip().lower() in _LASTING_STATUSES
+
+
 def _bench_key(individual_id):
     return None if individual_id is None else str(individual_id)
 
@@ -50,6 +55,41 @@ def benched_status(individual_id):
     return _benched_statuses.get(_bench_key(individual_id), "fighting")
 
 
+def status_on_leaving(pokemon):
+    """The status ``pokemon`` takes to the bench as it switches out.
+
+    Natural Cure ends a status on switching out, as in the games, and so does
+    the classic swap rule (battle.heal_on_swap), which fully heals the Pokémon
+    leaving as well as the one arriving.
+    """
+    status = getattr(pokemon, "battle_status", None)
+    ability = str(getattr(pokemon, "ability", "") or "")
+    if ability.lower().replace(" ", "").replace("-", "") == "naturalcure":
+        return "fighting"
+    from ..functions.hp_recovery import swap_heals
+
+    if swap_heals(getattr(services, "settings", None)):
+        return "fighting"
+    return status
+
+
+def bench_outgoing(pokemon):
+    """Send ``pokemon``'s lasting status (if it keeps one) to the bench."""
+    bench_status(
+        getattr(pokemon, "individual_id", None), status_on_leaving(pokemon)
+    )
+
+
+def clear_session_statuses():
+    """Forget every benched status and rest clock (the profile is closing).
+
+    Both maps are keyed by individual only, so they must not outlive the save
+    their Pokémon belong to.
+    """
+    _benched_statuses.clear()
+    _status_rest_since.clear()
+
+
 # Rest toward curing a lasting status, for this session: individual ->
 # (status, when it began resting at full HP with that status). Kept here, not
 # in the save, because the status itself is not saved. The clock runs on the
@@ -62,6 +102,15 @@ def cure_benched_status(individual_id):
     key = _bench_key(individual_id)
     _benched_statuses.pop(key, None)
     _status_rest_since.pop(key, None)
+
+
+def restart_status_rest(individual_id):
+    """Drop ``individual_id``'s rest toward a cure, keeping its status.
+
+    For a battle round that damaged it or ended its status: rest toward a
+    cure counts only from the last time either happened.
+    """
+    _status_rest_since.pop(_bench_key(individual_id), None)
 
 
 def settle_status_rest(now):
@@ -710,7 +759,7 @@ class PokemonObject:
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
-            bench_status(outgoing_id, getattr(self, "battle_status", None))
+            bench_outgoing(self)
             if "battle_status" not in kwargs:
                 # Read, not taken: the auto-switch loads candidates it may not
                 # switch to. An entry is rewritten whenever its Pokémon leaves.

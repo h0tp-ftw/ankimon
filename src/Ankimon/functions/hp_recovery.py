@@ -187,6 +187,9 @@ def credit_rest(db, pokemon_data, logger=None, settings=None):
                     from ..pyobj.pokemon_obj import cure_benched_status
 
                     cure_benched_status(individual_id)
+                    # Say so in the record too: reloading the active Pokémon
+                    # keeps its live status unless the record names one.
+                    rested["battle_status"] = "fighting"
                 return rested
     except Exception as exc:
         if logger is not None:

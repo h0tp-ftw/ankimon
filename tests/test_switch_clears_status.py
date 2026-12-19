@@ -199,3 +199,105 @@ def test_rest_that_heals_a_benched_pokemon_to_full_cures_its_status(real):
     credit_rest(RestDB(_row("a")), _row("a"))
     main.update_stats(**_row("a"))
     assert main.battle_status == "fighting"
+
+
+# --- PR #1150 review ---------------------------------------------------------
+
+
+class _Settings:
+    def __init__(self, **values):
+        self.values = values
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+
+def test_natural_cure_leaves_its_status_behind(real):
+    main = real.PokemonObject(**{**_row("blissey"), "ability": "Natural Cure"})
+    main.battle_status = "psn"
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    main.update_stats(**{**_row("blissey"), "ability": "Natural Cure"})
+    assert main.battle_status == "fighting"
+
+
+def test_a_healing_swap_cures_the_pokemon_leaving(real, monkeypatch):
+    """The classic swap rule heals both Pokemon, so the outgoing one is not
+    poisoned when it comes back after the rule is turned off."""
+    services = real.module.services
+    monkeypatch.setattr(
+        services, "settings", _Settings(**{"battle.heal_on_swap": True}), raising=False
+    )
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "psn"
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+
+    services.settings = _Settings(**{"battle.heal_on_swap": False})
+    main.update_stats(**_row("a"))
+    assert main.battle_status == "fighting"
+
+
+def test_closing_the_profile_forgets_every_benched_status(real):
+    rest = real.module.rest_lasting_status
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "par"
+    rest(main, 1000.0)
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    assert real.module._benched_statuses and real.module._status_rest_since
+
+    real.module.clear_session_statuses()
+
+    main.update_stats(**_row("a"))
+    assert main.battle_status == "fighting"
+    assert not real.module._status_rest_since
+
+
+def test_restarting_rest_keeps_the_status_but_drops_its_clock(real):
+    rest = real.module.rest_lasting_status
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "slp"
+    rest(main, 1000.0)
+    # A round that woke it and put it back to sleep restarts the clock.
+    real.module.restart_status_rest("a")
+    assert rest(main, 1000.0 + 8 * HOUR) is False  # restarted now, not at 1000
+    assert main.battle_status == "slp"
+    assert rest(main, 1000.0 + 16 * HOUR) is True
+
+
+def test_rest_that_heals_to_full_marks_the_record_cured(real):
+    """Reloading the active Pokemon keeps its live status unless the record
+    names one, so the cure has to be in the record."""
+    from Ankimon.functions.hp_recovery import credit_rest
+
+    class RestDB:
+        def regenerate_pokemon_hp(self, individual_id, heal=True):
+            return {individual_id: 5}
+
+        def get_pokemon(self, individual_id):
+            return _row("a")
+
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "psn"
+    rested = credit_rest(RestDB(), _row("a"))
+    assert rested["battle_status"] == "fighting"
+    main.update_stats(**rested)  # same individual: a live reload
+    assert main.battle_status == "fighting"
+
+
+@pytest.mark.parametrize(
+    "instructions, interrupts",
+    [
+        ([("damage", "user", 12)], True),
+        ([("remove_status", "user", "slp"), ("apply_status", "user", "slp")], True),
+        ([("damage", "opponent", 12), ("heal", "user", 5)], False),
+        ([("damage", "user", 0)], False),
+        ([], False),
+    ],
+)
+def test_a_round_that_hits_or_wakes_the_player_restarts_status_rest(
+    instructions, interrupts
+):
+    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        round_interrupts_status_rest,
+    )
+
+    assert round_interrupts_status_rest({"instructions": instructions}) is interrupts
