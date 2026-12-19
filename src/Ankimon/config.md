@@ -11,8 +11,8 @@ Use these settings to customize battles, shortcuts, and the reviewer display. Fo
     - `2`: Defeat it automatically so your main Pokémon gains XP.
     - `3` (Catch if uncollected) catches missing Pokémon and defeats duplicates. Selecting this mode reveals **What Counts as Collected?** in Battle settings.
 - `battle.auto_catch_scope` controls how mode `3` checks each exact species or form, including in mobile battle estimates and Resolve All.
-    - **Ankidex history** (`"history"`, default) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
-    - **Current collection (Living Dex)** (`"collection"`) counts only forms you own now. For example, evolve your only Shinx into Luxio and the next Shinx will be caught. Further Shinx count as duplicates while you still own one.
+    - **Current collection (Living Dex)** (`"collection"`, default) counts only forms you own now. For example, evolve your only Shinx into Luxio and the next Shinx will be caught. Further Shinx count as duplicates while you still own one.
+    - **Ankidex history** (`"history"`) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
 
 In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist`, and Pokémon covered by enabled always-auto-catch settings are caught instead.
 

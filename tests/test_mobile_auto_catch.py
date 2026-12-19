@@ -14,9 +14,10 @@ from test_mobile_sync import (
 @pytest.mark.parametrize(
     "mode,scope,catches",
     [
+        (3, None, 1),  # A profile without the new setting uses its current PC.
         (3, "history", 0),
         (3, "collection", 1),
-        (3, "unknown", 0),
+        (3, "unknown", 1),
         (0, "collection", 0),  # Manual mode's mobile fallback still uses history.
         (1, "collection", 2),
         (2, "collection", 0),
@@ -36,10 +37,11 @@ def test_mobile_auto_catch_scope(
         {
             "battle.cards_per_round": 1,
             "battle.automatic_battle": mode,
-            "battle.auto_catch_scope": scope,
             "battle.auto_catch_wishlist": [],
         }
     )
+    if scope is not None:
+        settings.set("battle.auto_catch_scope", scope)
 
     # Snorlax was released. Its history still counts for encounter unlocks
     # even when only the first of two identical encounters should be caught.

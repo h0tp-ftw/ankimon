@@ -1,6 +1,6 @@
 {
-    "battle.automatic_battle": "Choose what happens when a wild Pokémon faints. Select Catch if uncollected to check your Ankidex history or your current collection (Living Dex).",
-    "battle.auto_catch_scope": "Ankidex history counts every form you've ever caught. Current collection lets you catch a form again after you evolve, trade or release your last copy.",
+    "battle.automatic_battle": "Choose what happens when a wild Pokémon faints. Select Catch if uncollected to check your current collection (Living Dex) or your Ankidex history.",
+    "battle.auto_catch_scope": "By default, you can catch a form again after you evolve, trade or release your last copy. Ankidex history counts every form you've ever caught.",
     "battle.smart_battle": "Uses your strongest move and sends out your best team member for each new wild Pokémon. 50% Pokémon and Trainer XP, like Allow Choosing Moves.",
     "battle.team_level_gap": "Smart Battle only: sends out team members within this many levels of your lowest. 0 = off.",
     "battle.auto_catch_wishlist": "List of Pokémon IDs that are always caught when encountered, regardless of other auto-catch settings.",

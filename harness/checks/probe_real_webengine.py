@@ -125,7 +125,7 @@ def _check_auto_catch_scope(page, settings):
             const clean = save.disabled;
             choose(mode, 3);
             const initial = scope.value;
-            choose(scope, 'collection');
+            choose(scope, 'history');
             save.click();
             return {states, clean, initial};
         })()
@@ -134,25 +134,25 @@ def _check_auto_catch_scope(page, settings):
     assert result == {
         "states": [False, False, True, False],
         "clean": True,
-        "initial": "history",
+        "initial": "collection",
     }, result
     assert _wait_for_saved(page)
     config = settings.load_config()
     assert config["battle.automatic_battle"] == 3
-    assert config["battle.auto_catch_scope"] == "collection"
+    assert config["battle.auto_catch_scope"] == "history"
 
     # The legacy window must see the same values and keep unsaved edits local.
     native = get_settings_window()
     native.show_window()
     mode = native.input_widgets["battle.automatic_battle"]
     scope = native.input_widgets["battle.auto_catch_scope"]
-    assert scope.isVisible() and scope.currentData() == "collection"
+    assert scope.isVisible() and scope.currentData() == "history"
     mode.setCurrentIndex(mode.findData(2))
     native.search_bar.setText("Living Dex")
     assert mode.isVisible() and not scope.isVisible()
     assert settings.get("battle.automatic_battle") == 3
     mode.setCurrentIndex(mode.findData(3))
-    assert scope.isVisible() and scope.currentData() == "collection"
+    assert scope.isVisible() and scope.currentData() == "history"
     native.close()
 
 

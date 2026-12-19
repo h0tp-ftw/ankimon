@@ -285,10 +285,10 @@ def get_auto_battle_setting(settings_source=None) -> int:
 
 
 def auto_catch_uses_collection(settings_source) -> bool:
-    """Only an explicit Living Dex choice replaces the default caught history."""
+    """Use current ownership unless the player chose permanent Ankidex history."""
     return (
-        settings_source is not None
-        and settings_source.get("battle.auto_catch_scope") == "collection"
+        settings_source is None
+        or settings_source.get("battle.auto_catch_scope") != "history"
     )
 
 

@@ -311,8 +311,8 @@ SELECT_OPTIONS = {
         {"value": 3, "label": "Catch if uncollected"},
     ],
     "battle.auto_catch_scope": [
-        {"value": "history", "label": "Ankidex history"},
         {"value": "collection", "label": "Current collection (Living Dex)"},
+        {"value": "history", "label": "Ankidex history"},
     ],
     "misc.active_region": ACTIVE_REGION_OPTIONS,
 }

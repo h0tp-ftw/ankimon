@@ -79,10 +79,14 @@ def run_proof():
             expected = {1, 2, 25, 10034, 133}
             assert load_collected_pokemon_ids() == expected
 
-            # The startup/battle set predates the trade. Catch-if-uncollected
-            # must consult durable history, and defeat this released species.
+            # The startup/battle set predates the trade. Choosing Ankidex
+            # history must still defeat this released species.
             assert 133 not in driver.env.collected_ids
             driver.set_setting("battle.automatic_battle", 3)
+            assert (
+                driver.services.settings.get("battle.auto_catch_scope") == "collection"
+            )
+            driver.set_setting("battle.auto_catch_scope", "history")
             driver.set_setting("battle.auto_catch_wishlist", [])
 
             def resolve(species_id, outcome, *, shiny=False):
@@ -139,9 +143,17 @@ def run_proof():
             assert load_collected_pokemon_ids() == expected
             assert 150 in db.get_seen_ids()
 
-            # Living Dex (#1106) checks the current box at each faint. The
-            # evolved starter, released Eevee and traded form are all missing.
-            driver.set_setting("battle.auto_catch_scope", "collection")
+            # Keep saved history choices. A mode 3 profile from before #1106
+            # has no scope key and should start using the current collection.
+            settings = driver.services.settings
+            assert settings.load_config()["battle.auto_catch_scope"] == "history"
+            db.delete_config_value("battle.auto_catch_scope")
+            config = settings.load_config()
+            assert config["battle.automatic_battle"] == 3
+            assert config["battle.auto_catch_scope"] == "collection"
+            assert db.get_config_value("battle.auto_catch_scope") == "collection"
+
+            # The evolved starter, released Eevee and traded form are missing.
             driver.set_setting("battle.auto_catch_starter", False)
             driver.set_setting("battle.auto_catch_mega", False)
             resolve(1, "catch")
