@@ -32,7 +32,7 @@ def _bench_key(individual_id):
     return None if individual_id is None else str(individual_id)
 
 
-def _bench_status(individual_id, status):
+def bench_status(individual_id, status):
     """Remember ``individual_id``'s lasting status as it leaves, or forget it."""
     key = _bench_key(individual_id)
     if key is None:
@@ -43,6 +43,11 @@ def _bench_status(individual_id, status):
     else:
         _benched_statuses.pop(key, None)
         _status_rest_since.pop(key, None)
+
+
+def benched_status(individual_id):
+    """The lasting status ``individual_id`` took to the bench, or "fighting"."""
+    return _benched_statuses.get(_bench_key(individual_id), "fighting")
 
 
 # Rest toward curing a lasting status, for this session: individual ->
@@ -673,13 +678,11 @@ class PokemonObject:
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
-            _bench_status(outgoing_id, getattr(self, "battle_status", None))
+            bench_status(outgoing_id, getattr(self, "battle_status", None))
             if "battle_status" not in kwargs:
                 # Read, not taken: the auto-switch loads candidates it may not
                 # switch to. An entry is rewritten whenever its Pokémon leaves.
-                self.battle_status = _benched_statuses.get(
-                    _bench_key(kwargs["individual_id"]), "fighting"
-                )
+                self.battle_status = benched_status(kwargs["individual_id"])
             if "volatile_status" not in kwargs:
                 self.volatile_status = set()
             if "stat_stages" not in kwargs:
