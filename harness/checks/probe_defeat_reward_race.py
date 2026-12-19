@@ -3,7 +3,7 @@
 A mobile Resolve All runs on another thread and connection. It can commit XP,
 friendship and battles for the active Pokémon while the desktop's live object
 still holds older values, or while a desktop level-up waits on the
-move-replacement prompt. The desktop reward must land on top of that reward,
+level-up moveset prompt. The desktop reward must land on top of that reward,
 not overwrite it with the older values.
 """
 
@@ -86,18 +86,18 @@ class DefeatRewardRace(unittest.TestCase):
         before = self.saved()
         asked = []
 
-        def prompt(attacks, new_attack):
-            asked.append(new_attack)
-            if new_attack != "psyshieldbash":
-                return None  # keep the moveset: decline Take Down
+        def prompt(name, attacks, new_attacks):
+            # One checklist for both moves; learn Psyshield Bash over Growl.
+            asked.append(list(new_attacks))
             self.other_device_reward(friendship=40, battles=3)
-            return "growl"
+            return ["tackle", "psyshieldbash", "astonish", "hypnosis"]
 
-        with patch.object(self.services.ui, "choose_attack_to_replace", prompt):
+        with patch.object(self.services.ui, "choose_moveset", prompt):
             self.defeat()
         after = self.saved()
 
-        self.assertEqual(sorted(asked), ["psyshieldbash", "takedown"])
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(sorted(asked[0]), ["psyshieldbash", "takedown"])
         self.assertEqual(after["level"], before["level"] + 1)
         self.assertEqual(after["attacks"], ["tackle", "psyshieldbash", "astonish", "hypnosis"])
         self.assertEqual(after["pokemon_defeated"], before["pokemon_defeated"] + 3 + 1)
@@ -143,20 +143,20 @@ class DefeatRewardRace(unittest.TestCase):
         self.main.xp = cost
         asked = []
 
-        def prompt(attacks, new_attack):
-            asked.append(new_attack)
+        def prompt(name, attacks, new_attacks):
+            asked.append(list(new_attacks))
             other = type(self.db)(db_path=self.db.db_path)
             try:  # another writer edits the moves while the prompt is open
                 with other.pokemon_reward_transaction(self.main.individual_id) as record:
                     record["attacks"] = ["tackle", "growl", "astonish", "leer"]
             finally:
                 other.close()
-            return "growl"
+            return ["tackle", "psyshieldbash", "astonish", "hypnosis"]
 
-        with patch.object(self.services.ui, "choose_attack_to_replace", prompt):
+        with patch.object(self.services.ui, "choose_moveset", prompt):
             self.defeat()
 
-        self.assertEqual(asked, ["psyshieldbash"])
+        self.assertEqual(len(asked), 1)
         self.assertEqual(self.saved()["attacks"], ["tackle", "growl", "astonish", "leer"])
         self.assertEqual(self.main.attacks, self.saved()["attacks"])
 
