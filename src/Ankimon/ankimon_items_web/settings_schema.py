@@ -148,6 +148,7 @@ GROUPS = [
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
             "Show Reviewer Pop-Ups",
+            "Show Missed & Blocked Attacks",
             "Message Box Display Time",
             "HP Bar Thickness",
             "Reviewer Image as GIF",

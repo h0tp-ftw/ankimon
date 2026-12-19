@@ -11,6 +11,104 @@ from ..move_names import format_move_name
 FAINTED = "fainted"
 FIGHTING = "fighting"
 
+# battle_info["move_outcomes"] (see ankimon_hooks_to_poke_engine.MOVE_MISSED and
+# friends) to the game's own line for it. The line names the TARGET, which is the
+# wild Pokemon when the player attacked, so each has a plain and a "wild" form,
+# exactly as the games word them.
+_MOVE_OUTCOME_KEYS = {
+    "missed": "battle_attack_avoided",
+    "protected": "battle_protected_itself",
+    "substitute": "battle_substitute_took_damage",
+}
+
+
+# A side's status condition, read where it happens in the turn. Paralysis, sleep,
+# freeze and confusion come before the move, and the first three can stop it, so
+# their line replaces the move only on a turn the Pokemon could not act. Burn and
+# poison hurt at the end of the turn, after everything else.
+_RESIDUAL_STATUSES = {
+    constants.BURN: "pokemon_is_burned",
+    constants.POISON: "pokemon_is_poisoned",
+    constants.TOXIC: "pokemon_is_badly_poisoned",
+}
+_ALWAYS_SHOWN_BEFORE_THE_MOVE = {constants.CONFUSION}
+
+# Abilities with which the engine deals no burn or poison damage at the end of the
+# turn (poke_engine instruction_generator, the "poison, toxic, and burn damage"
+# step): Magic Guard skips it all, Poison Heal replaces poison damage with healing.
+# Then "is hurt by" would be wrong, and the neutral "still <status>" reminder shows.
+_NO_RESIDUAL_DAMAGE = {
+    constants.BURN: frozenset({"magicguard"}),
+    constants.POISON: frozenset({"magicguard", "poisonheal"}),
+    constants.TOXIC: frozenset({"magicguard", "poisonheal"}),
+}
+
+
+def _engine_ability(battle_info, side, pokemon):
+    """``side``'s ability as the engine resolved it this turn, normalized.
+
+    Read from the turn's resulting state when there is one (it reflects anything
+    that changed the ability mid-turn), else from the Pokemon itself.
+    """
+    state = battle_info.get("state") if isinstance(battle_info, dict) else None
+    active = getattr(getattr(state, side, None), "active", None)
+    ability = getattr(active, "ability", None)
+    if not isinstance(ability, str):
+        ability = getattr(pokemon, "ability", None)
+    if not isinstance(ability, str):
+        return ""
+    return "".join(c for c in ability.lower() if c.isalnum())
+
+
+def _side_status_lines(pokemon, status, acted, translator, ability=""):
+    """``(line before the move, announce the move?, line at the end of the turn)``.
+
+    ``acted`` is None when the turn did not say (an older engine hook); then only a
+    condition that can stop a Pokemon is taken to have stopped it, as before.
+    ``ability`` (normalized) decides whether burn or poison actually hurt.
+    """
+    if not status or status in (FIGHTING, FAINTED):
+        return None, True, None
+    if ability in _NO_RESIDUAL_DAMAGE.get(status, ()):
+        # No damage this turn: no line here, so the "still <status>" reminder shows.
+        return None, True if acted is None else acted, None
+    if status in _RESIDUAL_STATUSES:
+        line = translator.translate(
+            _RESIDUAL_STATUSES[status], pokemon_name=pokemon.display_name
+        )
+        return None, True if acted is None else acted, line
+    if acted is None:
+        acted = False
+    if acted and status not in _ALWAYS_SHOWN_BEFORE_THE_MOVE:
+        return None, True, None
+    return _handle_special_battle_status(pokemon, status, translator), acted, None
+
+
+def _turn_acted(battle_info, side, outcome_msg):
+    """Whether ``side`` acted this turn, or None when the turn did not record it."""
+    if outcome_msg is not None:
+        return True  # A miss or a block means the move was used.
+    acted = battle_info.get("acted")
+    if not isinstance(acted, dict) or side not in acted:
+        return None
+    return bool(acted[side])
+
+
+def _status_of(pokemon):
+    status = getattr(pokemon, "battle_status", None)
+    return status if isinstance(status, str) else None
+
+
+def _move_outcome_message(battle_info, attacker, target, translator, wild):
+    """The line explaining why ``attacker``'s strike did nothing, or None."""
+    outcomes = battle_info.get("move_outcomes") or {}
+    key = _MOVE_OUTCOME_KEYS.get(outcomes.get(attacker))
+    if key is None:
+        return None
+    if wild:
+        key += "_wild"
+    return translator.translate(key, pokemon_name=target.display_name)
+
 
 def update_pokemon_battle_status(battle_info: dict, enemy_pokemon, main_pokemon):
     """
@@ -144,6 +242,7 @@ def _process_battle_effects(
     enemy_pokemon=None,
     current_state=None,
     changes=None,
+    stated_status_sides=(),
 ) -> list:
     """
     Process battle changes with Pokemon names and persistent effect messages.
@@ -248,7 +347,10 @@ def _process_battle_effects(
             None,
         ):
             norm_status = normalize_status_name(main_pokemon.battle_status)
-            if ("user", norm_status) not in newly_applied_statuses:
+            if (
+                ("user", norm_status) not in newly_applied_statuses
+                and constants.USER not in stated_status_sides
+            ):
                 status_key = f"status_{norm_status}_still"
                 status_message = safe_translate(
                     status_key,
@@ -264,7 +366,10 @@ def _process_battle_effects(
             None,
         ):
             norm_status = normalize_status_name(enemy_pokemon.battle_status)
-            if ("opponent", norm_status) not in newly_applied_statuses:
+            if (
+                ("opponent", norm_status) not in newly_applied_statuses
+                and constants.OPPONENT not in stated_status_sides
+            ):
                 status_key = f"status_{norm_status}_still"
                 status_message = safe_translate(
                     status_key,
@@ -694,6 +799,7 @@ def process_battle_data(
     translator,
     changes,
     review_based_damage: bool = True,
+    explain_no_damage: bool = True,
 ) -> str:
     """
     Generate complete battle message from battle data.
@@ -718,50 +824,72 @@ def process_battle_data(
                 )
             )
 
+        # "Show Missed & Blocked Attacks" off: drop the outcome lines only.
+        if not explain_no_damage:
+            battle_info = {**battle_info, "move_outcomes": {}}
+
+        # Status lines already said this turn, so the "still <status>" reminder
+        # is not repeated for that side, and the burn and poison lines for the end.
+        stated_status_sides = set()
+        end_of_turn_lines = []
+
+        def attack_section(side, pokemon, status, attack, announcement_key, target, wild):
+            outcome_msg = _move_outcome_message(
+                battle_info, side, target, translator, wild=wild
+            )
+            before, announce, after = _side_status_lines(
+                pokemon,
+                status,
+                _turn_acted(battle_info, side, outcome_msg),
+                translator,
+                _engine_ability(battle_info, side, pokemon),
+            )
+            if before or after:
+                stated_status_sides.add(side)
+            message_parts.append(before)
+            if announce:
+                message_parts.append(
+                    translator.translate(
+                        announcement_key,
+                        pokemon_name=pokemon.display_name,
+                        attack_name=format_move_name(attack),
+                    )
+                )
+                message_parts.append(outcome_msg)
+            end_of_turn_lines.append(after)
+
         # 2. Enemy attack section
         if enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
-            # --- NEW: Format enemy move name ---
-            formatted_enemy_attack = format_move_name(enemy_attack)
-
-            enemy_attack_msg = translator.translate(
+            attack_section(
+                constants.OPPONENT,
+                enemy_pokemon,
+                _status_of(enemy_pokemon),
+                enemy_attack,
                 "enemy_attack_announcement",
-                pokemon_name=enemy_pokemon.display_name,
-                attack_name=formatted_enemy_attack,  # Use the formatted name
+                main_pokemon,
+                wild=False,
             )
-            message_parts.append(enemy_attack_msg)
 
         # 3. User attack section
         if user_attack and user_attack != constants.DO_NOTHING_MOVE:
-            # Handle special battle statuses first.
-            #
-            # "fainted" is excluded for the same reason _process_battle_effects
-            # excludes it: there is no status_fainted_* / pokemon_is_fainted
-            # key, so it fell through to the generic "pokemon_special_condition"
-            # template and printed "X is affected by Fainted!" — and it is the
-            # PRIMARY producer of that line, not the status-diff path.
-            # battle_loop.py sets battle_status from validate_pokemon_status(),
-            # which returns "fainted" for any hp <= 0, so this fired on every
-            # single turn the player's Pokemon went down. Fainting already has
-            # its own dedicated message (player_pokemon_fainted, raised by
-            # handle_main_pokemon_faint), so skip the special-status branch and
-            # let the normal "X used Y!" announcement print instead.
-            if battle_status and battle_status not in (FIGHTING, FAINTED):
-                status_msg = _handle_special_battle_status(
-                    main_pokemon, battle_status, translator
-                )
-                if status_msg:
-                    message_parts.append(status_msg)
-            else:
-                # --- NEW: Format user move name ---
-                formatted_user_attack = format_move_name(user_attack)
-
-                # Normal attack resolution
-                user_attack_msg = translator.translate(
-                    "player_attack_announcement",
-                    pokemon_name=main_pokemon.display_name,
-                    attack_name=formatted_user_attack,  # Use the formatted name
-                )
-                message_parts.append(user_attack_msg)
+            # "fainted" gets no status line, for the same reason
+            # _process_battle_effects excludes it: there is no status_fainted_* /
+            # pokemon_is_fainted key, so it fell through to the generic
+            # "pokemon_special_condition" template and printed "X is affected by
+            # Fainted!" on every turn the player's Pokemon went down (battle_loop
+            # sets battle_status from validate_pokemon_status(), which returns
+            # "fainted" for any hp <= 0). Fainting has its own message
+            # (player_pokemon_fainted, raised by handle_main_pokemon_faint), so the
+            # normal "X used Y!" announcement prints instead.
+            attack_section(
+                constants.USER,
+                main_pokemon,
+                battle_status,
+                user_attack,
+                "player_attack_announcement",
+                enemy_pokemon,
+                wild=True,
+            )
 
         # 4. Process all other battle effect instructions
         if isinstance(battle_info, dict) and "instructions" in battle_info:
@@ -773,6 +901,7 @@ def process_battle_data(
                     enemy_pokemon=enemy_pokemon,
                     current_state=battle_info.get("state"),
                     changes=changes,
+                    stated_status_sides=stated_status_sides,
                 )
                 if effects_messages:
                     message_parts.extend(effects_messages)
@@ -780,6 +909,9 @@ def process_battle_data(
                 message_parts.append(
                     translator.translate("battle_effects_error", error=str(e)[:50])
                 )
+
+        # 5. Burn and poison, which hurt at the end of the turn
+        message_parts.extend(end_of_turn_lines)
 
         # Join all message parts with newlines
         final_message = "\n".join(filter(None, message_parts))

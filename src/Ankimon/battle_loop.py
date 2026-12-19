@@ -589,6 +589,9 @@ def on_review_card(*args):
                 translator=translator,
                 changes=current_battle_info_changes,
                 review_based_damage=is_review_based_damage_enabled,
+                explain_no_damage=settings_obj.get(
+                    "gui.show_missed_and_blocked_attacks", False
+                ),
             )
 
             if lost_turn_to_swap:
