@@ -2435,7 +2435,7 @@ class PokemonPC(QDialog):
             ),
             initial_tab_index=self.current_stats_tab_index,
             tab_changed_callback=self.on_stats_tab_changed,
-            nature=pokemon.get("nature", "serious"),
+            nature=pokemon.get("nature"),
             base_stats=pokemon.get("base_stats"),
             old_stats=old_stats,
             friendship=pokemon.get("friendship", 0),
@@ -2852,10 +2852,12 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: repair_pokemon_tier(p)
-            or p.get("tier")
-            or get_tier_by_id(p.get("id", 0))
-            or "Normal",
+            "tier": lambda p: (
+                repair_pokemon_tier(p)
+                or p.get("tier")
+                or get_tier_by_id(p.get("id", 0))
+                or "Normal"
+            ),
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),

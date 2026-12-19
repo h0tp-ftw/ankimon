@@ -217,6 +217,15 @@ def test_evolution_readiness_for_toxel_respects_nature(evo_mods):
     assert amped["evo_id"] == 849
     assert amped["evo_name"] == "Toxtricity"
 
+    # The PC button checks the raw record, while the panel passes an explicit None.
+    legacy = {"id": 848, "level": 30}
+    assert fe.evolution_readiness(legacy, now=noon)["evo_id"] == 849
+    assert fe.evolution_readiness({**legacy, "nature": None}, now=noon)["evo_id"] == 849
+    assert (
+        fe.evolution_readiness({**legacy, "nature": "serious"}, now=noon)["evo_id"]
+        == 10184
+    )
+
     # Object attribute shape and under-level readiness preview.
     class _ToxelObj:
         id = 848
