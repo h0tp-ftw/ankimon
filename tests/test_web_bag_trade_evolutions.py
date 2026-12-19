@@ -243,6 +243,42 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
 
 
 @pytest.mark.parametrize(
+    "item,region",
+    [
+        ("Black-Augurite", None),
+        ("black-augurite", "Kanto"),
+        ("Black-Augurite", "Hisui"),
+    ],
+)
+def test_black_augurite_offers_scyther_in_any_region(shop_obj, item, region):
+    # Use the real category lookup here. Sprite drops retain their filename case.
+    class BagHost(_StubHost):
+        item_window = types.SimpleNamespace(evolution_items={"black-augurite"})
+        _categorize = shop_obj.AnkimonItemsWeb._categorize
+
+    host = BagHost()
+    assert host._categorize(item, False) == "evolution"
+    scyther = _pokemon("Scyther", 123)
+    services = _stub_services([scyther, _pokemon("Pikachu", 25)])
+    services.settings = types.SimpleNamespace(
+        get=lambda key, default=None: region if key == "misc.active_region" else default
+    )
+    dex = importlib.import_module("Ankimon.functions.pokedex_functions")
+    with (
+        patch.object(shop_obj, "services", services),
+        patch.object(dex, "services", services),
+    ):
+        assert (
+            dex.check_evolution_by_item(123, dex.return_id_for_item_name(item)) == 900
+        )
+        result = shop_obj.AnkimonItemsWeb.get_pokemon_choices(host, item)
+
+    assert [c["id"] for c in result["choices"] if c.get("e") == 1] == [
+        scyther["individual_id"]
+    ]
+
+
+@pytest.mark.parametrize(
     "name,prevo_id,evolved_id,item",
     [
         ("Kadabra", 64, 65, "linking-cord"),

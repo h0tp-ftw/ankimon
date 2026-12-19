@@ -2747,7 +2747,8 @@ class AnkimonItemsWeb(QDialog):
                 return "fossil"
             if name in getattr(bag, "pokeball_chances", {}):
                 return "pokeball"
-            if name in getattr(bag, "evolution_items", set()):
+            # Sprite drops can retain filename case. Keep the exact key for SQLite.
+            if name.lower() in getattr(bag, "evolution_items", set()):
                 return "evolution"
             if name in getattr(bag, "ev_items", set()):
                 return "ev"
@@ -2968,13 +2969,8 @@ class AnkimonItemsWeb(QDialog):
             search_pokedex_by_id,
         )
 
-        # Pre-fetch the region setting to avoid repeated lookups
-        active_region = None
         lang = 9
         if services.settings:
-            active_region = services.settings.get("misc.active_region")
-            if active_region:
-                active_region = active_region.strip()
             try:
                 lang = int(services.settings.get("misc.language", 9))
             except (TypeError, ValueError):
@@ -3117,53 +3113,11 @@ class AnkimonItemsWeb(QDialog):
                                     .replace("'", "")
                                 )
                                 if required_item == normalized_item_name:
-                                    target_region = target_data.get("evoRegion")
-
-                                    if target_region:
-                                        if (
-                                            active_region
-                                            and active_region.lower()
-                                            == target_region.lower()
-                                        ):
-                                            entry["e"] = 1
-                                            break
-                                    else:
-                                        # Standard form is only allowed if there is no regional sibling for this region/method
-                                        has_matching_regional_sibling = False
-                                        for sibling_name in evo_list:
-                                            sib_norm = (
-                                                sibling_name.lower()
-                                                .replace(" ", "")
-                                                .replace("-", "")
-                                                .replace("'", "")
-                                                .replace(".", "")
-                                                .replace(":", "")
-                                            )
-                                            sib_data = pokedex_data.get(
-                                                sib_norm
-                                            ) or pokedex_data.get(sibling_name.lower())
-                                            if (
-                                                sib_data
-                                                and sib_data.get("evoRegion")
-                                                and active_region
-                                                and sib_data.get("evoRegion").lower()
-                                                == active_region.lower()
-                                            ):
-                                                if (
-                                                    sib_data.get("evoType")
-                                                    == target_data.get("evoType")
-                                                    and (
-                                                        sib_data.get("evoItem") or ""
-                                                    ).lower()
-                                                    == (
-                                                        target_data.get("evoItem") or ""
-                                                    ).lower()
-                                                ):
-                                                    has_matching_regional_sibling = True
-                                                    break
-                                        if not has_matching_regional_sibling:
-                                            entry["e"] = 1
-                                            break
+                                    # Region ranks targets in check_evolution_by_item.
+                                    # It never disqualifies the source Pokémon, even
+                                    # for a target tagged Hisui like Kleavor (#1005).
+                                    entry["e"] = 1
+                                    break
 
                 choices.append(entry)
             except Exception as e:
