@@ -14,6 +14,7 @@ from ..poke_engine.helpers import normalize_name
 from ..poke_engine.find_state_instructions import get_all_state_instructions
 from ..poke_engine import instruction_generator
 from ..pyobj.error_handler import show_warning_with_traceback
+from . import battle_abilities
 from . import ramping_moves
 
 # Shared state used as bare module globals below; bound to the live registry
@@ -163,8 +164,12 @@ def _defender_guard(mutator, defender, attacking_move, instruction):
     attacker = instruction_generator.opposite_side[defender]
     mutator.apply(instruction.instructions)
     try:
-        attacking = instruction_generator.get_side_from_state(mutator.state, attacker).active
-        defending = instruction_generator.get_side_from_state(mutator.state, defender).active
+        attacking = instruction_generator.get_side_from_state(
+            mutator.state, attacker
+        ).active
+        defending = instruction_generator.get_side_from_state(
+            mutator.state, defender
+        ).active
         if (
             constants.PROTECT in flags
             and any(
@@ -312,7 +317,9 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # Version 7 marks the branches in which the player's tracked move connects.
 # Version 8 marks them for the opponent's tracked move too.
 # Version 9 marks a miss, a hit into Protect and a hit on a Substitute.
-_DAMAGE_WRAPPER_VERSION = 9
+# Version 10 lands Parental Bond's second hit and the on-hit/knockout ability
+# reactions in battle_abilities (Water Compaction, Innards Out, ...).
+_DAMAGE_WRAPPER_VERSION = 10
 
 
 def _damage_wrapper_version(fn):
@@ -365,7 +372,9 @@ if (
         # actually carries a payload -- callers that do not (the F37 unit tests
         # among them) hand this wrapper an opaque instruction stand-in.
         on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
-        first_added = len(instruction.instructions) if on_hit_boosts else 0
+        turn_so_far = getattr(instruction, "instructions", None)
+        real_instruction = isinstance(turn_so_far, list)
+        first_added = len(turn_so_far) if real_instruction else 0
         nihil_target = attacking_move.get(_NIHIL_TARGET)
         if nihil_target is not None and not isinstance(accuracy, bool):
             # The engine divides by the target's evasion after applying this
@@ -430,8 +439,60 @@ if (
         # Before the on-hit item fan-out below copies branches, while the hit
         # branch is still ``instruction`` itself.
         if marking_outcomes:
-            _mark_move_outcomes(
-                defender, accuracy, damage, instruction, guard, results
+            _mark_move_outcomes(defender, accuracy, damage, instruction, guard, results)
+
+        if real_instruction and damage:
+            if attacking_move.get(battle_abilities.PARENTAL_BOND):
+
+                def second_strike(strike_damage, branch, move):
+                    if defender == constants.OPPONENT and hasattr(
+                        mutator, "review_based_damage_multiplier"
+                    ):
+                        strike_damage = review_scaled_damage(
+                            strike_damage, move, mutator.review_based_damage_multiplier
+                        )
+                    # Endure lasts the whole turn. Its cap on the move was taken
+                    # before the first hit, so measure it again from what is left.
+                    mutator.apply(branch.instructions)
+                    try:
+                        target = instruction_generator.get_side_from_state(
+                            mutator.state, defender
+                        ).active
+                        striker = instruction_generator.get_side_from_state(
+                            mutator.state, attacker
+                        ).active
+                        endures = (
+                            constants.VOLATILE_ENDURE in target.volatile_status
+                            and (not substitute_absorbs_hit(striker, target, move))
+                        )
+                        endure_limit = max(0, target.hp - 1)
+                    finally:
+                        mutator.reverse(branch.instructions)
+                    if endures and endure_limit == 0:
+                        return _resolve_endure_at_one_hp(
+                            _original_get_instructions_from_damage,
+                            mutator,
+                            defender,
+                            True,
+                            move,
+                            branch,
+                        )
+                    if endures:
+                        strike_damage = min(strike_damage, endure_limit)
+                    return _original_get_instructions_from_damage(
+                        mutator, defender, strike_damage, True, move, branch
+                    )
+
+                results = battle_abilities.parental_bond_second_hit(
+                    mutator,
+                    defender,
+                    attacking_move,
+                    results,
+                    first_added,
+                    second_strike,
+                )
+            results = battle_abilities.after_hit(
+                mutator, defender, attacking_move, results, first_added
             )
 
         # Reaching this call already establishes what an on-hit item needs: the move
@@ -724,7 +785,7 @@ def _fissure_target(attacker, defender):
     target.types = [t for t in defender.types if t != "flying"]
     if grounded:
         target.volatile_status = volatile.difference(("magnetrise", "telekinesis"))
-        if target.ability == "levitate":
+        if target.ability in ("levitate", "eelevate"):
             target.ability = None
         if target.item == "airballoon":
             target.item = None
@@ -1497,6 +1558,7 @@ _apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
 _apply_engine_patch(_install_ramping_moves)
+_apply_engine_patch(battle_abilities.install)
 
 
 def reset_stat_boosts(pokemon: Pokemon) -> Pokemon:
@@ -1565,7 +1627,8 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     """Prepare a new encounter, a companion switch, or an ordinary review turn."""
     enemy_key = (enemy_pokemon.name, getattr(enemy_pokemon, "individual_id", None))
     same_encounter = (
-        state is not None and reset in (0, COMPANION_SWITCH)
+        state is not None
+        and reset in (0, COMPANION_SWITCH)
         and getattr(state, "_ankimon_enemy_key", None) == enemy_key
     )
     if same_encounter and _continues_battle(state, main_pokemon, reset):
@@ -1583,7 +1646,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         original_item = state._ankimon_equipped_item
         if previous_id is not None and original_item != state.user.active.item:
             bench_items[previous_id] = (original_item, state.user.active.item)
-        previous_item = bench_items.pop(getattr(main_pokemon, "individual_id", None), None)
+        previous_item = bench_items.pop(
+            getattr(main_pokemon, "individual_id", None), None
+        )
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
         state.user.active = player
@@ -1595,7 +1660,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         if state is not None:
             wild.volatile_status.clear()
-        state = _AnkimonEngineState(reset_side(player), reset_side(wild), None, None, False)
+        state = _AnkimonEngineState(
+            reset_side(player), reset_side(wild), None, None, False
+        )
         state._ankimon_bench_items = {}
         state._ankimon_booster_sides = set()
         state._ankimon_enemy_key = enemy_key
@@ -1625,14 +1692,19 @@ def _apply_entry_item(mutator, side, other):
     if holder.hp <= 0 or not holder.item or holder.item == "boosterenergy":
         return
     foe = mutator.get_side(other).active
-    ability = None if foe.hp > 0 and foe.ability == "neutralizinggas" else holder.ability
+    ability = (
+        None if foe.hp > 0 and foe.ability == "neutralizinggas" else holder.ability
+    )
     if ability == "klutz":
         return
     seed = _TERRAIN_SEEDS.get(holder.item)
     if seed is None:
-        mutator.apply(instruction_generator.item_on_switch_in(
-            holder.item, mutator.state, side, holder, other, foe
-        ) or ())
+        mutator.apply(
+            instruction_generator.item_on_switch_in(
+                holder.item, mutator.state, side, holder, other, foe
+            )
+            or ()
+        )
         return
 
     terrain, stat = seed
@@ -1642,25 +1714,34 @@ def _apply_entry_item(mutator, side, other):
     stage = holder.get_boost_from_boost_string(stat)
     delta = max(-constants.MAX_BOOSTS - stage, min(constants.MAX_BOOSTS - stage, delta))
     if delta:
-        mutator.apply((
-            (constants.MUTATOR_BOOST, side, stat, delta),
-            (constants.MUTATOR_CHANGE_ITEM, side, None, holder.item),
-        ))
+        mutator.apply(
+            (
+                (constants.MUTATOR_BOOST, side, stat, delta),
+                (constants.MUTATOR_CHANGE_ITEM, side, None, holder.item),
+            )
+        )
 
 
 def _refresh_booster_energy(mutator):
     """Refresh Paradox boosts, giving the field priority over a held Booster Energy."""
     state = mutator.state
     from_booster = state._ankimon_booster_sides
-    for side, other in ((constants.USER, constants.OPPONENT), (constants.OPPONENT, constants.USER)):
+    for side, other in (
+        (constants.USER, constants.OPPONENT),
+        (constants.OPPONENT, constants.USER),
+    ):
         holder = mutator.get_side(side).active
         ability = holder.ability
         if ability not in _PARADOX_ABILITIES:
             continue
         foe = mutator.get_side(other).active
         foe_ability = foe.ability if foe.hp > 0 else None
-        active_boosts = {flag for flag in holder.volatile_status if flag.startswith(ability)}
-        if holder.hp <= 0 or (foe_ability == "neutralizinggas" and holder.item != "abilityshield"):
+        active_boosts = {
+            flag for flag in holder.volatile_status if flag.startswith(ability)
+        }
+        if holder.hp <= 0 or (
+            foe_ability == "neutralizinggas" and holder.item != "abilityshield"
+        ):
             holder.volatile_status.difference_update(active_boosts)
             from_booster.discard(side)
             continue
@@ -1669,10 +1750,10 @@ def _refresh_booster_energy(mutator):
         if ability == "quarkdrive":
             field_active = state.field == constants.ELECTRIC_TERRAIN
         else:
-            field_active = (
-                state.weather in (constants.SUN, constants.DESOLATE_LAND)
-                and foe_ability not in ("airlock", "cloudnine")
-            )
+            field_active = state.weather in (
+                constants.SUN,
+                constants.DESOLATE_LAND,
+            ) and foe_ability not in ("airlock", "cloudnine")
         if field_active and active_boosts:
             continue  # Keep the stat selected when the field first activated the ability.
         holder.volatile_status.difference_update(active_boosts)
@@ -1683,7 +1764,9 @@ def _refresh_booster_energy(mutator):
             from_booster.add(side)
         stats = holder.calculate_boosted_stats()
         best_stat = max(stats, key=stats.get)
-        holder.volatile_status.add(ability + constants.STAT_ABBREVIATION_REVERSE_LOOKUPS[best_stat])
+        holder.volatile_status.add(
+            ability + constants.STAT_ABBREVIATION_REVERSE_LOOKUPS[best_stat]
+        )
 
 
 def _track_paradox_field_changes(mutator):
@@ -1696,14 +1779,20 @@ def _track_paradox_field_changes(mutator):
         return
     from functools import partial
 
-    holders = [p for p in (state.user.active, state.opponent.active) if p.ability in _PARADOX_ABILITIES]
+    holders = [
+        p
+        for p in (state.user.active, state.opponent.active)
+        if p.ability in _PARADOX_ABILITIES
+    ]
     snapshots = []
 
     def apply_field(apply, *args):
-        snapshots.append((
-            state._ankimon_booster_sides.copy(),
-            [(holder.item, holder.volatile_status.copy()) for holder in holders],
-        ))
+        snapshots.append(
+            (
+                state._ankimon_booster_sides.copy(),
+                [(holder.item, holder.volatile_status.copy()) for holder in holders],
+            )
+        )
         apply(*args)
         _refresh_booster_energy(mutator)
 
@@ -1715,9 +1804,17 @@ def _track_paradox_field_changes(mutator):
             holder.item = item
             holder.volatile_status = volatiles
 
-    for opcode in (constants.MUTATOR_WEATHER_START, constants.MUTATOR_FIELD_START, constants.MUTATOR_FIELD_END):
-        mutator.apply_instructions[opcode] = partial(apply_field, mutator.apply_instructions[opcode])
-        mutator.reverse_instructions[opcode] = partial(reverse_field, mutator.reverse_instructions[opcode])
+    for opcode in (
+        constants.MUTATOR_WEATHER_START,
+        constants.MUTATOR_FIELD_START,
+        constants.MUTATOR_FIELD_END,
+    ):
+        mutator.apply_instructions[opcode] = partial(
+            apply_field, mutator.apply_instructions[opcode]
+        )
+        mutator.reverse_instructions[opcode] = partial(
+            reverse_field, mutator.reverse_instructions[opcode]
+        )
 
 
 def _apply_switch_in_effects(mutator, *, both_enter):
@@ -1725,13 +1822,18 @@ def _apply_switch_in_effects(mutator, *, both_enter):
     from ..poke_engine.find_state_instructions import get_effective_speed
 
     state = mutator.state
+    # A Primal or Mega Rayquaza that left takes its strong weather with it, before
+    # the entrant's own weather ability gets a chance to replace it.
+    battle_abilities.clear_abandoned_strong_weather(mutator)
     if min(state.user.active.hp, state.opponent.active.hp) <= 0:
         return
     entrants = [(constants.USER, constants.OPPONENT)]
     if both_enter:
         entrants.append((constants.OPPONENT, constants.USER))
         # The engine gives Speed ties to the opponent.
-        if get_effective_speed(state, state.opponent) >= get_effective_speed(state, state.user):
+        if get_effective_speed(state, state.opponent) >= get_effective_speed(
+            state, state.user
+        ):
             entrants.reverse()
     for side, other in entrants:
         previous_field = state.field
@@ -1748,40 +1850,59 @@ def _apply_entry_ability(mutator, side, other):
     """Apply the engine's entry ability with the target's Intimidate modifiers."""
     entrant = mutator.get_side(side).active
     foe = mutator.get_side(other).active
+    # Trace becomes the foe's ability first, so a traced Intimidate still fires.
+    battle_abilities.apply_trace(entrant, foe)
     if entrant.ability == "intimidate":
         if constants.SUBSTITUTE in foe.volatile_status:
             return
         if foe.ability == "contrary":
             # Reverse before checking the stage cap or Clear Amulet.
-            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1))
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            )
             return
         if foe.attack_boost == -constants.MAX_BOOSTS:
             # An ineffective drop cannot trigger Defiant, Competitive or Rattled.
             return
         if foe.ability == "guarddog":
-            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1))
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            )
             return
         if foe.ability == "simple":
-            mutator.boost(other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, -2))
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, -2)
+            )
             return
-        if foe.ability == "mirrorarmor" and foe.item not in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
-            mutator.boost(side, constants.ATTACK, _effective_boost(entrant, constants.ATTACK, -1))
+        if (
+            foe.ability == "mirrorarmor"
+            and foe.item not in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
+        ):
+            mutator.boost(
+                side, constants.ATTACK, _effective_boost(entrant, constants.ATTACK, -1)
+            )
             return
         if foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
             if foe.ability == "klutz":
                 mutator.boost(other, constants.ATTACK, -1)
             return
-    mutator.apply(instruction_generator.ability_on_switch_in(
-        entrant.ability, mutator.state, side, entrant, other, foe
-    ) or ())
+    mutator.apply(
+        instruction_generator.ability_on_switch_in(
+            entrant.ability, mutator.state, side, entrant, other, foe
+        )
+        or ()
+    )
 
 
 class _AnkimonEngineState(State):
     """Keep the active individual's identity alongside the slotted engine state."""
 
     __slots__ = (
-        "_ankimon_main_individual_id", "_ankimon_main_stats",
-        "_ankimon_equipped_item", "_ankimon_bench_items", "_ankimon_enemy_key",
+        "_ankimon_main_individual_id",
+        "_ankimon_main_stats",
+        "_ankimon_equipped_item",
+        "_ankimon_bench_items",
+        "_ankimon_enemy_key",
         "_ankimon_booster_sides",
     )
 
@@ -2011,7 +2132,9 @@ def simulate_battle_with_poke_engine(
         }
 
         entry_changes = []
-        state = prepare_battle_state(main_pokemon, enemy_pokemon, state, mutator_full_reset, entry_changes)
+        state = prepare_battle_state(
+            main_pokemon, enemy_pokemon, state, mutator_full_reset, entry_changes
+        )
         mutator = StateMutator(state)
         _track_paradox_field_changes(mutator)
 
@@ -2031,7 +2154,10 @@ def simulate_battle_with_poke_engine(
         # Get all possible outcomes
         mutator.block_player_ohko = review_blocks_ohko(review_grade)
         # After the Splash override above: a move swapped out is never used.
-        tracking = track_move is not None and normalize_name(track_move) == main_move_normalized
+        tracking = (
+            track_move is not None
+            and normalize_name(track_move) == main_move_normalized
+        )
         if tracking:
             _track_user_move(mutator, main_move_normalized)
         _track_move_outcomes(mutator)
@@ -2053,7 +2179,10 @@ def simulate_battle_with_poke_engine(
         turn_result = {
             side: (
                 move_id,
-                *(marker in chosen_outcome.instructions for marker in _MOVE_MARKERS[side]),
+                *(
+                    marker in chosen_outcome.instructions
+                    for marker in _MOVE_MARKERS[side]
+                ),
             )
             for side, move_id in turn_moves.items()
         }
@@ -2113,7 +2242,9 @@ def simulate_battle_with_poke_engine(
         for side in (mutator.state.user, mutator.state.opponent):
             side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
-        battle_info_changes = diff_states(state_before, state_after, changes=entry_changes)
+        battle_info_changes = diff_states(
+            state_before, state_after, changes=entry_changes
+        )
         # After the diff, so the counters never read as a change to report.
         ramping_moves.record_turn(mutator.state, turn_result)
 

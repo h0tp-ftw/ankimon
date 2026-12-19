@@ -22,7 +22,9 @@ import shutil
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
 
 from harness.driver import Driver
 
@@ -54,13 +56,17 @@ def check_resume():
         load_current_encounter,
         save_current_encounter,
     )
+
     # A real roll saves itself as soon as it appears.
     _no_errors(d.encounter(), "encounter")
     s = d.services
     rolled = _signature(s.enemy_pokemon)
     stored = load_current_encounter(s.db)
     assert stored is not None and stored["name"] == rolled["name"], (
-        "a new encounter must be saved as soon as it is rolled", stored, rolled)
+        "a new encounter must be saved as soon as it is rolled",
+        stored,
+        rolled,
+    )
 
     # Wound it, then save the way profile close does.
     for _ in range(30):
@@ -68,7 +74,9 @@ def check_resume():
         if 0 < s.enemy_pokemon.hp < s.enemy_pokemon.max_hp:
             break
     if s.enemy_pokemon.hp <= 0 or s.enemy_pokemon.hp == s.enemy_pokemon.max_hp:
-        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = max(1, s.enemy_pokemon.max_hp // 2)
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = max(
+            1, s.enemy_pokemon.max_hp // 2
+        )
     before = _signature(s.enemy_pokemon)
     before_hp = (s.enemy_pokemon.hp, s.enemy_pokemon.max_hp)
     assert save_current_encounter(s.db, s.enemy_pokemon)
@@ -89,8 +97,10 @@ def check_resume():
     # And the resumed battle is playable.
     for _ in range(5):
         _no_errors(d2.answer("good"), "answer after resume")
-    print("resume: %s Lv%s HP %s/%s survived the restart" % (
-        before["name"], before["level"], before_hp[0], before_hp[1]))
+    print(
+        "resume: %s Lv%s HP %s/%s survived the restart"
+        % (before["name"], before["level"], before_hp[0], before_hp[1])
+    )
 
 
 def check_flee():
@@ -116,9 +126,13 @@ def check_flee():
     assert "battle" not in types, ("no attacks on the turn you flee", types)
     assert not s.tracker.flee_requested, "flee flag must clear"
     state1 = d.get_state()
-    assert state1["collection"]["count"] == state0["collection"]["count"], "flee must not catch"
+    assert state1["collection"]["count"] == state0["collection"]["count"], (
+        "flee must not catch"
+    )
     assert state1["main"]["xp"] == state0["main"]["xp"], "flee must not give exp"
-    assert state1["trainer"]["xp"] == state0["trainer"]["xp"], "flee must not give trainer xp"
+    assert state1["trainer"]["xp"] == state0["trainer"]["xp"], (
+        "flee must not give trainer xp"
+    )
 
     # Battle carries on normally afterwards.
     for _ in range(4):
@@ -133,7 +147,9 @@ def check_flee():
         assert not any(e["type"] == "flee" for e in evs), "fled from a fainted enemy"
     _no_errors(d.defeat(), "defeat")
     assert not s.tracker.flee_requested, "a new encounter must clear a queued flee"
-    print("flee: ends the battle on the next turn, no exp/capture, new encounter rolled")
+    print(
+        "flee: ends the battle on the next turn, no exp/capture, new encounter rolled"
+    )
 
 
 def check_flee_from_move_popup():
@@ -157,7 +173,9 @@ def check_flee_from_move_popup():
     assert "encounter" in types, ("expected a new encounter after fleeing", types)
     assert "battle" not in types, ("no attacks on the turn you flee", types)
     state1 = d.get_state()
-    assert state1["collection"]["count"] == state0["collection"]["count"], "flee must not catch"
+    assert state1["collection"]["count"] == state0["collection"]["count"], (
+        "flee must not catch"
+    )
     assert state1["main"]["xp"] == state0["main"]["xp"], "flee must not give exp"
     assert state1["main"]["hp"] == state0["main"]["hp"], "the enemy must not attack"
 
@@ -168,10 +186,49 @@ def check_flee_from_move_popup():
     print("flee from the move popup: ends the battle on that turn")
 
 
+def check_shadow_tag_blocks_flee():
+    """A wild Mega Gengar's Shadow Tag keeps the player in battle (#1143)."""
+    for chosen in (False, True):
+        d = Driver(
+            seed={"main": {"species": "Magikarp", "level": 5, "moves": ["Splash"]}},
+            settings_overrides={
+                "battle.cards_per_round": 1,
+                "controls.allow_to_choose_moves": chosen,
+            },
+        )
+        s = d.services
+        _no_errors(d.set_enemy(id=10038, level=60), "set_enemy Mega Gengar")
+        assert s.enemy_pokemon.ability == "Shadow Tag", s.enemy_pokemon.ability
+        if chosen:
+            from Ankimon.ui_port import FLEE_CHOICE
+
+            d.set_move(FLEE_CHOICE)
+        else:
+            s.tracker.flee_requested = True
+        evs = _no_errors(d.answer("good"), "answer while trapped")
+        types = [e["type"] for e in evs]
+        assert "flee" not in types and "flee_trapped" in types, types
+        assert "battle" in types, ("the turn is fought instead", types)
+        assert not s.tracker.flee_requested, "a blocked flee must not stay queued"
+        assert s.enemy_pokemon.id == 10038, "still facing Mega Gengar"
+
+    # A Ghost-type gets away from Shadow Tag.
+    d = Driver(
+        seed={"main": {"species": "Gastly", "level": 5, "moves": ["Lick"]}},
+        settings_overrides={"battle.cards_per_round": 1},
+    )
+    _no_errors(d.set_enemy(id=10038, level=60), "set_enemy Mega Gengar")
+    d.services.tracker.flee_requested = True
+    types = [e["type"] for e in _no_errors(d.answer("good"), "Ghost flees")]
+    assert "flee" in types, types
+    print("shadow tag: blocks fleeing from a wild Mega Gengar, except for a Ghost-type")
+
+
 def main():
     check_resume()
     check_flee()
     check_flee_from_move_popup()
+    check_shadow_tag_blocks_flee()
     print("probe_flee_and_resume: OK")
 
 

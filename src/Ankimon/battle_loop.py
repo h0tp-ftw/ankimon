@@ -36,6 +36,7 @@ from .functions.ankimon_hooks_to_poke_engine import (
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
+from .functions.battle_abilities import traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,
@@ -435,7 +436,11 @@ def on_review_card(*args):
             # battle ends with no exp and no capture, and a new wild Pokemon
             # appears. Not once the enemy has fainted: then the catch/defeat
             # decision is pending, and resolving it rolls the next encounter.
-            if getattr(ankimon_tracker_obj, "flee_requested", False) and enemy_pokemon.hp > 0:
+            if (
+                getattr(ankimon_tracker_obj, "flee_requested", False)
+                and enemy_pokemon.hp > 0
+                and not _trapped_from_fleeing()
+            ):
                 _flee_from_battle()
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
@@ -492,12 +497,14 @@ def on_review_card(*args):
                             else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        user_attack = (
-                            services.ui.choose_move(main_pokemon.attacks) or user_attack
-                        )
-                        if user_attack == FLEE_CHOICE:
-                            _flee_from_battle()
-                            return
+                        chosen = services.ui.choose_move(main_pokemon.attacks)
+                        if chosen == FLEE_CHOICE:
+                            if not _trapped_from_fleeing():
+                                _flee_from_battle()
+                                return
+                            # Trapped: the turn goes ahead with the move it had.
+                            chosen = None
+                        user_attack = chosen or user_attack
                 color_move = user_attack
 
             color = "#F0B27A"
@@ -844,12 +851,38 @@ def on_review_card(*args):
         )
 
 
+def _trapped_from_fleeing():
+    """Whether a wild Shadow Tag holder keeps the player in battle. If so, say why
+    and drop the queued flee, so the battle simply carries on."""
+    if not traps_player(enemy_pokemon, main_pokemon):
+        return False
+    from .localized_text import ability_name
+
+    ankimon_tracker_obj.flee_requested = False
+    name = (
+        getattr(enemy_pokemon, "display_name", None)
+        or str(enemy_pokemon.name).capitalize()
+    )
+    events.emit("flee_trapped", pokemon=enemy_pokemon.name, id=enemy_pokemon.id)
+    tooltipWithColour(
+        services.translator.translate(
+            "flee_trapped",
+            pokemon_name=name,
+            ability=ability_name("shadowtag", "Shadow Tag"),
+        ),
+        "#E74C3C",
+    )
+    return True
+
+
 def _flee_from_battle():
     """End the wild battle without exp or capture and roll a new encounter."""
     fled_from = enemy_pokemon.name
     name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
     ankimon_tracker_obj.general_card_count_for_battle = 0
-    events.emit("flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level)
+    events.emit(
+        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
+    )
     test_window = services.test_window
     new_pokemon(
         enemy_pokemon,
@@ -898,7 +931,9 @@ def _offer_move_use_evolution(offer):
         rejected = record.get("evolution_rejected", False)
         name = record.get("name")
         nature = record.get("nature")
-    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
+    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(
+        offer.level
+    ):
         return
     evo_id = check_evolution_for_pokemon(
         offer.individual_id,
