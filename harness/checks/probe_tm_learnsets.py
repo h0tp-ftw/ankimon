@@ -62,7 +62,10 @@ FORM_TABLES = {
     "tatsugiristretchymega": "tatsugiristretchy",
     "floettemega": "floetteeternal",
     "magearnaoriginalmega": "magearnaoriginal",
-    "venusaurmega": "venusaurmega",
+    "venusaurmega": "venusaur",
+    "aggronmega": "aggron",
+    "kyogreprimal": "kyogre",
+    "groudonprimal": "groudon",
     "aegislash": "aegislashshield",
     "absolmegaz": "absol",
 }
@@ -74,6 +77,25 @@ class TMLearnsetTests(unittest.TestCase):
         for name, expected in FORM_TABLES.items():
             with self.subTest(name=name):
                 self.assertEqual(get_tm_learnset(name), table[expected])
+
+    def test_megas_and_primals_share_their_base_forms_tms(self):
+        # The bundled table used to carry its own, older list for 48 Megas and
+        # Primal Kyogre, each missing later TMs their base form has: Mega Aggron
+        # could not learn Body Press (#1144), Primal Groudon Heat Crash (#1087).
+        # A Mega or Primal form changes no TM compatibility, so none keeps one.
+        table = _load_tm_learnsets_cache()
+        own = sorted(
+            key
+            for key, entry in _load_pokedex_cache().items()
+            if key in table
+            and (
+                (entry.get("forme") or "").startswith("Mega")
+                or entry.get("forme") == "Primal"
+            )
+        )
+        self.assertEqual(own, [])
+        self.assertIn("bodypress", get_tm_learnset("aggronmega"))
+        self.assertIn("bodypress", get_tm_learnset(search_pokedex_by_id(10053)))
 
     def test_every_bundled_species_except_non_tm_learners_resolves(self):
         missing = {name for name in _load_pokedex_cache() if not get_tm_learnset(name)}

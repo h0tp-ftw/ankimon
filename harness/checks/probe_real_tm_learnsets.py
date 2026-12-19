@@ -38,6 +38,7 @@ CASES = (
     (10177, "darmanitangalarstandard", "protect"),
     (10149, "marowaktotem", "shadowball"),
     (10078, "groudon", "heatcrash"),
+    (10053, "aggron", "bodypress"),
     (10228, "toxtricitylowkey", "thunderbolt"),
     (10227, "urshifurapidstrike", "waterfall"),
     (10296, "floetteeternal", "protect"),
@@ -57,6 +58,7 @@ OWNED = {
     "metalsound",
     "gravity",
     "heatcrash",
+    "bodypress",
 }
 
 
