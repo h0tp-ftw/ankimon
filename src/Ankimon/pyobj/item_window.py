@@ -462,12 +462,19 @@ class ItemWindow(QWidget):
 
         return item_frame_widget
 
-    def dispatch_use(self, item_name: str, item_type: Optional[str] = None) -> dict:
+    def dispatch_use(
+        self,
+        item_name: str,
+        item_type: Optional[str] = None,
+        *,
+        from_reviewer: bool = False,
+    ) -> dict:
         """Invoke the right use-action for an item without requiring the bag UI
         to be visible. Returns {ok, message} for callers that want to surface
         a result (e.g. the web Items window's toast).
 
-        The branching mirrors ItemLabel above; keep them in sync if rules change.
+        The reviewer gives non-blocking feedback for heals and escapes instead
+        of opening a second dialog. Other bag entry points keep their popups.
         """
         name = (item_name or "").lower()
         if item_type == "TM":
@@ -483,7 +490,11 @@ class ItemWindow(QWidget):
                 # Healing can be refused for HP, inventory, or save failures.
                 # Check_Heal_Item reports the specific reason to the player.
                 if not self.Check_Heal_Item(
-                    self.main_pokemon.name, hp_heal, item_name, self.achievements
+                    self.main_pokemon.name,
+                    hp_heal,
+                    item_name,
+                    self.achievements,
+                    from_reviewer=from_reviewer,
                 ):
                     return {
                         "ok": False,
@@ -512,7 +523,7 @@ class ItemWindow(QWidget):
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
             if name in self.escape_items:
-                if self.Handle_EscapeItem(item_name):
+                if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
@@ -690,7 +701,7 @@ class ItemWindow(QWidget):
 
         return catch_chance
 
-    def Handle_EscapeItem(self, item_name: str) -> bool:
+    def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
         if self.enemy_pokemon is None or self.main_pokemon is None:
             self.logger.log_and_showinfo("error", "No active battle to escape.")
@@ -763,10 +774,6 @@ class ItemWindow(QWidget):
                     f"Escape with {item_name} succeeded with display errors: {exc}",
                 )
 
-        try:
-            self._refresh_bag()
-        except Exception as exc:
-            self.logger.log("warning", f"Could not refresh the bag after escape: {exc}")
         if self.settings_obj.get("mobile.enabled", True):
             try:
                 if not services.db.add_mobile_history_entry(history):
@@ -777,10 +784,21 @@ class ItemWindow(QWidget):
                 self.logger.log(
                     "warning", f"Could not record the escaped encounter: {exc}"
                 )
-        self.logger.log_and_showinfo(
-            "info", f"You used the {item_name} and successfully escaped the battle!"
+        self._report_item_use(
+            f"You used the {item_name} and successfully escaped the battle!",
+            from_reviewer,
         )
         return True
+
+    def _report_item_use(self, message: str, from_reviewer: bool) -> None:
+        # showEvent rebuilds the grid on open. Avoid building widgets for the
+        # entire inventory when only the compact picker was visible.
+        if not from_reviewer or (is_alive(self) and self.isVisible()):
+            self._refresh_bag()
+        if from_reviewer:
+            self.logger.log("info", message)
+        else:
+            self.logger.log_and_showinfo("info", message)
 
     def Handle_Pokeball(self, item_name: str):
         name = item_name.lower()
@@ -877,7 +895,13 @@ class ItemWindow(QWidget):
         return True
 
     def Check_Heal_Item(
-        self, prevo_name: str, heal_points: int, item_name: str, achievements
+        self,
+        prevo_name: str,
+        heal_points: int,
+        item_name: str,
+        achievements,
+        *,
+        from_reviewer: bool = False,
     ) -> bool:
         """Heal the main Pokemon with ``item_name``, consuming one from the bag.
 
@@ -1010,10 +1034,9 @@ class ItemWindow(QWidget):
         check = check_for_badge(achievements, 20)
         if check is False:
             receive_badge(20, achievements)
-        self._refresh_bag()
         play_effect_sound(self.settings_obj, "HpHeal")
-        self.logger.log_and_showinfo(
-            "info", f"{prevo_name} was healed for {actual_heal} HP."
+        self._report_item_use(
+            f"{prevo_name} was healed for {actual_heal} HP.", from_reviewer
         )
         return True
 

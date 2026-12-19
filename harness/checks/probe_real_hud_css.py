@@ -48,9 +48,7 @@ def _seed_valid_active_pokemon(session):
     main_pokemon = reviewer.main_pokemon
     assert main_pokemon is not None, "probe fixture: no active main Pokémon"
 
-    individual_id = getattr(main_pokemon, "individual_id", None) or str(
-        uuid.uuid4()
-    )
+    individual_id = getattr(main_pokemon, "individual_id", None) or str(uuid.uuid4())
 
     saved_row = {
         "individual_id": individual_id,
@@ -121,6 +119,78 @@ def _seed_valid_active_pokemon(session):
         "probe fixture: seeded active Pokémon row has no current_hp"
     )
     return individual_id
+
+
+def _check_bottom_actions(session, view):
+    """Anki keeps one bottom document while the HUD and encounter change."""
+    from types import SimpleNamespace
+    from aqt.reviewer import Reviewer
+    from Ankimon import reviewer_ui
+
+    mw = session.aqt.mw
+    page = view.page()
+    mw.state = "review"
+    mw.bottomWeb = SimpleNamespace(eval=page.runJavaScript)
+    s = session.services
+    enemy = s.enemy_pokemon
+    enemy.hp = 1
+    enemy.ability = "Keen Eye"
+    reviewer = Reviewer()
+    # Fake Anki's _bottomHTML is empty. Supply the grading cell and bridge.
+    loaded = []
+    view.loadFinished.connect(loaded.append)
+    view.resize(1000, 100)
+    view.setHtml(
+        '<table><tr><td id="middle">Good</td></tr></table>'
+        "<script>function pycmd(command) { window.clicked = command; }</script>"
+        + reviewer._bottomHTML()
+    )
+    assert _wait_until(lambda: bool(loaded)) and loaded[-1], "bottom bar did not load"
+
+    def visible_actions():
+        return _run_javascript(
+            page,
+            """Array.from(document.querySelectorAll('#ankimon-actions button'))
+                .filter(b => b.offsetWidth).map(b => { b.click(); return window.clicked; })""",
+        )
+
+    live = ["ankimon_flee", "ankimon_items", "team_cycle"]
+    assert visible_actions() == live
+    # Resizing should move the same controls into their own row and back.
+    for width, rows in ((740, 2), (1000, 1)):
+        view.resize(width, 100)
+        assert _wait_until(
+            lambda: (
+                _run_javascript(page, "document.querySelectorAll('tr').length") == rows
+            )
+        )
+        assert _run_javascript(page, "window.clicked") == "ankimon_resize"
+        assert visible_actions() == live
+    for queued in (True, False):
+        reviewer._linkHandler("ankimon_flee")
+        assert _run_javascript(
+            page,
+            """(() => {
+                const flee = document.getElementById('ankimon-flee');
+                return [flee.getAttribute('aria-pressed'), flee.innerText.includes('✓')];
+            })()""",
+        ) == [str(queued).lower(), queued]
+    for styled in (False, True):
+        s.settings.set("gui.hud_styling", styled)
+        enemy.hp = 0
+        s.reviewer.refresh_hud()
+        assert visible_actions() == ["defeat", "catch", "team_cycle"]
+        enemy.hp = 1
+        s.reviewer.refresh_hud()
+        assert visible_actions() == live
+    reviewer_ui.setup_reviewer_ui("6", "5", False)
+    assert visible_actions() == []
+    assert (
+        _run_javascript(page, "document.getElementById('middle').innerText") == "Good"
+    )
+    reviewer_ui.setup_reviewer_ui("6", "5", True)
+    assert visible_actions() == live
+    assert not page.errors, page.errors
 
 
 def main():
@@ -341,9 +411,10 @@ def main():
 
     if len(sys.argv) > 1:
         assert view.grab().save(sys.argv[1]), "could not save screenshot"
+    _check_bottom_actions(session, view)
     print(
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling-off reproduction "
-        f"and recovery, {cases} HUD viewport/layout/theme/XP cases"
+        f"and recovery, {cases} HUD viewport/layout/theme/XP cases, live battle buttons"
     )
     view.close()
     return 0
