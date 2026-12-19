@@ -31,6 +31,7 @@ from .utils import (
 )
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
+    clear_active_pokemon_status,
     locked_in_moves,
     pending_two_turn_moves,
     simulate_battle_with_poke_engine,
@@ -143,21 +144,22 @@ def _credit_rest_to_active(main_pokemon, state):
 
     Runs before a battle round so the engine fights with the regenerated HP.
     A fainted Pokemon does not rest. With regeneration off
-    (battle.hp_regeneration) the rest is settled without a gain.
+    (battle.hp_regeneration) the rest is settled without a gain. Returns True
+    when regeneration has just brought the Pokemon back to full HP.
     """
     global _last_rest_credit
     individual_id = getattr(main_pokemon, "individual_id", None)
     db = services.db
     if not individual_id or db is None:
-        return
+        return False
     now = current_timestamp()
     if _last_rest_credit is not None:
         last_id, last_at = _last_rest_credit
         if last_id == str(individual_id) and 0 <= now - last_at < REGEN_TICK_SECONDS:
-            return
+            return False
     try:
         if int(main_pokemon.current_hp) <= 0:
-            return
+            return False
         _last_rest_credit = (str(individual_id), now)
         gained = db.regenerate_pokemon_hp(
             str(individual_id), now=now, heal=regenerates(settings_obj)
@@ -169,8 +171,37 @@ def _credit_rest_to_active(main_pokemon, state):
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
+            return healed >= int(main_pokemon.max_hp)
     except Exception as error:
         logger.log("warning", f"Could not regenerate the active Pokemon's HP: {error}")
+    return False
+
+
+def _rest_active_status(main_pokemon, state, reached_full=False):
+    """Credit rest toward curing the active Pokemon's lasting status.
+
+    Runs before every round (not throttled like HP: it touches no database),
+    so a clock left over from a status that has since ended is dropped before
+    a new status can land, and again after it, so a status that lands starts
+    resting at once. Returns the cured status, or None.
+    """
+    from .pyobj.pokemon_obj import rest_lasting_status
+
+    try:
+        status = getattr(main_pokemon, "battle_status", None)
+        if not rest_lasting_status(
+            main_pokemon,
+            current_timestamp(),
+            heal=regenerates(settings_obj),
+            reached_full=reached_full,
+        ):
+            return None
+        clear_active_pokemon_status(state, main_pokemon)
+        events.emit("status_cured", pokemon=main_pokemon.name, status=status)
+        return status
+    except Exception as error:
+        logger.log("warning", f"Could not rest the active Pokemon's status: {error}")
+        return None
 
 
 def _main_faint_pending_for(main_pokemon, individual_id):
@@ -444,7 +475,11 @@ def on_review_card(*args):
             is_review_based_damage_enabled = settings_obj.get(
                 "battle.review_based_damage", True
             )
-            _credit_rest_to_active(main_pokemon, s.new_state)
+            _rest_active_status(
+                main_pokemon,
+                s.new_state,
+                reached_full=_credit_rest_to_active(main_pokemon, s.new_state),
+            )
 
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
@@ -572,6 +607,8 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
+            # A status that landed this round starts resting toward a cure.
+            _rest_active_status(main_pokemon, s.new_state)
 
             formatted_battle_log = process_battle_data(
                 battle_info=battle_info,

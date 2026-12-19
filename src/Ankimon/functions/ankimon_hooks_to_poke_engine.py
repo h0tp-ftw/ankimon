@@ -1674,6 +1674,21 @@ def sync_active_pokemon_hp(state, main_pokemon):
     return True
 
 
+def clear_active_pokemon_status(state, main_pokemon):
+    """Cure the lasting status of this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.status = None
+    state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
 def sync_active_pokemon_stats(state, main_pokemon):
     """Apply committed training to this individual's ongoing battle in place.
 

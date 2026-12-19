@@ -42,6 +42,69 @@ def _bench_status(individual_id, status):
         _benched_statuses[key] = status
     else:
         _benched_statuses.pop(key, None)
+        _status_rest_since.pop(key, None)
+
+
+# Rest toward curing a lasting status, for this session: individual ->
+# (status, when it began resting at full HP with that status). Kept here, not
+# in the save, because the status itself is not saved. The clock runs on the
+# bench too; it is credited whenever the battle loop rests the active Pokémon.
+_status_rest_since = {}
+
+
+def cure_benched_status(individual_id):
+    """Forget ``individual_id``'s lasting status and its rest toward a cure."""
+    key = _bench_key(individual_id)
+    _benched_statuses.pop(key, None)
+    _status_rest_since.pop(key, None)
+
+
+def settle_status_rest(now):
+    """Restart every status-rest clock at ``now``, crediting no time.
+
+    For HP regeneration being switched on or off: no rest is credited while it
+    is off, and a benched Pokémon's clock only settles when it rests as the
+    active Pokémon.
+    """
+    for key, (status, _since) in list(_status_rest_since.items()):
+        _status_rest_since[key] = (status, now)
+
+
+def rest_lasting_status(pokemon, now, heal=True, reached_full=False):
+    """Credit rest toward curing ``pokemon``'s lasting status; True if cured.
+
+    See ``hp_recovery.rest_status`` for the rule. ``reached_full`` says that
+    regeneration has just brought this wounded Pokémon to full HP. A cure sets
+    the Pokémon to "fighting"; the caller updates the battle engine.
+    """
+    from ..functions.hp_recovery import rest_status
+
+    key = _bench_key(getattr(pokemon, "individual_id", None))
+    if key is None:
+        return False
+    status = str(getattr(pokemon, "battle_status", "") or "").strip().lower()
+    if status not in _LASTING_STATUSES:
+        _status_rest_since.pop(key, None)
+        return False
+    clock = _status_rest_since.get(key)
+    # A clock belongs to the status it was started for.
+    since = clock[1] if clock is not None and clock[0] == status else None
+    cured, since = rest_status(
+        getattr(pokemon, "current_hp", 0),
+        getattr(pokemon, "max_hp", 0),
+        since,
+        now,
+        heal=heal,
+        reached_full=reached_full,
+    )
+    if since is None:
+        _status_rest_since.pop(key, None)
+    else:
+        _status_rest_since[key] = (status, since)
+    if cured:
+        pokemon.battle_status = "fighting"
+        cure_benched_status(key)
+    return cured
 
 
 class PokemonObject:

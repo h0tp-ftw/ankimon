@@ -18,10 +18,12 @@ if str(_SRC) not in sys.path:
 from Ankimon.functions.hp_recovery import (  # noqa: E402
     HEAL_ITEMS,
     REGEN_FULL_HEAL_SECONDS,
+    STATUS_CURE_SECONDS,
     heal_item_amount,
     heal_item_summary,
     keep_rest_clock,
     regenerate,
+    rest_status,
 )
 
 HOUR = 60 * 60
@@ -332,6 +334,49 @@ def test_regeneration_refuses_a_callers_open_transaction(rest_db):
 
 
 # --------------------------------------------------------------------------- #
+# Rest cures a lasting status
+# --------------------------------------------------------------------------- #
+def test_a_status_cure_takes_as_long_as_a_full_heal():
+    assert STATUS_CURE_SECONDS == REGEN_FULL_HEAL_SECONDS
+
+
+def test_a_healthy_pokemon_starts_resting_off_its_status():
+    assert rest_status(200, 200, None, 1000.0) == (False, 1000.0)
+
+
+def test_a_healthy_pokemon_is_cured_after_a_full_rest():
+    since = 1000.0
+    assert rest_status(200, 200, since, since + STATUS_CURE_SECONDS - 1) == (
+        False,
+        since,
+    )
+    assert rest_status(200, 200, since, since + STATUS_CURE_SECONDS) == (True, None)
+
+
+def test_a_wounded_pokemon_keeps_no_status_clock():
+    assert rest_status(150, 200, 1000.0, 1000.0 + 9 * HOUR) == (False, None)
+    assert rest_status(0, 200, 1000.0, 1000.0 + 9 * HOUR) == (False, None)
+
+
+def test_regenerating_to_full_hp_cures_the_status():
+    assert rest_status(200, 200, None, 1000.0, reached_full=True) == (True, None)
+
+
+def test_no_cure_while_regeneration_is_off():
+    now = 1000.0 + 9 * HOUR
+    assert rest_status(200, 200, 1000.0, now, heal=False) == (False, now)
+    assert rest_status(200, 200, None, now, heal=False, reached_full=True) == (
+        False,
+        now,
+    )
+
+
+@pytest.mark.parametrize("since", ["yesterday", True, float("nan"), 9999.0])
+def test_a_bad_or_future_status_clock_restarts(since):
+    assert rest_status(200, 200, since, 9000.0) == (False, 9000.0)
+
+
+# --------------------------------------------------------------------------- #
 # In play (headless harness with a controlled clock)
 # --------------------------------------------------------------------------- #
 _ROOT = Path(__file__).resolve().parents[1]
@@ -502,4 +547,96 @@ def test_a_benched_pokemon_has_rested_by_the_time_it_is_loaded():
 
         assert main.hp == 10 + main.max_hp // 4
         assert s.db.get_pokemon(main_id)["current_hp"] == main.hp
+    """)
+
+
+# --------------------------------------------------------------------------- #
+# Rest cures a lasting status, in play
+# --------------------------------------------------------------------------- #
+_AFFLICT = """
+def afflict(status):
+    main.battle_status = status
+    battle_loop._state.new_state.user.active.status = status
+
+def cures(events):
+    return [e["status"] for e in events if e["type"] == "status_cured"]
+"""
+
+
+def _run_afflicted(code):
+    _run(_AFFLICT + textwrap.dedent(code))
+
+
+def test_a_healthy_pokemon_rests_off_its_status_in_eight_hours():
+    _run_afflicted("""
+        afflict("par")
+        driver.answer("good")  # the clock starts after the round it landed in
+        driver.advance_time(hours=7, minutes=59)
+        events = driver.answer("good")
+        assert main.battle_status == "par" and not cures(events)
+
+        driver.advance_time(minutes=2)
+        events = driver.answer("good")
+        assert main.battle_status == "fighting"
+        assert cures(events) == ["par"]
+        # The engine forgets it too, so the next round does not bring it back.
+        assert battle_loop._state.new_state.user.active.status is None
+        driver.answer("good")
+        assert main.battle_status == "fighting"
+    """)
+
+
+def test_a_status_that_lands_before_a_night_away_is_cured_next_morning():
+    _run_afflicted("""
+        # Paralysis: sleep or freeze could end on its own in the round.
+        afflict("par")
+        driver.answer("good")
+        driver.advance_time(hours=9)
+        events = driver.answer("good")
+        assert cures(events) == ["par"] and main.battle_status == "fighting"
+    """)
+
+
+def test_regenerating_to_full_hp_cures_a_wounded_pokemons_status():
+    _run_afflicted("""
+        afflict("par")
+        hurt(main.max_hp - 10)
+        driver.answer("good")
+        driver.advance_time(minutes=30)  # long enough for 10 HP
+        events = driver.answer("good")
+        assert main.hp == main.max_hp
+        assert cures(events) == ["par"] and main.battle_status == "fighting"
+    """)
+
+
+def test_being_hurt_restarts_the_status_clock():
+    _run_afflicted("""
+        afflict("par")
+        driver.answer("good")
+        driver.advance_time(hours=6)
+        hurt(main.max_hp - 1)
+        driver.answer("good")  # rest drops the clock: it is wounded
+        # Healed to full by an item, not by rest: no cure, the clock restarts.
+        hurt(main.max_hp)
+        driver.answer("good")
+        driver.advance_time(hours=6)
+        events = driver.answer("good")
+        assert main.battle_status == "par" and not cures(events)
+    """)
+
+
+def test_no_status_cure_with_regeneration_off():
+    _run_afflicted("""
+        driver.set_setting("battle.hp_regeneration", False)
+        afflict("par")
+        driver.answer("good")
+        driver.advance_time(hours=9)
+        events = driver.answer("good")
+        assert main.battle_status == "par" and not cures(events)
+        # Turned back on, only the rest from then on counts.
+        driver.set_setting("battle.hp_regeneration", True)
+        driver.advance_time(hours=7)
+        assert not cures(driver.answer("good"))
+        driver.advance_time(hours=2)
+        assert cures(driver.answer("good")) == ["par"]
     """)

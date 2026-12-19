@@ -391,7 +391,8 @@ class Settings:
         return changed_keys
 
     def _restart_rest_clocks_if_toggled(self, was_regenerating):
-        """Restart every rest clock when HP regeneration is turned on or off.
+        """Restart every rest clock (HP and status) when HP regeneration is
+        turned on or off.
 
         A benched Pokémon's clock only settles at startup or when it becomes
         active, so without this, turning regeneration back on would credit it
@@ -403,6 +404,13 @@ class Settings:
             services.db.regenerate_pokemon_hp(heal=False)
         except Exception as e:
             print(f"Ankimon: Failed to restart HP regeneration clocks: {e}")
+        try:
+            from ..functions.hp_recovery import current_timestamp
+            from .pokemon_obj import settle_status_rest
+
+            settle_status_rest(current_timestamp())
+        except Exception as e:
+            print(f"Ankimon: Failed to restart status rest clocks: {e}")
 
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True

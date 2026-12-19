@@ -32,7 +32,8 @@ def real():
     with isolated_modules(extra=_ISOLATED):
         module = importlib.import_module("Ankimon.pyobj.pokemon_obj")
         module._benched_statuses.clear()
-        yield SimpleNamespace(PokemonObject=module.PokemonObject)
+        module._status_rest_since.clear()
+        yield SimpleNamespace(PokemonObject=module.PokemonObject, module=module)
 
 
 def _row(individual_id, name="Pikachu", pokedex_id=25):
@@ -136,3 +137,65 @@ def test_an_explicit_status_in_the_row_is_kept(real):
 
     main.update_stats(**_row("incoming"), battle_status="par")
     assert main.battle_status == "par"
+
+
+HOUR = 60 * 60
+
+
+def test_a_benched_pokemon_keeps_resting_off_its_status(real):
+    rest = real.module.rest_lasting_status
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "par"
+    assert rest(main, 1000.0) is False  # A starts resting, at full HP
+
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    main.update_stats(**_row("a"))  # back after a night on the bench
+    assert main.battle_status == "par"
+    assert rest(main, 1000.0 + 8 * HOUR) is True
+    assert main.battle_status == "fighting"
+
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    main.update_stats(**_row("a"))
+    assert main.battle_status == "fighting"  # the cure went to the bench too
+
+
+def test_a_status_that_ended_does_not_leave_its_clock_behind(real):
+    rest = real.module.rest_lasting_status
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "par"
+    rest(main, 1000.0)
+    main.battle_status = "fighting"  # cured some other way (a healing swap)
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    main.update_stats(**_row("a"))
+    main.battle_status = "brn"  # a new status, days later
+    assert rest(main, 1000.0 + 72 * HOUR) is False
+    assert main.battle_status == "brn"
+
+
+def test_rest_that_heals_a_benched_pokemon_to_full_cures_its_status(real):
+    from Ankimon.functions.hp_recovery import credit_rest
+
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "psn"
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))  # A benched
+
+    class RestDB:
+        def __init__(self, healed_row):
+            self.healed_row = healed_row
+
+        def regenerate_pokemon_hp(self, individual_id, heal=True):
+            return {individual_id: 5}
+
+        def get_pokemon(self, individual_id):
+            return dict(self.healed_row)
+
+    # Rested but still wounded: its rest clock is still running.
+    credit_rest(RestDB({**_row("a"), "hp_regen_at": 1.0}), _row("a"))
+    candidate = copy.copy(main)
+    candidate.update_stats(**_row("a"))
+    assert candidate.battle_status == "psn"
+
+    # Rested to full HP: the clock is gone, and so is the poison.
+    credit_rest(RestDB(_row("a")), _row("a"))
+    main.update_stats(**_row("a"))
+    assert main.battle_status == "fighting"
