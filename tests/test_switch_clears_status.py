@@ -251,6 +251,24 @@ def test_closing_the_profile_forgets_every_benched_status(real):
     assert not real.module._status_rest_since
 
 
+def test_closing_the_profile_cures_the_active_pokemon_too(real, monkeypatch):
+    """Reopening the profile reloads the same individual, which keeps its live
+    status; a later switch would then bench it again."""
+    import Ankimon.battle_loop as battle_loop
+
+    published = []
+    monkeypatch.setattr(battle_loop, "publish_active_status", published.append)
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "tox"
+
+    real.module.clear_session_statuses(main)
+
+    assert main.battle_status == "fighting"
+    assert published == [main]  # the ongoing battle's copy is cured as well
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    assert "a" not in real.module._benched_statuses
+
+
 def test_restarting_rest_keeps_the_status_but_drops_its_clock(real):
     rest = real.module.rest_lasting_status
     main = real.PokemonObject(**_row("a"))

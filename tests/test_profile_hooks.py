@@ -210,8 +210,11 @@ def test_on_profile_close_clears_all_caches(monkeypatch):
     profile_hooks._on_profile_close()
 
     profile_hooks._clears[0].assert_called_once_with(preserve_evolution=True)
-    for clear in profile_hooks._clears[1:]:
+    for clear in profile_hooks._clears[1:-1]:
         clear.assert_called_once_with()
+    profile_hooks._clears[-1].assert_called_once_with(
+        getattr(profile_hooks.services, "main_pokemon", None)
+    )
 
 
 def test_on_profile_close_swallows_clear_errors(monkeypatch):
@@ -223,6 +226,28 @@ def test_on_profile_close_swallows_clear_errors(monkeypatch):
 
     # Must not raise.
     profile_hooks._on_profile_close()
+
+
+def test_on_profile_close_ends_statuses_even_if_a_cache_clear_fails(monkeypatch):
+    """A benched status must not survive the close because an unrelated cache
+    clear raised first."""
+    _fresh_services(monkeypatch)
+    gui_hooks = _fresh_gui_hooks()
+    profile_hooks = _exec_profile_hooks(monkeypatch, gui_hooks)
+    profile_hooks._clears[0].side_effect = RuntimeError("boom")
+
+    profile_hooks._on_profile_close()
+
+    profile_hooks._clears[-1].assert_called_once()
+
+
+def test_on_profile_close_swallows_a_status_clear_error(monkeypatch):
+    _fresh_services(monkeypatch)
+    gui_hooks = _fresh_gui_hooks()
+    profile_hooks = _exec_profile_hooks(monkeypatch, gui_hooks)
+    profile_hooks._clears[-1].side_effect = RuntimeError("boom")
+
+    profile_hooks._on_profile_close()  # must not raise
 
 
 def test_cache_clear_hook_registered_once(monkeypatch):

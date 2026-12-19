@@ -99,14 +99,24 @@ def with_session_status(record):
     return record
 
 
-def clear_session_statuses():
-    """Forget every benched status and rest clock (the profile is closing).
+def clear_session_statuses(active=None):
+    """End every status of this session (the profile is closing).
 
-    Both maps are keyed by individual only, so they must not outlive the save
-    their Pokémon belong to.
+    Forgets every benched status and rest clock: both maps are keyed by
+    individual only, so they must not outlive the save their Pokémon belong
+    to. Also cures ``active``, the live active Pokémon, and the ongoing
+    battle's copy of its status. A save keeps no status, so a restart brings
+    it back healthy; reopening the profile without a restart must too, or its
+    next switch would bench the old status again.
     """
     _benched_statuses.clear()
     _status_rest_since.clear()
+    if active is None or not is_lasting_status(getattr(active, "battle_status", None)):
+        return
+    active.battle_status = "fighting"
+    from ..battle_loop import publish_active_status
+
+    publish_active_status(active)
 
 
 # Rest toward curing a lasting status, for this session: individual ->
