@@ -463,10 +463,20 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         if pokemon is None:
             return False
         current_level = int(pokemon["level"])  # MODIFIED: Use local variable for level
-        if pokemon.get("held_item") == "lucky-egg":
-            exp = int(exp * 1.5)  # Multiply by 1.5 if pokemon holds lucky egg
-            msg += f"{pokemon['name']}'s Lucky Egg boosts its XP gained!\n"
-        current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
+
+        def at_level_cap(level):
+            return not remove_level_cap and level >= 100
+
+        if at_level_cap(current_level):
+            # A Pokémon at the level cap gains and holds no XP (#1047). It
+            # still earns the friendship below.
+            exp = 0
+            current_xp = 0
+        else:
+            if pokemon.get("held_item") == "lucky-egg":
+                exp = int(exp * 1.5)  # Multiply by 1.5 if pokemon holds lucky egg
+                msg += f"{pokemon['name']}'s Lucky Egg boosts its XP gained!\n"
+            current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
         growth_rate = pokemon[
             "growth_rate"
         ]  # MODIFIED: Use local variable for growth rate
@@ -494,6 +504,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
                     current_level += 1
                     exp = exp + current_xp - experience_needed
                     current_xp = 0
+                    if at_level_cap(current_level):
+                        exp = 0  # the remainder past the cap is not kept
                     experience_needed = int(
                         find_experience_for_level(
                             growth_rate, current_level, remove_level_cap
