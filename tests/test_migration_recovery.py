@@ -88,87 +88,6 @@ def test_dialog_preserves_158_pokemon_and_string_inventory(migration):
     )
 
 
-def test_species_only_entries_preserve_collection_team_and_dex(migration):
-    db, dialog, paths, box = migration
-    entries = ["Mr. Mime", *box[:3], 7, " 004 ", *box[3:32], 10034]
-    original = json.dumps(entries).encode()
-    paths["mypokemon_path"].write_bytes(original)
-    paths["team_path"].write_text(json.dumps(box[:6]))
-
-    run(dialog)
-
-    assert dialog.migration_successful, dialog.log_area.toPlainText()
-    assert db.is_migrated()
-    assert db.get_pokemon_count() == 32
-    assert db.get_all_pokemon_ids() == {25}
-    assert db.get_caught_ids() == db.get_seen_ids() == {4, 6, 7, 25, 122}
-    team = [db.get_pokemon(slot["individual_id"]) for slot in db.get_team()]
-    assert [member["level"] for member in team] == list(range(1, 7))
-    assert db.get_main_pokemon() == team[0]
-    assert "4 entries to the Pokédex only" in dialog.status_label.text()
-    assert "32 Pokemon verified" in dialog.log_area.toPlainText()
-    assert "0 Pokemon failed" in dialog.log_area.toPlainText()
-    archive = paths["mypokemon_path"].parent / "json/mypokemon.json"
-    assert archive.read_bytes() == original
-
-
-def test_species_only_retry_retains_warning_and_merges_dex_history(migration):
-    db, _, paths, box = migration
-    paths["mypokemon_path"].write_text(json.dumps([box[0], "Eevee", 133, box[1]]))
-    paths["data_path"] = paths["mypokemon_path"].with_name("data.json")
-    paths["data_path"].write_text(json.dumps({"pokedex_caught": [25, 52]}))
-    with patch.object(db, "add_item", return_value=False):
-        first = db.migrate_from_json(**paths)
-    assert first["errors"]
-    assert first["pokemon_skipped"] == 2
-    assert first["pokemon_failed"] == 0
-    assert not db.is_migrated()
-    ids = {p["individual_id"] for p in db.get_all_pokemon()}
-
-    second = db.migrate_from_json(**paths)
-
-    assert db.is_migrated(), second
-    assert second["pokemon_skipped"] == 2
-    assert db.get_caught_ids() == {25, 52, 133}
-    assert 133 in db.get_seen_ids()
-    assert {p["individual_id"] for p in db.get_all_pokemon()} == ids
-
-
-def test_unverified_species_only_history_blocks_archive_until_retry(migration):
-    db, dialog, paths, box = migration
-    paths["mypokemon_path"].write_text(json.dumps([box[0], "Eevee", box[1]]))
-    mark_many = db.mark_many_as_caught
-
-    def lose_eevee(ids):
-        mark_many(set(ids) - {133})
-
-    with patch.object(db, "mark_many_as_caught", side_effect=lose_eevee):
-        run(dialog)
-    assert not db.is_migrated()
-    assert db.get_caught_ids() == {25}
-    assert paths["mypokemon_path"].exists()
-    assert "Pokedex verification" in dialog.log_area.toPlainText()
-
-    run(dialog)
-    assert db.is_migrated()
-    assert db.get_pokemon_count() == 2
-    assert "1 entry to the Pokédex only" in dialog.status_label.text()
-    assert 133 in db.get_caught_ids() & db.get_seen_ids()
-
-
-@pytest.mark.parametrize(
-    "invalid", [True, 0, -1, 2.5, 999999, "Pikachu-garbage", "9" * 5000, None, []]
-)
-def test_invalid_scalars_do_not_bypass_recovery(migration, invalid):
-    db, dialog, paths, box = migration
-    paths["mypokemon_path"].write_text(json.dumps([box[0], invalid, box[1]]))
-    run(dialog)
-    assert not db.is_migrated()
-    assert paths["mypokemon_path"].exists()
-    assert db.get_pokemon_count() == 2
-    assert "entry 2" in dialog.log_area.toPlainText()
-
-
 def test_uncatalogued_item_does_not_collide_with_catalogue_id(migration, tmp_path):
     db, dialog, paths, _ = migration
     paths["mypokemon_path"].write_text("[]")
@@ -881,9 +800,7 @@ def test_mixed_collection_alias_survives_reopen_for_pending_id_only_team(migrati
         assert reopened.is_migrated()
         assert reopened.get_all_pokemon() == [main]
         assert reopened.get_team() == [{"individual_id": main["individual_id"]}]
-        assert {
-            key: path.read_bytes() for key, path in sources.items()
-        } == original_bytes
+        assert {key: path.read_bytes() for key, path in sources.items()} == original_bytes
     finally:
         reopened.close()
 
@@ -980,7 +897,9 @@ def test_pending_collection_matches_main_fields_not_missing_ids(
     assert db.get_pokemon_count() == 2
     assert db.get_main_pokemon() == live
     saved_other = next(
-        p for p in db.get_all_pokemon() if p["individual_id"] != live["individual_id"]
+        p
+        for p in db.get_all_pokemon()
+        if p["individual_id"] != live["individual_id"]
     )
     assert {k: v for k, v in saved_other.items() if k != "individual_id"} == {
         k: v for k, v in other.items() if k != "individual_id"

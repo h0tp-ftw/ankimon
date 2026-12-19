@@ -221,7 +221,7 @@ def run_startup_ui_callbacks(results):
             rate_path,
         )
 
-        show_migration_dialog_if_needed(
+        migrated = show_migration_dialog_if_needed(
             ankimon_db,
             mypokemon_path,
             mainpokemon_path,
@@ -234,8 +234,19 @@ def run_startup_ui_callbacks(results):
             rate_path,
         )
 
-        if _main_window_deleted():
+        if _main_window_deleted() or not migrated:
+            # A partial database must not trigger starter selection or gameplay.
             return None
+
+        # Core loaded a JSON preview before the dialog. Refresh the object
+        # already shared by the tracker and windows with the verified identity
+        # and any progress preserved from an earlier import.
+        from .functions.update_main_pokemon import update_main_pokemon
+
+        refreshed, _ = update_main_pokemon(main_pokemon)
+        if refreshed is not main_pokemon:
+            # The starter may have been released since an earlier attempt.
+            main_pokemon.update_stats(**refreshed.to_dict())
 
         # The background half (run_startup_background_checks) computed
         # collected_pokemon_ids and needs_starter against the still-empty

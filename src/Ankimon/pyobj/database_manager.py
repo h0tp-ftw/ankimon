@@ -3317,17 +3317,12 @@ class AnkimonDB:
             self._log("warning", f"Ignoring non-numeric pokedex id: {pokemon_id!r}")
             return
 
-        self.mark_many_as_caught((pokemon_id,))
-
-    def mark_many_as_caught(self, pokemon_ids: Iterable[int]):
-        """Merge a batch of caught species into both dex lists in one transaction."""
-        ids = tuple(pokemon_ids)
         # Both lists are rewritten wholesale, so hold the lock across the whole
         # read-modify-write (save_pokemon also runs on the mobile-sync thread).
         # Catching implies seeing, so both are recorded in the same transaction.
         with self._pokedex_lock:
             added = self._append_pokedex_ids(
-                {"pokedex_caught": ids, "pokedex_seen": ids}
+                {"pokedex_caught": (pokemon_id,), "pokedex_seen": (pokemon_id,)}
             )
         if added.get("pokedex_caught"):
             self._clear_reviewer_ownership_cache()
