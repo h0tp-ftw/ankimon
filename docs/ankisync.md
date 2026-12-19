@@ -5,6 +5,9 @@ off. Use the same Anki sync account and collection, with media sync enabled,
 on every computer. Update Ankimon on each before pairing. Use **Export Save
 File…** first if you want a separate copy of either game.
 
+For hands-free transfers, enable Anki’s automatic sync on open and close
+on both computers. Ankimon leaves your Anki sync preferences alone.
+
 ## Pair computers
 
 1. On the computer with the game you want to share, open **Ankimon → Game →
@@ -26,16 +29,36 @@ computer creates separate groups. Normal and developer saves pair separately.
 
 ## Switch computers
 
-Sync before leaving one computer and after opening the next. Wait for media
-in both places. AnkiSync prepares a revision when your game has changed.
-Only Anki can upload it. A file in the local media folder cannot confirm
-that another computer received it.
+**Quit Anki on the first computer, let sync finish, then open Anki on the
+other one.** New pairings enable automatic receiving. Ankimon loads incoming
+progress before play begins if this game is unchanged and the other computer
+continued the same save. It keeps a local recovery copy first. A brief notice
+identifies the revision.
 
-When another computer has continued the game, compare the saves and confirm
-the one to use. Cancel to keep playing locally without deciding. Reopen
-**AnkiSync… → Compare or publish saves** to decide later or manually publish
-the local game. Run Sync after publishing or resolving a conflict. If a
-decision used a different save, restart before that sync.
+![Automatic receiving identifies the save and its recovery location](screenshots/ankisync/received.png)
+
+If Anki’s automatic sync is off, run **Sync** on both computers and let media
+finish. Only Anki can upload a revision. Seeing a file in the local media
+folder cannot confirm delivery.
+
+**If the download finishes while the game is open**, restart Anki to load
+it. The game you’re playing stays live. Playing further on this computer can
+create a conflict. AnkiSync checks again on startup before applying anything.
+
+![An update downloaded after the game opened](screenshots/ankisync/downloaded.png)
+
+## Manual receiving and conflicts
+
+Use **AnkiSync… → Switch to manual receiving** to review every incoming save
+on this computer. Sending still follows Anki’s sync. Choose **Turn on automatic
+receiving** to switch back. You can open **Compare or publish saves** in
+either mode to inspect the games or publish your local progress.
+
+![The paired menu includes manual comparison and a receiving preference](screenshots/ankisync/receiving-mode.png)
+
+Confirm the game to use or cancel to leave both copies alone. Run Sync after
+publishing or resolving a conflict. If you chose another save, quit and restart
+Anki before that sync.
 
 ![Compare the local game with a continuation from another desktop](screenshots/ankisync/continue-game.png)
 
@@ -57,6 +80,8 @@ trades or rewards could spend the same item or credit the same review twice.
 - **Browse Pre-import Recovery Saves…** opens the recovery folder. To undo
   an installed change, import the previous database with **Import Save File…**.
   Manual imports and Backup Manager restores require a new sync decision.
+  Recovery copies are full local databases and can contain credentials. Keep
+  them private and check disk usage if you switch computers often.
   [How local recovery works](save_transfer_safety.md)
 - If a download is incomplete or damaged, finish media sync, check both
   installations and retry. Keep each computer’s game until you have verified
@@ -65,6 +90,8 @@ trades or rewards could spend the same item or credit the same review twice.
   resolve new rewards manually after comparing saves. A peer’s desktop reviews
   can arrive before its game. If an unexpected backlog appears, wait for both
   computers to finish syncing and select the matching game before resolving.
+  Paired computers record which cards they processed even when mobile
+  rewards are disabled locally, so another computer can skip those cards.
   A phone can carry the media files but does not run the desktop add-on.
 - Each revision is a compressed snapshot. Every device syncing media receives
   it. To reduce storage, use **Browse earlier revisions → Move older versions
@@ -93,7 +120,7 @@ The old fixed-name file sync was removed in [#797](https://github.com/h0tp-ftw/a
 The [failure analysis](https://github.com/h0tp-ftw/ankimon/issues/798) explains
 why the download clock, file size, XP and capture totals cannot order saves.
 
-AnkiSync v1 reads a single SQLite transaction, including committed WAL data.
+AnkiSync reads a single SQLite transaction, including committed WAL data.
 It serializes explicit game columns and keys, with a snapshot of the live
 wild encounter that would be saved at profile close. A private random pairing code
 derives a key scoped to the account and save mode. Each flat, underscore-prefixed
@@ -103,13 +130,23 @@ existing version. Filesystems without hard links need manual export/import.
 An incoming file must pass the filename digest and HMAC-SHA256 checks before
 decompression, with limits of 16 MiB compressed and 64 MiB expanded.
 
-A revision records up to 512 ancestors. Only verified successors supersede
-earlier revisions. Missing ancestry can trigger an extra comparison. Each
-computer keeps a private position under `user_files/ankimon_sync`, outside the
-game and its backups. A choice becomes current only with the matching installed
-import token. Incoming data is applied to a private copy of the local schema,
-read back, then staged. At restart the final recovery snapshot must still
-match the local state confirmed by the player.
+A revision records up to 512 ancestors. The authenticated v2 format marks
+how many ancestors trace uninterrupted play. Choosing between diverged
+games or restoring history resets this count. Missing proof, including v1
+files, requires comparison. Each computer keeps a private position under
+`user_files/ankimon_sync`, outside the game and its backups. A matching
+install token identifies the accepted revision. An exact match after pruning
+the published desktop review IDs up to their final watermark also counts as
+unchanged. Any other review, reward or game edit breaks that match.
+
+On a paired automatic start, Ankimon waits for Anki to become idle and allows
+two more seconds for media. A long queue falls back to the live notification
+path. Before building game objects, a worker reserves the SQLite writer,
+rechecks the single continuation and takes a verified backup. The shared rows
+and install token commit together after a round-trip check. This path never
+stages a future import. Manual receiving instead stages a private local copy.
+At restart the final recovery snapshot must still match the state confirmed
+by the player.
 
 Run `python3 harness/check.py` for the randomized offline scenario and
 `python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py` for
