@@ -52,6 +52,62 @@ create a conflict. AnkiSync checks again on startup before applying anything.
 
 ![An update downloaded after the game opened](screenshots/ankisync/downloaded.png)
 
+## Mobile reviews on either computer
+
+1. Sync after studying on your phone or AnkiWeb. Open Anki on **either**
+   paired computer and let collection and media sync finish. If Anki is
+   already open, **Sync & Refresh** starts a normal Anki sync.
+2. Open **Mobile & Web Reviews**. With **Shared game ready**, choose
+   **Start Replay**, **Auto-Resolve All** or **Dismiss All**. There is no
+   extra save comparison on a clean handoff. Both computers can see the
+   same reviews without creating a conflict.
+3. Sync the result before switching computers. The other computer picks up
+   the rewards and the remaining reviews with the game.
+
+![The shared game is ready to resolve 12 reviews](screenshots/ankisync/mobile-ready.png)
+
+If a newer game arrives during play, **Mobile rewards paused** protects the
+queue. Restart Anki to load that game, or use **Compare saves** to choose
+between versions. A replay left open during sync needs a fresh preview.
+
+![An incoming game pauses the old queue and offers comparison](screenshots/ankisync/mobile-paused.png)
+
+### Undo a mobile action
+
+Use **Undo** at the top of **Mobile & Web Reviews**, even when the queue
+is empty. It reverses the last replay decision, bulk run or dismissal.
+The option travels with the game. You can resolve on one computer and undo
+on the other after sync. Confirm to return those reviews to the queue, then
+sync again. Anki keeps your answers and card schedule.
+
+![Undo remains available after the 12 reviews are resolved](screenshots/ankisync/mobile-undo.png)
+
+![Undo confirmation with Cancel selected](screenshots/ankisync/confirm-undo.png)
+
+Each new mobile action replaces the previous Undo. Undo checks the affected
+Pokémon, XP, cash, items, badges, moves and history before restoring anything.
+If you used a catch on your team, spent the cash or changed an affected
+Pokémon, it can refuse to protect later progress. Unrelated edits stay in
+place. Stopping a bulk run saves completed turns and leaves any unplayed
+turn pending.
+
+### Timing and limits
+
+- Detection is automatic when mobile reviews are enabled. While paired,
+  select a resolution yourself, even if automatic resolution is enabled
+  locally. Anki can deliver another computer’s answers before its game.
+  The review log alone cannot identify the device. If the other computer
+  hasn’t finished syncing, wait for it before claiming rewards. Resolving
+  independently while offline can create two games that need a choice.
+- Paired computers retain recent review IDs for a week of review activity
+  to catch late phone uploads. Older answers at or below the last confirmed
+  cutoff, including answers before the initial baseline, can be missed.
+  Ankimon asks which game to keep if a local pending answer overlaps an
+  already retired period and its origin is unclear.
+- If the queue fills, resolve or dismiss a batch and sync again. Additional
+  answers wait in Anki. A phone can carry the shared media files. Running
+  Ankimon and resolving battles require Anki Desktop.
+
 ## Manual receiving and conflicts
 
 Use **AnkiSync… → Switch to manual receiving** to review every incoming save
@@ -91,13 +147,6 @@ trades or rewards could spend the same item or credit the same review twice.
 - If a download is incomplete or damaged, finish media sync, check both
   installations and retry. Keep each computer’s game until you have verified
   the other copy. Manual export and import work independently of pairing.
-- **Mobile & Web Reviews** still uses the collection’s review log. While paired,
-  resolve new rewards manually after comparing saves. A peer’s desktop reviews
-  can arrive before its game. If an unexpected backlog appears, wait for both
-  computers to finish syncing and select the matching game before resolving.
-  Paired computers record which cards they processed even when mobile
-  rewards are disabled locally, so another computer can skip those cards.
-  A phone can carry the media files but does not run the desktop add-on.
 - Each revision is a compressed snapshot. Every device syncing media receives
   it. To reduce storage, use **Browse earlier revisions → Move older versions
   out of synced media…** on the computer where you want to keep the archive.
@@ -114,8 +163,10 @@ trades or rewards could spend the same item or credit the same review twice.
   authenticates revisions and provides no encryption. Treat it as private.
   Media includes trainer and Pokémon names, team, inventory, badges, history,
   current encounter, progression, mobile battle data, review/card identifiers
-  and pending move choices. Leaderboard credentials, the code, local controls,
-  update preferences and other device settings stay on the computer.
+  and pending move choices. The last mobile action includes the previous
+  values of affected game records for Undo. Leaderboard credentials, the code,
+  local controls, update preferences and other device settings stay on the
+  computer.
 
 ![Choose an earlier revision using the same summary and revision ID](screenshots/ankisync/revision-history.png)
 
@@ -144,9 +195,18 @@ how many ancestors trace uninterrupted play. Choosing between diverged
 games or restoring history resets this count. Missing proof, including v1
 files, requires comparison. Each computer keeps a private position under
 `user_files/ankimon_sync`, outside the game and its backups. A matching
-install token identifies the accepted revision. An exact match after pruning
-the published desktop review IDs up to their final watermark also counts as
-unchanged. Any other review, reward or game edit breaks that match.
+install token identifies the accepted revision. Two changes can leave a
+game eligible to receive automatically. It may retire the exact confirmed
+desktop IDs through the shared cutoff, or append new unresolved answers
+above it. Both leave all published rewards intact. Incoming reviews match
+by Anki review ID. Any extra unclaimed local answers get new queue IDs
+inside the same verified installation.
+
+Each resolution writes its rewards, queue state and one Undo record in the
+same SQLite transaction. Only affected rows are retained. Undo compares
+their current values with the committed result and verifies the restored
+rows before committing. Both operations recheck the save and the approved
+sync session. These paths only read the Anki collection.
 
 On a paired automatic start, Ankimon waits for Anki to become idle and allows
 two more seconds for media. A long queue falls back to the live notification
@@ -162,12 +222,29 @@ recovery copy, writes only the shared rows, reads them back to check for
 changes and commits them together with the install token. Older versions
 that cannot check a pending AnkiSync request will refuse it.
 
-Run `python3 harness/check.py` for the randomized offline scenario and
-`python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py` for
-restart, fault and lifecycle tests. Run `python tests/proofs/proof_ankisync_tier2.py`
-in the Tier 2 environment to exercise selection and cancellation in Qt.
-With Anki’s test dependencies installed,
-`python -m harness.scenarios.ankiweb_roundtrip` runs real desktop clients
-against a disposable [local Anki sync server](https://docs.ankiweb.net/manual/sync-server).
-This exercises the reference protocol. Hosted AnkiWeb and mobile clients
-are separate validation targets.
+### Reproduce the checks
+
+Run the offline scenario, restart tests and forced process exits from the
+repository root.
+
+```sh
+python3 harness/check.py
+python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py \
+  tests/test_mobile_handoff.py tests/test_mobile_auto_resolve.py
+```
+
+In the [Tier 2 environment](../harness/README.md), check native selection
+and cancellation, replay, bulk resolution, Undo and concurrent move choices.
+
+```sh
+python tests/proofs/proof_ankisync_tier2.py
+python -m harness.checks.probe_real_mobile_replay
+python tests/proofs/proof_pr_961_tier2.py
+```
+
+With Anki’s test dependencies installed, run
+`python -m harness.scenarios.ankiweb_roundtrip`. Three real Anki clients
+exchange games through a disposable [local sync server](https://docs.ankiweb.net/manual/sync-server).
+The scenario includes two computers discovering the same sample reviews,
+dismissing them on one, undoing on the other and syncing back. Hosted
+AnkiWeb and mobile clients are separate validation targets.
