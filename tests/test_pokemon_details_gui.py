@@ -26,6 +26,7 @@ whole module skips cleanly where PyQt6 is absent OR has been mocked in
 import importlib.util
 import sys
 import types
+from unittest.mock import MagicMock
 from pathlib import Path
 
 import pytest
@@ -121,6 +122,13 @@ class _FakeDB:
     def add_to_history(self, data):
         self.history.append(data)
         return True
+
+    def release_pokemon(self, individual_id, history_data):
+        """Atomic release: history + delete together, like the real method."""
+        if getattr(self, "release_fails", False):
+            return False
+        self.history.append(history_data)
+        return self.delete_pokemon(individual_id)
 
     def get_all_items(self):
         return []
@@ -974,7 +982,7 @@ def _accept_release(details):
     details.QMessageBox = _YesBox
 
 
-def test_pokemon_free_clears_xp_share_before_delete(details):
+def test_pokemon_free_clears_xp_share_before_delete(details, monkeypatch):
     _accept_release(details)
     db = _FakeDB(
         pokemon={
@@ -989,6 +997,14 @@ def test_pokemon_free_clears_xp_share_before_delete(details):
     settings = _FakeSettings({"trainer.xp_share": "uuid-1"})
     details._test_services.db = db
     details._test_services.settings = settings
+    # Whichever team_functions earlier tests left loaded is bound to its own
+    # services, so record the notifier call through a stand-in module instead.
+    notify = MagicMock()
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.team_functions",
+        types.SimpleNamespace(notify_team_screen=notify),
+    )
 
     details.PokemonFree("uuid-1", "pikachu", _RecorderLogger(), lambda: None)
 
@@ -997,6 +1013,49 @@ def test_pokemon_free_clears_xp_share_before_delete(details):
     assert ("trainer.xp_share", None) in settings.sets
     assert db.deleted == ["uuid-1"]
     assert db.history and db.history[0]["individual_id"] == "uuid-1"
+    # The release freed any party slot, so an open Team screen is told.
+    notify.assert_called_once()
+
+
+def test_pokemon_free_restores_xp_share_and_reports_when_release_fails(details):
+    """A release the DB could not commit changes nothing and is reported as failed.
+
+    The XP Share target was cleared ahead of the delete; when the delete does
+    not happen it is put back, no history is written, no success is shown and
+    the window is not refreshed.
+    """
+    _accept_release(details)
+    db = _FakeDB(
+        pokemon={"uuid-1": {"individual_id": "uuid-1", "id": 25, "name": "pikachu"}},
+        main_pokemon=None,
+    )
+    db.release_fails = True
+
+    class _StoredId:
+        """Stored value that matches the id under str() but is a distinct object."""
+
+        def __str__(self):
+            """Compare equal to the released id under str()."""
+            return "uuid-1"
+
+    stored = _StoredId()
+    settings = _FakeSettings({"trainer.xp_share": stored})
+    details._test_services.db = db
+    details._test_services.settings = settings
+    logger = _RecorderLogger()
+    refreshed = []
+
+    details.PokemonFree("uuid-1", "pikachu", logger, lambda: refreshed.append(True))
+
+    # Cleared ahead of the delete, then the exact stored object is put back
+    # (not a str rebuilt from individual_id).
+    assert [k for k, _ in settings.sets] == ["trainer.xp_share", "trainer.xp_share"]
+    assert settings.sets[0][1] is None
+    assert settings.sets[1][1] is stored
+    assert db.deleted == [] and db.history == []
+    assert refreshed == []
+    assert logger.records[-1] == ("error", "pokemon_release_failed")  # stub returns the key
+    assert not any("let free" in msg for _, msg in logger.records)
 
 
 def test_pokemon_free_keeps_unrelated_xp_share(details):
