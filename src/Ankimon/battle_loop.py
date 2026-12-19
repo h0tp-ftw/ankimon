@@ -33,6 +33,7 @@ from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
     locked_in_moves,
     pending_two_turn_moves,
+    sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
     sync_active_pokemon_hp,
 )
@@ -514,6 +515,15 @@ def on_review_card(*args):
                 )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
+            # A correct answer makes the wild Pokemon sit out (it uses Splash),
+            # which would leave Me First nothing to copy. Let it copy a damaging
+            # move from the wild Pokemon's moveset instead.
+            me_first_copy_source = None
+            if enemy_active and not (opponent_forced or multiplier < 1):
+                me_first_copy_source = sample_me_first_copy_source(
+                    enemy_pokemon, user_attack
+                )
+
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
                 enemy_pokemon,
@@ -523,6 +533,7 @@ def on_review_card(*args):
                 s.new_state,
                 review_grade,
                 track_move=tracked_move(main_pokemon.id),
+                me_first_copy_source=me_first_copy_source,
             )
 
             battle_info = results[0]
