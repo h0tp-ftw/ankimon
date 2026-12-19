@@ -23,7 +23,9 @@ def host(tmp_path, monkeypatch):
         sync_auth=lambda: profile.get("syncKey"),
         media_syncing_enabled=lambda: profile["syncMedia"],
     )
-    hooks = SimpleNamespace(sync_will_start=[], media_sync_did_start_or_stop=[])
+    hooks = SimpleNamespace(
+        sync_will_start=[], media_sync_did_start_or_stop=[], profile_will_close=[]
+    )
     queue = []
     idle = []
     ui = Mock()
@@ -238,3 +240,188 @@ def test_last_shared_game_available_even_with_unsent_local_edits(host):
     assert "¥45" in text
     assert "¥100" in choices[0]
     assert len(choices) == 2
+
+
+def _remote_progress(h, tmp_path):
+    from test_save_sync import continue_game
+
+    store = h.session._capture()
+    remote = make_peer(tmp_path / "remote", 300, media=h.peer.media)
+    remote.account = store.account
+    remote.join(store.create())
+    continue_game(store, remote)
+    return store
+
+
+def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
+    host, tmp_path
+):
+    from Ankimon.save_import import pending_import_info
+
+    h = host
+    store = _remote_progress(h, tmp_path)
+    for _ in range(2):
+        h.session.media_changed(False)
+        h.drain()
+    h.ui.sync_notice.assert_called_once()
+    h.ui.choose_sync.assert_not_called()
+    h.session.resume_reviews.assert_not_called()
+    assert not pending_import_info(store.target)
+    assert store.inspect().local.cash == 100
+    h.session.scan(manual=True)
+    h.drain()
+    h.ui.choose_sync.assert_called_once()
+    h.ui.choose_sync.return_value = 3
+    h.session.menu()
+    h.drain()
+    assert not store.inspect().can_receive
+
+
+@pytest.mark.parametrize(
+    "interrupt",
+    [
+        "none",
+        "manual",
+        "closed",
+        "profile",
+        "media",
+        "busy",
+        "playing",
+        "offline",
+        "disk",
+    ],
+)
+def test_startup_receive_is_cold_profile_bound_and_optional(
+    host,
+    tmp_path,
+    monkeypatch,
+    interrupt,
+):
+    import sys
+    from Ankimon.pyobj import sync_startup
+    from Ankimon import save_sync
+
+    h = host
+    store = _remote_progress(h, tmp_path)
+    if interrupt == "manual":
+        store.set_automatic(False)
+    h.db.close()
+    h.mw.col = h.services.db = None
+    h.hooks.profile_did_open = []
+    h.hooks.profile_will_close = []
+    h.hooks.sync_will_start = []
+    h.hooks.media_sync_did_start_or_stop = []
+    monkeypatch.setattr(sync_startup, "services", h.services)
+    monkeypatch.setattr(
+        sync_startup, "call_when_anki_idle", lambda f, *a, **kw: h.idle.append(f)
+    )
+    guard = Mock()
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.pyobj.save_transfer",
+        SimpleNamespace(guard_media_saves_now=guard),
+    )
+    starts = []
+
+    def start(profile_open=False):
+        starts.append((profile_open, store.inspect().local.cash))
+        h.services.db = h.db
+
+    sync_startup.start_after_sync(h.mw, h.hooks, store.target.parent, start)
+    if interrupt == "manual":
+        assert starts == [(False, 100)]
+        assert not h.hooks.profile_did_open
+        return
+    assert not starts
+    h.mw.col = object()
+    h.hooks.profile_did_open[0]()
+    guard.assert_called_once()
+    if interrupt == "offline":
+        change(store, 950)
+        h.hooks.sync_will_start[0]()
+        assert h.queue[0][2]  # FIFO, before the main collection sync
+        h.drain()
+        assert {r.cash for r in store.inspect().heads} == {75, 950}
+        assert starts == [(True, 950)]
+        return
+    if interrupt == "busy":
+        h.mw.media_syncer.is_syncing = lambda: True
+        monkeypatch.setattr(
+            sync_startup, "time", SimpleNamespace(monotonic=iter([0, 1, 4]).__next__)
+        )
+        h.drain()
+        assert starts == [(True, 100)] and not h.queue
+        return
+    h.idle.pop(0)()
+    assert len(h.queue) == 1 and not h.queue[0][2]
+    if interrupt == "closed":
+        h.hooks.profile_will_close[0]()
+    elif interrupt == "profile":
+        h.profile["syncUser"] = "Elsewhere"
+    elif interrupt == "media":
+        h.hooks.media_sync_did_start_or_stop[0](True)
+        h.hooks.media_sync_did_start_or_stop[0](False)
+    elif interrupt == "playing":
+        change(store, 950)
+    elif interrupt == "disk":
+        monkeypatch.setattr(
+            save_sync.saves,
+            "_retain_current_save",
+            Mock(side_effect=OSError("no space")),
+        )
+    h.drain()
+    if interrupt == "closed":
+        assert not starts and store.inspect().local.cash == 100
+        h.hooks.profile_did_open[0]()
+        h.drain()
+    assert not h.hooks.profile_did_open and not h.hooks.profile_will_close
+    assert not h.hooks.media_sync_did_start_or_stop
+    assert not h.hooks.sync_will_start
+    if interrupt in ("none", "closed"):
+        assert starts == [(True, 75)]
+        h.ui.sync_notice.assert_called_once()
+    else:
+        assert starts == [(True, 950 if interrupt == "playing" else 100)]
+        h.ui.sync_notice.assert_not_called()
+
+
+def test_shutdown_sends_final_save_without_dialog_or_review_changes(host):
+    h = host
+    store = h.session._capture()
+    store.create()
+    change(store, 105)
+    h.session.scan()
+    h.hooks.profile_will_close[0]()
+    h.session.before_sync()
+    h.session.media_changed(False)
+    h.drain()
+    assert store.inspect().heads[0].cash == 105
+    h.session.resume_reviews.assert_not_called()
+    h.ui.choose_sync.assert_not_called()
+
+
+def test_paired_desktop_review_is_excluded_even_when_mobile_disabled(host, monkeypatch):
+    from Ankimon.functions import mobile_sync
+    from Ankimon.services import services
+
+    h = host
+    monkeypatch.setattr(services, "db", h.db)
+    monkeypatch.setattr(services, "settings", {"mobile.enabled": False})
+    monkeypatch.setattr(services, "_save_sync", h.session, raising=False)
+    monkeypatch.setattr(mobile_sync, "_desktop_session_revlog_ids", set())
+    monkeypatch.setattr(mobile_sync, "_desktop_session_card_ids", set())
+    h.ui.choose_sync.side_effect = [0, None, 4, 0]
+    h.session.menu()
+    h.drain()
+    assert h.session.paired_targets == {h.db.db_path}
+    with monkeypatch.context() as p:
+        p.setattr(
+            integration, "pairing_path", Mock(side_effect=AssertionError("disk access"))
+        )
+        mobile_sync.record_desktop_review(201, 2001)
+    assert 201 in h.db.get_desktop_processed_revlog_ids()
+    h.session.menu()
+    h.drain()
+    assert not h.session.paired_targets
+    mobile_sync.record_desktop_review(202, 2002)
+    assert 202 not in h.db.get_desktop_processed_revlog_ids()

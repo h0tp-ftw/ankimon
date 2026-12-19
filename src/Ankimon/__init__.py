@@ -26,11 +26,12 @@ from .resources import ensure_ankimon_infrastructure, user_path, addon_dir
 ensure_ankimon_infrastructure(addon_dir, user_path)
 
 
-def _start_ankimon():
+def _start_ankimon(*, profile_open=False):
     # Preserve the public module attributes used by integrations.
     global settings_obj, logger, translator, ankimon_tracker_obj
     global shop_manager, trainer_card, backup_manager, collected_pokemon_ids
     global services, events, on_webview_will_set_content
+    global online_connectivity, ssh, no_more_news
     global start_asynchronous_startup, _on_review_card_gated
 
     # Only the cheap, aqt-free core objects are imported here. The GUI windows
@@ -55,6 +56,8 @@ def _start_ankimon():
         # Anki is still loading add-ons. Show recovery instructions once its event
         # loop runs, and stop before any database-dependent hooks are registered.
         QTimer.singleShot(0, lambda message=str(error): aqt.utils.showWarning(message))
+        if profile_open:
+            return
         raise AbortAddonImport() from error
 
     from .functions.url_functions import (
@@ -155,7 +158,7 @@ def _start_ankimon():
     check_and_show_changelog(online_connectivity, ssh, no_more_news)
     # Branch self-updater (F26): poll for new BRRRR_Experimental commits once the
     # profile is open (gui_hooks seam), never as a module-level side effect.
-    schedule_branch_update_check(online_connectivity, ssh)
+    check_updates = schedule_branch_update_check(online_connectivity, ssh)
 
     # --- Battle loop ---
     from .battle_loop import on_review_card, init_battle_state
@@ -204,7 +207,7 @@ def _start_ankimon():
 
     from .profile_hooks import register_profile_hooks
 
-    register_profile_hooks(
+    profile_callbacks = register_profile_hooks(
         online_connectivity,
         backup_manager,
         CatchPokemonHook,
@@ -425,8 +428,17 @@ def _start_ankimon():
 
     setup_discord_hooks()
 
+    if profile_open:
+        # A cold AnkiSync receive delayed this boot past profile_did_open.
+        # Catch up only our listeners, never replay another add-on's hooks.
+        check_updates()
+        for callback in profile_callbacks:
+            callback()
+
     # Start the background boot last, once every module-scope hook is registered.
     start_asynchronous_startup()
 
 
-_start_ankimon()
+from .pyobj.sync_startup import start_after_sync
+
+start_after_sync(mw, gui_hooks, user_path, _start_ankimon)

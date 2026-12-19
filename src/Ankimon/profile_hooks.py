@@ -402,3 +402,4 @@ def register_profile_hooks(
         gui_hooks.profile_will_close.remove(previous_close_handler)
     gui_hooks.profile_will_close.append(_on_profile_close)
     setattr(services, _CLOSE_HANDLER_RECORD, _on_profile_close)
+    return on_profile_loaded, on_profile_did_open

@@ -9,12 +9,8 @@ from ..events import events
 from ..functions.encounter_persistence import live_encounter
 from ..functions.mobile_sync import mobile_sync_guard
 from ..save_import import ImportStagedError, pending_import_info, reserve_save_operation
-from ..save_sync import SyncStore, pairing_path
+from ..save_sync import SyncStore, automatic_enabled, pairing_path
 from ..services import services
-
-
-def paired(path):
-    return os.path.lexists(pairing_path(path))
 
 
 def _account(profile):
@@ -29,6 +25,34 @@ def _owner(folder, account):
     return hashlib.sha256((str(folder.resolve()) + account).encode()).hexdigest()
 
 
+def _check_profile(mw, profile):
+    if (
+        not mw.pm.sync_auth()
+        or not profile.get("syncUser")
+        or not mw.pm.media_syncing_enabled()
+        or getattr(mw, "restoring_backup", False)
+    ):
+        raise ValueError(
+            "Sign in to Anki sync and enable media sync. Wait for any restore or media recovery to finish."
+        )
+
+
+def _same_profile(profile, account, *, disconnect=False):
+    return account == _account(profile) and (
+        disconnect or (profile.get("syncKey") and profile.get("syncMedia", True))
+    )
+
+
+def _exclusive(task):
+    """Do not race an import, a restore or a paused mobile replay."""
+    lease = reserve_save_operation()
+    try:
+        with mobile_sync_guard(wait=False):
+            return task(lease)
+    finally:
+        lease.release()
+
+
 class SaveSync:
     """One profile lifetime. The backup context also checks save generation."""
 
@@ -39,12 +63,20 @@ class SaveSync:
         self.seen = set()
         self.resume_reviews = None
         self.scan_number = 0
+        self.closing = False
+        self.paired_targets = set()
         self.generation = getattr(services, "_background_generation", 0)
 
-    paired = staticmethod(paired)
+    def paired(self, path):
+        # Cache for record_desktop_review. Never stat the pairing on a card.
+        if os.path.lexists(pairing_path(path)):
+            self.paired_targets.add(path)
+            return True
+        self.paired_targets.discard(path)
+        return False
 
     def active(self):
-        return services.db is not None and paired(services.db.db_path)
+        return services.db is not None and self.paired(services.db.db_path)
 
     def _capture(self, *, disconnect=False):
         mw = self.mw
@@ -55,15 +87,8 @@ class SaveSync:
         folder = Path(pm.profileFolder())
         profile = pm.profile
         account = _account(profile)
-        if not disconnect and (
-            not pm.sync_auth()
-            or not profile.get("syncUser")
-            or not pm.media_syncing_enabled()
-            or getattr(mw, "restoring_backup", False)
-        ):
-            raise ValueError(
-                "Sign in to Anki sync and enable media sync. Wait for any restore or media recovery to finish."
-            )
+        if not disconnect:
+            _check_profile(mw, profile)
 
         def guard(operation):
             # Only plain data and the existing lifecycle locks on the worker.
@@ -71,14 +96,7 @@ class SaveSync:
                 if (
                     getattr(services, "_save_sync", None) is not self
                     or self.generation != getattr(services, "_background_generation", 0)
-                    or account != _account(profile)
-                    or (
-                        not disconnect
-                        and (
-                            not profile.get("syncKey")
-                            or not profile.get("syncMedia", True)
-                        )
-                    )
+                    or not _same_profile(profile, account, disconnect=disconnect)
                 ):
                     raise RuntimeError(
                         "Sync account or settings changed. Please check again."
@@ -119,19 +137,24 @@ class SaveSync:
             # selection. Don't let a long history scan block sync or a replay.
             if read_only:
                 return task(None)
-            lease = reserve_save_operation()
-            try:
-                with mobile_sync_guard(wait=False):
-                    return task(lease)
-            finally:
-                lease.release()
+            return _exclusive(task)
 
         def done(future):
+            if self.closing:
+                if future.exception():
+                    services.logger.log("warning", f"AnkiSync: {future.exception()}")
+                return
             if self.mw.col is None or services._save_sync is not self:
                 return
+            if manual and not read_only:
+                self.paired(store.target)
 
             def deliver():
-                if services._save_sync is not self or self.mw.col is None:
+                if (
+                    self.closing
+                    or services._save_sync is not self
+                    or self.mw.col is None
+                ):
                     return
                 try:
                     result = future.result()
@@ -162,6 +185,9 @@ class SaveSync:
             self._defer_error(exc)
 
     def _defer_error(self, error):
+        if self.closing:
+            services.logger.log("warning", f"AnkiSync: {error}")
+            return
         try:
             call_when_anki_idle(lambda: self._error(error), "AnkiSync warning")
         except Exception as exc:
@@ -172,10 +198,16 @@ class SaveSync:
         if not running:
             self.scan()
 
+    def close(self):
+        # Anki still syncs after profile_will_close. Send the final game,
+        # but don't show choices or mutate the ledger during shutdown.
+        self.closing = True
+        self.scan_number += 1
+
     def scan(self, *, manual=False, history=False):
         """A stop includes errors and aborts. Inspect only what arrived."""
         try:
-            if not self.active():
+            if self.closing or not self.active():
                 return
             self.scan_number += 1
             number = self.scan_number
@@ -195,7 +227,15 @@ class SaveSync:
                     def display(view):
                         if number != self.scan_number or view is None:
                             return
-                        if manual or view.incoming or not view.heads:
+                        if not manual and view.can_receive:
+                            key = ("downloaded", view.heads[0].id)
+                            if key not in self.seen:
+                                self.seen.add(key)
+                                services.ui.sync_notice(
+                                    "AnkiSync downloaded an update. Restart Anki to load it.\n"
+                                    "Keep playing here and you’ll choose between saves."
+                                )
+                        elif manual or view.incoming or not view.heads:
                             self._compare(store, view, manual, history)
                         elif self.resume_reviews:
                             self.resume_reviews()
@@ -217,13 +257,22 @@ class SaveSync:
         ui = services.ui
         try:
             if self.active():
+                automatic = automatic_enabled(services.db.db_path)
                 index = ui.choose_sync(
                     "AnkiSync",
-                    "Sync is paired for this save. Wait for Anki media sync before comparing computers.",
+                    (
+                        "Automatic receiving is on. When Anki starts, it loads progress from your other computer if this game is unchanged."
+                        if automatic
+                        else "Manual receiving is on. You choose when to apply incoming saves."
+                    )
+                    + " Wait for media sync before comparing computers.",
                     [
                         "Compare or publish saves",
                         "Browse earlier revisions",
                         "Show pairing code",
+                        "Switch to manual receiving"
+                        if automatic
+                        else "Turn on automatic receiving",
                         "Disconnect this save",
                     ],
                 )
@@ -239,6 +288,18 @@ class SaveSync:
                         read_only=True,
                     )
                 elif index == 3:
+                    store = self._capture()
+                    self._run(
+                        store,
+                        lambda _: store.set_automatic(not automatic),
+                        lambda _: ui.sync_notice(
+                            "AnkiSync will ask before applying incoming saves."
+                            if automatic
+                            else "AnkiSync will check for a continuation when Anki starts."
+                        ),
+                        manual=True,
+                    )
+                elif index == 4:
                     store = self._capture(disconnect=True)
                     if (
                         ui.choose_sync(
@@ -261,7 +322,8 @@ class SaveSync:
             index = ui.choose_sync(
                 "Set up AnkiSync",
                 f"Share this {game} through your Anki account. Any device syncing media can read your progress, trainer and Pokémon names, battle history and review IDs. Credentials and device settings stay here.\n\n"
-                "Anki Sync sends changes automatically. To receive a game, confirm it and restart Anki. Play on one computer at a time and resolve mobile rewards manually while paired.",
+                "Anki sends changes when it syncs. After setup, incoming progress loads at startup if this game is unchanged. You can switch to manual receiving here.\n\n"
+                "Play on one computer at a time and resolve mobile rewards manually while paired.",
                 ["Start with this computer’s save", "Join using a pairing code"],
             )
             if index == 0:
@@ -281,7 +343,8 @@ class SaveSync:
     def _show_code(self, code):
         services.ui.choose_sync(
             "AnkiSync pairing code",
-            "Run Anki Sync and wait for media to finish on both computers. On your other computer open Ankimon → Game → AnkiSync → Join and enter this private code.\n\n"
+            "Sync media on both computers. On the other one, open Ankimon → Game → AnkiSync → Join and enter this private code.\n\n"
+            "For automatic transfers, enable Anki’s sync on open and close on both computers.\n\n"
             + code,
         )
 
@@ -415,6 +478,7 @@ def register_save_sync(mw, hooks, manager):
     session.hooks = (
         (hooks.sync_will_start, session.before_sync),
         (hooks.media_sync_did_start_or_stop, session.media_changed),
+        (hooks.profile_will_close, session.close),
     )
     for hook, callback in session.hooks:
         hook.append(callback)
@@ -424,7 +488,7 @@ def register_save_sync(mw, hooks, manager):
     if services.db is not None:
         for filename in ("ankimon.db", "ankimonDEV.db"):
             target = Path(services.db.db_path).with_name(filename)
-            if paired(target):
+            if session.paired(target):
                 folder = Path(mw.pm.profileFolder())
                 owner = _owner(folder, _account(mw.pm.profile))
                 try:

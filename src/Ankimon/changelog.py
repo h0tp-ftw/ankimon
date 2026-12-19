@@ -379,7 +379,7 @@ def _poll_release_channel(channel: str):
     )
 
 
-def schedule_branch_update_check(online_connectivity: bool, ssh: bool) -> None:
+def schedule_branch_update_check(online_connectivity: bool, ssh: bool):
     """Schedule the branch-update poll for after the profile opens.
 
     Boot scheduling goes through the gui_hooks seam (profile-open path)
@@ -412,3 +412,4 @@ def schedule_branch_update_check(online_connectivity: bool, ssh: bool) -> None:
             _log_info(f"Failed to start silent sprite update check: {e}")
 
     gui_hooks.profile_did_open.append(_on_profile_open)
+    return _on_profile_open

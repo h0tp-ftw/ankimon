@@ -159,6 +159,9 @@ class HeadlessPresenter:
     def enter_sync_code(self):
         return None
 
+    def sync_notice(self, message):
+        self.notify("info", message)
+
     # --- notifications (no return) ----------------------------------------
 
     def notify(self, level: str, message: str) -> None:

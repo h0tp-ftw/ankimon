@@ -95,10 +95,15 @@ def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
         try:
             from ..services import services
 
-            if _mobile_sync_configured(services.settings):
-                db = services.db
-                if db is not None:
-                    db.record_desktop_processed_review(revlog_id, card_id)
+            db = services.db
+            # A paired computer can have mobile detection enabled even when
+            # this one doesn't. It needs the same exclusions with the game.
+            sync = getattr(services, "_save_sync", None)
+            if db is not None and (
+                _mobile_sync_configured(services.settings)
+                or db.db_path in getattr(sync, "paired_targets", ())
+            ):
+                db.record_desktop_processed_review(revlog_id, card_id)
         except Exception:
             pass
     if card_id is not None:

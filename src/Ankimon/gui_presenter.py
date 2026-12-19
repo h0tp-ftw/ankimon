@@ -223,6 +223,12 @@ class QtPresenter:
         finally:
             dialog.deleteLater()
 
+    def sync_notice(self, message):
+        from html import escape
+        from aqt.utils import tooltip
+
+        tooltip(escape(message).replace("\n", "<br>"), parent=mw, period=6000)
+
     def notify(self, level, message):
         if level == "warning":
             showWarning(str(message))

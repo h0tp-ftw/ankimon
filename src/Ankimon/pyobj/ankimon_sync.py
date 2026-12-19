@@ -413,6 +413,8 @@ def setup_ankimon_sync_hooks(
 
     def process_reviews():
         """Detect mobile reviews on the GUI once Anki is idle."""
+        if save_sync and getattr(save_sync, "closing", False) is True:
+            return
         # === Mobile-review sync engine (F29): dual-DB detection + queueing ===
         # Runs regardless of the AnkiWeb-config auto-sync toggle below — mobile
         # review detection is independent of Ankimon-config file syncing.
