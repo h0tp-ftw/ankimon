@@ -503,7 +503,7 @@ class MobileBridge(QObject):
                 0: "Manual (Auto-Resolve)",
                 1: "Auto-Catch",
                 2: "Auto-Defeat",
-                3: "Catch Uncollected",
+                3: "Catch new Ankidex entries",
             }
             auto_battle_val = 0
             try:
@@ -511,6 +511,11 @@ class MobileBridge(QObject):
             except Exception:
                 pass
             auto_battle_mode = auto_battle_mode_names.get(auto_battle_val, "Manual")
+            if auto_battle_val == 3:
+                from ..functions.encounter_functions import auto_catch_uses_collection
+
+                if auto_catch_uses_collection(settings_obj):
+                    auto_battle_mode = "Catch missing from PC"
 
             rare_catch_active = False
             if settings_obj is not None:
@@ -3414,9 +3419,9 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key == "misc.active_region":
+        if key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
-            entry["options"] = settings_schema.ACTIVE_REGION_OPTIONS
+            entry["options"] = settings_schema.SELECT_OPTIONS[key]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):

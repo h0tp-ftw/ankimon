@@ -1658,8 +1658,6 @@ def _run_mobile_battles_impl(
             auto_battle_setting = int(settings_obj.get("battle.automatic_battle", 3))
         except Exception:
             pass
-    if auto_battle_setting == 0:
-        auto_battle_setting = 3
 
     wishlist = []
     auto_catch_legendary = True
@@ -1691,15 +1689,22 @@ def _run_mobile_battles_impl(
     if main_pokemon and getattr(main_pokemon, "held_item", None) == "lucky-egg":
         lucky_egg_boost = 1.5
 
+    from ..services import services
     from ..utils import load_collected_pokemon_ids
-
-    collected_ids = set(load_collected_pokemon_ids())
-
-    from .encounter_functions import save_caught_pokemon
+    from .encounter_functions import auto_catch_uses_collection, save_caught_pokemon
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
     from .condition_evolutions import tracked_move
+
+    # Encounter unlocks always use permanent history. Snapshot the PC only
+    # once per Living Dex batch, including previews where catches aren't saved.
+    collected_ids = set(load_collected_pokemon_ids())
+    auto_catch_ids = collected_ids
+    if auto_battle_setting == 3 and auto_catch_uses_collection(settings_obj):
+        collection_db = db if db is not None else services.db
+        if collection_db is not None:
+            auto_catch_ids = collection_db.get_all_pokemon_ids()
 
     initial_reviews = _compute_initial_reviews(db, tracker, day_cutoff)
     temp_tracker = TempTracker(initial_reviews + resolved_count)
@@ -2031,15 +2036,18 @@ def _run_mobile_battles_impl(
                         caught = True
                     elif auto_battle_setting == 2:
                         caught = current_enemy_pokemon.shiny or should_catch_always
-                    elif auto_battle_setting == 3:
+                    elif auto_battle_setting in (0, 3):
+                        # Manual mode falls back to catch-if-new for Resolve All.
                         caught = (
-                            current_enemy_pokemon.id not in collected_ids
+                            current_enemy_pokemon.id not in auto_catch_ids
                             or current_enemy_pokemon.shiny
                             or should_catch_always
                         )
 
                     if caught:
                         collected_ids.add(current_enemy_pokemon.id)
+                        if auto_catch_ids is not collected_ids:
+                            auto_catch_ids.add(current_enemy_pokemon.id)
 
                     enemy_dict = current_enemy_pokemon.to_dict()
                     enemy_dict.update(
@@ -2068,8 +2076,6 @@ def _run_mobile_battles_impl(
 
                     if caught:
                         if commit:
-                            from ..services import services
-
                             capture_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                             current_enemy_pokemon.captured_date = capture_time
                             save_caught_pokemon(

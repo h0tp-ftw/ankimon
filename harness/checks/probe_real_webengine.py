@@ -92,10 +92,68 @@ def _edit_and_save(page, key, value):
 
 def _wait_for_saved(page):
     return _wait_until(
-        lambda: _run_javascript(
-            page, "document.getElementById('save-status')?.textContent"
-        ) == "All saved"
+        lambda: (
+            _run_javascript(page, "document.getElementById('save-status')?.textContent")
+            == "All saved"
+        )
     )
+
+
+def _check_auto_catch_scope(page, settings):
+    """Mode 3 reveals the choice immediately, including during a search."""
+    from Ankimon.singletons import get_settings_window
+
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const mode = document.querySelector('[data-key="battle.automatic_battle"] select');
+            const scope = document.querySelector('[data-key="battle.auto_catch_scope"] select');
+            const save = document.getElementById('save-btn');
+            const search = document.getElementById('settings-search');
+            const choose = (input, value) => {
+                input.value = value;
+                input.dispatchEvent(new Event('change', {bubbles: true}));
+            };
+            search.value = 'Automatic Battle';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const visible = value => {
+                choose(mode, value);
+                return scope.getClientRects().length > 0;
+            };
+            const states = [1, 2, 3, 0].map(visible);
+            const clean = save.disabled;
+            choose(mode, 3);
+            const initial = scope.value;
+            choose(scope, 'collection');
+            save.click();
+            return {states, clean, initial};
+        })()
+        """,
+    )
+    assert result == {
+        "states": [False, False, True, False],
+        "clean": True,
+        "initial": "history",
+    }, result
+    assert _wait_for_saved(page)
+    config = settings.load_config()
+    assert config["battle.automatic_battle"] == 3
+    assert config["battle.auto_catch_scope"] == "collection"
+
+    # The legacy window must see the same values and keep unsaved edits local.
+    native = get_settings_window()
+    native.show_window()
+    mode = native.input_widgets["battle.automatic_battle"]
+    scope = native.input_widgets["battle.auto_catch_scope"]
+    assert scope.isVisible() and scope.currentData() == "collection"
+    mode.setCurrentIndex(mode.findData(2))
+    native.search_bar.setText("Living Dex")
+    assert mode.isVisible() and not scope.isVisible()
+    assert settings.get("battle.automatic_battle") == 3
+    mode.setCurrentIndex(mode.findData(3))
+    assert scope.isVisible() and scope.currentData() == "collection"
+    native.close()
 
 
 def _check_mobile_companion_names(window, db):
@@ -115,7 +173,9 @@ def _check_mobile_companion_names(window, db):
     assert _wait_until(lambda: SCREEN_MOBILE in window.ready_screens)
     page = window.webview_mobile.page()
     status = {"pending_count": 1, "team_status": window._mobile_bridge.getTeamStatus()}
-    labels = _run_javascript(page, f"""
+    labels = _run_javascript(
+        page,
+        f"""
         (() => {{
             window.initializeMobile({json.dumps(status)});
             renderReplayTeamSelector({json.dumps(team[1]["individual_id"])});
@@ -126,7 +186,8 @@ def _check_mobile_companion_names(window, db):
                 selected: names('.active-selected .replay-member-name'),
             }};
         }})()
-    """)
+    """,
+    )
     assert labels == {
         "grid": [nickname, "✨ " + nickname],
         "picker": [nickname, "✨ " + nickname],
@@ -254,13 +315,12 @@ def main() -> int:
     }, saved_state
 
     replacement_secret = "webengine-replacement-api-secret"
-    replace_state = _edit_and_save(
-        page, "leaderboard.api_key", replacement_secret
-    )
+    replace_state = _edit_and_save(page, "leaderboard.api_key", replacement_secret)
     assert replace_state == {"ok": True, "becameDirty": True}, replace_state
     assert _wait_until(
-        lambda: session.services.settings.get("leaderboard.api_key")
-        == replacement_secret
+        lambda: (
+            session.services.settings.get("leaderboard.api_key") == replacement_secret
+        )
     ), "Replacing the API key through the real browser did not persist"
     assert _wait_for_saved(page), "API-key replacement never completed its UI refresh"
 
@@ -311,6 +371,7 @@ def main() -> int:
         "placeholder": "Enter your API key",
     }, cleared_dom
 
+    _check_auto_catch_scope(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     print(
         "probe_real_webengine: OK "
