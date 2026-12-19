@@ -44,6 +44,13 @@
       <td align="center" valign="top" width="20%"><a href="https://github.com/slager2"><img src="https://github.com/slager2.png?s=80" width="80px;" alt="slager2"/><br /><sub><b>slager2</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=slager2" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/JadonKJones"><img src="https://github.com/JadonKJones.png?s=80" width="80px;" alt="JadonKJones"/><br /><sub><b>JadonKJones</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=JadonKJones" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/esakkas24"><img src="https://github.com/esakkas24.png?s=80" width="80px;" alt="esakkas24"/><br /><sub><b>esakkas24</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=esakkas24" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/MrQuack64"><img src="https://github.com/MrQuack64.png?s=80" width="80px;" alt="MrQuack64"/><br /><sub><b>MrQuack64</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=MrQuack64" title="Code">💻</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/liwoe"><img src="https://github.com/liwoe.png?s=80" width="80px;" alt="liwoe"/><br /><sub><b>liwoe</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=liwoe" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/Euophrys"><img src="https://github.com/Euophrys.png?s=80" width="80px;" alt="Euophrys"/><br /><sub><b>Euophrys</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=Euophrys" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/NamelessGO"><img src="https://github.com/NamelessGO.png?s=80" width="80px;" alt="NamelessGO"/><br /><sub><b>NamelessGO</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=NamelessGO" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/squirtleai"><img src="https://github.com/squirtleai.png?s=80" width="80px;" alt="squirtleai"/><br /><sub><b>squirtleai</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=squirtleai" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>

@@ -139,7 +139,9 @@ class StarterWindow(QWidget):
             iv=iv,
             attacks=attacks,
             base_experience=base_experience,
-            current_hp=calculate_hp(int(base_stats["hp"]), level, ev, iv),
+            current_hp=calculate_hp(
+                int(base_stats["hp"]), level, ev, iv, pokemon_id=id, pokemon_name=name
+            ),
             growth_rate=growth_rate,
             individual_id=str(uuid.uuid4()),
             captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

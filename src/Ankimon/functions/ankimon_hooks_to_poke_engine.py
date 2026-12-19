@@ -14,6 +14,7 @@ from ..poke_engine.helpers import normalize_name
 from ..poke_engine.find_state_instructions import get_all_state_instructions
 from ..poke_engine import instruction_generator
 from ..pyobj.error_handler import show_warning_with_traceback
+from . import ramping_moves
 
 # Shared state used as bare module globals below; bound to the live registry
 # objects by core.bind_runtime_globals() after composition.
@@ -33,35 +34,55 @@ _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 # Only the resolved move for this action carries the target used for Nihil Light.
 _NIHIL_TARGET = "_ankimon_nihil_target"
 
-# Whether the player's move was used, and whether it connected, in one branch of a
+# Whether a side's move was used, and whether it connected, in one branch of a
 # simulated turn. The instruction list is the only per-branch data the engine
 # carries (TransposeInstruction has __slots__ and copies nothing else), and a
 # branch's ``frozen`` flag is reset by whichever side acts next, so a no-op marker
 # instruction is the one way to carry either fact to the chosen outcome. Markers
 # also keep apart branches the engine would otherwise merge as duplicates: a miss
 # and a full paralysis both add nothing, and so does a hit a Substitute absorbs.
-# Only a mutator armed by ``_track_user_move`` gets them, and
+# Only a mutator armed by ``_track_move`` gets them, and
 # ``simulate_battle_with_poke_engine`` strips them before applying the outcome.
 _USER_MOVE_USED = ("_ankimon_user_move_used",)
 _USER_MOVE_HIT = ("_ankimon_user_move_hit",)
 _USER_MOVE_MARKERS = (_USER_MOVE_USED, _USER_MOVE_HIT)
-_TRACKED_USER_MOVE = "_ankimon_tracked_user_move"
+_OPPONENT_MOVE_USED = ("_ankimon_opponent_move_used",)
+_OPPONENT_MOVE_HIT = ("_ankimon_opponent_move_hit",)
+_MOVE_MARKERS = {
+    constants.USER: _USER_MOVE_MARKERS,
+    constants.OPPONENT: (_OPPONENT_MOVE_USED, _OPPONENT_MOVE_HIT),
+}
+_ALL_MOVE_MARKERS = _MOVE_MARKERS[constants.USER] + _MOVE_MARKERS[constants.OPPONENT]
+_TRACKED_MOVES = "_ankimon_tracked_moves"
+
+
+def is_engine_move(move_name: str) -> bool:
+    """Whether the engine can simulate ``move_name`` (it raises on unknown moves)."""
+    from ..poke_engine.data import all_move_json
+
+    return normalize_name(move_name) in all_move_json
 
 
 def _no_state_change(*_args):
     return None
 
 
-def _track_user_move(mutator, move_id):
-    """Mark, per branch, whether the player uses ``move_id`` and whether it hits."""
-    setattr(mutator, _TRACKED_USER_MOVE, move_id)
-    for (opcode,) in _USER_MOVE_MARKERS:
+def _track_move(mutator, side, move_id):
+    """Mark, per branch, whether ``side`` uses ``move_id`` and whether it hits."""
+    setattr(
+        mutator, _TRACKED_MOVES, {**getattr(mutator, _TRACKED_MOVES, {}), side: move_id}
+    )
+    for (opcode,) in _MOVE_MARKERS[side]:
         mutator.apply_instructions[opcode] = _no_state_change
         mutator.reverse_instructions[opcode] = _no_state_change
 
 
-def _is_tracked_user_move(mutator, move):
-    tracked = getattr(mutator, _TRACKED_USER_MOVE, None)
+def _track_user_move(mutator, move_id):
+    _track_move(mutator, constants.USER, move_id)
+
+
+def _is_tracked_move(mutator, side, move):
+    tracked = getattr(mutator, _TRACKED_MOVES, {}).get(side)
     return (
         tracked is not None
         and isinstance(move, dict)
@@ -92,6 +113,118 @@ def _move_landed(move_id, used, hit):
     if move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES:
         return hit
     return used
+
+
+# Why a strike did nothing, per attacking side, so the battle text can say so. A
+# missed hit, a hit into Protect and a hit a Substitute absorbs all leave the
+# target's HP untouched, and without a message the turn reads as a bug. Carried
+# the same way as the player-move markers above: a no-op instruction in the
+# branch, armed per mutator, stripped from the chosen outcome before it is applied.
+_MOVE_OUTCOME = "_ankimon_move_outcome"
+MOVE_MISSED = "missed"
+MOVE_PROTECTED = "protected"
+MOVE_HIT_SUBSTITUTE = "substitute"
+
+
+# Whether a side got to act at all, or was stopped by its own condition first: full
+# paralysis, sleep, freeze or a flinch. The battle text needs it to say "X is
+# paralyzed! It can't move!" only on the turns it really couldn't. Armed together
+# with the outcome markers, and stripped the same way.
+_ACTED = {
+    constants.USER: ("_ankimon_user_acted",),
+    constants.OPPONENT: ("_ankimon_opponent_acted",),
+}
+
+
+def _track_move_outcomes(mutator):
+    """Have this mutator's simulated strikes record a miss, Protect or Substitute,
+    and whether each side acted."""
+    for opcode in (_MOVE_OUTCOME, *(marker[0] for marker in _ACTED.values())):
+        mutator.apply_instructions[opcode] = _no_state_change
+        mutator.reverse_instructions[opcode] = _no_state_change
+
+
+def _tracks_move_outcomes(mutator):
+    apply_instructions = getattr(mutator, "apply_instructions", None)
+    return isinstance(apply_instructions, dict) and _MOVE_OUTCOME in apply_instructions
+
+
+def _defender_guard(mutator, defender, attacking_move, instruction):
+    """What stands in front of the defender for this strike: Protect, a Substitute, or None.
+
+    Both are the engine's own tests (``get_state_instructions_from_move`` for Protect,
+    ``get_instructions_from_damage`` for a Substitute), read from the state that call
+    works on: the turn so far applied, then put back exactly as found. Protect is
+    checked from the target's state rather than from ``accuracy is False``, which
+    the engine also uses for Soundproof and Armor Tail; the game does not say
+    "protected itself" for those.
+    """
+    flags = attacking_move.get(constants.FLAGS, {})
+    attacker = instruction_generator.opposite_side[defender]
+    mutator.apply(instruction.instructions)
+    try:
+        attacking = instruction_generator.get_side_from_state(mutator.state, attacker).active
+        defending = instruction_generator.get_side_from_state(mutator.state, defender).active
+        if (
+            constants.PROTECT in flags
+            and any(
+                vs in constants.PROTECT_VOLATILE_STATUSES
+                for vs in defending.volatile_status
+            )
+            and not (attacking.ability == "unseenfist" and constants.CONTACT in flags)
+        ):
+            return MOVE_PROTECTED
+        if (
+            constants.SUBSTITUTE in defending.volatile_status
+            and constants.SOUND not in flags
+            and attacking.ability != "infiltrator"
+        ):
+            return MOVE_HIT_SUBSTITUTE
+        return None
+    finally:
+        mutator.reverse(instruction.instructions)
+
+
+def _mark_move_outcomes(defender, accuracy, damage, instruction, guard, results):
+    """Tag each branch of one strike with why it did no damage, if it did none.
+
+    The engine resolves a strike in place: the branch where it hits is
+    ``instruction`` itself, and the branch where it misses is a frozen copy.
+
+      * Protected: every branch, which is all frozen. A protected OHKO move has
+        damage 0, so the engine returns ``instruction`` itself, frozen, rather
+        than a miss copy.
+      * Otherwise damage 0 is an immunity, which the engine never rolls: no mark.
+      * A Substitute is marked on the hit branch.
+      * A frozen copy is a miss, unless accuracy was ``False`` (blocked by an
+        ability such as Soundproof) or a numeric 0 (a move that fails on its own,
+        such as Sucker Punch into a status move).
+    """
+    attacker = instruction_generator.opposite_side[defender]
+    for outcome in results:
+        if guard == MOVE_PROTECTED:
+            kind = MOVE_PROTECTED if outcome.frozen else None
+        elif damage == 0:
+            kind = None
+        elif outcome is instruction:
+            kind = guard
+        elif not outcome.frozen or accuracy is False:
+            kind = None
+        elif accuracy is True or accuracy:
+            kind = MOVE_MISSED
+        else:
+            kind = None
+        if kind is not None:
+            outcome.add_instruction((_MOVE_OUTCOME, attacker, kind))
+
+
+def _move_outcomes(instructions):
+    """The first outcome marker per attacking side, e.g. ``{"user": "missed"}``."""
+    outcomes = {}
+    for instr in instructions:
+        if instr[0] == _MOVE_OUTCOME:
+            outcomes.setdefault(instr[1], instr[2])
+    return outcomes
 
 
 def _effective_boost(active, stat, stages):
@@ -177,7 +310,9 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # older wrapper does not know how to read.
 # Version 6 applies Endure to every direct strike after review scaling.
 # Version 7 marks the branches in which the player's tracked move connects.
-_DAMAGE_WRAPPER_VERSION = 7
+# Version 8 marks them for the opponent's tracked move too.
+# Version 9 marks a miss, a hit into Protect and a hit on a Substitute.
+_DAMAGE_WRAPPER_VERSION = 9
 
 
 def _damage_wrapper_version(fn):
@@ -255,13 +390,28 @@ if (
         # hook normally marked it already; this covers an in-process reload
         # that kept an older pre-move hook, which is installed behind a plain
         # flag rather than a version like this wrapper.
+        attacker = (
+            constants.USER if defender == constants.OPPONENT else constants.OPPONENT
+        )
+        used_marker, hit_marker = _MOVE_MARKERS[attacker]
+        tracked = _is_tracked_move(mutator, attacker, attacking_move)
         if (
-            _is_tracked_user_move(mutator, attacking_move)
-            and defender == constants.OPPONENT
+            tracked
             and not instruction.frozen
-            and _USER_MOVE_USED not in instruction.instructions
+            and used_marker not in instruction.instructions
         ):
-            instruction.add_instruction(_USER_MOVE_USED)
+            instruction.add_instruction(used_marker)
+
+        # A damaging strike that was not already prevented. Immunities (damage 0)
+        # are told apart from a protected OHKO move inside _mark_move_outcomes.
+        marking_outcomes = (
+            _tracks_move_outcomes(mutator)
+            and not instruction.frozen
+            and damage is not None
+        )
+        guard = marking_outcomes and _defender_guard(
+            mutator, defender, attacking_move, instruction
+        )
 
         resolve_damage = _original_get_instructions_from_damage
         if attacking_move.get("ohko") and damage and not instruction.frozen:
@@ -276,6 +426,12 @@ if (
                 damage = min(damage, endure_limit)
             results = resolve_damage(
                 mutator, defender, damage, accuracy, attacking_move, instruction
+            )
+        # Before the on-hit item fan-out below copies branches, while the hit
+        # branch is still ``instruction`` itself.
+        if marking_outcomes:
+            _mark_move_outcomes(
+                defender, accuracy, damage, instruction, guard, results
             )
 
         # Reaching this call already establishes what an on-hit item needs: the move
@@ -310,12 +466,8 @@ if (
         # The resolver freezes a miss (Protect included), an immune or 0-damage
         # strike and a strike on a fainted target; a move already prevented
         # (flinch, sleep, freeze, paralysis) arrives frozen and stays so.
-        if (
-            defender == constants.OPPONENT
-            and damage is not None
-            and _is_tracked_user_move(mutator, attacking_move)
-        ):
-            _mark_unfrozen(results, _USER_MOVE_HIT)
+        if tracked and damage is not None:
+            _mark_unfrozen(results, hit_marker)
         return results
 
     _wrapped_get_instructions_from_damage._ankimon_review_wrapped = True
@@ -760,6 +912,9 @@ def _install_ohko_reversal_flail_logic():
     def freeze_failed_ohko(
         mutator, attacker, defender, move, opponent_move, instruction
     ):
+        # Frozen on arrival: the attacker flinched. A failed OHKO, frozen below,
+        # was still used.
+        could_act = not instruction.frozen
         if move.get("ohko") and (
             move.get("_ankimon_ohko_failed")
             or (
@@ -775,12 +930,12 @@ def _install_ohko_reversal_flail_logic():
         # an Electric move into a Ground type, a powder move into a Grass type and a
         # failed or review-blocked OHKO are frozen by now, and a fainted (or phased)
         # attacker never gets here. A two-turn move is used on the turn it strikes.
-        if (
-            attacker == constants.USER
-            and _is_tracked_user_move(mutator, move)
-            and not _charging_turn(move)
-        ):
-            _mark_unfrozen(outcomes, _USER_MOVE_USED)
+        if _is_tracked_move(mutator, attacker, move) and not _charging_turn(move):
+            _mark_unfrozen(outcomes, _MOVE_MARKERS[attacker][0])
+        # ``instruction`` is the branch where the attacker's condition let it
+        # act; full paralysis, sleep and freeze were split off as frozen copies.
+        if could_act and _tracks_move_outcomes(mutator):
+            instruction.add_instruction(_ACTED[attacker])
         return outcomes
 
     can_apply_volatile = instruction_generator.can_be_volatile_statused
@@ -1298,6 +1453,12 @@ def _install_leaf_guard_compat():
     find_state_instructions.update_attacking_move = update_attacking_move
 
 
+def _install_ramping_moves():
+    from ..poke_engine.special_effects.moves import modify_move
+
+    modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)
+
+
 def _apply_engine_patch(patch):
     """Apply one hardening patch, recording a failure without propagating it.
 
@@ -1335,6 +1496,7 @@ _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
+_apply_engine_patch(_install_ramping_moves)
 
 
 def reset_stat_boosts(pokemon: Pokemon) -> Pokemon:
@@ -1386,7 +1548,7 @@ def reset_side(pokemon: Pokemon, side_conditions: Union[dict, None] = None) -> S
                 "protect": 0,
             },
         )
-    side = Side(
+    side = ramping_moves.RampingSide(
         active=pokemon,
         reserve={},
         wish=(0, 0),
@@ -1425,8 +1587,11 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
         state.user.active = player
+        ramping_moves.break_hit_streak(state.user)
         state._ankimon_booster_sides.discard(constants.USER)
     else:
+        # Mobile sync reuses a companion for its next fight without the old state.
+        player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         if state is not None:
             wild.volatile_status.clear()
@@ -1755,6 +1920,20 @@ def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
     return user_move, state.opponent.active.forced_move()
 
 
+def locked_in_moves(state, main_pokemon, enemy_pokemon, mutator_full_reset):
+    """Return the Rollout or Ice Ball each side has to repeat when it attacks.
+
+    Unlike a two-turn move, this never makes a wild Pokémon attack on a turn it
+    would have spent idle: a correct answer still stops it, which ends its roll.
+    """
+    if state is None or mutator_full_reset not in (0, COMPANION_SWITCH):
+        return None, None
+    user_move = None
+    if _continues_battle(state, main_pokemon, mutator_full_reset):
+        user_move = ramping_moves.rolling_move(state.user, main_pokemon.attacks)
+    return user_move, ramping_moves.rolling_move(state.opponent, enemy_pokemon.attacks)
+
+
 def simulate_battle_with_poke_engine(
     main_pokemon: Pokemon,
     enemy_pokemon: Pokemon,
@@ -1855,6 +2034,14 @@ def simulate_battle_with_poke_engine(
         tracking = track_move is not None and normalize_name(track_move) == main_move_normalized
         if tracking:
             _track_user_move(mutator, main_move_normalized)
+        _track_move_outcomes(mutator)
+        turn_moves = {
+            constants.USER: main_move_normalized,
+            constants.OPPONENT: enemy_move_normalized,
+        }
+        for side, move_id in turn_moves.items():
+            if move_id in ramping_moves.RAMPING_MOVES:
+                _track_move(mutator, side, move_id)
         transpose_instructions = get_all_state_instructions(
             mutator, main_move_normalized, enemy_move_normalized
         )
@@ -1863,15 +2050,28 @@ def simulate_battle_with_poke_engine(
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
         weights = [outcome.percentage for outcome in transpose_instructions]
         chosen_outcome = random.choices(transpose_instructions, weights=weights, k=1)[0]
+        turn_result = {
+            side: (
+                move_id,
+                *(marker in chosen_outcome.instructions for marker in _MOVE_MARKERS[side]),
+            )
+            for side, move_id in turn_moves.items()
+        }
         user_move_used = user_move_hit = False
         if tracking:
-            user_move_used = _USER_MOVE_USED in chosen_outcome.instructions
-            user_move_hit = _USER_MOVE_HIT in chosen_outcome.instructions
-            chosen_outcome.instructions = [
-                instr
-                for instr in chosen_outcome.instructions
-                if instr not in _USER_MOVE_MARKERS
-            ]
+            _, user_move_used, user_move_hit = turn_result[constants.USER]
+        move_outcomes = _move_outcomes(chosen_outcome.instructions)
+        acted = {
+            side: marker in chosen_outcome.instructions
+            for side, marker in _ACTED.items()
+        }
+        chosen_outcome.instructions = [
+            instr
+            for instr in chosen_outcome.instructions
+            if instr not in _ALL_MOVE_MARKERS
+            and instr not in _ACTED.values()
+            and instr[0] != _MOVE_OUTCOME
+        ]
 
         if settings_obj and settings_obj.get("battle.review_based_damage"):
             instrs = []
@@ -1914,6 +2114,8 @@ def simulate_battle_with_poke_engine(
             side.active.hp = max(0, min(int(side.active.hp), int(side.active.maxhp)))
         state_after = mutator.state
         battle_info_changes = diff_states(state_before, state_after, changes=entry_changes)
+        # After the diff, so the counters never read as a change to report.
+        ramping_moves.record_turn(mutator.state, turn_result)
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp
@@ -1995,6 +2197,12 @@ def simulate_battle_with_poke_engine(
             "user_move_hit": user_move_hit,
             "user_move_landed": tracking
             and _move_landed(main_move_normalized, user_move_used, user_move_hit),
+            # Why a strike did nothing, keyed by the side that attacked:
+            # MOVE_MISSED, MOVE_PROTECTED or MOVE_HIT_SUBSTITUTE.
+            "move_outcomes": move_outcomes,
+            # Per side, whether it acted rather than being stopped by full
+            # paralysis, sleep, freeze or a flinch.
+            "acted": acted,
             "state": new_state,
         }
 

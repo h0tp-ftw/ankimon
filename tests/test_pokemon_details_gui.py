@@ -254,10 +254,16 @@ def details(qapp, tmp_path):
     sys.modules["Ankimon.pyobj.error_handler"] = eh
 
     po = types.ModuleType("Ankimon.pyobj.pokemon_obj")
+    calc_stat_calls = []
 
     class PokemonObject:
         @staticmethod
-        def calc_stat(key, base, level, iv, ev, nature):
+        def calc_stat(
+            key, base, level, iv, ev, nature, pokemon_id=None, pokemon_name=None
+        ):
+            # The panel must hand over the species: calc_stat cannot apply a
+            # species rule (Shedinja is always 1 HP) without it.
+            calc_stat_calls.append((key, pokemon_id, pokemon_name))
             return base + level  # deterministic, checkable
 
     po.PokemonObject = PokemonObject
@@ -350,6 +356,7 @@ def details(qapp, tmp_path):
     # Handy handles for the tests
     module._test_services = sv.services
     module._test_readiness = fe.READINESS
+    module._test_calc_stat_calls = calc_stat_calls
 
     try:
         yield module
@@ -498,6 +505,22 @@ def test_stats_dict_tolerates_missing_iv_ev_keys(details):
     assert stats["hp"] == 47 and stats["spe"] == 102
 
 
+def test_stats_calculation_is_told_the_species(details):
+    """``calc_stat`` needs the species to apply rules such as Shedinja's 1 HP.
+
+    Without it the panel showed a Lv. 33 Shedinja with the formula's 47 HP
+    while its battle max HP was 1 (#1109).
+    """
+    details._test_calc_stat_calls.clear()
+    _, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(name="shedinja", id=292)
+    )
+    assert details._test_calc_stat_calls == [
+        (stat, 292, "shedinja")
+        for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+    ]
+
+
 def test_header_shows_dex_prefix_and_suppresses_redundant_nickname(details):
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     texts = _labels(header)
@@ -565,7 +588,9 @@ def test_item_only_route_shows_requirement_without_held_item_button(details):
 
 def test_ready_level_route_shows_item_alternative(details):
     _make_ready(details, method="level")
-    details._test_readiness["item_status_text"] = "Evolves into Gallade using a Dawn Stone"
+    details._test_readiness["item_status_text"] = (
+        "Evolves into Gallade using a Dawn Stone"
+    )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("Evolve into Raichu now" in b.text() for b in _buttons(header))
     assert "Evolves into Gallade using a Dawn Stone" in _labels(header)
@@ -620,9 +645,7 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
     )
 
     assert seen["evo_condition"] == 12
-    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
-        header
-    )
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(header)
     evolution_label = next(
         label
         for label in header.findChildren(QLabel)
@@ -657,9 +680,7 @@ def test_callback_path_keeps_requirement_text_when_not_ready(
     )
 
     assert status_text in _labels(header)
-    assert not any(
-        b.objectName() == "evolveNowButton" for b in _buttons(header)
-    )
+    assert not any(b.objectName() == "evolveNowButton" for b in _buttons(header))
 
 
 def test_callback_path_renders_button_and_invokes_callback(details):
@@ -686,6 +707,24 @@ def test_callback_path_falls_back_when_evo_name_missing(details):
     )
     button = next(b for b in _buttons(header) if b.objectName() == "evolveNowButton")
     assert "THE NEXT FORM" in button.text()
+
+
+@pytest.mark.parametrize("nature", ["Modest", "serious", None])
+def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, nature):
+    seen = []
+
+    def _capture_readiness(pokemon, now=None):
+        seen.append(dict(pokemon))
+        return dict(_NOT_READY)
+
+    monkeypatch.setattr(details, "evolution_readiness", _capture_readiness)
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(nature=nature)
+    )
+    assert len(seen) == 1
+    assert seen[0]["nature"] == nature
+    if nature is None:
+        assert any("Nature: Serious" in t for t in _labels(header))
 
 
 # ---------------------------------------------------------------------------

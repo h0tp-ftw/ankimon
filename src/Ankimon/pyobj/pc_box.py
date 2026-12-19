@@ -2231,7 +2231,14 @@ class PokemonPC(QDialog):
                         ev_val = ev_dict.get(target_stat, 0)
 
                         p["_sort_value"] = PokemonObject.calc_stat(
-                            target_stat, base_val, level, iv_val, ev_val, nature
+                            target_stat,
+                            base_val,
+                            level,
+                            iv_val,
+                            ev_val,
+                            nature,
+                            pokemon_id=row["id"],
+                            pokemon_name=row["name"],
                         )
                     elif sort_key_str == "cp":
                         # Re-calculate CP for sorting to ensure it uses the new formula
@@ -2435,7 +2442,7 @@ class PokemonPC(QDialog):
             ),
             initial_tab_index=self.current_stats_tab_index,
             tab_changed_callback=self.on_stats_tab_changed,
-            nature=pokemon.get("nature", "serious"),
+            nature=pokemon.get("nature"),
             base_stats=pokemon.get("base_stats"),
             old_stats=old_stats,
             friendship=pokemon.get("friendship", 0),
@@ -2714,7 +2721,10 @@ class PokemonPC(QDialog):
         for item in items_list:
             item_data = item.get("data") or {}
             if item_data.get("type") is None:
-                items_names.append(item.get("item_name") or item_data.get("item", ""))
+                name = item.get("item_name") or item_data.get("item", "")
+                if name and name != "shiny-charm":
+                    items_names.append(name)
+
         items_names = [n for n in items_names if n]  # Remove empty strings
         pokemon_obj = PokemonObject.from_dict(pokemon)
 
@@ -2852,10 +2862,12 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: repair_pokemon_tier(p)
-            or p.get("tier")
-            or get_tier_by_id(p.get("id", 0))
-            or "Normal",
+            "tier": lambda p: (
+                repair_pokemon_tier(p)
+                or p.get("tier")
+                or get_tier_by_id(p.get("id", 0))
+                or "Normal"
+            ),
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),

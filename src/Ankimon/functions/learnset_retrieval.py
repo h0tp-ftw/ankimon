@@ -106,6 +106,23 @@ DEOXYS_EXCLUSIONS = {
 }
 
 
+def _normalize_learnset_key(name: str) -> str:
+    return (
+        name.lower()
+        .replace("-", "")
+        .replace(" ", "")
+        .replace("'", "")
+        .replace(".", "")
+    )
+
+
+def _has_levelup_moves(learnset: dict) -> bool:
+    return any(
+        any(len(code) > 1 and code[1] == "L" for code in codes)
+        for codes in learnset.values()
+    )
+
+
 def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
     """
     Return all moves a Pokémon can know at *pokemon_level* in a single *generation*.
@@ -116,25 +133,14 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
     learnsets = _load_learnset_cache()
 
     # Try standard key normalization first
-    norm_name = (
-        pokemon_name.lower()
-        .replace("-", "")
-        .replace(" ", "")
-        .replace("'", "")
-        .replace(".", "")
-    )
+    norm_name = _normalize_learnset_key(pokemon_name)
     pokemon_learnset = learnsets.get(norm_name, {}).get("learnset", {})
 
     # Fallback 1: clean PokéAPI suffix mismatches (e.g. "darmanitan-galar-standard" -> "darmanitangalar")
+    cleaned_norm = None
     if not pokemon_learnset:
         cleaned_name = clean_pokeapi_name(pokemon_name)
-        cleaned_norm = (
-            cleaned_name.lower()
-            .replace("-", "")
-            .replace(" ", "")
-            .replace("'", "")
-            .replace(".", "")
-        )
+        cleaned_norm = _normalize_learnset_key(cleaned_name)
         pokemon_learnset = learnsets.get(cleaned_norm, {}).get("learnset", {})
         if pokemon_learnset:
             # Adopt the resolved key so form-specific exclusions and later
@@ -142,6 +148,7 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
             norm_name = cleaned_norm
 
     # Fallback 2: reverse lookup canonical key using pokedex ID index
+    canonical_key = None
     if not pokemon_learnset:
         try:
             from .pokedex_functions import (
@@ -152,8 +159,9 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
 
             actual_id = safe_int(search_pokedex(pokemon_name, "actual_id"))
             if actual_id:
-                canonical_key = search_pokedex_by_id(actual_id)
-                if canonical_key and canonical_key != "Pokémon not found":
+                resolved_key = search_pokedex_by_id(actual_id)
+                if resolved_key and resolved_key != "Pokémon not found":
+                    canonical_key = resolved_key
                     pokemon_learnset = learnsets.get(canonical_key, {}).get(
                         "learnset", {}
                     )
@@ -163,30 +171,51 @@ def _get_learnset_moves(pokemon_name, pokemon_level, generation=9):
         except Exception:
             pass
 
-    # Fallback 3: base form for Mega/Gigantamax/Special forms if no level-up moves found
-    has_lvl_moves = any(
-        any("L" in code for code in codes) for codes in pokemon_learnset.values()
-    )
-    if not pokemon_learnset or not has_lvl_moves:
-        # Use pokedex to find the base form via species_id
+    # Fallback 3: parent/base form for Mega/Gigantamax/Special forms if no level-up moves found
+    if not pokemon_learnset or not _has_levelup_moves(pokemon_learnset):
         try:
             from .pokedex_functions import (
                 search_pokedex_by_id,
                 search_pokedex,
             )
 
-            # Use search_pokedex to handle normalized names and fallbacks
-            species_id = search_pokedex(norm_name, "species_id")
+            # Check explicit parent/baseSpecies metadata before species_id: forms
+            # like Maushold-Four, Polteageist-Antique, and Minior-Meteor share
+            # their species_id as actual_id, so search_pokedex_by_id(species_id)
+            # resolves back to the form instead of the base learnset entry.
+            lookup_names = []
+            for candidate in (norm_name, cleaned_norm, canonical_key):
+                if candidate and candidate not in lookup_names:
+                    lookup_names.append(candidate)
 
-            if species_id and not isinstance(species_id, list):
-                base_name = search_pokedex_by_id(species_id)
-                if (
-                    base_name
-                    and base_name != "Pokémon not found"
-                    and base_name != norm_name
-                ):
-                    base_learnset = learnsets.get(base_name, {}).get("learnset", {})
-                    pokemon_learnset = {**base_learnset, **pokemon_learnset}
+            candidate_bases = []
+            for lookup_name in lookup_names:
+                for field in ("changesFrom", "battleOnly", "baseSpecies"):
+                    parent = search_pokedex(lookup_name, field)
+                    if isinstance(parent, str) and parent:
+                        candidate_bases.append(_normalize_learnset_key(parent))
+
+                species_id = search_pokedex(lookup_name, "species_id")
+                if species_id and not isinstance(species_id, list):
+                    base_name = search_pokedex_by_id(species_id)
+                    if base_name and base_name != "Pokémon not found":
+                        candidate_bases.append(base_name)
+
+            fallback_learnset = {}
+            seen_candidates = {norm_name}
+            for base_key in candidate_bases:
+                if not base_key or base_key in seen_candidates:
+                    continue
+                seen_candidates.add(base_key)
+                base_learnset = learnsets.get(base_key, {}).get("learnset", {})
+                if _has_levelup_moves(base_learnset):
+                    fallback_learnset = base_learnset
+                    break
+                if base_learnset and not fallback_learnset:
+                    fallback_learnset = base_learnset
+
+            if fallback_learnset:
+                pokemon_learnset = {**fallback_learnset, **pokemon_learnset}
         except Exception:
             pass
 

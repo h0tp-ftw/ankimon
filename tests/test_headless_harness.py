@@ -456,3 +456,45 @@ def test_victory_path_still_consults_the_store_when_there_is_no_main_record():
     # The reward reads this Pokemon's own record by individual_id, so a missing
     # is_main flag no longer matters: the checker gets the real moveset.
     assert result["none_passed"] == 0
+
+
+def test_toxel_evolves_by_nature_on_level_up():
+    """Toxel (848) leveling to 30+ in battle and via XP share offers
+    10184 (Low-Key) or 849 (Amped) according to its nature."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "def run_case(nature):\n"
+        "    d = Driver(seed={'main': {'species': 'Toxel', 'level': 29, 'nature': nature}},\n"
+        "               settings_overrides={'battle.cards_per_round': 1},\n"
+        "               evolution_policy='ignore')\n"
+        "    rec = d.services.db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "    rec['xp'] = 2300\n"
+        "    d.services.db.save_pokemon(rec)\n"
+        "    d.drain_events()\n"
+        "    d.set_enemy(species='Caterpie', level=50)\n"
+        "    d.services.enemy_pokemon.hp = 0\n"
+        "    events = d.defeat()\n"
+        "    return [e['evo_id'] for e in events if e['type'] == 'evolution_offered']\n"
+        "d_xp = Driver(seed={'main': {'species': 'Pikachu', 'level': 30},\n"
+        "                    'team': [{'species': 'Toxel', 'level': 29, 'nature': 'Modest'}]},\n"
+        "              evolution_policy='ignore')\n"
+        "from Ankimon.functions import trainer_functions as tf\n"
+        "toxel_full = next(\n"
+        "    rec for slot in (d_xp.services.db.get_team() or [])\n"
+        "    for rec in [d_xp.services.db.get_pokemon(slot['individual_id'])]\n"
+        "    if rec and rec.get('id') == 848\n"
+        ")\n"
+        "toxel_full['xp'] = 2300\n"
+        "d_xp.services.db.save_pokemon(toxel_full)\n"
+        "seen_xp = []\n"
+        "class _SpyEvo:\n"
+        "    def ask_pokemon_evo(self, ind_id, pid, evo_id):\n"
+        "        seen_xp.append(evo_id)\n"
+        "tf._grant_xp_to_pokemon(d_xp.services.logger, d_xp.services.settings, _SpyEvo(), toxel_full['individual_id'], 500)\n"
+        "print(%r + json.dumps({'modest': run_case('Modest'), 'adamant': run_case('Adamant'), 'xp_share_modest': seen_xp}))"
+        % _MARKER
+    )
+    assert result["modest"] == [10184]
+    assert result["adamant"] == [849]
+    assert result["xp_share_modest"] == [10184]
+

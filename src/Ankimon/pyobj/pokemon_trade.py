@@ -22,7 +22,7 @@ from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_pat
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
-from ..functions.pokedex_functions import get_base_experience, get_growth_rate
+from ..functions.pokedex_functions import get_base_experience, get_growth_rate, maybe_grant_shiny_charm
 from ..utils import get_tier_by_id
 from .error_handler import show_warning_with_traceback
 
@@ -191,6 +191,8 @@ def create_monthly_challenge_pokemon(pokemon_data, make_shiny=False):
     hp = (
         AnkimonDB._pokemon_max_hp(
             {
+                "id": pokemon_data.get("id"),
+                "name": pokemon_data.get("name"),
                 "level": level,
                 "base_stats": {"hp": base_stats.get("hp", 1)},
                 "ev": ev,
@@ -275,6 +277,10 @@ def add_pokemon_to_collection(
             message="Error adding Pokemon to collection",
         )
         return False
+    
+    # add shiny charm if trade completed pokedex.
+    maybe_grant_shiny_charm(db)
+
     if refresh:
         _refresh_collection(refresh_callback, parent_window)
     return True
@@ -2452,7 +2458,12 @@ class PokemonTrade:
                 "attacks": attacks,
                 "growth_rate": get_growth_rate(details["species_id"]),
                 "current_hp": self.calculate_max_hp(
-                    details["baseStats"]["hp"], level, ev_stats, iv_stats
+                    details["baseStats"]["hp"],
+                    level,
+                    ev_stats,
+                    iv_stats,
+                    pokemon_id=pokemon_id,
+                    pokemon_name=details["name"],
                 ),
                 "base_experience": base_experience,
                 "friendship": 0,
@@ -2474,7 +2485,13 @@ class PokemonTrade:
                 message="An error occurred while processing the trade.",
             )
 
-    def calculate_max_hp(self, base_hp, level, ev, iv):
+    def calculate_max_hp(
+        self, base_hp, level, ev, iv, pokemon_id=None, pokemon_name=None
+    ):
+        from .database_manager import is_shedinja
+
+        if is_shedinja(pokemon_id, pokemon_name):
+            return 1
         ev_value = ev["hp"] / 4
         iv_value = iv["hp"]
         return int((((2 * base_hp + iv_value + ev_value) * level) / 100) + level + 10)

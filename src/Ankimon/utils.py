@@ -405,6 +405,7 @@ USELESS_ITEMS = {
 # item sprites are absent.
 _BUNDLED_ITEM_SPRITES = {
     "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+    "shiny-charm": addon_dir / "addon_sprites" / "items" / "shiny-charm.png",
 }
 for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
     _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
@@ -426,6 +427,9 @@ def clear_utils_caches():
     global _random_item_cache
     _random_item_cache = None
 
+    from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
+
 
 def get_review_item_pool() -> list[str]:
     """Return item identifiers eligible to be granted as review rewards.
@@ -446,7 +450,8 @@ def get_review_item_pool() -> list[str]:
             seen_names.add(name)
 
             # The EV reset is sold through the rotating Mart.
-            if name == "fresh-start-mochi" or name in USELESS_ITEMS:
+            # prevents shiny-charm to be dropped random.
+            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
@@ -616,6 +621,15 @@ def get_item_wishlist_pool() -> list[str]:
 # Function to give an item to the player
 def give_item(item_name: str, item_type: Optional[str] = None):
     """Gives an item to the user."""
+    if item_name == "shiny-charm":
+        # The shiny-odds lookup is cached until invalidated, so a charm that
+        # arrives through the shop (or a drop) must force a fresh read before
+        # the next encounter rolls.
+        # Lazy import: utils <-> pokemon_functions import cycle.
+        from .functions.pokemon_functions import invalidate_shiny_charm_cache
+
+        invalidate_shiny_charm_cache()
+
     db = services.db
 
     # Get current item or create new

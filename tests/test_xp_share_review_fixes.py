@@ -247,15 +247,13 @@ def test_post_commit_mobile_ui_failure_keeps_exactly_one_reward(
             reader.execute("BEGIN")
             reader.execute("SELECT data FROM captured_pokemon").fetchall()
             conn._conn.set_trace_callback(statements.append)
-        return "growl"
+        return ["thundershock", "thunder", "tailwhip", "quickattack"]
 
     def tooltip(message, *_):
         if "learned" in message:
             raise RuntimeError("tooltip delivery failed")
 
-    monkeypatch.setattr(
-        s.services, "ui", SimpleNamespace(choose_attack_to_replace=choose)
-    )
+    monkeypatch.setattr(s.services, "ui", SimpleNamespace(choose_moveset=choose))
     monkeypatch.setattr(drawing, "tooltipWithColour", tooltip)
     try:
         s.sync._attribute_xp_and_evs_to_companion(
@@ -276,6 +274,8 @@ def test_post_commit_mobile_ui_failure_keeps_exactly_one_reward(
     assert saved["ev"]["hp"] == main.ev["hp"] == 1
     expected = moves + ["thunder"] if failure == "notification" else moves
     assert saved["attacks"] == main.attacks == expected
+    pending = [row["move"] for row in s.db.get_pending_mobile_moves()]
+    assert pending == ([] if failure == "notification" else ["thunder"])
     assert not conn.in_transaction
     if failure == "patch-commit":
         assert "COMMIT" in statements and "ROLLBACK" in statements

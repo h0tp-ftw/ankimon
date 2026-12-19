@@ -116,6 +116,9 @@ class FakeDB:
     def get_user_data(self, key, default=None):
         return self.user_data.get(key, default)
 
+    def set_user_data(self, key, value):
+        self.user_data[key] = value
+
 
 class FakeEnemy:
     def __init__(self):
@@ -126,6 +129,8 @@ class FakeEnemy:
 
     def update_stats(self, **kwargs):
         self.update_kwargs = kwargs
+        for key, value in kwargs.items():
+            setattr(self, key, value)
 
     def calculate_max_hp(self):
         return 42
@@ -219,6 +224,7 @@ def startup_env(monkeypatch, tmp_path):
         starter_window=starter_window,
         folders_exist=True,
         run_backup_error=None,
+        gen_ok=True,
     )
 
     def run_backup():
@@ -268,6 +274,7 @@ def startup_env(monkeypatch, tmp_path):
         _stub_module(
             "Ankimon.functions.encounter_functions",
             generate_random_pokemon=rec("generate_random_pokemon", ENEMY_INFO),
+            check_id_ok=lambda id_num: env.gen_ok,
         ),
     )
     monkeypatch.setitem(
@@ -520,6 +527,58 @@ def test_ui_callbacks_apply_first_enemy_and_reset_tracker(startup_env):
     assert env.enemy.current_hp == env.enemy.hp == env.enemy.max_hp == 42
     assert _called(env, "randomize_battle_scene")
     assert env.tracker.pokemon_encounter == 0
+
+
+SAVED_ENCOUNTER = {
+    "name": "Snorlax",
+    "id": 143,
+    "level": 40,
+    "ability": "thick-fat",
+    "type": ["Normal"],
+    "base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
+    "attacks": ["body-slam"],
+    "iv": {"hp": 31},
+    "ev": {"hp": 0},
+    "nature": "adamant",
+    "shiny": True,
+    "current_hp": 77,
+}
+
+
+def test_fresh_first_enemy_is_saved(startup_env):
+    env = startup_env
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    saved = env.db.user_data["current_encounter"]
+    assert saved["name"] == "Pikachu"
+    assert saved["id"] == 25
+    assert saved["current_hp"] == 42
+
+
+def test_saved_encounter_is_resumed_instead_of_rerolled(startup_env):
+    env = startup_env
+    env.db.user_data["current_encounter"] = dict(SAVED_ENCOUNTER)
+
+    results = env.mod.run_startup_background_checks()
+    assert not _called(env, "generate_random_pokemon")
+    env.mod.run_startup_ui_callbacks(results)
+
+    assert env.enemy.update_kwargs["name"] == "Snorlax"
+    assert env.enemy.update_kwargs["shiny"] is True
+    assert env.enemy.update_kwargs["current_hp"] == 77
+    assert env.enemy.update_kwargs["volatile_status"] == set()
+    assert _called(env, "randomize_battle_scene")
+
+
+def test_saved_encounter_from_disabled_generation_is_rerolled(startup_env):
+    env = startup_env
+    env.db.user_data["current_encounter"] = dict(SAVED_ENCOUNTER)
+    env.gen_ok = False
+
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    assert _called(env, "generate_random_pokemon")
+    assert env.enemy.update_kwargs["name"] == "Pikachu"
 
 
 def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):

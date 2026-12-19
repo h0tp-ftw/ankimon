@@ -1,3 +1,4 @@
+import re
 import time
 from typing import Union
 
@@ -21,14 +22,94 @@ def _log_info(message: str) -> None:
         logger.log("info", message)
 
 
-def download_changelog():
-    try:
-        github_url = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/changelogs/{addon_ver}.md"
+_REPO_URL = "https://github.com/h0tp-ftw/ankimon"
+
+# Returned by download_changelog when the release lookup failed transiently:
+# show nothing and leave updateinfos.md alone (see download_changelog).
+SKIP_CHANGELOG = object()
+
+# Segments of a release body that must pass through untouched: fenced and inline
+# code, Markdown links/images, <autolinks>, and bare URLs (group 1, which get
+# wrapped as <autolinks> since python-markdown doesn't link bare URLs).
+_PROTECTED_RE = re.compile(
+    r"```.*?```"
+    r"|`[^`\n]*`"
+    r"|!?\[[^\]\n]*\]\([^)\n]*\)"
+    r"|<[^>\n]*>"
+    r"|(https?://[^\s<>()\[\]]*[^\s<>()\[\].,;:!?'\"])",
+    re.DOTALL,
+)
+# GitHub autolinks @user and #123 in release notes; python-markdown doesn't.
+_MENTION_RE = re.compile(
+    r"(?<![\w@/.])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\b"
+)
+_ISSUE_REF_RE = re.compile(r"(?<![\w/&#])#(\d+)\b")
+# The release workflow appends a download link the installed add-on doesn't need
+# (the update dialog's markdown_to_html cuts at the same line).
+_DOWNLOAD_LINE_RE = re.compile(r"(?im)^\s*(?:\*{1,3})?Download(?:\*{1,3})?:")
+
+
+def _linkify_github_refs(text: str) -> str:
+    text = _MENTION_RE.sub(lambda m: f"[@{m[1]}](https://github.com/{m[1]})", text)
+    return _ISSUE_REF_RE.sub(lambda m: f"[#{m[1]}]({_REPO_URL}/issues/{m[1]})", text)
+
+
+def release_body_to_markdown(body: str) -> str:
+    """Turn a GitHub release body into the Markdown the notification renders.
+
+    Keeps the text exactly as published on the release page (#1135) and only
+    restores what GitHub's renderer adds on its own: links for ``@user``,
+    ``#123`` and bare URLs. The trailing download link is dropped.
+    """
+    text = body.replace("\r\n", "\n").replace("\r", "\n")
+    download = _DOWNLOAD_LINE_RE.search(text)
+    if download:
+        text = text[: download.start()].rstrip()
+        # Drop the horizontal rule the workflow put in front of the link.
+        text = re.sub(r"\n\s*(?:\*{3,}|-{3,}|_{3,})\s*$", "", text).rstrip()
+
+    out, last = [], 0
+    for match in _PROTECTED_RE.finditer(text):
+        out.append(_linkify_github_refs(text[last : match.start()]))
+        out.append(f"<{match[1]}>" if match[1] else match[0])
+        last = match.end()
+    out.append(_linkify_github_refs(text[last:]))
+    return "".join(out) + "\n"
+
+
+def _download_changelog_file():
+    github_url = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/changelogs/{addon_ver}.md"
+    github_content = read_github_file(github_url)
+    if github_content is None:
+        github_url = "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/changelogs/unknown.md"
         github_content = read_github_file(github_url)
-        if github_content is None:
-            github_url = "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/changelogs/unknown.md"
-            github_content = read_github_file(github_url)
-        return github_content
+    return github_content
+
+
+def download_changelog():
+    """The notes for the installed version, from its published GitHub release.
+
+    The release page is the copy maintainers edit after publishing, so it is the
+    source of truth (#1135). The repo's ``assets/changelogs/<ver>.md`` is only the
+    fallback for a version with no published release (dev builds, drafts).
+
+    A transient API failure (rate limit, offline) returns ``SKIP_CHANGELOG``
+    rather than falling back: the popup shows whenever the text differs from the
+    last one shown, so alternating between the two sources would re-pop it.
+    """
+    try:
+        from .pyobj.update_manager import consume_api_error, fetch_release_by_tag
+
+        release = fetch_release_by_tag(addon_ver)
+        error = consume_api_error()
+        if release is not None:
+            body = release.get("body") or ""
+            if body.strip():
+                return release_body_to_markdown(body)
+        elif error != "not_found":
+            _log_info(f"Changelog: release lookup failed ({error}); skipping")
+            return SKIP_CHANGELOG
+        return _download_changelog_file()
     except Exception as e:
         return e
 
@@ -41,6 +122,8 @@ def check_and_show_changelog(online_connectivity: bool, ssh: bool, no_more_news:
     generation = getattr(services, "_background_generation", 0)
 
     def display(result: Union[Exception, str, None]):
+        if result is SKIP_CHANGELOG:
+            return
         if isinstance(result, Exception):
             show_warning_with_traceback(
                 parent=mw, exception=result, message="Error connecting to GitHub:"

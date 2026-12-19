@@ -1,0 +1,197 @@
+"""The saved wild encounter: round-trips, and malformed saves are ignored.
+
+A malformed or hand-edited save must fall back to rolling a fresh encounter
+(load returns None), never crash startup.
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+_src = Path(__file__).resolve().parents[1] / "src"
+if str(_src) not in sys.path:
+    sys.path.insert(0, str(_src))
+
+from Ankimon.functions.encounter_persistence import (  # noqa: E402
+    ENCOUNTER_KEY,
+    encounter_to_dict,
+    load_current_encounter,
+    mark_encounter_active,
+    save_current_encounter,
+    save_encounter_on_close,
+)
+
+
+@pytest.fixture(autouse=True)
+def new_session():
+    """Each test starts like a fresh Anki process: no encounter is live yet."""
+    mark_encounter_active(None)
+    yield
+    mark_encounter_active(None)
+
+
+class FakeDB:
+    def __init__(self, db_path="ankimon.db"):
+        self.db_path = db_path
+        self.user_data = {}
+
+    def get_user_data(self, key, default=None):
+        return self.user_data.get(key, default)
+
+    def set_user_data(self, key, value):
+        self.user_data[key] = value
+
+
+class Enemy:
+    name = "Snorlax"
+    id = 143
+    level = 40
+    ability = "thick-fat"
+    type = ["Normal"]
+    base_stats = {"hp": 160}
+    attacks = ["body-slam"]
+    iv = {"hp": 31}
+    ev = {"hp": 0}
+    nature = "adamant"
+    shiny = True
+    volatile_status = {"confusion"}  # in-battle state: never saved
+    current_hp = 77
+    hp = 77
+
+
+def test_round_trip():
+    db = FakeDB()
+    assert save_current_encounter(db, Enemy())
+    loaded = load_current_encounter(db)
+    assert loaded["name"] == "Snorlax"
+    assert loaded["shiny"] is True
+    assert loaded["current_hp"] == 77
+    assert "volatile_status" not in loaded
+
+
+def test_nothing_saved_for_missing_db_or_enemy():
+    assert save_current_encounter(None, Enemy()) is False
+    assert save_current_encounter(FakeDB(), None) is False
+    assert load_current_encounter(None) is None
+    assert load_current_encounter(FakeDB()) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"name": ""},
+        {"name": None},
+        {"id": "143"},
+        {"id": True},
+        {"level": 0},
+        {"level": -5},
+        {"base_stats": None},
+        {"attacks": "body-slam"},
+        {"attacks": [123]},
+        {"attacks": ["body-slam", None]},
+        {"attacks": [""]},
+        {"attacks": ["   "]},
+        {"attacks": ["body-slam", "not-a-real-move"]},
+        {"current_hp": -1},
+        {"current_hp": "77"},
+    ],
+)
+def test_malformed_saves_are_ignored(change):
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), **change}
+    assert load_current_encounter(db) is None
+
+
+@pytest.mark.parametrize("attacks", [["body-slam", "Body Slam", "bodyslam"], []])
+def test_moves_the_engine_accepts_are_kept(attacks):
+    # No moves is fine too: the battle loop falls back to Splash.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "attacks": attacks}
+    assert load_current_encounter(db)["attacks"] == attacks
+
+
+def test_non_dict_save_is_ignored():
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = "Snorlax"
+    assert load_current_encounter(db) is None
+
+
+@pytest.mark.parametrize("level", [101, 104, 250])
+def test_uncapped_levels_are_kept(level):
+    # misc.remove_level_cap lets a level-100 main roll a level-101+ encounter;
+    # that save is valid and must not be rerolled on startup.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "level": level}
+    assert load_current_encounter(db)["level"] == level
+
+
+class Placeholder(Enemy):
+    name = "Rattata"
+    id = 19
+
+
+def test_close_without_restored_encounter_keeps_the_save():
+    # Startup stopped early (missing assets): nothing was restored or rolled,
+    # so the live enemy is the placeholder. Closing must not save it.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = encounter_to_dict(Enemy())
+    assert save_encounter_on_close(db, Placeholder()) is False
+    # Nor after the profile is reopened and closed again.
+    assert save_encounter_on_close(db, Placeholder()) is False
+    assert load_current_encounter(db)["name"] == "Snorlax"
+
+
+def test_close_after_restore_saves_live_hp():
+    db = FakeDB()
+    mark_encounter_active(db)  # startup restored it
+    wounded = Enemy()
+    wounded.current_hp = 12
+    assert save_encounter_on_close(db, wounded) is True
+    assert load_current_encounter(db)["current_hp"] == 12
+
+
+def test_close_saves_again_after_the_profile_is_reopened():
+    # Anki reopens a profile without reloading add-ons: the enemy stays live
+    # and startup does not run again.
+    db = FakeDB()
+    enemy = Enemy()
+    save_current_encounter(db, enemy)
+    assert save_encounter_on_close(db, enemy) is True
+    enemy.current_hp = 12
+    assert save_encounter_on_close(db, enemy) is True
+    assert load_current_encounter(db)["current_hp"] == 12
+
+
+def test_close_retries_an_encounter_whose_first_save_failed():
+    class LockedDB(FakeDB):
+        locked = True
+
+        def set_user_data(self, key, value):
+            if self.locked:
+                raise RuntimeError("database is locked")
+            super().set_user_data(key, value)
+
+    db = LockedDB()
+    with pytest.raises(RuntimeError):
+        save_current_encounter(db, Enemy())
+    db.locked = False
+    assert save_encounter_on_close(db, Enemy()) is True
+    assert load_current_encounter(db)["name"] == "Snorlax"
+
+
+def test_close_does_not_save_after_the_db_object_switches_files():
+    # The dev-account switch repoints the same AnkimonDB object at another
+    # file; until an encounter is rolled there, the live enemy is the old one.
+    db = FakeDB("ankimon.db")
+    save_current_encounter(db, Enemy())
+    db.db_path, db.user_data = "ankimonDEV.db", {}
+    assert save_encounter_on_close(db, Enemy()) is False
+    assert ENCOUNTER_KEY not in db.user_data
+
+
+def test_close_only_saves_to_the_database_the_encounter_belongs_to():
+    db, other = FakeDB(), FakeDB()
+    save_current_encounter(db, Enemy())
+    assert save_encounter_on_close(other, Placeholder()) is False
+    assert ENCOUNTER_KEY not in other.user_data

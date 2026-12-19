@@ -284,8 +284,9 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
     return ease
 
 
-def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
-    from .ankimon_hooks_to_poke_engine import pending_two_turn_moves
+def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
+    from .ankimon_hooks_to_poke_engine import locked_in_moves, pending_two_turn_moves
+    from .ramping_moves import break_hit_streak
 
     def pick_move(pokemon, forced):
         if forced:
@@ -298,7 +299,17 @@ def _mobile_turn_moves(companion, enemy, state, mutator_full_reset):
     user_forced, enemy_forced = pending_two_turn_moves(
         state, companion, mutator_full_reset
     )
-    return pick_move(companion, user_forced), pick_move(enemy, enemy_forced)
+    if state is not None and multiplier >= 1:
+        # Desktop's wild Pokémon sits out a correct answer, which ends its Rollout.
+        # Mobile's attacks every turn, so end the chain here and let it pick afresh.
+        break_hit_streak(state.opponent)
+    user_locked, enemy_locked = locked_in_moves(
+        state, companion, enemy, mutator_full_reset
+    )
+    return (
+        pick_move(companion, user_forced or user_locked),
+        pick_move(enemy, enemy_forced or enemy_locked),
+    )
 
 
 def multiplier_from_reviews(reviews, settings_obj) -> float:
@@ -989,24 +1000,31 @@ def _run_after_commit(callbacks, logger=None):
                 if logger:
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
 
-    from ..utils import is_main_thread
-
-    if is_main_thread():
+    # Qt can be unavailable on a worker during startup or shutdown.
+    if threading.current_thread() is threading.main_thread():
         publish()
         return
     from ..services import services
 
-    run_on_main = getattr(services.ui, "run_on_main", None)
-    if callable(run_on_main):
-        run_on_main(publish)
-    else:
-        from aqt import mw
+    try:
+        run_on_main = getattr(services.ui, "run_on_main", None)
+        if not callable(run_on_main):
+            from aqt import mw
 
-        mw.taskman.run_on_main(publish)
+            run_on_main = mw.taskman.run_on_main
+        run_on_main(publish)
+    except Exception as error:
+        if logger:
+            logger.log(
+                "warning", f"Could not publish committed mobile rewards: {error}"
+            )
 
 
 def _publish_mobile_queue(db, logger=None):
     """Refresh the pending-battle badge and every screen showing stats."""
+    from .mobile_moves import schedule_mobile_moves
+
+    schedule_mobile_moves(db)
     try:
         from ..menu_buttons import update_mobile_badge
 
@@ -1344,15 +1362,16 @@ def _run_mobile_battles_impl(
             companion_max_hp = getattr(main_pokemon_clone, "max_hp", 100)
             enemy_max_hp = getattr(current_enemy_pokemon, "max_hp", 100)
 
+            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
+
             # Select moves
             user_attack, enemy_attack = _mobile_turn_moves(
                 main_pokemon_clone,
                 current_enemy_pokemon,
                 engine_state,
                 mutator_full_reset,
+                turn_multiplier,
             )
-
-            turn_multiplier = multiplier_from_reviews(chunk, settings_obj)
 
             orig_multiplier = 1.0
             has_tracker = tracker and hasattr(tracker, "multiplier")
@@ -1928,15 +1947,16 @@ def _run_mobile_battles_impl(
                     engine_state = None
 
                 # Turn simulation
+                turn_multiplier = multiplier_from_reviews(
+                    current_turn_reviews, settings_obj
+                )
+
                 user_attack, enemy_attack = _mobile_turn_moves(
                     main_pokemon_clone,
                     current_enemy_pokemon,
                     engine_state,
                     mutator_full_reset,
-                )
-
-                turn_multiplier = multiplier_from_reviews(
-                    current_turn_reviews, settings_obj
+                    turn_multiplier,
                 )
 
                 orig_multiplier = 1.0
@@ -2685,7 +2705,9 @@ def commit_replay_outcome(
             would have to wait out while this commit waits on that write.
             """
             if db.identity_token() != db_identity:
-                raise StaleMobileReplay("This mobile replay belongs to a previous save.")
+                raise StaleMobileReplay(
+                    "This mobile replay belongs to a previous save."
+                )
             revlog_ids = []
             if review_ids:
                 rows = db.execute(
@@ -2784,7 +2806,9 @@ def commit_replay_outcome(
                     )
                 except (TypeError, ValueError) as error:
                     if logger:
-                        logger.log("warning", f"Mobile encounter counter not updated: {error}")
+                        logger.log(
+                            "warning", f"Mobile encounter counter not updated: {error}"
+                        )
 
             # 5. Save to mobile history
             comp_name = outcome_data.get("companion_name")
@@ -2850,8 +2874,13 @@ def commit_replay_outcome(
                 _run_after_commit(after_commit, logger)
                 # Update mobile reviews payout counter settings
                 if review_ids and settings_obj:
-                    if settings_obj.get("trainer.last_mobile_cash_reward_date", "") != today_str:
-                        settings_obj.set("trainer.last_mobile_cash_reward_date", today_str)
+                    if (
+                        settings_obj.get("trainer.last_mobile_cash_reward_date", "")
+                        != today_str
+                    ):
+                        settings_obj.set(
+                            "trainer.last_mobile_cash_reward_date", today_str
+                        )
                         settings_obj.set("trainer.mobile_cash_earned_today", 0)
                     settings_obj.set(
                         "trainer.mobile_reviews_resolved_since_payout",
@@ -3022,6 +3051,8 @@ def _attribute_xp_and_evs_to_companion(
             battles_fought,
             xp_share=xp_share,
         )
+        if pending:
+            db.queue_mobile_moves(pokemon, pending)
 
     def still_active():
         return (
@@ -3033,7 +3064,6 @@ def _attribute_xp_and_evs_to_companion(
         )
 
     def refresh_active(record):
-        nonlocal heal_pending
         main.xp = record["xp"]
         main.level = record["level"]
         main.ev = record["ev"].copy()
@@ -3045,7 +3075,6 @@ def _attribute_xp_and_evs_to_companion(
             main.evo_condition = record["evo_condition"]
         main.invalidate_cp_cache()
         if heal_pending and record.get("current_hp") is not None:
-            heal_pending = False
             # The reward's level-up heal must reach the live Pokemon and any
             # ongoing battle, or the next turn writes the old HP back.
             main.update_stats(current_hp=record["current_hp"])
@@ -3067,8 +3096,16 @@ def _attribute_xp_and_evs_to_companion(
         else:
             main.update_stats()
 
-    # Apply the level-up heal to the live Pokemon once; a later refresh after a
-    # move choice must not re-heal damage taken since.
+    def refresh_committed_reward():
+        if still_active():
+            committed = db.get_pokemon(companion_id)
+            if committed is not None:
+                refresh_active(committed)
+
+    for kind, message in messages:
+        if kind != "level" and active_logger:
+            active_logger.log(kind, message)
+
     heal_pending = any(kind == "level" for kind, _ in messages)
     if after_commit is not None:
         if heal_pending and not xp_share and still_active():
@@ -3083,21 +3120,16 @@ def _attribute_xp_and_evs_to_companion(
 
             after_commit.append(award_level_badge)
 
-        def refresh_committed_reward():
-            if still_active():
-                committed = db.get_pokemon(companion_id)
-                if committed is not None:
-                    refresh_active(committed)
-
+        # _publish_mobile_queue schedules a single move picker pass for the
+        # entire replay or Resolve All batch, after all recipients are saved.
         after_commit.append(refresh_committed_reward)
-    elif still_active():
-        refresh_active(pokemon)
-    for kind, message in messages:
-        if kind != "level":
-            if active_logger:
-                active_logger.log(kind, message)
-        elif still_active() and not in_bulk:
-            try:
+        return
+
+    def notify_level_up():
+        if not still_active() or in_bulk:
+            return
+        for kind, message in messages:
+            if kind == "level":
                 if active_logger:
                     active_logger.game_log(f"Level Up: {message}")
                 tooltipWithColour(message, "#6A4DAC")
@@ -3107,54 +3139,21 @@ def _attribute_xp_and_evs_to_companion(
                     and active_logger
                 ):
                     active_logger.log_and_showinfo("info", message)
-            except Exception:
-                # Notification failure must not make a durable reward look
-                # unprocessed to the replay caller.
-                pass
-    if still_active() and not in_bulk:
         for move in learned:
-            try:
-                tooltipWithColour(
-                    f"{pokemon.get('name', '').capitalize()} learned {move}!", "#6A4DAC"
-                )
-            except Exception:
-                pass
-        for move in pending:
-            if not still_active():
-                return
-            attacks = pokemon.get("attacks", [])
-            if not isinstance(attacks, list):
-                return
-            try:
-                selected = services.ui.choose_attack_to_replace(attacks, move)
-            except Exception as error:
-                if active_logger:
-                    active_logger.log("error", f"Mobile move prompt failed: {error}")
-                return
-            if not still_active():
-                return
-            if selected not in attacks:
-                continue
-            chosen = list(attacks)
-            chosen[chosen.index(selected)] = move
-            try:
-                updated = db.update_pokemon_attacks(
-                    companion_id,
-                    pokemon,
-                    chosen,
-                    expected_db_identity=identity,
-                )
-            except Exception as error:
-                if active_logger:
-                    active_logger.log(
-                        "warning",
-                        f"Mobile reward saved, but move choice failed: {error}; use Remember Attacks.",
-                    )
-                return
-            if updated is None:
-                return
-            pokemon = updated
-            refresh_active(pokemon)
+            tooltipWithColour(
+                f"{pokemon.get('name', '').capitalize()} learned {move}!", "#6A4DAC"
+            )
+
+    # Standalone rewards have no batch callback. Publish their UI and live
+    # state on the main thread too, with each step isolated from UI failures.
+    callbacks = []
+    if still_active():
+        callbacks.extend([refresh_committed_reward, notify_level_up])
+    if pending and not in_bulk:
+        from .mobile_moves import offer_mobile_moves
+
+        callbacks.append(lambda: offer_mobile_moves(db, identity))
+    _run_after_commit(callbacks, active_logger)
 
 
 def _calculate_mobile_reward(
@@ -3347,6 +3346,9 @@ def _calculate_mobile_reward(
                 pkmndata["iv"][k],
                 pkmndata["ev"][k],
                 pkmndata.get("nature", "serious"),
+                # Species-aware so the hp entry is a true max HP (Shedinja: 1).
+                pokemon_id=pkmndata.get("id"),
+                pokemon_name=pkmndata.get("name"),
             )
             for k, val in base_stats.items()
             if k in ("hp", "atk", "def", "spa", "spd", "spe")

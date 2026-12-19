@@ -1370,6 +1370,68 @@ def filter_gender_split_forms(evo_ids, gender):
     return matching or ids
 
 
+_TOXTRICITY_AMPED_ID = 849
+_TOXTRICITY_LOW_KEY_ID = 10184
+_AMPED_NATURES = frozenset(
+    {
+        "hardy",
+        "brave",
+        "adamant",
+        "naughty",
+        "docile",
+        "impish",
+        "lax",
+        "hasty",
+        "jolly",
+        "naive",
+        "rash",
+        "sassy",
+        "quirky",
+    }
+)
+_LOW_KEY_NATURES = frozenset(
+    {
+        "lonely",
+        "bold",
+        "relaxed",
+        "timid",
+        "serious",
+        "modest",
+        "mild",
+        "quiet",
+        "bashful",
+        "calm",
+        "gentle",
+        "careful",
+    }
+)
+
+
+def filter_nature_split_forms(evo_ids, nature):
+    """Narrow sibling evolution targets by nature (e.g. Toxel -> Toxtricity).
+
+    Mirrors :func:`filter_gender_split_forms`: only activates when at least two
+    candidates include both Amped (849) and Low-Key (10184) forms and
+    ``nature`` is a recognised Pokémon nature. Unknown/missing natures and
+    non-split candidate lists are returned unchanged so callers without nature
+    data fail open.
+    """
+    ids = list(evo_ids)
+    if not isinstance(nature, str) or len(ids) < 2:
+        return ids
+    norm_nature = nature.strip().lower()
+    if norm_nature in _AMPED_NATURES:
+        wanted_id, excluded_id = _TOXTRICITY_AMPED_ID, _TOXTRICITY_LOW_KEY_ID
+    elif norm_nature in _LOW_KEY_NATURES:
+        wanted_id, excluded_id = _TOXTRICITY_LOW_KEY_ID, _TOXTRICITY_AMPED_ID
+    else:
+        return ids
+    if wanted_id not in ids or excluded_id not in ids:
+        return ids
+    matching = [evo_id for evo_id in ids if evo_id != excluded_id]
+    return matching or ids
+
+
 def evolution_required_time(target_data):
     """Return ``"day"``/``"night"`` when a candidate is clock-gated, else None."""
     if not isinstance(target_data, dict):
@@ -1603,6 +1665,7 @@ def check_evolution_for_pokemon(
     evolution_rejected=False,
     current_attacks=None,
     gender=None,
+    nature=None,
 ):
     """
     Check if a Pokémon evolves by a level (or move-based level-up) condition.
@@ -1633,6 +1696,10 @@ def check_evolution_for_pokemon(
             Vespiquen needs a female Combee, Salazzle a female Salandit,
             Wormadam a female Burmy and Mothim a male one. ``None`` keeps the
             historical no-check behavior for callers without gender data.
+        nature (str | None): The Pokémon's nature (e.g. ``"Modest"``). When a
+            recognised nature is supplied, nature-split forms such as Toxel ->
+            Toxtricity (Amped) vs. Toxtricity-Low-Key are narrowed accordingly;
+            ``None`` keeps the historical no-check behavior.
 
     Returns:
         int | None: The evolution ID if an evolution is found, or None otherwise.
@@ -1833,22 +1900,26 @@ def check_evolution_for_pokemon(
                                         eligible_evos.append(target_data)
 
                 if eligible_evos:
-                    # Second gender source for splits the CSV cannot express as
-                    # gendered rows (Espurr -> Meowstic/Meowstic-F, Lechonk ->
-                    # Oinkologne/Oinkologne-F are FORMS in the veekun schema).
+                    # Second gender/nature sources for form splits that the CSV
+                    # cannot express (Espurr -> Meowstic/Meowstic-F, Lechonk ->
+                    # Oinkologne/Oinkologne-F, Toxel -> Toxtricity Amped/Low-Key).
                     # Narrows siblings only; never empties the list.
-                    by_id = {}
-                    for candidate in eligible_evos:
-                        by_id.setdefault(
-                            evolution_target_species_id(candidate), candidate
-                        )
-                    kept = set(filter_gender_split_forms(list(by_id), gender))
-                    if kept:
-                        eligible_evos = [
-                            candidate
-                            for candidate in eligible_evos
-                            if evolution_target_species_id(candidate) in kept
-                        ]
+                    for splitter, value in (
+                        (filter_gender_split_forms, gender),
+                        (filter_nature_split_forms, nature),
+                    ):
+                        by_id = {}
+                        for candidate in eligible_evos:
+                            by_id.setdefault(
+                                evolution_target_species_id(candidate), candidate
+                            )
+                        kept = set(splitter(list(by_id), value))
+                        if kept:
+                            eligible_evos = [
+                                candidate
+                                for candidate in eligible_evos
+                                if evolution_target_species_id(candidate) in kept
+                            ]
 
                     eligible_evos.sort(key=lambda x: 0 if x.get("evoRegion") else 1)
                     target_data = eligible_evos[0]
@@ -2098,3 +2169,71 @@ def return_id_for_item_name(item_name):
             message=f"Error retrieving ID for item '{item_name}'",
         )
         return None
+
+def get_pokedex_completion(db=None) -> tuple[int, int]:
+    """Return (caught_species_count, total_species_count) from historical catches."""
+    db = db or services.db
+    pokedex_data = _load_pokedex_cache()
+    if db is None or not pokedex_data:
+        return (0, 0)
+
+    caught_species = set()
+    for pid in db.get_caught_ids():
+        if pid >= 10000:
+            name = search_pokedex_by_id(pid)
+            if name and name != "Pokémon not found":
+                base_id = safe_int(search_pokedex(name, "species_id"))
+                if base_id:
+                    caught_species.add(base_id)
+        else:
+            caught_species.add(pid)
+
+    unique_species = {
+        safe_int(v.get("species_id"))
+        for v in pokedex_data.values()
+        if v.get("species_id")
+    }
+    unique_species.discard(0)
+    return (len(caught_species & unique_species), len(unique_species))
+
+def is_pokedex_complete(db=None) -> bool:
+    caught, total = get_pokedex_completion(db)
+    return total > 0 and caught >= total
+
+def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
+    """Grant the Shiny Charm once if the Pokédex is complete. Returns True if granted."""
+    if db is None:
+        db = services.db
+    if db is None:
+        return False
+    # A reward must never break the save that earned it (catch, evolution,
+    # trade, fossil revival): on any failure the next new dex entry, evolution
+    # or trade simply retries the grant.
+    try:
+        existing = db.get_item("shiny-charm")
+        if isinstance(existing, dict) and safe_int(existing.get("quantity")) > 0:
+            return False
+        if not is_pokedex_complete(db):
+            return False
+        db.add_item("shiny-charm", 1)
+    except Exception as e:
+        logger = services.logger
+        if logger is not None:
+            logger.log("error", f"Could not grant the Shiny Charm: {e}")
+        return False
+    from .pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
+
+    if not silent:
+        from .drawing_utils import tooltipWithColour
+
+        try:
+            tooltipWithColour(
+                "Pokédex Complete! You received the Shiny Charm!", "#F7DC6F"
+            )
+        except Exception as e:
+            # The charm is already granted; only the announcement failed.
+            logger = services.logger
+            if logger is not None:
+                logger.log("error", f"Could not announce the Shiny Charm: {e}")
+    return True

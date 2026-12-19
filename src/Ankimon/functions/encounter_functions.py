@@ -30,6 +30,8 @@ from ..functions.pokedex_functions import (
     safe_int,
     search_pokedex,
     search_pokedex_by_id,
+    is_pokedex_complete,
+    maybe_grant_shiny_charm
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
@@ -52,6 +54,7 @@ from ..utils import (
 from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
+from .encounter_persistence import save_current_encounter
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -670,6 +673,9 @@ def clear_encounter_cache():
     }
 
 
+_EXTRA_BASE_FORM_IDS = {10314: (10025,)}
+
+
 def _player_owns_base_form(actual_id: int, collected_ids: set) -> bool:
     """Return whether the caught-history snapshot includes this form's base."""
     name = search_pokedex_by_id(actual_id)
@@ -678,7 +684,14 @@ def _player_owns_base_form(actual_id: int, collected_ids: set) -> bool:
     species_id = safe_int(search_pokedex(name, "species_id"))
     if not species_id:
         return True
-    return species_id in collected_ids
+    owned_ids = {species_id}
+    owned_ids.update(_EXTRA_BASE_FORM_IDS.get(actual_id, ()))
+    base_name = search_pokedex_by_id(species_id)
+    if base_name and base_name != "Pokémon not found":
+        base_actual_id = safe_int(search_pokedex(base_name, "actual_id"))
+        if base_actual_id:
+            owned_ids.add(base_actual_id)
+    return bool(owned_ids.intersection(collected_ids))
 
 
 def _meets_prerequisites(pokemon_id: int, collected_ids: set) -> bool:
@@ -1277,6 +1290,8 @@ def new_pokemon(
 
     ankimon_tracker.faint_processed = False
     ankimon_tracker.caught = 0
+    # A queued flee belongs to the encounter it was requested in.
+    ankimon_tracker.flee_requested = False
 
     # Reset the battle simulation state in the battle loop
     try:
@@ -1412,10 +1427,18 @@ def new_pokemon(
             except Exception:
                 pass
 
+    # Remember this encounter so restarting Anki resumes it instead of
+    # rolling a new one (which made restarts a free reroll).
+    db = services.db
+    try:
+        save_current_encounter(db, pokemon)
+    except Exception as e:
+        if services.logger is not None:
+            services.logger.log("error", f"Could not save the current encounter: {e}")
+
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
     # sighting is lost either way.
-    db = services.db
     if db is not None:
         if hasattr(db, "mark_as_seen"):
             db.mark_as_seen(pkmn_id)
@@ -1681,6 +1704,7 @@ def save_main_pokemon_progress(
             getattr(main_pokemon, "evolution_rejected", False),
             current_attacks=attacks,
             gender=getattr(main_pokemon, "gender", None),
+            nature=getattr(main_pokemon, "nature", None),
         )
         if evo_id is not None:
             evolution_prompted = True
@@ -1909,11 +1933,19 @@ def kill_pokemon(
     ankimon_tracker_obj.general_card_count_for_battle = 0
 
 
+# The save whose first catch already ran the Shiny Charm dex scan in
+# save_caught_pokemon. Keyed on the database identity so a profile switch or a
+# save swap starts over.
+_SHINY_CHARM_SCAN_NEVER = object()
+_shiny_charm_catch_scan_save = _SHINY_CHARM_SCAN_NEVER
+
+
 def save_caught_pokemon(
     enemy_pokemon: PokemonObject,
     nickname: Union[str, None] = None,
     achievements: Union[dict, None] = None,
 ):
+    global _shiny_charm_catch_scan_save
     # Create a dictionary to store the Pokémon's data
     # add all new values like hp as max_hp, evolution_data, description and growth rate
     if enemy_pokemon.tier is not None and achievements is not None:
@@ -1969,8 +2001,31 @@ def save_caught_pokemon(
     # Recompute CP against the overridden (zeroed) EVs.
     caught_pokemon["cp"] = calculate_cp_from_dict(caught_pokemon)
 
+    db = services.db
+    if db is None:
+        return
+
+    # A later catch can only complete the dex by adding a new species. The
+    # first catch against a save scans regardless, so a player whose dex was
+    # already complete when the charm arrived still receives it. If that does
+    # not grant, the new-species, evolution, trade and fossil paths take over.
+    save_identity = (
+        db.identity_token()
+        if callable(getattr(db, "identity_token", None))
+        else None
+    )
+    first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
+    _shiny_charm_catch_scan_save = save_identity
+    if first_catch_for_save:
+        is_new_dex_entry = True
+    else:
+        is_new_dex_entry = enemy_pokemon.id not in db.get_caught_ids()
+
     # Save to database (replaces JSON file I/O for performance)
-    save_success = ankimon_db.save_pokemon(caught_pokemon)
+    save_success = db.save_pokemon(caught_pokemon)
+
+    if save_success and is_new_dex_entry:
+        maybe_grant_shiny_charm(db, silent=_in_bulk_resolve())
 
     # Only award Badge 7 ("First Pokemon Caught !") if the save was successful
     if save_success and achievements is not None:

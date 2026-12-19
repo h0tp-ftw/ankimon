@@ -87,7 +87,9 @@ class CursorWrapper:
         try:
             getattr(self._cursor, method)(*args, **kwargs)
         except sqlite3.OperationalError as error:
-            self._conn_wrapper._drop_busy_implicit_transaction(was_in_transaction, error)
+            self._conn_wrapper._drop_busy_implicit_transaction(
+                was_in_transaction, error
+            )
             raise
         return self
 
@@ -531,6 +533,21 @@ def find_matching_captured(
     return None
 
 
+SHEDINJA_DEX_ID = 292
+
+
+def is_shedinja(pokemon_id=None, pokemon_name=None) -> bool:
+    """Return True if the species is Shedinja (#292), whose max HP is always 1."""
+    if pokemon_id is not None and not isinstance(pokemon_id, bool):
+        if isinstance(pokemon_id, int) and pokemon_id == SHEDINJA_DEX_ID:
+            return True
+        if isinstance(pokemon_id, str) and pokemon_id.strip() == str(SHEDINJA_DEX_ID):
+            return True
+    if isinstance(pokemon_name, str) and pokemon_name.strip().lower() == "shedinja":
+        return True
+    return False
+
+
 def canonicalize_pokemon_record(
     data: Dict[str, Any], *, allow_legacy_hp: bool = False
 ) -> Dict[str, Any]:
@@ -695,6 +712,9 @@ class AnkimonDB:
             base_stats.get("hp") if isinstance(base_stats, dict) else None
         )
         if base_hp is not None:
+            # legacy_species_id also reads a legacy ``species_id`` alias.
+            if is_shedinja(legacy_species_id(data), data.get("name")):
+                return 1
             ev_hp = max(0, cls._hp_integer(ev.get("hp")) or 0)
             iv_hp = cls._hp_integer(iv.get("hp"))
             if iv_hp is None:
@@ -1545,6 +1565,15 @@ class AnkimonDB:
             )
         """)
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS pending_mobile_moves (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                individual_id TEXT NOT NULL,
+                pokemon_id TEXT NOT NULL,
+                move TEXT NOT NULL,
+                UNIQUE (individual_id, pokemon_id, move)
+            )
+        """)
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS mobile_battle_history (
                 id                INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp         INTEGER NOT NULL,
@@ -1873,10 +1902,9 @@ class AnkimonDB:
                     pokemon = self._canonicalize_pokemon_hp(pokemon)
                 # individual_id is TEXT in the schema, but legacy records can
                 # hold it as a number inside their JSON.
-                if (
-                    not isinstance(pokemon, dict)
-                    or str(pokemon.get("individual_id")) != str(individual_id)
-                ):
+                if not isinstance(pokemon, dict) or str(
+                    pokemon.get("individual_id")
+                ) != str(individual_id):
                     pokemon = None
                 yield pokemon
                 if pokemon is not None:
@@ -2866,7 +2894,10 @@ class AnkimonDB:
         with self.lease_connection() as conn:
             # A confirmed item action can outlive a save switch or restore.
             # The lease pins this generation through the inventory and Pokémon writes.
-            if expected_db_identity is not None and self.identity_token() != expected_db_identity:
+            if (
+                expected_db_identity is not None
+                and self.identity_token() != expected_db_identity
+            ):
                 return False
             if conn.in_transaction or conn._disable_commit:
                 self._log(
@@ -3706,6 +3737,71 @@ class AnkimonDB:
                 )
                 inserted += cursor.rowcount
         return inserted
+
+    def queue_mobile_moves(self, pokemon, moves):
+        """Join the reward transaction so a level and its choices commit together."""
+        self._get_connection().executemany(
+            """INSERT INTO pending_mobile_moves (individual_id, pokemon_id, move)
+               VALUES (?, ?, ?) ON CONFLICT (individual_id, pokemon_id, move) DO NOTHING""",
+            [(pokemon["individual_id"], str(pokemon["id"]), move) for move in moves],
+        )
+
+    @contextlib.contextmanager
+    def mobile_move_connection(self):
+        """Bound GUI reads and writes in case a paused replay holds the save."""
+        with self.lease_connection() as conn:
+            timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+            try:
+                conn.execute(f"PRAGMA busy_timeout={min(timeout, 100)}")
+                yield conn
+            finally:
+                conn.execute(f"PRAGMA busy_timeout={timeout}")
+
+    def has_pending_mobile_moves(self):
+        """Avoid scheduling an idle callback for a replay with no choices."""
+        with self.mobile_move_connection() as conn:
+            return (
+                conn.execute("SELECT 1 FROM pending_mobile_moves LIMIT 1").fetchone()
+                is not None
+            )
+
+    def get_pending_mobile_moves(self):
+        """Return a snapshot in level-up order, without holding a cursor over a dialog."""
+        with self.mobile_move_connection() as conn:
+            return conn.execute(
+                "SELECT id, individual_id, pokemon_id, move FROM pending_mobile_moves ORDER BY id"
+            ).fetchall()
+
+    def settle_mobile_moves(self, rows, pokemon, attacks, *, expected_db_identity):
+        """Consume exactly the offered choices together with any moveset change.
+
+        None for attacks means the offers were declined or no longer apply.
+        A stale moveset returns False and leaves the offers for another pass.
+        """
+        with self.mobile_move_connection() as conn:
+            if (
+                self.identity_token() != expected_db_identity
+                or conn.in_transaction
+                or conn._disable_commit
+            ):
+                return False
+            with conn:
+                if attacks is not None:
+                    updated = self.update_pokemon_attacks(
+                        rows[0]["individual_id"],
+                        pokemon,
+                        attacks,
+                        expected_db_identity=expected_db_identity,
+                    )
+                    if updated is None:
+                        return False
+                deleted = conn.executemany(
+                    "DELETE FROM pending_mobile_moves WHERE id = ?",
+                    [(row["id"],) for row in rows],
+                )
+                if deleted.rowcount != len(rows):
+                    raise RuntimeError("Pending mobile moves changed during selection")
+        return True
 
     def get_pending_mobile_count(self) -> int:
         return self.execute(
