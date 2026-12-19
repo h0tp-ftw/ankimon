@@ -44,6 +44,8 @@ from .update_manager import (
     fetch_branch_sha,
     published_at_for_tag,
     stamp_addon_mod,
+    pause_sounds_for_update,
+    resume_sounds_after_update,
 )
 
 from ..resources import addon_ver, IS_EXPERIMENTAL_BUILD
@@ -1217,8 +1219,10 @@ class UpdateDialog(QDialog):
         def thread_stopped():
             # The worker may have changed files even on cancellation or failure.
             from ..functions.sprite_functions import _clear_sprite_cache
+            from ..utils import clear_utils_caches
 
             _clear_sprite_cache()
+            clear_utils_caches()
             closing = self._closing
             try:
                 if not closing and self.sprites_thread is thread:
@@ -1642,6 +1646,7 @@ class UpdateDialog(QDialog):
             return success, msg, messages, pending_mod
 
         def on_done(result):
+            resume_sounds_after_update()
             try:
                 success, msg, messages, pending_mod = result
             except Exception as exc:
@@ -1670,6 +1675,7 @@ class UpdateDialog(QDialog):
                 QMessageBox.warning(self, "Update Failed", msg)
 
         def on_failed(exc):
+            resume_sounds_after_update()
             if self._end_busy(busy_token):
                 self.status_label.setText(f"Update failed unexpectedly: {exc}")
                 self.progress_bar.setValue(0)
@@ -1679,6 +1685,8 @@ class UpdateDialog(QDialog):
                 f"The update stopped unexpectedly. Please try again.\n\n{exc}",
             )
 
+        # Windows cannot remove a sound file the player still has open.
+        pause_sounds_for_update()
         _start_query_op(self, bg, on_done, on_failed)
 
     def _on_latest_release_update(self):
@@ -1727,9 +1735,9 @@ class UpdateDialog(QDialog):
                     source_name=str(data["number"]),
                     commit_sha=data["head_sha"],
                     extra_warning=(
-                        "⚠ WARNING: Anyone can open a pull request. This code is "
+                        "WARNING: Anyone can open a pull request. This code is "
                         "unreviewed and unreleased — installing it runs unverified "
-                        "code on your computer. Only proceed if you trust this PR. "
+                        "code on your device. Please proceed if you trust this PR. "
                         "Use at your own risk."
                     ),
                 )
@@ -2084,6 +2092,7 @@ class BranchUpdateProgressDialog(QDialog):
             )
 
         def on_done(result):
+            resume_sounds_after_update()
             try:
                 success, msg, pending_mod = result
             except Exception as exc:
@@ -2115,6 +2124,7 @@ class BranchUpdateProgressDialog(QDialog):
                 QMessageBox.warning(self, "Update Failed", msg)
 
         def on_failed(exc):
+            resume_sounds_after_update()
             self._update_succeeded = False
             self.btn_close.setText("Close")
             self.btn_close.setEnabled(True)
@@ -2128,6 +2138,8 @@ class BranchUpdateProgressDialog(QDialog):
                 f"The update stopped unexpectedly. Please try again.\n\n{exc}",
             )
 
+        # Windows cannot remove a sound file the player still has open.
+        pause_sounds_for_update()
         _start_query_op(self, bg, on_done, on_failed)
 
     def on_progress(self, current: int, total: int):

@@ -157,6 +157,13 @@ body {
   color: var(--text-bright, #ffffff);
 }
 
+body.ankimon-sprites-hidden.mobile-reviews-page .top-bar-titles > h2,
+body.ankimon-sprites-hidden.mobile-reviews-page #state-empty .pokeball-icon-container,
+body.ankimon-sprites-hidden.mobile-reviews-page #state-empty .empty-content > h2,
+body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
+  display: none !important;
+}
+
 .empty-content p {
   color: var(--text-muted);
   font-size: 14px;
@@ -395,6 +402,12 @@ body {
 
 .btn:active {
   transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn-primary {
@@ -1481,7 +1494,6 @@ body {
   right: 2px;
   transform: none;
 }
-
 
 
 

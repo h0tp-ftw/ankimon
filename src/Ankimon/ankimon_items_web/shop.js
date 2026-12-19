@@ -17,6 +17,7 @@
         tm: 'TM',
         heal: 'Heal',
         pokeball: 'Ball',
+        escape: 'Escape',
         evolution: 'Evolution',
         fossil: 'Fossil',
         ev: 'EV Training',
@@ -34,7 +35,8 @@
             item: null,        // item being applied
             choices: null,     // null = not yet loaded, [] = empty team, [...] = cached
             choicesContext: null, // Tracks item name or '__base__' to prevent stale stone data
-            loading: false,
+            requestId: 0,
+            refreshOnShow: false,
             search: '',
         },
     };
@@ -50,6 +52,7 @@
         }
         new QWebChannel(qt.webChannelTransport, function (channel) {
             bridge = channel.objects.bridge;
+            bridge.pokemonChoicesChanged.connect(invalidatePickerChoices);
             nav = channel.objects && channel.objects.nav;
             window.bridge = bridge;
             window.nav = nav;
@@ -598,13 +601,14 @@
         hint.className = 'affordability-hint';
 
         const ownedQty = item.owned_quantity || 0;
-        const blockedTm = item.is_tm && ownedQty > 0;
+        // TMs and the Shiny Charm can only be bought once.
+        const alreadyOwned = ownedQty > 0 && (item.is_tm || item.name.toLowerCase() === 'shiny-charm');
         const unaffordable = state.data.cash < (item.price || 0);
 
         if (item.in_shop) {
             const buy = document.createElement('button');
             buy.className = 'det-action-btn buy';
-            if (blockedTm) {
+            if (alreadyOwned) {
                 buy.disabled = true;
                 buy.innerHTML = '<span>Already Owned</span>';
             } else if (unaffordable) {
@@ -628,20 +632,23 @@
 
         if (actions.childElementCount === 0) {
             hint.textContent = 'Nothing to do for this item right now.';
-        } else if (item.in_shop && unaffordable && !blockedTm) {
+        } else if (item.in_shop && unaffordable && !alreadyOwned) {
             const shortBy = (item.price || 0) - state.data.cash;
             hint.textContent = `Need ${formatMoney(shortBy)}¥ more to buy.`;
             hint.classList.add('error');
-        } else if (item.in_shop && !blockedTm) {
+        } else if (item.in_shop && !alreadyOwned) {
             const after = state.data.cash - (item.price || 0);
             hint.textContent = `Balance after buy: ${formatMoney(after)}¥`;
         }
     }
 
     function useLabelFor(item) {
+        if (item.name.toLowerCase() === 'fresh-start-mochi') return 'Reset EVs';
+        if (item.name.toLowerCase() === 'shiny-charm') return 'Passive (Key Item)';
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';
+            case 'escape': return 'Escape from Battle';
             case 'pokeball': return 'Throw at Wild Pokémon';
             case 'evolution': return 'Evolve a Pokémon';
             case 'ev': return 'Train Active Pokémon';
@@ -700,7 +707,8 @@
         // Evolution items and held items need a Pokémon target — open the
         // in-shell picker instead of calling useItem (which would trigger
         // the legacy QInputDialog in Python).
-        if (item.category === 'evolution' || item.category === 'other') {
+        if (item.name.toLowerCase() !== 'shiny-charm' &&
+            (item.category === 'evolution' || item.category === 'other')) {
             openPicker(item);
             return;
         }
@@ -846,10 +854,13 @@
     }
 
     // ---------- Pokémon picker (evolution items + held items) ----------
-    // Choices are lazy-fetched on first open (avoids shipping multi-MB
-    // payloads with every inventory push) and cached in state.picker.choices
-    // for the lifetime of the items window. Invalidated after team-mutating
-    // actions (useItemOnPokemon) so the next open reflects the change.
+    // Keep the roster in the page until its source changes.
+    function invalidatePickerChoices() {
+        state.picker.requestId++;
+        state.picker.choices = null;
+        if (state.picker.open) loadPickerChoices();
+    }
+
     function openPicker(item) {
         const isEvo = item.category === 'evolution';
         const targetContext = isEvo ? item.name : '__base__';
@@ -873,12 +884,8 @@
         searchEl.value = '';
 
         if (state.picker.choices === null) {
-            renderPickerLoading();
             document.getElementById('picker-modal').classList.remove('hidden');
-            loadPickerChoices(item.name, targetContext, () => {
-                // Don't render if user closed the modal during fetch.
-                if (state.picker.open) renderPickerGrid();
-            });
+            loadPickerChoices();
         } else {
             // Render grid *before* showing the modal to avoid flicker
             renderPickerGrid();
@@ -889,17 +896,20 @@
         setTimeout(() => searchEl.focus(), 0);
     }
 
-    function loadPickerChoices(itemName, context, done) {
-        if (state.picker.loading || !bridge || !bridge.getPokemonChoices) {
-            if (done) done();
-            return;
-        }
-        state.picker.loading = true;
-        bridge.getPokemonChoices(itemName || '', function (result) {
-            state.picker.loading = false;
+    function loadPickerChoices() {
+        // The persistent shell can be closed or showing another screen while
+        // this modal is still open. Defer the collection read until it is shown.
+        state.picker.refreshOnShow = document.hidden;
+        if (state.picker.refreshOnShow) return;
+        renderPickerLoading();
+        if (!bridge || !bridge.getPokemonChoices) return;
+        const item = state.picker.item;
+        const requestId = ++state.picker.requestId;
+        bridge.getPokemonChoices(item.name, function (result) {
+            if (requestId !== state.picker.requestId) return;
             state.picker.choices = (result && result.choices) || [];
-            state.picker.choicesContext = context;
-            if (done) done();
+            state.picker.choicesContext = item.category === 'evolution' ? item.name : '__base__';
+            if (state.picker.open) renderPickerGrid();
         });
     }
 
@@ -1147,6 +1157,11 @@
     }
 
     function bindPickerUI() {
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && state.picker.open && state.picker.refreshOnShow) {
+                loadPickerChoices();
+            }
+        });
         document.getElementById('picker-close').addEventListener('click', closePicker);
         document.getElementById('picker-cancel').addEventListener('click', closePicker);
         document.getElementById('picker-modal').addEventListener('click', (e) => {

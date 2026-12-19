@@ -62,6 +62,8 @@ except Exception:
 
 audio_output = None
 media_player = None
+# True while the updater replaces the add-on's files. See suspend_audio().
+_audio_suspended = False
 
 
 def _audio_thread_ready() -> bool:
@@ -84,7 +86,7 @@ def _audio_thread_ready() -> bool:
 
 def _get_media_player():
     global audio_output, media_player
-    if not _HAVE_AUDIO:
+    if not _HAVE_AUDIO or _audio_suspended:
         return None
     if media_player is None:
         if not _audio_thread_ready():
@@ -99,6 +101,35 @@ def _get_media_player():
             audio_output = None
             media_player = None
     return media_player
+
+
+def suspend_audio() -> None:
+    """Close the sound file the player has loaded and stay silent until resumed.
+
+    The player keeps its last file open after playback ends, and Windows will
+    not delete or rename a file that is held that way. The updater calls this
+    before it replaces the add-on's files, so that one hit sound cannot make
+    the update fail. A sound requested while suspended is skipped, not queued.
+    """
+    global _audio_suspended
+    _audio_suspended = True
+    player = media_player
+    if player is None or not _audio_thread_ready():
+        # No file is open, or this thread may not touch the player.
+        return
+    try:
+        from PyQt6.QtCore import QUrl
+
+        player.setSource(QUrl())
+    except Exception:
+        # Sound is optional. The update reports any file it cannot replace.
+        pass
+
+
+def resume_audio() -> None:
+    """Let sounds play again after ``suspend_audio``. Safe from any thread."""
+    global _audio_suspended
+    _audio_suspended = False
 
 
 def showInfo(message, *args, **kwargs):
@@ -369,58 +400,76 @@ USELESS_ITEMS = {
 }
 
 
-_random_item_cache = None
+# Keep the bundled item names available to the daily shop when downloaded
+# sprites are missing. Review rewards use the same registry when downloaded
+# item sprites are absent.
+_BUNDLED_ITEM_SPRITES = {
+    "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+    "shiny-charm": addon_dir / "addon_sprites" / "items" / "shiny-charm.png",
+}
+for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
+    _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
+        addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
+    )
+for _prefix in ("health", "mighty", "tough", "smart", "courage", "quick"):
+    for _suffix in ("", "-l", "-xl"):
+        _BUNDLED_ITEM_SPRITES[f"{_prefix}-candy{_suffix}"] = (
+            addon_dir / "addon_sprites" / "items" / f"{_prefix}-candy{_suffix}.png"
+        )
+del _prefix, _suffix
+
+
+_random_item_cache: Optional[list[str]] = None
 
 
 def clear_utils_caches():
-    """Clear performance caches in utils.py when profile closes."""
+    """Clear utils.py performance caches when a profile closes or assets change."""
     global _random_item_cache
     _random_item_cache = None
+
+    from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    invalidate_shiny_charm_cache()
 
 
 def random_item() -> Optional[str]:
     """Grant and return a random item with an available sprite.
 
-    A fresh/partial asset installation may have no item sprite directory, or all
-    present files may be filtered out. In that case there is no renderable reward,
-    so return ``None`` instead of raising from ``os.listdir``/``random.choice``.
+    The downloaded item directory is scanned once and cached. When downloaded
+    item sprites are absent, rewards are limited to available bundled items.
     """
     global _random_item_cache
     if _random_item_cache is None:
         item_names: list[str] = []
+        seen_names = set()
+
+        def add_item(name):
+            if name in seen_names:
+                return
+            seen_names.add(name)
+
+            # The EV reset is sold through the rotating Mart.
+            # prevents shiny-charm to be dropped random.
+            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
+                return
+            if name.endswith(
+                ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")
+            ):
+                return
+
+            item_names.append(name)
 
         try:
             files = os.listdir(items_path)
         except OSError:
-            return None
-
-        # Iterate over each file in the directory
+            files = []
         for file in files:
-            # Check if the file is a .png file
-            if not file.endswith(".png"):
-                continue
+            if file.endswith(".png"):
+                add_item(file[:-4])
 
-            # File name without the .png extension to the list
-            name = file[:-4]
+        for name, sprite_path in _BUNDLED_ITEM_SPRITES.items():
+            if sprite_path.is_file():
+                add_item(name)
 
-            if name in USELESS_ITEMS:
-                continue
-            if name.endswith("-ball"):
-                continue
-            if name.endswith("-repel"):
-                continue
-            if name.endswith("-incense"):
-                continue
-            if name.endswith("-fang"):
-                continue
-            if name.endswith("dust"):
-                continue
-            if name.endswith("-piece"):
-                continue
-            if name.endswith("-nugget"):
-                continue
-
-            item_names.append(name)
         _random_item_cache = item_names
     else:
         item_names = _random_item_cache
@@ -434,30 +483,38 @@ def random_item() -> Optional[str]:
     return item_name
 
 
-# Supply missing icons for older downloaded packs, and for items this add-on
-# implements that were never part of the downloaded sprite pack at all (the
-# effort candies and mochi: placeholder icons, since no official art exists
-# in that pack to fall back to).
-_BUNDLED_ITEM_SPRITES = {
-    "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
+# These filenames in the downloaded pack predate the lowercase item identifiers.
+_ITEM_SPRITE_FILENAMES = {
+    "black-augurite": "Black-Augurite.png",
+    "peat-block": "Peat-Block.png",
 }
-for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift"):
-    _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
-        addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
-    )
-for _prefix in ("health", "mighty", "tough", "smart", "courage", "quick"):
-    for _suffix in ("", "-l", "-xl"):
-        _BUNDLED_ITEM_SPRITES[f"{_prefix}-candy{_suffix}"] = (
-            addon_dir / "addon_sprites" / "items" / f"{_prefix}-candy{_suffix}.png"
-        )
-del _prefix, _suffix
 
 
 def get_item_sprite_path(item_name):
-    """Resolve an item icon, falling back to a bundled addition when needed."""
+    """Resolve display names and identifiers to downloaded or bundled icons."""
+    raw_name = str(item_name)
+    identifier = normalize_item_identifier(item_name)
+    # NFKD also folds fullwidth path punctuation. Check both forms before any
+    # file lookup; item sprites are always single filenames within items_path.
+    if any(char in raw_name or char in identifier for char in ("/", "\\", ":", "\0")):
+        return items_path / "unknown-item.png"
+
     downloaded = items_path / f"{item_name}.png"
-    bundled = _BUNDLED_ITEM_SPRITES.get(item_name)
-    if bundled is not None and not downloaded.is_file():
+    if downloaded.is_file():
+        return downloaded
+
+    normalized = items_path / f"{identifier}.png"
+    if normalized != downloaded and normalized.is_file():
+        return normalized
+
+    filename = _ITEM_SPRITE_FILENAMES.get(identifier)
+    if filename is not None:
+        legacy = items_path / filename
+        if legacy.is_file():
+            return legacy
+
+    bundled = _BUNDLED_ITEM_SPRITES.get(identifier)
+    if bundled is not None and bundled.is_file():
         return bundled
     return downloaded
 
@@ -512,6 +569,15 @@ def daily_item_list():
 # Function to give an item to the player
 def give_item(item_name: str, item_type: Optional[str] = None):
     """Gives an item to the user."""
+    if item_name == "shiny-charm":
+        # The shiny-odds lookup is cached until invalidated, so a charm that
+        # arrives through the shop (or a drop) must force a fresh read before
+        # the next encounter rolls.
+        # Lazy import: utils <-> pokemon_functions import cycle.
+        from .functions.pokemon_functions import invalidate_shiny_charm_cache
+
+        invalidate_shiny_charm_cache()
+
     db = services.db
 
     # Get current item or create new
@@ -1067,26 +1133,127 @@ def scale_ev_spread_to_level(ev: dict[str, int], level: int) -> dict[str, int]:
     return {k: min(252, int(max(0, int(v)) * scale)) for k, v in ev.items()}
 
 
+# A Pokémon can belong to more than one encounter tier. Paradox Legendaries
+# (Walking Wake, Iron Leaves, Gouging Fire, Raging Bolt, Iron Boulder, Iron
+# Crown) are both Paradox and Legendary, so their single stored ``tier`` field
+# holds every tier they belong to, joined by this separator (e.g.
+# "Paradox, Legendary"). Never compare a stored tier with ``==``: split it or
+# use ``has_tier`` so an overlap-aware check sees both memberships.
+TIER_SEPARATOR = ", "
+
+
+def split_tiers(value) -> list[str]:
+    """Return the tier names held by a stored/wild ``tier`` value.
+
+    Accepts the persisted string form (``"Paradox, Legendary"``), a list, or
+    ``None``. Duplicates are dropped while keeping the original order.
+    """
+    if not value:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        parts = [str(item) for item in value]
+    else:
+        parts = str(value).split(",")
+
+    tiers = []
+    for part in parts:
+        name = part.strip()
+        if name and name.lower() not in (t.lower() for t in tiers):
+            tiers.append(name)
+    return tiers
+
+
+def format_tiers(tiers) -> str:
+    """Join tier name(s) into the stored ``tier`` field form."""
+    return TIER_SEPARATOR.join(split_tiers(tiers))
+
+
+def has_tier(value, tier: str) -> bool:
+    """Whether ``value`` carries ``tier`` (case-insensitive, overlap-aware)."""
+    wanted = str(tier).strip().lower()
+    return any(name.lower() == wanted for name in split_tiers(value))
+
+
+def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> str:
+    """SQL predicate (one ``?`` bind) matching a tier inside a stored field.
+
+    The stored ``tier`` may hold several memberships (``"Paradox, Legendary"``),
+    so an equality test hides every Paradox Legendary from both filters. This
+    compares against each comma-separated name instead.
+    """
+    return (
+        f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
+    )
+
+
+def missing_tiers(stored, canonical) -> list[str]:
+    """Tier names in ``canonical`` that ``stored`` does not already carry."""
+    held = {name.lower() for name in split_tiers(stored)}
+    return [name for name in split_tiers(canonical) if name.lower() not in held]
+
+
+def repair_pokemon_tier(pokemon: dict) -> Optional[str]:
+    """Return the ``tier`` a stored Pokémon record should carry, or ``None``.
+
+    A Pokémon's tier is persisted inside its own row (``data.tier``) when it is
+    caught, so records written before a tier existed - or before a species moved
+    tiers (e.g. Paradox Pokémon saved while they were still Normal, or Paradox
+    Legendaries saved as Legendary only) - keep the old value forever. Those
+    rows are invisible to the matching tier filter.
+
+    Returns the canonical tier string when the record is missing a tier its
+    species belongs to, and ``None`` when it already carries all of them (so
+    unrelated historical classifications are left untouched).
+    """
+    if not isinstance(pokemon, dict):
+        return None
+    try:
+        pokemon_id = int(pokemon.get("id"))
+    except (TypeError, ValueError):
+        return None
+
+    canonical = get_tier_by_id(pokemon_id)
+    if not canonical or not has_tier(canonical, "Paradox"):
+        # Only Paradox wiring is repaired here: every other tier a species may
+        # overlap with (e.g. wild starters also being listed as "Starter") was
+        # assigned by the pool it was actually caught from and must not move.
+        return None
+    if missing_tiers(pokemon.get("tier"), canonical):
+        return canonical
+    return None
+
+
 def get_tier_by_id(pokemon_id: int) -> Optional[str]:
     """
     Determines the tier category of a Pokémon based on its ID.
 
     Searches through lists in resources.py representing different Pokémon tiers
-    (Normal, Legendary, Mythical, Baby, Ultra, Fossil, Hisuian, Starter) to find the tier corresponding
+    (Normal, Legendary, Mythical, Ultra, Paradox, Fossil, Hisuian, Starter, Baby) to find the tier corresponding
     to the given Pokémon ID.
+
+    A species that belongs to Paradox and another tier (Paradox Legendaries are
+    both Paradox and Legendary) returns every membership joined by
+    ``TIER_SEPARATOR``, with Paradox first. Any other cross-tier overlap keeps
+    its original first-listed tier.
 
     Args:
         pokemon_id (int): The unique identifier of the Pokémon.
 
     Returns:
-        str | None: The tier name as a string if the Pokémon ID is found
-        in one of the tier lists; otherwise, None.
+        str | None: The tier name (or names) as a string if the Pokémon ID is
+        found in one of the tier lists; otherwise, None.
     """
 
-    for tier, ids in POKEMON_TIERS.items():
-        if pokemon_id in ids:
-            return tier
-    return None
+    matches = [tier for tier, ids in POKEMON_TIERS.items() if pokemon_id in ids]
+    if not matches:
+        return None
+    if "Paradox" in matches:
+        # A Paradox Legendary reads "Paradox, Legendary": the encounter family
+        # first, the rarity it is also sorted under second.
+        matches.remove("Paradox")
+        matches.insert(0, "Paradox")
+        return TIER_SEPARATOR.join(matches)
+    return matches[0]
 
 
 def safe_get_random_move(

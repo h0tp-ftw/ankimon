@@ -271,6 +271,61 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "MrQuack64",
+      "name": "MrQuack64",
+      "avatar_url": "https://github.com/MrQuack64.png",
+      "profile": "https://github.com/MrQuack64",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "picklefart88",
+      "discord_id": "927985774014636043"
+    },
+    {
+      "login": "liwoe",
+      "name": "liwoe",
+      "avatar_url": "https://github.com/liwoe.png",
+      "profile": "https://github.com/liwoe",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "liwoe",
+      "discord_id": "479719295748931624"
+    },
+    {
+      "login": "Euophrys",
+      "name": "Euophrys",
+      "avatar_url": "https://github.com/Euophrys.png",
+      "profile": "https://github.com/Euophrys",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "Erzzy",
+      "discord_id": "208764983050371072"
+    },
+    {
+      "login": "NamelessGO",
+      "name": "NamelessGO",
+      "avatar_url": "https://github.com/NamelessGO.png",
+      "profile": "https://github.com/NamelessGO",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "PENDING_REVIEW",
+      "discord_id": "PENDING_REVIEW"
+    },
+    {
+      "login": "squirtleai",
+      "name": "squirtleai",
+      "avatar_url": "https://github.com/squirtleai.png",
+      "profile": "https://github.com/squirtleai",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "PENDING_REVIEW",
+      "discord_id": "PENDING_REVIEW"
     }
   ],
   "contributorsPerLine": 5

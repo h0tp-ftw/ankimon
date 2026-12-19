@@ -20,6 +20,7 @@ from .pyobj.pokemon_trade import check_and_award_monthly_pokemon
 from .pyobj.error_handler import show_warning_with_traceback
 from .functions.pokedex_functions import clear_pokedex_caches
 from .functions.learnset_retrieval import clear_learnset_cache
+from .functions.encounter_persistence import save_encounter_on_close
 from .functions.encounter_functions import (
     clear_encounter_cache,
     clear_auto_battle_override,
@@ -50,6 +51,8 @@ _PROFILE_LOADED_HANDLER_RECORD = "_profile_loaded_handler"
 
 def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
+    # Closing a profile can dismiss a modal. That isn't a decision to decline.
+    services._offering_mobile_moves = False
     try:
         clear_pokedex_caches(preserve_evolution=True)
         clear_learnset_cache()
@@ -58,6 +61,18 @@ def _on_profile_close():
         clear_utils_caches()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
+
+
+def _save_encounter_on_close():
+    """Store the wild encounter's current HP so the next session resumes it.
+
+    Skipped when this session never restored or rolled an encounter (startup
+    stopped early): the live enemy is then a placeholder.
+    """
+    try:
+        save_encounter_on_close(services.db, services.enemy_pokemon)
+    except Exception as e:
+        logger.log("error", f"Error saving the current encounter on close: {e}")
 
 
 def _on_profile_did_open(online_connectivity, backup_manager=None):
@@ -134,6 +149,11 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                                 logger=logger,
                             )
                         update_mobile_badge(db.get_pending_mobile_count())
+                        # Anki may have quit after a reward committed but before
+                        # its move picker ran. No new reviews are needed to resume.
+                        from .functions.mobile_moves import schedule_mobile_moves
+
+                        schedule_mobile_moves(db)
                     return True
                 except Exception as e:
                     logger.log("error", f"Failed to initialize mobile watermark: {e}")
@@ -334,6 +354,8 @@ def register_profile_hooks(
         did_open_handler()
 
     def backup_handler():
+        # Before the close backup, so the backup holds the encounter's live HP.
+        _save_encounter_on_close()
         backup_manager.invalidate_context()
         backup_manager.on_anki_close()
 

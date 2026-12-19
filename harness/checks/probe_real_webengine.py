@@ -98,6 +98,42 @@ def _wait_for_saved(page):
     )
 
 
+def _check_mobile_companion_names(window, db):
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
+    from harness.fixtures import build_pokemon
+
+    nickname = "Ace <i>II</i>"
+    team = []
+    for shiny in (False, True):
+        pokemon = build_pokemon({"species": "Pikachu", "shiny": shiny})
+        pokemon.nickname = nickname
+        db.save_pokemon(pokemon.to_dict())
+        team.append({"individual_id": pokemon.individual_id})
+    db.save_team(team)
+
+    window.load_screen(SCREEN_MOBILE)
+    assert _wait_until(lambda: SCREEN_MOBILE in window.ready_screens)
+    page = window.webview_mobile.page()
+    status = {"pending_count": 1, "team_status": window._mobile_bridge.getTeamStatus()}
+    labels = _run_javascript(page, f"""
+        (() => {{
+            window.initializeMobile({json.dumps(status)});
+            renderReplayTeamSelector({json.dumps(team[1]["individual_id"])});
+            const names = selector => Array.from(document.querySelectorAll(selector), el => el.textContent);
+            return {{
+                grid: names('.team-name'),
+                picker: names('.replay-member-name'),
+                selected: names('.active-selected .replay-member-name'),
+            }};
+        }})()
+    """)
+    assert labels == {
+        "grid": [nickname, "✨ " + nickname],
+        "picker": [nickname, "✨ " + nickname],
+        "selected": ["✨ " + nickname],
+    }, labels
+
+
 def main() -> int:
     session = start_real_session(webengine=True, require_webengine=True)
 
@@ -275,10 +311,11 @@ def main() -> int:
         "placeholder": "Enter your API key",
     }, cleared_dom
 
+    _check_mobile_companion_names(window, session.services.db)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "
-        "DOM save + API-key lifecycle persisted)"
+        "DOM save + API-key lifecycle persisted, mobile companion badges rendered)"
     )
     window.close()
     return 0

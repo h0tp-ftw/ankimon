@@ -25,6 +25,26 @@ def _anki_night_mode():
         return False
 
 
+def _hud_gender_symbol(pokemon, name_shown):
+    """The ♂/♀ part for a Pokémon's HUD name line, or "" for none.
+
+    Gender is stored as "M"/"F", with "N" or "Genderless" for genderless
+    species. Older saves may use "Male"/"Female", and saves can lack the field.
+    Anything unrecognised shows nothing. Some species already carry the symbol
+    in their name (Nidoran♀/♂), so skip it when the name is shown.
+    """
+    gender = str(getattr(pokemon, "gender", None) or "").strip().upper()
+    if gender in ("M", "MALE"):
+        symbol = "♂"
+    elif gender in ("F", "FEMALE"):
+        symbol = "♀"
+    else:
+        return ""
+    if name_shown and symbol in str(getattr(pokemon, "display_name", "") or ""):
+        return ""
+    return symbol
+
+
 class Reviewer_Manager:
     def __init__(self, settings_obj, main_pokemon, enemy_pokemon, ankimon_tracker):
         self.settings = settings_obj
@@ -32,11 +52,13 @@ class Reviewer_Manager:
         self.enemy_pokemon = enemy_pokemon
         self.ankimon_tracker = ankimon_tracker
         self.life_bar_injected = False
+        self._battle_messages = None
         self.seconds = 0
         self.myseconds = 0
         # === PERFORMANCE STATE ===
         self._ownership_cache = {}  # {pokemon_id: bool} — cache HUD ownership DB reads
         self._last_state = None  # skip redundant HUD repaints when nothing changed
+        self._hp_sync_key = None  # live HP already reconciled with the saved row
         self._listener_registered = (
             False  # JS keydown listener registered once per view
         )
@@ -69,11 +91,34 @@ class Reviewer_Manager:
             _hook.append(_handler)
         setattr(services, _RECORD_ATTR, _handlers)
 
+    def show_battle_message(self, message, color, position, period):
+        if getattr(mw, "state", None) != "review":
+            return False
+        active_window = mw.app.activeWindow()
+        if active_window is not None and active_window is not mw:
+            return False
+        if self._battle_messages is None:
+            from .reviewer_messages import ReviewerMessages
+
+            layout = mw.mainLayout
+            index = layout.indexOf(mw.bottomWeb)
+            if index < 0:
+                return False
+            self._battle_messages = ReviewerMessages(layout.parentWidget())
+            layout.insertWidget(index, self._battle_messages)
+        self._battle_messages.display(message, color, position, period)
+        return True
+
     def reviewer_reset_life_bar_inject(self):
         """Clear per-session HUD state when the battle/review session ends."""
+        if self._battle_messages is not None:
+            self._battle_messages.hide()
+            self._battle_messages.deleteLater()
+            self._battle_messages = None
         self.life_bar_injected = False
         self._ownership_cache.clear()
         self._last_state = None
+        self._hp_sync_key = None
 
         # The Ankimon Window popup keeps showing its last battle line (e.g.
         # "Oshawott used Tackle!") after the deck runs out and the review
@@ -103,6 +148,7 @@ class Reviewer_Manager:
         reaching into these private attributes directly.
         """
         self._last_state = None
+        self._hp_sync_key = None
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
 
@@ -158,6 +204,10 @@ class Reviewer_Manager:
         reviewer/webview — or no Anki at all (the agent harness uses a recording
         fake instead of this class) — is a silent no-op, not a crash. This is the
         single entry point battle_loop / encounter_functions use to repaint.
+
+        NOTE: ``update_life_bar`` persists the live battle HP to the DB before
+        building the HUD, so callers on the ordinary battle path (battle_loop
+        line 615) get the DB sync for free by routing through here.
         """
         try:
             from aqt import mw
@@ -206,6 +256,62 @@ class Reviewer_Manager:
         safe_hp = min(max(0, safe_hp), safe_max_hp)
         return safe_hp, safe_max_hp
 
+    def _persist_live_hp(self, individual_id, saved, hp, max_hp):
+        """Write the live battle HP back to the DB so the HUD and item checks
+        read the current value instead of a stale saved row.
+
+        Called from ``update_life_bar`` after the live HP has been clamped and
+        assigned back onto ``self.main_pokemon``. Only writes when the stored
+        value actually differs, to avoid churn on every repaint. Any DB failure
+        is non-fatal: the HUD still renders the live value, and the next turn
+        retries the write.
+
+        Returns True when the saved row now holds the live HP.
+        """
+        try:
+            previous = saved.get("current_hp") if saved else None
+            if previous is not None and not isinstance(previous, bool):
+                try:
+                    if int(previous) == int(hp):
+                        return True
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            return (
+                services.db.update_pokemon_current_hp(str(individual_id), int(hp))
+                is True
+            )
+        except Exception as exc:
+            if services.logger is not None:
+                services.logger.log(
+                    "error", f"Could not persist reviewer HP to database: {exc}"
+                )
+            return False
+
+    def _live_hp_sync_key(self, individual_id):
+        """Identify the live HP together with this connection's last write.
+
+        While the key is unchanged since a repaint that reconciled the saved
+        row, nothing has moved on either side, so the per-card repaint can skip
+        the database. ``None`` (no id, or a database without ``write_token``)
+        never matches, which keeps the read.
+        """
+        if not individual_id:
+            return None
+        try:
+            token = services.db.write_token()
+        except Exception:
+            return None
+        if not isinstance(token, tuple):
+            return None
+        main = self.main_pokemon
+        return (
+            token,
+            str(individual_id),
+            getattr(main, "current_hp", None),
+            getattr(main, "hp", None),
+            getattr(main, "max_hp", None),
+        )
+
     def update_life_bar(self, reviewer, card, ease):
         # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
         # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
@@ -220,17 +326,98 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
+        enemy_hp, enemy_max_hp = self._safe_hp_pair(
+            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+        )
+
+        individual_id = getattr(self.main_pokemon, "individual_id", None)
+        sync_key = self._live_hp_sync_key(individual_id)
+        hp_in_sync = sync_key is not None and sync_key == self._hp_sync_key
+        saved = None
+        if not hp_in_sync:
+            try:
+                saved = (
+                    services.db.get_pokemon(str(individual_id))
+                    if individual_id
+                    else None
+                )
+            except Exception as exc:
+                if services.logger is not None:
+                    services.logger.log(
+                        "error", f"Could not read reviewer HP from database: {exc}"
+                    )
+
+        if saved:
+            # Only a base-stats maximum outranks the live one: a row without
+            # base stats may hold legacy base HP in stats.hp. A row behind the
+            # live level (a level-up not yet saved) would shrink max HP and cut
+            # the fresh full heal, so the live max wins then too.
+            max_hp = services.db._derived_max_hp(saved)
+            try:
+                if int(saved.get("level")) < int(self.main_pokemon.level):
+                    max_hp = None
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                pass
+            if max_hp is None:
+                max_hp = getattr(self.main_pokemon, "max_hp", None)
+        else:
+            max_hp = getattr(self.main_pokemon, "max_hp", None)
+        try:
+            main_max = int(max_hp)
+        except (TypeError, ValueError, OverflowError):
+            main_max = 1
+        if main_max < 1:
+            main_max = 1
+
+        live_hp = getattr(self.main_pokemon, "current_hp", None)
+        if live_hp is None:
+            live_hp = getattr(self.main_pokemon, "hp", None)
+        if live_hp is None and saved:
+            live_hp = saved.get("current_hp")
+        if isinstance(live_hp, bool) or live_hp is None:
+            if services.logger is not None:
+                services.logger.log(
+                    "error",
+                    "Could not read reviewer HP from database: "
+                    "Active Pokémon has invalid current_hp",
+                )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
+            self._last_state = None
+            return
+
+        try:
+            main_hp = max(0, min(int(live_hp), main_max))
+        except (TypeError, ValueError, OverflowError):
+            if services.logger is not None:
+                services.logger.log(
+                    "error",
+                    "Could not read reviewer HP from database: "
+                    "Active Pokémon has invalid current_hp",
+                )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
+            self._last_state = None
+            return
+
+        self.main_pokemon.max_hp = main_max
+        self.main_pokemon.hp = main_hp
+        self.main_pokemon.current_hp = main_hp
+
+        if saved and individual_id:
+            persisted = self._persist_live_hp(individual_id, saved, main_hp, main_max)
+            # Keyed after the write, so the write itself does not invalidate it.
+            self._hp_sync_key = (
+                self._live_hp_sync_key(individual_id) if persisted else None
+            )
+        elif not hp_in_sync:
+            self._hp_sync_key = None
+
+        # Hidden HUDs still need to save damage before another UI reloads HP.
         if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 3:
             reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
             self._last_state = None
             return
 
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
-        )
-        main_hp, main_max_hp = self._safe_hp_pair(
-            self.main_pokemon.hp, self.main_pokemon.max_hp
-        )
+        main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
 
         # The Pokeball records a previous catch, including released or evolved
         # Pokemon. Keep exact form IDs and cache the result for this encounter.
@@ -318,6 +505,8 @@ class Reviewer_Manager:
             self.main_pokemon.battle_status,
             self.main_pokemon.xp,
             self.settings.get("gui.show_mainpkmn_in_reviewer"),
+            self.settings.get("gui.gif_in_collection"),
+            self.settings.get("gui.show_sprites_across_ankimon"),
             self.settings.get("gui.reviewer_image_gif"),
             self.settings.get("misc.language"),
             _boost_snapshot(self.enemy_pokemon),
@@ -331,6 +520,11 @@ class Reviewer_Manager:
             self.settings.get("gui.hud_hp_text"),
             self.settings.get("gui.hud_pokemon_id"),
             self.settings.get("gui.hud_pokemon_gen"),
+            self.settings.get("gui.hud_pokemon_gender"),
+            # The symbol is rendered from these, and two encounters of the same
+            # species can otherwise share every other value in this key.
+            getattr(self.enemy_pokemon, "gender", None),
+            getattr(self.main_pokemon, "gender", None),
             self.settings.get("gui.hud_pokemon_lvl"),
             self.settings.get("gui.hud_pokemon_name"),
             self.settings.get("gui.hud_status_badge"),
@@ -425,13 +619,9 @@ class Reviewer_Manager:
             if not xp_values_enabled:
                 hud_html += '<div id="xp_text" class="Ankimon">XP:</div>'
         if not hud_styling_enabled and xp_values_enabled:
-            hud_html += (
-                f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
-            )
+            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
         elif hud_styling_enabled and not xp_bar_enabled and xp_values_enabled:
-            hud_html += (
-                f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
-            )
+            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
 
         # display_name handles translations, regional forms, megas and gmax.
         # Every value in these lists is rendered into an HTML text-node context.
@@ -446,6 +636,12 @@ class Reviewer_Manager:
             enemy_parts.append(f"[#{html_escape(str(pokedex_id))}]")
         if self.settings.get("gui.hud_pokemon_name"):
             enemy_parts.append(enemy_lang_name)
+        if self.settings.get("gui.hud_pokemon_gender"):
+            enemy_gender = _hud_gender_symbol(
+                self.enemy_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
+            )
+            if enemy_gender:
+                enemy_parts.append(enemy_gender)
         if self.enemy_pokemon.shiny and self.settings.get(
             "gui.hud_enemy_shiny_indicator"
         ):
@@ -460,12 +656,9 @@ class Reviewer_Manager:
         automatic_battle_enabled = int(
             self.settings.get("battle.automatic_battle", 0) or 0
         ) in (1, 2, 3)
-        plain_automatic_battle = (
-            not hud_styling_enabled and automatic_battle_enabled
-        )
-        show_plain_conditions = (
-            not hud_styling_enabled
-            and bool(self.settings.get("gui.hud_status_badge"))
+        plain_automatic_battle = not hud_styling_enabled and automatic_battle_enabled
+        show_plain_conditions = not hud_styling_enabled and bool(
+            self.settings.get("gui.hud_status_badge")
         )
 
         def plain_condition_suffix(pokemon, hp):
@@ -519,9 +712,7 @@ class Reviewer_Manager:
                 and (enemy_condition or plain_automatic_battle)
                 else ""
             )
-            enemy_name_html = (
-                f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
-            )
+            enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
         enemy_status_html = ""
         if not plain_automatic_battle and not (
@@ -546,10 +737,7 @@ class Reviewer_Manager:
 
         if hud_styling_enabled:
             captured_icon = ""
-            if (
-                is_pokemon_owned
-                and self.settings.get("gui.hud_owned_indicator")
-            ):
+            if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
                 pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
                 captured_icon = (
                     f'<img id="owned-indicator-badge" src="{pokeball_url}" '
@@ -559,10 +747,10 @@ class Reviewer_Manager:
             enemy_hud_html += (
                 '<div id="enemy-details" class="Ankimon">'
                 f'<div id="enemy-status-row" class="Ankimon{status_row_class}">'
-                f'{enemy_status_html}</div>'
+                f"{enemy_status_html}</div>"
                 '<div id="enemy-name-row" class="Ankimon">'
-                f'{captured_icon}{enemy_name_html}'
-                '</div></div>'
+                f"{captured_icon}{enemy_name_html}"
+                "</div></div>"
             )
         else:
             enemy_hud_html += enemy_name_html + enemy_status_html
@@ -607,6 +795,12 @@ class Reviewer_Manager:
                 main_parts.append(f"[#{html_escape(str(main_pokedex_id))}]")
             if self.settings.get("gui.hud_pokemon_name"):
                 main_parts.append(main_lang_name)
+            if self.settings.get("gui.hud_pokemon_gender"):
+                main_gender = _hud_gender_symbol(
+                    self.main_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
+                )
+                if main_gender:
+                    main_parts.append(main_gender)
             if self.main_pokemon.shiny and self.settings.get(
                 "gui.hud_player_shiny_indicator"
             ):
@@ -618,9 +812,7 @@ class Reviewer_Manager:
 
             if main_parts:
                 main_name_display_text = " ".join(main_parts)
-                main_condition = plain_condition_suffix(
-                    self.main_pokemon, main_hp
-                )
+                main_condition = plain_condition_suffix(self.main_pokemon, main_hp)
                 if show_stat_boosts:
                     main_name_display_text += self.get_boost_values_string(
                         self.main_pokemon, display_neutral_boost=False
@@ -651,16 +843,10 @@ class Reviewer_Manager:
                 if int(self.settings.get("gui.xp_bar_location", 2)) == 1
                 else "bottom"
             )
-            xp_bar_spacer = int(
-                self.settings.compute_special_variable("xp_bar_spacer")
-            )
+            xp_bar_spacer = int(self.settings.compute_special_variable("xp_bar_spacer"))
             if xp_bar_enabled:
                 xp_bar_spacer += 10 if xp_values_enabled else 5
-            if (
-                xp_values_enabled
-                and not xp_bar_enabled
-                and xp_bar_location == "bottom"
-            ):
+            if xp_values_enabled and not xp_bar_enabled and xp_bar_location == "bottom":
                 # The standalone XP pill is centred 21px from the bottom and
                 # is ~26px tall; 30px keeps the HP bars clear of it, the same
                 # clearance the XP bar + values layout gets (20 + 10).

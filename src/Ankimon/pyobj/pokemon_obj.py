@@ -1,10 +1,11 @@
-from typing import Union
-import uuid
+from typing import Optional, Union
 import json
+import math
 import os
-from typing import Optional
+import uuid
 
 from ..services import services
+from .database_manager import canonicalize_pokemon_record, is_shedinja
 
 # NOTE: give_item is imported lazily inside give_back_held_item() (below) rather
 # than here. utils imports pokedex_functions which imports this module, so a
@@ -17,6 +18,34 @@ from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
 
 
 class PokemonObject:
+    _DEFAULT_BASE_STATS = {
+        "hp": 1,
+        "atk": 1,
+        "def": 1,
+        "spa": 1,
+        "spd": 1,
+        "spe": 1,
+    }
+    _STAT_KEYS = ("hp", "atk", "def", "spa", "spd", "spe")
+
+    @classmethod
+    def sanitize_base_stats(cls, base_stats) -> Optional[dict]:
+        """Return a copied dict if base_stats is non-empty with valid numeric stat values."""
+        if not isinstance(base_stats, dict) or not base_stats:
+            return None
+        has_stat_key = False
+        for key, value in base_stats.items():
+            if key in cls._STAT_KEYS:
+                has_stat_key = True
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or value < 0
+                ):
+                    return None
+        return dict(base_stats) if has_stat_key else None
+
     def __init__(
         self,
         type,
@@ -49,6 +78,7 @@ class PokemonObject:
         pokemon_defeated=0,
         is_favorite=False,
         held_item: Union[str, None] = None,
+        evo_condition=None,
         **kwargs,
     ):
         # Unique identifier
@@ -64,6 +94,7 @@ class PokemonObject:
         self.tier = tier
         self.everstone = everstone
         self.evolution_rejected = evolution_rejected
+        self.evo_condition = self._normalize_evo_condition(evo_condition)
         self.pokemon_defeated = pokemon_defeated
 
         if not ability or str(ability).strip().lower() in ("none", "no ability", ""):
@@ -72,14 +103,9 @@ class PokemonObject:
             self.ability = ability
 
         # Stats
-        self.base_stats = base_stats or {
-            "hp": 1,
-            "atk": 1,
-            "def": 1,
-            "spa": 1,
-            "spd": 1,
-            "spe": 1,
-        }
+        self.base_stats = self.sanitize_base_stats(base_stats) or dict(
+            self._DEFAULT_BASE_STATS
+        )
         self.ev = {
             k: int(v)
             for k, v in (
@@ -134,15 +160,27 @@ class PokemonObject:
             },
         )
         self.volatile_status = set(kwargs.get("volatile_status", []))
-        self.nature = kwargs.get("nature", "serious")
+        self.nature = kwargs.get("nature") or "serious"
+        self.mega = bool(kwargs.get("mega", False))
+        self.special_form = kwargs.get("special_form")
         self.held_item = held_item
 
-        # HP calculation. ``hp`` is an explicit parameter, so looking for it in
-        # ``kwargs`` silently ignored persisted values.  Keep both HP fields
-        # numeric and preserve 0, which represents a fainted Pokemon.
         self.max_hp = self.calculate_max_hp()
-        self.hp = self._normalize_hp(hp, self.max_hp, self.max_hp)
-        self.current_hp = self._normalize_hp(current_hp, self.hp, self.max_hp)
+        hp_source: dict = {
+            "level": self.level,
+            "base_stats": self.base_stats,
+            "iv": self.iv,
+            "ev": self.ev,
+        }
+        if current_hp is not None:
+            hp_source["current_hp"] = current_hp
+        if hp is not None:
+            hp_source["hp"] = hp
+        resolved_hp = canonicalize_pokemon_record(hp_source, allow_legacy_hp=True).get(
+            "current_hp"
+        )
+        self.hp = self._normalize_hp(resolved_hp, self.max_hp, self.max_hp)
+        self.current_hp = self.hp
 
         self.is_favorite = is_favorite
         self.captured_date = captured_date
@@ -312,8 +350,14 @@ class PokemonObject:
         iv: int,
         ev: int,
         nature: str,
+        pokemon_id=None,
+        pokemon_name=None,
     ) -> int:
+        # Pass the species for an "hp" lookup: Shedinja (#292) is always 1 HP,
+        # whatever its level, IVs or EVs would otherwise give it.
         if stat_name == "hp":
+            if is_shedinja(pokemon_id, pokemon_name):
+                return 1
             hp = (
                 10 + level + int((2 * base_stat_val + iv + int(ev / 4)) * level / 100)
             )  # Formula found on bulbapedia
@@ -335,7 +379,14 @@ class PokemonObject:
             if key not in ("hp", "atk", "def", "spa", "spd", "spe"):
                 continue
             _dict[key] = PokemonObject.calc_stat(
-                key, val, self.level, self.iv[key], self.ev[key], self.nature
+                key,
+                val,
+                self.level,
+                self.iv[key],
+                self.ev[key],
+                self.nature,
+                pokemon_id=self.id,
+                pokemon_name=self.name,
             )
         return _dict
 
@@ -416,12 +467,15 @@ class PokemonObject:
         return 1.0
 
     def to_dict(self):
-        return {
+        data = {
             "name": self.name,
             "nickname": self.nickname,
             "level": self.level,
-            "gender": self.gender,
             "id": self.id,
+            # ``tier`` sits right after ``id``: it is derived from the species
+            # id, and can hold several memberships ("Paradox, Legendary").
+            "tier": self.tier,
+            "gender": self.gender,
             "ability": self.ability,
             "type": self.type,
             "base_stats": self.base_stats,
@@ -441,15 +495,17 @@ class PokemonObject:
             "mega": getattr(self, "mega", False),
             "special_form": getattr(self, "special_form", None),
             "xp": self.xp,
-            "hp": self.hp,  # Current HP
             "friendship": self.friendship,
             "pokemon_defeated": self.pokemon_defeated,
-            "tier": self.tier,  # Added tier
             "is_favorite": getattr(self, "is_favorite", False),  # Added with default
             # Additional fields from your example
             "current_hp": getattr(self, "current_hp", self.hp),
             "held_item": self.held_item,
         }
+        # Only Pokémon working toward a move-use evolution carry a count.
+        if getattr(self, "evo_condition", None) is not None:
+            data["evo_condition"] = self.evo_condition
+        return data
 
     @classmethod
     def from_dict(cls, data):
@@ -462,15 +518,54 @@ class PokemonObject:
     # Allowlist of legitimate writable data attributes for update_stats.
     # Only these fields can be set via setattr to prevent accidentally
     # shadowing methods or properties with plain values.
-    _WRITABLE_ATTRS = frozenset({
-        "individual_id", "name", "nickname", "shiny", "id", "level", "ability",
-        "type", "gender", "tier", "everstone", "evolution_rejected",
-        "pokemon_defeated", "base_stats", "ev", "iv", "ev_yield", "attacks",
-        "moves", "base_experience", "growth_rate", "xp", "friendship",
-        "battle_status", "position", "stat_stages", "volatile_status", "nature",
-        "held_item", "hp", "current_hp", "is_favorite", "captured_date",
-        "mega", "special_form"
-    })
+    _WRITABLE_ATTRS = frozenset(
+        {
+            "individual_id",
+            "name",
+            "nickname",
+            "shiny",
+            "id",
+            "level",
+            "ability",
+            "type",
+            "gender",
+            "tier",
+            "everstone",
+            "evolution_rejected",
+            "pokemon_defeated",
+            "base_stats",
+            "ev",
+            "iv",
+            "ev_yield",
+            "attacks",
+            "moves",
+            "base_experience",
+            "growth_rate",
+            "xp",
+            "friendship",
+            "battle_status",
+            "position",
+            "stat_stages",
+            "volatile_status",
+            "nature",
+            "held_item",
+            "hp",
+            "current_hp",
+            "is_favorite",
+            "captured_date",
+            "mega",
+            "special_form",
+        }
+    )
+
+    @staticmethod
+    def _normalize_evo_condition(value):
+        if value is None:
+            return None
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     @staticmethod
     def _normalize_battle_status(value):
@@ -509,26 +604,52 @@ class PokemonObject:
 
     def update_stats(self, **kwargs):
         """Update the attributes of the Pokémon object with keyword arguments."""
+        # Switching a copied or shared live object loads a complete individual.
+        # A legacy row with no move-use counter must clear the outgoing value.
+        if "individual_id" in kwargs or "evo_condition" in kwargs:
+            self.evo_condition = self._normalize_evo_condition(
+                kwargs.get("evo_condition")
+            )
+        has_hp_kwarg = "hp" in kwargs
+        has_current_hp_kwarg = "current_hp" in kwargs
+        if has_hp_kwarg or has_current_hp_kwarg:
+            hp_source: dict = {}
+            if has_current_hp_kwarg:
+                hp_source["current_hp"] = kwargs["current_hp"]
+            if has_hp_kwarg:
+                hp_source["hp"] = kwargs["hp"]
+            resolved = canonicalize_pokemon_record(hp_source, allow_legacy_hp=True).get(
+                "current_hp"
+            )
+            kwargs = dict(kwargs)
+            kwargs.pop("hp", None)
+            kwargs["current_hp"] = resolved
         for key, value in kwargs.items():
             if key not in self._WRITABLE_ATTRS:
                 continue
+            if key == "base_stats":
+                sanitized = self.sanitize_base_stats(value)
+                if sanitized is None:
+                    continue
+                value = sanitized
             setattr(self, key, value)
         # Derived caches — recompute from the (possibly updated)
         # base_stats/level/iv/ev so they don't go stale.
         self.max_hp = self.calculate_max_hp()
-        raw_hp = getattr(self, "hp", None)
         raw_current_hp = getattr(self, "current_hp", None)
-        hp_fallback = raw_current_hp if raw_current_hp is not None else self.max_hp
-        self.hp = self._normalize_hp(raw_hp, hp_fallback, self.max_hp)
-        self.current_hp = self._normalize_hp(raw_current_hp, self.hp, self.max_hp)
+        if "current_hp" in kwargs:
+            current_hp = kwargs["current_hp"]
+        else:
+            current_hp = raw_current_hp
+        self.hp = self._normalize_hp(current_hp, self.max_hp, self.max_hp)
+        self.current_hp = self.hp
         self.battle_status = self._normalize_battle_status(
             getattr(self, "battle_status", None)
         )
         self._update_battle_stats()  # Update battle stats
 
     def reset_stats(self):
-        """Reset the stats of the Pokémon to default values."""
-        self.hp = self.max_hp
+        """Reset temporary battle state without restoring lost HP."""
         self.battle_status = "fighting"
         self._update_battle_stats()
 
@@ -541,11 +662,15 @@ class PokemonObject:
                 self._battle_stats[key] = value
 
     def calculate_max_hp(self):
-        ev, iv = self.ev["hp"], self.iv["hp"]
+        if is_shedinja(getattr(self, "id", None), getattr(self, "name", None)):
+            return 1
+        ev, iv = self.ev.get("hp", 0), self.iv.get("hp", 15)
         hp = (
             10
             + self.level
-            + int((2 * self.base_stats["hp"] + iv + int(ev / 4)) * self.level / 100)
+            + int(
+                (2 * self.base_stats.get("hp", 1) + iv + int(ev / 4)) * self.level / 100
+            )
         )
         hp = int(hp)
         return hp
@@ -571,7 +696,7 @@ class PokemonObject:
                 self.ev.get("spe", 0),
             ),
             "types": [normalize_name(t) for t in self.type],
-            "hp": self.hp,
+            "hp": self.current_hp,
             "maxhp": self.max_hp,
             "ability": normalize_name(self.ability) if self.ability else "none",
             "item": normalize_name(self.held_item) if self.held_item else None,
@@ -706,6 +831,10 @@ class PokemonObject:
 
         If the Pokémon is already holding an item, it is removed first.
         """
+        identifier = held_item.lower()
+        if identifier == "shiny-charm":
+            return
+
         db = services.db
 
         # If the pokemon already holds an object, we remove it to make room for the new one.
@@ -715,29 +844,20 @@ class PokemonObject:
         db.update_item_quantity(held_item, -1)
         self.held_item = held_item
 
-        if held_item == "everstone":
-            self.everstone = True
-        else:
-            self.everstone = False
+        self.everstone = identifier == "everstone"
 
         # Save to captured_pokemon in database
         pokemon_data = db.get_pokemon(self.individual_id)
         if pokemon_data:
             pokemon_data["held_item"] = held_item
-            if held_item == "everstone":
-                pokemon_data["everstone"] = True
-            else:
-                pokemon_data["everstone"] = False
+            pokemon_data["everstone"] = self.everstone
             db.save_pokemon(pokemon_data)
 
         # Also update main_pokemon if this is the main pokemon
         main_pokemon = db.get_main_pokemon()
         if main_pokemon and main_pokemon.get("individual_id") == self.individual_id:
             main_pokemon["held_item"] = held_item
-            if held_item == "everstone":
-                main_pokemon["everstone"] = True
-            else:
-                main_pokemon["everstone"] = False
+            main_pokemon["everstone"] = self.everstone
             db.save_main_pokemon(main_pokemon)
 
         # Sync the in-memory main_pokemon singleton if it is the target.
@@ -747,10 +867,7 @@ class PokemonObject:
             and getattr(main_pkmn, "individual_id", None) == self.individual_id
         ):
             main_pkmn.held_item = held_item
-            if held_item == "everstone":
-                main_pkmn.everstone = True
-            else:
-                main_pkmn.everstone = False
+            main_pkmn.everstone = self.everstone
 
     def remove_held_item(self) -> None:
         """
@@ -766,6 +883,7 @@ class PokemonObject:
         from ..utils import (
             give_item,
         )  # lazy: avoids the utils<->pokedex<->pokemon_obj cycle
+
         give_item(self.held_item)  # We put the item back in the item bag
         self.held_item = None
 

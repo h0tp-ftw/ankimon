@@ -1,5 +1,5 @@
 import math
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 import re
 
 from aqt import mw, qconnect
@@ -111,7 +111,7 @@ def PokemonCollectionDetailsSplit(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
@@ -119,6 +119,7 @@ def PokemonCollectionDetailsSplit(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Build the details panel as split components.
 
@@ -143,10 +144,13 @@ def PokemonCollectionDetailsSplit(
             "everstone": everstone,
             "attacks": attacks,
             "pokemon_defeated": pokemon_defeated,
+            "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
-            # Salazzle): without it this panel's status line would silently skip
-            # a gate the PC grid and the automatic level-up path both enforce.
+            # Salazzle) and nature-split forms (Toxel -> Toxtricity Amped/Low-Key):
+            # without them this panel's status line would silently skip gates
+            # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
+            "nature": nature,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -172,6 +176,7 @@ def PokemonCollectionDetailsSplit(
         description = lang_desc
         typelayout = QHBoxLayout()
         # Display the Pokémon image
+        sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
             "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
@@ -179,10 +184,11 @@ def PokemonCollectionDetailsSplit(
 
         if not show_sprites:
             # Keep the image area and surrounding layout stable for focus mode.
-            pkmnimage_label.setFixedSize(150, 150)
+            pkmnimage_label.setFixedSize(sprite_size, sprite_size)
         elif gif_in_collection:
             pkmnimage_label = MovieSplashLabel(pkmnimage_path)
         else:
+            pkmnimage_label.setFixedHeight(sprite_size)
             cache_key = (str(pkmnimage_path), shiny, gender)
             if cache_key in _SCALED_PIXMAP_CACHE:
                 pkmnpixmap = _SCALED_PIXMAP_CACHE[cache_key]
@@ -192,15 +198,10 @@ def PokemonCollectionDetailsSplit(
                     logger.log_and_showinfo(
                         "warning", f"Failed to load Pokémon image: {pkmnimage_path}"
                     )
-                max_width = 150
-                original_width = pkmnpixmap.width()
-                if original_width > 0:
-                    original_height = pkmnpixmap.height()
-                    new_width = max_width
-                    new_height = (original_height * max_width) // original_width
+                else:
                     pkmnpixmap = pkmnpixmap.scaled(
-                        new_width,
-                        new_height,
+                        sprite_size,
+                        sprite_size,
                         Qt.AspectRatioMode.KeepAspectRatio,
                         Qt.TransformationMode.SmoothTransformation,
                     )
@@ -298,10 +299,14 @@ def PokemonCollectionDetailsSplit(
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
         from ..localized_text import ability_name, ability_description, nature_name
+
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
         ability_txt = f" Ability: {ability_local}"
         ability_desc_local = ability_description(ability) if ability else ""
-        nature_display = nature_name(nature or "serious", (nature or "serious").strip().title())
+        # Apply the neutral fallback only after readiness. A saved Serious
+        # nature selects Low-Key Toxtricity, while a missing one keeps Amped.
+        nature = nature or "serious"
+        nature_display = nature_name(nature, nature.strip().title())
         nature_txt = f" Nature: {nature_display}"
         _stats_dict = {}
         for key in ("hp", "atk", "def", "spa", "spd", "spe"):
@@ -315,6 +320,9 @@ def PokemonCollectionDetailsSplit(
                     (iv or {}).get(key, 0),
                     (ev or {}).get(key, 0),
                     nature,
+                    # Species-aware: Shedinja's HP row is 1, not the formula.
+                    pokemon_id=id,
+                    pokemon_name=name,
                 )
         _stats_dict["xp"] = detail_stats.get("xp", 0)
         _stats_dict["friendship"] = friendship
@@ -385,8 +393,6 @@ def PokemonCollectionDetailsSplit(
         pokemon_defeated_label.setFont(custom_font)
         captured_date_label.setFont(custom_font)
 
-        if gif_in_collection is False:
-            pkmnimage_label.setFixedHeight(100)
         pkmnimage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -473,13 +479,18 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
-        if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
+        status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
+        if (
+            show_evolution_ui
+            and not readiness["ready"]
+            and readiness.get("status_text")
+        ):
             evolution_req_label = QLabel(readiness["status_text"])
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
             evolution_req_label.setFixedWidth(230)
             evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            evolution_req_label.setStyleSheet("color: #FF69B4;")
+            evolution_req_label.setStyleSheet(f"color: {status_color};")
             evolution_req_widget = evolution_req_label
 
         first_layout = QHBoxLayout()
@@ -660,7 +671,7 @@ def PokemonCollectionDetailsSplit(
                 evolution_req_label.setWordWrap(True)
                 evolution_req_label.setFixedWidth(230)
                 evolution_req_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                evolution_req_label.setStyleSheet("color: #FF69B4;")
+                evolution_req_label.setStyleSheet(f"color: {status_color};")
                 TopR_layout_Box.addWidget(evolution_req_label)
 
         TopR_widget = QWidget()
@@ -795,7 +806,7 @@ def PokemonCollectionDetails(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
@@ -803,6 +814,7 @@ def PokemonCollectionDetails(
     friendship_time_enabled: bool = True,
     trigger_evo_callback: Callable = None,
     show_sprites: bool = True,
+    evo_condition: int = 0,
 ):
     """Classic single-layout details panel (backward-compatible entrypoint).
 
@@ -846,6 +858,7 @@ def PokemonCollectionDetails(
             friendship_time_enabled=friendship_time_enabled,
             trigger_evo_callback=trigger_evo_callback,
             show_sprites=show_sprites,
+            evo_condition=evo_condition,
         )
     )
     layout = QVBoxLayout()

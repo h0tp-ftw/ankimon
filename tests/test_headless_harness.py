@@ -125,24 +125,18 @@ def test_battle_loop_survives_dead_windows():
     result = _subrun(
         "from collections import Counter\n"
         "from harness.driver import Driver\n"
-        # Deterministic RNG in the child: enemy faints are stochastic
-        # (~1-2 per 60 'good' answers), so an unseeded run can produce zero
-        # faints and flake the gate. seed(0) is verified to exercise the
-        # faint-guard path with zero error events.
-        "import random\n"
-        "random.seed(0)\n"
         "class _DeadWindow:\n"
         "    # Simulates a Qt window whose underlying C++ object was deleted.\n"
         "    def objectName(self):\n"
         "        raise RuntimeError('wrapped C/C++ object of type TestWindow has been deleted')\n"
         "    def __getattr__(self, name):\n"
         "        raise RuntimeError('wrapped C/C++ object of type TestWindow has been deleted')\n"
-        "d = Driver(settings_overrides={'battle.cards_per_round': 1, 'battle.automatic_battle': 1})\n"
+        "d = Driver(seed={'main': {'species': 'Eevee', 'moves': ['swift']}}, first_encounter=False,\n"
+        "           settings_overrides={'battle.cards_per_round': 1, 'battle.automatic_battle': 1})\n"
+        "d.set_enemy(species='Magikarp', hp=1, moves=['splash'])\n"
         "d.services.test_window = _DeadWindow()\n"
         "d.services.evo_window = _DeadWindow()\n"
-        "events = []\n"
-        "for _ in range(60):\n"
-        "    events += d.answer('good')\n"
+        "events = d.answer('good')\n"
         "kinds = Counter(e['type'] for e in events)\n"
         "errs = [e for e in events if e['type'] == 'error']\n"
         "print(%r + json.dumps({\n"
@@ -283,10 +277,10 @@ def test_amulet_coin_doubles_cash_reward_interval():
 def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     """A faint heal must land on the stored row without replacing it.
 
-    Level-up writes a new move onto the database dict only; the in-memory
-    moveset stays stale for the rest of the session. Saving the object on
-    faint used to overwrite that learned move, and save_main_pokemon()
-    forced is_main back on after it had been cleared.
+    Saving the object on faint used to overwrite a move learned on level-up,
+    and save_main_pokemon() forced is_main back on after it had been cleared.
+    The learned move now also reaches the live moveset at once (it used to stay
+    stale for the rest of the session), and the faint keeps it in the save.
     """
     result = _subrun(
         "from harness.driver import Driver\n"
@@ -308,7 +302,6 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
         "stored = db.get_main_pokemon()\n"
         "learned = list(stored.get('attacks') or [])\n"
         "memory = list(main.attacks)\n"
-        "stored['hp'] = 0\n"
         "stored['current_hp'] = 0\n"
         "db.save_main_pokemon(stored)\n"
         "main.hp = 0\n"
@@ -349,10 +342,10 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     )
     assert result["level"] == 12, result
     assert "confusion" in result["learned"], result
-    assert "confusion" not in result["memory"], result
+    assert "confusion" in result["memory"], result
     assert "confusion" in result["reloaded_attacks"], result
     assert result["current_hp"] == result["max_hp"], result
-    assert result["hp"] == result["max_hp"], result
+    assert result["hp"] is None, result
     assert result["is_main"] == 0, result
     assert result["cleared_hp"] == result["cleared_max"], result
 
@@ -460,4 +453,48 @@ def test_victory_path_still_consults_the_store_when_there_is_no_main_record():
         "an empty list was passed where the store should have been consulted — "
         "this fails the levelMove gate closed instead of letting it look"
     )
-    assert result["none_passed"] == result["level_checks"]
+    # The reward reads this Pokemon's own record by individual_id, so a missing
+    # is_main flag no longer matters: the checker gets the real moveset.
+    assert result["none_passed"] == 0
+
+
+def test_toxel_evolves_by_nature_on_level_up():
+    """Toxel (848) leveling to 30+ in battle and via XP share offers
+    10184 (Low-Key) or 849 (Amped) according to its nature."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "def run_case(nature):\n"
+        "    d = Driver(seed={'main': {'species': 'Toxel', 'level': 29, 'nature': nature}},\n"
+        "               settings_overrides={'battle.cards_per_round': 1},\n"
+        "               evolution_policy='ignore')\n"
+        "    rec = d.services.db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "    rec['xp'] = 2300\n"
+        "    d.services.db.save_pokemon(rec)\n"
+        "    d.drain_events()\n"
+        "    d.set_enemy(species='Caterpie', level=50)\n"
+        "    d.services.enemy_pokemon.hp = 0\n"
+        "    events = d.defeat()\n"
+        "    return [e['evo_id'] for e in events if e['type'] == 'evolution_offered']\n"
+        "d_xp = Driver(seed={'main': {'species': 'Pikachu', 'level': 30},\n"
+        "                    'team': [{'species': 'Toxel', 'level': 29, 'nature': 'Modest'}]},\n"
+        "              evolution_policy='ignore')\n"
+        "from Ankimon.functions import trainer_functions as tf\n"
+        "toxel_full = next(\n"
+        "    rec for slot in (d_xp.services.db.get_team() or [])\n"
+        "    for rec in [d_xp.services.db.get_pokemon(slot['individual_id'])]\n"
+        "    if rec and rec.get('id') == 848\n"
+        ")\n"
+        "toxel_full['xp'] = 2300\n"
+        "d_xp.services.db.save_pokemon(toxel_full)\n"
+        "seen_xp = []\n"
+        "class _SpyEvo:\n"
+        "    def ask_pokemon_evo(self, ind_id, pid, evo_id):\n"
+        "        seen_xp.append(evo_id)\n"
+        "tf._grant_xp_to_pokemon(d_xp.services.logger, d_xp.services.settings, _SpyEvo(), toxel_full['individual_id'], 500)\n"
+        "print(%r + json.dumps({'modest': run_case('Modest'), 'adamant': run_case('Adamant'), 'xp_share_modest': seen_xp}))"
+        % _MARKER
+    )
+    assert result["modest"] == [10184]
+    assert result["adamant"] == [849]
+    assert result["xp_share_modest"] == [10184]
+

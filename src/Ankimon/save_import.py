@@ -143,13 +143,7 @@ class ImportStagedError(RuntimeError):
 
 
 class ImportUnsafeToOpenError(RuntimeError):
-    """A pending import's save is missing, and journals are still beside it.
-
-    Opening a database at that path creates a fresh save, and SQLite discards
-    journals it finds beside a database with no pages. They may hold the only
-    remaining copy of the missing save's progress, so nothing may open that
-    path until the install has set them aside or the user has moved them.
-    """
+    """Opening a missing save would abandon recovery files or SQLite journals."""
 
 
 class SaveDamagedError(ValueError):

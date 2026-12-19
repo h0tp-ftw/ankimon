@@ -116,6 +116,9 @@ class FakeDB:
     def get_user_data(self, key, default=None):
         return self.user_data.get(key, default)
 
+    def set_user_data(self, key, value):
+        self.user_data[key] = value
+
 
 class FakeEnemy:
     def __init__(self):
@@ -126,6 +129,8 @@ class FakeEnemy:
 
     def update_stats(self, **kwargs):
         self.update_kwargs = kwargs
+        for key, value in kwargs.items():
+            setattr(self, key, value)
 
     def calculate_max_hp(self):
         return 42
@@ -219,6 +224,7 @@ def startup_env(monkeypatch, tmp_path):
         starter_window=starter_window,
         folders_exist=True,
         run_backup_error=None,
+        gen_ok=True,
     )
 
     def run_backup():
@@ -268,6 +274,7 @@ def startup_env(monkeypatch, tmp_path):
         _stub_module(
             "Ankimon.functions.encounter_functions",
             generate_random_pokemon=rec("generate_random_pokemon", ENEMY_INFO),
+            check_id_ok=lambda id_num: env.gen_ok,
         ),
     )
     monkeypatch.setitem(
@@ -358,6 +365,8 @@ def startup_env(monkeypatch, tmp_path):
     mod = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "Ankimon.startup", mod)
     spec.loader.exec_module(mod)
+    env.main_window_deleted = False
+    monkeypatch.setattr(mod, "_main_window_deleted", lambda: env.main_window_deleted)
     env.mod = mod
     return env
 
@@ -520,6 +529,58 @@ def test_ui_callbacks_apply_first_enemy_and_reset_tracker(startup_env):
     assert env.tracker.pokemon_encounter == 0
 
 
+SAVED_ENCOUNTER = {
+    "name": "Snorlax",
+    "id": 143,
+    "level": 40,
+    "ability": "thick-fat",
+    "type": ["Normal"],
+    "base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
+    "attacks": ["body-slam"],
+    "iv": {"hp": 31},
+    "ev": {"hp": 0},
+    "nature": "adamant",
+    "shiny": True,
+    "current_hp": 77,
+}
+
+
+def test_fresh_first_enemy_is_saved(startup_env):
+    env = startup_env
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    saved = env.db.user_data["current_encounter"]
+    assert saved["name"] == "Pikachu"
+    assert saved["id"] == 25
+    assert saved["current_hp"] == 42
+
+
+def test_saved_encounter_is_resumed_instead_of_rerolled(startup_env):
+    env = startup_env
+    env.db.user_data["current_encounter"] = dict(SAVED_ENCOUNTER)
+
+    results = env.mod.run_startup_background_checks()
+    assert not _called(env, "generate_random_pokemon")
+    env.mod.run_startup_ui_callbacks(results)
+
+    assert env.enemy.update_kwargs["name"] == "Snorlax"
+    assert env.enemy.update_kwargs["shiny"] is True
+    assert env.enemy.update_kwargs["current_hp"] == 77
+    assert env.enemy.update_kwargs["volatile_status"] == set()
+    assert _called(env, "randomize_battle_scene")
+
+
+def test_saved_encounter_from_disabled_generation_is_rerolled(startup_env):
+    env = startup_env
+    env.db.user_data["current_encounter"] = dict(SAVED_ENCOUNTER)
+    env.gen_ok = False
+
+    env.mod.run_startup_ui_callbacks(env.mod.run_startup_background_checks())
+
+    assert _called(env, "generate_random_pokemon")
+    assert env.enemy.update_kwargs["name"] == "Pikachu"
+
+
 def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):
     env = startup_env
     env.folders_exist = False
@@ -540,6 +601,19 @@ def test_ui_callbacks_show_downloader_and_keep_checker_alive(startup_env):
     assert env.mod._file_check_dialog is FakeCheckFiles.instances[0]
     # No enemy was applied on the incomplete path.
     assert env.enemy.update_kwargs is None
+
+
+def test_closing_anki_during_agreement_stops_startup(startup_env, monkeypatch):
+    env = startup_env
+    env.folders_exist = False
+
+    def close_anki(**kwargs):
+        env.main_window_deleted = True
+
+    monkeypatch.setattr(env.mod, "show_agreement_and_download_dialog", close_anki)
+    results = env.mod.run_startup_background_checks()
+    assert env.mod.run_startup_ui_callbacks(results) is None
+    assert FakeCheckFiles.instances == []
 
 
 def test_backup_error_is_reported_on_the_ui_side(startup_env):
@@ -566,6 +640,49 @@ def test_migration_dialog_shown_only_when_not_migrated(startup_env):
     assert results["is_migrated"] is False
     env.mod.run_startup_ui_callbacks(results)
     assert len(_called(env, "show_migration_dialog_if_needed")) == 1
+
+
+@pytest.mark.parametrize("released", [False, True])
+def test_successful_migration_refreshes_the_shared_main(
+    startup_env, monkeypatch, released
+):
+    env = startup_env
+    env.db.migrated = False
+    results = env.mod.run_startup_background_checks()
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: True)
+    refreshed = []
+    placeholder = SimpleNamespace(to_dict=lambda: {"level": 5})
+    env.main_pokemon.update_stats = lambda **fields: vars(env.main_pokemon).update(
+        fields
+    )
+
+    def refresh(main):
+        refreshed.append(main)
+        return (placeholder if released else main), released
+
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.update_main_pokemon",
+        _stub_module(
+            "Ankimon.functions.update_main_pokemon",
+            update_main_pokemon=refresh,
+        ),
+    )
+    env.mod.run_startup_ui_callbacks(results)
+    assert refreshed == [env.main_pokemon]
+    assert env.main_pokemon.level == (5 if released else 32)
+
+
+def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch):
+    env = startup_env
+    env.db.migrated = False
+    env.db.pokemon_count = 0
+    results = env.mod.run_startup_background_checks()
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: False)
+    assert env.mod.run_startup_ui_callbacks(results) is None
+    assert not env.starter_window.calls
 
 
 def test_developer_archive_backup_is_deferred_until_after_readiness(startup_env):

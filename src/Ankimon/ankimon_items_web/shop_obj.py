@@ -1,5 +1,5 @@
 """Unified shell window — Items (Mart + Bag), Ankidex, Profile, Team, Settings,
-and Mobile all live in one QDialog.
+Mobile, Backup Manager, and Update Manager all live in one QDialog.
 
 The same QWebEngineView swaps between screens by changing its URL. No
 window close/open flicker; the dropdown switcher in either screen calls back
@@ -43,13 +43,17 @@ except ImportError:
             return self
 
 
-from PyQt6.QtCore import QObject, pyqtSlot, QTimer, QByteArray, QVariant
+from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QByteArray, QVariant
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QStackedWidget
 import csv
 from ..utils import get_item_sprite_path, give_item, is_alive
-from ..pyobj.settings import DEFAULT_CONFIG, HUD_TOGGLE_AUTO_SYNC_KEYS
+from ..pyobj.settings import (
+    DEFAULT_CONFIG,
+    GIF_TOGGLE_AUTO_SYNC_KEYS,
+    HUD_TOGGLE_AUTO_SYNC_KEYS,
+)
 
 try:
     from ..utils import is_dev_mode
@@ -60,7 +64,6 @@ except ImportError:  # dev helper not landed yet (thread-reload-and-misc-utils u
 
 
 from ..resources import (
-    items_path,
     csv_file_items_cost,
     csv_file_descriptions,
     icon_path,
@@ -112,6 +115,7 @@ from ..functions.pokedex_functions import (
     return_id_for_item_name,
 )
 from ..business import calculate_cp_from_dict
+from ..functions.hp_recovery import heal_item_summary
 from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
 from ..events import events
@@ -147,6 +151,7 @@ SCREEN_TEAM = "team"
 SCREEN_MOBILE = "mobile"
 SCREEN_HISTORY = "history"
 SCREEN_BACKUP = "backup_manager"
+SCREEN_UPDATE = "update_manager"
 
 SPRITE_VISIBILITY_SCREENS = (
     SCREEN_ITEMS,
@@ -154,7 +159,10 @@ SPRITE_VISIBILITY_SCREENS = (
     SCREEN_SETTINGS,
     SCREEN_PROFILE,
     SCREEN_TEAM,
+    SCREEN_MOBILE,
+    SCREEN_HISTORY,
     SCREEN_BACKUP,
+    SCREEN_UPDATE,
 )
 
 
@@ -204,6 +212,10 @@ class NavBridge(QObject):
     @pyqtSlot()
     def openBackupManager(self):
         self._w.load_screen(SCREEN_BACKUP)
+
+    @pyqtSlot()
+    def openUpdateManager(self):
+        self._w.load_screen(SCREEN_UPDATE)
 
     @pyqtSlot()
     def closeWindow(self):
@@ -305,9 +317,28 @@ class SettingsBridge(QObject):
 
         explicit_overrides = None
         if isinstance(payload, dict) and isinstance(payload.get("values"), dict):
-            explicit_overrides = payload.get("explicit_hud_overrides")
+            explicit_overrides = set(payload.get("explicit_hud_overrides") or ())
+            explicit_overrides.update(payload.get("explicit_gif_overrides") or ())
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
+
+    @pyqtSlot(str, result=bool)
+    def openExternalLink(self, url):
+        """Open a validated https link in the user's default browser.
+
+        QWebEngine pages must not navigate away from the settings screen for
+        outbound links, so the page routes them through here instead.
+        """
+        target = QUrl(url)
+        if (
+            not target.isValid()
+            or target.scheme().lower() != "https"
+            or not target.host()
+            or target.userName()
+            or target.password()
+        ):
+            return False
+        return bool(QDesktopServices.openUrl(target))
 
     @pyqtSlot(str, result="QVariant")
     def searchPokemon(self, query):
@@ -323,9 +354,17 @@ class SettingsBridge(QObject):
 class ItemsBridge(QObject):
     """Items-screen actions — only meaningful when Items is loaded."""
 
+    pokemonChoicesChanged = pyqtSignal()
+
     def __init__(self, window):
         super().__init__()
         self._w = window
+        self._sent_choices = False
+
+    def invalidate_choices(self):
+        if self._sent_choices:
+            self._sent_choices = False
+            self.pokemonChoicesChanged.emit()
 
     @pyqtSlot(str, bool, result="QVariant")
     def buy(self, item_name, is_tm):
@@ -354,11 +393,8 @@ class ItemsBridge(QObject):
     # the modal, then useItemOnPokemon() with the chosen individual_id.
     @pyqtSlot(str, result="QVariant")
     def getPokemonChoices(self, item_name=None):
-        # Each picker (re)open requests a fresh roster: a catch/release/evolution
-        # during reviews changes the captured-Pokémon set without pushing a screen
-        # refresh, so drop the base cache here before rebuilding to avoid serving a
-        # stale roster (JS keeps its own per-context cache for in-modal re-renders).
         self._w._pokemon_choices_cache = None
+        self._sent_choices = True
         return self._w.get_pokemon_choices(item_name)
 
     @pyqtSlot(str, str, result="QVariant")
@@ -386,6 +422,19 @@ class MobileBridge(QObject):
     def __init__(self, window):
         super().__init__()
         self._w = window
+        # The request id of the replay commit in flight, if any.
+        self._committing_replay = None
+        self._current_pending_outcome = None
+
+    def _push_to_mobile_view(self, function_name, *args):
+        """Call ``window.<function_name>(*args)`` in the mobile page, if open."""
+        view = getattr(self._w, "webview_mobile", None)
+        if not is_alive(self._w) or not is_alive(view):
+            return
+        call = ", ".join(json.dumps(arg) for arg in args)
+        view.page().runJavaScript(
+            f"if (window.{function_name}) {{ window.{function_name}({call}); }}"
+        )
 
     @pyqtSlot(result="QVariant")
     def getMobileStatus(self) -> dict:
@@ -469,9 +518,11 @@ class MobileBridge(QObject):
                     settings_obj.get("battle.auto_catch_legendary", True)
                     or settings_obj.get("battle.auto_catch_mythical", True)
                     or settings_obj.get("battle.auto_catch_ultra", True)
-                    or settings_obj.get("battle.auto_catch_starter", True)
+                    # Starter is event-exclusive and cannot be toggled off in the
+                    # settings UI, so it must not keep this status stuck ON.
                     or settings_obj.get("battle.auto_catch_mega", True)
                     or settings_obj.get("battle.auto_catch_gmax", True)
+                    or settings_obj.get("battle.auto_catch_paradox", True)
                     or settings_obj.get("battle.auto_catch_regional", True)
                     or bool(settings_obj.get("battle.auto_catch_wishlist", []))
                 )
@@ -479,28 +530,41 @@ class MobileBridge(QObject):
             # Main Pokémon info for preview
             main_pokemon_name = None
             main_pokemon_level = None
-            main_pokemon_sprite = None
             sprite_mode = "static"
+            if settings_obj is not None:
+                sprite_mode = settings_obj.get(
+                    "ankidex.spriteMode",
+                    settings_obj.get(
+                        "pokedex_v2.spriteMode",
+                        "animated"
+                        if settings_obj.get("gui.gif_in_collection", True)
+                        else "static",
+                    ),
+                )
+
+            main_pokemon_sprite = None
             if main_pokemon is not None:
                 main_pokemon_name = main_pokemon.name
                 main_pokemon_level = main_pokemon.level
 
                 from ..functions.sprite_functions import get_relative_sprite_path
 
+                # Mobile sprites always followed the GIF path; they obey the
+                # master GIF setting, not the AnkiDex per-screen mode (which
+                # AnkiDex stores passively on every exit).
+                main_sprite_format = (
+                    "gif"
+                    if settings_obj is None
+                    or settings_obj.get("gui.gif_in_collection", True)
+                    else "png"
+                )
                 main_pokemon_sprite = get_relative_sprite_path(
                     main_pokemon.id,
                     bool(main_pokemon.shiny),
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
-                    "gif",
+                    main_sprite_format,
                 )
-
-            if settings_obj is not None:
-                sprite_mode = settings_obj.get(
-                    "ankidex.spriteMode",
-                    settings_obj.get("pokedex_v2.spriteMode", "static"),
-                )
-
             # Trigger async estimates calculation if there are pending reviews
             estimates_loading = False
             estimates = {
@@ -879,6 +943,9 @@ class MobileBridge(QObject):
 
     @pyqtSlot(str, result="QVariant")
     def resolveNext(self, companion_id: str = "") -> dict:
+        if self._committing_replay is not None:
+            # A new preview would replace the outcome being saved. Retry later.
+            return {"busy": True}
         try:
             # Lazy import: mobile_sync is a later unit — benign error if absent.
             from ..functions.mobile_sync import resolve_next
@@ -952,10 +1019,7 @@ class MobileBridge(QObject):
                     else:
                         result_data = sim_res
 
-                    import json
-
-                    js = f"if (window.onResolveNextReady) {{ window.onResolveNextReady({json.dumps(result_data)}); }}"
-                    self._w.webview_mobile.page().runJavaScript(js)
+                    self._push_to_mobile_view("onResolveNextReady", result_data)
 
                 QueryOp(
                     parent=self._w, op=run_sim, success=on_sim_success
@@ -972,8 +1036,21 @@ class MobileBridge(QObject):
                 )
             return {"success": False, "error": str(e)}
 
-    @pyqtSlot(str, result="QVariant")
-    def commitReplayOutcome(self, choice: str) -> dict:
+    @pyqtSlot(str, str, result="QVariant")
+    def commitReplayOutcome(self, choice: str, request_id: str = "") -> dict:
+        """Save the previewed battle; the result follows by ``onReplayCommitted``.
+
+        Returns ``{"loading": true}`` once the save is queued. The result is then
+        pushed to ``window.onReplayCommitted(request_id, result)`` after the
+        worker commits, possibly before this slot's own reply reaches the page.
+        Any other reply is final and nothing is pushed.
+        """
+        if self._committing_replay is not None:
+            return {
+                "success": False,
+                "busy": True,
+                "error": "This battle is already being saved.",
+            }
         try:
             # Lazy import: mobile_sync is a later unit — benign error if absent.
             from ..functions.mobile_sync import commit_replay_outcome
@@ -981,27 +1058,38 @@ class MobileBridge(QObject):
             db = services.db
             if db is None:
                 return {"success": False, "error": "Database service is uninitialized."}
-            settings_obj = services.settings
-            trainer_card = services.trainer_card
-            main_pokemon = services.main_pokemon
-            achievements_dict = services.achievements
-            logger = services.logger
-            outcome_data = getattr(self, "_current_pending_outcome", None)
+            outcome_data = self._current_pending_outcome
+            self._committing_replay = request_id
+
+            def finished(result):
+                self._committing_replay = None
+                # Committed, or never committable: either way this outcome is
+                # done. A newer preview stored meanwhile stays.
+                if (
+                    result.get("success") or result.get("stale")
+                ) and self._current_pending_outcome is outcome_data:
+                    self._current_pending_outcome = None
+                self._push_to_mobile_view("onReplayCommitted", request_id, result)
 
             res = commit_replay_outcome(
                 choice=choice,
                 outcome_data=outcome_data,
                 db=db,
-                settings_obj=settings_obj,
-                trainer_card=trainer_card,
-                main_pokemon=main_pokemon,
-                achievements_dict=achievements_dict,
-                logger=logger,
+                settings_obj=services.settings,
+                trainer_card=services.trainer_card,
+                main_pokemon=services.main_pokemon,
+                achievements_dict=services.achievements,
+                logger=services.logger,
+                on_complete=finished,
             )
-            if res.get("success"):
-                self._current_pending_outcome = None
+            if not res.get("loading"):
+                # Refused before any work was queued: this reply is the result.
+                self._committing_replay = None
+                if res.get("stale") and self._current_pending_outcome is outcome_data:
+                    self._current_pending_outcome = None
             return res
         except Exception as e:
+            self._committing_replay = None
             import traceback
 
             logger = services.logger
@@ -1042,6 +1130,11 @@ class MobileBridge(QObject):
                 if settings_obj
                 else set()
             )
+            sprite_format = (
+                "gif"
+                if not settings_obj or settings_obj.get("gui.gif_in_collection", True)
+                else "png"
+            )
             from ..functions.sprite_functions import get_relative_sprite_path
 
             team_list = []
@@ -1063,7 +1156,7 @@ class MobileBridge(QObject):
                             pkmn_type = [pkmn_type]
 
                         sprite_path = get_relative_sprite_path(
-                            pkmn_id, shiny, gender, pkmn.name, "gif"
+                            pkmn_id, shiny, gender, pkmn.name, sprite_format
                         )
                         is_inactive = ind_id in inactive
 
@@ -1073,6 +1166,7 @@ class MobileBridge(QObject):
                                 "name": name,
                                 "level": level,
                                 "sprite_path": sprite_path,
+                                "shiny": shiny,
                                 "type": pkmn_type,
                                 "inactive": is_inactive,
                             }
@@ -1886,6 +1980,10 @@ class AnkimonItemsWeb(QDialog):
         self.webview_backup.setPage(
             SafeWebEnginePage(self.profile, SCREEN_BACKUP, logger, self.webview_backup)
         )
+        self.webview_update = QWebEngineView()
+        self.webview_update.setPage(
+            SafeWebEnginePage(self.profile, SCREEN_UPDATE, logger, self.webview_update)
+        )
         self._views = {
             SCREEN_ITEMS: self.webview_items,
             SCREEN_ANKIDEX: self.webview_ankidex,
@@ -1895,6 +1993,7 @@ class AnkimonItemsWeb(QDialog):
             SCREEN_MOBILE: self.webview_mobile,
             SCREEN_HISTORY: self.webview_history,
             SCREEN_BACKUP: self.webview_backup,
+            SCREEN_UPDATE: self.webview_update,
         }
 
         self.bridge = ItemsBridge(self)
@@ -1904,6 +2003,9 @@ class AnkimonItemsWeb(QDialog):
         self.team_bridge = TeamBridge(self)
         self._mobile_bridge = MobileBridge(self)
         self.backup_bridge = BackupBridge(self)
+        from ..pyobj.update_manager_web import UpdateManagerBridge
+
+        self.update_bridge = UpdateManagerBridge(self, logger)
 
         bridges_by_name = {
             "bridge": self.bridge,
@@ -1913,6 +2015,7 @@ class AnkimonItemsWeb(QDialog):
             "team": self.team_bridge,
             "mobile": self._mobile_bridge,
             "backup": self.backup_bridge,
+            "update": self.update_bridge,
         }
 
         # Each page gets a separate channel containing only its native bridge
@@ -1993,6 +2096,15 @@ class AnkimonItemsWeb(QDialog):
                     / "backup_manager"
                     / "backup_manager.html"
                 )
+            elif screen == SCREEN_UPDATE:
+                title = "Ankimon — Update Manager"
+                target_view = self.webview_update
+                path = (
+                    self.addon_dir
+                    / "ankimon_manager_web"
+                    / "update_manager"
+                    / "update_manager.html"
+                )
             else:
                 return
 
@@ -2002,6 +2114,10 @@ class AnkimonItemsWeb(QDialog):
             if screen not in self.loaded_screens:
                 self.loaded_screens.add(screen)
                 target_view.setUrl(QUrl.fromLocalFile(path.as_posix()))
+            elif screen == SCREEN_UPDATE:
+                target_view.page().runJavaScript(
+                    "if (window.refreshUpdateManager) window.refreshUpdateManager();"
+                )
             else:
                 self.push_screen_data()
 
@@ -2061,6 +2177,7 @@ class AnkimonItemsWeb(QDialog):
         script = f"""
             (() => {{
                 const show = {enabled};
+                document.body.classList.toggle('ankimon-sprites-hidden', !show);
                 let style = document.getElementById('ankimon-sprite-visibility');
                 if (!style) {{
                     style = document.createElement('style');
@@ -2077,6 +2194,9 @@ class AnkimonItemsWeb(QDialog):
                     img[src*=".png"], img[src*=".gif"] {{ visibility: hidden !important; }}
                     [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
                     .ankimon-raster-background {{ background-image: none !important; }}
+                    .update-manager-logo {{ display: none !important; }}
+                    .update-manager-heading {{ display: none !important; }}
+                    .pokeball-icon {{ visibility: hidden !important; }}
                 `;
             }})()
         """
@@ -2310,6 +2430,9 @@ class AnkimonItemsWeb(QDialog):
         )
 
     def closeEvent(self, event):
+        if self.update_bridge.defer_close_for_sprite_update():
+            event.ignore()
+            return
         self._retire_backup_confirmation()
         if self.current_screen == SCREEN_ANKIDEX:
             self._save_ankidex_prefs()
@@ -2327,7 +2450,12 @@ class AnkimonItemsWeb(QDialog):
         # during load is what caused the flash. On later re-shows, refresh in
         # case buy/use changed data while the window was hidden.
         if self._shown_once:
-            self.push_screen_data()
+            if self.current_screen == SCREEN_UPDATE:
+                self.webview_update.page().runJavaScript(
+                    "if (window.refreshUpdateManager) window.refreshUpdateManager();"
+                )
+            else:
+                self.push_screen_data()
         else:
             self._shown_once = True
         super().showEvent(event)
@@ -2573,7 +2701,7 @@ class AnkimonItemsWeb(QDialog):
             move = find_details_move(name) or {}
             move_type = move.get("type") or "Normal"
             entry["image_url"] = QUrl.fromLocalFile(
-                str(items_path / f"Bag_TM_{move_type}_SV_Sprite.png")
+                str(get_item_sprite_path(f"Bag_TM_{move_type.lower()}_SV_Sprite"))
             ).toString()
             short_desc = _move_desc(name, move.get("shortDesc") or "")
             entry["description"] = (
@@ -2594,8 +2722,14 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(name))
             ).toString()
             entry["description"] = _item_desc(
-                name, self._lookup_description(name) or f"A useful item: {ui_name}"
+                name,
+                self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
+            # The flavor text quotes the classic flat amount; healing items
+            # scale with max HP here.
+            heal_summary = heal_item_summary(name.lower())
+            if heal_summary:
+                entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
         return entry
 
@@ -2603,12 +2737,17 @@ class AnkimonItemsWeb(QDialog):
         """Bucket items into the same groups the legacy bag exposed."""
         if is_tm:
             return "tm"
+        # Only fold the lookup. The serialized name identifies the SQLite row.
+        name = name.lower()
         bag = self.item_window
         if bag is not None:
             if name in getattr(bag, "hp_heal_items", {}):
                 return "heal"
             if name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            # Smoke Ball is also in pokeball_chances. Match dispatch_use.
+            if name in getattr(bag, "escape_items", {}):
+                return "escape"
             if name in getattr(bag, "pokeball_chances", {}):
                 return "pokeball"
             if name in getattr(bag, "evolution_items", set()):
@@ -2702,7 +2841,9 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if is_tm and item.get("owned_quantity", 0) > 0:
+        if (is_tm or item_name.lower() == "shiny-charm") and item.get(
+            "owned_quantity", 0
+        ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
         if cash < price:
             return {"ok": False, "message": "Not enough money."}
@@ -2762,6 +2903,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
+        if item_name.lower() == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
@@ -2773,6 +2919,7 @@ class AnkimonItemsWeb(QDialog):
 
     def _invalidate_pokemon_cache(self):
         self._pokemon_choices_cache = None
+        self.bridge.invalidate_choices()
         # The Team screen's roster picker keeps its own snapshot (ProfileData.
         # _roster_cache); a catch / release / evolution that stales the Items
         # picker stales that one too, so drop both on the same events.
@@ -2829,13 +2976,8 @@ class AnkimonItemsWeb(QDialog):
             search_pokedex_by_id,
         )
 
-        # Pre-fetch the region setting to avoid repeated lookups
-        active_region = None
         lang = 9
         if services.settings:
-            active_region = services.settings.get("misc.active_region")
-            if active_region:
-                active_region = active_region.strip()
             try:
                 lang = int(services.settings.get("misc.language", 9))
             except (TypeError, ValueError):
@@ -2978,53 +3120,11 @@ class AnkimonItemsWeb(QDialog):
                                     .replace("'", "")
                                 )
                                 if required_item == normalized_item_name:
-                                    target_region = target_data.get("evoRegion")
-
-                                    if target_region:
-                                        if (
-                                            active_region
-                                            and active_region.lower()
-                                            == target_region.lower()
-                                        ):
-                                            entry["e"] = 1
-                                            break
-                                    else:
-                                        # Standard form is only allowed if there is no regional sibling for this region/method
-                                        has_matching_regional_sibling = False
-                                        for sibling_name in evo_list:
-                                            sib_norm = (
-                                                sibling_name.lower()
-                                                .replace(" ", "")
-                                                .replace("-", "")
-                                                .replace("'", "")
-                                                .replace(".", "")
-                                                .replace(":", "")
-                                            )
-                                            sib_data = pokedex_data.get(
-                                                sib_norm
-                                            ) or pokedex_data.get(sibling_name.lower())
-                                            if (
-                                                sib_data
-                                                and sib_data.get("evoRegion")
-                                                and active_region
-                                                and sib_data.get("evoRegion").lower()
-                                                == active_region.lower()
-                                            ):
-                                                if (
-                                                    sib_data.get("evoType")
-                                                    == target_data.get("evoType")
-                                                    and (
-                                                        sib_data.get("evoItem") or ""
-                                                    ).lower()
-                                                    == (
-                                                        target_data.get("evoItem") or ""
-                                                    ).lower()
-                                                ):
-                                                    has_matching_regional_sibling = True
-                                                    break
-                                        if not has_matching_regional_sibling:
-                                            entry["e"] = 1
-                                            break
+                                    # Region ranks targets in check_evolution_by_item.
+                                    # It never disqualifies the source Pokémon, even
+                                    # for a target tagged Hisui like Kleavor (#1005).
+                                    entry["e"] = 1
+                                    break
 
                 choices.append(entry)
             except Exception as e:
@@ -3060,6 +3160,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
+        if item_name.lower() == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         if not individual_id:
@@ -3234,13 +3339,16 @@ class AnkimonItemsWeb(QDialog):
                     "value": bool(val),
                 }
             )
-        return {
+        entry = {
             "key": "__chips__" + chip_def["label"].lower().replace(" ", "_"),
             "label": chip_def["label"],
             "description": chip_def.get("description", ""),
             "type": "chips",
             "chips": chips,
         }
+        if chip_def.get("note"):
+            entry["note"] = chip_def["note"]
+        return entry
 
     def _serialize_settings_list(
         self, friendly_names, key_by_friendly, name_map, desc_map, config
@@ -3346,17 +3454,19 @@ class AnkimonItemsWeb(QDialog):
             # Backward compatibility for callers that still send the legacy flat
             # payload: a HUD key present there represents an explicit edit.
             explicit_overrides = {
-                key for key in payload if key in HUD_TOGGLE_AUTO_SYNC_KEYS
+                key
+                for key in payload
+                if key in HUD_TOGGLE_AUTO_SYNC_KEYS or key in GIF_TOGGLE_AUTO_SYNC_KEYS
             }
         elif isinstance(explicit_overrides, (list, tuple, set)):
             explicit_overrides = {
                 str(key)
                 for key in explicit_overrides
                 if str(key) in HUD_TOGGLE_AUTO_SYNC_KEYS
+                or str(key) in GIF_TOGGLE_AUTO_SYNC_KEYS
             }
         else:
             explicit_overrides = set()
-
         settings_obj = (
             self.shop_manager.settings_obj if self.shop_manager is not None else None
         )
@@ -3394,11 +3504,15 @@ class AnkimonItemsWeb(QDialog):
         try:
             changed = False
             save_order = []
-            main_key = "gui.show_sprites_across_ankimon"
-            if original_config.get(main_key) != working_config.get(main_key):
-                save_order.append(main_key)
+            main_keys = (
+                "gui.show_sprites_across_ankimon",
+                "gui.gif_in_collection",
+            )
+            for main_key in main_keys:
+                if original_config.get(main_key) != working_config.get(main_key):
+                    save_order.append(main_key)
             for key, val in working_config.items():
-                if key == main_key:
+                if key in main_keys:
                     continue
                 if original_config.get(key) != val:
                     save_order.append(key)

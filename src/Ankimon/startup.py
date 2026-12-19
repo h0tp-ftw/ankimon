@@ -27,7 +27,14 @@ from .utils import (
     load_collected_pokemon_ids,
     count_items_and_rewrite,
 )
-from .functions.encounter_functions import generate_random_pokemon
+from .functions.encounter_functions import check_id_ok, generate_random_pokemon
+from .functions.encounter_persistence import (
+    apply_saved_encounter,
+    load_current_encounter,
+    mark_encounter_active,
+    save_current_encounter,
+)
+from .functions.hp_recovery import regenerates
 from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
@@ -52,7 +59,7 @@ from .singletons import (
 # callback returns.
 _file_check_dialog = None
 
-# The seven per-tier toggles F28 introduced; the legacy single toggle folds
+# The per-tier toggles F28 introduced; the legacy single toggle folds
 # into all of them on first boot after an upgrade (see
 # _migrate_auto_catch_settings below).
 _AUTO_CATCH_KEYS = (
@@ -62,6 +69,7 @@ _AUTO_CATCH_KEYS = (
     "battle.auto_catch_starter",
     "battle.auto_catch_mega",
     "battle.auto_catch_gmax",
+    "battle.auto_catch_paradox",
     "battle.auto_catch_regional",
 )
 
@@ -159,6 +167,14 @@ def run_startup_background_checks(backup_manager=None):
     except Exception as e:
         logger.log("error", f"Error in count_items_and_rewrite: {e}")
 
+    # 8. Credit the time away to every wounded Pokémon (DB write), so the PC
+    #    and team views show rested HP without waiting for a switch-in. With
+    #    regeneration off this only settles the rest clocks.
+    try:
+        ankimon_db.regenerate_pokemon_hp(heal=regenerates(settings_obj))
+    except Exception as e:
+        logger.log("error", f"Error regenerating Pokémon HP: {e}")
+
     return {
         "backup_error": backup_error,
         "backup_manager": backup_manager,
@@ -171,6 +187,14 @@ def run_startup_background_checks(backup_manager=None):
     }
 
 
+def _main_window_deleted():
+    # Modal dialogs run a nested event loop. Anki may destroy their host
+    # before exec() returns to the startup sequence.
+    from PyQt6 import sip
+
+    return isinstance(mw, sip.wrapper) and sip.isdeleted(mw)
+
+
 def run_startup_ui_callbacks(results):
     """Main-thread half of the boot: every Qt interaction lives here."""
     global _file_check_dialog
@@ -180,6 +204,8 @@ def run_startup_ui_callbacks(results):
         show_warning_with_traceback(
             parent=mw, exception=results["backup_error"], message="Backup error:"
         )
+        if _main_window_deleted():
+            return None
 
     # Database migration dialog.
     if not results["is_migrated"]:
@@ -195,7 +221,7 @@ def run_startup_ui_callbacks(results):
             rate_path,
         )
 
-        show_migration_dialog_if_needed(
+        migrated = show_migration_dialog_if_needed(
             ankimon_db,
             mypokemon_path,
             mainpokemon_path,
@@ -207,6 +233,20 @@ def run_startup_ui_callbacks(results):
             user_path_credentials,
             rate_path,
         )
+
+        if _main_window_deleted() or not migrated:
+            # A partial database must not trigger starter selection or gameplay.
+            return None
+
+        # Core loaded a JSON preview before the dialog. Refresh the object
+        # already shared by the tracker and windows with the verified identity
+        # and any progress preserved from an earlier import.
+        from .functions.update_main_pokemon import update_main_pokemon
+
+        refreshed, _ = update_main_pokemon(main_pokemon)
+        if refreshed is not main_pokemon:
+            # The starter may have been released since an earlier attempt.
+            main_pokemon.update_stats(**refreshed.to_dict())
 
         # The background half (run_startup_background_checks) computed
         # collected_pokemon_ids and needs_starter against the still-empty
@@ -222,6 +262,9 @@ def run_startup_ui_callbacks(results):
     # Missing assets: sprite download agreement + file checker.
     if not results["database_complete"]:
         show_agreement_and_download_dialog(force_download=True)
+        if _main_window_deleted():
+            return None
+
         _file_check_dialog = CheckFiles()
         _file_check_dialog.show()
 
@@ -235,10 +278,14 @@ def run_startup_ui_callbacks(results):
         from .singletons import get_starter_window
 
         get_starter_window().display_starter_pokemon()
+        if _main_window_deleted():
+            return None
 
     # Rate-this-addon prompt.
     if results["database_complete"] and results["needs_rating"]:
         rate_this_addon()
+        if _main_window_deleted():
+            return None
 
     # Reset the encounter counter for the new session.
     ankimon_tracker_obj.pokemon_encounter = 0
@@ -248,7 +295,7 @@ def run_startup_ui_callbacks(results):
 
 def _migrate_auto_catch_settings():
     """Fold the legacy ``battle.automatic_catch_special`` toggle into F28's
-    seven per-tier ``battle.auto_catch_*`` keys, then tombstone the old key.
+    per-tier ``battle.auto_catch_*`` keys, then tombstone the old key.
 
     Only profiles that ran the experimental branch ever stored the legacy
     key, so this is a no-op everywhere else. The tombstone (``None``, which
@@ -305,6 +352,15 @@ def _generate_first_enemy_background():
     except Exception:
         pass
 
+    # Resume the encounter from the last session instead of rolling a new one,
+    # unless its generation has since been switched off in the settings.
+    try:
+        saved = load_current_encounter(ankimon_db)
+        if saved is not None and check_id_ok(saved["id"]):
+            return {"saved": saved}
+    except Exception as e:
+        logger.log("error", f"Could not load the saved encounter: {e}")
+
     main_pokemon_level = main_pokemon.level if hasattr(main_pokemon, "level") else 5
 
     try:
@@ -315,6 +371,17 @@ def _generate_first_enemy_background():
 
 
 def _apply_first_enemy(enemy_info):
+    if isinstance(enemy_info, dict) and "saved" in enemy_info:
+        try:
+            apply_saved_encounter(enemy_pokemon, enemy_info["saved"])
+            mark_encounter_active(ankimon_db)
+            ankimon_tracker_obj.randomize_battle_scene()
+            return
+        except Exception as e:
+            logger.log("error", f"Could not restore the saved encounter: {e}")
+            enemy_info = generate_random_pokemon(
+                getattr(main_pokemon, "level", 5), ankimon_tracker_obj
+            )
     (
         name,
         id,
@@ -361,3 +428,9 @@ def _apply_first_enemy(enemy_info):
     enemy_pokemon.hp = max_hp
     enemy_pokemon.max_hp = max_hp
     ankimon_tracker_obj.randomize_battle_scene()
+    # Remember it right away, so a restart before the first new encounter
+    # resumes this one too.
+    try:
+        save_current_encounter(ankimon_db, enemy_pokemon)
+    except Exception as e:
+        logger.log("error", f"Could not save the current encounter: {e}")

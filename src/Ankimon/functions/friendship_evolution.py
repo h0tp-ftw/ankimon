@@ -26,6 +26,7 @@ from .pokedex_functions import (
     _load_moves_cache,
     evolution_rows_for_evolved_species,
     filter_gender_split_forms,
+    filter_nature_split_forms,
     gender_allows_evolution,
     pokemon_evolves_from_id,
     return_name_for_id,
@@ -645,6 +646,15 @@ def _known_move_types(pokemon: Any) -> frozenset:
 _GENDER_LABELS = {1: "Female", 2: "Male"}
 
 
+def _pokemon_attr(pokemon: Any, field: str) -> Any:
+    """Return a raw attribute from a Pokémon dict or object, or ``None``."""
+    if pokemon is None:
+        return None
+    if isinstance(pokemon, dict):
+        return pokemon.get(field)
+    return getattr(pokemon, field, None)
+
+
 def _pokemon_gender(pokemon: Any) -> Any:
     """Return the raw ``gender`` of a Pokémon dict/object, or ``None``.
 
@@ -652,11 +662,7 @@ def _pokemon_gender(pokemon: Any) -> Any:
     straight to :func:`_csv_gender_id`, which is what decides whether it is
     recognised ("M"/"F") or degrades to "no gate".
     """
-    if pokemon is None:
-        return None
-    if isinstance(pokemon, dict):
-        return pokemon.get("gender")
-    return getattr(pokemon, "gender", None)
+    return _pokemon_attr(pokemon, "gender")
 
 
 def _level_gender_gate(evo_id: int, caller_gender_id: Optional[int]) -> bool:
@@ -1163,7 +1169,8 @@ def _level_readiness(
 
     # Prefer the regional-form target that matches the active region (falls back
     # to the full set when the region filter would leave nothing).
-    filtered = _filter_evolutions_by_region(level_evos, _active_region())
+    active_region = _active_region()
+    filtered = _filter_evolutions_by_region(level_evos, active_region)
     if filtered:
         level_evos = tuple(filtered)
 
@@ -1184,19 +1191,18 @@ def _level_readiness(
     if gendered:
         level_evos = tuple(gendered)
 
-    # Second gender source, for splits pokemon_evolution.csv cannot express as
-    # gendered rows: veekun models Espurr -> Meowstic/Meowstic-F and Lechonk ->
-    # Oinkologne/Oinkologne-F as FORMS of one species, so neither carries a
-    # gender_id and the gate above sees no split — leaving the lowest-evo_id
-    # tie-break to hand every Espurr the male Meowstic. pokedex.json does carry
-    # it, on each evolved form's own `gender`. Narrows siblings only (see
-    # filter_gender_split_forms), so it can never empty the candidate list and
-    # `gender_ok` below stays driven by the CSV gate alone.
-    split = set(
-        filter_gender_split_forms([e.evo_id for e in level_evos], pokemon_gender)
-    )
-    if split:
-        level_evos = tuple(e for e in level_evos if e.evo_id in split)
+    # Second gender/nature sources for form splits pokemon_evolution.csv
+    # cannot express as separate gated rows (Espurr -> Meowstic/Meowstic-F,
+    # Lechonk -> Oinkologne/Oinkologne-F, Toxel -> Toxtricity Amped/Low-Key).
+    # Narrows siblings only; never empties the candidate list.
+    pokemon_nature = _pokemon_attr(pokemon, "nature")
+    for splitter, value in (
+        (filter_gender_split_forms, pokemon_gender),
+        (filter_nature_split_forms, pokemon_nature),
+    ):
+        split = set(splitter([e.evo_id for e in level_evos], value))
+        if split:
+            level_evos = tuple(e for e in level_evos if e.evo_id in split)
 
     # Among the surviving targets prefer one eligible right now (its time matches
     # or it has no time requirement); an explicit-time row beats a blank-time one.
@@ -1226,6 +1232,7 @@ def _level_readiness(
 
     # Move-based (levelMove) and defeat-based (minimumDefeated) gating from the
     # evolved species' pokedex.json data.
+    condition_text = ""
     knows_move = True
     required_move = None
     defeated_ok = True
@@ -1237,7 +1244,13 @@ def _level_readiness(
     if target_data:
         if target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
-            if required_move:
+            if required_move and safe_int(target_data.get("evoMoveUses")) > 0:
+                from .condition_evolutions import move_use_requirement_text
+
+                condition_text = move_use_requirement_text(
+                    pokemon, target_data, active_region
+                )
+            elif required_move:
                 knows_move = False
                 attacks = []
                 if isinstance(pokemon, dict):
@@ -1261,7 +1274,7 @@ def _level_readiness(
                     defeated_count = safe_int(getattr(pokemon, "pokemon_defeated", 0))
                 defeated_ok = defeated_count >= required_defeated
 
-    if not knows_move or not defeated_ok:
+    if condition_text or not knows_move or not defeated_ok:
         ready = False
 
     if everstone:
@@ -1281,6 +1294,8 @@ def _level_readiness(
             if required_gender
             else f"{evo_name} has a gender requirement this Pokémon doesn't meet"
         )
+    elif condition_text:
+        status_text = condition_text
     elif not knows_move and required_move:
         status_text = f"Needs to learn {required_move} to evolve"
     elif not defeated_ok and required_defeated:
@@ -1317,6 +1332,8 @@ def _level_readiness(
         "required_time": required_time,
         "time_ok": time_ok,
         "status_text": status_text,
+        # Move-use progress (e.g. "12/20") reads green rather than pink.
+        "move_use_progress": bool(condition_text) and status_text == condition_text,
         "bar_max": MAX_FRIENDSHIP,
         "rejected": evolution_rejected,
         # Shape parity with the friendship path. Level evolutions gate on a

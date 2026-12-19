@@ -127,6 +127,90 @@ def _make_evo_window(evo_mod):
     return win
 
 
+def test_stop_evolution_movies_releases_movie_and_buffer():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    buffer = MagicMock()
+    movie = MagicMock()
+    win._evolution_movies = [(buffer, movie, 10, 20)]
+    win._evolution_canvas = MagicMock()
+    win._evolution_base_pixmap = MagicMock()
+    win._evolution_instruction = (95, 430, "Choose to evolve")
+
+    win._stop_evolution_movies()
+
+    movie.stop.assert_called_once_with()
+    movie.setDevice.assert_called_once_with(None)
+    movie.deleteLater.assert_called_once_with()
+    buffer.close.assert_called_once_with()
+    buffer.deleteLater.assert_called_once_with()
+    assert win._evolution_movies == []
+    assert win._evolution_canvas is None
+    assert win._evolution_base_pixmap is None
+    assert win._evolution_instruction is None
+
+
+def test_evolution_refresh_paints_instruction_after_movie_frames():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    canvas = MagicMock()
+    base_pixmap = MagicMock()
+    pixmap = MagicMock()
+    frame = MagicMock()
+    frame.isNull.return_value = False
+    base_pixmap.copy.return_value = pixmap
+    movie = MagicMock()
+    movie.currentPixmap.return_value = frame
+    painter = MagicMock()
+    win._evolution_canvas = canvas
+    win._evolution_base_pixmap = base_pixmap
+    win._evolution_movies = [(MagicMock(), movie, 255, 285)]
+    win._evolution_instruction = (
+        95,
+        430,
+        "Choose to evolve your Pokémon, or cancel to keep it as is",
+    )
+
+    with patch.object(evo_mod, "QPainter", return_value=painter):
+        win._refresh_evolution_canvas()
+
+    assert painter.method_calls.index(
+        next(call for call in painter.method_calls if call[0] == "drawPixmap")
+    ) < painter.method_calls.index(
+        next(call for call in painter.method_calls if call[0] == "drawText")
+    )
+    painter.drawText.assert_called_once_with(
+        95, 430, "Choose to evolve your Pokémon, or cancel to keep it as is"
+    )
+    canvas.setPixmap.assert_called_once_with(pixmap)
+
+
+def test_static_evolution_sprite_paints_instruction_after_sprite():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    base_pixmap = MagicMock()
+    sprite_pixmap = MagicMock()
+    sprite_pixmap.loadFromData.return_value = True
+    sprite_pixmap.width.return_value = 100
+    sprite_pixmap.height.return_value = 100
+    sprite_pixmap.scaled.return_value = sprite_pixmap
+    painter = MagicMock()
+    parent = MagicMock()
+    win._evolution_base_pixmap = base_pixmap
+    win._evolution_instruction = (95, 430, "Choose to evolve")
+
+    with (
+        patch.object(evo_mod, "QPixmap", return_value=sprite_pixmap),
+        patch.object(evo_mod, "QPainter", return_value=painter),
+    ):
+        win._add_evolution_sprite(parent, (b"sprite", False), 255, 285, 200, 200)
+
+    methods = [call[0] for call in painter.method_calls]
+    assert methods.index("drawPixmap") < methods.index("drawText")
+    painter.drawText.assert_called_once_with(95, 430, "Choose to evolve")
+    parent.setPixmap.assert_called_once_with(base_pixmap)
+
+
 def _apply_common_patches():
     """Start patches for the pure helpers evolve_pokemon calls; return handles."""
     p = "Ankimon.pyobj.evolution_window."
@@ -548,6 +632,79 @@ def test_evolve_pokemon_persists_evolution_only_move():
         patch.stopall()
 
 
+def test_successful_stantler_evolution_removes_move_use_condition():
+    evo_mod, pokedex_funcs = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.save_pokemon.return_value = True
+    mock_db.get_pokemon.return_value = {
+        "individual_id": "stantler-uuid",
+        "id": 234,
+        "name": "Stantler",
+        "nickname": "Stantler",
+        "level": 21,
+        "attacks": ["psyshieldbash"],
+        "evo_condition": 20,
+        "iv": {},
+        "ev": {},
+        "xp": 0,
+    }
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Normal"]
+            if key == "types"
+            else {"hp": 105}
+            if key == "baseStats"
+            else {"0": "Intimidate"}
+        )
+        pokedex_funcs.get_pretty_name_for_id = lambda pokemon_id: (
+            "Stantler" if int(pokemon_id) == 234 else "Wyrdeer"
+        )
+
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon(
+            individual_id="stantler-uuid",
+            prevo_id=234,
+            prevo_name="stantler",
+            evo_id=899,
+            evo_name="wyrdeer",
+            main_pokemon=None,
+        )
+
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 899
+        assert "evo_condition" not in saved
+    finally:
+        patch.stopall()
+
+
+def test_declining_stantler_evolution_keeps_move_use_condition():
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.get_pokemon.return_value = {
+        "individual_id": "stantler-uuid",
+        "id": 234,
+        "name": "Stantler",
+        "level": 21,
+        "attacks": ["psyshieldbash"],
+        "evo_condition": 20,
+    }
+    evo_mod.services.db = mock_db
+
+    with patch(
+        "Ankimon.pyobj.evolution_window.get_levelup_move_for_pokemon",
+        return_value=[],
+    ):
+        win = _make_evo_window(evo_mod)
+        win.main_pokemon = None
+        win.cancel_evolution("stantler-uuid", "stantler")
+
+    saved = mock_db.save_pokemon.call_args.args[0]
+    assert saved["evo_condition"] == 20
+    assert saved["evolution_rejected"] is True
+
+
 def test_cancel_evolution_grants_levelup_moves_but_not_evolution_moves():
     """Declining keeps the Pokemon as its pre-evolution, so it may still learn
     this level's ordinary move, but never the evolution-only "9L0" move."""
@@ -725,3 +882,326 @@ def test_item_evolution_rechecks_time_after_move_dialogs(phase):
             )
     finally:
         patch.stopall()
+
+
+def test_evolve_pokemon_tells_calculate_hp_the_evolved_species():
+    """Nincada evolves into Shedinja here, so the HP formula must be told.
+
+    ``calculate_hp`` only enforces Shedinja's 1 max HP when it is given the
+    species; without it a fresh Shedinja was saved with the formula's HP
+    (#1109).
+    """
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    evo_mod.services.db = mock_db
+
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Bug", "Ghost"]
+            if key == "types"
+            else {"hp": 1, "atk": 90, "def": 45, "spa": 30, "spd": 30, "spe": 40}
+            if key == "baseStats"
+            else {}
+        )
+        handles["hp"].return_value = 1
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "some-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "level": 20,
+            "attacks": [],
+            "iv": {"hp": 31},
+            "ev": {"hp": 252},
+            "xp": 100,
+        }
+
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon(
+            individual_id="some-uuid",
+            prevo_id=290,
+            prevo_name="nincada",
+            evo_id=292,
+            evo_name="shedinja",
+            main_pokemon=None,
+        )
+
+        handles["hp"].assert_called_once_with(
+            1, 20, {"hp": 252}, {"hp": 31}, pokemon_id=292, pokemon_name="shedinja"
+        )
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 292
+        assert saved["current_hp"] == 1
+    finally:
+        patch.stopall()
+
+
+@pytest.mark.parametrize("item_name", [None, "fire-stone"])
+def test_evolution_fully_heals_to_the_new_max_hp(item_name):
+    """Evolving restores current HP to the evolved form's max HP (#975).
+
+    Covers both the level-up save path and the atomic item-evolution path,
+    and checks the legacy duplicate ``hp`` field is not written back.
+    """
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.db_path = "original.db"
+    evo_mod.services.db = mock_db
+
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Fire"] if key == "types" else {"hp": 65} if key == "baseStats" else {}
+        )
+        handles["hp"].return_value = 100
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "some-uuid",
+            "id": 133,
+            "name": "Eevee",
+            "level": 20,
+            "attacks": [],
+            "iv": {},
+            "ev": {},
+            "xp": 100,
+            "hp": 7,
+            "current_hp": 7,
+            "battle_status": "fainted",
+        }
+
+        win = _make_evo_window(evo_mod)
+        win.evolve_pokemon(
+            individual_id="some-uuid",
+            prevo_id=133,
+            prevo_name="eevee",
+            evo_id=136,
+            evo_name="flareon",
+            main_pokemon=None,
+            item_name=item_name,
+        )
+
+        if item_name:
+            evolved = handles["atomic"].call_args.args[2]
+        else:
+            evolved = mock_db.save_pokemon.call_args.args[0]
+        assert evolved["id"] == 136
+        assert evolved["current_hp"] == 100
+        assert "hp" not in evolved
+        assert evolved["battle_status"] == "fighting"
+    finally:
+        patch.stopall()
+
+
+def test_ask_pokemon_evo_layout_bounds_and_centers_both_sprites():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win.settings_obj = None
+    win.main_pokemon = MagicMock()
+    win._display_request = None
+
+    bckg_pixmap = MagicMock()
+    bckg_pixmap.size.return_value = MagicMock()
+    merged_pixmap = MagicMock()
+    merged_pixmap.copy.return_value = MagicMock()
+    label = MagicMock()
+
+    calls = []
+    win._add_evolution_sprite = lambda *args, **kwargs: calls.append((args, kwargs))
+
+    with (
+        patch.object(evo_mod, "return_name_for_id", side_effect=["cheepcheep", "cheepchomp"]),
+        patch.object(evo_mod, "QPixmap", side_effect=[bckg_pixmap, merged_pixmap]),
+        patch.object(evo_mod, "QPainter", return_value=MagicMock()),
+        patch.object(evo_mod, "QLabel", return_value=label),
+        patch.object(evo_mod, "QPushButton", return_value=MagicMock()),
+        patch.object(evo_mod, "qconnect"),
+    ):
+        win._ask_pokemon_evo_layout(
+            "ind-1",
+            20014,
+            20015,
+            sprites=[(b"prevo", False), (b"evo", False)],
+        )
+
+    assert len(calls) == 2
+    (_lbl0, _s0, x0, y0, w0, h0), kw0 = calls[0]
+    (_lbl1, _s1, x1, y1, w1, h1), kw1 = calls[1]
+
+    # Top sprite stays strictly inside the top blue band (y=66..166, above Evolution logo at 167)
+    assert y0 >= 66 and y0 + h0 <= 167
+    # Bottom sprite stays strictly inside the bottom blue band (y=288..391, below logo at 285..287)
+    assert y1 >= 288 and y1 + h1 <= 391
+    # Both boxes share the same dimensions and centered horizontal position on the 594px canvas
+    assert (w0, h0) == (w1, h1) == (100, 100)
+    assert x0 == x1 == 247
+    assert kw0.get("upscale") is True and kw0.get("center") is True
+    assert kw1.get("upscale") is True and kw1.get("center") is True
+
+
+@pytest.mark.parametrize(
+    "src_size,expected_draw",
+    [
+        ((96, 96), (247, 288, 100, 100)),      # small PNG upscales to fill box
+        ((1024, 1024), (247, 288, 100, 100)),  # oversized PNG downscales to box
+        ((160, 80), (247, 313, 100, 50)),      # wide sprite centers vertically
+        ((60, 120), (272, 288, 50, 100)),      # tall sprite centers horizontally
+    ],
+)
+def test_add_evolution_sprite_upscales_and_centers_static_and_animated(src_size, expected_draw):
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._evolution_base_pixmap = MagicMock()
+    win._evolution_instruction = None
+    parent = MagicMock()
+    ex_x, ex_y, ex_w, ex_h = expected_draw
+
+    # Static path
+    sprite_pixmap = MagicMock()
+    sprite_pixmap.loadFromData.return_value = True
+    sprite_pixmap.width.return_value = src_size[0]
+    sprite_pixmap.height.return_value = src_size[1]
+    scaled_pixmap = MagicMock()
+    sprite_pixmap.scaled.return_value = scaled_pixmap
+    painter = MagicMock()
+
+    with (
+        patch.object(evo_mod, "QPixmap", return_value=sprite_pixmap),
+        patch.object(evo_mod, "QPainter", return_value=painter),
+    ):
+        win._add_evolution_sprite(
+            parent, (b"png", False), 247, 288, 100, 100, upscale=True, center=True
+        )
+
+    sprite_pixmap.scaled.assert_called_once_with(ex_w, ex_h)
+    painter.drawPixmap.assert_called_once_with(ex_x, ex_y, scaled_pixmap)
+
+    # Animated GIF path
+    win._evolution_movies = []
+    frame = MagicMock()
+    frame.isNull.return_value = False
+    frame.width.return_value = src_size[0]
+    frame.height.return_value = src_size[1]
+    movie = MagicMock()
+    buffer = MagicMock()
+    buffer.open.return_value = True
+    qsize_calls = []
+
+    with (
+        patch.object(evo_mod, "QBuffer", return_value=buffer),
+        patch.object(evo_mod, "QMovie", return_value=movie),
+        patch.object(evo_mod.QImage, "fromData", return_value=frame, create=True),
+        patch.object(evo_mod, "QSize", side_effect=lambda w, h: qsize_calls.append((w, h)) or (w, h)),
+        patch.object(win, "_refresh_evolution_canvas"),
+    ):
+        win._add_evolution_sprite(
+            parent, (b"gif", True), 247, 288, 100, 100, upscale=True, center=True
+        )
+
+    assert qsize_calls == [(ex_w, ex_h)]
+    assert win._evolution_movies == [(buffer, movie, ex_x, ex_y)]
+
+
+def test_add_evolution_sprite_ignores_zero_dimension_pixmap():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._evolution_base_pixmap = MagicMock()
+    win._evolution_instruction = None
+    parent = MagicMock()
+    sprite_pixmap = MagicMock()
+    sprite_pixmap.loadFromData.return_value = True
+    sprite_pixmap.width.return_value = 0
+    sprite_pixmap.height.return_value = 96
+
+    with (
+        patch.object(evo_mod, "QPixmap", return_value=sprite_pixmap),
+        patch.object(evo_mod, "QPainter") as painter_cls,
+    ):
+        win._add_evolution_sprite(
+            parent, (b"bad", False), 247, 288, 100, 100, upscale=True, center=True
+        )
+
+    painter_cls.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "is_null,width,height",
+    [
+        (True, 100, 100),
+        (False, 0, 96),
+    ],
+)
+def test_add_evolution_sprite_cleans_up_buffer_and_movie_on_invalid_animated_frame(
+    is_null, width, height
+):
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win._evolution_base_pixmap = MagicMock()
+    win._evolution_instruction = None
+    win._evolution_movies = []
+    parent = MagicMock()
+
+    buffer = MagicMock()
+    buffer.open.return_value = True
+    movie = MagicMock()
+    frame = MagicMock()
+    frame.isNull.return_value = is_null
+    frame.width.return_value = width
+    frame.height.return_value = height
+
+    sprite_pixmap = MagicMock()
+    sprite_pixmap.loadFromData.return_value = False
+
+    with (
+        patch.object(evo_mod, "QBuffer", return_value=buffer),
+        patch.object(evo_mod, "QMovie", return_value=movie),
+        patch.object(evo_mod.QImage, "fromData", return_value=frame, create=True),
+        patch.object(evo_mod, "QPixmap", return_value=sprite_pixmap),
+    ):
+        win._add_evolution_sprite(
+            parent, (b"bad-gif", True), 247, 288, 100, 100, upscale=True, center=True
+        )
+
+    assert movie.setDevice.call_args_list[-1].args == (None,)
+    buffer.close.assert_called_once_with()
+    movie.deleteLater.assert_called_once_with()
+    buffer.deleteLater.assert_called_once_with()
+    assert win._evolution_movies == []
+
+
+def test_fit_evolution_sprite_box_preserves_uncentered_and_downscale_only_modes():
+    evo_mod, _ = _load_evo_window()
+    fit = evo_mod.EvoWindow._fit_evolution_sprite_box
+
+    # Default upscale=False, center=False keeps smaller sprites unscaled at top-left (x, y)
+    assert fit(96, 96, 125, 10, 250, 250) == (125, 10, 96, 96)
+    # upscale=True, center=False matches _display_evo_complete_layout's top-left fill
+    assert fit(96, 96, 125, 10, 250, 250, upscale=True, center=False) == (125, 10, 250, 250)
+    # Non-positive target box dimensions return None
+    assert fit(96, 96, 0, 0, 0, 100) is None
+    assert fit(96, 96, 0, 0, 100, -5) is None
+
+
+def test_display_evo_complete_layout_keeps_upscale_without_centering():
+    evo_mod, _ = _load_evo_window()
+    win = _make_evo_window(evo_mod)
+    win.settings_obj = {"misc.language": 9}
+
+    bckg_pixmap = MagicMock()
+    bckg_pixmap.size.return_value = MagicMock()
+    merged_pixmap = MagicMock()
+    merged_pixmap.copy.return_value = MagicMock()
+    calls = []
+    win._add_evolution_sprite = lambda *args, **kwargs: calls.append((args, kwargs))
+
+    with (
+        patch.object(evo_mod, "return_name_for_id", side_effect=["eevee", "flareon"]),
+        patch.object(evo_mod, "load_custom_font", return_value=MagicMock()),
+        patch.object(evo_mod, "QPixmap", side_effect=[bckg_pixmap, merged_pixmap]),
+        patch.object(evo_mod, "QPainter", return_value=MagicMock()),
+        patch.object(evo_mod, "QLabel", return_value=MagicMock()),
+    ):
+        win._display_evo_complete_layout(133, 136, b"evo")
+
+    assert len(calls) == 1
+    (_lbl, _spr, x, y, w, h), kw = calls[0]
+    assert (x, y, w, h) == (125, 10, 250, 250)
+    assert kw == {"upscale": True}

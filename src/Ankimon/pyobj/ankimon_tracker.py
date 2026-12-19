@@ -32,6 +32,7 @@ class AnkimonTracker:
         self.trainer_card = trainer_card
 
         # Card reviews
+        self.last_review_grade = None
         self.card_ratings_count = {"again": 0, "hard": 0, "good": 0, "easy": 0}
         self.total_reviews = 0
 
@@ -87,6 +88,9 @@ class AnkimonTracker:
         )
         self.caught = 0  # check if pokemon is caught
         self.faint_processed = False  # guard against duplicate faint processing
+        # Set from the Ankimon > Game menu: flee from the wild Pokemon on the
+        # next battle round. Cleared whenever a new encounter is rolled.
+        self.flee_requested = False
 
         # Start the session timer when the object is initialized
         self.start_session_timer()
@@ -221,6 +225,7 @@ class AnkimonTracker:
         if multiplier_grade not in ("again", "hard", "good", "easy"):
             raise ValueError("Invalid grade type")
 
+        self.last_review_grade = grade
         if grade == "again":
             # Reset streak
             self.card_streak = 0

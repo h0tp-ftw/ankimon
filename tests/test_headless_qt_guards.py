@@ -465,6 +465,86 @@ print('OK')
     )
 
 
+# The updater suspends audio before it replaces the add-on's files. The player
+# keeps its last file open after playback ends, and Windows will not delete a
+# file that is held that way, so one hit sound made every update fail there.
+_SUSPEND_SETUP = """
+from PyQt6.QtCore import QUrl
+
+app = PyQt6.QtCore.QCoreApplication([])
+from Ankimon import utils
+
+sound = utils.hurt_normal_sound_path
+assert sound.is_file()
+
+
+class Settings:
+    def get(self, key):
+        return {"audio.sound_effects": True, "audio.volume": 0}[key]
+
+
+# Load the file as play_effect_sound does, without starting playback.
+player = utils._get_media_player()
+player.setSource(QUrl.fromLocalFile(str(sound)))
+assert player.source().toLocalFile().endswith("HurtNormal.mp3")
+"""
+
+
+def test_suspending_audio_closes_the_loaded_file_until_resumed():
+    _run_audio_probe(
+        _SUSPEND_SETUP
+        + """
+utils.suspend_audio()
+assert player.source().isEmpty(), 'the sound file must be closed'
+
+# A card answered while the update runs must not open the file again.
+utils.play_effect_sound(Settings(), 'HurtNormal')
+assert player.source().isEmpty()
+assert utils._get_media_player() is None
+
+utils.resume_audio()
+assert utils._get_media_player() is player
+print('OK')
+""",
+        requires_audio=True,
+    )
+
+
+def test_suspending_audio_off_the_application_thread_leaves_the_player_alone():
+    """A worker may mute sounds, but only the GUI thread may touch the player."""
+    _run_audio_probe(
+        _SUSPEND_SETUP
+        + """
+import threading
+
+t = threading.Thread(target=utils.suspend_audio)
+t.start()
+t.join(20)
+assert not t.is_alive()
+assert not player.source().isEmpty(), 'touched a multimedia QObject off its thread'
+assert utils._get_media_player() is None
+print('OK')
+""",
+        requires_audio=True,
+    )
+
+
+def test_suspending_audio_builds_no_player():
+    """With no sound played there is no file to close, and none is opened."""
+    _run_audio_probe(
+        """
+assert PyQt6.QtCore.QCoreApplication.instance() is None
+from Ankimon import utils
+utils.suspend_audio()
+assert utils.audio_output is None
+assert utils.media_player is None
+assert utils._get_media_player() is None
+utils.resume_audio()
+print('OK')
+"""
+    )
+
+
 # --------------------------------------------------------------------------- #
 # isolated_modules itself: sys.modules is not the whole of a module's identity.
 #

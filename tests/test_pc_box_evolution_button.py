@@ -138,6 +138,8 @@ def pc_box(qapp):
         "Ankimon.utils": {
             "load_custom_font": lambda *a, **k: mock.MagicMock(),
             "get_tier_by_id": lambda *a, **k: "Normal",
+            "repair_pokemon_tier": lambda *a, **k: None,
+            "sql_tier_membership_clause": lambda *a, **k: "data LIKE ?",
             "is_alive": lambda obj: obj is not None,
             "format_move_name": lambda s: str(s).replace("-", " ").title(),
             "format_pokemon_name": lambda s: str(s).title(),
@@ -151,12 +153,19 @@ def pc_box(qapp):
             "addon_dir": Path("/nonexistent/addon"),
         },
         "Ankimon.business": {"calculate_cp_from_dict": lambda *a, **k: 0},
+        "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
+        "Ankimon.localized_text": {"type_name": lambda name, fallback: fallback},
         "Ankimon.functions.pokedex_functions": {
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",
+            # utils.py imports these at module level; the conftest restore
+            # re-executes it, so the stub must satisfy that import too.
+            "items_cost_index_for": lambda *a, **k: None,
+            "normalize_item_identifier": lambda s: s,
+            "search_pokedex": lambda *a, **k: [],
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
@@ -206,6 +215,41 @@ def pc_box(qapp):
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = val
+
+
+@pytest.mark.parametrize("saved", [{}, {"nature": "serious"}])
+def test_toxel_preview_and_evolve_use_same_nature(pc_box, monkeypatch, saved):
+    """A missing nature must stay distinct from a saved Serious nature."""
+    pokemon = {
+        "individual_id": "toxel-1",
+        "id": 848,
+        "name": "toxel",
+        "level": 30,
+        "stats": {"hp": 40},
+        "ability": "static",
+        "type": ["Electric", "Poison"],
+        "attacks": [],
+        "base_experience": 48,
+        "growth_rate": "medium",
+        "iv": {},
+        "ev": {},
+        "gender": "M",
+        **saved,
+    }
+    pc = mock.MagicMock()
+    pc._selected_individual_id = pokemon["individual_id"]
+    pc_box._services_obj.db = mock.Mock()
+    pc_box._services_obj.db.get_pokemon.return_value = pokemon
+    panel = mock.Mock(return_value=(None, None, None, {}))
+    readiness = mock.Mock(return_value={"ready": False})
+    monkeypatch.setattr(pc_box, "PokemonCollectionDetailsSplit", panel)
+    monkeypatch.setattr(pc_box, "evolution_readiness", readiness)
+
+    pc_box.PokemonPC.show_pokemon_details(pc, pokemon)
+    preview = panel.call_args.kwargs
+    preview["trigger_evo_callback"]("level")
+    assert preview["nature"] == saved.get("nature")
+    assert readiness.call_args.args[0].get("nature") == preview["nature"]
 
 
 def test_integrate_move_manager_replaces_evolution_button(pc_box, monkeypatch):
@@ -349,3 +393,5 @@ def test_move_manager_reads_moves_via_services_db(pc_box):
     assert widget.slots[0]["move"] == "tackle"
     assert widget.slots[1]["move"] == "growl"
     assert widget.slots[2]["move"] is None
+    # When the resolver has no learnset, the legacy saved list stays usable.
+    assert widget.full_data["all_attacks"] == stored["all_attacks"]
