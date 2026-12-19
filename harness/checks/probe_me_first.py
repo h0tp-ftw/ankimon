@@ -52,7 +52,12 @@ def sweep():
             wild = mon("Snorlax", [move], 5)
             wild.hp = wild.max_hp = wild.current_hp = 10_000  # survive turn one
             result = simulate_battle_with_poke_engine(
-                player, wild, "mefirst", opponent_move, 1, None,
+                player,
+                wild,
+                "mefirst",
+                opponent_move,
+                1,
+                None,
                 me_first_copy_source=copy_source,
             )
             label = f"{move} ({'copy source' if copy_source else 'used'})"
@@ -70,7 +75,12 @@ def sweep():
             user_locked, _ = locked_in_moves(state, player, wild, reset)
             follow_up = user_forced or user_locked or "mefirst"
             result = simulate_battle_with_poke_engine(
-                player, wild, follow_up, opponent_move, reset, state,
+                player,
+                wild,
+                follow_up,
+                opponent_move,
+                reset,
+                state,
                 me_first_copy_source=copy_source,
             )
             if result is None:
@@ -105,8 +115,10 @@ def main():
     Driver(first_encounter=False)
     moves = sweep()
     turns = battle_loop()
-    print(f"OK — Me First copied {moves} moves (used and as copy source), "
-          f"and {turns}/{turns} correct-answer turns through the battle loop")
+    print(
+        f"OK — Me First copied {moves} moves (used and as copy source), "
+        f"and {turns}/{turns} correct-answer turns through the battle loop"
+    )
 
 
 if __name__ == "__main__":
