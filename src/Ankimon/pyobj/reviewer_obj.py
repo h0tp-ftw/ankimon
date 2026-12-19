@@ -326,6 +326,13 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
+        # The bottom bar is a separate webview. Even a hidden or cached HUD
+        # must let the player resolve a faint and start the next encounter.
+        if getattr(mw, "state", None) == "review":
+            from ..reviewer_ui import refresh_battle_buttons
+
+            refresh_battle_buttons()
+
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )

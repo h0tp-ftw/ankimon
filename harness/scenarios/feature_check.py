@@ -39,7 +39,7 @@ SEED = {
             ["Pikachu", "Bulbasaur", "Squirtle", "Eevee", "Snorlax", "Lapras"]
         )
     ],
-    "items": {"Pokeball": 25, "Potion": 10},
+    "items": {"poke-ball": 25, "Potion": 10, "smoke-ball": 2},
 }
 
 
@@ -436,6 +436,92 @@ def check_flee_from_game_menu(d, app, db, pc, pool):
     )
 
 
+def check_reviewer_battle_actions(d, app, db, pc, pool):
+    """Drive one bottom bar through a flee, a potion, a faint and a catch."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from aqt.reviewer import Reviewer
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QPushButton
+    from Ankimon import menu_buttons
+    from Ankimon.functions.hp_recovery import heal_item_amount
+    from Ankimon.pyobj.battle_items import BattleItemsDialog
+    from harness.fixtures import set_enemy
+
+    s = d.services
+    main = s.main_pokemon
+    main.update_stats(**db.get_main_pokemon())
+    main.current_hp = main.hp = 1
+    set_enemy(s, d.events, {"species": "Pidgey", "level": 10})
+    menu = menu_buttons.game_menu
+    flee = next(a for a in menu.actions() if a.text().startswith("Flee"))
+    reviewer = Reviewer()
+    mw = d.aqt.mw
+    updates = []
+    bottom = SimpleNamespace(eval=updates.append)
+    with (
+        patch.object(mw, "state", "review", create=True),
+        patch.object(mw, "bottomWeb", bottom, create=True),
+        # FakeMW has no mainLayout for the catch notification.
+        patch.dict(s.settings.config, {"gui.reviewer_text_message_box": False}),
+    ):
+        # Only the initial render calls _bottomHTML. Everything else has to
+        # arrive on the existing webview, including menu-initiated changes.
+        assert "[true, true, false]" in reviewer._bottomHTML()
+        reviewer._linkHandler("ankimon_flee")
+        menu.aboutToShow.emit()
+        assert flee.isChecked() and "[true, true, true]" in updates[-1]
+        flee.trigger()
+        assert not s.tracker.flee_requested and "[true, true, false]" in updates[-1]
+
+        before = db.get_item("Potion")["quantity"]
+        round_cards = s.tracker.cards_battle_round
+        reviewer._linkHandler("ankimon_items")
+        reviewer._linkHandler("ankimon_items")
+        app.processEvents()
+        (dialog,) = mw.findChildren(BattleItemsDialog)
+        assert dialog.isVisible()
+        items = dialog.items
+        rows = {
+            row.data(0, Qt.ItemDataRole.UserRole): row
+            for row in (items.topLevelItem(i) for i in range(items.topLevelItemCount()))
+        }
+        assert "poke-ball" not in rows and "smoke-ball" in rows
+        items.setCurrentItem(rows["Potion"])
+        use = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Use")
+        use.click()
+        use.click()
+        assert not dialog.isVisible()
+        assert db.get_item("Potion")["quantity"] == before - 1
+        healed = 1 + heal_item_amount("potion", main.max_hp)
+        assert db.get_main_pokemon()["current_hp"] == main.current_hp == healed
+        assert s.tracker.cards_battle_round == round_cards
+        assert len(updates) == 2, "healing should not redraw the bottom bar"
+
+        # A picker that outlives this battle must not spend anything.
+        reviewer._linkHandler("ankimon_items")
+        app.processEvents()
+        stale = next(w for w in mw.findChildren(BattleItemsDialog) if w.isVisible())
+        stale.items.setCurrentItem(stale.items.topLevelItem(0))
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+        s.reviewer.refresh_hud()
+        assert "[true, false, false]" in updates[-1]
+        stale.items.itemActivated.emit(stale.items.currentItem(), 0)
+        assert not stale.isVisible() and db.get_item("Potion")["quantity"] == before - 1
+        reviewer._linkHandler("ankimon_items")
+        assert not any(w.isVisible() for w in mw.findChildren(BattleItemsDialog))
+        count = db.get_pokemon_count()
+        reviewer._linkHandler("catch")
+        assert db.get_pokemon_count() == count + 1
+        assert s.enemy_pokemon.hp > 0 and "[true, true, false]" in updates[-1]
+    return (
+        "reviewer_battle_actions",
+        True,
+        f"Flee/Items → Defeat/Catch → Flee/Items, menu synced, one Potion, HP 1 → {healed}",
+    )
+
+
 CHECKS = [
     check_rename,
     check_make_favorite,
@@ -443,6 +529,7 @@ CHECKS = [
     check_update_channel,
     check_update_dialog_git_mode,
     check_flee_from_game_menu,
+    check_reviewer_battle_actions,
 ]
 
 
