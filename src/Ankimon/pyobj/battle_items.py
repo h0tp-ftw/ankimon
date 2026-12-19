@@ -71,6 +71,9 @@ class BattleItemsDialog(QDialog):
         use = buttons.addButton(
             translate("battle_item_use"), QDialogButtonBox.ButtonRole.AcceptRole
         )
+        # Set the default after parenting the button box to the dialog.
+        # Otherwise Qt can assign Return to Cancel while the list has focus.
+        layout.addWidget(buttons)
         use.setDefault(True)
         use.setEnabled(False)
         self.items.currentItemChanged.connect(
@@ -78,7 +81,6 @@ class BattleItemsDialog(QDialog):
         )
         self.items.itemActivated.connect(self._use_selected)
         buttons.accepted.connect(self._use_selected)
-        layout.addWidget(buttons)
         rows = min(7, len(choices))
         self.resize(
             380,

@@ -326,13 +326,6 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        # The bottom bar is a separate webview. Even a hidden or cached HUD
-        # must let the player resolve a faint and start the next encounter.
-        if getattr(mw, "state", None) == "review":
-            from ..reviewer_ui import refresh_battle_buttons
-
-            refresh_battle_buttons()
-
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
             self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
         )
@@ -417,6 +410,13 @@ class Reviewer_Manager:
             )
         elif not hp_in_sync:
             self._hp_sync_key = None
+
+        # The bottom bar is independent of the HUD. Update it after saving HP
+        # but before a hidden or cached HUD can skip the repaint.
+        if getattr(mw, "state", None) == "review":
+            from ..reviewer_ui import refresh_battle_buttons
+
+            refresh_battle_buttons()
 
         # Hidden HUDs still need to save damage before another UI reloads HP.
         if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 3:

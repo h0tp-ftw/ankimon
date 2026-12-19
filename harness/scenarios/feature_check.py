@@ -443,6 +443,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
 
     from aqt.reviewer import Reviewer
     from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QPushButton
     from Ankimon import menu_buttons
     from Ankimon.functions.hp_recovery import heal_item_amount
@@ -460,6 +461,18 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
     mw = d.aqt.mw
     updates = []
     bottom = SimpleNamespace(eval=updates.append)
+
+    def open_picker():
+        reviewer._linkHandler("ankimon_items")
+        app.processEvents()
+        (dialog,) = (w for w in mw.findChildren(BattleItemsDialog) if w.isVisible())
+        items = dialog.items
+        rows = {
+            row.data(0, Qt.ItemDataRole.UserRole): row
+            for row in (items.topLevelItem(i) for i in range(items.topLevelItemCount()))
+        }
+        return dialog, rows
+
     with (
         patch.object(mw, "state", "review", create=True),
         patch.object(mw, "bottomWeb", bottom, create=True),
@@ -477,18 +490,10 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
 
         before = db.get_item("Potion")["quantity"]
         round_cards = s.tracker.cards_battle_round
-        reviewer._linkHandler("ankimon_items")
-        reviewer._linkHandler("ankimon_items")
-        app.processEvents()
-        (dialog,) = mw.findChildren(BattleItemsDialog)
-        assert dialog.isVisible()
-        items = dialog.items
-        rows = {
-            row.data(0, Qt.ItemDataRole.UserRole): row
-            for row in (items.topLevelItem(i) for i in range(items.topLevelItemCount()))
-        }
+        reviewer._linkHandler("ankimon_items")  # a second click must reuse this picker
+        dialog, rows = open_picker()
         assert "poke-ball" not in rows and "smoke-ball" in rows
-        items.setCurrentItem(rows["Potion"])
+        dialog.items.setCurrentItem(rows["Potion"])
         use = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Use")
         use.click()
         use.click()
@@ -499,14 +504,28 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         assert s.tracker.cards_battle_round == round_cards
         assert len(updates) == 2, "healing should not redraw the bottom bar"
 
-        # A picker that outlives this battle must not spend anything.
-        reviewer._linkHandler("ankimon_items")
-        app.processEvents()
-        stale = next(w for w in mw.findChildren(BattleItemsDialog) if w.isVisible())
-        stale.items.setCurrentItem(stale.items.topLevelItem(0))
+        # Return must use the selected item, even on platforms where Qt
+        # otherwise makes Cancel the default button.
+        token = s.enemy_pokemon._ankimon_encounter_token
+        smoke_balls = db.get_item("smoke-ball")["quantity"]
+        dialog, rows = open_picker()
+        dialog.items.setCurrentItem(rows["smoke-ball"])
+        QTest.keyClick(dialog.items, Qt.Key.Key_Return)
+        assert db.get_item("smoke-ball")["quantity"] == smoke_balls - 1
+        assert s.enemy_pokemon._ankimon_encounter_token is not token
+
+        # The bar can disappear before the final HUD repaint. Damage still
+        # has to be saved, and a failed bar update must be retried.
+        stale, rows = open_picker()
+        stale.items.setCurrentItem(rows["Potion"])
+        main.current_hp = main.hp = healed - 1
         s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+        with patch.object(bottom, "eval", side_effect=RuntimeError("deleted webview")):
+            s.reviewer.refresh_hud()
+        assert db.get_main_pokemon()["current_hp"] == healed - 1
         s.reviewer.refresh_hud()
         assert "[true, false, false]" in updates[-1]
+        # A picker that outlives this battle must not spend anything.
         stale.items.itemActivated.emit(stale.items.currentItem(), 0)
         assert not stale.isVisible() and db.get_item("Potion")["quantity"] == before - 1
         reviewer._linkHandler("ankimon_items")

@@ -347,7 +347,11 @@ def refresh_battle_buttons() -> None:
         return
     state = _button_state()
     if state != _last_button_state:
-        bottom.eval(f"window.ankimonSetActions?.(...{json.dumps(state)});")
+        try:
+            bottom.eval(f"window.ankimonSetActions?.(...{json.dumps(state)});")
+        except RuntimeError:
+            # Qt may have destroyed the bottom webview during reviewer teardown.
+            return
         _last_button_state = state
 
 
