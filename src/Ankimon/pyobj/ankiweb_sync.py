@@ -7,11 +7,15 @@ from pathlib import Path
 
 from ..background_ops import call_when_anki_idle, run_in_background
 from ..events import events
-from ..functions.encounter_persistence import live_encounter
+from ..functions.encounter_persistence import encounter_revision, live_encounter
 from ..functions.mobile_sync import mobile_sync_guard
 from ..save_import import ImportStagedError, pending_import_info, reserve_save_operation
 from ..save_sync import SyncStore, automatic_enabled, pairing_path
 from ..services import services
+
+
+class _BattleChanged(RuntimeError):
+    """The game moved on while a worker was reading its snapshot."""
 
 
 def _account(profile):
@@ -116,14 +120,13 @@ class SaveSync:
         account = _account(profile)
         if not disconnect:
             _check_profile(mw, profile)
-        answer = getattr(services, "_last_answer", None)
+        revision = encounter_revision()
 
         def check_snapshot():
-            # Run after the SQLite read. A later answer belongs to the next
-            # snapshot, but an intervening one would mix two battle states.
-            if getattr(services, "_last_answer", None) is not answer:
-                raise RuntimeError(
-                    "A card was answered during capture. Run Sync again."
+            # A capture started during a modal reward must also be refused.
+            if revision is None or encounter_revision() is not revision:
+                raise _BattleChanged(
+                    "The battle changed during capture. Run Sync again."
                 )
 
         def guard(operation):
@@ -155,6 +158,9 @@ class SaveSync:
 
     def _error(self, error, manual=False):
         services.logger.log("warning", f"AnkiSync: {error}")
+        if not manual and isinstance(error, _BattleChanged):
+            services.ui.sync_notice(f"AnkiSync skipped this check. {error}")
+            return
         if isinstance(error, ImportStagedError):
             text = "The save is pending despite a cleanup error. Restart Anki or use Cancel Pending Save Import."
         else:

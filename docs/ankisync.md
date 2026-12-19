@@ -127,8 +127,9 @@ why the download clock, file size, XP and capture totals cannot order saves.
 
 AnkiSync reads a single SQLite transaction, including committed WAL data.
 It serializes explicit game columns and keys, with the live encounter that
-would be saved at profile close. If a card answer interrupts that snapshot,
-AnkiSync asks for a fresh sync. A private random pairing code
+would be saved at profile close. If a card answer, catch, defeat or escape
+overlaps that snapshot, AnkiSync skips it and asks for a fresh sync.
+A private random pairing code
 derives a key scoped to the account and save mode. Each flat, underscore-prefixed
 media filename includes the SHA-256 of the authenticated compressed bytes.
 A same-volume hard link publishes the complete file without replacing any

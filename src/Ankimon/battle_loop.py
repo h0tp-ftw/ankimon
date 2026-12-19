@@ -6,6 +6,7 @@ from typing import Any, NamedTuple, Optional
 from .services import services
 from .events import events
 from .ui_port import FLEE_CHOICE
+from .functions.encounter_persistence import changes_encounter
 from .functions.encounter_functions import (
     handle_enemy_faint,
     handle_main_pokemon_faint,
@@ -314,6 +315,7 @@ def _get_cards_per_round() -> int:
     return 2
 
 
+@changes_encounter
 def on_review_card(*args):
     # Startup-readiness gate: a review that arrives before the async boot has
     # finished cannot be battled. Instead of reading exp's raw

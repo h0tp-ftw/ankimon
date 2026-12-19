@@ -12,9 +12,37 @@ between the normal and dev databases keeps each one's own encounter.
 aqt-free: callers pass in the db, so this is importable headless.
 """
 
+from functools import wraps
 from typing import Any, Optional
 
 ENCOUNTER_KEY = "current_encounter"
+
+# Only the GUI thread advances this marker. Workers can check identity without
+# reading a mutable Pokémon or making card answers wait for a snapshot.
+_revision = object()
+
+
+def encounter_revision():
+    """None while an action can change both the live enemy and the save."""
+    return _revision
+
+
+def changes_encounter(action):
+    """Invalidate old captures before the first write, including nested dialogs."""
+
+    @wraps(action)
+    def run(*args, **kwargs):
+        global _revision
+        outer = _revision is not None
+        _revision = None
+        try:
+            return action(*args, **kwargs)
+        finally:
+            if outer:
+                _revision = object()
+
+    return run
+
 
 # Everything that defines a wild encounter. HP is stored as ``current_hp``;
 # max HP is derived from base_stats/level/iv/ev on restore.

@@ -1,6 +1,9 @@
 """Run the save lifecycle with real workers and a deterministic GUI queue."""
 
+import importlib.util
+import sys
 from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,12 +13,26 @@ from test_save_sync import change, make_peer
 
 from Ankimon.functions.mobile_sync import mobile_sync_guard
 from Ankimon.pyobj import ankiweb_sync as integration
-from Ankimon.pyobj import backup_manager
 from Ankimon.save_sync import SyncStore
 
 
+def _load_hooks(name):
+    # Execute the real handlers against private stubs without replacing the
+    # package attributes or globals used by other test modules.
+    path = Path(integration.__file__).parents[1] / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"Ankimon.{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 @pytest.fixture
-def host(tmp_path, monkeypatch):
+def host(tmp_path, monkeypatch, anki_host):
+    anki_host.gui_hooks = Mock()
+    anki_host.utils = Mock()
+    monkeypatch.setitem(sys.modules, "aqt.utils", anki_host.utils)
+    from Ankimon.pyobj import backup_manager
+
     peer = make_peer(tmp_path / "main", 100)
     profile = {"syncUser": "Trainer", "syncMedia": True, "syncKey": "local"}
     pm = SimpleNamespace(
@@ -374,7 +391,6 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     monkeypatch,
     interrupt,
 ):
-    import sys
     from Ankimon.pyobj import sync_startup
     from Ankimon import save_sync
 
@@ -548,7 +564,6 @@ def test_failed_pairing_releases_desktop_review_marker(host, submit_error):
 
 
 def test_answer_during_snapshot_never_mixes_old_hp_and_new_rewards(host, monkeypatch):
-    import sys
     import json
     from Ankimon import save_sync
     from Ankimon.functions import encounter_persistence
@@ -561,9 +576,7 @@ def test_answer_during_snapshot_never_mixes_old_hp_and_new_rewards(host, monkeyp
     h.session._capture().create()
     h.session.before_sync()
     monkeypatch.setitem(sys.modules, "Ankimon.singletons", Mock())
-    monkeypatch.delitem(sys.modules, "Ankimon.card_hooks", raising=False)
-    import Ankimon.card_hooks as hooks
-
+    hooks = _load_hooks("card_hooks")
     monkeypatch.setattr(hooks, "services", h.services)
     h.services.settings = {}
     rev = Mock()
@@ -574,7 +587,8 @@ def test_answer_during_snapshot_never_mixes_old_hp_and_new_rewards(host, monkeyp
     change(h.peer, 180)
     h.drain()
     assert len(list(h.peer.media.iterdir())) == 1
-    assert "card was answered" in h.ui.warn.call_args.args[0]
+    assert "during capture" in h.ui.sync_notice.call_args.args[0]
+    h.ui.warn.assert_not_called()
     h.session.before_sync()
     h.drain()
     store = h.session._capture()
@@ -582,3 +596,75 @@ def test_answer_during_snapshot_never_mixes_old_hp_and_new_rewards(host, monkeyp
     game, _ = save_sync._unpack(store.key, store._media_path(latest), latest.id)
     assert latest.cash == 180
     assert json.loads(dict(game["user_data"])["current_encounter"])["current_hp"] == 20
+
+
+@pytest.mark.parametrize("action", ["catch", "defeat"])
+def test_snapshot_during_manual_reward_cannot_bring_back_the_old_enemy(
+    host, monkeypatch, action
+):
+    from Ankimon.functions import encounter_persistence
+
+    h = host
+    enemy = SimpleNamespace(name="pidgey", id=16, level=12, hp=0, current_hp=0)
+    monkeypatch.setattr(h.services, "enemy_pokemon", enemy, raising=False)
+    monkeypatch.setattr(encounter_persistence, "_owner", None)
+    encounter_persistence.save_current_encounter(h.db, enemy)
+    h.session._capture().create()
+    h.session.before_sync()
+
+    def reward(*_):
+        change(h.peer, 200)
+        # The original worker finishes after the reward, before the next roll.
+        h.run_worker()()
+        # A modal in the reward path can also run a nested sync.
+        h.session.before_sync()
+
+    def roll(*_, **kwargs):
+        enemy.name, enemy.id, enemy.current_hp = "eevee", 133, 30
+        encounter_persistence.save_current_encounter(h.db, enemy)
+
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", Mock(enemy_pokemon=enemy))
+    monkeypatch.setitem(sys.modules, "Ankimon.battle_loop", Mock())
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.encounter_functions",
+        SimpleNamespace(catch_pokemon=reward, kill_pokemon=reward, new_pokemon=roll),
+    )
+    registry = _load_hooks("hook_registry")
+    if action == "catch":
+        registry.CatchPokemonHook(set())
+    else:
+        registry.DefeatPokemonHook()
+    h.drain()
+    assert len(list(h.peer.media.iterdir())) == 1
+    h.session.before_sync()
+    h.drain()
+    store = h.session._capture()
+    assert store.inspect().heads[0].cash == 200
+    assert not store.inspect().changed
+
+
+def test_nested_battle_failure_keeps_snapshots_paused_until_outer_action_ends(host):
+    from Ankimon.functions.encounter_persistence import changes_encounter
+
+    h = host
+    store = h.session._capture()
+    store.create()
+
+    @changes_encounter
+    def nested():
+        raise ValueError("interrupted")
+
+    @changes_encounter
+    def battle():
+        with pytest.raises(ValueError, match="interrupted"):
+            nested()
+        with pytest.raises(RuntimeError, match="during capture"):
+            h.session._capture().inspect()
+        raise ValueError("aborted")
+
+    with pytest.raises(ValueError, match="aborted"):
+        battle()
+    with pytest.raises(RuntimeError, match="during capture"):
+        store.inspect()
+    assert not h.session._capture().inspect().changed

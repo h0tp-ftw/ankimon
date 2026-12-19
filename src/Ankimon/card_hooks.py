@@ -2,6 +2,7 @@ from aqt import gui_hooks, mw, utils
 import logging
 
 from .reviewer_notifications import reviewer_tooltip as tooltip
+from .functions.encounter_persistence import changes_encounter
 from .services import services
 from .singletons import ankimon_tracker_obj, reviewer_obj
 
@@ -92,9 +93,8 @@ def _ignore_learning_enabled():
         return False
 
 
+@changes_encounter
 def answerCard_after(rev, card, ease):
-    # Invalidate any frozen encounter before this answer can change game rows.
-    services._last_answer = object()
     card_type, max_ease = _consume_pre_answer_state(rev, card)
     grade = _grade_for_ease(ease, max_ease)
     if grade is None:
