@@ -2051,11 +2051,12 @@ _ME_FIRST_BOOST = 1.5
 
 
 def _me_first_can_copy(move):
-    """Me First copies damaging moves only, and never one flagged ``failmefirst``."""
-    return move.get(
-        constants.CATEGORY
-    ) in constants.DAMAGING_CATEGORIES and "failmefirst" not in move.get(
-        constants.FLAGS, {}
+    """Check the engine flag and the Gen VII exclusions missing from its data."""
+    return (
+        move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
+        and "failmefirst" not in move.get(constants.FLAGS, {})
+        and move.get(constants.ID) != "chatter"
+        and not move.get("isZ")
     )
 
 

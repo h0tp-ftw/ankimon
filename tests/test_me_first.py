@@ -167,6 +167,19 @@ def _state(user_speed, user_ability="runaway", opponent_types=("normal",)):
     )
 
 
+def test_me_first_excludes_chatter_and_z_moves():
+    # Neither move has failmefirst in the pinned engine. Check the opponent's
+    # actual move, the candidate pool and the source supplied on a Good answer.
+    for move in ("chatter", "guardianofalola"):
+        enemy = _battler("rattata", 60, [move])
+        assert bridge.sample_me_first_copy_source(enemy, "mefirst") is None, move
+        assert bridge._resolve_me_first_move(_state(200), "mefirst", move) is None, move
+        assert (
+            bridge._resolve_me_first_move(_state(200), "mefirst", "splash", move)
+            is None
+        ), move
+
+
 def test_me_first_keeps_the_prankster_priority_on_the_copy():
     # Prankster lifts Me First (a status move) to +1, so a slower user can act
     # first. The damaging copy must keep that priority or the opponent slips in.

@@ -1,11 +1,11 @@
 """Me First against every move it can copy, and through the real battle loop.
 
-1. Sweep: a fast Me First user faces each damaging, copyable engine move, both
+1. Sweep: a fast Me First user faces each eligible damaging engine move, both
    used by the opponent and handed over as the copy source while the opponent
    sits the turn out. Every turn must simulate (the bridge swallows exceptions
    and returns None, which the battle loop would then crash on), keep HP in
-   bounds, and copy the move. A second turn follows with whatever move the
-   first one forced (a charge move, a lock-in), which must simulate too.
+   bounds, and copy the move unless it has higher priority. A second turn
+   follows with whatever the first one forced and must simulate too.
 2. Battle loop: correct answers make the wild Pokemon sit out; Me First must
    still copy an attack from its moveset and say so in the battle text.
 """
@@ -40,11 +40,13 @@ def sweep():
     )
     from Ankimon.poke_engine.data import all_move_json
 
-    copyable = sorted(k for k, m in all_move_json.items() if _me_first_can_copy(m))
-    assert len(copyable) > 500, len(copyable)
+    candidates = sorted(k for k, m in all_move_json.items() if _me_first_can_copy(m))
+    assert len(candidates) > 500, len(candidates)
+    assert "chatter" not in candidates
+    assert not any(all_move_json[move].get("isZ") for move in candidates)
 
     failures = []
-    for move in copyable:
+    for move in candidates:
         for opponent_move, copy_source in ((move, None), ("splash", move)):
             # Level 100 Ninjask outspeeds a level 5 Snorlax, so only a move with
             # more priority than Me First is out of reach.
@@ -67,9 +69,11 @@ def sweep():
             info, state, _, _, reset, _ = result
             if not in_bounds(state):
                 failures.append(f"{label}: HP out of bounds")
-            priority = all_move_json[move]["priority"]
-            if priority <= 0 and info.get("me_first_copied") != move:
-                failures.append(f"{label}: copied {info.get('me_first_copied')!r}")
+            expected = move if all_move_json[move]["priority"] <= 0 else None
+            if info["me_first_copied"] != expected:
+                failures.append(
+                    f"{label}: copied {info['me_first_copied']!r}, expected {expected!r}"
+                )
 
             user_forced, _ = pending_two_turn_moves(state, player, reset)
             user_locked, _ = locked_in_moves(state, player, wild, reset)
@@ -89,7 +93,7 @@ def sweep():
                 failures.append(f"{label}: turn two HP out of bounds")
 
     assert not failures, "\n".join(failures)
-    return len(copyable)
+    return len(candidates)
 
 
 def battle_loop():
@@ -116,7 +120,7 @@ def main():
     moves = sweep()
     turns = battle_loop()
     print(
-        f"OK — Me First copied {moves} moves (used and as copy source), "
+        f"OK — Me First tested {moves} moves (used and as copy source), "
         f"and {turns}/{turns} correct-answer turns through the battle loop"
     )
 
