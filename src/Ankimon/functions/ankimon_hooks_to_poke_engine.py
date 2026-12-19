@@ -713,10 +713,11 @@ def _install_nihil_light():
     from ..poke_engine import damage_calculator, find_state_instructions
     from ..poke_engine.data import all_move_json
 
-    # The two moves have identical turn-based stats and flags. Use the engine's
+    # Nihil Light is Core Enforcer's upgrade: same type, category, accuracy, PP,
+    # target and flags, but 200 power (Legends: Z-A). Use the engine's
     # already-loaded record so bridge initialization needs no Pokédex/GUI imports.
     move = copy.deepcopy(all_move_json["coreenforcer"])
-    move.update(id="nihillight", name="Nihil Light")
+    move.update(id="nihillight", name="Nihil Light", basePower=200)
     all_move_json["nihillight"] = move
     calculate = damage_calculator._calculate_damage
     if getattr(calculate, "_ankimon_nihil_light", False):
