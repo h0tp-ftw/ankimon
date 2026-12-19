@@ -123,6 +123,7 @@ def _make_evo_window(evo_mod):
             self.achievements = {}
 
     win = LocalMockEvoWindow()
+    win.setWindowTitle = MagicMock()
     win.display_evo_complete = MagicMock()
     return win
 

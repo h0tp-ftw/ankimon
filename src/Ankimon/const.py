@@ -13,6 +13,18 @@ gen_ids = {
 # total generations implemented by Ankimon
 total_generations = 9
 
+# Dedicated non-colliding generation & species ID namespace for Super Mariomon
+# (keeps Pokemon Gens 10..199 and species IDs < 20000 open for future mainline games).
+MARIOMON_GEN_ID = 200
+MARIOMON_MIN_ID = 20001
+MARIOMON_MAX_ID = 20162
+
+
+def all_gen_setting_keys() -> list[str]:
+    """Return every per-generation settings key derived from ``gen_ids`` plus Mariomon."""
+    return [f"misc.gen{k.split('_')[1]}" for k in gen_ids] + ["misc.mariomon"]
+
+
 #to create status symbols
 # Define the background and outline colors for each status
 status_colors_label = {

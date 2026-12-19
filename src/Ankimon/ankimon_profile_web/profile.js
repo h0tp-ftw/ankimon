@@ -93,12 +93,13 @@
         const hiVal = (hi && hi.n) ? esc(hi.n) : esc(data.highest_level_pokemon);
         const hiLabel = (hi && hi.l) ? `Highest · Lv ${esc(hi.l)}` : 'Highest Level';
         const frVal = (fr && fr.n) ? esc(fr.n) : '—';
+        const favIsMariomon = fav && Number(fav.p) >= 20001 && Number(fav.p) <= 20162;
         document.getElementById('rail-meta').innerHTML = `
             <div class="rail-name" id="rail-name" role="button" tabindex="0" title="Click to rename">${esc(data.name)}<span class="rename-hint" aria-hidden="true">✎</span></div>
             <span class="league-chip">★ ${esc(data.league)}</span>
             <div class="rail-divider"></div>
             <div class="rail-info">
-                ${pokeItem(fav, ICON_FAV, favVal, 'Favorite Pokémon')}
+                ${pokeItem(fav, ICON_FAV, favVal, favIsMariomon ? 'Favorite Mariomon' : 'Favorite Pokémon')}
                 ${pokeItem(hi, ICON_HI, hiVal, hiLabel)}
                 ${pokeItem(fr, ICON_FR, frVal, 'Best Friend')}
             </div>`;
@@ -208,10 +209,11 @@
         const frag = document.createDocumentFragment();
         grid.forEach((b) => {
             const cell = document.createElement('div');
+            const fallbackUrl = b.url ? esc(b.url) : `../addon_sprites/badges/${esc(b.id)}.png`;
             cell.className = 'badge-cell' + (b.unlocked ? ' unlocked' : ' locked');
             cell.innerHTML = `
                 <img src="${BADGE_BASE}/${esc(b.id)}.png" alt="${esc(b.name)}"
-                     onerror="this.onerror=null;this.src='${BADGE_BASE}/default.png';">
+                     onerror="if(!this.dataset.triedBundled){this.dataset.triedBundled='1';this.src='${fallbackUrl}';}else{this.onerror=null;this.src='${BADGE_BASE}/default.png';}">
                 <span class="badge-tip">${esc(b.name)}</span>`;
             frag.appendChild(cell);
         });

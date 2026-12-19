@@ -1,3 +1,17 @@
+MARIOMON_SPRITE_CSS = """
+/* Cap Mariomon PNG/GIF sprites to 128px (exact integer divisor for 1024px front / 256px back) */
+#ankimon-hud #PokeImage img.mariomon-sprite,
+#ankimon-hud #MyPokeImage img.mariomon-sprite {
+  max-width: 128px;
+  max-height: 128px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+"""
+
+
 def create_css_for_reviewer(
     show_mainpkmn_in_reviewer,
     pokemon_hp_percent,
@@ -122,6 +136,7 @@ def create_css_for_reviewer(
 
 
 """
+    css += MARIOMON_SPRITE_CSS
 
     if show_mainpkmn_in_reviewer == 0:
         css += f"""

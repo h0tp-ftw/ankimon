@@ -78,15 +78,34 @@
         Rock: '#c7b78b', Ghost: '#5269ad', Dragon: '#0c6ac8', Dark: '#5a5366',
         Steel: '#5a8ea1', Fairy: '#ec8fe6',
     };
-    function typeBadge(t, label) {
+    // Swap a failed Mariomon type icon for the standard text pill. Defined on
+    // window (not inline) so localized labels never get spliced into JS source.
+    window.ankimonTypeBadgeFallback = function (img) {
+        const span = document.createElement('span');
+        span.className = 'type-badge';
+        span.style.background = img.dataset.fallbackBg || '';
+        span.textContent = img.alt || '';
+        img.replaceWith(span);
+    };
+    function isMariomonId(id) {
+        const n = Number(id);
+        return Number.isFinite(n) && n >= 20001 && n <= 20162;
+    }
+    function typeBadge(t, label, isMariomon) {
         // Colour + effectiveness stay keyed on the English type name `t`;
         // `label` (when supplied) is the localized text shown on the badge.
         const c = TYPE_COLORS[t] || '#6b727c';
+        if (isMariomon && t) {
+            const key = String(t).toLowerCase();
+            const text = esc(label || t);
+            return `<img class="type-badge-icon" src="../addon_sprites/Types/mariomon/${esc(key)}.png" alt="${text}" title="${text}" style="height:18px;width:auto;vertical-align:middle;" data-fallback-bg="${esc(c)}" onerror="ankimonTypeBadgeFallback(this)">`;
+        }
         return `<span class="type-badge" style="background:${c};">${esc(label || t)}</span>`;
     }
     function typeBadges(m) {
         const ti = m.ti || [];
-        return (m.types || []).map((t, i) => typeBadge(t, ti[i])).join('');
+        const isMario = isMariomonId(m.p);
+        return (m.types || []).map((t, i) => typeBadge(t, ti[i], isMario)).join('');
     }
 
     // Type effectiveness chart (attacking -> defending), only the non-1× cells.
@@ -239,6 +258,11 @@
     function renderSummary() {
         const filled = state.team.filter(Boolean);
         setText('ts-count', filled.length + ' / ' + state.maxSize);
+        const countEl = document.getElementById('ts-count');
+        if (countEl && countEl.nextElementSibling) {
+            const allMario = filled.length > 0 && filled.every((m) => isMariomonId(m.p));
+            countEl.nextElementSibling.textContent = allMario ? 'Mariomon' : 'Pokémon';
+        }
         const avg = filled.length
             ? Math.round(filled.reduce((s, m) => s + (Number(m.l) || 0), 0) / filled.length)
             : null;
@@ -484,7 +508,10 @@
         });
 
         const countEl = document.getElementById('picker-count');
-        if (countEl) countEl.textContent = choices.length + ' Pokémon';
+        if (countEl) {
+            const allMarioChoices = choices.length > 0 && choices.every((c) => isMariomonId(c.p));
+            countEl.textContent = choices.length + (allMarioChoices ? ' Mariomon' : ' Pokémon');
+        }
 
         if (!choices.length && !xpMode) {
             list.classList.add('hidden');

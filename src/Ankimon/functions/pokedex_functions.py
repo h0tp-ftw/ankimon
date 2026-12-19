@@ -600,14 +600,16 @@ def search_pokedex(pokemon_name, variable):
                 if var is not None:
                     return var
 
-            # 2. Try normalized version (no spaces, hyphens, apostrophes, dots or colons)
-            # This handles cases like "Venusaur-Mega" matching "venusaurmega"
+            # 2. Try normalized version (no spaces, hyphens, apostrophes, dots, colons, or parentheses)
+            # This handles cases like "Venusaur-Mega" -> "venusaurmega" and "Rex (Squished)" -> "rexsquished"
             normalized_name = (
                 current_name.replace(" ", "")
                 .replace("-", "")
                 .replace("'", "")
                 .replace(".", "")
                 .replace(":", "")
+                .replace("(", "")
+                .replace(")", "")
             )
             if normalized_name in pokedex_data:
                 pokemon_info = pokedex_data[normalized_name]
@@ -753,9 +755,21 @@ def get_pretty_name_for_name(pokemon_name):
 
 def get_mainpokemon_evo(pokemon_name):
     pokedex_data = _load_pokedex_cache()  # Use cache instead of file I/O
-    if pokemon_name not in pokedex_data:
+    pokemon_info = pokedex_data.get(pokemon_name)
+    if pokemon_info is None and isinstance(pokemon_name, str):
+        norm_key = (
+            pokemon_name.lower()
+            .replace(" ", "")
+            .replace("-", "")
+            .replace("'", "")
+            .replace(".", "")
+            .replace(":", "")
+            .replace("(", "")
+            .replace(")", "")
+        )
+        pokemon_info = pokedex_data.get(norm_key)
+    if not pokemon_info:
         return []
-    pokemon_info = pokedex_data[pokemon_name]
     evolutions = pokemon_info.get("evos", [])
     return evolutions
 
@@ -850,6 +864,8 @@ def get_pokemon_descriptions(species_id, language):
 
     # Get descriptions for this species and language
     descriptions = all_descriptions.get((species_id, language), [])
+    if not descriptions and language != 9 and 20001 <= safe_int(species_id) <= 20162:
+        descriptions = all_descriptions.get((species_id, 9), [])
 
     if descriptions:
         if len(descriptions) > 1:
@@ -988,6 +1004,8 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
 
     # Look up the name
     name = names_cache.get((pokemon_id, language))
+    if not name and language != 9 and 20001 <= safe_int(pokemon_id) <= 20162:
+        name = names_cache.get((pokemon_id, 9))
     if name:
         return format_lore_name(name)
 

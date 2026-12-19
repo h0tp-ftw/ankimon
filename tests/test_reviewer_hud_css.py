@@ -173,3 +173,227 @@ def _blocks_for(css, selector):
         body_start = start + len(selector)
         yield css[body_start : css.find("}", body_start)]
         start = css.find(selector, body_start)
+
+
+def _load_create_css_module():
+    import importlib.util
+
+    path = (
+        Path(__file__).parent.parent
+        / "src"
+        / "Ankimon"
+        / "functions"
+        / "create_css_for_reviewer.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "test_create_css_for_reviewer_direct", path
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _eval_hud_args(main_id, enemy_id, *, settings_overrides=None, main_battle_form_id=None, enemy_battle_form_id=None):
+    import importlib.util
+    import json
+    import sys
+    import types
+    from unittest.mock import MagicMock
+
+    src_dir = Path(__file__).parent.parent / "src"
+    orig_modules = sys.modules.copy()
+    try:
+        for name in (
+            "aqt",
+            "aqt.qt",
+            "aqt.utils",
+            "aqt.reviewer",
+            "aqt.gui_hooks",
+            "anki",
+            "anki.hooks",
+        ):
+            sys.modules[name] = MagicMock()
+        sys.modules["aqt"].gui_hooks = types.SimpleNamespace(
+            reviewer_will_end=[],
+            reviewer_did_answer_card=[],
+            theme_did_change=[],
+        )
+
+        ankimon_pkg = types.ModuleType("Ankimon")
+        ankimon_pkg.__path__ = [str(src_dir / "Ankimon")]
+        sys.modules["Ankimon"] = ankimon_pkg
+
+        const_mod = types.ModuleType("Ankimon.const")
+        const_mod.status_colors_html = {}
+        const_mod.MARIOMON_MIN_ID = 20001
+        const_mod.MARIOMON_MAX_ID = 20162
+        sys.modules["Ankimon.const"] = const_mod
+
+        fake_db = types.SimpleNamespace(
+            execute=lambda *a, **k: types.SimpleNamespace(fetchone=lambda: None),
+            get_caught_ids=lambda: set(),
+        )
+        fake_services = types.SimpleNamespace(db=fake_db, settings=None, reviewer=None)
+        services_mod = types.ModuleType("Ankimon.services")
+        services_mod.services = fake_services
+        sys.modules["Ankimon.services"] = services_mod
+
+        events_mod = types.ModuleType("Ankimon.events")
+        events_mod.events = MagicMock()
+        sys.modules["Ankimon.events"] = events_mod
+
+        css_mod = _load_create_css_module()
+        sys.modules["Ankimon.functions.create_css_for_reviewer"] = css_mod
+
+        for sub in (
+            "Ankimon.pyobj.pokemon_obj",
+            "Ankimon.functions.pokemon_functions",
+            "Ankimon.functions.create_gui_functions",
+            "Ankimon.resources",
+        ):
+            sys.modules[sub] = MagicMock()
+
+        spec = importlib.util.spec_from_file_location(
+            "Ankimon.pyobj.reviewer_obj",
+            src_dir / "Ankimon" / "pyobj" / "reviewer_obj.py",
+        )
+        rev_mod = importlib.util.module_from_spec(spec)
+        sys.modules["Ankimon.pyobj.reviewer_obj"] = rev_mod
+        spec.loader.exec_module(rev_mod)
+        rev_mod.create_status_html = lambda *a, **k: ""
+        rev_mod.find_experience_for_level = lambda *a, **k: 100
+        rev_mod._anki_night_mode = lambda: False
+
+        class _FakePokemon:
+            def __init__(self, pid, battle_form_id=None):
+                self.id = pid
+                self.battle_form_id = battle_form_id
+                self.hp = 10
+                self.max_hp = 20
+                self.battle_status = ""
+                self.shiny = False
+                self.level = 5
+                self.xp = 0
+                self.display_name = f"Mon{pid}"
+                self.pokedex_id = pid
+                self.generation = 200 if 20001 <= pid <= 20162 else 1
+                self.growth_rate = "medium"
+
+            def get_sprite_path(self, side, image_format):
+                return f"/tmp/user_files/sprites/{side}_default/{self.id}.{image_format}"
+
+            def to_engine_format(self):
+                return {}
+
+        values = {
+            "gui.show_mainpkmn_in_reviewer": 1,
+            "gui.reviewer_image_gif": False,
+            "gui.hud_player_sprite": True,
+            "gui.hud_enemy_sprite": True,
+            "gui.hud_styling": True,
+            "gui.hud_xp_bar": False,
+            "gui.hud_hp_bars": False,
+            "gui.hud_hp_text": False,
+            "gui.hud_pokemon_id": False,
+            "gui.hud_pokemon_gen": False,
+            "gui.hud_pokemon_lvl": False,
+            "gui.hud_pokemon_name": True,
+            "gui.hud_status_badge": False,
+            "gui.hud_owned_indicator": False,
+            "gui.hud_enemy_shiny_indicator": False,
+            "gui.hud_player_shiny_indicator": False,
+            "gui.reviewer_text_message_box": False,
+            "gui.review_hp_bar_thickness": 1,
+            "gui.hud_hidden_on_startup": False,
+            "misc.language": 9,
+            "misc.remove_level_cap": False,
+        }
+        special = {"view_main_front": 0}
+        if settings_overrides:
+            for k, v in settings_overrides.items():
+                if k == "view_main_front":
+                    special["view_main_front"] = v
+                else:
+                    values[k] = v
+
+        class _FakeSettings:
+            def get(self, key, default=None):
+                return values.get(key, default)
+
+            def compute_special_variable(self, name):
+                return special.get(name, 0)
+
+        mgr = rev_mod.Reviewer_Manager(
+            _FakeSettings(),
+            _FakePokemon(main_id, battle_form_id=main_battle_form_id),
+            _FakePokemon(enemy_id, battle_form_id=enemy_battle_form_id),
+            MagicMock(),
+        )
+        reviewer = MagicMock()
+        mgr.update_life_bar(reviewer, 0, 0)
+        eval_script = reviewer.web.eval.call_args.args[0]
+        match = re.search(
+            r"\)\((\".*?\"), (\".*?\"), (?:true|false)\);\s*$",
+            eval_script,
+            re.S,
+        )
+        assert match, f"unexpected reviewer.web.eval payload: {eval_script!r}"
+        return json.loads(match.group(1)), json.loads(match.group(2)), rev_mod
+    finally:
+        for k in [k for k in sys.modules if k not in orig_modules]:
+            del sys.modules[k]
+        sys.modules.update(orig_modules)
+
+
+def test_mariomon_sprite_css_caps_both_hud_images_at_128px():
+    css_mod = _load_create_css_module()
+    styled_css = css_mod.create_css_for_reviewer(
+        1, 50, 4, 0, 0, 50, 0, 0, False, types_main := type("M", (), {"xp": 0})(), 100, "top", 100, 100
+    )
+    del types_main
+    for css in (css_mod.MARIOMON_SPRITE_CSS, styled_css):
+        assert "#ankimon-hud #PokeImage img.mariomon-sprite" in css
+        assert "#ankimon-hud #MyPokeImage img.mariomon-sprite" in css
+        assert "max-width: 128px;" in css
+        assert "max-height: 128px;" in css
+        assert "image-rendering: pixelated;" in css
+
+
+def test_mariomon_sprite_class_and_css_across_hud_modes():
+    # Both Mariomon -> both imgs carry mariomon-sprite
+    hud_html, hud_css, _ = _eval_hud_args(20001, 20084)
+    assert '<img src="/_addons/' in hud_html
+    assert 'alt="PokeImage" class="mariomon-sprite"' in hud_html
+    assert 'alt="MyPokeImage" class="mariomon-sprite"' in hud_html
+    assert "img.mariomon-sprite" in hud_css
+
+    # Front-facing GIF player Mariomon combines force-flip + mariomon-sprite
+    hud_html, _, _ = _eval_hud_args(
+        20084,
+        25,
+        settings_overrides={"gui.reviewer_image_gif": True, "view_main_front": -1},
+    )
+    assert 'alt="MyPokeImage" class="force-flip mariomon-sprite"' in hud_html
+    assert 'alt="PokeImage" style=' in hud_html
+    assert 'alt="PokeImage" class="mariomon-sprite"' not in hud_html
+
+    # Unstyled HUD (gui.hud_styling=False) still includes the 128px cap when a Mariomon is shown
+    hud_html, hud_css, _ = _eval_hud_args(
+        234, 20084, settings_overrides={"gui.hud_styling": False}
+    )
+    assert 'alt="PokeImage" class="mariomon-sprite"' in hud_html
+    assert "#ankimon-hud #PokeImage img.mariomon-sprite" in hud_css
+
+    # Unstyled HUD emits empty CSS when neither Pokémon is Mariomon
+    _, hud_css, rev_mod = _eval_hud_args(
+        234, 25, settings_overrides={"gui.hud_styling": False}
+    )
+    assert hud_css == ""
+
+    # Helper respects battle_form_id override
+    assert rev_mod._is_mariomon_pokemon(
+        type("P", (), {"id": 25, "battle_form_id": 20084})()
+    )
+    assert not rev_mod._is_mariomon_pokemon(
+        type("P", (), {"id": 25, "battle_form_id": None})()
+    )

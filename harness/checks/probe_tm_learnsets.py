@@ -77,7 +77,8 @@ class TMLearnsetTests(unittest.TestCase):
 
     def test_every_bundled_species_except_non_tm_learners_resolves(self):
         missing = {name for name in _load_pokedex_cache() if not get_tm_learnset(name)}
-        self.assertEqual(missing, {"ditto", "smeargle"})
+        # Duplighost and Tiptron are Mariomon non-TM learners (like Ditto/Smeargle).
+        self.assertEqual(missing, {"ditto", "smeargle", "duplighost", "tiptron"})
 
     def test_ui_actual_id_cannot_teach_kantonian_moves_to_blaze_tauros(self):
         moves = get_tm_learnset(search_pokedex_by_id(10251))

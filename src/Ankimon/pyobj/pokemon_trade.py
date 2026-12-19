@@ -18,7 +18,13 @@ from PyQt6.QtGui import QPixmap, QFont, QIcon, QColor
 from PyQt6.QtCore import QSize, Qt
 from aqt.utils import showWarning, showInfo
 from aqt import mw, utils
-from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_path
+from ..resources import (
+    addon_dir,
+    icon_path,
+    moves_file_path,
+    pokeapi_db_path,
+    pokedex_path,
+)
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
@@ -1782,6 +1788,7 @@ def parse_to_canonical(code_str):
 
 class PokemonTrade:
     TRADE_VERSION = "02"
+    MARIOMON_TRADE_VERSION = "M2"
 
     def __init__(
         self,
@@ -1844,13 +1851,86 @@ class PokemonTrade:
             )
             return []
 
+    def _is_mariomon_id(self, species_id) -> bool:
+        try:
+            pid = int(species_id)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return 20001 <= pid <= 20162
+
+    def _lookup_pokedex_entry(self, pokemon_id):
+        """Return the local pokedex entry for ``pokemon_id`` without showing UI popups."""
+        from ..functions.pokedex_functions import _load_pokedex_cache
+
+        pokedex = _load_pokedex_cache()
+        if not pokedex:
+            return None
+        for details in pokedex.values():
+            if details.get("actual_id") == pokemon_id:
+                return details
+        for details in pokedex.values():
+            if details.get("species_id") == pokemon_id:
+                return details
+        return None
+
+    def _required_trade_version(self, id1, id2) -> str:
+        """Require the Mariomon-capable trade version whenever either offer is Mariomon."""
+        if self._is_mariomon_id(id1) or self._is_mariomon_id(id2):
+            return self.MARIOMON_TRADE_VERSION
+        return self.TRADE_VERSION
+
+    def _compute_trade_password_parts(
+        self,
+        code1: str,
+        code2: str,
+        canonical1: str,
+        canonical2: str,
+        is_legacy: bool,
+        trade_version: str,
+    ) -> tuple[str, str]:
+        """Compute ``(my_part, their_part)`` with domain separation for non-base versions."""
+        if is_legacy:
+            codes = sorted([code1, code2])
+            i_am_first = code1 < code2
+        else:
+            codes = sorted([canonical1, canonical2])
+            i_am_first = canonical1 < canonical2
+
+        combo = codes[0] + "|" + codes[1]
+        if trade_version != self.TRADE_VERSION:
+            combo = f"{trade_version}|{combo}"
+        hash_digest = hashlib.sha256(combo.encode()).hexdigest()
+        part1 = hash_digest[: len(hash_digest) // 2]
+        part2 = hash_digest[len(hash_digest) // 2 :]
+
+        if i_am_first:
+            my_part, their_part = part1, part2
+        else:
+            my_part, their_part = part2, part1
+        return my_part + trade_version, their_part + trade_version
+
+    def _placeholder_icon_pixmap(self, is_mariomon: bool, size: QSize) -> QPixmap:
+        pixmap = QPixmap()
+        if is_mariomon:
+            cap_path = addon_dir / "addon_sprites" / "items" / "plumber-cap.png"
+            if cap_path.is_file():
+                pixmap = QPixmap(str(cap_path))
+        if pixmap.isNull():
+            pixmap = QPixmap(":/icons/pokeball.png")
+        return pixmap.scaled(
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
     def check_and_trade(self):
         pokemon_data = self.load_pokemon_data()
+        noun = "Mariomon" if self._is_mariomon_id(self.id) else "Pokémon"
         for pokemon in pokemon_data:
             if self._match_main_pokemon(pokemon):
                 self.logger.log_and_showinfo(
                     "warning",
-                    "You can't trade your Main Pokémon!\nPlease pick a different Main Pokémon.",
+                    f"You can't trade your Main {noun}!\nPlease pick a different Main {noun}.",
                 )
                 return
         self.open_trade_window()
@@ -1871,7 +1951,8 @@ class PokemonTrade:
     def open_trade_window(self):
         parent = self.parent_window if self.parent_window is not None else mw
         window = QDialog(parent)
-        window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
+        noun = "Mariomon" if self._is_mariomon_id(self.id) else "Pokémon"
+        window.setWindowTitle(f"Trade {noun}: {self.display_name}")
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
 
@@ -1969,11 +2050,7 @@ class PokemonTrade:
 
         if show_sprites:
             self.other_pokemon_sprite_label.setPixmap(
-                QPixmap(":/icons/pokeball.png").scaled(
-                    sprite_size,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+                self._placeholder_icon_pixmap(self._is_mariomon_id(self.id), sprite_size)
             )
         else:
             # Use transparent 64x64 placeholder to preserve layout geometry
@@ -2001,6 +2078,12 @@ class PokemonTrade:
             "Legacy Mode (Trade with older Ankimon versions)"
         )
         self.legacy_checkbox.setFont(QFont("Arial", 10))
+        if self._is_mariomon_id(self.id):
+            self.legacy_checkbox.setChecked(False)
+            self.legacy_checkbox.setEnabled(False)
+            self.legacy_checkbox.setToolTip(
+                "Mariomon trades require an updated Ankimon version."
+            )
         self.trade_code_layout.addWidget(self.legacy_checkbox)
 
         self.your_code_label = QLabel("Your Trade Code:")
@@ -2078,12 +2161,14 @@ class PokemonTrade:
             )
             return
 
-        self.your_code_label.hide()
-        self.trade_code_display.hide()
-        self.copy_button.hide()
-        self.their_code_label.hide()
-        self.trade_code_input.hide()
-        self.trade_button.hide()
+        if (
+            self._lookup_pokedex_entry(id1) is None
+            or self._lookup_pokedex_entry(id2) is None
+        ):
+            showWarning(
+                "One of the Pokémon in this trade is not supported by your local Pokédex catalogue."
+            )
+            return
 
         # Check if we should use legacy hashing (checkbox checked OR either code is unversioned)
         is_legacy = (
@@ -2092,35 +2177,24 @@ class PokemonTrade:
             or (not code2.startswith("-200"))
         )
 
-        if is_legacy:
-            codes = sorted([code1, code2])
-            combo = codes[0] + "|" + codes[1]
-            hash_digest = hashlib.sha256(combo.encode()).hexdigest()
-            part1 = hash_digest[: len(hash_digest) // 2]
-            part2 = hash_digest[len(hash_digest) // 2 :]
+        if is_legacy and (self._is_mariomon_id(id1) or self._is_mariomon_id(id2)):
+            showWarning(
+                "Mariomon trades are not supported in Legacy Mode. Both users must use an updated Ankimon version with Legacy Mode unchecked."
+            )
+            return
 
-            if code1 < code2:
-                my_part = part1
-                self._their_password_part = part2
-            else:
-                my_part = part2
-                self._their_password_part = part1
-        else:
-            codes = sorted([canonical1, canonical2])
-            combo = codes[0] + "|" + codes[1]
-            hash_digest = hashlib.sha256(combo.encode()).hexdigest()
-            part1 = hash_digest[: len(hash_digest) // 2]
-            part2 = hash_digest[len(hash_digest) // 2 :]
+        self.your_code_label.hide()
+        self.trade_code_display.hide()
+        self.copy_button.hide()
+        self.their_code_label.hide()
+        self.trade_code_input.hide()
+        self.trade_button.hide()
 
-            if canonical1 < canonical2:
-                my_part = part1
-                self._their_password_part = part2
-            else:
-                my_part = part2
-                self._their_password_part = part1
-
-        my_part += self.TRADE_VERSION
-        self._their_password_part += self.TRADE_VERSION
+        trade_version = self._required_trade_version(id1, id2)
+        self._expected_trade_version = trade_version
+        my_part, self._their_password_part = self._compute_trade_password_parts(
+            code1, code2, canonical1, canonical2, is_legacy, trade_version
+        )
 
         self.password_interface = QFrame()
         self.password_layout = QVBoxLayout(self.password_interface)
@@ -2172,10 +2246,11 @@ class PokemonTrade:
             showWarning("Incorrect password format.")
             return
 
+        expected_version = getattr(self, "_expected_trade_version", self.TRADE_VERSION)
         their_version = their_part_entered[-2:]
-        if their_version != self.TRADE_VERSION:
+        if their_version != expected_version:
             showWarning(
-                f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {self.TRADE_VERSION}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
+                f"Trade incompatible due to Ankimon trade versions. \n\nYour version: {expected_version}, partner's version: {their_version}.\n\nPlease get the latest version of Ankimon for both users!"
             )
             return
 
@@ -2187,6 +2262,11 @@ class PokemonTrade:
                 if incoming_id == self.id:
                     showWarning(
                         "You cannot trade with a Pokémon of the same species (ID) as the one you're trading away!"
+                    )
+                    return
+                if self._lookup_pokedex_entry(incoming_id) is None:
+                    showWarning(
+                        "The incoming Pokémon is not supported by your local Pokédex catalogue."
                     )
                     return
             self.confirm_trade(parent_window)
@@ -2278,20 +2358,16 @@ class PokemonTrade:
                 set_other_frame()
             else:
                 self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
+                    self._placeholder_icon_pixmap(
+                        self._is_mariomon_id(self.id), QSize(64, 64)
                     )
                 )
                 self.other_pokemon_name_label.setText("")
         except Exception:
             if self._should_show_sprites():
                 self.other_pokemon_sprite_label.setPixmap(
-                    QPixmap(":/icons/pokeball.png").scaled(
-                        QSize(64, 64),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation,
+                    self._placeholder_icon_pixmap(
+                        self._is_mariomon_id(self.id), QSize(64, 64)
                     )
                 )
             else:

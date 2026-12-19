@@ -73,37 +73,64 @@ class SimulatorBridge(QObject):
             trainer_card.level if trainer_card and hasattr(trainer_card, "level") else 1
         )
 
-        # 2. Dex Completion Percentage
+        # 2. Dex Completion Percentage (respecting misc.mariomon denominator)
+        mariomon_enabled = bool(
+            settings_obj.get("misc.mariomon", False)
+            if settings_obj is not None
+            else False
+        )
         d_pct = 0.0
+        d_pct_vanilla = 0.0
+        d_pct_with_mariomon = 0.0
+        species_count_vanilla = 0
+        species_count_mariomon = 0
         try:
             from ..functions.pokedex_functions import _load_pokedex_cache
 
             pokedex_data = _load_pokedex_cache()
-            if pokedex_data and db is not None:
-                caught_ids = db.get_all_pokemon_ids()
-                caught_species = set()
-                for pid in caught_ids:
-                    if pid >= 10000:
-                        name = search_pokedex_by_id(pid)
-                        if name and name != "Pokémon not found":
-                            base_id = safe_int(search_pokedex(name, "species_id"))
-                            if base_id:
-                                caught_species.add(base_id)
-                    else:
-                        caught_species.add(pid)
-
-                unique_species_in_game = {
+            if pokedex_data:
+                unique_species_all = {
                     safe_int(v.get("species_id"))
                     for v in pokedex_data.values()
                     if v.get("species_id")
                 }
-                unique_species_in_game.discard(0)
-                total_species_count = (
-                    len(unique_species_in_game) if unique_species_in_game else 1
-                )
-                d_pct = (
-                    len(caught_species & unique_species_in_game) / total_species_count
-                ) * 100.0
+                unique_species_all.discard(0)
+                unique_species_vanilla = {
+                    sid for sid in unique_species_all if not (20001 <= sid <= 20162)
+                }
+                species_count_vanilla = len(unique_species_vanilla)
+                species_count_mariomon = len(unique_species_all)
+
+                if db is not None:
+                    caught_ids = db.get_all_pokemon_ids()
+                    caught_species = set()
+                    for pid in caught_ids:
+                        if pid >= 10000 and not (20001 <= pid <= 20162):
+                            name = search_pokedex_by_id(pid)
+                            if name and name != "Pokémon not found":
+                                base_id = safe_int(search_pokedex(name, "species_id"))
+                                if base_id:
+                                    caught_species.add(base_id)
+                        elif 20001 <= pid <= 20162:
+                            name = search_pokedex_by_id(pid)
+                            base_id = (
+                                safe_int(search_pokedex(name, "species_id"))
+                                if name and name != "Pokémon not found"
+                                else pid
+                            )
+                            caught_species.add(base_id or pid)
+                        else:
+                            caught_species.add(pid)
+
+                    denom_v = species_count_vanilla or 1
+                    denom_m = species_count_mariomon or 1
+                    d_pct_vanilla = (
+                        len(caught_species & unique_species_vanilla) / denom_v
+                    ) * 100.0
+                    d_pct_with_mariomon = (
+                        len(caught_species & unique_species_all) / denom_m
+                    ) * 100.0
+                    d_pct = d_pct_with_mariomon if mariomon_enabled else d_pct_vanilla
         except Exception as e:
             print(
                 f"[Ankimon Bridge] Warning: Could not calculate live Dex Completion: {e}"
@@ -164,9 +191,18 @@ class SimulatorBridge(QObject):
             "pity_divisor": float(ef.OVERHAUL_PITY_DIVISOR),
         }
 
+        active_region = (
+            settings_obj.get("misc.active_region") if settings_obj is not None else None
+        )
         state = {
             "trainer_level": int(t_level),
             "dex_completion": round(d_pct, 1),
+            "dex_completion_vanilla": round(d_pct_vanilla, 1),
+            "dex_completion_with_mariomon": round(d_pct_with_mariomon, 1),
+            "species_count_vanilla": int(species_count_vanilla),
+            "species_count_mariomon": int(species_count_mariomon),
+            "mariomon_enabled": mariomon_enabled,
+            "active_region": active_region,
             "reviews_done": int(reviews),
             "daily_goal": int(daily_goal),
             "avg_cp": int(avg_cp),

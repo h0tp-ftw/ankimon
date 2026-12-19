@@ -26,4 +26,7 @@ STARTER = [
     "sprigatito",
     "fuecoco",
     "quaxly",
+    "piranhaplant",
+    "blooper",
+    "bobomb",
 ]

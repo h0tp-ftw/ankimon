@@ -23229,5 +23229,27 @@
     "contestType": "Cool",
     "desc": "Has a 100% chance to raise the user's evasion by 1 stage.",
     "shortDesc": "Goes first. Raises user's evasion by 1."
+  },
+  "hammerthrow": {
+    "num": 20001,
+    "accuracy": 85,
+    "basePower": 25,
+    "category": "Physical",
+    "name": "Hammer Throw",
+    "pp": 20,
+    "priority": 0,
+    "flags": {
+      "protect": 1,
+      "mirror": 1
+    },
+    "multihit": [
+      2,
+      5
+    ],
+    "secondary": null,
+    "target": "normal",
+    "type": "Normal",
+    "desc": "Hits two to five times in one turn.",
+    "shortDesc": "Hits 2-5 times in one turn."
   }
 }

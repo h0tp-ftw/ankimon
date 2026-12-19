@@ -7,7 +7,14 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
+from .. import const as _const_mod
 from ..functions import encounter_data
+
+_MARIOMON_GEN_ID = (
+    _const_mod.MARIOMON_GEN_ID
+    if isinstance(getattr(_const_mod, "MARIOMON_GEN_ID", None), int)
+    else 200
+)
 
 
 def _ankidex_i18n(settings, flavor_species_ids=None):
@@ -132,6 +139,26 @@ def build_encounterable_ids(settings):
     return ids
 
 
+def _user_sprites_base():
+    """Return a file:// base URI when user_path_sprites overrides the addon's default user_files dir."""
+    try:
+        from pathlib import Path
+        from .. import resources as _res
+
+        sprites_dir = getattr(_res, "user_path_sprites", None)
+        if not isinstance(sprites_dir, (str, Path)) or not sprites_dir:
+            return ""
+        resolved = Path(sprites_dir).resolve()
+        default_dir = (
+            Path(__file__).resolve().parent.parent / "user_files" / "sprites"
+        ).resolve()
+        if resolved != default_dir:
+            return resolved.as_uri().rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
 def _empty_payload():
     """Empty-but-valid payload so the SPA still renders when the DB is absent."""
     return {
@@ -148,6 +175,8 @@ def _empty_payload():
         "i18n": {},
         "regional_data": {"boosts": {}, "forms": {}},
         "evolutionNote": "",
+        "mariomonEnabled": False,
+        "userSpritesBase": _user_sprites_base(),
     }
 
 
@@ -292,8 +321,15 @@ def get_ankidex_data(db, settings, tracker=None):
                 "galar": [8],
                 "paldea": [9],
                 "hisui": [4, 8],
+                "mushroom_kingdom": [_MARIOMON_GEN_ID],
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
+        "mariomonEnabled": (
+            bool(settings.get("misc.mariomon", False))
+            if settings is not None
+            else False
+        ),
+        "userSpritesBase": _user_sprites_base(),
     }

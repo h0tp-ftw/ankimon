@@ -25,6 +25,15 @@ VITAMINS = {
     "carbos": "spe",
 }
 
+BEANS = {
+    "hp-bean": "hp",
+    "atk-bean": "atk",
+    "def-bean": "def",
+    "spa-bean": "spa",
+    "spd-bean": "spd",
+    "speed-bean": "spe",
+}
+
 _WING_MOCHI_STATS = {
     "health": "hp",
     "muscle": "atk",
@@ -71,6 +80,8 @@ def ev_item_stat(item_name: str) -> str | None:
     name = item_name.lower()
     if name in VITAMINS:
         return VITAMINS[name]
+    if name in BEANS:
+        return BEANS[name]
     if name in WINGS:
         return WINGS[name]
     if name in MOCHI:
@@ -92,6 +103,8 @@ def apply_ev_item(current_ev: dict, item_name: str) -> tuple[dict, int]:
     new_ev = dict(current_ev)
     if name in VITAMINS:
         stat, amount = VITAMINS[name], 10
+    elif name in BEANS:
+        stat, amount = BEANS[name], 10
     elif name in WINGS:
         stat, amount = WINGS[name], 1
     elif name in MOCHI:

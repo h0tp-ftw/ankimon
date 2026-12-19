@@ -56,7 +56,13 @@ class AnkimonTrackerWindow:
             # Main Pokémon stats
             main_pokemon_stats = self.tracker.get_main_pokemon_stats()
             if main_pokemon_stats:
-                stats_box = QGroupBox(f"Main Pokémon: {self.tracker.main_pokemon.name}")
+                try:
+                    _main_is_m = 20001 <= int(getattr(self.tracker.main_pokemon, "id", 0) or 0) <= 20162
+                except (TypeError, ValueError, OverflowError):
+                    _main_is_m = False
+                stats_box = QGroupBox(
+                    f"Main {'Mariomon' if _main_is_m else 'Pokémon'}: {self.tracker.main_pokemon.name}"
+                )
                 stats_box.setFont(QFont("Arial", 14, QFont.Weight.Bold))
                 stats_box.setStyleSheet(f"color: {self.get_text_color()}; padding: 2px; QGroupBox::title {{ color: {self.get_text_color()}; }}")
                 stats_layout = QGridLayout()
@@ -76,7 +82,13 @@ class AnkimonTrackerWindow:
             # Enemy Pokémon stats
             enemy_pokemon_stats = self.tracker.get_enemy_pokemon_stats()
             if enemy_pokemon_stats:
-                stats_box_enemy = QGroupBox(f"Enemy Pokémon: {self.tracker.enemy_pokemon.name}")
+                try:
+                    _enemy_is_m = 20001 <= int(getattr(self.tracker.enemy_pokemon, "id", 0) or 0) <= 20162
+                except (TypeError, ValueError, OverflowError):
+                    _enemy_is_m = False
+                stats_box_enemy = QGroupBox(
+                    f"Enemy {'Mariomon' if _enemy_is_m else 'Pokémon'}: {self.tracker.enemy_pokemon.name}"
+                )
                 stats_box_enemy.setFont(QFont("Arial", 14, QFont.Weight.Bold))
                 stats_box_enemy.setStyleSheet(f"color: {self.get_text_color()}; padding: 3px; QGroupBox::title {{ color: {self.get_text_color()}; }}")
                 enemy_stats_layout = QGridLayout()

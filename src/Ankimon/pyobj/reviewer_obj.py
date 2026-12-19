@@ -5,12 +5,42 @@ from html import escape as html_escape
 from aqt import gui_hooks, mw, utils
 from aqt.utils import showInfo
 
+from .. import const as _const
 from ..const import status_colors_html
+from ..functions import create_css_for_reviewer as _css_mod
 from ..functions.create_css_for_reviewer import create_css_for_reviewer
 from ..functions.create_gui_functions import create_status_html
 from ..functions.pokemon_functions import find_experience_for_level
 from ..services import services
 from .pokemon_obj import PokemonObject
+
+_MARIOMON_MIN_ID = int(getattr(_const, "MARIOMON_MIN_ID", 20001))
+_MARIOMON_MAX_ID = int(getattr(_const, "MARIOMON_MAX_ID", 20162))
+_raw_mariomon_css = getattr(_css_mod, "MARIOMON_SPRITE_CSS", "")
+MARIOMON_SPRITE_CSS = _raw_mariomon_css if isinstance(_raw_mariomon_css, str) else ""
+
+
+def _format_generation_badge(pokedex_id, generation) -> str:
+    """Format the Reviewer HUD generation label, using '(Mariomon)' for 20001+."""
+    try:
+        if int(pokedex_id) >= _MARIOMON_MIN_ID:
+            return "(Mariomon)"
+    except (TypeError, ValueError):
+        pass
+    return f"(Gen {html_escape(str(generation))})"
+
+
+def _is_mariomon_pokemon(pokemon) -> bool:
+    """Return True when the rendered sprite species ID falls in the Mariomon range."""
+    if pokemon is None:
+        return False
+    try:
+        species_id = int(
+            getattr(pokemon, "battle_form_id", None) or getattr(pokemon, "id", 0) or 0
+        )
+        return _MARIOMON_MIN_ID <= species_id <= _MARIOMON_MAX_ID
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _anki_night_mode():
@@ -326,8 +356,16 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
+        enemy_battle_max = getattr(self.enemy_pokemon, "battle_max_hp", None)
+        enemy_display_max = (
+            enemy_battle_max
+            if isinstance(enemy_battle_max, int)
+            and not isinstance(enemy_battle_max, bool)
+            and enemy_battle_max > 0
+            else self.enemy_pokemon.max_hp
+        )
         enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+            self.enemy_pokemon.hp, enemy_display_max
         )
 
         individual_id = getattr(self.main_pokemon, "individual_id", None)
@@ -369,6 +407,15 @@ class Reviewer_Manager:
         if main_max < 1:
             main_max = 1
 
+        battle_max = getattr(self.main_pokemon, "battle_max_hp", None)
+        display_max = (
+            max(main_max, battle_max)
+            if isinstance(battle_max, int)
+            and not isinstance(battle_max, bool)
+            and battle_max > 0
+            else main_max
+        )
+
         live_hp = getattr(self.main_pokemon, "current_hp", None)
         if live_hp is None:
             live_hp = getattr(self.main_pokemon, "hp", None)
@@ -386,7 +433,7 @@ class Reviewer_Manager:
             return
 
         try:
-            main_hp = max(0, min(int(live_hp), main_max))
+            main_hp = max(0, min(int(live_hp), display_max))
         except (TypeError, ValueError, OverflowError):
             if services.logger is not None:
                 services.logger.log(
@@ -403,7 +450,9 @@ class Reviewer_Manager:
         self.main_pokemon.current_hp = main_hp
 
         if saved and individual_id:
-            persisted = self._persist_live_hp(individual_id, saved, main_hp, main_max)
+            persisted = self._persist_live_hp(
+                individual_id, saved, min(main_hp, main_max), main_max
+            )
             # Keyed after the write, so the write itself does not invalidate it.
             self._hp_sync_key = (
                 self._live_hp_sync_key(individual_id) if persisted else None
@@ -417,7 +466,7 @@ class Reviewer_Manager:
             self._last_state = None
             return
 
-        main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
+        main_hp, main_max_hp = self._safe_hp_pair(main_hp, display_max)
 
         # The Pokeball records a previous catch, including released or evolved
         # Pokemon. Keep exact form IDs and cache the result for this encounter.
@@ -537,6 +586,8 @@ class Reviewer_Manager:
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
             _anki_night_mode(),
+            getattr(self.enemy_pokemon, "battle_form_id", None),
+            getattr(self.main_pokemon, "battle_form_id", None),
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -647,7 +698,7 @@ class Reviewer_Manager:
         ):
             enemy_parts.append("⭐")
         if self.settings.get("gui.hud_pokemon_gen"):
-            enemy_parts.append(f"(Gen {html_escape(str(generation))})")
+            enemy_parts.append(_format_generation_badge(pokedex_id, generation))
         if self.settings.get("gui.hud_pokemon_lvl"):
             enemy_parts.append(f"LvL: {html_escape(str(self.enemy_pokemon.level))}")
 
@@ -714,6 +765,9 @@ class Reviewer_Manager:
             )
             enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
 
+        enemy_is_mariomon = _is_mariomon_pokemon(self.enemy_pokemon)
+        main_is_mariomon = _is_mariomon_pokemon(self.main_pokemon)
+
         enemy_status_html = ""
         if not plain_automatic_battle and not (
             show_plain_conditions and enemy_hp > 0 and enemy_condition
@@ -725,6 +779,7 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
             else:
                 enemy_status_html = create_status_html(
@@ -733,12 +788,14 @@ class Reviewer_Manager:
                     is_pokemon_owned and not hud_styling_enabled,
                     addon_package,
                     plain_text=not hud_styling_enabled,
+                    is_mariomon=enemy_is_mariomon,
                 )
 
         if hud_styling_enabled:
             captured_icon = ""
             if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
-                pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
+                badge_file = "plumber-cap.png" if enemy_is_mariomon else "pokeball.png"
+                pokeball_url = f"/_addons/{addon_package}/web/images/{badge_file}"
                 captured_icon = (
                     f'<img id="owned-indicator-badge" src="{pokeball_url}" '
                     'alt="Captured" class="Ankimon">'
@@ -762,21 +819,33 @@ class Reviewer_Manager:
             enemy_poke_animation_style = (
                 f"animation: ankimon-shake-normal {self.seconds}s ease;"
             )
-            enemy_hud_html += f'<div id="PokeImage" class="Ankimon"><img src="{enemy_sprite_url}" alt="PokeImage" style="{enemy_poke_animation_style}"></div>'
+            enemy_img_class = ' class="mariomon-sprite"' if enemy_is_mariomon else ""
+            enemy_hud_html += (
+                f'<div id="PokeImage" class="Ankimon">'
+                f'<img src="{enemy_sprite_url}" alt="PokeImage"{enemy_img_class} style="{enemy_poke_animation_style}">'
+                f"</div>"
+            )
 
         if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) > 0:
             if self.settings.get("gui.hud_player_sprite"):
-                my_poke_html_attributes = ""
+                my_poke_classes = []
                 # SPECIAL CASE: For front-facing GIFs, the animation conflicts with the transform.
                 # We will sacrifice the animation in this case to force the flip using a static class.
                 if image_format == "gif" and side == "front":
-                    my_poke_html_attributes = 'class="force-flip"'
-                else:
+                    my_poke_classes.append("force-flip")
+                if main_is_mariomon:
+                    my_poke_classes.append("mariomon-sprite")
+
+                my_poke_attr_parts = []
+                if my_poke_classes:
+                    my_poke_attr_parts.append(f'class="{" ".join(my_poke_classes)}"')
+                if not (image_format == "gif" and side == "front"):
                     # For all other cases, the flipped animation works correctly.
                     animation_style = (
                         f"animation: ankimon-shake-flipped {self.myseconds}s ease;"
                     )
-                    my_poke_html_attributes = f'style="{animation_style}"'
+                    my_poke_attr_parts.append(f'style="{animation_style}"')
+                my_poke_html_attributes = " ".join(my_poke_attr_parts)
 
                 main_hud_html += (
                     f'<div id="MyPokeImage" class="Ankimon">'
@@ -806,7 +875,9 @@ class Reviewer_Manager:
             ):
                 main_parts.append("⭐")
             if self.settings.get("gui.hud_pokemon_gen"):
-                main_parts.append(f"(Gen {html_escape(str(main_generation))})")
+                main_parts.append(
+                    _format_generation_badge(main_pokedex_id, main_generation)
+                )
             if self.settings.get("gui.hud_pokemon_lvl"):
                 main_parts.append(f"LvL: {html_escape(str(self.main_pokemon.level))}")
 
@@ -960,7 +1031,9 @@ class Reviewer_Manager:
             }
             """
         else:
-            hud_css = ""
+            hud_css = (
+                MARIOMON_SPRITE_CSS if (enemy_is_mariomon or main_is_mariomon) else ""
+            )
 
         # Use reviewer.web.eval to call the portal
         # Store HUD data and auto-render if not hidden on startup

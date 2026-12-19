@@ -656,6 +656,11 @@ function runChunkedResolve(totalReviews) {
     });
 }
 
+function isMariomonId(id) {
+    const n = Number(id);
+    return Number.isFinite(n) && n >= 20001 && n <= 20162;
+}
+
 function showSummaryModal(result) {
     // Fill summary data in modal
     document.getElementById('modal-summary-xp').textContent = `+${result.xp_gained || 0}`;
@@ -668,6 +673,12 @@ function showSummaryModal(result) {
     const listEl = document.getElementById('modal-summary-caught-list');
     listEl.innerHTML = '';
     const caught = result.caught_list || [];
+    const allMariomonCaught = caught.length > 0 && caught.every(p => isMariomonId(p.pokedex_id != null ? p.pokedex_id : p.id));
+    const summaryCatchesEl = document.getElementById('modal-summary-catches');
+    if (summaryCatchesEl && summaryCatchesEl.parentElement) {
+        const headingLabel = allMariomonCaught ? 'Caught Mariomon' : 'Caught Pokémon';
+        summaryCatchesEl.parentElement.innerHTML = `${headingLabel} (<span id="modal-summary-catches">${result.catches || 0}</span>)`;
+    }
     if (caught.length === 0) {
         listEl.innerHTML = '<div style="color:var(--text-muted); font-size: 13px; text-align: center; padding: 12px 0;">No Pokémon caught.</div>';
     } else {

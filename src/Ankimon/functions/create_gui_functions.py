@@ -42,7 +42,12 @@ def _get_plain_status_text_color(colors):
     return colors.get("plain_text_color")
 
 def create_status_html(
-    status_name, settings_obj, is_pokemon_owned=False, addon_package="", plain_text=False
+    status_name,
+    settings_obj,
+    is_pokemon_owned=False,
+    addon_package="",
+    plain_text=False,
+    is_mariomon=False,
 ):
     xp_bar_spacer = settings_obj.compute_special_variable('xp_bar_spacer')
     hp_bar_thickness = settings_obj.get("gui.review_hp_bar_thickness") * 4
@@ -65,7 +70,8 @@ def create_status_html(
             and is_pokemon_owned
             and settings_obj.get("gui.hud_owned_indicator")
         ):
-            pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
+            badge_file = "plumber-cap.png" if is_mariomon else "pokeball.png"
+            pokeball_url = f"/_addons/{addon_package}/web/images/{badge_file}"
             badge_html = f'<img id="owned-indicator-badge" src="{pokeball_url}" style="margin-right: 8px; width: 22px; height: 22px; background-color: var(--ankimon-outline); border-radius: 50%; padding: 2px; box-sizing: border-box; flex-shrink: 0;">'
 
         status_html = ""
