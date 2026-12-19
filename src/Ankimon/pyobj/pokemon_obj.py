@@ -63,8 +63,14 @@ def status_on_leaving(pokemon):
     leaving as well as the one arriving.
     """
     status = getattr(pokemon, "battle_status", None)
-    ability = str(getattr(pokemon, "ability", "") or "")
-    if ability.lower().replace(" ", "").replace("-", "") == "naturalcure":
+    if not is_lasting_status(status):
+        return status
+    ability = getattr(pokemon, "ability", None)
+    if pokemon is getattr(services, "main_pokemon", None):
+        from ..battle_loop import outgoing_ability_for_swap
+
+        ability = outgoing_ability_for_swap(pokemon)
+    if str(ability or "").lower().replace(" ", "").replace("-", "") == "naturalcure":
         return "fighting"
     from ..functions.hp_recovery import swap_heals
 
@@ -75,9 +81,7 @@ def status_on_leaving(pokemon):
 
 def bench_outgoing(pokemon):
     """Send ``pokemon``'s lasting status (if it keeps one) to the bench."""
-    bench_status(
-        getattr(pokemon, "individual_id", None), status_on_leaving(pokemon)
-    )
+    bench_status(getattr(pokemon, "individual_id", None), status_on_leaving(pokemon))
 
 
 # Set by credit_rest on a record whose rest has just cured its status.

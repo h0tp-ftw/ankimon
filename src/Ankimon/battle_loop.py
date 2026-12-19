@@ -37,6 +37,7 @@ from .functions.ankimon_hooks_to_poke_engine import (
     pending_two_turn_moves,
     sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
+    switch_out_ability,
     sync_active_pokemon_hp,
 )
 from .functions.battle_abilities import traps_player
@@ -105,6 +106,11 @@ def mark_swap_turn_lost():
         _state.mutator_full_reset = COMPANION_SWITCH
         if not swap_heals(settings_obj):
             _state.swap_turn_pending = True
+
+
+def outgoing_ability_for_swap(main_pokemon):
+    """Read the active ability before a committed switch resets the battle."""
+    return switch_out_ability(_state.new_state, main_pokemon, _state.mutator_full_reset)
 
 
 def outgoing_hp_for_swap(main_pokemon):

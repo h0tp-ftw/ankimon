@@ -2254,6 +2254,21 @@ def _continues_battle(state, main_pokemon, mutator_full_reset):
     return previous_id is None or str(previous_id) == str(current_id)
 
 
+def switch_out_ability(state, pokemon, reset):
+    """Use the battler's current ability without changing its saved ability."""
+    if not _continues_battle(state, pokemon, reset):
+        return pokemon.ability
+    active = state.user.active
+    foe = state.opponent.active
+    if (
+        foe.hp > 0
+        and foe.ability == "neutralizinggas"
+        and active.item != "abilityshield"
+    ):
+        return None
+    return active.ability
+
+
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
     """Return the player and opponent moves already committed for this round."""
     if state is None or mutator_full_reset not in (0, COMPANION_SWITCH):

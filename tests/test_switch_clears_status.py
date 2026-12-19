@@ -220,6 +220,57 @@ def test_natural_cure_leaves_its_status_behind(real):
     assert main.battle_status == "fighting"
 
 
+def _start_battle(real, monkeypatch, main, foe):
+    from Ankimon import battle_loop
+    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+
+    state = prepare_battle_state(main, foe, None, 1)
+    monkeypatch.setattr(real.module.services, "main_pokemon", main)
+    monkeypatch.setattr(real.module.services, "settings", _Settings())
+    monkeypatch.setattr(battle_loop._state, "new_state", state)
+    monkeypatch.setattr(battle_loop._state, "mutator_full_reset", 0)
+    return state
+
+
+def test_traced_natural_cure_only_applies_to_the_active_individual(real, monkeypatch):
+    row = {**_row("a", "Gardevoir", 282), "ability": "Trace"}
+    main = real.PokemonObject(**row)
+    foe = real.PokemonObject(
+        **{**_row("wild", "Blissey", 242), "ability": "Natural Cure"}
+    )
+    state = _start_battle(real, monkeypatch, main, foe)
+    assert state.user.active.ability == "naturalcure"
+
+    main.battle_status = "tox"
+    real.module.bench_outgoing(main)
+    assert real.module.benched_status("a") == "fighting"
+    assert main.ability == "Trace"
+
+    # A second Gardevoir can switch out before the next review rebuilds the battle.
+    main.update_stats(**{**row, "individual_id": "b"}, bench=False)
+    main.battle_status = "tox"
+    real.module.bench_outgoing(main)
+    assert real.module.benched_status("b") == "tox"
+
+
+@pytest.mark.parametrize(
+    "item, expected", [(None, "tox"), ("ability-shield", "fighting")]
+)
+def test_neutralizing_gas_suppresses_natural_cure_unless_shielded(
+    real, monkeypatch, item, expected
+):
+    main = real.PokemonObject(
+        **{**_row("a", "Blissey", 242), "ability": "Natural Cure"}, held_item=item
+    )
+    foe = real.PokemonObject(
+        **{**_row("wild", "Weezing", 110), "ability": "Neutralizing Gas"}
+    )
+    _start_battle(real, monkeypatch, main, foe)
+    main.battle_status = "tox"
+    real.module.bench_outgoing(main)
+    assert real.module.benched_status("a") == expected
+
+
 def test_a_healing_swap_cures_the_pokemon_leaving(real, monkeypatch):
     """The classic swap rule heals both Pokemon, so the outgoing one is not
     poisoned when it comes back after the rule is turned off."""
