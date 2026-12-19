@@ -418,3 +418,185 @@ def test_more_than_one_ancestry_block_and_archive(peers, monkeypatch):
     assert len(list(a.media.iterdir())) == 3
     assert len(a.inspect(history=True).older) == 19
     assert b.inspect().heads == history.heads
+
+
+def continue_game(a, b):
+    view = b.inspect()
+    assert not view.can_receive  # joining always requires a decision
+    assert b.receive_at_startup() is None
+    b.choose(view, view.heads[0].id)
+    boot(b)
+    for cash in (50, 75):
+        change(b, cash)
+        assert b.publish()
+    assert a.inspect().can_receive
+
+
+def test_automatic_continuation_is_recoverable_and_idempotent(peers):
+    a, b = peers
+    continue_game(a, b)
+    with sqlite3.connect(a.target) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("UPDATE config SET value='private' WHERE key='gui.language'")
+        db.commit()
+        assert a.receive_at_startup().cash == 75
+        assert not a.publish()
+        assert a.inspect().local.digest == b.inspect().local.digest
+        assert db.execute(
+            "SELECT value FROM config WHERE key='gui.language'"
+        ).fetchone() == ("private",)
+        assert a.receive_at_startup() is None
+        assert not save_import.pending_import_info(a.target)
+    (before,) = a.target.parent.glob("ankimon_recovery/pre-import-*/ankimon.db")
+    assert save_sync._local(before)[1].cash == 200
+    change(a, 500)
+    a.publish()
+    assert b.receive_at_startup().cash == 500
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["manual", "progress", "cancel", "restore", "conflict", "resolution", "rollback"],
+)
+def test_automatic_receive_requires_a_clean_continuation(peers, reason):
+    a, b = peers
+    continue_game(a, b)
+    if reason == "manual":
+        a.set_automatic(False)
+        assert save_sync.automatic_enabled(b.target)
+    elif reason == "progress":
+        change(a, 501)
+    elif reason == "cancel":
+        v = a.inspect()
+        a.choose(v, v.heads[0].id)
+        assert a.receive_at_startup() is None
+        assert save_import.cancel_pending_import(a.target)
+    elif reason == "restore":
+        with sqlite3.connect(a.target) as db:
+            db.execute("INSERT INTO metadata VALUES ('import_token','restore')")
+    elif reason in ("conflict", "resolution"):
+        change(a, 800)
+        a.publish()
+        if reason == "resolution":
+            b.choose(b.inspect(), None)
+            change(b, 820)
+            b.publish()
+            assert len(a.inspect().heads) == 1
+    else:
+        v = b.inspect(history=True)
+        b.choose(v, v.older[0].id)
+        boot(b)
+        b.publish()
+    before = save_sync._local(a.target)
+    assert not a.inspect().can_receive
+    assert a.receive_at_startup() is None
+    assert save_sync._local(a.target) == before
+    assert not save_import.pending_import_info(a.target)
+    if reason == "manual":
+        a.set_automatic(True)
+        assert a.receive_at_startup().cash == 75
+
+
+@pytest.mark.parametrize("point", ["recovery", "replace", "cursor", "commit"])
+def test_auto_receive_failure_never_arms_or_partially_installs(
+    peers, monkeypatch, point
+):
+    a, b = peers
+    continue_game(a, b)
+    before = save_sync._local(a.target)
+
+    def fail(*args):
+        raise OSError("stopped")
+
+    if point == "recovery":
+        monkeypatch.setattr(save_import, "_retain_current_save", fail)
+    elif point == "replace":
+
+        def partial(db, game):
+            db.execute("DELETE FROM captured_pokemon")
+            fail()
+
+        monkeypatch.setattr(save_sync, "_replace", partial)
+    elif point == "cursor":
+        monkeypatch.setattr(a, "_save", fail)
+    else:
+
+        def invalidate(operation):
+            if getattr(operation, "__name__", "") == "commit":
+                fail()
+            return operation()
+
+        a.guard = invalidate
+    with pytest.raises(OSError, match="stopped"):
+        a.receive_at_startup()
+    assert save_sync._local(a.target) == before
+    assert not save_import.pending_import_info(a.target)
+    assert a.inspect().base and not a.inspect().changed
+
+
+def test_desktop_exclusion_pruning_is_quiet_on_both_computers(peers):
+    a, b = peers
+    v = b.inspect()
+    b.choose(v, v.heads[0].id)
+    boot(b)
+    for peer in (a, b):
+        db = AnkimonDB(db_path=peer.target)
+        assert db.get_desktop_processed_revlog_ids() == {201}
+        db.set_mobile_watermark(201)
+        assert db.get_desktop_processed_revlog_ids() == set()
+        db.close()
+        assert not peer.inspect().changed and not peer.publish()
+    change(b, 38)
+    assert b.publish()
+    assert a.receive_at_startup().cash == 38
+    assert not a.publish()
+    assert len(list(a.media.iterdir())) == 2
+
+
+@pytest.mark.parametrize("edit", ["old", "new", "different", "queue", "progress"])
+def test_only_exact_desktop_pruning_is_equivalent(peers, edit):
+    a, _ = peers
+    db = AnkimonDB(db_path=a.target)
+    db.set_mobile_watermark(201)
+    if edit == "old":
+        db.set_mobile_watermark(199, force=True)
+    elif edit == "new":
+        db.record_desktop_processed_review(202, 1234)
+    elif edit == "different":
+        db.set_mobile_watermark(202)
+    elif edit == "queue":
+        db.queue_mobile_battles([dict(id=201, cid=123, ease=3, time=150, type=1)])
+    elif edit == "progress":
+        db.set_config_value("trainer.cash", 220)
+    db.close()
+    assert a.inspect().changed
+    assert a.publish()
+
+
+@pytest.mark.parametrize(
+    "kind", ["v1", "future", "invalid-depth", "duplicate", "wrong-type"]
+)
+def test_only_canonical_continuations_support_automatic_installation(peers, kind):
+    a, _ = peers
+    v = a.inspect()
+    game = save_sync._local(a.target)[0]
+    lineage = [v.base]
+    record = {
+        "v1": [1, lineage, game],
+        "future": [3, lineage, 1, game],
+        "invalid-depth": [2, lineage, 2, game],
+        "duplicate": [2, lineage * 2, 2, game],
+        "wrong-type": [2, lineage, True, game],
+    }[kind]
+    data = zlib.compress(save_sync._encode(record))
+    packet = hmac.digest(a.key, data, "sha256") + data
+    (a.media / (a.prefix + save_sync._hash(packet) + ".bin")).write_bytes(packet)
+    before = a.target.read_bytes()
+    if kind == "v1":
+        assert a.inspect().incoming and not a.inspect().can_receive
+        assert a.receive_at_startup() is None
+    else:
+        with pytest.raises(ValueError):
+            a.receive_at_startup()
+    assert a.target.read_bytes() == before
+    assert not save_import.pending_import_info(a.target)

@@ -24,7 +24,7 @@ from pathlib import Path
 from . import save_import as saves
 from .functions.encounter_persistence import ENCOUNTER_KEY
 
-# The v1 wire schema. Only these columns and keys cross machines. In particular
+# The game schema. Only these columns and keys cross machines. In particular
 # no SQLite pages, schema, free space, auth, update settings or machine paths.
 _TABLES = {
     "captured_pokemon": "individual_id,is_main,data",
@@ -114,7 +114,7 @@ def _read(db, encounter=None, *, include_private=False):
 
 
 def _replace(db, game):
-    """Apply to a private local snapshot. All SQL identifiers are local constants."""
+    """Apply in one transaction. All SQL identifiers are local constants."""
     for table, columns in _TABLES.items():
         where, keys = _where(table)
         db.execute(f"DELETE FROM {table}{where}", keys)
@@ -149,6 +149,12 @@ class Revision:
     caught: int
     main: str
     badges: int
+    # Only this prefix of history is a straight line of gameplay. A manual
+    # resolution or rollback also supersedes saves it did NOT continue.
+    depth: int = 0
+
+    def continues(self, base):
+        return base in self.history[: self.depth]
 
     def describe(self, *, local=False):
         return (
@@ -158,7 +164,7 @@ class Revision:
         )
 
 
-def _summary(game, revision="", history=()):
+def _summary(game, revision="", history=(), depth=0):
     if set(game) != set(_TABLES):
         raise ValueError("Incompatible AnkiSync save.")
     for table, keys in _KEYS.items():
@@ -180,6 +186,7 @@ def _summary(game, revision="", history=()):
     return Revision(
         id=revision,
         history=tuple(history),
+        depth=depth,
         digest=_hash(_encode(game)),
         trainer=" ".join(cfg.get("trainer.name", "Ash").split()),
         level=int(cfg.get("trainer.level", 0)),
@@ -204,8 +211,18 @@ def _local(target, encounter=None):
     return game, _summary(game), token[0] if token else ""
 
 
-def _pack(key, game, history):
-    data = _encode([1, history, game])
+def _valid_history(history, depth):
+    return (
+        isinstance(history, list)
+        and type(depth) is int
+        and 0 <= depth <= len(history) <= _MAX_HISTORY
+        and all(isinstance(r, str) and _HASH.fullmatch(r) for r in history)
+        and len(set(history)) == len(history)
+    )
+
+
+def _pack(key, game, history, depth=0):
+    data = _encode([2, history, depth, game])
     if len(data) > _MAX_RAW:
         raise ValueError("Save too large for AnkiSync. Use Export Save File.")
     compressed = zlib.compress(data, 3)
@@ -231,15 +248,21 @@ def _unpack(key, path, revision):
     raw = stream.decompress(payload, _MAX_RAW + 1)
     if len(raw) > _MAX_RAW or not stream.eof or stream.unused_data:
         raise ValueError("Invalid or oversized AnkiSync save.")
-    version, history, game = json.loads(raw)
+    record = json.loads(raw)
+    if not isinstance(record, list) or len(record) not in (3, 4):
+        raise ValueError("Invalid AnkiSync revision.")
+    if record[0] == 1 and len(record) == 3:
+        # Early pairings have no proof of uninterrupted progress.
+        record = [2, record[1], 0, record[2]]
     if (
-        version != 1
-        or not isinstance(history, list)
-        or len(history) > _MAX_HISTORY
-        or any(not _HASH.fullmatch(parent) or parent == revision for parent in history)
+        len(record) != 4
+        or record[0] != 2
+        or not _valid_history(record[1], record[2])
+        or revision in record[1]
     ):
         raise ValueError("Unsupported AnkiSync revision. Check for an Ankimon update.")
-    return game, _summary(game, revision, history)
+    _, history, depth, game = record
+    return game, _summary(game, revision, history, depth)
 
 
 def _atomic(path, data, publish, *, immutable=False):
@@ -279,6 +302,7 @@ class View:
     changed: bool
     token: str
     older: tuple
+    can_receive: bool
 
     @property
     def incoming(self):
@@ -287,8 +311,7 @@ class View:
     @property
     def conflict(self):
         return len(self.heads) > 1 or (
-            self.incoming
-            and (self.changed or any(self.base not in h.history for h in self.heads))
+            self.incoming and (self.changed or not self.heads[0].continues(self.base))
         )
 
 
@@ -299,6 +322,29 @@ def _lineage(revisions):
         raise ValueError("Too many conflicting saves to resolve safely.")
     ids = [r.id for r in revisions] + [p for r in revisions for p in r.history]
     return list(dict.fromkeys(ids))[:_MAX_HISTORY]
+
+
+def _position(rid, history, depth, digest, token, game):
+    cursor = dict(id=rid, history=history, depth=depth, digest=digest, token=token)
+    reviews = game["desktop_processed_reviews"]
+    if reviews:
+        # The collection sync *after* publication can prune exactly these
+        # desktop exclusions as it advances the watermark. Recognize that
+        # one equivalent state, without ignoring any review or reward field.
+        metadata = dict(game["metadata"])
+        watermark = "mobile_revlog_watermark"
+        last = reviews[-1][0]  # _read orders these by revlog_id
+        if last > int(metadata.get(watermark, 0)):
+            metadata[watermark] = str(last)
+            settled = dict(
+                game, metadata=sorted(metadata.items()), desktop_processed_reviews=[]
+            )
+            cursor["settled"] = _hash(_encode(settled))
+    return cursor
+
+
+def _changed(base, local):
+    return not base or local.digest not in (base["digest"], base.get("settled"))
 
 
 class SyncStore:
@@ -331,27 +377,28 @@ class SyncStore:
     def pairing_code(self):
         return self._load()["code"]
 
+    def set_automatic(self, enabled):
+        self._check_pending()
+        state = self._load()
+        state["automatic"] = enabled
+        self._save(state)
+
     def _save(self, state):
         saves._private_directory(self.state.parent)
         _atomic(self.state, _encode(state), self.guard)
-
-    def _binding(self):
-        if saves._is_link(self.state.parent) or saves._is_link(self.state):
-            raise ValueError("Linked AnkiSync preferences are not supported.")
-        if not self.state.is_file() or self.state.stat().st_size > 256 * 1024:
-            raise ValueError("Invalid AnkiSync preferences.")
-        return json.loads(self.state.read_bytes())
 
     def pause_if_foreign(self):
         """The add-on DB is machine-wide. After another profile has had a
         chance to play, require a new decision even back on the first profile.
         """
-        data = self._binding()
+        data = _binding(self.target)
         if data["owner"] != self.owner and ("base" in data or "pending" in data):
-            self._save({"owner": data["owner"], "code": data["code"]})
+            data.pop("base", None)
+            data.pop("pending", None)
+            self._save(data)
 
     def _load(self):
-        data = self._binding()
+        data = _binding(self.target)
         if data["owner"] != self.owner:
             raise ValueError(
                 "This save is paired with a different profile or sync account."
@@ -377,7 +424,7 @@ class SyncStore:
         code = secrets.token_hex(16)
         self._key(code)
         self._send(
-            {"owner": self.owner, "code": code},
+            {"owner": self.owner, "code": code, "automatic": True},
             *_local(self.target, self.encounter),
             [],
         )
@@ -391,7 +438,7 @@ class SyncStore:
             raise ValueError(
                 "No matching save. Check the code, save mode and media sync on both computers."
             )
-        self._save({"owner": self.owner, "code": code})
+        self._save({"owner": self.owner, "code": code, "automatic": True})
 
     def _check_unpaired(self):
         if os.path.lexists(self.state):
@@ -449,15 +496,16 @@ class SyncStore:
             return self._scan(base, history=True)
         return sorted(revisions, key=lambda r: r.id)
 
-    def _send(self, state, game, local, token, history):
+    def _send(self, state, game, local, token, history, depth=0):
         if not local.caught or not any(row[1] for row in game["captured_pokemon"]):
             raise ValueError("Choose a main Pokémon before sharing this save.")
-        if len(history) > _MAX_HISTORY or any(not _HASH.fullmatch(r) for r in history):
+        if not _valid_history(history, depth):
             raise ValueError(
                 "Invalid AnkiSync history. Reconnect with your pairing code."
             )
-        packet = _pack(self.key, game, history)
+        packet = _pack(self.key, game, history, depth)
         rid = _hash(packet)
+        cursor = _position(rid, history, depth, local.digest, token, game)
         if not self.state.exists():
             # Never publish with a key that only exists in memory. If the
             # process stops here, the menu can still recover the pairing code.
@@ -469,12 +517,7 @@ class SyncStore:
             self.guard,
             immutable=True,
         )
-        state["base"] = {
-            "id": rid,
-            "history": history,
-            "digest": local.digest,
-            "token": token,
-        }
+        state["base"] = cursor
         state.pop("pending", None)
         self._save(state)
         return True
@@ -498,12 +541,12 @@ class SyncStore:
         if not base:
             return False
         if base.get("resolve"):
-            history = base["resolve"]
-        elif base["digest"] != local.digest:
-            history = [base["id"], *base["history"]][:_MAX_HISTORY]
-        else:
+            return self._send(state, game, local, token, base["resolve"])
+        if not _changed(base, local):
             return False
-        return self._send(state, game, local, token, history)
+        history = [base["id"], *base["history"]][:_MAX_HISTORY]
+        depth = min(len(history), base.get("depth", 0) + 1)
+        return self._send(state, game, local, token, history, depth)
 
     def inspect(self, *, history=False):
         self._check_pending()
@@ -524,17 +567,75 @@ class SyncStore:
         if older:
             order = _lineage(heads)
             older.sort(key=lambda r: order.index(r.id) if r.id in order else len(order))
-        return View(
-            local,
-            heads,
-            base["id"] if base else "",
-            not base or base["digest"] != local.digest,
-            token,
-            tuple(older),
+        changed = _changed(base, local)
+        base_id = base["id"] if base else ""
+        can_receive = (
+            not changed
+            and len(heads) == 1
+            and heads[0].continues(base_id)
+            and state.get("automatic") is True
+            and not base.get("resolve")
+            # A cancelled manual install must stay cancelled on restart.
+            and ("pending" not in state or state["pending"] == base)
         )
+        return View(local, heads, base_id, changed, token, tuple(older), can_receive)
 
     def _media_path(self, revision):
         return self.media / (self.prefix + revision.id + ".bin")
+
+    def receive_at_startup(self):
+        """Before building game objects, advance a clean save in one SQLite transaction.
+
+        An interrupted automatic check must never arm a future import. Take the
+        same recovery snapshot as manual import, then commit only the shared
+        rows and a token identifying this exact installation.
+        """
+        if saves.pending_import_info(self.target) or not automatic_enabled(self.target):
+            return None
+        view = self.inspect()
+        if not view.can_receive:
+            return None
+        chosen = view.heads[0]
+        game, _ = _unpack(self.key, self._media_path(chosen), chosen.id)
+        token = secrets.token_hex(16)
+        recovery = self.target.parent / "ankimon_recovery" / f"pre-import-{token}"
+        if saves._is_link(self.target):
+            raise ValueError("Linked saves cannot receive automatic updates.")
+        with closing(
+            sqlite3.connect(
+                saves._sqlite_uri(self.target, "rw"), uri=True, timeout=0.25
+            )
+        ) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            # A separate read sees the same committed state while we hold
+            # the writer reservation. Recheck profile, media and local edits.
+            self.guard(lambda: None)
+            if self.inspect() != view:
+                raise ValueError("Saves changed during automatic sync. Check again.")
+            saves._retain_current_save(
+                self.target, recovery / self.target.name, None, time.monotonic() + 5
+            )
+            _replace(db, game)
+            db.execute(
+                "INSERT OR REPLACE INTO metadata VALUES ('import_token', ?)", (token,)
+            )
+            # A crash on either side of commit leaves exactly one matching
+            # cursor. No other process can confuse a failed write with a win.
+            self._remember(self._load(), view, chosen, token, game)
+            self.guard(db.commit)
+        return chosen
+
+    def _remember(self, state, view, chosen, token, game):
+        cursor = _position(
+            chosen.id, chosen.history, chosen.depth, chosen.digest, token, game
+        )
+        if view.heads != (chosen,):
+            cursor["resolve"] = _lineage(view.heads)
+        # Cancelling a second import must leave the last *installed* cursor.
+        state["base"] = self._base(state, view.token)
+        state["pending"] = cursor
+        self._save(state)
 
     def archive_old(self, view):
         """Explicit housekeeping only. Never touch peers, forks or unverified files."""
@@ -587,8 +688,13 @@ class SyncStore:
             history = _lineage(view.heads)
             base = self._base(state, token)
             if base and base["id"] not in history:
-                history = [base["id"], *history, *base["history"]][:_MAX_HISTORY]
-            return self._send(state, game, local, token, history)
+                history = list(dict.fromkeys([base["id"], *history, *base["history"]]))[
+                    :_MAX_HISTORY
+                ]
+            depth = 0
+            if base and not view.incoming and view.heads and not base.get("resolve"):
+                depth = min(len(history), base.get("depth", 0) + 1)
+            return self._send(state, game, local, token, history, depth)
         chosen = next(r for r in view.heads + view.older if r.id == selected)
         path = self._media_path(chosen)
         if not path.exists() and chosen in view.older:
@@ -611,19 +717,8 @@ class SyncStore:
                 publish_guard=self.guard,
                 operation=operation,
             )
-        cursor = {
-            "id": chosen.id,
-            "history": chosen.history,
-            "digest": chosen.digest,
-            "token": info["token"],
-        }
-        if view.heads != (chosen,):
-            cursor["resolve"] = _lineage(view.heads)
-        # Cancelling a second import must leave the last *installed* cursor.
-        state["base"] = self._base(state, token)
-        state["pending"] = cursor
         try:
-            self._save(state)
+            self._remember(state, view, chosen, info["token"], game)
         except Exception as error:
             raise saves.ImportStagedError(str(error), info["token"]) from error
         return info
@@ -632,3 +727,20 @@ class SyncStore:
 def pairing_path(target):
     target = Path(target)
     return target.parent / "ankimon_sync" / (target.name + ".json")
+
+
+def _binding(target):
+    path = pairing_path(target)
+    if saves._is_link(path.parent) or saves._is_link(path):
+        raise ValueError("Linked AnkiSync preferences are not supported.")
+    if not path.is_file() or path.stat().st_size > 256 * 1024:
+        raise ValueError("Invalid AnkiSync preferences.")
+    return json.loads(path.read_bytes())
+
+
+def automatic_enabled(target):
+    try:
+        return _binding(target).get("automatic") is True
+    except (OSError, ValueError, AttributeError, RecursionError):
+        # The normal sync menu must still be able to disconnect a bad pairing.
+        return False

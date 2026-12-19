@@ -81,8 +81,23 @@ def exercise(root, seed):
             accept(peer, base)
         peers.append(peer)
 
+    # One side spends money. A new balance can be lower. Deliver an
+    # arbitrary subset of the chain first, then the rest in any order.
+    owner = rng.choice(peers)
+    for _ in range(3):
+        play(owner, -1)
+        assert owner.publish()
+        exchange(owner)
+    for peer in peers:
+        exchange(peer)
+        peer.receive_at_startup()
+        exchange(peer, True)
+        peer.receive_at_startup()
+        assert peer.inspect().local.cash == 97
+        assert not peer.publish()
+
     # Offline, even identical trainer levels and catch counts can hide a fork.
-    balances = [100] * len(peers)
+    balances = [97] * len(peers)
     for i in [0, 1, 2] + [rng.randrange(3) for _ in range(15)]:
         peer = peers[i]
         delta = rng.randint(1, 30)
@@ -97,6 +112,7 @@ def exercise(root, seed):
     for i, peer in enumerate(peers):
         view = peer.inspect()
         assert view.conflict and len(view.heads) == 3
+        assert peer.receive_at_startup() is None
         assert view.local.cash == balances[i]
         assert sorted(h.cash for h in view.heads) == sorted(balances)
     # Explicitly prefer one line, including when it has less cash. Resurrect
@@ -110,6 +126,7 @@ def exercise(root, seed):
         view = peer.inspect()
         assert len(view.heads) == 1
         if peer is not p:
+            assert peer.receive_at_startup() is None  # resolution, not a continuation
             if rng.choice((True, False)):
                 accept(peer, view.heads[0].id, cancel=True)
                 assert peer.inspect() == view

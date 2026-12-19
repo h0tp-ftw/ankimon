@@ -49,6 +49,7 @@ def server(root):
 def run(root, url):
     from anki.collection import Collection
 
+    from Ankimon import save_import
     from Ankimon.pyobj.database_manager import AnkimonDB
     from Ankimon.save_sync import SyncStore
 
@@ -113,8 +114,24 @@ def run(root, url):
         assert len(list(peer.media.glob("_ankimon_*.bin"))) == 3
         assert [h.cash for h in peer.inspect().heads] == [101]
     assert len(b.inspect(history=True).older) == 3
+    # A decision is never a silent continuation. Explicitly adopt it,
+    # simulate a restart, and continue the resulting game on another client.
+    assert not a.receive_at_startup()
+    choice = a.inspect()
+    a.choose(choice, choice.heads[0].id)
+    delattr(sys, save_import._PROCESS_ATTRIBUTE)
+    assert save_import.commit_pending_import(a.target)
+    db = AnkimonDB(db_path=b.target)
+    db.set_config_value("trainer.cash", 41)
+    db.close()
+    assert b.publish()
+    sync(b)
+    sync(a)
+    assert a.receive_at_startup().cash == 41
+    assert a.inspect().local.digest == b.inspect().local.digest
+    assert not a.publish() and not a.receive_at_startup()
     print(
-        "Real Anki media: three clients, fork, resolution, archive and Check Media passed"
+        "Real Anki media: three clients, fork, resolution, archive, automatic handoff and Check Media passed"
     )
 
 
