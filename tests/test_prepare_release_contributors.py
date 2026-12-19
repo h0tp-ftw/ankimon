@@ -1,23 +1,19 @@
 """Unit tests for contributor acknowledgement in scripts/prepare_release.py.
 
-These cover the pure parsing helpers that let the release changelog credit
-people whose work reached ``main`` *without* a base=main PR — i.e. authors of
-PRs that targeted a feature/integration branch, and co-authors credited via
-``Co-authored-by:`` trailers. Those contributors are acknowledged (thank-you
-roll-call + auto-onboarded to .all-contributorsrc) but get no changelog
-line-item; only real base=main PRs become line-items.
+Everyone whose work reached main is thanked. An included PR gives its author
+full credit and each distinct co-author half credit for the thank-you order.
+Only the PR itself gets a changelog entry.
 """
 
 import pathlib
+import re
 import sys
+from unittest.mock import Mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 
 import prepare_release as pr  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
-
-RS = "\x1e"  # record separator prepare_release uses between commits
-
 
 # --- version validation + timezone-aware date compare (release-review fixes) ---
 
@@ -96,6 +92,8 @@ def test_bots_and_tools_are_skipped():
         "198982749+google-labs-jules[bot]@users.noreply.github.com",
         "noreply@anthropic.com",  # Claude co-author trailer
         "noreply@github.com",  # non-users.noreply address
+        "1+Copilot@users.noreply.github.com",
+        "dependabot@users.noreply.github.com",
     ]
     assert pr.logins_from_emails(emails) == set()
 
@@ -122,38 +120,73 @@ def test_dedup_is_case_insensitive_first_seen_wins():
 
 def test_parse_author_and_coauthor_trailers():
     log = (
-        f"{RS}141889580+h0tp-ftw@users.noreply.github.com\n"
+        "sha1\n141889580+h0tp-ftw@users.noreply.github.com\n"
         "feat: port a BRRRR feature\n"
         "\n"
         "Co-authored-by: Jupytrr <291307696+jupiterslegacy@users.noreply.github.com>\n"
         "Co-Authored-By: Hakimh2 <74561421+hakimh2@users.noreply.github.com>\n"
-        f"{RS}74561421+hakimh2@users.noreply.github.com\n"
-        "fix: a solo commit\n"
+        "Co-Authored-By: Hakimh2 <Hakimh2@users.noreply.github.com>\n"
+        "Co-authored-by: Copilot <Copilot@users.noreply.github.com>\n\0"
+        "sha2\n74561421+hakimh2@users.noreply.github.com\n"
+        "fix: a solo commit\n\0"
     )
-    logins = pr.logins_from_emails(pr.parse_contributor_emails(log))
-    # The co-author (jupiterslegacy) is the person a base=main PR query can't see.
+    logins, coauthors = pr.parse_commit_contributors(log)
     assert logins == {"h0tp-ftw", "jupiterslegacy", "hakimh2"}
+    assert coauthors == {"sha1": {"jupiterslegacy", "hakimh2"}}
 
 
 def test_coauthor_trailer_is_case_insensitive():
     log = (
-        f"{RS}1+author@users.noreply.github.com\n"
+        "sha1\n1+author@users.noreply.github.com\n"
         "subject\n\n"
         "co-authored-by: X <9+lowertrailer@users.noreply.github.com>\n"
     )
-    assert pr.logins_from_emails(pr.parse_contributor_emails(log)) == {
-        "author",
-        "lowertrailer",
-    }
+    logins, coauthors = pr.parse_commit_contributors(log)
+    assert logins == {"author", "lowertrailer"}
+    assert coauthors == {"sha1": {"lowertrailer"}}
 
 
 def test_empty_inputs():
-    assert pr.parse_contributor_emails("") == []
+    assert pr.parse_commit_contributors("") == (set(), {})
     assert pr.logins_from_emails([]) == set()
-    assert pr.fetch_commit_contributors(None) == set()
+    assert pr.fetch_commit_contributors(None) == (set(), {})
+    assert pr.coauthors_by_pr("owner/repo", [], {"sha": {"Amy"}}) == {}
 
 
-# --- thank-you roll-call ordering (#1137, #1153) ---
+def test_coauthors_match_squashes_and_commits_in_the_same_pr(monkeypatch):
+    prs = [{"number": 42, "merge_commit_sha": "merge"}]
+    log = (
+        "merge\nmain@users.noreply.github.com\n"
+        "Co-authored-by: Amy <Amy@users.noreply.github.com>\n\0"
+        "earlier\nbranch@users.noreply.github.com\n"
+        "Co-authored-by: Amy <Amy@users.noreply.github.com>\n"
+        "Co-authored-by: Ben <Ben@users.noreply.github.com>\n\0"
+        "other\nother@users.noreply.github.com\n\0"
+    )
+    monkeypatch.setattr(pr, "run_command", Mock(return_value=log))
+    everyone, commits = pr.fetch_commit_contributors("2.5")
+    assert everyone == {"main", "branch", "other", "Amy", "Ben"}
+    response = Mock()
+    response.json.return_value = [*prs, {"number": 99, "merge_commit_sha": "other"}]
+    get = Mock(return_value=response)
+    monkeypatch.setattr(pr.requests, "get", get)
+
+    assert pr.coauthors_by_pr("owner/repo", prs, commits) == {42: {"Amy", "Ben"}}
+    get.assert_called_once()
+    assert (
+        get.call_args.args[0]
+        == "https://api.github.com/repos/owner/repo/commits/earlier/pulls"
+    )
+
+
+def test_failed_commit_lookup_preserves_known_credits(monkeypatch):
+    prs = [{"number": 42, "merge_commit_sha": "merge"}]
+    commits = {"unknown": {"Ben"}, "merge": {"Amy"}}
+    monkeypatch.setattr(pr.requests, "get", Mock(side_effect=pr.requests.Timeout()))
+    assert pr.coauthors_by_pr("owner/repo", prs, commits) == {42: {"Amy"}}
+
+
+# --- thank-you roll-call ordering (#1137, #1153, #1156) ---
 
 
 def test_pr_points_use_case_sensitive_title_prefixes():
@@ -171,6 +204,16 @@ def test_pr_points_use_case_sensitive_title_prefixes():
         assert pr._pr_points(title) == 1, title
 
 
+def test_pr_credits_give_each_coauthor_half_without_diluting_the_author():
+    for title, full in [("MAJOR change", 5), ("CRIT fix", 3), ("Update", 1)]:
+        coauthors = ["Alice", "BOB", "bob", "Cal"]
+        assert pr._pr_credits(title, "alice", coauthors) == {
+            "alice": full,
+            "bob": full / 2,
+            "cal": full / 2,
+        }
+
+
 def test_order_contributors_most_points_first():
     counts = {"alice": 1, "bob": 3, "carol": 2}
     assert pr.order_contributors({"alice", "bob", "carol"}, counts) == [
@@ -186,9 +229,8 @@ def test_order_contributors_ties_are_case_insensitive_alphabetical():
 
 
 def test_order_contributors_branch_only_contributors_count_as_zero():
-    # Branch-only / co-author contributors have no base=main PRs, so they follow
-    # everyone with at least one PR.
-    counts = {"alice": 1}
+    # Even a regular PR's half-credit outranks a branch-only acknowledgement.
+    counts = {"alice": 0.5}
     assert pr.order_contributors({"alice", "Aaron"}, counts) == ["alice", "Aaron"]
 
 
@@ -201,30 +243,30 @@ def test_order_contributors_scotej_follows_points():
     ]
 
 
+def _pr(num, login, title="Regular PR", *labels):
+    return {
+        "number": num,
+        "title": title,
+        "user": {"login": login},
+        "labels": [{"name": n} for n in labels],
+    }
+
+
 def test_generate_changelogs_weights_only_the_thank_you_order(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-
-    def mk(num, login, title="Regular PR", *labels):
-        return {
-            "number": num,
-            "title": title,
-            "user": {"login": login},
-            "labels": [{"name": n} for n in labels],
-        }
-
     prs = [
-        mk(1, "scotej", "Improve the HUD", "enhancement"),
-        mk(2, "scotej", "Fix a typo", "bug"),
-        mk(3, "scotej"),
-        mk(4, "alice"),
-        mk(5, "Nut2026"),
-        mk(6, "Nut2026"),
-        mk(7, "zoe", "MAJOR: Improve Anki sync", "enhancement"),
-        mk(8, "bea", "CRIT: Fix the leaderboard", "bug"),
-        mk(9, "bea"),
+        _pr(1, "scotej", "Improve the HUD", "enhancement"),
+        _pr(2, "scotej", "Fix a typo", "bug"),
+        _pr(3, "scotej"),
+        _pr(4, "alice"),
+        _pr(5, "Nut2026"),
+        _pr(6, "Nut2026"),
+        _pr(7, "zoe", "MAJOR: Improve Anki sync", "enhancement"),
+        _pr(8, "bea", "CRIT: Fix the leaderboard", "bug"),
+        _pr(9, "bea"),
         # Ignored PRs don't count toward the ordering.
-        mk(10, "alice", "MAJOR: Ignored", "ignore-for-changelog"),
-        mk(11, "alice", "CRIT: Excluded", "exclude-from-changelog"),
+        _pr(10, "alice", "MAJOR: Ignored", "ignore-for-changelog"),
+        _pr(11, "alice", "CRIT: Excluded", "exclude-from-changelog"),
     ]
     nicknames = {"Nut2026": {"nickname": "Nuz"}}
     pr.generate_changelogs("9.9", prs, "", nicknames, extra_contributors={"branchy"})
@@ -243,3 +285,52 @@ def test_generate_changelogs_weights_only_the_thank_you_order(tmp_path, monkeypa
     assert text.count("CRIT: Fix the leaderboard") == 1
     assert "MAJOR: Ignored" not in text
     assert "CRIT: Excluded" not in text
+
+
+def test_coauthors_earn_half_per_included_pr(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    prs = [
+        _pr(1, "zoe", "MAJOR: sync", "enhancement"),
+        _pr(2, "bob", "CRIT: recovery", "bug"),
+        _pr(3, "Amy", "Regular PR"),
+        _pr(4, "bob", "MAJOR: Ignored", "ignore-for-changelog"),
+        _pr(5, "bob", "CRIT: Excluded", "exclude-from-changelog"),
+    ]
+    coauthors = {
+        1: {"amy", "Cal", "CAL", "ZOE"},
+        2: {"Dee", "amy"},
+        3: {"Eve", "BOB"},
+        4: {"Eve"},
+        5: {"Eve"},
+        99: {"Aaron"},
+    }
+    pr.generate_changelogs(
+        "9.9",
+        prs,
+        "",
+        {"Amy": {"nickname": "Amelia"}, "Cal": {"nickname": "Calvin"}},
+        extra_contributors={"Aaron", "AMY", "cal"},
+        coauthors=coauthors,
+    )
+
+    text = (tmp_path / "assets/changelogs/9.9.md").read_text(encoding="utf-8")
+    thank_you = next(
+        line for line in text.splitlines() if line.startswith("A huge thank you")
+    )
+    # Amy (1 + 2.5 + 1.5) ties Zoe (5), followed by Bob (3 + 0.5),
+    # Cal (2.5), Dee (1.5), Eve (0.5) and branch-only Aaron (0).
+    assert re.findall(r"\[@([\w-]+)\]", thank_you.lower()) == [
+        "amy",
+        "zoe",
+        "bob",
+        "cal",
+        "dee",
+        "eve",
+        "aaron",
+    ]
+    assert "[@Amy](https://github.com/Amy) (Amelia)" in thank_you
+    assert "[@Cal](https://github.com/Cal) (Calvin)" in thank_you
+    assert "3 merged pull requests with 1 enhancements and 1 bug fixes" in text
+    assert text.count("](https://github.com/h0tp-ftw/ankimon/pull/") == 3
+    assert "[@Eve]" not in text.split("Full changelog")[1]
