@@ -180,7 +180,9 @@ def _team_ids(settings):
 
 def _switch_to(main_pokemon, incoming_id, data, settings):
     """Make ``incoming_id`` the active Pokémon. Returns the record it was
-    loaded from, or None if the switch was refused (nothing changed).
+    loaded from, or None if the switch was refused: the active Pokémon is
+    unchanged, but the rest the incoming one earned on the bench stays
+    credited, with the cure it brings (credit_rest commits both first).
 
     Same contract as the Cycle Team hotkey (reviewer_ui.cycle_team_pokemon):
     save the outgoing Pokémon's HP, credit the incoming one's bench rest,

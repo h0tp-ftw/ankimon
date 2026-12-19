@@ -168,7 +168,10 @@ def credit_rest(db, pokemon_data, logger=None, settings=None):
     otherwise ``pokemon_data`` unchanged. A failure never blocks the load.
     With regeneration off (see ``regenerates``) the rest is settled unhealed.
     Rest that brings a wounded Pokemon to full HP also cures the lasting
-    status it took to the bench.
+    status it took to the bench. Both commit here, whether or not the load
+    that follows does: the rest was earned on the bench, and a wounded
+    Pokemon reaches full HP only once, so a cure held back for a refused
+    switch would be lost.
     """
     individual_id = pokemon_data.get("individual_id")
     if not individual_id:

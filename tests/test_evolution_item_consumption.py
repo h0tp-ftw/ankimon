@@ -990,9 +990,9 @@ def test_evolution_fully_heals_to_the_new_max_hp(item_name):
         assert evolved["battle_status"] == "fighting"
         # A benched Pokémon's lasting status is cured too, or switching it
         # back in would restore it (PR #1150 review).
-        sys.modules[
-            "Ankimon.pyobj.pokemon_obj"
-        ].cure_benched_status.assert_called_with("some-uuid")
+        sys.modules["Ankimon.pyobj.pokemon_obj"].cure_status.assert_called_with(
+            "some-uuid", None
+        )
     finally:
         patch.stopall()
 

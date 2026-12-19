@@ -111,6 +111,11 @@ def clear_session_statuses(active=None):
     """
     _benched_statuses.clear()
     _status_rest_since.clear()
+    _cure_active(active)
+
+
+def _cure_active(active):
+    """Cure ``active``'s live lasting status and the ongoing battle's copy."""
     if active is None or not is_lasting_status(getattr(active, "battle_status", None)):
         return
     active.battle_status = "fighting"
@@ -131,6 +136,19 @@ def cure_benched_status(individual_id):
     key = _bench_key(individual_id)
     _benched_statuses.pop(key, None)
     _status_rest_since.pop(key, None)
+
+
+def cure_status(individual_id, active=None):
+    """Cure ``individual_id``'s lasting status, wherever it is held.
+
+    Forgets its benched status and rest toward a cure and, when ``active``
+    (the live active Pokémon) is that individual, cures it and the ongoing
+    battle's copy too. A reload keeps the live status of the same individual,
+    so a cure committed elsewhere (evolution) must reach it here.
+    """
+    cure_benched_status(individual_id)
+    if active is not None and getattr(active, "individual_id", None) == individual_id:
+        _cure_active(active)
 
 
 def restart_status_rest(individual_id):

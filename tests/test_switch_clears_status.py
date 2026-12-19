@@ -269,6 +269,41 @@ def test_closing_the_profile_cures_the_active_pokemon_too(real, monkeypatch):
     assert "a" not in real.module._benched_statuses
 
 
+def test_evolving_cures_the_active_pokemon_and_its_battle(real, monkeypatch):
+    """Evolution's reload keeps the same individual's live status, so the
+    cure must reach the live Pokémon and the ongoing battle directly."""
+    import Ankimon.battle_loop as battle_loop
+
+    published = []
+    monkeypatch.setattr(battle_loop, "publish_active_status", published.append)
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "brn"
+    real.module.rest_lasting_status(main, 1000.0)
+
+    real.module.cure_status("a", main)
+
+    assert main.battle_status == "fighting"
+    assert published == [main]
+    assert not real.module._status_rest_since
+
+
+def test_evolving_a_benched_pokemon_leaves_the_active_one_alone(real, monkeypatch):
+    import Ankimon.battle_loop as battle_loop
+
+    published = []
+    monkeypatch.setattr(battle_loop, "publish_active_status", published.append)
+    main = real.PokemonObject(**_row("a"))
+    main.battle_status = "par"
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+    main.battle_status = "slp"
+
+    real.module.cure_status("a", main)
+
+    assert main.battle_status == "slp" and not published
+    main.update_stats(**_row("a"))
+    assert main.battle_status == "fighting"
+
+
 def test_restarting_rest_keeps_the_status_but_drops_its_clock(real):
     rest = real.module.rest_lasting_status
     main = real.PokemonObject(**_row("a"))
