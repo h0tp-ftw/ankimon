@@ -113,12 +113,13 @@ def check_reviewer_position(driver):
         mw.state = "review"
 
     driver.set_setting("gui.show_reviewer_popups", True)
-    check_overlay(driver, row)
+    pending_measurement = check_overlay(driver, row)
     driver.set_setting("gui.battle_log_position", "below")
     tooltipWithColour("End of session", "#F0B27A")
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     QApplication.processEvents()
     assert not card.findChildren(ReviewerMessages)
+    pending_measurement(80)  # Chromium may answer after the overlay was deleted.
     row = mw.findChild(ReviewerMessages)
     assert row.isVisible() and card.geometry().bottom() < row.geometry().top()
     assert row.viewport().rect().contains(row.findChild(BattleMessage).geometry())
@@ -163,25 +164,42 @@ def check_overlay(driver, row):
     assert driver.services.settings.get("gui.battle_log_position") == "below"
     settings.on_save()
     assert driver.services.settings.get("gui.battle_log_position") == "overlay"
+    measurements = []
+
+    def measure_hud(script, callback):
+        assert "battleLogInset" in script
+        measurements.append(callback)
+        callback(48)
+
+    card.evalWithCallback = measure_hud
+    card.zoomFactor = lambda: 1.25
     tooltipWithColour("Over the card", "#F0B27A")
     tooltipWithColour(" -5 HP ", "#F06060", x=200)
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    QApplication.processEvents()
+    QTest.qWait(100)  # Removing the old row resizes the webview.
     overlay = card.findChild(ReviewerMessages)
     assert overlay and overlay.isVisible()
     assert mw.mainLayout.count() == 2
     assert card.geometry() == card_rect
     assert mw.bottomWeb.geometry() == controls_rect
-    assert overlay.geometry().center() == card.rect().center()
+    assert overlay.geometry().center().x() == card.rect().center().x()
+    assert overlay.y() > card.height() // 2
+    bottom_gap = card.height() - overlay.geometry().bottom() - 1
+    assert len(measurements) == 1  # Both messages share one HUD measurement.
+    assert bottom_gap == 60 + 8
     assert overlay.width() < card.width()
     assert len(overlay.findChildren(BattleMessage)) == 2
     assert not _custom_labels(QApplication.instance())
 
     damage = overlay.columns[200].itemAt(0).widget()
     tooltipWithColour("A long turn log. " * 100, "#F0B27A")
+    QApplication.processEvents()
+    assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
     mw.resize(360, 240)
     QApplication.processEvents()
-    assert overlay.geometry().center() == card.rect().center()
+    measurements[0](100)  # Ignore a stale measurement for the previous size.
+    assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
+    assert overlay.geometry().center().x() == card.rect().center().x()
     assert card.rect().contains(overlay.geometry())
     assert overlay.verticalScrollBar().maximum() > 0
     assert overlay.viewport().rect().contains(damage.geometry())
@@ -192,6 +210,12 @@ def check_overlay(driver, row):
     QApplication.processEvents()
     assert list(overlay.columns) == [0]
     assert overlay.verticalScrollBar().maximum() == 0
+    mw.resize(1280, 800)
+    QTest.qWait(100)
+    assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
+    assert overlay.geometry().center().x() == card.rect().center().x()
+    measurements[-1](0)  # Hidden HUD
+    assert card.height() - overlay.geometry().bottom() - 1 == 8
 
     driver.set_setting("gui.reviewer_text_message_box_time", 0)
     tooltipWithColour("Expires immediately", "#F06060", x=-200)
@@ -206,6 +230,7 @@ def check_overlay(driver, row):
     assert overlay.columns[0].count() == 1
     assert not _custom_labels(QApplication.instance())
     driver.set_setting("gui.reviewer_text_message_box", True)
+    return measurements[-1]
 
 
 def main() -> int:

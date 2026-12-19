@@ -11,6 +11,8 @@ from aqt.qt import (
     QWidget,
 )
 
+from ..utils import is_alive
+
 
 class BattleMessage(QLabel):
     def __init__(self):
@@ -27,7 +29,7 @@ class BattleMessage(QLabel):
 
 
 class ReviewerMessages(QScrollArea):
-    """Timed messages in a row below the card or centered over the card."""
+    """Timed messages below the card or floating just above the reviewer HUD."""
 
     def __init__(self, parent, *, overlay=False):
         super().__init__(parent)
@@ -46,6 +48,12 @@ class ReviewerMessages(QScrollArea):
         if overlay:
             self.viewport().setAutoFillBackground(False)
             content.setAutoFillBackground(False)
+            # Start at the usual HP row until the first measurement arrives.
+            # Coalesce a turn's attack, damage and reward labels into one read.
+            self._hud_height = 75
+            self._measure = QTimer(self)
+            self._measure.setSingleShot(True)
+            self._measure.timeout.connect(self._measure_hud)
         self.columns = {}
         parent.installEventFilter(self)
 
@@ -99,10 +107,14 @@ class ReviewerMessages(QScrollArea):
             and watched is self.parentWidget()
             and self.columns
         ):
-            self._fit_content()
+            # Keep the last inset while dragging. Chromium lays out its
+            # viewport after the Qt resize, so recheck when the drag settles.
+            self._fit_content(measure=False)
+            if self.overlay:
+                self._measure.start(40)
         return super().eventFilter(watched, event)
 
-    def _fit_content(self):
+    def _fit_content(self, *, measure=True):
         parent = self.parentWidget()
         # Only the below-card row takes space away from the card. Give floating
         # messages more room before scrolling, especially on short windows.
@@ -120,10 +132,44 @@ class ReviewerMessages(QScrollArea):
         height = self.row.heightForWidth(max(1, width))
         height = min(max(height, self.row.minimumSize().height()), max_height)
         if self.overlay:
+            # Grow upward, then scroll. Even if the HUD fills a very short
+            # card, keep at least one line and its padding readable.
+            bottom = parent.height() - self._hud_height - 8
+            height = min(height, max(self.fontMetrics().height() + 4, bottom))
             self.setFixedSize(width, height)
-            self.move(parent.rect().center() - self.rect().center())
+            x = parent.rect().center().x() - self.rect().center().x()
+            self.move(x, max(0, bottom - height))
+            if measure:
+                self._measure.start(0)
         else:
             self.setFixedHeight(height)
+
+    def _measure_hud(self):
+        card = self.parentWidget()
+        if not self.columns or not hasattr(card, "evalWithCallback"):
+            return
+
+        # Use CSS pixels and the webview zoom. During a resize the viewport
+        # can still have its old height, so don't scale by the card height.
+        size = card.size()
+        width = self.width()
+        zoom = card.zoomFactor()
+
+        def measured(inset):
+            if not is_alive(self) or not self.columns:
+                return
+            if card.size() != size or self.width() != width:
+                return  # A resize has already queued a new measurement.
+            if isinstance(inset, (int, float)) and 0 <= inset <= size.height() / zoom:
+                hud_height = round(inset * zoom)
+                if hud_height != self._hud_height:
+                    self._hud_height = hud_height
+                    self._fit_content(measure=False)
+
+        card.evalWithCallback(
+            f"window.__ankimonHud?.battleLogInset?.({width / zoom})",
+            measured,
+        )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
