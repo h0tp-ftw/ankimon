@@ -205,7 +205,8 @@ Please adhere to the following rules when developing features or fixing bugs:
 - **No Direct Pushes**: Every change must go through a Pull Request, even small ones.
 - **External PRs**: For external contributors, if `maintainerCanModify` is set to true, maintainers may push adapted code directly to the branch before merging to ensure credit is given.
 - **Contributor Profile**: If this is your first contribution, please add/update your profile in `.all-contributorsrc` in the root of the repository as part of your PR. You can specify a custom `"nickname"` and your `"discord_id"` (optional, if you'd like to be pinged on the Discord server when your contribution is released).
-- **Release credits** rank contributors by points earned in that release. Each PR in the changelog earns its author 5 points if its title starts with `MAJOR`, 3 if it starts with `CRIT`, and 1 otherwise. These prefixes are case-sensitive and include longer words such as `CRITICAL`. Points only affect the order of the thank-you list.
+- **Release credits** determine the order of the thank-you list. Each PR in the changelog earns its author 5 points if its title starts with `MAJOR`, 3 if it starts with `CRIT`, and 1 otherwise. These prefixes are case-sensitive and include longer words such as `CRITICAL`.
+- **Co-authors** each earn half the PR's value (2.5, 1.5 or 0.5 points) once per PR. The author keeps full credit. To credit a co-author, add a `Co-authored-by: Name <12345+login@users.noreply.github.com>` trailer to a commit using their GitHub noreply address.
 - **Commit Messages**: Reference the original issue or PR number in commit messages, e.g., `fix: nickname bug (#361)`.
 
 ---
