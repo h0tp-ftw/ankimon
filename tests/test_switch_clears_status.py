@@ -265,7 +265,7 @@ def test_restarting_rest_keeps_the_status_but_drops_its_clock(real):
 
 def test_rest_that_heals_to_full_marks_the_record_cured(real):
     """Reloading the active Pokemon keeps its live status unless the record
-    names one, so the cure has to be in the record."""
+    marks a cure, so the cure has to be in the record."""
     from Ankimon.functions.hp_recovery import credit_rest
 
     class RestDB:
@@ -278,9 +278,48 @@ def test_rest_that_heals_to_full_marks_the_record_cured(real):
     main = real.PokemonObject(**_row("a"))
     main.battle_status = "psn"
     rested = credit_rest(RestDB(), _row("a"))
-    assert rested["battle_status"] == "fighting"
-    main.update_stats(**rested)  # same individual: a live reload
+    assert rested[real.module.REST_CURED_KEY] is True
+    # same individual: a live reload
+    main.update_stats(**real.module.with_session_status(rested))
     assert main.battle_status == "fighting"
+
+
+def test_a_preview_load_benches_nothing(real):
+    """Smart Battle previews each team member on a copy of the active Pokemon.
+    A preview that keeps the active Pokemon out must not touch its session
+    status or its rest toward a cure (Natural Cure would wipe that clock)."""
+    rest = real.module.rest_lasting_status
+    main = real.PokemonObject(**{**_row("blissey"), "ability": "Natural Cure"})
+    main.battle_status = "psn"
+    rest(main, 1000.0)
+
+    candidate = copy.copy(main)
+    candidate.update_stats(bench=False, **_row("b", name="Eevee", pokedex_id=133))
+
+    assert "blissey" in real.module._status_rest_since
+    assert "blissey" not in real.module._benched_statuses
+    assert main.battle_status == "psn"
+
+    # Committing the switch is what benches it.
+    real.module.bench_outgoing(main)
+    assert "blissey" not in real.module._status_rest_since
+
+
+def test_a_stale_saved_status_does_not_cure_a_benched_one(real):
+    """Evolution saves battle_status="fighting" into the row. A later poison
+    goes to the bench with the Pokemon and must come back with it, even though
+    the row still holds that old healthy marker."""
+    evolved_row = {**_row("a"), "battle_status": "fighting"}
+    main = real.PokemonObject(**evolved_row)
+    main.battle_status = "psn"
+    main.update_stats(**_row("b", name="Eevee", pokedex_id=133))
+
+    main.update_stats(**real.module.with_session_status(evolved_row))
+    assert main.battle_status == "psn"
+
+    # The same holds for a live reload of the active Pokemon.
+    main.update_stats(**real.module.with_session_status(evolved_row))
+    assert main.battle_status == "psn"
 
 
 @pytest.mark.parametrize(

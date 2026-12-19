@@ -80,6 +80,25 @@ def bench_outgoing(pokemon):
     )
 
 
+# Set by credit_rest on a record whose rest has just cured its status.
+REST_CURED_KEY = "rest_cured"
+
+
+def with_session_status(record):
+    """``record`` without the status a saved row may hold.
+
+    A save keeps no lasting status, and the "fighting" an old evolution or
+    trade left in a row is stale: the session's own status (the live one, or
+    the one benched with the Pokémon) is the true one. Only a cure that rest
+    has just credited (``REST_CURED_KEY``, set by credit_rest) is applied.
+    """
+    record = dict(record)
+    record.pop("battle_status", None)
+    if record.pop(REST_CURED_KEY, False):
+        record["battle_status"] = "fighting"
+    return record
+
+
 def clear_session_statuses():
     """Forget every benched status and rest clock (the profile is closing).
 
@@ -746,8 +765,13 @@ class PokemonObject:
 
         return max(0, min(hp_value, maximum))
 
-    def update_stats(self, **kwargs):
-        """Update the attributes of the Pokémon object with keyword arguments."""
+    def update_stats(self, *, bench=True, **kwargs):
+        """Update the attributes of the Pokémon object with keyword arguments.
+
+        Loading another individual sends this one's lasting status to the
+        bench. Pass ``bench=False`` for a preview or for a copy that may never
+        be committed: the caller then calls bench_outgoing() once it commits.
+        """
         # Switching a copied or shared live object loads a complete individual.
         # A legacy row with no move-use counter must clear the outgoing value.
         if "individual_id" in kwargs or "evo_condition" in kwargs:
@@ -759,7 +783,8 @@ class PokemonObject:
         # take over the outgoing one's poison, confusion or boosts.
         outgoing_id = getattr(self, "individual_id", None)
         if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
-            bench_outgoing(self)
+            if bench:
+                bench_outgoing(self)
             if "battle_status" not in kwargs:
                 # Read, not taken: the auto-switch loads candidates it may not
                 # switch to. An entry is rewritten whenever its Pokémon leaves.

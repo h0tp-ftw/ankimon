@@ -184,12 +184,16 @@ def credit_rest(db, pokemon_data, logger=None, settings=None):
                 if gained.get(str(individual_id), 0) > 0 and not _is_clock(
                     rested.get("hp_regen_at")
                 ):
-                    from ..pyobj.pokemon_obj import cure_benched_status
+                    from ..pyobj.pokemon_obj import (
+                        REST_CURED_KEY,
+                        cure_benched_status,
+                    )
 
                     cure_benched_status(individual_id)
                     # Say so in the record too: reloading the active Pokémon
-                    # keeps its live status unless the record names one.
-                    rested["battle_status"] = "fighting"
+                    # keeps its live status unless the record marks a cure
+                    # (see pokemon_obj.with_session_status).
+                    rested[REST_CURED_KEY] = True
                 return rested
     except Exception as exc:
         if logger is not None:
