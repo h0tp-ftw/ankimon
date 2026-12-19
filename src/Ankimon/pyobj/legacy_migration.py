@@ -26,6 +26,33 @@ _CHECKPOINT_VERSION = 2
 _LEGACY_INDIVIDUAL_ID = "_legacy_individual_id"
 
 
+def _species_only_id(value):
+    """Recognize bare species names and dex numbers without guessing a form."""
+    from ..functions.pokedex_functions import (
+        _load_pokedex_cache,
+        _load_pokedex_id_index,
+    )
+
+    if isinstance(value, str):
+        value = value.strip()
+        if value.isdecimal():
+            # Avoid integer conversion limits on oversized corrupt strings.
+            digits = value.lstrip("0")
+            if not digits or len(digits) > 5:
+                return None
+            value = int(digits)
+    if type(value) is int and value > 0:
+        key = _load_pokedex_id_index().get(value)
+    elif isinstance(value, str):
+        # search_pokedex also strips unknown form suffixes. Only accept an
+        # exact normalized key here so damaged records still block archiving.
+        key = canonical_pokemon_name(value).translate(str.maketrans("", "", "'.:"))
+    else:
+        return None
+    # The catalogue maps alternate form IDs to their base species for the dex.
+    return _load_pokedex_cache().get(key, {}).get("species_id")
+
+
 class LegacyMigration:
     """Import each source durably; mark completion only after read-back checks.
 
@@ -46,6 +73,7 @@ class LegacyMigration:
                 "pokemon",
                 "pokemon_expected",
                 "pokemon_failed",
+                "pokemon_skipped",
                 "main",
                 "items",
                 "badges",
@@ -57,15 +85,16 @@ class LegacyMigration:
         )
         self.expected_pokemon = {}
         self.collection = []
+        self.species_only = []
         self.main_candidate = None
         self.duplicate_ids = set()
         self.percent = 0
         self.collection_snapshots = {}
 
-    def report(self, percent, message):
+    def report(self, percent, message, *, level="info"):
         self.check_cancelled()
         self.percent = percent
-        self.db._log("info", message)
+        self.db._log(level, message)
         if self.progress:
             self.progress(percent, message)
         self.check_cancelled()
@@ -332,6 +361,12 @@ class LegacyMigration:
         for index, original in enumerate(entries):
             self.check_cancelled()
             if not isinstance(original, dict):
+                species_id = _species_only_id(original)
+                if species_id is not None:
+                    # Keep original indices for deterministic identities and
+                    # checkpoints, even when an earlier entry has no stats.
+                    self.species_only.append(species_id)
+                    continue
                 self.stats["pokemon_failed"] += 1
                 self.error(
                     f"mypokemon.json: entry {index + 1} is not a Pokemon object; failed to import"
@@ -761,6 +796,7 @@ class LegacyMigration:
                 "version": _CHECKPOINT_VERSION,
                 "duplicate_ids": sorted(self.duplicate_ids),
                 "records": self.collection,
+                "species_only": self.species_only,
             },
         )
 
@@ -787,6 +823,12 @@ class LegacyMigration:
         assigned = [candidate["individual_id"] for candidate in candidates]
         if len(assigned) != len(set(assigned)):
             raise ValueError("migration collection checkpoint reuses an assigned ID")
+        species_only = payload.get("species_only", [])
+        if not isinstance(species_only, list) or not all(
+            type(value) is int and value > 0 for value in species_only
+        ):
+            raise ValueError("migration collection checkpoint has invalid species IDs")
+        self.species_only = species_only
         self.duplicate_ids = set(duplicate_ids)
         self.collection = candidates
 
@@ -917,6 +959,17 @@ class LegacyMigration:
                     f"{self.stats['pokemon_failed']} failed",
                 )
 
+            if self.species_only:
+                skipped = len(self.species_only)
+                self.stats["pokemon_skipped"] = skipped
+                self.report(
+                    50,
+                    f"Warning: skipped {skipped} collection "
+                    f"{'entry' if skipped == 1 else 'entries'} in mypokemon.json "
+                    "with only a species name or number.",
+                    level="warning",
+                )
+
             if main_checkpoint:
                 if self.main_candidate is not None and isinstance(
                     self.db.get_pokemon(self.main_candidate["individual_id"]), dict
@@ -971,6 +1024,14 @@ class LegacyMigration:
             self.verify_collection()
             if self.stats.get("errors"):
                 return self.stats
+            # Legacy settings can replace the dex lists, so merge these
+            # species only after importing settings, including on Retry.
+            if self.species_only:
+                species = set(self.species_only)
+                self.db.mark_many_as_caught(species)
+                verified = self.db.get_caught_ids() & self.db.get_seen_ids()
+                if not species.issubset(verified):
+                    raise ValueError("Species-only entries failed Pokedex verification")
             self.report(95, "All migrated data verified.")
             self.validate_sources()
             self.verify_collection()

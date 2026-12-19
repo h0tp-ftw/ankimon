@@ -92,6 +92,7 @@ class MigrationDialog(QDialog):
 
         # Status label
         self.status_label = QLabel("Click 'Start Migration' to begin.")
+        self.status_label.setWordWrap(True)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status_label)
 
@@ -195,7 +196,17 @@ class MigrationDialog(QDialog):
             self.cancel_button.setEnabled(False)
             self._update_progress(96, "Backing up old JSON files...")
             self._cleanup_json_files()
-            self._update_progress(100, "🎉 Migration complete!")
+            skipped = stats.get("pokemon_skipped", 0)
+            if skipped:
+                noun = "entry" if skipped == 1 else "entries"
+                self._update_progress(
+                    100,
+                    "Migration complete with a warning.\n"
+                    f"Added {skipped} {noun} to the Pokédex only because "
+                    "the save lacked individual stats.",
+                )
+            else:
+                self._update_progress(100, "🎉 Migration complete!")
             self.migration_successful = True
             self.start_button.hide()
             self.cancel_button.hide()

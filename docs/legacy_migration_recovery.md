@@ -4,6 +4,14 @@ Retry preserves imported identities, later gameplay changes, and intentional
 releases. It is safe to retry the **same source files** after a transient write
 failure or cancellation.
 
+A bare species name or Pokédex number in `mypokemon.json` can identify a
+species without identifying an individual Pokémon (#1117). Migration records
+recognized species as caught and seen and warns how many entries lacked the
+stats needed for the collection. It verifies the Pokédex update before
+archiving the original JSON under `user_files/json/`. Unknown names, invalid
+numbers and unresolved team members still stop migration and leave the
+original files in place.
+
 Once a source has been read for import, its SHA-256 fingerprint is stored before
 any records can be written. Changing or removing that source makes migration
 stop with an explicit reconciliation error. This includes removing a malformed
