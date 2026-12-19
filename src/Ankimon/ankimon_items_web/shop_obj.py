@@ -318,9 +318,7 @@ class SettingsBridge(QObject):
         explicit_overrides = None
         if isinstance(payload, dict) and isinstance(payload.get("values"), dict):
             explicit_overrides = set(payload.get("explicit_hud_overrides") or ())
-            explicit_overrides.update(
-                payload.get("explicit_gif_overrides") or ()
-            )
+            explicit_overrides.update(payload.get("explicit_gif_overrides") or ())
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
 
@@ -1134,8 +1132,7 @@ class MobileBridge(QObject):
             )
             sprite_format = (
                 "gif"
-                if not settings_obj
-                or settings_obj.get("gui.gif_in_collection", True)
+                if not settings_obj or settings_obj.get("gui.gif_in_collection", True)
                 else "png"
             )
             from ..functions.sprite_functions import get_relative_sprite_path
@@ -2899,8 +2896,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if (item_name == "shiny-charm"):
-            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
+        if item_name == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         item_type = item.get("item_type") or ("TM" if item.get("is_tm") else None)
@@ -3153,8 +3153,11 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
-        if (item_name == "shiny-charm"):
-            return {"ok": False, "message": "The Shiny Charm works automatically in your bag."}
+        if item_name == "shiny-charm":
+            return {
+                "ok": False,
+                "message": "The Shiny Charm works automatically in your bag.",
+            }
         if self.item_window is None:
             return {"ok": False, "message": "Item bag service unavailable."}
         if not individual_id:
@@ -3446,8 +3449,7 @@ class AnkimonItemsWeb(QDialog):
             explicit_overrides = {
                 key
                 for key in payload
-                if key in HUD_TOGGLE_AUTO_SYNC_KEYS
-                or key in GIF_TOGGLE_AUTO_SYNC_KEYS
+                if key in HUD_TOGGLE_AUTO_SYNC_KEYS or key in GIF_TOGGLE_AUTO_SYNC_KEYS
             }
         elif isinstance(explicit_overrides, (list, tuple, set)):
             explicit_overrides = {
