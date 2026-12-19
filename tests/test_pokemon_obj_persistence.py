@@ -136,9 +136,7 @@ def _make_pokemon(PokemonObject, **overrides):
 
 def test_evo_condition_round_trips_in_record_data():
     _services, _AnkimonDB, PokemonObject = _load_seam_and_pokemon_obj()
-    stantler = _make_pokemon(
-        PokemonObject, name="stantler", id=234, evo_condition=19
-    )
+    stantler = _make_pokemon(PokemonObject, name="stantler", id=234, evo_condition=19)
 
     record = stantler.to_dict()
     assert record["evo_condition"] == 19
@@ -679,9 +677,7 @@ def test_update_main_pokemon_replaces_stale_evolution_count(stored_count):
     if stored_count is not None:
         record["evo_condition"] = stored_count
 
-    ump, services, _calls = _load_update_main_pokemon(
-        record, name_lookup="stantler"
-    )
+    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="stantler")
     PokemonObject = sys.modules["Ankimon.pyobj.pokemon_obj"].PokemonObject
     main_pokemon = _make_pokemon(
         PokemonObject,
@@ -749,7 +745,7 @@ def test_update_main_pokemon_preserves_zero_hp():
         services.reset()
 
 
-def test_legacy_json_hp_is_normalized_before_database_save(tmp_path):
+def test_legacy_json_hp_is_normalized_without_writing_before_migration(tmp_path):
     record = {
         "id": 25,
         "name": "pikachu",
@@ -773,7 +769,8 @@ def test_legacy_json_hp_is_normalized_before_database_save(tmp_path):
         assert is_empty is False
         assert pokemon.hp == pokemon.max_hp
         assert pokemon.current_hp == pokemon.max_hp
-        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        calls["db"].save_main_pokemon.assert_not_called()
+        saved = pokemon.to_dict()
         assert saved["current_hp"] == pokemon.max_hp
         assert "hp" not in saved
     finally:
@@ -803,7 +800,8 @@ def test_legacy_json_malformed_current_hp_falls_back_to_legacy_hp(tmp_path):
 
         assert is_empty is False
         assert pokemon.hp == pokemon.current_hp == 7
-        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        calls["db"].save_main_pokemon.assert_not_called()
+        saved = pokemon.to_dict()
         assert saved["current_hp"] == 7
         assert "hp" not in saved
     finally:
@@ -811,7 +809,14 @@ def test_legacy_json_malformed_current_hp_falls_back_to_legacy_hp(tmp_path):
 
 
 def test_update_main_pokemon_preserves_saved_base_stats_on_pokedex_miss():
-    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    stored_base_stats = {
+        "hp": 90,
+        "atk": 106,
+        "def": 86,
+        "spa": 55,
+        "spd": 65,
+        "spe": 70,
+    }
     record = {
         "id": 20108,
         "name": "angrysun",
@@ -821,7 +826,9 @@ def test_update_main_pokemon_preserves_saved_base_stats_on_pokedex_miss():
         "iv": {"hp": 28, "atk": 0, "def": 1, "spa": 11, "spd": 27, "spe": 11},
         "current_hp": 161,
     }
-    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
     # Simulate search_pokedex returning [] when species is absent from pokedex.json
     ump.search_pokedex = lambda name, var: []
     try:
@@ -845,7 +852,9 @@ def test_update_main_pokemon_drops_corrupt_base_stats_on_pokedex_miss():
         "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
         "current_hp": 20,
     }
-    ump, services, _calls = _load_update_main_pokemon(record, name_lookup="Pokémon not found")
+    ump, services, _calls = _load_update_main_pokemon(
+        record, name_lookup="Pokémon not found"
+    )
     ump.search_pokedex = lambda name, var: []
     try:
         pokemon, is_empty = ump.update_main_pokemon()
@@ -927,7 +936,14 @@ def test_update_main_pokemon_existing_instance_resets_corrupt_base_stats():
 
 
 def test_legacy_json_preserves_saved_stats_on_pokedex_miss(tmp_path):
-    stored_base_stats = {"hp": 90, "atk": 106, "def": 86, "spa": 55, "spd": 65, "spe": 70}
+    stored_base_stats = {
+        "hp": 90,
+        "atk": 106,
+        "def": 86,
+        "spa": 55,
+        "spd": 65,
+        "spe": 70,
+    }
     record = {
         "id": 20108,
         "name": "angrysun",
@@ -953,7 +969,8 @@ def test_legacy_json_preserves_saved_stats_on_pokedex_miss(tmp_path):
         assert pokemon.base_stats == stored_base_stats
         assert pokemon.max_hp == 161
         assert pokemon.current_hp == 161
-        saved = calls["db"].save_main_pokemon.call_args.args[0]
+        calls["db"].save_main_pokemon.assert_not_called()
+        saved = pokemon.to_dict()
         assert saved["base_stats"] == stored_base_stats
     finally:
         services.reset()

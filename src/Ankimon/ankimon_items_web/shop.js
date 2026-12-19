@@ -17,6 +17,7 @@
         tm: 'TM',
         heal: 'Heal',
         pokeball: 'Ball',
+        escape: 'Escape',
         evolution: 'Evolution',
         fossil: 'Fossil',
         ev: 'EV Training',
@@ -601,7 +602,7 @@
 
         const ownedQty = item.owned_quantity || 0;
         // TMs and the Shiny Charm can only be bought once.
-        const alreadyOwned = ownedQty > 0 && (item.is_tm || item.name === 'shiny-charm');
+        const alreadyOwned = ownedQty > 0 && (item.is_tm || item.name.toLowerCase() === 'shiny-charm');
         const unaffordable = state.data.cash < (item.price || 0);
 
         if (item.in_shop) {
@@ -642,11 +643,12 @@
     }
 
     function useLabelFor(item) {
-        if (item.name === 'fresh-start-mochi') return 'Reset EVs';
-        if (item.name === 'shiny-charm') return 'Passive (Key Item)';
+        if (item.name.toLowerCase() === 'fresh-start-mochi') return 'Reset EVs';
+        if (item.name.toLowerCase() === 'shiny-charm') return 'Passive (Key Item)';
         switch (item.category) {
             case 'heal': return 'Use on Active Pokémon';
             case 'fossil': return 'Revive Fossil';
+            case 'escape': return 'Escape from Battle';
             case 'pokeball': return 'Throw at Wild Pokémon';
             case 'evolution': return 'Evolve a Pokémon';
             case 'ev': return 'Train Active Pokémon';
@@ -705,9 +707,8 @@
         // Evolution items and held items need a Pokémon target — open the
         // in-shell picker instead of calling useItem (which would trigger
         // the legacy QInputDialog in Python).
-        if ( item.name !== 'shiny-charm' &&
-            (item.category === 'evolution' || item.category === 'other') 
-            ){
+        if (item.name.toLowerCase() !== 'shiny-charm' &&
+            (item.category === 'evolution' || item.category === 'other')) {
             openPicker(item);
             return;
         }

@@ -87,6 +87,7 @@ class LegacyMigration:
             self.pin_source(key, None)
             return
         self.report(percent, label)
+        errors_before = len(self.stats.get("errors", ()))
         try:
             contents = path.read_bytes()
             data = json.loads(contents.decode("utf-8"))
@@ -101,6 +102,9 @@ class LegacyMigration:
             # uncommitted batch (e.g. items), never an earlier source's records.
             self.db._get_connection().rollback()
             self.error(f"{path.name}: {exc}")
+        # Collection failures may be reported per row without raising.
+        if len(self.stats.get("errors", ())) > errors_before:
+            self.stats.setdefault("failed_sources", []).append(path.name)
 
     def pin_source(self, key, fingerprint):
         checkpoint = "migration_source:" + key

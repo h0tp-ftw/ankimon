@@ -54,6 +54,7 @@ DEFAULT_CONFIG = {
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
+    "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,

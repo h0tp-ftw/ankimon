@@ -26,6 +26,7 @@ from .pokedex_functions import (
     _load_moves_cache,
     evolution_rows_for_evolved_species,
     filter_gender_split_forms,
+    filter_nature_split_forms,
     gender_allows_evolution,
     pokemon_evolves_from_id,
     return_name_for_id,
@@ -645,6 +646,15 @@ def _known_move_types(pokemon: Any) -> frozenset:
 _GENDER_LABELS = {1: "Female", 2: "Male"}
 
 
+def _pokemon_attr(pokemon: Any, field: str) -> Any:
+    """Return a raw attribute from a Pokémon dict or object, or ``None``."""
+    if pokemon is None:
+        return None
+    if isinstance(pokemon, dict):
+        return pokemon.get(field)
+    return getattr(pokemon, field, None)
+
+
 def _pokemon_gender(pokemon: Any) -> Any:
     """Return the raw ``gender`` of a Pokémon dict/object, or ``None``.
 
@@ -652,11 +662,7 @@ def _pokemon_gender(pokemon: Any) -> Any:
     straight to :func:`_csv_gender_id`, which is what decides whether it is
     recognised ("M"/"F") or degrades to "no gate".
     """
-    if pokemon is None:
-        return None
-    if isinstance(pokemon, dict):
-        return pokemon.get("gender")
-    return getattr(pokemon, "gender", None)
+    return _pokemon_attr(pokemon, "gender")
 
 
 def _level_gender_gate(evo_id: int, caller_gender_id: Optional[int]) -> bool:
@@ -1185,19 +1191,18 @@ def _level_readiness(
     if gendered:
         level_evos = tuple(gendered)
 
-    # Second gender source, for splits pokemon_evolution.csv cannot express as
-    # gendered rows: veekun models Espurr -> Meowstic/Meowstic-F and Lechonk ->
-    # Oinkologne/Oinkologne-F as FORMS of one species, so neither carries a
-    # gender_id and the gate above sees no split — leaving the lowest-evo_id
-    # tie-break to hand every Espurr the male Meowstic. pokedex.json does carry
-    # it, on each evolved form's own `gender`. Narrows siblings only (see
-    # filter_gender_split_forms), so it can never empty the candidate list and
-    # `gender_ok` below stays driven by the CSV gate alone.
-    split = set(
-        filter_gender_split_forms([e.evo_id for e in level_evos], pokemon_gender)
-    )
-    if split:
-        level_evos = tuple(e for e in level_evos if e.evo_id in split)
+    # Second gender/nature sources for form splits pokemon_evolution.csv
+    # cannot express as separate gated rows (Espurr -> Meowstic/Meowstic-F,
+    # Lechonk -> Oinkologne/Oinkologne-F, Toxel -> Toxtricity Amped/Low-Key).
+    # Narrows siblings only; never empties the candidate list.
+    pokemon_nature = _pokemon_attr(pokemon, "nature")
+    for splitter, value in (
+        (filter_gender_split_forms, pokemon_gender),
+        (filter_nature_split_forms, pokemon_nature),
+    ):
+        split = set(splitter([e.evo_id for e in level_evos], value))
+        if split:
+            level_evos = tuple(e for e in level_evos if e.evo_id in split)
 
     # Among the surviving targets prefer one eligible right now (its time matches
     # or it has no time requirement); an explicit-time row beats a blank-time one.

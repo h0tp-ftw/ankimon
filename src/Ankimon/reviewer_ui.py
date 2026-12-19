@@ -284,6 +284,22 @@ def flee_menu_function():
     if enemy_pokemon.hp < 1:
         tooltip(translate("flee_enemy_fainted"))
         return
+    if not getattr(ankimon_tracker_obj, "flee_requested", False):
+        from .functions.battle_abilities import traps_player
+        from .localized_text import ability_name
+
+        if traps_player(
+            enemy_pokemon, getattr(services, "main_pokemon", None) or main_pokemon
+        ):
+            name = getattr(enemy_pokemon, "display_name", None) or enemy_pokemon.name
+            tooltip(
+                translate(
+                    "flee_trapped",
+                    pokemon_name=name,
+                    ability=ability_name("shadowtag", "Shadow Tag"),
+                )
+            )
+            return
     ankimon_tracker_obj.flee_requested = not getattr(
         ankimon_tracker_obj, "flee_requested", False
     )

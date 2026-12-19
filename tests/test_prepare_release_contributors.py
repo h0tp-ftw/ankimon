@@ -28,13 +28,25 @@ def test_version_regex_accepts_valid_incl_v_prefix():
 
 
 def test_version_regex_rejects_malformed_and_traversal():
-    for v in ("", "sprites", "../etc/passwd", "2.03; rm -rf /", "v", "2.03-e", "2.0-EE"):
+    for v in (
+        "",
+        "sprites",
+        "../etc/passwd",
+        "2.03; rm -rf /",
+        "v",
+        "2.03-e",
+        "2.0-EE",
+    ):
         assert not pr._VERSION_RE.match(v), v
 
 
 def test_iso_to_utc_normalizes_z_and_offsets():
-    assert pr._iso_to_utc("2026-07-05T12:00:00Z") == pr._iso_to_utc("2026-07-05T12:00:00+00:00")
-    assert pr._iso_to_utc("2026-07-05T12:00:00+02:00") == datetime(2026, 7, 5, 10, 0, tzinfo=timezone.utc)
+    assert pr._iso_to_utc("2026-07-05T12:00:00Z") == pr._iso_to_utc(
+        "2026-07-05T12:00:00+00:00"
+    )
+    assert pr._iso_to_utc("2026-07-05T12:00:00+02:00") == datetime(
+        2026, 7, 5, 10, 0, tzinfo=timezone.utc
+    )
 
 
 def test_iso_to_utc_empty_and_invalid_are_none():
@@ -47,16 +59,18 @@ def test_iso_to_utc_fixes_cross_timezone_ordering():
     # The exact bug: git '%cI' emits a local offset, the API emits UTC 'Z'. A PR
     # merged AFTER the tag can sort BEFORE it as raw strings; as UTC datetimes it
     # orders correctly, so the PR is no longer wrongly skipped.
-    tag_local = "2026-07-05T14:00:00+02:00"   # == 12:00 UTC
-    merged_api = "2026-07-05T13:00:00Z"       # 13:00 UTC — genuinely later
-    assert merged_api < tag_local                                 # raw-string compare is WRONG
-    assert pr._iso_to_utc(merged_api) > pr._iso_to_utc(tag_local)  # datetime compare is RIGHT
+    tag_local = "2026-07-05T14:00:00+02:00"  # == 12:00 UTC
+    merged_api = "2026-07-05T13:00:00Z"  # 13:00 UTC — genuinely later
+    assert merged_api < tag_local  # raw-string compare is WRONG
+    assert pr._iso_to_utc(merged_api) > pr._iso_to_utc(
+        tag_local
+    )  # datetime compare is RIGHT
 
 
 def test_login_from_id_prefixed_noreply():
-    assert pr.logins_from_emails(
-        ["74561421+hakimh2@users.noreply.github.com"]
-    ) == {"hakimh2"}
+    assert pr.logins_from_emails(["74561421+hakimh2@users.noreply.github.com"]) == {
+        "hakimh2"
+    }
 
 
 def test_login_from_legacy_noreply():
@@ -65,15 +79,15 @@ def test_login_from_legacy_noreply():
 
 def test_login_case_is_preserved():
     # GitHub logins are case-insensitive, but we keep the canonical display case.
-    assert pr.logins_from_emails(
-        ["66210743+AIbrahimv2@users.noreply.github.com"]
-    ) == {"AIbrahimv2"}
+    assert pr.logins_from_emails(["66210743+AIbrahimv2@users.noreply.github.com"]) == {
+        "AIbrahimv2"
+    }
 
 
 def test_hyphenated_login():
-    assert pr.logins_from_emails(
-        ["141889580+h0tp-ftw@users.noreply.github.com"]
-    ) == {"h0tp-ftw"}
+    assert pr.logins_from_emails(["141889580+h0tp-ftw@users.noreply.github.com"]) == {
+        "h0tp-ftw"
+    }
 
 
 def test_bots_and_tools_are_skipped():
@@ -81,7 +95,7 @@ def test_bots_and_tools_are_skipped():
         "41898282+github-actions[bot]@users.noreply.github.com",
         "198982749+google-labs-jules[bot]@users.noreply.github.com",
         "noreply@anthropic.com",  # Claude co-author trailer
-        "noreply@github.com",     # non-users.noreply address
+        "noreply@github.com",  # non-users.noreply address
     ]
     assert pr.logins_from_emails(emails) == set()
 
@@ -97,10 +111,12 @@ def test_private_non_noreply_email_ignored():
 
 
 def test_dedup_is_case_insensitive_first_seen_wins():
-    got = pr.logins_from_emails([
-        "1+Someon1e@users.noreply.github.com",
-        "2+someon1e@users.noreply.github.com",
-    ])
+    got = pr.logins_from_emails(
+        [
+            "1+Someon1e@users.noreply.github.com",
+            "2+someon1e@users.noreply.github.com",
+        ]
+    )
     assert got == {"Someon1e"}
 
 
@@ -135,3 +151,95 @@ def test_empty_inputs():
     assert pr.parse_contributor_emails("") == []
     assert pr.logins_from_emails([]) == set()
     assert pr.fetch_commit_contributors(None) == set()
+
+
+# --- thank-you roll-call ordering (#1137, #1153) ---
+
+
+def test_pr_points_use_case_sensitive_title_prefixes():
+    assert pr._pr_points("MAJOR: Fix Anki sync") == 5
+    assert pr._pr_points("MAJORITY vote") == 5
+    assert pr._pr_points("CRIT: Fix the leaderboard") == 3
+    assert pr._pr_points("CRITICAL fix") == 3
+    for title in (
+        "fix: sync",
+        "major: sync",
+        " CRIT: sync",
+        "[MAJOR] sync",
+        "fix: CRIT",
+    ):
+        assert pr._pr_points(title) == 1, title
+
+
+def test_order_contributors_most_points_first():
+    counts = {"alice": 1, "bob": 3, "carol": 2}
+    assert pr.order_contributors({"alice", "bob", "carol"}, counts) == [
+        "bob",
+        "carol",
+        "alice",
+    ]
+
+
+def test_order_contributors_ties_are_case_insensitive_alphabetical():
+    counts = {"zed": 2, "Amy": 2, "bea": 2}
+    assert pr.order_contributors({"zed", "Amy", "bea"}, counts) == ["Amy", "bea", "zed"]
+
+
+def test_order_contributors_branch_only_contributors_count_as_zero():
+    # Branch-only / co-author contributors have no base=main PRs, so they follow
+    # everyone with at least one PR.
+    counts = {"alice": 1}
+    assert pr.order_contributors({"alice", "Aaron"}, counts) == ["alice", "Aaron"]
+
+
+def test_order_contributors_scotej_follows_points():
+    counts = {"scotej": 10, "alice": 1}
+    assert pr.order_contributors({"scotej", "alice", "bob"}, counts) == [
+        "scotej",
+        "alice",
+        "bob",
+    ]
+
+
+def test_generate_changelogs_weights_only_the_thank_you_order(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def mk(num, login, title="Regular PR", *labels):
+        return {
+            "number": num,
+            "title": title,
+            "user": {"login": login},
+            "labels": [{"name": n} for n in labels],
+        }
+
+    prs = [
+        mk(1, "scotej", "Improve the HUD", "enhancement"),
+        mk(2, "scotej", "Fix a typo", "bug"),
+        mk(3, "scotej"),
+        mk(4, "alice"),
+        mk(5, "Nut2026"),
+        mk(6, "Nut2026"),
+        mk(7, "zoe", "MAJOR: Improve Anki sync", "enhancement"),
+        mk(8, "bea", "CRIT: Fix the leaderboard", "bug"),
+        mk(9, "bea"),
+        # Ignored PRs don't count toward the ordering.
+        mk(10, "alice", "MAJOR: Ignored", "ignore-for-changelog"),
+        mk(11, "alice", "CRIT: Excluded", "exclude-from-changelog"),
+    ]
+    nicknames = {"Nut2026": {"nickname": "Nuz"}}
+    pr.generate_changelogs("9.9", prs, "", nicknames, extra_contributors={"branchy"})
+
+    text = (tmp_path / "assets" / "changelogs" / "9.9.md").read_text(encoding="utf-8")
+    thank_you = next(
+        line for line in text.splitlines() if line.startswith("A huge thank you")
+    )
+    # From 5 points down to 0. Bea's CRIT and ordinary PR add up to 4.
+    expected = ("zoe", "bea", "scotej", "Nut2026", "alice", "branchy")
+    order = [thank_you.index(f"[@{u}]") for u in expected]
+    assert order == sorted(order), thank_you
+    assert "[@Nut2026](https://github.com/Nut2026) (Nuz)" in thank_you
+    assert "9 merged pull requests with 2 enhancements and 2 bug fixes" in text
+    assert text.count("MAJOR: Improve Anki sync") == 1
+    assert text.count("CRIT: Fix the leaderboard") == 1
+    assert "MAJOR: Ignored" not in text
+    assert "CRIT: Excluded" not in text

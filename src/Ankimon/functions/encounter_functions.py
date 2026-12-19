@@ -37,10 +37,10 @@ from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.trainer_functions import xp_share_gain_exp
+from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.drawing_utils import tooltipWithColour
-from ..move_names import format_move_name
+from ..move_names import format_move_name, normalize_move_id
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -1626,54 +1626,28 @@ def save_main_pokemon_progress(
             logger.log(kind, message)
     _refresh_live_progress(main_pokemon, record, levels_gained)
 
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_can_learn_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-            )
-            + "".join(
-                translator.translate(
-                    "mainpokemon_learned_new_attack",
-                    new_attack_name=format_move_name(new_attack),
-                    main_pokemon_name=_disp_name(main_pokemon),
-                )
-                for new_attack in learned
-            )
-        )
-
-    # Moves to swap in are asked after the commit, then saved by a patch that
-    # only applies to the moveset the prompt was shown (another writer may
-    # have rewarded the Pokémon meanwhile; that reward is kept).
+    # Moves with no free slot are asked after the commit, in ONE checklist
+    # (the same one XP Share recipients get), then saved by a patch that only
+    # applies to the moveset the prompt was shown (another writer may have
+    # rewarded the Pokémon meanwhile; that reward is kept).
     attacks = list(record.get("attacks") or [])
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
-    for new_attack in pending:
-        if in_bulk:
-            logger.log(
-                "info",
-                f"[Bulk Resolve] Discarded learning new move {new_attack} on {main_pokemon.name}.",
-            )
-            continue
-        # Ask via the UI port (real dialog under Anki; scripted choice
-        # headless). None => discard the new move.
-        selected_attack = services.ui.choose_attack_to_replace(attacks, new_attack)
-        if selected_attack is None:
-            show_battle_info(logger, f"{new_attack} will be discarded.")
-            continue
-        if selected_attack not in attacks:
-            show_battle_info(logger, f"'{selected_attack}' not found in the list")
-            continue
-        chosen = list(attacks)
-        chosen[chosen.index(selected_attack)] = new_attack
+    chosen = (
+        fit_new_moves(logger, _disp_name(main_pokemon), attacks, pending)
+        if pending
+        else attacks
+    )
+    if chosen != attacks:
         updated = db.update_pokemon_attacks(
             individual_id, record, chosen, expected_db_identity=save_identity
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
+            learned = []  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
-                f"Could not teach {format_move_name(new_attack)}: "
+                "Could not teach new moves: "
                 f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
             )
             current = (
@@ -1684,11 +1658,23 @@ def save_main_pokemon_progress(
             if isinstance(current, dict) and isinstance(current.get("attacks"), list):
                 attacks = list(current["attacks"])
                 main_pokemon.attacks = list(attacks)
-            break
-        record = updated
-        attacks = list(updated.get("attacks") or chosen)
-        main_pokemon.attacks = list(attacks)
-        show_battle_info(logger, f"Replaced '{selected_attack}' with '{new_attack}'")
+        else:
+            record = updated
+            # The checklist can replace a move that just filled a free slot.
+            # Compare the saved selection with the moves known before the reward.
+            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
+            attacks = list(updated.get("attacks") or chosen)
+            main_pokemon.attacks = list(attacks)
+            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
+
+    if learned:
+        notify(
+            translator.translate(
+                "mainpokemon_learned_new_attack",
+                main_pokemon_name=_disp_name(main_pokemon),
+                new_attack_name=", ".join(format_move_name(m) for m in learned),
+            )
+        )
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution
@@ -1704,6 +1690,7 @@ def save_main_pokemon_progress(
             getattr(main_pokemon, "evolution_rejected", False),
             current_attacks=attacks,
             gender=getattr(main_pokemon, "gender", None),
+            nature=getattr(main_pokemon, "nature", None),
         )
         if evo_id is not None:
             evolution_prompted = True

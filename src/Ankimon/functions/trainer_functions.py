@@ -94,30 +94,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if not new_attacks:
         return
 
-    # A legacy four-slot record may contain fewer than four actual moves.
-    # If even the complete offered pool cannot fill four distinct slots, teach
-    # it automatically instead of opening a dialog that can never confirm.
-    if len({_normalize_move_id(move) for move in attacks + new_attacks}) < MAX_MOVES:
-        unique = {}
-        for move in attacks:
-            unique.setdefault(_normalize_move_id(move), move)
-        attacks = list(unique.values())
-
-    while new_attacks and len(attacks) < MAX_MOVES:
-        move = new_attacks.pop(0)
-        attacks.append(move)
-    if new_attacks:
-        if _in_bulk_resolve():
-            # Never pop a dialog while replaying a bulk backlog; the moves are
-            # still reachable via Remember Attacks.
-            logger.log(
-                "info",
-                f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
-            )
-        else:
-            attacks = _choose_moveset_or_keep(
-                logger, display_name, attacks, new_attacks
-            )
+    attacks = fit_new_moves(logger, display_name, attacks, new_attacks)
 
     if attacks == original_attacks:
         return
@@ -157,6 +134,60 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
         logger.log("info", msg)
         if not _in_bulk_resolve():
             tooltipWithColour(msg, LEVEL_UP_COLOR)
+
+
+def fit_new_moves(logger, display_name, attacks, new_attacks):
+    """Fill free slots with ``new_attacks``, then ask ONCE about the rest.
+
+    Shared by the active Pokemon's level-up and XP Share recipients, so both
+    get the same ``choose_moveset`` checklist instead of one prompt per move.
+
+    Parameters
+    ----------
+    logger : ShowInfoLogger
+        Logger for the learn / discard messages.
+    display_name : str
+        Name shown in the dialog and messages (nickname or localized name).
+    attacks : list of str
+        The moves the Pokemon knows now.
+    new_attacks : list of str
+        Newly available moves, in level order. Moves already known are skipped.
+
+    Returns
+    -------
+    list of str
+        The moveset to store; equal to ``attacks`` when nothing was learned.
+    """
+    attacks = list(attacks)
+    known = {_normalize_move_id(move) for move in attacks}
+    new_attacks = [m for m in new_attacks if _normalize_move_id(m) not in known]
+    if not new_attacks:
+        return attacks
+
+    # A legacy four-slot record may contain fewer than four actual moves.
+    # If even the complete offered pool cannot fill four distinct slots, teach
+    # it automatically instead of opening a dialog that can never confirm.
+    if len(known) + len(new_attacks) < MAX_MOVES:
+        unique = {}
+        for move in attacks:
+            unique.setdefault(_normalize_move_id(move), move)
+        attacks = list(unique.values())
+
+    while new_attacks and len(attacks) < MAX_MOVES:
+        attacks.append(new_attacks.pop(0))
+    if new_attacks:
+        if _in_bulk_resolve():
+            # Never pop a dialog while replaying a bulk backlog; the moves are
+            # still reachable via Remember Attacks.
+            logger.log(
+                "info",
+                f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
+            )
+        else:
+            attacks = _choose_moveset_or_keep(
+                logger, display_name, attacks, new_attacks
+            )
+    return attacks
 
 
 def _normalize_move_id(move):
@@ -549,6 +580,7 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         pokemon.get("evolution_rejected", False),
         current_attacks=pokemon.get("attacks"),
         gender=pokemon.get("gender"),
+        nature=pokemon.get("nature"),
     )
 
     if evo_id is not None:
