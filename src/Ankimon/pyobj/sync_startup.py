@@ -21,7 +21,7 @@ def start_after_sync(mw, hooks, folder, start):
 
     from ..events import events
     from ..save_import import pending_import_info
-    from ..save_sync import SyncStore, automatic_enabled
+    from ..save_sync import SyncStore, automatic_enabled, pairing_path
     from .ankiweb_sync import (
         _account,
         _check_profile,
@@ -33,15 +33,18 @@ def start_after_sync(mw, hooks, folder, start):
     )
     from .save_transfer import guard_media_saves_now
 
-    targets = [Path(folder) / name for name in ("ankimon.db", "ankimonDEV.db")]
-    targets = [path for path in targets if automatic_enabled(path)]
+    normal = Path(folder) / "ankimon.db"
+    paths = (normal, normal.with_name("ankimonDEV.db"))
     # Manual requests get the ordinary restart installer first. That path
     # also publishes the result of a confirmed fork before Anki's first sync.
     try:
-        pending = any(pending_import_info(t) for t in targets)
+        pending = any(pending_import_info(t) for t in paths)
     except (OSError, ValueError):
         pending = True
-    if not targets or pending:
+    if pending:
+        return start()
+    targets = [path for path in paths if automatic_enabled(path)]
+    if not targets:
         return start()
 
     # The profile may close before the worker finishes. Hold this lock only
@@ -60,7 +63,7 @@ def start_after_sync(mw, hooks, folder, start):
         with lock:
             media_generation += 1
 
-    def capture():
+    def capture(saves):
         profile = mw.pm.profile
         _check_profile(mw, profile)
         root = Path(mw.pm.profileFolder())
@@ -81,17 +84,19 @@ def start_after_sync(mw, hooks, folder, start):
 
         return [
             SyncStore(t, root / "collection.media", owner, guard, account=account)
-            for t in targets
+            for t in saves
         ]
 
     def send():
         # The regular hooks don't exist yet. Preserve any unsent local
         # progress (e.g. an offline quit) before the first collection sync.
-        if current is None or targets[0].name != "ankimon.db":
+        if current is None:
             return
         session = current
         try:
-            store = capture()[0]
+            if not pairing_path(normal).is_file():
+                return
+            store = capture([normal])[0]
         except Exception:
             return  # the normal profile scan reports missing auth/media
 
@@ -150,6 +155,10 @@ def start_after_sync(mw, hooks, folder, start):
                         "Find your previous game in Pre-import Recovery Saves."
                     )
 
+        def complete(future):
+            if session is current:
+                call_when_anki_idle(lambda: boot(future), "AnkiSync completion")
+
         def check():
             nonlocal deadline
             if session is not current:
@@ -163,18 +172,19 @@ def start_after_sync(mw, hooks, folder, start):
 
             # Auto-sync begins just after profile_did_open. Once Anki is
             # usable, allow at most two seconds for the media queue.
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                return boot()
             if busy:
                 if deadline is None:
-                    deadline = time.monotonic() + 2
-                if time.monotonic() >= deadline:
-                    return boot()
+                    deadline = now + 2
                 return call_when_anki_idle(check, "AnkiSync media", delay_ms=100)
 
             try:
-                stores = capture()
+                stores = capture(targets)
                 run_in_background(
                     lambda: _exclusive(lambda _: _receive(stores)),
-                    boot,
+                    complete,
                     taskman=mw.taskman,
                 )
             except Exception as error:

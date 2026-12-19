@@ -229,6 +229,64 @@ def test_inactive_paired_save_is_never_advanced_by_the_other_mode(wired):
         dev.close()
 
 
+@pytest.mark.parametrize("change", ["sync", "retry", "reopen"])
+def test_paired_review_approval_expires_before_detection(wired, monkeypatch, change):
+    from Ankimon import background_ops
+    from Ankimon.functions.mobile_sync import mobile_sync_guard
+
+    db, build, _, bridge = wired
+    scheduled = []
+    monkeypatch.setattr(
+        background_ops,
+        "call_when_anki_idle",
+        lambda callback, reason, **kwargs: scheduled.append(callback),
+    )
+    sync = MagicMock(scan_number=1)
+    sync.active.return_value = True
+    build([10, 11], resolution_mode="auto", save_sync=sync)
+    sync.resume_reviews()
+    if change == "retry":
+        with mobile_sync_guard():
+            scheduled.pop()()
+        assert len(scheduled) == 1
+    if change == "reopen":
+        db.close()
+    else:
+        sync.scan_number += 1
+    scheduled.pop()()
+    assert db.get_mobile_watermark() == db.get_pending_mobile_count() == 0
+    assert not bridge.resolveAll.called
+
+
+@pytest.mark.parametrize("dev_active", [False, True])
+def test_unpaired_sibling_can_queue_while_paired_save_awaits_choice(wired, dev_active):
+    db, build, _, bridge = wired
+    dev = AnkimonDB(db_path=db.db_path.with_name("ankimonDEV.db"))
+    active, sibling = (dev, db) if dev_active else (db, dev)
+    services.db = active
+    sync = MagicMock(scan_number=2)
+    sync.active.return_value = True
+    sync.paired.return_value = False
+    identity = active.identity_token()
+    try:
+        active.record_desktop_processed_review(11, 1011)
+        sibling.record_desktop_processed_review(12, 1012)
+        hook = build([10, 11, 12], resolution_mode="auto", save_sync=sync)
+        hook()
+        sync.scan.assert_called_once()
+        assert active.identity_token() == identity
+        assert active.get_mobile_watermark() == active.get_pending_mobile_count() == 0
+        assert sibling.get_mobile_watermark() == 12
+        assert [r["revlog_id"] for r in sibling.get_next_pending_mobile_batch()] == [10]
+        sync.resume_reviews()
+        assert active.get_pending_mobile_count() == 2
+        assert sibling.get_pending_mobile_count() == 1
+        assert not bridge.resolveAll.called
+    finally:
+        services.db = db
+        dev.close()
+
+
 def test_disabled_skips_detection(wired):
     db, build, tooltip, mock_bridge = wired
     hook = build([1, 2, 3], resolution_mode="auto", mobile_enabled=False)

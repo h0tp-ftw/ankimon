@@ -75,6 +75,19 @@ def _save_encounter_on_close():
         logger.log("error", f"Error saving the current encounter on close: {e}")
 
 
+def _register_save_sync(backup_manager):
+    if hasattr(gui_hooks, "sync_will_start") and hasattr(
+        gui_hooks, "media_sync_did_start_or_stop"
+    ):
+        try:
+            from .pyobj.ankiweb_sync import register_save_sync
+
+            return register_save_sync(mw, gui_hooks, backup_manager)
+        except Exception as error:
+            logger.log("error", f"Could not register AnkiSync: {error}")
+    return None
+
+
 def _on_profile_did_open(online_connectivity, backup_manager=None):
     def handler():
         profile_col = getattr(mw, "col", None)
@@ -93,16 +106,7 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
         # where nothing runs after it to deliver its callback re-entrantly.
         guard_media_saves_now(logger)
 
-        save_sync = None
-        if hasattr(gui_hooks, "sync_will_start") and hasattr(
-            gui_hooks, "media_sync_did_start_or_stop"
-        ):
-            try:
-                from .pyobj.ankiweb_sync import register_save_sync
-
-                save_sync = register_save_sync(mw, gui_hooks, backup_manager)
-            except Exception as error:
-                logger.log("error", f"Could not register AnkiSync: {error}")
+        save_sync = _register_save_sync(backup_manager)
 
         # Establish the first-run baseline before Anki starts automatic sync.
         # A paused mobile replay must not block this GUI hook; if it owns the
@@ -402,4 +406,16 @@ def register_profile_hooks(
         gui_hooks.profile_will_close.remove(previous_close_handler)
     gui_hooks.profile_will_close.append(_on_profile_close)
     setattr(services, _CLOSE_HANDLER_RECORD, _on_profile_close)
+
+    # Reload retires all the previous session's workers and GUI hooks, but
+    # Anki doesn't open the profile again. Restore sync without the prompts.
+    if (
+        getattr(services, "_is_reloading", False)
+        and getattr(mw, "col", None) is not None
+    ):
+        save_sync = _register_save_sync(backup_manager)
+        setup_ankimon_sync_hooks(settings_obj, logger, save_sync=save_sync)
+        if save_sync:
+            save_sync.scan()
+        register_media_migration_hooks(settings_obj, logger)
     return on_profile_loaded, on_profile_did_open

@@ -91,6 +91,7 @@ class SaveSync:
         self.scan_number = 0
         self.closing = False
         self.paired_targets = set()
+        self.pairing = None
         self.generation = getattr(services, "_background_generation", 0)
 
     def paired(self, path):
@@ -115,6 +116,15 @@ class SaveSync:
         account = _account(profile)
         if not disconnect:
             _check_profile(mw, profile)
+        answer = getattr(services, "_last_answer", None)
+
+        def check_snapshot():
+            # Run after the SQLite read. A later answer belongs to the next
+            # snapshot, but an intervening one would mix two battle states.
+            if getattr(services, "_last_answer", None) is not answer:
+                raise RuntimeError(
+                    "A card was answered during capture. Run Sync again."
+                )
 
         def guard(operation):
             # Only plain data and the existing lifecycle locks on the worker.
@@ -137,6 +147,7 @@ class SaveSync:
             _owner(folder, account),
             guard,
             account=account,
+            check_snapshot=check_snapshot,
             encounter=live_encounter(
                 services.db, getattr(services, "enemy_pokemon", None)
             ),
@@ -153,7 +164,15 @@ class SaveSync:
             services.ui.warn(text)
 
     def _run(
-        self, store, task, success, *, manual=False, before_sync=False, read_only=False
+        self,
+        store,
+        task,
+        success,
+        *,
+        manual=False,
+        before_sync=False,
+        read_only=False,
+        pairing=False,
     ):
         """Serialize publication against restore/import and paused replays."""
 
@@ -166,6 +185,8 @@ class SaveSync:
             return _exclusive(task)
 
         def done(future):
+            if pairing:
+                self.pairing = None
             if self.closing:
                 if future.exception():
                     services.logger.log("warning", f"AnkiSync: {future.exception()}")
@@ -194,7 +215,16 @@ class SaveSync:
         if before_sync:
             _queue_publication(self.mw, work, done)
         else:
-            run_in_background(work, done, taskman=self.mw.taskman)
+            if pairing:
+                if self.pairing is not None:
+                    raise RuntimeError("A pairing is already in progress.")
+                self.pairing = store.target
+            try:
+                run_in_background(work, done, taskman=self.mw.taskman)
+            except Exception:
+                if pairing:
+                    self.pairing = None
+                raise
 
     def before_sync(self):
         try:
@@ -350,7 +380,13 @@ class SaveSync:
                 ["Start with this computer’s save", "Join using a pairing code"],
             )
             if index == 0:
-                self._run(store, lambda _: store.create(), self._show_code, manual=True)
+                self._run(
+                    store,
+                    lambda _: store.create(),
+                    self._show_code,
+                    manual=True,
+                    pairing=True,
+                )
             elif index == 1:
                 code = ui.enter_sync_code()
                 if code:
@@ -359,6 +395,7 @@ class SaveSync:
                         lambda _: store.join(code),
                         lambda _: self.scan(manual=True),
                         manual=True,
+                        pairing=True,
                     )
         except Exception as exc:
             self._error(exc, True)
@@ -372,6 +409,7 @@ class SaveSync:
         )
 
     def _compare(self, store, view, manual, history):
+        number = self.scan_number
         key = (store.target, tuple(r.id for r in view.heads))
         if not manual and key in self.seen:
             return
@@ -457,7 +495,7 @@ class SaveSync:
                     "info",
                     "Save ready in media. Run Anki Sync and wait for media to finish.",
                 )
-                if self.resume_reviews:
+                if self.resume_reviews and self.scan_number == number:
                     self.resume_reviews()
                 return
             events.emit("save_sync_staged", revision=choice.id)

@@ -126,12 +126,15 @@ The [failure analysis](https://github.com/h0tp-ftw/ankimon/issues/798) explains
 why the download clock, file size, XP and capture totals cannot order saves.
 
 AnkiSync reads a single SQLite transaction, including committed WAL data.
-It serializes explicit game columns and keys, with a snapshot of the live
-wild encounter that would be saved at profile close. A private random pairing code
+It serializes explicit game columns and keys, with the live encounter that
+would be saved at profile close. If a card answer interrupts that snapshot,
+AnkiSync asks for a fresh sync. A private random pairing code
 derives a key scoped to the account and save mode. Each flat, underscore-prefixed
 media filename includes the SHA-256 of the authenticated compressed bytes.
 A same-volume hard link publishes the complete file without replacing any
-existing version. Filesystems without hard links need manual export/import.
+existing version. A local record written first lets the next sync recover
+the published revision even if Anki quit just after creating the file.
+Filesystems without hard links need manual export/import.
 An incoming file must pass the filename digest and HMAC-SHA256 checks before
 decompression, with limits of 16 MiB compressed and 64 MiB expanded.
 
@@ -146,13 +149,17 @@ unchanged. Any other review, reward or game edit breaks that match.
 
 On a paired automatic start, Ankimon waits for Anki to become idle and allows
 two more seconds for media. A long queue falls back to the live notification
-path. Before building game objects, a worker reserves the SQLite writer,
-rechecks the single continuation and takes a verified backup. The shared rows
-and install token commit together after a round-trip check. This path never
-stages a future import. Manual receiving instead stages a private local copy.
-At restart the final recovery snapshot must still match the state confirmed
-by the player. An interrupted automatic transfer can retry only after a new
-check. Canceling a manual transfer keeps it canceled.
+path. An interrupted automatic transfer must pass a fresh comparison before
+it can retry. Manual receiving records the selected revision before staging
+a private copy for restart. Canceling that request also blocks automatic
+installation of the canceled choice. Compare again to choose a game.
+
+Both paths reserve the SQLite writer before the final check and keep it
+until commit. Automatic receiving rechecks the single continuation. Manual
+receiving checks the confirmed state of both games. Ankimon saves a verified
+recovery copy, writes only the shared rows, reads them back to check for
+changes and commits them together with the install token. Older versions
+that cannot check a pending AnkiSync request will refuse it.
 
 Run `python3 harness/check.py` for the randomized offline scenario and
 `python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py` for

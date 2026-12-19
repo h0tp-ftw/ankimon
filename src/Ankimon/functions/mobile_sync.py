@@ -102,6 +102,7 @@ def record_desktop_review(revlog_id: int, card_id: int = None) -> None:
             if db is not None and (
                 _mobile_sync_configured(services.settings)
                 or db.db_path in getattr(sync, "paired_targets", ())
+                or db.db_path == getattr(sync, "pairing", None)
             ):
                 db.record_desktop_processed_review(revlog_id, card_id)
         except Exception:

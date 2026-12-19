@@ -1,6 +1,7 @@
 """Run the save lifecycle with real workers and a deterministic GUI queue."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -58,16 +59,27 @@ def host(tmp_path, monkeypatch):
     session = integration.register_save_sync(mw, hooks, manager)
     session.resume_reviews = Mock()
 
+    def run_worker():
+        task, done, _ = queue.pop(0)
+        future = Future()
+
+        def work():
+            try:
+                future.set_result(task())
+            except BaseException as exc:
+                future.set_exception(exc)
+
+        # A deadlocked worker must not hang teardown after the timeout.
+        Thread(target=work, daemon=True).start()
+        future.exception(timeout=3)
+        return lambda: done(future)
+
     def drain():
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            while idle or queue:
-                if idle:
-                    idle.pop(0)()
-                else:
-                    task, done, _ = queue.pop(0)
-                    future = pool.submit(task)
-                    future.exception(timeout=3)
-                    done(future)
+        while idle or queue:
+            if idle:
+                idle.pop(0)()
+            else:
+                run_worker()()
 
     yield SimpleNamespace(**locals())
     db.close()
@@ -81,6 +93,37 @@ def test_default_is_off_and_reloads_never_stack_hooks(host):
     current = integration.register_save_sync(h.mw, h.hooks, h.manager)
     assert h.hooks.sync_will_start == [current.before_sync]
     assert h.hooks.media_sync_did_start_or_stop == [current.media_changed]
+
+
+def test_reload_open_profile_replaces_session_and_publishes_without_prompts(
+    host, monkeypatch
+):
+    from test_profile_hooks import _exec_profile_hooks
+
+    h = host
+    h.session._capture().create()
+    h.hooks.profile_did_open = []
+    profile = _exec_profile_hooks(monkeypatch, h.hooks)
+    profile.services, profile.mw = h.services, h.mw
+    h.services._is_reloading = True
+    h.services._background_generation = 1
+    profile.register_profile_hooks(
+        False, h.manager, Mock(), Mock(), Mock(), Mock(), set()
+    )
+    current = h.services._save_sync
+    assert current is not h.session and current.generation == 1
+    assert h.hooks.sync_will_start == [current.before_sync]
+    assert h.hooks.media_sync_did_start_or_stop == [current.media_changed]
+    profile.setup_ankimon_sync_hooks.assert_called_once_with(
+        profile.settings_obj, profile.logger, save_sync=current
+    )
+    profile.register_media_migration_hooks.assert_called_once()
+    profile.show_tip_of_the_day.assert_not_called()
+    h.drain()
+    change(h.peer, 125)
+    h.hooks.sync_will_start[0]()
+    h.drain()
+    assert current._capture().inspect().heads[0].cash == 125
 
 
 def test_sync_uses_fifo_for_send_and_background_for_scan(host):
@@ -316,9 +359,12 @@ def test_live_download_leaves_runtime_alone_and_manual_comparison_available(
         "profile",
         "media",
         "busy",
+        "late_stop",
         "playing",
         "offline",
         "offline_legacy",
+        "manual_normal",
+        "pending_normal",
         "disk",
     ],
 )
@@ -334,8 +380,15 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
 
     h = host
     store = _remote_progress(h, tmp_path)
-    if interrupt == "manual":
+    if interrupt in ("manual", "manual_normal", "pending_normal"):
         store.set_automatic(False)
+    if interrupt in ("manual_normal", "pending_normal"):
+        other = store.target.with_name("ankimonDEV.db")
+        other.write_bytes(store.target.read_bytes())
+        SyncStore(other, store.media, store.owner, account=store.account).create()
+        if interrupt == "pending_normal":
+            view = store.inspect()
+            store.choose(view, view.heads[0].id)
     h.db.close()
     h.mw.col = h.services.db = None
     h.hooks.profile_did_open = []
@@ -357,11 +410,11 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     starts = []
 
     def start(profile_open=False):
-        starts.append((profile_open, store.inspect().local.cash))
+        starts.append((profile_open, save_sync._local(store.target)[1].cash))
         h.services.db = h.db
 
     sync_startup.start_after_sync(h.mw, h.hooks, store.target.parent, start)
-    if interrupt == "manual":
+    if interrupt in ("manual", "pending_normal"):
         assert starts == [(False, 100)]
         assert not h.hooks.profile_did_open
         return
@@ -369,7 +422,7 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     h.mw.col = object()
     h.hooks.profile_did_open[0]()
     guard.assert_called_once()
-    if interrupt in ("offline", "offline_legacy"):
+    if interrupt in ("offline", "offline_legacy", "manual_normal"):
         change(store, 950)
         if interrupt == "offline_legacy":
             with ThreadPoolExecutor() as pool, monkeypatch.context() as patch:
@@ -388,17 +441,20 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
         assert {r.cash for r in store.inspect().heads} == {75, 950}
         assert starts == [(True, 950)]
         return
-    if interrupt == "busy":
-        h.mw.media_syncer.is_syncing = lambda: True
+    if interrupt in ("busy", "late_stop"):
+        h.mw.media_syncer.is_syncing = iter([True, interrupt == "busy"]).__next__
         monkeypatch.setattr(
-            sync_startup, "time", SimpleNamespace(monotonic=iter([0, 1, 4]).__next__)
+            sync_startup, "time", SimpleNamespace(monotonic=iter([0, 4]).__next__)
         )
         h.drain()
         assert starts == [(True, 100)] and not h.queue
         return
     h.idle.pop(0)()
     assert len(h.queue) == 1 and not h.queue[0][2]
-    if interrupt == "closed":
+    if interrupt == "none":
+        h.run_worker()()
+        assert not starts and h.idle  # wait for idle again before profile UI
+    elif interrupt == "closed":
         h.hooks.profile_will_close[0]()
     elif interrupt == "profile":
         h.profile["syncUser"] = "Elsewhere"
@@ -456,7 +512,14 @@ def test_paired_desktop_review_is_excluded_even_when_mobile_disabled(host, monke
     monkeypatch.setattr(mobile_sync, "_desktop_session_card_ids", set())
     h.ui.choose_sync.side_effect = [0, None, 4, 0]
     h.session.menu()
+    assert h.session.pairing == h.db.db_path
+    complete = h.run_worker()
+    assert not h.session.paired_targets
+    mobile_sync.record_desktop_review(200, 2000)
+    complete()
     h.drain()
+    assert h.session.pairing is None
+    assert 200 in h.db.get_desktop_processed_revlog_ids()
     assert h.session.paired_targets == {h.db.db_path}
     with monkeypatch.context() as p:
         p.setattr(
@@ -469,3 +532,53 @@ def test_paired_desktop_review_is_excluded_even_when_mobile_disabled(host, monke
     assert not h.session.paired_targets
     mobile_sync.record_desktop_review(202, 2002)
     assert 202 not in h.db.get_desktop_processed_revlog_ids()
+
+
+@pytest.mark.parametrize("submit_error", [True, False])
+def test_failed_pairing_releases_desktop_review_marker(host, submit_error):
+    h = host
+    h.ui.choose_sync.return_value = 1
+    h.ui.enter_sync_code.return_value = "bad"
+    if submit_error:
+        h.mw.taskman.run_in_background = Mock(side_effect=RuntimeError("shutdown"))
+    h.session.menu()
+    h.drain()
+    h.ui.warn.assert_called_once()
+    assert h.session.pairing is None and not h.session.paired_targets
+
+
+def test_answer_during_snapshot_never_mixes_old_hp_and_new_rewards(host, monkeypatch):
+    import sys
+    import json
+    from Ankimon import save_sync
+    from Ankimon.functions import encounter_persistence
+
+    h = host
+    enemy = SimpleNamespace(name="pidgey", id=16, level=12, current_hp=35)
+    monkeypatch.setattr(h.services, "enemy_pokemon", enemy, raising=False)
+    monkeypatch.setattr(encounter_persistence, "_owner", None)
+    encounter_persistence.save_current_encounter(h.db, enemy)
+    h.session._capture().create()
+    h.session.before_sync()
+    monkeypatch.setitem(sys.modules, "Ankimon.singletons", Mock())
+    monkeypatch.delitem(sys.modules, "Ankimon.card_hooks", raising=False)
+    import Ankimon.card_hooks as hooks
+
+    monkeypatch.setattr(hooks, "services", h.services)
+    h.services.settings = {}
+    rev = Mock()
+    rev.mw.col.sched.answerButtons.return_value = 4
+    rev.mw.col.db.scalar.side_effect = RuntimeError("no revlog this time")
+    hooks.answerCard_after(rev, SimpleNamespace(id=55), 4)
+    enemy.current_hp = 20
+    change(h.peer, 180)
+    h.drain()
+    assert len(list(h.peer.media.iterdir())) == 1
+    assert "card was answered" in h.ui.warn.call_args.args[0]
+    h.session.before_sync()
+    h.drain()
+    store = h.session._capture()
+    latest = store.inspect().heads[0]
+    game, _ = save_sync._unpack(store.key, store._media_path(latest), latest.id)
+    assert latest.cash == 180
+    assert json.loads(dict(game["user_data"])["current_encounter"])["current_hp"] == 20

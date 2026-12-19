@@ -93,6 +93,8 @@ def _ignore_learning_enabled():
 
 
 def answerCard_after(rev, card, ease):
+    # Invalidate any frozen encounter before this answer can change game rows.
+    services._last_answer = object()
     card_type, max_ease = _consume_pre_answer_state(rev, card)
     grade = _grade_for_ease(ease, max_ease)
     if grade is None:
