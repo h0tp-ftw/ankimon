@@ -5,6 +5,8 @@ from PyQt6.QtCore import QUrlQuery
 from aqt.qt import Qt, QFile, QUrl, QFrame, QPushButton
 from aqt.utils import showInfo
 
+from ..services import services
+
 
 class Pokedex(QDialog):
     def __init__(self, addon_dir, ankimon_tracker):
@@ -53,7 +55,7 @@ class Pokedex(QDialog):
         str_owned_pokemon_ids = ",".join(map(str, self.owned_pokemon_ids)) if self.owned_pokemon_ids else ""
         #print("POKEDEX_DEBUG: Caught IDs string:", str_owned_pokemon_ids)
         
-        db = mw.ankimon_db
+        db = services.db
 
         # 1. Total caught count
         total_caught_count = db.get_pokemon_count()

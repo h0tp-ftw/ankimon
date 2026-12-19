@@ -36,6 +36,7 @@ from .utils import (
     read_html_file,
 )
 from .pyobj.error_handler import show_warning_with_traceback
+from .services import services
 
 
 class MovieSplashLabel(QLabel):
@@ -472,7 +473,7 @@ class Pokedex_Widget(QWidget):
         self.initUI()
 
     def read_poke_coll(self):
-        db = mw.ankimon_db
+        db = services.db
         self.available_pokedex_ids = db.get_all_pokemon_ids()
 
     def initUI(self):

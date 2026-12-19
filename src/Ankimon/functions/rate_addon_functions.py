@@ -17,10 +17,12 @@ from ..singletons import logger
 
 from aqt import mw
 
+from ..services import services
+
 
 def rate_this_addon():
     # Only check database
-    db_rate_this = mw.ankimon_db.get_user_data("rate_this")
+    db_rate_this = services.db.get_user_data("rate_this")
 
     if db_rate_this is True:
         return
@@ -58,7 +60,7 @@ def rate_this_addon():
     def dont_show_this_button():
         rate_window.close()
         # Save to DB
-        mw.ankimon_db.set_user_data("rate_this", True)
+        services.db.set_user_data("rate_this", True)
         logger.log_and_showinfo("info", dont_show_this_button_text)
 
     def rate_this_button():
@@ -68,7 +70,7 @@ def rate_this_addon():
         thankyou_message()
 
         # Save to DB
-        mw.ankimon_db.set_user_data("rate_this", True)
+        services.db.set_user_data("rate_this", True)
 
         from ..singletons import get_test_window
 

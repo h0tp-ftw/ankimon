@@ -153,9 +153,6 @@ def temp_env(tmp_path):
              patch.object(utils_mod_fresh, "csv_file_items_cost", str(csv_file_path)):
 
             db = AnkimonDB(MockLogger())
-            # Keep the global aqt mock consistent for any incidental mw.ankimon_db reader.
-            sys.modules["aqt"].mw.ankimon_db = db
-
             # Route the seam at the shared registry. patch.object reverts on exit so
             # the temp DB / main_pokemon never leak into the other Tier-1 tests. The
             # real give_item / give_held_item now operate against this temp DB.

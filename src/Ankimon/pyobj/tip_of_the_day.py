@@ -6,6 +6,7 @@ from aqt import mw
 from aqt.qt import *
 
 from ..pyobj.settings import Settings
+from ..services import services
 
 
 class TipOfTheDayDialog(QDialog):
@@ -66,7 +67,7 @@ def show_tip_of_the_day():
         return
 
     # Check if the addon has been rated
-    if mw.ankimon_db.get_user_data("rate_this") is not True:
+    if services.db.get_user_data("rate_this") is not True:
         return
 
     tips_path = Path(__file__).parent.parent / "addon_files" / "tips.json"

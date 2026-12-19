@@ -10,6 +10,7 @@ from ..functions.url_functions import open_browser_window
 from ..utils import save_error_code
 
 from ..singletons import main_pokemon, logger
+from ..services import services
 from ..pyobj.error_handler import show_warning_with_traceback
 
 def export_to_pkmn_showdown():
@@ -102,7 +103,7 @@ def export_all_pkmn_showdown():
     # Get all pokemon data
     pokemon_info_complete_text = ""
     try:
-        captured_pokemon_data = mw.ankimon_db.get_all_pokemon()
+        captured_pokemon_data = services.db.get_all_pokemon()
 
         # Check if there are any captured Pokémon
         if captured_pokemon_data:
@@ -198,7 +199,7 @@ def flex_pokemon_collection():
     # Get all pokemon data
     pokemon_info_complete_text = ""
     try:
-        captured_pokemon_data = mw.ankimon_db.get_all_pokemon()
+        captured_pokemon_data = services.db.get_all_pokemon()
 
         # Check if there are any captured Pokémon
         if captured_pokemon_data:
