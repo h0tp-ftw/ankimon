@@ -80,10 +80,25 @@ def _save(conn, action, state):
 
 @contextmanager
 def record(conn, kind):
-    """Called inside the same SQLite transaction as the rewards."""
+    """Capture the before state once, at the first write of the reward transaction."""
     tables = (_QUEUE,) if kind == "dismiss" else _REWARDS
-    before = _rows(conn, tables)
-    yield
+    before = None
+
+    def capture():
+        nonlocal before
+        if before is None:
+            # A replay may be waiting behind a desktop move choice. Read
+            # only once its first reward holds the writer, so Undo can
+            # neither block that choice nor accidentally take it back.
+            if kind != "bulk":
+                conn.execute("UPDATE captured_pokemon SET data=data WHERE 0")
+            before = _rows(conn, tables)
+
+    if kind != "defeat":
+        capture()
+    yield capture
+    if before is None:
+        raise RuntimeError("Could not record the mobile action.")
     if not before[_QUEUE]:
         return
     after = _rows(conn, tables, subset={_QUEUE: before[_QUEUE]})

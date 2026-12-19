@@ -1046,12 +1046,8 @@ def _mobile_transaction(db, *, kind=None, expected=None):
             if kind:
                 from .mobile_undo import record
 
-                # Reserve the writer before taking a replay's before-image.
-                # Bulk simulation already owns a long transaction and may pause.
-                if kind != "bulk":
-                    conn.execute("UPDATE captured_pokemon SET data=data WHERE 0")
-                with record(conn, kind):
-                    yield conn
+                with record(conn, kind) as capture:
+                    yield conn, capture
                 if permission != mobile_permission(db):
                     raise StaleMobileReplay(
                         "The game changed or synced during this action. Refresh and retry."
@@ -1189,7 +1185,7 @@ def _pay_trainer(db, settings, card, terms, reviews, xp, after_commit):
 
 
 def dismiss_mobile_reviews(db):
-    with mobile_sync_guard(), _mobile_transaction(db, kind="dismiss") as conn:
+    with mobile_sync_guard(), _mobile_transaction(db, kind="dismiss") as (conn, _):
         count = conn.execute(
             "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE resolved=0",
             (int(time.time() * 1000),),
@@ -2501,31 +2497,9 @@ def commit_replay_outcome(
             )
             return revlog_ids, share
 
-        def apply_replay(conn, share):
+        def apply_replay(conn, share, capture):
             nonlocal battle_xp, gained_cash
-            if (
-                "permission" in outcome_data
-                and not conn.execute(
-                    "SELECT 1 FROM captured_pokemon WHERE individual_id=?",
-                    (companion_id,),
-                ).fetchone()
-            ):
-                raise StaleMobileReplay(
-                    "The companion is no longer available. Replay the battle again."
-                )
             grant_xp, share_targets = share
-            if review_ids and settings_obj:
-                terms = _cash_terms(db, settings_obj, main_pokemon)
-                gained_cash = terms.reward(len(review_ids))
-                _pay_trainer(
-                    db,
-                    settings_obj,
-                    trainer_card,
-                    terms,
-                    len(review_ids),
-                    total_trainer_xp if choice == "defeat" else 0,
-                    after_commit,
-                )
             # 1. Catch logic
             if choice == "catch":
                 from .encounter_functions import save_caught_pokemon
@@ -2542,6 +2516,10 @@ def commit_replay_outcome(
             # 2. Defeat logic. The XP-Share rewards are this transaction's
             # first write, as a desktop reward made meanwhile expects.
             elif choice == "defeat" and companion_id:
+                rewards = dict(db=db, logger=logger, after_commit=after_commit)
+                if review_ids:
+                    # Only a queued replay has reviews to restore.
+                    rewards["before_write"] = capture
                 for target_id, amount in share_targets.items():
                     if amount > 0:
                         _attribute_xp_and_evs_to_companion(
@@ -2550,10 +2528,8 @@ def commit_replay_outcome(
                             {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
                             settings_obj,
                             battles_fought=0,
-                            db=db,
-                            logger=logger,
                             xp_share=True,
-                            after_commit=after_commit,
+                            **rewards,
                         )
                 if grant_xp > 0 or any(accumulated_evs.values()):
                     _attribute_xp_and_evs_to_companion(
@@ -2561,10 +2537,33 @@ def commit_replay_outcome(
                         grant_xp,
                         accumulated_evs,
                         settings_obj,
-                        db=db,
-                        logger=logger,
-                        after_commit=after_commit,
+                        **rewards,
                     )
+
+            # Losses and zero-XP battles still have a queue and history.
+            capture()
+            if (
+                "permission" in outcome_data
+                and not conn.execute(
+                    "SELECT 1 FROM captured_pokemon WHERE individual_id=?",
+                    (companion_id,),
+                ).fetchone()
+            ):
+                raise StaleMobileReplay(
+                    "The companion is no longer available. Replay the battle again."
+                )
+            if review_ids and settings_obj:
+                terms = _cash_terms(db, settings_obj, main_pokemon)
+                gained_cash = terms.reward(len(review_ids))
+                _pay_trainer(
+                    db,
+                    settings_obj,
+                    trainer_card,
+                    terms,
+                    len(review_ids),
+                    total_trainer_xp if choice == "defeat" else 0,
+                    after_commit,
+                )
 
             # 3. Move-use progress, won, caught or lost alike.
             _commit_move_uses(db, move_uses, after_commit)
@@ -2626,8 +2625,8 @@ def commit_replay_outcome(
                 revlog_ids, share = read_pending()
                 with _mobile_transaction(
                     db, kind=choice, expected=outcome_data.get("permission")
-                ) as conn:
-                    apply_replay(conn, share)
+                ) as (conn, capture):
+                    apply_replay(conn, share, capture)
                 if revlog_ids:
                     db.sync_resolutions_to_other_db(revlog_ids, now_ms)
                 return db.get_pending_mobile_count(), db._mobile_action
@@ -2732,6 +2731,7 @@ def _attribute_xp_and_evs_to_companion(
     *,
     xp_share=False,
     after_commit=None,
+    before_write=None,
 ) -> None:
     """Atomically reward the current recipient, then publish UI/live updates.
 
@@ -2756,6 +2756,8 @@ def _attribute_xp_and_evs_to_companion(
     with db.pokemon_reward_transaction(
         companion_id, expected_db_identity=identity
     ) as pokemon:
+        if before_write:
+            before_write()
         if pokemon is None:
             return
         messages, learned, pending = _calculate_mobile_reward(
