@@ -837,6 +837,8 @@ def _patch_engine_constants():
     # the user.
     if "allies" not in constants.MOVE_TARGET_SELF:
         constants.MOVE_TARGET_SELF.append("allies")
+    constants.KNOWN_VOLATILE_STATUSES.update(_recharge_move_ids())
+    constants.KNOWN_VOLATILE_STATUSES.add(_MUST_RECHARGE)
 
 
 def _install_form_tolerant_pokedex():
@@ -1753,8 +1755,166 @@ def _apply_engine_patch(patch):
             pass
 
 
+_MUST_RECHARGE = "mustrecharge"
+_RECHARGE_MOVE_IDS = None
+
+
+def _recharge_move_ids():
+    """Return all engine move IDs that require a recharge turn after hitting."""
+    global _RECHARGE_MOVE_IDS
+    if _RECHARGE_MOVE_IDS is None:
+        from ..poke_engine.data import all_move_json
+
+        _RECHARGE_MOVE_IDS = frozenset(
+            move_id
+            for move_id, move in all_move_json.items()
+            if (move.get(constants.FLAGS) or {}).get("recharge")
+            or (move.get(constants.SELF) or {}).get(constants.VOLATILE_STATUS)
+            == _MUST_RECHARGE
+        )
+    return _RECHARGE_MOVE_IDS
+
+
+def _recharge_volatile_for(pokemon):
+    """Return the active recharge volatile on ``pokemon``, or None."""
+    volatiles = getattr(pokemon, "volatile_status", None)
+    if not volatiles:
+        return None
+    recharge_ids = _recharge_move_ids()
+    for vs in sorted(volatiles):
+        if vs in recharge_ids or vs == _MUST_RECHARGE:
+            return vs
+    return None
+
+
+def _install_recharge_moves():
+    """Enforce the mandatory recharge turn for Giga Impact and peers."""
+    from functools import wraps
+
+    from ..poke_engine import find_state_instructions
+
+    resolve_move = find_state_instructions.get_state_instructions_from_move
+    if getattr(resolve_move, "_ankimon_recharge_moves", False):
+        return
+
+    recharge_ids = _recharge_move_ids()
+
+    @wraps(resolve_move)
+    def resolve_with_recharge(
+        mutator,
+        attacking_move,
+        defending_move,
+        attacker,
+        defender,
+        first_move,
+        instructions,
+    ):
+        if constants.SWITCH_STRING in attacking_move:
+            return resolve_move(
+                mutator,
+                attacking_move,
+                defending_move,
+                attacker,
+                defender,
+                first_move,
+                instructions,
+            )
+
+        move_id = attacking_move.get(constants.ID)
+        flags = attacking_move.get(constants.FLAGS) or {}
+        mutator.apply(instructions.instructions)
+        try:
+            active_attacker = mutator.get_side(attacker).active
+            active_defender = mutator.get_side(defender).active
+            recharge_vol = _recharge_volatile_for(active_attacker)
+            attacker_hp = active_attacker.hp
+            defender_sub_blocks = (
+                constants.SUBSTITUTE in active_defender.volatile_status
+                and constants.SOUND not in flags
+                and active_attacker.ability != "infiltrator"
+            )
+        finally:
+            mutator.reverse(instructions.instructions)
+
+        # Case A: Attacker is already recharging. Skip its attack and clear the volatile.
+        if recharge_vol is not None:
+            if attacker_hp <= 0:
+                return [instructions]
+            instructions.frozen = False
+            clear = (constants.MUTATOR_REMOVE_VOLATILE_STATUS, attacker, recharge_vol)
+            if clear not in instructions.instructions:
+                instructions.add_instruction(clear)
+            return [instructions]
+
+        # Phased out before acting; neither attack nor recharge occurs.
+        if not first_move and constants.DRAG in defending_move.get(constants.FLAGS, {}):
+            return resolve_move(
+                mutator,
+                attacking_move,
+                defending_move,
+                attacker,
+                defender,
+                first_move,
+                instructions,
+            )
+
+        before_len = len(instructions.instructions)
+        outcomes = resolve_move(
+            mutator,
+            attacking_move,
+            defending_move,
+            attacker,
+            defender,
+            first_move,
+            instructions,
+        )
+
+        # Case B: Attacker used a recharge move. Apply recharge volatile on connected hit
+        # while the attacker remains standing.
+        if move_id in recharge_ids:
+            apply_recharge = (
+                constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                attacker,
+                move_id,
+            )
+            for outcome in outcomes:
+                if apply_recharge in outcome.instructions:
+                    continue
+                added = outcome.instructions[before_len:]
+                connected = any(
+                    (
+                        instr[0] == constants.MUTATOR_DAMAGE
+                        and instr[1] == defender
+                        and instr[2] > 0
+                    )
+                    or (
+                        instr[0] == constants.MUTATOR_REMOVE_VOLATILE_STATUS
+                        and instr[1] == defender
+                        and instr[2] == constants.SUBSTITUTE
+                    )
+                    for instr in added
+                )
+                if not connected and not outcome.frozen and defender_sub_blocks:
+                    connected = True
+                if not connected:
+                    continue
+                mutator.apply(outcome.instructions)
+                try:
+                    still_alive = mutator.get_side(attacker).active.hp > 0
+                finally:
+                    mutator.reverse(outcome.instructions)
+                if still_alive:
+                    outcome.add_instruction(apply_recharge)
+
+        return outcomes
+
+    resolve_with_recharge._ankimon_recharge_moves = True
+    find_state_instructions.get_state_instructions_from_move = resolve_with_recharge
+
+
 _apply_engine_patch(_install_ohko_reversal_flail_logic)
 _apply_engine_patch(_install_two_turn_release)
+_apply_engine_patch(_install_recharge_moves)
 _apply_engine_patch(_patch_engine_constants)
 _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
@@ -2338,6 +2498,8 @@ def _resolve_me_first_move(state, user_move, opponent_move, copy_source=None):
     """
     if user_move != ME_FIRST:
         return None
+    if _recharge_volatile_for(state.opponent.active):
+        return None
     from ..poke_engine.damage_calculator import SPECIAL_LOGIC_MOVES
     from ..poke_engine.find_state_instructions import (
         cannot_use_move,
@@ -2477,8 +2639,15 @@ def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
         return None, None
     user_move = None
     if _continues_battle(state, main_pokemon, mutator_full_reset):
-        user_move = state.user.active.forced_move()
-    return user_move, state.opponent.active.forced_move()
+        user_move = (
+            state.user.active.forced_move()
+            or _recharge_volatile_for(state.user.active)
+        )
+    opponent_move = (
+        state.opponent.active.forced_move()
+        or _recharge_volatile_for(state.opponent.active)
+    )
+    return user_move, opponent_move
 
 
 def locked_in_moves(state, main_pokemon, enemy_pokemon, mutator_full_reset):
