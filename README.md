@@ -224,7 +224,7 @@ Open **Ankimon** in Anki’s menu bar on Windows or in the macOS menu bar.
 | Sync, back up, transfer or recover a save | **Saves & Backups** |
 | Download resources, check files, repair the database or view logs | **Tools** |
 | Configure the add-on | **Settings…** |
-| Read the guide, report a bug, check for updates or see your version | **Help** |
+| Read the guide, report a bug, [check for updates](docs/update_manager.md) or see your version | **Help** |
 
 ## Important Notes
 
