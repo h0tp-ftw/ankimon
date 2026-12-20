@@ -1718,6 +1718,58 @@ def _install_leaf_guard_compat():
     find_state_instructions.update_attacking_move = update_attacking_move
 
 
+def _install_curse_compat():
+    """Target self for non-Ghost Curse and strip boosts for Ghost Curse."""
+    from functools import wraps
+
+    from ..poke_engine import find_state_instructions
+
+    update = find_state_instructions.update_attacking_move
+    if getattr(update, "_ankimon_curse_compat", False):
+        return
+
+    @wraps(update)
+    def patched_update_attacking_move(
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
+    ):
+        resolved = update(
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
+        )
+        if resolved and resolved.get(constants.ID) == "curse":
+            resolved = dict(resolved)
+            attacker_types = {
+                str(t).lower()
+                for t in (getattr(attacking_pokemon, "types", None) or ())
+            }
+            if "ghost" not in attacker_types:
+                resolved[constants.TARGET] = constants.SELF
+                resolved.pop(constants.VOLATILE_STATUS, None)
+                resolved[constants.BOOSTS] = dict(
+                    resolved.get(constants.BOOSTS)
+                    or {constants.ATTACK: 1, constants.DEFENSE: 1, constants.SPEED: -1}
+                )
+            else:
+                resolved.pop(constants.BOOSTS, None)
+        return resolved
+
+    patched_update_attacking_move._ankimon_curse_compat = True
+    find_state_instructions.update_attacking_move = patched_update_attacking_move
+
+
 def _install_ramping_moves():
     from ..poke_engine.special_effects.moves import modify_move
 
@@ -1760,6 +1812,7 @@ _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_nihil_light)
+_apply_engine_patch(_install_curse_compat)
 _apply_engine_patch(_install_on_hit_boost_items)
 _apply_engine_patch(_install_ramping_moves)
 _apply_engine_patch(battle_abilities.install)
