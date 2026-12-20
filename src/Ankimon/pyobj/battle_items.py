@@ -1,44 +1,68 @@
 """Single-use item picker for the reviewer. The bag owns all item effects."""
 
-from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QIcon
+from functools import partial
+from typing import NamedTuple
+
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QProgressBar,
+    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
 )
 
 from ..functions.hp_recovery import heal_item_amount
-from ..localized_text import item_name
+from ..functions.pokedex_functions import normalize_item_identifier
+from ..localized_text import item_name, move_name
+from ..resources import icon_path
 from ..reviewer_notifications import reviewer_tooltip
 from ..services import services
 from ..utils import get_item_sprite_path
 from .database_manager import coerce_item_quantity
 
+_PAGE_KEYS = "1234567890"
+_ACTION_ORDER = {"heal": 0, "escape": 1, "equip": 2}
+
+
+class _Choice(NamedTuple):
+    key: str
+    label: str
+    quantity: int
+    action: str
+    heal: int = 0
+
 
 def _battle_items(bag, maximum):
-    """Offer weaker heals first, then escapes. Keep case-sensitive bag keys."""
+    """Keep every owned stack, with weaker heals first and bag-only actions last."""
     choices = []
     for entry in bag.read_items_file():
         key = entry["item"]
         quantity = coerce_item_quantity(entry["quantity"])
-        if not isinstance(key, str) or not quantity or entry["type"] == "TM":
+        if not isinstance(key, str) or not key.strip() or not quantity:
             continue
-        identifier = key.lower()
-        if identifier in bag.hp_heal_items:
-            heal = heal_item_amount(identifier, maximum)
-        elif identifier in bag.escape_items:
-            heal = None
-        else:
+        if entry["type"] == "TM":
+            choices.append(_Choice(key, f"TM · {move_name(key)}", quantity, "tm"))
             continue
-        choices.append((key, quantity, heal))
-    return sorted(choices, key=lambda row: (row[2] is None, row[2], row[0].lower()))
+        action = bag.battle_item_action(key, entry.get("category_id"))
+        heal = heal_item_amount(key.lower(), maximum) if action == "heal" else 0
+        choices.append(_Choice(key, item_name(key), quantity, action, heal))
+    return sorted(
+        choices,
+        key=lambda c: (
+            _ACTION_ORDER.get(c.action, 3),
+            c.heal,
+            c.label.casefold(),
+            c.key,
+        ),
+    )
 
 
 class BattleItemsDialog(QDialog):
@@ -47,43 +71,76 @@ class BattleItemsDialog(QDialog):
         self.bag = bag
         main = services.main_pokemon
         self.companion_id = main.individual_id
+        self.held = main.held_item or ""
+        self.save_identity = services.db.identity_token()
         self.encounter = getattr(
             services.enemy_pokemon, "_ankimon_encounter_token", None
         )
-        translate = services.translator.translate
-        self.setWindowTitle(translate("battle_items"))
+        self.missing_hp = (
+            max(0, main.max_hp - main.current_hp) if main.current_hp > 0 else 0
+        )
+        self.tr_text = services.translator.translate
+        self.setWindowTitle(self.tr_text("battle_items"))
+        self.setWindowIcon(QIcon(str(icon_path)))
         layout = QVBoxLayout(self)
-
         self._add_health(layout, main)
         cancel = QDialogButtonBox.StandardButton.Cancel
         buttons = QDialogButtonBox(cancel)
-        buttons.button(cancel).setText(translate("battle_item_cancel"))
+        buttons.button(cancel).setText(self.tr_text("battle_item_cancel"))
         buttons.rejected.connect(self.reject)
-        choices = _battle_items(bag, main.max_hp)
-        if not choices:
-            layout.addWidget(QLabel(translate("battle_items_empty")))
+        self.choices = _battle_items(bag, main.max_hp)
+        if not self.choices:
+            layout.addWidget(QLabel(self.tr_text("battle_items_empty")))
             layout.addWidget(buttons)
             return
 
+        self.search = QLineEdit()
+        find = QKeySequence(QKeySequence.StandardKey.Find)
+        hint = find.toString(QKeySequence.SequenceFormat.NativeText)
+        self.search.setPlaceholderText(f"{self.tr_text('battle_item_search')} ({hint})")
+        self.search.setAccessibleName(self.tr_text("battle_item_search"))
+        self.search.setClearButtonEnabled(True)
+        self.search.installEventFilter(self)
+        layout.addWidget(self.search)
         self.items = QTreeWidget()
-        self._populate_items(choices, main.current_hp, main.max_hp)
+        self._setup_list()
         layout.addWidget(self.items)
-        use = buttons.addButton(
-            translate("battle_item_use"), QDialogButtonBox.ButtonRole.AcceptRole
+        hint = QLabel(self.tr_text("battle_item_keys"))
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        footer = QHBoxLayout()
+        self.previous = QPushButton(f"−  {self.tr_text('battle_item_previous')}")
+        self.next = QPushButton(f"{self.tr_text('battle_item_next')}  =")
+        self.page_label = QLabel()
+        for button, step in ((self.previous, -1), (self.next, 1)):
+            button.setAutoDefault(False)
+            button.clicked.connect(partial(self._turn_page, step))
+        footer.addWidget(self.previous)
+        footer.addWidget(self.page_label)
+        footer.addWidget(self.next)
+        footer.addStretch()
+        self.use = buttons.addButton(
+            self.tr_text("battle_item_use"), QDialogButtonBox.ButtonRole.AcceptRole
         )
-        # Set the default after parenting the button box to the dialog.
-        # Otherwise Qt can assign Return to Cancel while the list has focus.
-        layout.addWidget(buttons)
-        use.setDefault(True)
-        use.setEnabled(False)
-        self.items.currentItemChanged.connect(
-            lambda row, _: use.setEnabled(row is not None and not row.isDisabled())
-        )
+        footer.addWidget(buttons)
+        layout.addLayout(footer)
+        # Set the default after parenting the buttons. Otherwise Return can
+        # activate Cancel while the list has focus.
+        self.use.setDefault(True)
+        self.items.currentItemChanged.connect(self._selection_changed)
         self.items.itemActivated.connect(self._use_selected)
         buttons.accepted.connect(self._use_selected)
-        rows = min(7, len(choices))
+        self.search.textChanged.connect(self._filter)
+        self._shortcut(find, self._focus_search)
+        self._shortcut("-", partial(self._turn_page, -1))
+        self._shortcut("=", partial(self._turn_page, 1))
+        for index, key in enumerate(_PAGE_KEYS):
+            self._shortcut(key, partial(self._use_number, index))
+        self._filter("")
+        self.items.setFocus()
+        rows = min(len(_PAGE_KEYS), len(self.choices))
         self.resize(
-            380,
+            max(440, self.minimumSizeHint().width()),
             self.sizeHint().height()
             - self.items.sizeHint().height()
             + self.items.sizeHintForRow(0) * rows
@@ -91,7 +148,6 @@ class BattleItemsDialog(QDialog):
         )
 
     def _add_health(self, layout, main):
-        translate = services.translator.translate
         hp, maximum = main.current_hp, main.max_hp
         header = QHBoxLayout()
         name = QLabel()
@@ -105,7 +161,7 @@ class BattleItemsDialog(QDialog):
         )
         header.addWidget(name, 1)
         header.addWidget(
-            QLabel(translate("battle_item_hp", current=hp, maximum=maximum))
+            QLabel(self.tr_text("battle_item_hp", current=hp, maximum=maximum))
         )
         layout.addLayout(header)
         health = QProgressBar()
@@ -118,46 +174,141 @@ class BattleItemsDialog(QDialog):
             "QProgressBar::chunk { background: palette(highlight); border-radius: 3px; }"
         )
         layout.addWidget(health)
+        if self.held:
+            held = QLabel()
+            held.setTextFormat(Qt.TextFormat.PlainText)
+            held.setText(self.tr_text("battle_item_holding", item=item_name(self.held)))
+            layout.addWidget(held)
 
-    def _populate_items(self, choices, hp, maximum):
-        translate = services.translator.translate
-        self.items.setColumnCount(3)
-        self.items.setHeaderHidden(True)
-        self.items.setRootIsDecorated(False)
-        self.items.setAlternatingRowColors(True)
-        self.items.setUniformRowHeights(True)
-        self.items.setIconSize(QSize(30, 30))
-        self.items.setStyleSheet("QTreeWidget::item { padding: 5px; }")
-        columns = self.items.header()
+    def _setup_list(self):
+        tree = self.items
+        tree.setColumnCount(4)
+        tree.setHeaderHidden(True)
+        tree.setRootIsDecorated(False)
+        tree.setAlternatingRowColors(True)
+        tree.setUniformRowHeights(True)
+        tree.setAllColumnsShowFocus(True)
+        tree.setIconSize(QSize(28, 28))
+        tree.setStyleSheet("QTreeWidget::item { padding: 4px; }")
+        # Sprites have different aspect ratios. Reserve the full icon height
+        # even on pages that start with a shorter sprite or a missing icon.
+        self.row_size = QSize(
+            30, max(tree.iconSize().height(), tree.fontMetrics().height()) + 10
+        )
+        columns = tree.header()
         columns.setStretchLastSection(False)
-        columns.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column in (1, 2):
+        columns.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for column in (0, 2, 3):
             columns.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
+
+    def _shortcut(self, key, callback):
+        # Window-local shortcuts leave Anki's grade and bury keys alone.
+        shortcut = QShortcut(QKeySequence(key), self)
+        shortcut.setAutoRepeat(False)
+        shortcut.activated.connect(callback)
+
+    def _focus_search(self):
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def eventFilter(self, watched, event):
+        # While typing, digits and hyphens belong to the query. Return or
+        # Down takes the user into the results without spending anything.
+        if watched is self.search and event.type() == QEvent.Type.KeyPress:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Down):
+                self.items.setFocus()
+                return True
+        return super().eventFilter(watched, event)
+
+    def _filter(self, text):
+        query = normalize_item_identifier(text)
+        self.matches = [
+            c
+            for c in self.choices
+            if not query
+            or query in normalize_item_identifier(c.label)
+            or query in normalize_item_identifier(c.key)
+        ]
+        self.page = 0
+        self._show_page()
+
+    def _turn_page(self, step):
+        page = self.page + step
+        if 0 <= page * len(_PAGE_KEYS) < len(self.matches):
+            self.page = page
+            self._show_page()
+        self.items.setFocus()
+
+    def _show_page(self):
+        self.items.clear()
+        self.use.setEnabled(False)
+        size = len(_PAGE_KEYS)
+        start = self.page * size
+        pages = (len(self.matches) + size - 1) // size
+        self.previous.setEnabled(self.page > 0)
+        self.next.setEnabled(self.page + 1 < pages)
+        self.page_label.setText(f"{self.page + 1} / {pages}" if pages else "0 / 0")
+        if not self.matches:
+            row = QTreeWidgetItem([self.tr_text("battle_item_no_matches")])
+            self.items.addTopLevelItem(row)
+            row.setFirstColumnSpanned(True)
+            row.setDisabled(True)
+            return
         sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
-        missing_hp = maximum - hp if 0 < hp < maximum else 0
-        for key, quantity, heal in choices:
-            if heal is None:
-                effect = translate("battle_item_escape")
+        for digit, choice in zip(_PAGE_KEYS, self.matches[start : start + size]):
+            action = choice.action
+            if action == "equip" and self.held.lower() == choice.key.lower():
+                action = "equipped"
+            if action == "heal":
+                effect = self.tr_text(
+                    "battle_item_heal", amount=min(self.missing_hp, choice.heal)
+                )
             else:
-                amount = min(missing_hp, heal)
-                effect = translate("battle_item_heal", amount=amount)
-            row = QTreeWidgetItem([item_name(key), f"×{quantity}", effect])
-            row.setData(0, Qt.ItemDataRole.UserRole, key)
-            if sprites:
-                row.setIcon(0, QIcon(str(get_item_sprite_path(key.lower()))))
+                effect = self.tr_text(
+                    "battle_item_bag" if action == "tm" else f"battle_item_{action}"
+                )
+            row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
+            row.setSizeHint(0, self.row_size)
+            font = row.font(0)
+            font.setBold(True)
+            row.setFont(0, font)
+            row.setToolTip(1, choice.label)
+            row.setData(0, Qt.ItemDataRole.UserRole, choice)
+            if sprites and action != "tm":
+                row.setIcon(1, QIcon(str(get_item_sprite_path(choice.key.lower()))))
+            row.setTextAlignment(0, Qt.AlignmentFlag.AlignCenter)
             row.setTextAlignment(
-                2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
             self.items.addTopLevelItem(row)
-            row.setDisabled(heal is not None and not missing_hp)
+            row.setDisabled(
+                action not in _ACTION_ORDER
+                or (action == "heal" and not self.missing_hp)
+            )
+            if not row.isDisabled() and self.items.currentItem() is None:
+                self.items.setCurrentItem(row)
+
+    def _selection_changed(self, row, previous):
+        enabled = row is not None and not row.isDisabled()
+        self.use.setEnabled(enabled)
+        equip = enabled and row.data(0, Qt.ItemDataRole.UserRole).action == "equip"
+        self.use.setText(
+            self.tr_text("battle_item_equip" if equip else "battle_item_use")
+        )
+
+    def _use_number(self, index):
+        row = self.items.topLevelItem(index)
+        if row is not None and not row.isDisabled():
+            self.items.setCurrentItem(row)
+            self._use_selected()
 
     def _use_selected(self):
         row = self.items.currentItem()
         if not self.isVisible() or row is None or row.isDisabled():
             return
-        key = row.data(0, Qt.ItemDataRole.UserRole)
+        choice = row.data(0, Qt.ItemDataRole.UserRole)
         # Both combatants are mutated in place. Never spend on a new encounter
         # or a different companion if the review advanced with the picker open.
         enemy = services.enemy_pokemon
@@ -166,12 +317,20 @@ class BattleItemsDialog(QDialog):
             or enemy.hp <= 0
             or getattr(enemy, "_ankimon_encounter_token", None) is not self.encounter
             or services.main_pokemon.individual_id != self.companion_id
+            or (services.main_pokemon.held_item or "") != self.held
+            or services.db.identity_token() != self.save_identity
         ):
             self.reject()
             return
         # Close before dispatch. A second activation (even from a nested event
         # loop in an item handler) cannot spend another unit.
         self.accept()
-        result = self.bag.dispatch_use(key, from_reviewer=True)
-        message = "battle_item_used" if result["ok"] else "battle_item_failed"
-        reviewer_tooltip(services.translator.translate(message, item=item_name(key)))
+        result = self.bag.dispatch_use(choice.key, from_reviewer=True)
+        message = (
+            "battle_item_equipped_now"
+            if choice.action == "equip"
+            else "battle_item_used"
+        )
+        if not result["ok"]:
+            message = "battle_item_failed"
+        reviewer_tooltip(self.tr_text(message, item=choice.label))

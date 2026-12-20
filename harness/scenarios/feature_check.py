@@ -539,7 +539,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         (dialog,) = (w for w in mw.findChildren(BattleItemsDialog) if w.isVisible())
         items = dialog.items
         rows = {
-            row.data(0, Qt.ItemDataRole.UserRole): row
+            row.data(0, Qt.ItemDataRole.UserRole).key: row
             for row in (items.topLevelItem(i) for i in range(items.topLevelItemCount()))
         }
         return dialog, rows
@@ -563,7 +563,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         round_cards = s.tracker.cards_battle_round
         reviewer._linkHandler("ankimon_items")  # a second click must reuse this picker
         dialog, rows = open_picker()
-        assert "poke-ball" not in rows and "smoke-ball" in rows
+        assert rows["poke-ball"].isDisabled() and not rows["smoke-ball"].isDisabled()
         dialog.items.setCurrentItem(rows["Potion"])
         use = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Use")
         use.click()
@@ -612,6 +612,91 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
     )
 
 
+def check_reviewer_item_pages(d, app, db, pc, pool):
+    """Number keys act on the visible page only, and never while typing a query."""
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from Ankimon.functions.hp_recovery import HEAL_ITEMS
+    from Ankimon.pyobj.battle_items import BattleItemsDialog
+    from Ankimon.singletons import get_item_window
+    from harness.fixtures import set_enemy
+
+    s, mw = d.services, d.aqt.mw
+    set_enemy(s, d.events, {"species": "Pidgey", "level": 10})
+    main = s.main_pokemon
+    main.update_stats(**db.get_main_pokemon())
+    main.current_hp = main.hp = 1
+    db.save_main_pokemon(main.to_dict())
+    for key in (*HEAL_ITEMS, "flame-plate", "x-speed", "revive", "oran-berry"):
+        if key != "potion":
+            db.add_item(key, 2)
+
+    def open_picker():
+        dialog = BattleItemsDialog(get_item_window(), mw)
+        dialog.open()
+        dialog.activateWindow()
+        app.processEvents()
+        assert dialog.items.hasFocus() and not dialog.windowIcon().isNull()
+        return dialog
+
+    def search(dialog, text):
+        QTest.keyClick(dialog.items, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        assert dialog.search.hasFocus()
+        QTest.keyClicks(dialog.search, text)
+        assert dialog.search.text() == text
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
+        assert dialog.isVisible() and dialog.items.hasFocus() and dialog.page == 0
+
+    with (
+        patch.object(mw, "state", "review", create=True),
+        patch.dict(s.settings.config, {"gui.reviewer_text_message_box": False}),
+    ):
+        round_cards = s.tracker.cards_battle_round
+        dialog = open_picker()
+        tree = dialog.items
+        assert "".join(tree.topLevelItem(i).text(0) for i in range(10)) == "1234567890"
+        assert (
+            tree.visualItemRect(tree.topLevelItem(9)).bottom()
+            < tree.viewport().height()
+        )
+        tenth = tree.topLevelItem(9).data(0, Qt.ItemDataRole.UserRole)
+        assert tenth.action == "heal" and not dialog.previous.isEnabled()
+        QTest.keyClick(tree, Qt.Key.Key_Equal)
+        assert dialog.page == 1 and not dialog.next.isEnabled()
+        QTest.keyClick(tree, Qt.Key.Key_Equal)
+        QTest.keyClick(tree, Qt.Key.Key_0)  # no tenth row on the last page
+        assert dialog.isVisible() and dialog.page == 1
+        QTest.keyClick(tree, Qt.Key.Key_Minus)
+        assert dialog.page == 0
+        QTest.keyClick(tree, Qt.Key.Key_0)
+        assert not dialog.isVisible()
+        assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
+        assert db.get_main_pokemon()["current_hp"] == min(main.max_hp, 1 + tenth.heal)
+        dialog = open_picker()
+        search(dialog, "z-56")
+        assert not dialog.matches and not dialog.use.isEnabled()
+        for query in ("revive", "oran-berry"):
+            search(dialog, query)
+            assert dialog.items.topLevelItem(0).isDisabled()
+            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+            assert dialog.isVisible() and db.get_item(query)["quantity"] == 2
+        search(dialog, "x-speed")
+        assert dialog.use.isEnabled()
+        search(dialog, "flame-plate")
+        QTest.keyClick(dialog.items, Qt.Key.Key_1)
+        assert not dialog.isVisible()
+        assert main.held_item == db.get_main_pokemon()["held_item"] == "flame-plate"
+        assert db.get_item("flame-plate")["quantity"] == 1
+        dialog = open_picker()
+        search(dialog, "flame-plate")
+        assert not dialog.use.isEnabled()
+        QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
+        assert not dialog.isVisible() and s.tracker.cards_battle_round == round_cards
+    return "reviewer_item_pages", True, "1–0, −/=, search, heal, equip and cancel"
+
+
 CHECKS = [
     check_rename,
     check_make_favorite,
@@ -621,6 +706,7 @@ CHECKS = [
     check_flee_from_game_menu,
     check_reviewer_shortcuts,
     check_reviewer_battle_actions,
+    check_reviewer_item_pages,
 ]
 
 

@@ -165,6 +165,46 @@ def _check_auto_catch_scope(page, settings):
     native.close()
 
 
+def _check_reviewer_buttons(page, settings):
+    """A saved web choice must round-trip into the native settings window."""
+    from Ankimon.singletons import get_settings_window
+
+    key = "controls.pokemon_buttons"
+    options = [["disabled", "Disabled"], ["legacy", "Legacy"], ["on", "On"]]
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            search.value = 'Show Pokémon Buttons';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const select = document.querySelector('[data-key="controls.pokemon_buttons"] select');
+            if (!select || !select.getClientRects().length) return null;
+            const initial = select.value;
+            const options = Array.from(select.options, o => [o.value, o.text]);
+            select.value = 'legacy';
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+            document.getElementById('save-btn').click();
+            return {initial, options};
+        })()
+        """,
+    )
+    assert result == {"initial": "on", "options": options}, result
+    assert _wait_for_saved(page)
+    assert settings.load_config()[key] == "legacy"
+    native = get_settings_window()
+    native.show_window()
+    native.search_bar.setText("Show Pokémon Buttons")
+    combo = native.input_widgets[key]
+    assert combo.isVisible() and combo.currentData() == "legacy"
+    assert [
+        [combo.itemData(i), combo.itemText(i)] for i in range(combo.count())
+    ] == options
+    combo.setCurrentIndex(combo.findData("disabled"))
+    assert settings.get(key) == "legacy"
+    native.close()
+
+
 def _check_mobile_companion_names(window, db):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
     from harness.fixtures import build_pokemon
@@ -381,6 +421,7 @@ def main() -> int:
     }, cleared_dom
 
     _check_auto_catch_scope(page, session.services.settings)
+    _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     print(
         "probe_real_webengine: OK "
