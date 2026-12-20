@@ -8,6 +8,9 @@ import time
 from datetime import datetime
 import threading
 from contextlib import contextmanager
+from typing import NamedTuple
+
+from ..study_day import study_day_key, study_day_start
 
 _mobile_sync_lock = threading.Lock()
 
@@ -388,12 +391,55 @@ def _trainer_xp_for_tier(tier, fallback: int = 10) -> float:
     )
 
 
-def _compute_initial_reviews(db, tracker, day_cutoff: int) -> int:
-    """Computes the adjusted total review count for encounter seeding based on day_cutoff."""
-    initial_reviews = tracker.get_total_reviews() if tracker else 0
+def _mobile_cash_earned(settings, day):
+    if not settings or settings.get("trainer.last_mobile_cash_reward_date", "") != day:
+        return 0
+    return settings.get("trainer.mobile_cash_earned_today", 0)
+
+
+def _record_mobile_payout(settings, day, reviews, amount):
+    """Advance only committed counters while the mobile queue is still locked."""
+    if not settings or not reviews:
+        return
+    carry = int(settings.get("trainer.mobile_reviews_resolved_since_payout", 0))
+    interval = max(1, int(settings.get("trainer.cash_reward_interval", 5)))
+    earned = _mobile_cash_earned(settings, day)
+    new_day = settings.get("trainer.last_mobile_cash_reward_date", "") != day
+    if new_day:
+        settings.set("trainer.last_mobile_cash_reward_date", day)
+    if new_day or amount > 0:
+        settings.set("trainer.mobile_cash_earned_today", earned + amount)
+    settings.set(
+        "trainer.mobile_reviews_resolved_since_payout", (carry + reviews) % interval
+    )
+
+
+def _credit_mobile_wallet(settings, trainer_card, amount):
+    """The shared wallet and live trainer stay on the GUI thread."""
+    if not settings:
+        return
+    if amount > 0:
+        settings.set("trainer.cash", int(settings.get("trainer.cash", 0) + amount))
+    if trainer_card:
+        trainer_card.cash = settings.get("trainer.cash")
+
+
+class MobileReviewDay(NamedTuple):
+    start: datetime
+    desktop_reviews: int
+
+
+def capture_mobile_review_day(db, tracker, day_cutoff=None) -> MobileReviewDay:
+    """Capture the study day and desktop-only review count before dispatch."""
+    day_start = study_day_start(day_cutoff)
+    initial_reviews = (
+        tracker.get_total_reviews(day_start)
+        if tracker and threading.current_thread() is threading.main_thread()
+        else 0
+    )
     try:
-        if db:
-            cutoff_ms = (day_cutoff - 86400) * 1000
+        if db and initial_reviews:
+            cutoff_ms = int(day_start.timestamp() * 1000)
 
             # Subtract all mobile reviews done today (both resolved and unresolved)
             # to get today's desktop-only baseline.
@@ -407,7 +453,7 @@ def _compute_initial_reviews(db, tracker, day_cutoff: int) -> int:
             initial_reviews = max(0, initial_reviews - mobile_reviews_today)
     except Exception:
         pass
-    return initial_reviews
+    return MobileReviewDay(day_start, initial_reviews)
 
 
 def _generate_encounter(
@@ -1085,6 +1131,7 @@ def run_mobile_battles(
     limit=None,
     mode="all",
     progress_callback=None,
+    review_day=None,
 ) -> dict:
     with mobile_sync_guard():
         return _run_mobile_battles_impl(
@@ -1101,6 +1148,7 @@ def run_mobile_battles(
             limit=limit,
             mode=mode,
             progress_callback=progress_callback,
+            review_day=review_day,
         )
 
 
@@ -1120,6 +1168,7 @@ def _run_mobile_battles_impl(
     mode="all",
     progress_callback=None,
     after_commit=None,
+    review_day=None,
 ) -> dict:
     """
     Unified engine for:
@@ -1130,15 +1179,9 @@ def _run_mobile_battles_impl(
     With ``after_commit`` (a list), a committing bulk run leaves its live-game
     refreshes there for the caller to run once its transaction commits.
     """
-    if day_cutoff is None:
-        # Collection-free workers must never fall back to Anki's scheduler.
-        # Capture it on the GUI before dispatch; zero is a valid captured value.
-        if threading.current_thread() is threading.main_thread():
-            from aqt import mw
-
-            day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
-        else:
-            day_cutoff = 0
+    day_start, initial_reviews = review_day or capture_mobile_review_day(
+        db, tracker, day_cutoff
+    )
 
     # Load all reviews from DB to construct a stable sequence for deterministic seeding
     all_reviews = []
@@ -1245,7 +1288,6 @@ def _run_mobile_battles_impl(
             enc_seed = 42
         random.seed(enc_seed)
 
-        initial_reviews = _compute_initial_reviews(db, tracker, day_cutoff)
         cards_in_encounter = seed_idx + 1
         temp_tracker = TempTracker(initial_reviews + cards_in_encounter)
 
@@ -1706,7 +1748,6 @@ def _run_mobile_battles_impl(
         if collection_db is not None:
             auto_catch_ids = collection_db.get_all_pokemon_ids()
 
-    initial_reviews = _compute_initial_reviews(db, tracker, day_cutoff)
     temp_tracker = TempTracker(initial_reviews + resolved_count)
     team_clones = load_active_team_clones(db, settings_obj, main_pokemon)
     main_pokemon_clone = team_clones[0] if team_clones else None
@@ -1775,24 +1816,8 @@ def _run_mobile_battles_impl(
         else 0
     )
 
-    from datetime import date
-
-    today_str = str(date.today())
-    last_reward_date = (
-        settings_obj.get("trainer.last_mobile_cash_reward_date", "")
-        if settings_obj
-        else ""
-    )
-    mobile_cash_earned_today = (
-        settings_obj.get("trainer.mobile_cash_earned_today", 0) if settings_obj else 0
-    )
-
-    if last_reward_date != today_str:
-        mobile_cash_earned_today = 0
-        if settings_obj:
-            settings_obj.set("trainer.last_mobile_cash_reward_date", today_str)
-            settings_obj.set("trainer.mobile_cash_earned_today", 0)
-
+    today_str = day_start.date().isoformat()
+    mobile_cash_earned_today = _mobile_cash_earned(settings_obj, today_str)
     accumulated_cash_earned_this_batch = 0
 
     from .. import utils
@@ -2351,29 +2376,7 @@ def _run_mobile_battles_impl(
                 txp *= 0.5
             total_trainer_xp += txp
 
-        # Cash Reward — credited off the same carryover the per-encounter
-        # history counter (payout_start) was seeded from, so the wallet credit
-        # and the sum of history cash_gained agree.
-        total_reviews_resolved = total_reviews_processed
-        current_counter = payout_start
-        new_counter = current_counter + total_reviews_resolved
-
-        # Clamp to >=1: a raw config can hold 0 (the get() default only applies
-        # when the key is absent, not when it is 0), which would crash the modulo
-        # below with ZeroDivisionError. Matches commit_replay_outcome's clamp.
-        ci = (
-            max(1, int(settings_obj.get("trainer.cash_reward_interval", 5)))
-            if settings_obj
-            else 5
-        )
-        ca = (
-            int(settings_obj.get("trainer.cash_reward_amount", 10))
-            if settings_obj
-            else 10
-        )
-
         gained_cash = accumulated_cash_earned_this_batch
-        remaining_counter = new_counter % ci
 
         def pay_trainer():
             # Config and the trainer card sit outside the save's transaction,
@@ -2389,26 +2392,7 @@ def _run_mobile_battles_impl(
                 trainer_card.xp = new_txp
                 trainer_card.total_xp = settings_obj.get("trainer.total_xp")
                 trainer_card.check_level_up()
-            if settings_obj:
-                settings_obj.set(
-                    "trainer.mobile_reviews_resolved_since_payout", remaining_counter
-                )
-                if gained_cash > 0:
-                    settings_obj.set(
-                        "trainer.mobile_cash_earned_today",
-                        mobile_cash_earned_today + gained_cash,
-                    )
-                    settings_obj.set(
-                        "trainer.cash",
-                        int(settings_obj.get("trainer.cash", 0) + gained_cash),
-                    )
-            if trainer_card and settings_obj:
-                trainer_card.cash = settings_obj.get("trainer.cash")
-
-        if after_commit is None:
-            pay_trainer()
-        else:
-            after_commit.append(pay_trainer)
+            _credit_mobile_wallet(settings_obj, trainer_card, gained_cash)
 
         # Mark resolved
         res_ids = [r["id"] for r in reviews_list[:total_reviews_processed]]
@@ -2440,8 +2424,13 @@ def _run_mobile_battles_impl(
                 pass
 
         if after_commit is None:
+            _record_mobile_payout(
+                settings_obj, today_str, total_reviews_processed, gained_cash
+            )
+            pay_trainer()
             _publish_mobile_queue(db, logger)
         else:
+            after_commit.append(pay_trainer)
             after_commit.append(lambda: _publish_mobile_queue(db, logger))
         return {
             "success": True,
@@ -2497,21 +2486,9 @@ def _run_mobile_battles_impl(
         else:
             encounters_count = resolved_encounters
 
-        # Estimate trainer cash reward based on settings. Clamp to >=1: a raw
-        # config value of 0 would crash the floor-division below (the get()
-        # default only applies to an absent key, not a stored 0).
-        cash_interval = (
-            max(1, int(settings_obj.get("trainer.cash_reward_interval", 5)))
-            if settings_obj
-            else 5
-        )
-        cash_amount = (
-            int(settings_obj.get("trainer.cash_reward_amount", 10))
-            if settings_obj
-            else 10
-        )
-        total_reviews_count = len(reviews_list)
-        cash_gained = (total_reviews_count // cash_interval) * cash_amount
+        # Apply the same remaining cap and partial interval as the bulk payout.
+        payouts = (payout_start % ci + len(reviews_list)) // ci if ci > 0 else 0
+        cash_gained = max(0, min(payouts * ca, 400 - mobile_cash_earned_today))
 
         # Restore random state
         random.setstate(state)
@@ -2538,6 +2515,7 @@ def estimate_pending_battles(
     ankimon_tracker_obj,
     ankimon_db=None,
     day_cutoff=None,
+    review_day=None,
 ) -> dict:
     return run_mobile_battles(
         reviews=pending_reviews,
@@ -2548,6 +2526,7 @@ def estimate_pending_battles(
         trainer_card=trainer_card,
         main_pokemon=main_pokemon,
         day_cutoff=day_cutoff,
+        review_day=review_day,
     )
 
 
@@ -2565,6 +2544,7 @@ def resolve_all(
     day_cutoff=None,
     limit=None,
     progress_callback=None,
+    review_day=None,
 ) -> dict:
     return _resolve_internal(
         mode="all",
@@ -2578,6 +2558,7 @@ def resolve_all(
         logger=logger,
         day_cutoff=day_cutoff,
         progress_callback=progress_callback,
+        review_day=review_day,
     )
 
 
@@ -2590,6 +2571,7 @@ def resolve_next(
     main_pokemon,
     logger=None,
     day_cutoff=None,
+    review_day=None,
 ) -> dict:
     return _resolve_internal(
         mode="next",
@@ -2602,6 +2584,7 @@ def resolve_next(
         main_pokemon=main_pokemon,
         logger=logger,
         day_cutoff=day_cutoff,
+        review_day=review_day,
     )
 
 
@@ -2642,24 +2625,10 @@ def commit_replay_outcome(
         review_ids = list(outcome_data.get("review_ids", []))
         db_identity = outcome_data.get("db_identity") or db.identity_token()
 
-        # 1. The reward shown once the commit succeeds. Settings change only
-        # then (on_db_work_done), so a refused commit leaves them as they were.
-        from datetime import date
-
-        today_str = str(date.today())
+        # Capture the player's study day before queuing any database work.
+        today_str = study_day_key()
         gained_cash = 0
-        remaining_counter = 0
         if review_ids and settings_obj:
-            total_reviews_resolved = len(review_ids)
-            current_counter = int(
-                settings_obj.get("trainer.mobile_reviews_resolved_since_payout", 0)
-            )
-            new_counter = current_counter + total_reviews_resolved
-
-            # Clamp to >=1: an explicitly-stored 0 survives the default and would
-            # crash `new_counter // ci` / `% ci` below (the UI clamps to >=5, but
-            # a hand-edited config can reach 0). Mirrors the ci > 0 guard in the
-            # auto-resolve path.
             ci = max(1, int(settings_obj.get("trainer.cash_reward_interval", 5)))
             ca = int(settings_obj.get("trainer.cash_reward_amount", 10))
             if getattr(main_pokemon, "held_item", None) in (
@@ -2667,24 +2636,6 @@ def commit_replay_outcome(
                 "luck-incense",
             ):
                 ca *= 2
-
-            raw_gained_cash = (new_counter // ci) * ca
-            remaining_counter = new_counter % ci
-
-            # Enforce daily mobile cash cap
-            last_reward_date = settings_obj.get(
-                "trainer.last_mobile_cash_reward_date", ""
-            )
-            mobile_cash_earned_today = settings_obj.get(
-                "trainer.mobile_cash_earned_today", 0
-            )
-            if last_reward_date != today_str:
-                mobile_cash_earned_today = 0
-
-            if mobile_cash_earned_today < 400:
-                gained_cash = min(raw_gained_cash, 400 - mobile_cash_earned_today)
-            else:
-                gained_cash = 0
 
         # Calculate CP for the return value
         from ..business import calculate_cp_from_dict
@@ -2852,12 +2803,26 @@ def commit_replay_outcome(
             )
 
         def do_db_work():
-            # Serialize against bulk resolve: both mutate the pending queue and
-            # companion rows. Workers wait for the lock; the GUI never does.
+            nonlocal gained_cash
+            # A bulk run can start before the GUI callback arrives. Calculate
+            # and record both payouts under the same lock as their history.
             with mobile_sync_guard():
                 revlog_ids, share = read_pending()
+                if review_ids and settings_obj:
+                    carry = int(
+                        settings_obj.get(
+                            "trainer.mobile_reviews_resolved_since_payout", 0
+                        )
+                    )
+                    payouts = (carry + len(review_ids)) // ci
+                    earned = _mobile_cash_earned(settings_obj, today_str)
+                    gained_cash = max(0, min(payouts * ca, 400 - earned))
                 with _mobile_transaction(db) as conn:
                     apply_replay(conn, share)
+                if db.identity_token() == db_identity:
+                    _record_mobile_payout(
+                        settings_obj, today_str, len(review_ids), gained_cash
+                    )
                 if revlog_ids:
                     db.sync_resolutions_to_other_db(revlog_ids, now_ms)
                 return db.get_pending_mobile_count()
@@ -2878,32 +2843,7 @@ def commit_replay_outcome(
                 return result
             try:
                 _run_after_commit(after_commit, logger)
-                # Update mobile reviews payout counter settings
-                if review_ids and settings_obj:
-                    if (
-                        settings_obj.get("trainer.last_mobile_cash_reward_date", "")
-                        != today_str
-                    ):
-                        settings_obj.set(
-                            "trainer.last_mobile_cash_reward_date", today_str
-                        )
-                        settings_obj.set("trainer.mobile_cash_earned_today", 0)
-                    settings_obj.set(
-                        "trainer.mobile_reviews_resolved_since_payout",
-                        remaining_counter,
-                    )
-                    if gained_cash > 0:
-                        settings_obj.set(
-                            "trainer.mobile_cash_earned_today",
-                            settings_obj.get("trainer.mobile_cash_earned_today", 0)
-                            + gained_cash,
-                        )
-                        settings_obj.set(
-                            "trainer.cash",
-                            int(settings_obj.get("trainer.cash", 0) + gained_cash),
-                        )
-                        if trainer_card:
-                            trainer_card.cash = settings_obj.get("trainer.cash")
+                _credit_mobile_wallet(settings_obj, trainer_card, gained_cash)
 
                 if choice == "catch":
                     try:
@@ -2981,11 +2921,13 @@ def _resolve_internal(
     logger=None,
     day_cutoff=None,
     progress_callback=None,
+    review_day=None,
 ) -> dict:
     # Take the mobile lock before leasing a connection/transaction. Otherwise
     # a database switch can hold this lock while waiting for a transaction whose
     # worker is itself waiting to enter the mobile operation.
     with mobile_sync_guard():
+        review_day = review_day or capture_mobile_review_day(db, tracker, day_cutoff)
         options = dict(
             reviews=None,
             commit=True,
@@ -2997,6 +2939,7 @@ def _resolve_internal(
             companion_override_id=companion_id,
             logger=logger,
             day_cutoff=day_cutoff,
+            review_day=review_day,
             limit=limit,
             mode=mode,
             progress_callback=progress_callback,
@@ -3007,7 +2950,14 @@ def _resolve_internal(
         after_commit = []
         with _mobile_transaction(db):
             result = _run_mobile_battles_impl(after_commit=after_commit, **options)
-        # Only a committed run reaches the live game.
+        # Reserve this batch's allowance before a replay or another batch can
+        # start, even when the GUI wallet refresh is still queued.
+        _record_mobile_payout(
+            settings_obj,
+            review_day.start.date().isoformat(),
+            result.get("reviews_processed", 0),
+            result.get("cash_gained", 0),
+        )
         _run_after_commit(after_commit, logger)
         return result
 
