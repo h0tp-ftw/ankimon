@@ -34,7 +34,11 @@ manage its lifetime and focus.
   the card when the picker closes.
 - Rank items when the picker opens. Keep their relative order as the user
   searches and pages through the bag so a shortcut never changes under them.
-  Show the HP a heal can restore and name the move a suggested item boosts.
+  Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known
+  move or ability the item can counter. Leave room on the first page for a
+  heal, an escape and different effects before repeating similar equipment.
+  Use stable item identifiers to break ties between equally useful items
+  across languages.
 - Use native palette colors for selection, disabled rows and progress. Include
   a text label or value so color alone never conveys the action or state.
 
@@ -50,3 +54,4 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Settings | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
+| Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
