@@ -163,9 +163,12 @@ def _check_held_item(main, bag, db):
 
 def _check_battle_equipment(driver, bag, db):
     from Ankimon.battle_loop import _state
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        COMPANION_SWITCH,
+        prepare_battle_state,
+    )
     from Ankimon.functions.mobile_sync import mobile_sync_guard
-    from harness.fixtures import set_enemy
+    from harness.fixtures import build_pokemon, set_enemy
 
     main = driver.services.main_pokemon
     wild = set_enemy(driver.services, driver.events, {"species": "Pidgey"})
@@ -230,6 +233,22 @@ def _check_battle_equipment(driver, bag, db):
         assert not equip(blocked)
         assert db.get_item(blocked)["quantity"] == 1
         assert main.held_item == "Everstone"
+
+    # Knock Off suppresses the first companion's item for this encounter.
+    # After cycling back, the UI can re-equip it before the next review
+    # publishes the switch to the engine.
+    state.user.active.item = None
+    teammate = build_pokemon({"species": "Pikachu"})
+    prepare_battle_state(teammate, wild, state, COMPANION_SWITCH)
+    other_item = state.user.active.item
+    assert main.individual_id in state._ankimon_bench_items
+    assert not equip("Everstone")
+    assert main.individual_id in state._ankimon_bench_items
+    assert equip("Flame-Plate") and equip("Everstone")
+    assert state.user.active.item == other_item
+    prepare_battle_state(main, wild, state, COMPANION_SWITCH)
+    assert state.user.active.item == "everstone"
+    assert db.get_item("Flame-Plate")["quantity"] == 2
 
 
 if __name__ == "__main__":

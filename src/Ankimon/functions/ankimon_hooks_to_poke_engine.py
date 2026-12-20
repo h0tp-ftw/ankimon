@@ -1933,14 +1933,15 @@ class _AnkimonEngineState(State):
 
 
 def sync_active_pokemon_item(state, main_pokemon):
-    """Equip a new item in place, preserving the current turn, field and boosts."""
+    """Publish a committed equip without resetting the turn, field or boosts."""
     individual_id = getattr(main_pokemon, "individual_id", None)
-    if (
-        state is None
-        or individual_id is None
-        or str(getattr(state, "_ankimon_main_individual_id", None))
-        != str(individual_id)
-    ):
+    if state is None or individual_id is None:
+        return False
+    # The UI may have switched before the engine sees the next review.
+    # A fresh equip supersedes this individual's old Knock Off/consumption
+    # record even if the player switches back to the same item.
+    getattr(state, "_ankimon_bench_items", {}).pop(individual_id, None)
+    if str(getattr(state, "_ankimon_main_individual_id", None)) != str(individual_id):
         return False
     held = main_pokemon.held_item
     # Keep the switch-out snapshot in sync too. A previous item that was
