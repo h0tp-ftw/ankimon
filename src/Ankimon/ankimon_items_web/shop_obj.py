@@ -17,7 +17,6 @@ import base64
 import hashlib
 from pathlib import Path
 from copy import copy
-from datetime import datetime
 import requests
 from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, mw
 from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile
@@ -118,6 +117,7 @@ from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
 from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
+from ..study_day import current_day_cutoff, study_day_key, study_day_start
 from ..events import events
 from .channel_policy import register_screen_bridges
 
@@ -416,6 +416,14 @@ class ItemsBridge(QObject):
         self._w.load_screen(SCREEN_ANKIDEX)
 
 
+def _mobile_review_day():
+    """Capture both scheduler and revlog data before a collection-free worker."""
+    cutoff = current_day_cutoff()
+    tracker = services.tracker
+    count = tracker.get_total_reviews(study_day_start(cutoff)) if tracker else 0
+    return cutoff, count
+
+
 class MobileBridge(QObject):
     """Mobile reviews screen — data and actions."""
 
@@ -584,8 +592,7 @@ class MobileBridge(QObject):
             }
             if pending_count > 0:
                 estimates_loading = True
-                # Read Anki's scheduler before the collection-free worker runs.
-                day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
+                day_cutoff, review_count = _mobile_review_day()
 
                 def run_sim(col):
                     reviews_rows_thread = db.execute(
@@ -621,6 +628,7 @@ class MobileBridge(QObject):
                         ankimon_tracker_obj,
                         ankimon_db=db,
                         day_cutoff=day_cutoff,
+                        review_count=review_count,
                     )
 
                 def on_sim_success(sim_res):
@@ -738,7 +746,7 @@ class MobileBridge(QObject):
         # absence into a benign error payload instead of crashing the shell.
         from ..functions.mobile_sync import resolve_all
 
-        day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
+        day_cutoff, review_count = _mobile_review_day()
         return resolve_all(
             db=services.db,
             settings_obj=services.settings,
@@ -747,6 +755,7 @@ class MobileBridge(QObject):
             main_pokemon=services.main_pokemon,
             logger=services.logger,
             day_cutoff=day_cutoff,
+            review_count=review_count,
             limit=limit,
         )
 
@@ -802,10 +811,7 @@ class MobileBridge(QObject):
         self._bulk_refreshed = False
         self._bulk_last_yield = 0.0  # GIL-yield throttle clock (Bug 2)
 
-        # Read the scheduler's day cutoff on the main GUI thread — mw.col.sched
-        # must not be touched from the worker thread. Matches resolveAll /
-        # resolveChunk / resolveNext, which all precompute it before dispatching.
-        day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
+        day_cutoff, review_count = _mobile_review_day()
 
         def bg_resolve():
             try:
@@ -855,6 +861,7 @@ class MobileBridge(QObject):
                     main_pokemon=services.main_pokemon,
                     logger=services.logger,
                     day_cutoff=day_cutoff,
+                    review_count=review_count,
                     limit=None,
                     progress_callback=progress_cb,
                 )
@@ -957,7 +964,7 @@ class MobileBridge(QObject):
             tracker = services.tracker
             trainer_card = services.trainer_card
             main_pokemon = services.main_pokemon
-            day_cutoff = mw.col.sched.day_cutoff if (mw and mw.col) else 0
+            day_cutoff, review_count = _mobile_review_day()
 
             # Test seam: under the suite aqt.operations is stubbed with a no-op
             # MagicMock, so QueryOp never delivers a result. Resolve synchronously
@@ -973,6 +980,7 @@ class MobileBridge(QObject):
                     main_pokemon=main_pokemon,
                     logger=services.logger,
                     day_cutoff=day_cutoff,
+                    review_count=review_count,
                 )
                 if isinstance(res, dict) and "current_pending_outcome" in res:
                     outcome = res["current_pending_outcome"]
@@ -1000,6 +1008,7 @@ class MobileBridge(QObject):
                         main_pokemon=main_pokemon,
                         logger=services.logger,
                         day_cutoff=day_cutoff,
+                        review_count=review_count,
                     )
 
                 def on_sim_success(sim_res):
@@ -2543,9 +2552,10 @@ class AnkimonItemsWeb(QDialog):
                 "items": [],
             }
 
-        # Today's stock (cached by PokemonShopManager.get_daily_items)
-        raw_items = sm.get_daily_items() or []
-        raw_tms = sm.get_daily_tms() or []
+        # Use one day for the entire inventory, even across a rollover.
+        today = study_day_key()
+        raw_items = sm.get_daily_items(today) or []
+        raw_tms = sm.get_daily_tms(today) or []
         sm.todays_daily_items = raw_items
         sm.todays_daily_tms = raw_tms
 
@@ -2633,14 +2643,14 @@ class AnkimonItemsWeb(QDialog):
         return {
             "cash": int(sm.get_callback("trainer.cash") or 0),
             "reroll_cost": int(sm.daily_items_reroll_cost or 0),
-            "skip_reroll_confirm": self._get_skip_reroll_today(),
+            "skip_reroll_confirm": self._get_skip_reroll_today(today),
             "items": items,
             # pokemon_choices intentionally NOT included — for players with
             # 10k+ captures the payload is multiple MB. JS lazy-fetches via
             # bridge.getPokemonChoices() on first picker open + caches.
         }
 
-    def _get_skip_reroll_today(self):
+    def _get_skip_reroll_today(self, today=None):
         # Stored as {"date": "YYYY-MM-DD", "skip": bool}. Treated as False
         # whenever the date doesn't match today, which gives the "reset every
         # day" behavior without needing a separate cleanup pass.
@@ -2650,7 +2660,7 @@ class AnkimonItemsWeb(QDialog):
             return False
         if not isinstance(data, dict):
             return False
-        if data.get("date") != datetime.now().strftime("%Y-%m-%d"):
+        if data.get("date") != (today or study_day_key()):
             return False
         return bool(data.get("skip"))
 
@@ -2658,7 +2668,7 @@ class AnkimonItemsWeb(QDialog):
         try:
             services.db.set_user_data(
                 "shop_skip_reroll_confirm",
-                {"date": datetime.now().strftime("%Y-%m-%d"), "skip": bool(skip)},
+                {"date": study_day_key(), "skip": bool(skip)},
             )
         except Exception as e:
             return {"ok": False, "message": str(e)}
@@ -2888,7 +2898,7 @@ class AnkimonItemsWeb(QDialog):
                 {
                     "items": new_items,
                     "technical_machines": new_tms,
-                    "date": datetime.now().strftime("%Y-%m-%d"),
+                    "date": study_day_key(),
                 },
             )
             sm.todays_daily_items = new_items

@@ -86,6 +86,8 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
     def handler():
         profile_col = getattr(mw, "col", None)
         generation = getattr(services, "_background_generation", 0)
+        if services.tracker is not None:
+            services.tracker.refresh_study_day()
         if backup_manager is not None:
             try:
                 backup_manager.refresh_profile_path()
