@@ -721,6 +721,99 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
     return "reviewer_item_pages", True, "1–0, −/=, search, heal, equip and cancel"
 
 
+def check_reviewer_item_priority(d, app, db, pc, pool):
+    """The first shortcut adapts on open. Filtering preserves the same priorities."""
+    from unittest.mock import patch
+
+    from Ankimon.pyobj.battle_items import BattleItemsDialog, _battle_items
+    from Ankimon.singletons import get_item_window
+    from harness.fixtures import build_pokemon
+
+    bag = get_item_window()
+    main = build_pokemon(
+        {"species": "Espeon", "level": 52, "moves": ["Psychic", "Growl"]}
+    )
+    enemy = build_pokemon({"species": "Pidgey"})
+    stacks = {
+        "Potion": 8,
+        "berry-juice": 1,
+        "super-potion": 3,
+        "hyper-potion": 1,
+        "max-potion": 2,
+        "choice-band": 1,
+        "choice-specs": 2,
+        "twisted-spoon": 1,
+        "smoke-ball": 1,
+        "leftovers": 1,
+        "black-sludge": 1,
+        "life-orb": 1,
+        "expert-belt": 1,
+        "revive": 1,
+        "oran-berry": 1,
+    }
+
+    def inventory():
+        return [{"item": k, "quantity": q, "type": None} for k, q in stacks.items()]
+
+    def order(damage):
+        main.current_hp = main.hp = main.max_hp - damage
+        before = main.to_dict(), enemy.to_dict()
+        choices = _battle_items(bag, main, enemy)
+        assert before == (main.to_dict(), enemy.to_dict())
+        assert sorted(c.key for c in choices) == sorted(stacks)
+        assert [c.usable for c in choices] == sorted(
+            (c.usable for c in choices), reverse=True
+        )
+        return [c.key for c in choices if c.usable]
+
+    with patch.object(bag, "read_items_file", side_effect=inventory):
+        assert order(4)[:4] == ["Potion", "leftovers", "choice-specs", "twisted-spoon"]
+        assert order(50)[0] == "super-potion"
+        assert order(89)[0] == "hyper-potion"
+        full = order(0)
+        assert full[:3] == ["choice-specs", "life-orb", "twisted-spoon"]
+        assert not any("potion" in key.lower() for key in full)
+        main.held_item = "Choice-Specs"
+        held = order(0)
+        assert "choice-specs" not in held
+        assert held[:2] == ["leftovers", "smoke-ball"]  # Avoid suggesting a downgrade.
+        main.held_item = None
+        enemy.ability = "Shadow Tag"
+        assert order(89)[0] == "smoke-ball"
+        main.ability = "Run Away"
+        assert order(89)[0] == "hyper-potion"
+        del stacks["hyper-potion"], stacks["max-potion"]
+        assert order(89)[0] == "super-potion"  # No item can cover the full deficit.
+        enemy.type = ["Poison"]
+        vulnerable = order(0)
+        assert vulnerable.index("expert-belt") < vulnerable.index("smoke-ball")
+        enemy.type = ["Dark"]
+        main.attacks.append("unknown-move")
+        assert order(0)[:2] == ["leftovers", "smoke-ball"]  # Resists Psychic.
+        main.type = ["Poison"]
+        assert order(4)[1] == "black-sludge"
+        main.attacks = ["Tackle"]
+        assert order(0)[0] == "choice-band"
+
+        with (
+            patch.object(d.services, "main_pokemon", main),
+            patch.object(d.services, "enemy_pokemon", enemy),
+        ):
+            dialog = BattleItemsDialog(bag, d.aqt.mw)
+            main.current_hp = 1
+            dialog.search.setText("potion")
+            assert not dialog.use.isEnabled()  # Snapshot was at full HP.
+            dialog.search.clear()
+            assert dialog.matches[0].key == "choice-band"
+            dialog.reject()
+            dialog.deleteLater()
+    return (
+        "reviewer_item_priority",
+        True,
+        "heal size, move boosts, resistance, traps, disabled rows",
+    )
+
+
 CHECKS = [
     check_rename,
     check_make_favorite,
@@ -731,6 +824,7 @@ CHECKS = [
     check_reviewer_shortcuts,
     check_reviewer_battle_actions,
     check_reviewer_item_pages,
+    check_reviewer_item_priority,
 ]
 
 

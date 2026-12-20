@@ -19,6 +19,8 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..functions.ankimon_hooks_to_poke_engine import battle_item_boosts
+from ..functions.battle_abilities import traps_player
 from ..functions.hp_recovery import heal_item_amount
 from ..functions.pokedex_functions import normalize_item_identifier
 from ..localized_text import item_name, move_name
@@ -30,7 +32,6 @@ from .database_manager import coerce_item_quantity
 from .settings import shortcut_labels_visible
 
 _PAGE_KEYS = "1234567890"
-_ACTION_ORDER = {"heal": 0, "escape": 1, "equip": 2}
 
 
 class _Choice(NamedTuple):
@@ -39,10 +40,23 @@ class _Choice(NamedTuple):
     quantity: int
     action: str
     heal: int = 0
+    waste: int = 0
+    boosted_move: str = ""
+
+    @property
+    def usable(self):
+        return self.action in ("escape", "equip") or self.heal > 0
+
+    def heal_order(self):
+        # Restore as much as possible, wasting as little as possible. Break
+        # equal-strength ties by spending from the larger stack first.
+        return (-self.heal, self.waste, -self.quantity, self.label.casefold(), self.key)
 
 
-def _battle_items(bag, maximum):
-    """Keep every owned stack, with weaker heals first and bag-only actions last."""
+def _battle_items(bag, main, enemy):
+    """Take one battle snapshot so page keys stay stable until the picker closes."""
+    missing = max(0, main.max_hp - main.current_hp) if main.current_hp > 0 else 0
+    held = (main.held_item or "").lower()
     choices = []
     for entry in bag.read_items_file():
         key = entry["item"]
@@ -53,17 +67,47 @@ def _battle_items(bag, maximum):
             choices.append(_Choice(key, f"TM · {move_name(key)}", quantity, "tm"))
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
-        heal = heal_item_amount(key.lower(), maximum) if action == "heal" else 0
-        choices.append(_Choice(key, item_name(key), quantity, action, heal))
-    return sorted(
-        choices,
-        key=lambda c: (
-            _ACTION_ORDER.get(c.action, 3),
-            c.heal,
-            c.label.casefold(),
-            c.key,
-        ),
+        if action == "equip" and key.lower() == held:
+            action = "equipped"
+        amount = heal_item_amount(key.lower(), main.max_hp) if action == "heal" else 0
+        heal = min(missing, amount)
+        choices.append(
+            _Choice(key, item_name(key), quantity, action, heal, amount - heal)
+        )
+
+    trapped = traps_player(enemy, main)
+    best_heal = min(
+        (c for c in choices if c.heal), key=_Choice.heal_order, default=None
     )
+    recovery = {"leftovers"}
+    if any(t.lower() == "poison" for t in main.type or ()):
+        recovery.add("black-sludge")
+    if held in recovery:
+        recovery.clear()
+    boosts = battle_item_boosts(
+        main, enemy, [c.key for c in choices if c.action == "equip"]
+    )
+
+    def priority(choice):
+        if not choice.usable:
+            return (8,)
+        if choice.action == "escape":
+            return (0 if trapped else 5,)
+        if choice is best_heal:
+            return (1,)
+        if choice.heal:
+            return (6, choice.heal_order())
+        if choice.key.lower() in recovery:
+            return (2 if missing else 4,)
+        if choice.key in boosts:
+            return (3, -boosts[choice.key][0])
+        return (7,)
+
+    choices.sort(key=lambda c: (priority(c), c.label.casefold(), c.key))
+    return [
+        c._replace(boosted_move=boosts[c.key][1]) if c.key in boosts else c
+        for c in choices
+    ]
 
 
 class BattleItemsDialog(QDialog):
@@ -77,9 +121,6 @@ class BattleItemsDialog(QDialog):
         self.encounter = getattr(
             services.enemy_pokemon, "_ankimon_encounter_token", None
         )
-        self.missing_hp = (
-            max(0, main.max_hp - main.current_hp) if main.current_hp > 0 else 0
-        )
         self.tr_text = services.translator.translate
         self.setWindowTitle(self.tr_text("battle_items"))
         self.setWindowIcon(QIcon(str(icon_path)))
@@ -89,7 +130,7 @@ class BattleItemsDialog(QDialog):
         buttons = QDialogButtonBox(cancel)
         buttons.button(cancel).setText(self.tr_text("battle_item_cancel"))
         buttons.rejected.connect(self.reject)
-        self.choices = _battle_items(bag, main.max_hp)
+        self.choices = _battle_items(bag, main, services.enemy_pokemon)
         if not self.choices:
             layout.addWidget(QLabel(self.tr_text("battle_items_empty")))
             layout.addWidget(buttons)
@@ -265,17 +306,22 @@ class BattleItemsDialog(QDialog):
         sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
         for digit, choice in zip(_PAGE_KEYS, self.matches[start : start + size]):
             action = choice.action
-            if action == "equip" and self.held.lower() == choice.key.lower():
-                action = "equipped"
             if action == "heal":
-                effect = self.tr_text(
-                    "battle_item_heal", amount=min(self.missing_hp, choice.heal)
-                )
+                effect = self.tr_text("battle_item_heal", amount=choice.heal)
             else:
                 effect = self.tr_text(
                     "battle_item_bag" if action == "tm" else f"battle_item_{action}"
                 )
             row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
+            if choice.boosted_move:
+                hint = f"{effect} · ↑ {move_name(choice.boosted_move)}"
+                row.setToolTip(3, hint)
+                row.setText(
+                    3,
+                    self.items.fontMetrics().elidedText(
+                        hint, Qt.TextElideMode.ElideRight, 155
+                    ),
+                )
             row.setSizeHint(0 if self.show_keys else 1, self.row_size)
             font = row.font(0)
             font.setBold(True)
@@ -289,10 +335,7 @@ class BattleItemsDialog(QDialog):
                 3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
             )
             self.items.addTopLevelItem(row)
-            row.setDisabled(
-                action not in _ACTION_ORDER
-                or (action == "heal" and not self.missing_hp)
-            )
+            row.setDisabled(not choice.usable)
             if not row.isDisabled() and self.items.currentItem() is None:
                 self.items.setCurrentItem(row)
 

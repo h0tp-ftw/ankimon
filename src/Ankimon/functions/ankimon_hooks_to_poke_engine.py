@@ -81,6 +81,61 @@ def is_engine_move(move_name: str) -> bool:
     return normalize_name(move_name) in all_move_json
 
 
+def battle_item_boosts(main, enemy, items):
+    """Match held items to the moves they strengthen against this target.
+
+    Compare base power with the current equipment. The item hooks need the user's
+    species and target's types. Building full engine Pokémon would look up
+    every move, including unsupported moves on either side, before we can skip it.
+    """
+    from types import SimpleNamespace
+
+    from ..poke_engine.damage_calculator import get_move, type_effectiveness_modifier
+    from ..poke_engine.special_effects.items.modify_attack_being_used import (
+        item_modify_attack_being_used,
+    )
+
+    if not items or not enemy or main.current_hp <= 0:
+        return {}
+    attacker = SimpleNamespace(id=normalize_name(main.name))
+    target = SimpleNamespace(types=[normalize_name(t) for t in enemy.type or ()])
+    held = normalize_name(main.held_item or "")
+    candidates = {key: normalize_name(key) for key in items}
+    boosts = {}
+    for name in main.attacks or ():
+        if not isinstance(name, str):
+            continue
+        move = get_move(normalize_name(name))
+        if (
+            not move
+            or move[constants.CATEGORY] not in constants.DAMAGING_CATEGORIES
+            or not move[constants.BASE_POWER]
+        ):
+            continue
+        try:
+            effectiveness = type_effectiveness_modifier(
+                move[constants.TYPE], target.types
+            )
+        except KeyError:
+            continue
+        # Ankimon treats some type immunities as heavy resistance (1/8).
+        # Keep gear for resisted attacks available without promoting it.
+        if effectiveness < 1:
+            continue
+        current = item_modify_attack_being_used(held, move, attacker, target)
+        for key, item in candidates.items():
+            # Avoid recommending recoil to an injured companion.
+            if item == "lifeorb" and main.current_hp < main.max_hp:
+                continue
+            boosted = item_modify_attack_being_used(item, move, attacker, target)
+            gain = (
+                boosted[constants.BASE_POWER] - current[constants.BASE_POWER]
+            ) * effectiveness
+            if gain > boosts.get(key, (0, ""))[0]:
+                boosts[key] = (gain, move.get(constants.NAME) or name)
+    return boosts
+
+
 def _no_state_change(*_args):
     return None
 

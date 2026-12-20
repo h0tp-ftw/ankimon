@@ -57,7 +57,11 @@ To override automatic battle for one encounter, open **More** (`M`) and choose *
 
 ### Battle items
 
-Open **Items** during a battle. Healing items come first, followed by escape items, equipment and the rest of your bag. Healing shows the HP you can actually recover. Escape items act immediately. Equipping an item on your active Pokémon returns its previous item to the bag.
+Open **Items** during a battle. The order updates each time you open the picker and stays fixed while you browse.
+
+- If Shadow Tag blocks **Flee**, escape items come first. They end the encounter immediately.
+- When you're missing HP, the picker favors the smallest heal that would fill your HP bar. If none can, it picks the largest available heal. Each row shows how much HP you'd actually recover. At full HP, healing items move below usable items.
+- Equipment that restores HP or strengthens a move against the current opponent moves up the list. **Equip · ↑ Psychic**, for example, means the item increases Psychic's power compared with your current equipment. Equipping an item returns the previous one to the bag.
 
 | Key | Action |
 | --- | --- |

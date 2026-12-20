@@ -32,6 +32,9 @@ manage its lifetime and focus.
 - Keep picker shortcuts local to the dialog. While the user types in the
   search field, digits and punctuation belong to the query. Return focus to
   the card when the picker closes.
+- Rank items when the picker opens. Keep their relative order as the user
+  searches and pages through the bag so a shortcut never changes under them.
+  Show the HP a heal can restore and name the move a suggested item boosts.
 - Use native palette colors for selection, disabled rows and progress. Include
   a text label or value so color alone never conveys the action or state.
 
