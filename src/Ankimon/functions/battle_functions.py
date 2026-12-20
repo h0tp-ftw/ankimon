@@ -889,13 +889,24 @@ def process_battle_data(
                 stated_status_sides.add(side)
             message_parts.append(before)
             if announce:
-                message_parts.append(
-                    translator.translate(
+
+                def announcement(move):
+                    return translator.translate(
                         announcement_key,
                         pokemon_name=pokemon.display_name,
-                        attack_name=format_move_name(attack),
+                        attack_name=format_move_name(move),
                     )
-                )
+
+                message_parts.append(announcement(attack))
+                if side == constants.USER and "me_first_copied" in battle_info:
+                    # As in the games: "X used Me First!", then the attack it
+                    # copied, or "But it failed!".
+                    copied = battle_info["me_first_copied"]
+                    message_parts.append(
+                        announcement(copied)
+                        if copied
+                        else translator.translate("move_failed")
+                    )
                 message_parts.append(outcome_msg)
             end_of_turn_lines.append(after)
 

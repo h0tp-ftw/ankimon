@@ -42,6 +42,7 @@ from ..functions.pokedex_functions import (
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.pokemon_functions import save_fossil_pokemon
+from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
     VITAMINS,
     WINGS,
@@ -701,6 +702,7 @@ class ItemWindow(QWidget):
 
         return catch_chance
 
+    @changes_encounter
     def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
         if self.enemy_pokemon is None or self.main_pokemon is None:

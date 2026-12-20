@@ -12,9 +12,37 @@ between the normal and dev databases keeps each one's own encounter.
 aqt-free: callers pass in the db, so this is importable headless.
 """
 
+from functools import wraps
 from typing import Any, Optional
 
 ENCOUNTER_KEY = "current_encounter"
+
+# Only the GUI thread advances this marker. Workers can check identity without
+# reading a mutable Pokémon or making card answers wait for a snapshot.
+_revision = object()
+
+
+def encounter_revision():
+    """None while an action can change both the live enemy and the save."""
+    return _revision
+
+
+def changes_encounter(action):
+    """Invalidate old captures before the first write, including nested dialogs."""
+
+    @wraps(action)
+    def run(*args, **kwargs):
+        global _revision
+        outer = _revision is not None
+        _revision = None
+        try:
+            return action(*args, **kwargs)
+        finally:
+            if outer:
+                _revision = object()
+
+    return run
+
 
 # Everything that defines a wild encounter. HP is stored as ``current_hp``;
 # max HP is derived from base_stats/level/iv/ev on restore.
@@ -86,6 +114,13 @@ def save_current_encounter(db, pokemon) -> bool:
     return True
 
 
+def live_encounter(db, pokemon) -> Optional[dict]:
+    """Freeze the active encounter for a close or sync, excluding placeholders."""
+    if db is None or _owner != _owner_key(db) or not getattr(pokemon, "name", None):
+        return None
+    return encounter_to_dict(pokemon)
+
+
 def save_encounter_on_close(db, pokemon) -> bool:
     """Store the live encounter's HP on profile close.
 
@@ -93,9 +128,11 @@ def save_encounter_on_close(db, pokemon) -> bool:
     if startup stopped early (missing assets, say), the live enemy is the
     placeholder and the saved encounter must be left as it is.
     """
-    if db is None or _owner != _owner_key(db):
+    data = live_encounter(db, pokemon)
+    if data is None:
         return False
-    return save_current_encounter(db, pokemon)
+    db.set_user_data(ENCOUNTER_KEY, data)
+    return True
 
 
 def _is_int(value: Any) -> bool:

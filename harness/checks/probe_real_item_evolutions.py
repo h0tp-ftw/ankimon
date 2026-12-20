@@ -17,12 +17,6 @@ from harness.checks.probe_item_evolutions import LINKING_CORD_EVOLUTIONS
 from harness.real_driver import RealDriver
 
 
-class _ShopClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2026, 10, 15, 12, tzinfo=tz)
-
-
 def run_proof():
     """Run the real UI proof without using or changing a shared sprite cache."""
     # Never link this fixture to a developer's shared sprite pack.
@@ -74,7 +68,10 @@ def _run(directory, fixtures):
     # This proof buys a Cord before testing evolutions. Owning one does not
     # put it in the shop view, and the rotating stock can omit it as the pool
     # grows. Seed the real shop entry and hold its date through every refresh.
-    fixtures.enter_context(patch.object(ankimon_shop, "datetime", _ShopClock))
+    sched = d.aqt.mw.col.sched
+    fixtures.enter_context(
+        patch.object(sched, "day_cutoff", int(datetime(2026, 10, 16, 4).timestamp()))
+    )
     cord = next(
         (
             item
@@ -87,7 +84,7 @@ def _run(directory, fixtures):
     db.set_user_data(
         "todays_shop",
         {
-            "date": _ShopClock.now().strftime("%Y-%m-%d"),
+            "date": "2026-10-15",
             "items": [cord],
             "technical_machines": [],
         },
@@ -153,6 +150,24 @@ def _run(directory, fixtures):
     assert _wait_until(lambda: db.get_item("linking-cord")["quantity"] == 13)
     assert d.services.settings.get("trainer.cash") == 20000 - cord["price"]
     screenshot("linking-cord-shop")
+
+    # A paid reroll and its confirmation preference share the stock's study day.
+    click("#reroll-btn")
+    assert _wait_until(
+        lambda: js("!!document.querySelector('#confirm-modal:not(.hidden)')")
+    )
+    click("#confirm-skip")
+    click("#confirm-ok")
+    manager = window.shop_manager
+    expected = 20000 - cord["price"] - manager.daily_items_reroll_cost
+    assert _wait_until(lambda: d.services.settings.get("trainer.cash") == expected)
+    stock = db.get_user_data("todays_shop")
+    assert stock["date"] == "2026-10-15"
+    assert manager.get_daily_items() == stock["items"]
+    assert manager.get_daily_tms() == stock["technical_machines"]
+    assert window.get_inventory_data()["skip_reroll_confirm"]
+    sched.day_cutoff = int(datetime(2026, 10, 17, 4).timestamp())
+    assert not window.get_inventory_data()["skip_reroll_confirm"]
 
     def open_picker(item):
         """Select an owned item and open its populated evolution picker."""

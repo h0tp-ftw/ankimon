@@ -882,6 +882,7 @@ class ProfileData:
                         # fully healed.
                         incoming = services.main_pokemon
                         incoming.hp = incoming.current_hp = incoming.max_hp
+                        incoming.battle_status = "fighting"
                         services.db.update_pokemon_current_hp(
                             str(companion_id),
                             incoming.max_hp,

@@ -1,9 +1,10 @@
 from .pokemon_obj import PokemonObject
-from datetime import datetime
+from ..study_day import active_collection, study_day_start
 from ..functions.pokedex_functions import extract_ids_from_file
 from ..utils import random_battle_scene
 from ..services import services
 import re
+import threading
 
 try:
     from PyQt6.QtCore import QTimer
@@ -62,8 +63,10 @@ class AnkimonTracker:
 
         self.card_streak = 0  # Streak for follow up right cards
 
+        # Anki can construct the tracker before a profile has a scheduler.
         self.streak_days = []  # List to track [date, streak]
-        self.check_streak()
+        if active_collection() is not None:  # Reload into an already open profile.
+            self.refresh_study_day()
 
         self.main_pokemon = None
         self.enemy_pokemon = None
@@ -98,33 +101,31 @@ class AnkimonTracker:
     def _get_cards_per_round(self) -> int:
         try:
             from ..battle_loop import _get_cards_per_round
+
             return max(1, _get_cards_per_round())
         except Exception:
             return 2
 
-    def get_total_reviews(self):
-        col = services.col
-        if col is None:
-            # Inside Anki the collection is live on mw; fall back to it so the
-            # count is always current (services.col may be unset at addon load).
-            try:
-                from aqt import mw
+    def refresh_study_day(self):
+        """Capture one day and review count on profile open and each review."""
+        start = study_day_start()
+        self.check_streak(start.date())
+        self.total_reviews = self.get_total_reviews(start)
+        return start.date().isoformat(), self.total_reviews
 
-                col = mw.col
-            except Exception:
-                col = None
+    def get_total_reviews(self, day_start=None):
+        # First-encounter generation runs without access to the collection.
+        if threading.current_thread() is not threading.main_thread():
+            return self.total_reviews
+        col = active_collection()
         if col is None:
             return 0
         try:
-            # Query Anki's database directly for review logs since today's
-            # scheduler cutoff. This is language-agnostic, robust, and honours
-            # custom day boundaries. ``day_cutoff`` is tomorrow's rollover, so
-            # subtract 24h (86400s) to reach the start of today; revlog ids are
-            # epoch milliseconds. (Subtracting the day fixes the runaway
-            # cash-reward bug from counting against tomorrow's boundary.)
-            cutoff = col.sched.day_cutoff
+            # Anki's revlog IDs are epoch milliseconds.
+            start = day_start or study_day_start()
             return col.db.scalar(
-                "SELECT count() FROM revlog WHERE id > ?", (cutoff - 86400) * 1000
+                "SELECT count() FROM revlog WHERE id >= ?",
+                int(start.timestamp() * 1000),
             )
         except Exception:
             # Fall back to parsing the localized "studied today" string if the
@@ -157,9 +158,10 @@ class AnkimonTracker:
         if isinstance(pokemon, PokemonObject):
             self.enemy_pokemon = pokemon
 
-    def check_streak(self):
+    def check_streak(self, today=None):
         """Check and update streak_days based on today's date."""
-        today = datetime.today().date()
+        if today is None:
+            today = study_day_start().date()
 
         if not self.streak_days:
             # Initialize streak if it doesn't exist

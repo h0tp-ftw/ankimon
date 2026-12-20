@@ -187,7 +187,8 @@ Support my Caffeine Addiction (something that helps building this Addon):
    **Important:** You need to download: „Data Files, Sprite Files and Badges and Item Sprites“!
 
 2. **Catch Pokémon:** As you review your Anki cards, encounter and catch Pokémon to add to your collection.
-   Your permanent Pokédex caught history remains recorded after releasing, evolving, or trading away a Pokémon. The reviewer Pokéball indicator, encounter Capture Requirements, and “Catch if uncollected” mode use this history, not just the Pokémon currently in your PC. Incoming traded Pokémon are recorded immediately; merely seeing a Pokémon does not count as catching it. Forms retain distinct caught records.
+   Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve or trade it away. The reviewer Pokéball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
+   Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you've already caught, open **What Counts as Collected?** and choose **Ankidex history**.
    Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 3. **Training:** Train your Pokémon using various methods to strengthen them for battles.
 
@@ -210,7 +211,8 @@ Support my Caffeine Addiction (something that helps building this Addon):
 ## Important Notes
 
 - **Startup and automatic dialogs:** Ankimon's background startup checks run independently of Anki's collection work. Startup dialogs, automatic update notifications, and automatic monthly-challenge dialogs wait until an Anki profile is open, Anki's progress indicator has finished, and other modal dialogs have closed. These prompts may therefore appear after startup sync completes.
-- **Mobile & Web Reviews:** After sync, mobile-review detection waits until Anki is idle. If a mobile battle replay is still running or paused, detection retries without blocking the interface. Resume or stop the current replay to let detection continue; open **Ankimon → Mobile & Web Reviews** to resolve pending battles manually.
+- **[AnkiSync](docs/ankisync.md)** lets you continue a save on another desktop. Pair once under **Ankimon → Game → AnkiSync…**. With Anki’s sync on open and close enabled, progress loads at startup when this game is unchanged. You can switch to manual receiving. Conflicts always need your choice.
+- **[Mobile & Web Reviews](docs/ankisync.md#mobile-reviews-on-either-computer)** detects reviews after Anki finishes syncing. If replay is paused, resume or stop it to let detection continue. On either paired computer, open **Ankimon → Mobile & Web Reviews** and choose how to resolve the battles once the shared game is ready. **Undo** returns the last batch to the queue if its rewards are unchanged. Anki keeps your answers and schedule.
 - **Linux OS** Before reporting an issue on Linux, make sure you check if it works with the package downloaded directly from the [Anki github](https://github.com/ankitects/anki/releases) as it could be a problem with the package maintained by a third party (distro maintainer or flatpak)
 - **Addon Status:** Ankimon is still in development. Please report any bugs you encounter to help improve the addon.
 - **Backup Files:** Migrating your legacy save now preserves "mypokemon.json" and "mainpokemon.json" and only archives them once the import is verified successful, so a failed or cancelled migration is safe to retry. We still recommend copying these files before updating as an extra precaution. Please check out my GitHub Ankimon Page before updating - I will let you know when an update is coming in.

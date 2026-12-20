@@ -31,16 +31,16 @@ from ..functions.pokedex_functions import (
     search_pokedex,
     search_pokedex_by_id,
     is_pokedex_complete,
-    maybe_grant_shiny_charm
+    maybe_grant_shiny_charm,
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.trainer_functions import xp_share_gain_exp
+from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.drawing_utils import tooltipWithColour
-from ..move_names import format_move_name
+from ..move_names import format_move_name, normalize_move_id
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -282,6 +282,14 @@ def get_auto_battle_setting(settings_source=None) -> int:
         return value
     except (ValueError, TypeError):
         return 0
+
+
+def auto_catch_uses_collection(settings_source) -> bool:
+    """Use current ownership unless the player chose permanent Ankidex history."""
+    return (
+        settings_source is None
+        or settings_source.get("battle.auto_catch_scope") != "history"
+    )
 
 
 def toggle_auto_battle_override(
@@ -1567,8 +1575,15 @@ def save_main_pokemon_progress(
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield in rewards:
-                    reward_notes, reward_learned, reward_pending = _calculate_mobile_reward(
-                        record, reward_exp, ev_yield, settings_obj, 1, xp_share=False
+                    reward_notes, reward_learned, reward_pending = (
+                        _calculate_mobile_reward(
+                            record,
+                            reward_exp,
+                            ev_yield,
+                            settings_obj,
+                            1,
+                            xp_share=False,
+                        )
                     )
                     notes += reward_notes
                     learned += [m for m in reward_learned if m not in learned]
@@ -1626,54 +1641,28 @@ def save_main_pokemon_progress(
             logger.log(kind, message)
     _refresh_live_progress(main_pokemon, record, levels_gained)
 
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_can_learn_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-            )
-            + "".join(
-                translator.translate(
-                    "mainpokemon_learned_new_attack",
-                    new_attack_name=format_move_name(new_attack),
-                    main_pokemon_name=_disp_name(main_pokemon),
-                )
-                for new_attack in learned
-            )
-        )
-
-    # Moves to swap in are asked after the commit, then saved by a patch that
-    # only applies to the moveset the prompt was shown (another writer may
-    # have rewarded the Pokémon meanwhile; that reward is kept).
+    # Moves with no free slot are asked after the commit, in ONE checklist
+    # (the same one XP Share recipients get), then saved by a patch that only
+    # applies to the moveset the prompt was shown (another writer may have
+    # rewarded the Pokémon meanwhile; that reward is kept).
     attacks = list(record.get("attacks") or [])
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
-    for new_attack in pending:
-        if in_bulk:
-            logger.log(
-                "info",
-                f"[Bulk Resolve] Discarded learning new move {new_attack} on {main_pokemon.name}.",
-            )
-            continue
-        # Ask via the UI port (real dialog under Anki; scripted choice
-        # headless). None => discard the new move.
-        selected_attack = services.ui.choose_attack_to_replace(attacks, new_attack)
-        if selected_attack is None:
-            show_battle_info(logger, f"{new_attack} will be discarded.")
-            continue
-        if selected_attack not in attacks:
-            show_battle_info(logger, f"'{selected_attack}' not found in the list")
-            continue
-        chosen = list(attacks)
-        chosen[chosen.index(selected_attack)] = new_attack
+    chosen = (
+        fit_new_moves(logger, _disp_name(main_pokemon), attacks, pending)
+        if pending
+        else attacks
+    )
+    if chosen != attacks:
         updated = db.update_pokemon_attacks(
             individual_id, record, chosen, expected_db_identity=save_identity
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
+            learned = []  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
-                f"Could not teach {format_move_name(new_attack)}: "
+                "Could not teach new moves: "
                 f"{_disp_name(main_pokemon)}'s moves changed meanwhile.",
             )
             current = (
@@ -1684,11 +1673,23 @@ def save_main_pokemon_progress(
             if isinstance(current, dict) and isinstance(current.get("attacks"), list):
                 attacks = list(current["attacks"])
                 main_pokemon.attacks = list(attacks)
-            break
-        record = updated
-        attacks = list(updated.get("attacks") or chosen)
-        main_pokemon.attacks = list(attacks)
-        show_battle_info(logger, f"Replaced '{selected_attack}' with '{new_attack}'")
+        else:
+            record = updated
+            # The checklist can replace a move that just filled a free slot.
+            # Compare the saved selection with the moves known before the reward.
+            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
+            attacks = list(updated.get("attacks") or chosen)
+            main_pokemon.attacks = list(attacks)
+            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
+
+    if learned:
+        notify(
+            translator.translate(
+                "mainpokemon_learned_new_attack",
+                main_pokemon_name=_disp_name(main_pokemon),
+                new_attack_name=", ".join(format_move_name(m) for m in learned),
+            )
+        )
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution
@@ -2010,9 +2011,7 @@ def save_caught_pokemon(
     # already complete when the charm arrived still receives it. If that does
     # not grant, the new-species, evolution, trade and fossil paths take over.
     save_identity = (
-        db.identity_token()
-        if callable(getattr(db, "identity_token", None))
-        else None
+        db.identity_token() if callable(getattr(db, "identity_token", None)) else None
     )
     first_catch_for_save = _shiny_charm_catch_scan_save != save_identity
     _shiny_charm_catch_scan_save = save_identity
@@ -2032,6 +2031,12 @@ def save_caught_pokemon(
         check = check_for_badge(achievements, 7)
         if check is False:
             achievements = receive_badge(7, achievements)
+
+    if _in_bulk_resolve():
+        # The mobile transaction publishes its own stats only after commit.
+        if not save_success:
+            raise RuntimeError("Could not save the mobile catch.")
+        return
 
     try:
         from ..singletons import notify_stats_changed
@@ -2250,13 +2255,13 @@ def handle_enemy_faint(
     replaced_encounter = True
     if auto_battle_setting == 3:  # Catch if uncollected
         enemy_id = enemy_pokemon.id
-        # Evolution, trades and imports can add history without updating the
-        # battle cache, so refresh once for this completed encounter.
-        if (
-            enemy_id not in load_collected_pokemon_ids()
-            or enemy_pokemon.shiny
-            or should_catch_always
-        ):
+        # Evolution, trades and releases can change ownership between turns.
+        # Check the exact form at faint time without replacing the dex cache.
+        if auto_catch_uses_collection(settings_obj) and services.db is not None:
+            collected = services.db.owns_pokemon_id(enemy_id)
+        else:
+            collected = enemy_id in load_collected_pokemon_ids()
+        if not collected or enemy_pokemon.shiny or should_catch_always:
             ankimon_tracker_obj.faint_processed = True
             catch_pokemon(
                 enemy_pokemon,

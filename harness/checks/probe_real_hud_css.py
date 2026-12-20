@@ -336,6 +336,9 @@ def main():
                         - parseFloat(track.borderLeftWidth) - parseFloat(track.borderRightWidth),
                     xpOverflow: track.overflow,
                     viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+                    hpLabel: rect('hp-display'),
+                    logInset: window.__ankimonHud.battleLogInset(220),
+                    wideLogInset: window.__ankimonHud.battleLogInset(innerWidth),
                     hpColor: hp.color, hpBackground: hp.backgroundColor,
                     lifePosition: style('life-bar').position,
                     lifeHeight: parseFloat(style('life-bar').height),
@@ -393,6 +396,13 @@ def main():
         assert result["lifeHeight"] > 0, (case, result)
         assert result["xpHeight"] > 0, (case, result)
         assert result["mainBar"] == (mode > 0), (case, result)
+        # A narrow log clears HP text in both battle layouts, even with XP
+        # pinned to the top. Wider logs may also need to clear the sprites.
+        log_bottom = result["viewportHeight"] - result["logInset"]
+        assert 0 < log_bottom <= result["hpLabel"]["top"] + 0.5, (case, result)
+        if width == 1280:
+            assert abs(log_bottom - result["hpLabel"]["top"]) < 0.5, (case, result)
+        assert result["logInset"] <= result["wideLogInset"] < 500, (case, result)
         assert result["xpVisible"], (case, result)
         # Appending a rule to the exact emitted CSS also detects an unclosed
         # final block that would otherwise silently swallow future additions.
@@ -411,6 +421,8 @@ def main():
 
     if len(sys.argv) > 1:
         assert view.grab().save(sys.argv[1]), "could not save screenshot"
+    _run_javascript(page, "window.__ankimonHud.clear()")
+    assert _run_javascript(page, "window.__ankimonHud.battleLogInset(220)") == 0
     _check_bottom_actions(session, view)
     print(
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling-off reproduction "

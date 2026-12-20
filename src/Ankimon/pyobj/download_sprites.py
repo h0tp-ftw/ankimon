@@ -9,6 +9,7 @@ from typing import Optional
 from ..resources import user_path_sprites
 from ..services import services
 from ..gui_entities import AgreementDialog
+from .github_api import get_sprite_metadata
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
@@ -68,12 +69,8 @@ class DownloadThread(QThread):
     # Point 1: Add method _fetch_expected_hash(self)
     def _fetch_expected_hash(self) -> Optional[str]:
         """Fetches the expected SHA256 hash from GitHub Releases API."""
-        api_url = (
-            "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/releases/latest"
-        )
         try:
-            # Add 10-second timeout to API request
-            response = requests.get(api_url, timeout=10)
+            response = get_sprite_metadata("releases/latest", timeout=10)
             response.raise_for_status()
             release_data = response.json()
 

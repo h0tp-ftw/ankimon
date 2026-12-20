@@ -8,6 +8,7 @@ from ..functions.hp_recovery import regenerates
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
+    "battle.auto_catch_scope": "collection",
     # Smart Battle: strongest move + best team member per new wild Pokémon.
     # Applies the same 50% XP penalty as Allow Choosing Moves.
     "battle.smart_battle": False,
@@ -54,6 +55,7 @@ DEFAULT_CONFIG = {
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
+    "gui.battle_log_position": "overlay",
     "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
     "gui.reviewer_text_message_box_time": 3,
@@ -392,7 +394,8 @@ class Settings:
         return changed_keys
 
     def _restart_rest_clocks_if_toggled(self, was_regenerating):
-        """Restart every rest clock when HP regeneration is turned on or off.
+        """Restart every rest clock (HP and status) when HP regeneration is
+        turned on or off.
 
         A benched Pokémon's clock only settles at startup or when it becomes
         active, so without this, turning regeneration back on would credit it
@@ -404,6 +407,13 @@ class Settings:
             services.db.regenerate_pokemon_hp(heal=False)
         except Exception as e:
             print(f"Ankimon: Failed to restart HP regeneration clocks: {e}")
+        try:
+            from ..functions.hp_recovery import current_timestamp
+            from .pokemon_obj import settle_status_rest
+
+            settle_status_rest(current_timestamp())
+        except Exception as e:
+            print(f"Ankimon: Failed to restart status rest clocks: {e}")
 
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True

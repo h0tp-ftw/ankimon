@@ -91,6 +91,13 @@ def test_mobile_offers_one_choice_after_commit(mobile, monkeypatch, bulk):
     )
     assert not s.db.get_pending_mobile_moves()
 
+    undo = importlib.import_module("Ankimon.functions.mobile_undo")
+    assert undo.undo(s.db, undo.latest(s.db)["id"]) == 1
+    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == MOVES
+    assert s.db.get_main_pokemon()["level"] == s.main.level == 50
+    assert not s.db.get_pending_mobile_moves()
+    assert s.db.get_pending_mobile_count() == 1
+
 
 def _reward(s):
     """Commit the reward but simulate losing the GUI callback at shutdown."""

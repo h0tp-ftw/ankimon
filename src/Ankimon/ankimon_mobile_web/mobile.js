@@ -224,11 +224,53 @@ function refreshStatus() {
         return;
     }
     mobileBridge.triggerAnkiSync(function(res) {
+        if (!res.success) showAlert(res.error);
         mobileBridge.getMobileStatus(function(status) {
             render(status);
             setTimeout(() => icons.forEach(icon => icon.classList.remove('spinning')), 600);
         });
     });
+}
+
+function renderHandoff(status) {
+    const panel = document.getElementById('mobile-handoff');
+    if (!panel) return;
+    const undo = document.getElementById('undo-mobile');
+    const compare = document.getElementById('compare-mobile');
+    const action = status.undo;
+    panel.hidden = !(status.hold || status.paired || action);
+    panel.classList.toggle('waiting', Boolean(status.hold));
+    compare.hidden = !status.compare;
+    compare.onclick = () => mobileBridge.compareMobileSaves();
+    document.querySelectorAll('.actions-box button').forEach(btn => {
+        btn.disabled = Boolean(status.hold);
+    });
+    undo.hidden = !action || Boolean(status.hold);
+    if (panel.hidden) return;
+
+    let title = 'Shared game ready';
+    let detail = 'Resolve reviews on either computer. Let sync finish before switching.';
+    if (status.hold) {
+        title = 'Mobile rewards paused';
+        detail = status.hold;
+    } else if (action) {
+        const verb = action.kind === 'dismiss' ? 'Dismissed' : 'Resolved';
+        title = `${verb} ${action.reviews} mobile review${action.reviews === 1 ? '' : 's'}`;
+        detail = status.paired
+            ? 'Undo is available while rewards are unchanged. Sync before switching computers.'
+            : 'Undo returns these reviews to the queue if their rewards are unchanged.';
+        undo.disabled = false;
+        undo.onclick = () => {
+            undo.disabled = true;
+            mobileBridge.undoMobileAction(action.id, result => {
+                undo.disabled = false;
+                if (result.error) showAlert(result.error);
+                if (!result.cancelled) loadStatus();
+            });
+        };
+    }
+    document.getElementById('handoff-title').textContent = title;
+    document.getElementById('handoff-detail').textContent = detail;
 }
 
 window.initializeMobile = function(status) {
@@ -240,6 +282,13 @@ window.liveRefreshMobile = function(status) {
 };
 
 window.updateMobileEstimates = function(estimates) {
+    if (estimates.error) {
+        const loader = document.getElementById('estimates-loader');
+        loader.querySelector('img').hidden = true;
+        loader.querySelector('span').textContent = 'Preview unavailable. Your reviews are still pending.';
+        loader.classList.remove('hidden');
+        return;
+    }
     if (_currentMobileStatus) {
         _currentMobileStatus.estimates = estimates;
         _currentMobileStatus.estimates_loading = false;
@@ -352,10 +401,10 @@ function render(status) {
     }
 
     if (status.error) {
-        document.getElementById('app').innerHTML =
-            `<p style="color:var(--accent-red); text-align:center; padding: 40px;">Error loading status: ${status.error}</p>`;
+        renderHandoff({hold: status.error});
         return;
     }
+    renderHandoff(status);
 
     if (_replayRunning) {
         return;
@@ -403,6 +452,8 @@ function fillPending(data) {
     const loaderEl = document.getElementById('estimates-loader');
     if (loaderEl) {
         if (data.estimates_loading) {
+            loaderEl.querySelector('img').hidden = false;
+            loaderEl.querySelector('span').textContent = 'Calculating estimates...';
             loaderEl.classList.remove('hidden');
         } else {
             loaderEl.classList.add('hidden');
@@ -489,9 +540,7 @@ function fillPending(data) {
             const card = document.createElement('div');
             card.className = 'team-card' + (member.inactive ? ' inactive' : '');
             card.setAttribute('data-id', member.individual_id);
-            card.onclick = function() {
-                toggleMobileCompanion(member.individual_id);
-            };
+            if (!data.hold) card.onclick = () => toggleMobileCompanion(member.individual_id);
 
             const memberName = escapeHtml(member.name);
             card.innerHTML = `
@@ -538,7 +587,7 @@ function toggleMobileCompanion(individualId) {
 
 function dismissAll() {
     if (!mobileBridge) return;
-    showConfirm('Dismiss all pending battles? This cannot be undone.', function() {
+    showConfirm('Dismiss all pending reviews without rewards? You can undo this until the next mobile action.', function() {
         mobileBridge.dismissAll(function(result) {
             if (result.success) {
                 loadStatus();  // Re-render (will show State 1)
@@ -551,7 +600,9 @@ function dismissAll() {
 
 function resolveAll() {
     if (!mobileBridge) return;
-    showConfirm('Resolve all pending battles? This will apply catches and XP to your active companion.<br/><br/><strong style="color: #ff5555; display: block; text-align: center;">⚠️ WARNING: Do not review cards on desktop while auto-resolve is active or you risk losing your progress!</strong>', function() {
+    const message = 'Resolve all pending battles? Ankimon will recalculate catches and XP using your current collection and settings. Results may differ from the preview.'
+        + '<br/><br/><strong style="color: #ff5555; display: block; text-align: center;">⚠️ To avoid losing progress, wait until auto-resolve finishes before reviewing cards on desktop.</strong>';
+    showConfirm(message, function() {
         const totalReviews = _currentMobileStatus ? _currentMobileStatus.pending_count : 0;
         runChunkedResolve(totalReviews);
     });
