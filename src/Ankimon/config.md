@@ -55,6 +55,20 @@ When enabled, wild levels use the same ±3 range without the upper cap. Wild Pok
 
 To override automatic battle for one encounter, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it.
 
+### Battle items
+
+Open **Items** during a battle. Healing items come first, followed by escape items, equipment and the rest of your bag. Healing shows the HP you can actually recover. Escape items act immediately. Equipping an item on your active Pokémon returns its previous item to the bag.
+
+| Key | Action |
+| --- | --- |
+| `1`–`9`, `0` | Use or equip the item on that row. `0` selects the tenth row. |
+| `-` / `=` | Go to the previous or next page. |
+| `↑` / `↓`, then `Return` | Select an available item and use it. |
+| `Ctrl+F` (`⌘F` on Mac) | Search by name. While typing, `Return` or `↓` moves to the results without using an item. |
+| `Esc` | Close the picker and return to the card. |
+
+Dimmed rows cannot be used here. **Bag only** items need the full bag, **Passive** items work automatically, and **Unavailable** items have no supported battle action.
+
 ## Reviewer display
 
 The reviewer is the screen where you study cards. Its HUD shows your Pokémon and battle information.

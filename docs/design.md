@@ -1,0 +1,46 @@
+# Ankimon UI design
+
+## Window icon
+
+Use the shared Poké Ball for Ankimon dialogs and top-level windows. Qt takes
+the icon from [`resources.icon_path`](../src/Ankimon/resources.py), which points
+to [`addon_files/pokeball.png`](../src/Ankimon/addon_files/pokeball.png).
+Set it on the window itself so Windows can display it in the title bar.
+Some platforms, including macOS, may omit the title-bar icon.
+
+```python
+from PyQt6.QtGui import QIcon
+from ..resources import icon_path
+
+# In a dialog under pyobj/, after super().__init__(parent)
+self.setWindowIcon(QIcon(str(icon_path)))
+```
+
+The [item bag](../src/Ankimon/pyobj/item_window.py) and
+[battle item picker](../src/Ankimon/pyobj/battle_items.py) use this pattern.
+Keep Qt imports in the GUI layer. Game logic can request a dialog through
+`services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
+manage its lifetime and focus.
+
+## Reviewer controls
+
+- Keep the four grading buttons together. When space runs out, move Ankimon
+  actions to a separate row. Keep their order stable when their labels change.
+- Show the configured shortcut beside its action. Describe each mode and its
+  button names in Settings, including where to find actions moved to **More**.
+- Keep picker shortcuts local to the dialog. While the user types in the
+  search field, digits and punctuation belong to the query. Return focus to
+  the card when the picker closes.
+- Use native palette colors for selection, disabled rows and progress. Include
+  a text label or value so color alone never conveys the action or state.
+
+## Visual references
+
+These captures use a disposable Anki profile. Check light and dark themes,
+narrow windows, keyboard use and the layout with sprites turned off.
+
+| Review state | Reference |
+| --- | --- |
+| Fighting | [Flee queued with shortcut hints](screenshots/reviewer-battle-actions/flee-queued.png) |
+| Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) |
+| Items | [Healing and escape](screenshots/reviewer-battle-actions/battle-items.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
