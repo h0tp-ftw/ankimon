@@ -51,6 +51,7 @@ def _exercise_bag(profile):
     _check_evolution(driver, bag, db, singletons)
     _check_consumables(driver, bag, db)
     _check_held_item(driver.services.main_pokemon, bag, db)
+    _check_battle_equipment(driver, bag, db)
 
 
 def _check_evolution(driver, bag, db, singletons):
@@ -158,6 +159,64 @@ def _check_held_item(main, bag, db):
     assert db.get_item("Everstone") is None
     main.remove_held_item()
     assert db.get_item("Everstone")["quantity"] == 1
+
+
+def _check_battle_equipment(driver, bag, db):
+    from Ankimon.battle_loop import _state
+    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+    from Ankimon.functions.mobile_sync import mobile_sync_guard
+    from harness.fixtures import set_enemy
+
+    main = driver.services.main_pokemon
+    wild = set_enemy(driver.services, driver.events, {"species": "Pidgey"})
+    state = _state.new_state = prepare_battle_state(main, wild, None, 1)
+    state.user.active.speed_boost = 2
+    hp = state.user.active.hp
+
+    def equip(name):
+        return bag.dispatch_use(name, from_reviewer=True)["ok"]
+
+    assert db.add_item("Flame-Plate", 2)
+    assert db.add_item("flame-plate", 3)
+    assert equip("Everstone")
+    assert db.get_item("Everstone") is None
+    assert main.everstone and db.get_main_pokemon()["everstone"]
+    assert state.user.active.item == "everstone"
+    with mobile_sync_guard():
+        assert not equip("Flame-Plate")
+
+    # Simulate a write failure after the old item was put back. All three
+    # changes (debit, return, equip) must roll back together.
+    db.execute(
+        "CREATE TEMP TRIGGER refuse_equip BEFORE UPDATE ON captured_pokemon "
+        "BEGIN SELECT RAISE(ABORT, 'failed swap'); END"
+    )
+    try:
+        assert not equip("Flame-Plate")
+    finally:
+        db.execute("DROP TRIGGER refuse_equip")
+    assert db.get_item("Flame-Plate")["quantity"] == 2
+    assert db.get_item("Everstone") is None
+    assert db.get_main_pokemon()["held_item"] == main.held_item == "Everstone"
+    assert state.user.active.item == "everstone"
+
+    assert equip("Flame-Plate")
+    assert not equip("Flame-Plate")
+    assert db.get_item("Flame-Plate")["quantity"] == 1
+    assert db.get_item("flame-plate")["quantity"] == 3
+    assert db.get_item("Everstone")["quantity"] == 1
+    assert db.get_item("Everstone")["category_id"] == 16
+    assert db.get_main_pokemon()["held_item"] == main.held_item == "Flame-Plate"
+    assert not main.everstone and not db.get_main_pokemon()["everstone"]
+    assert state.user.active.item == state._ankimon_equipped_item == "flameplate"
+    assert state.user.active.hp == hp and state.user.active.speed_boost == 2
+    assert equip("Everstone")
+    assert db.get_item("Flame-Plate")["quantity"] == 2
+    for blocked in ("poke-ball", "revive", "shiny-charm", "oran-berry", "fire-gem"):
+        assert db.add_item(blocked, 1)
+        assert not equip(blocked)
+        assert db.get_item(blocked)["quantity"] == 1
+        assert main.held_item == "Everstone"
 
 
 if __name__ == "__main__":

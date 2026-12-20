@@ -1932,6 +1932,24 @@ class _AnkimonEngineState(State):
     )
 
 
+def sync_active_pokemon_item(state, main_pokemon):
+    """Equip a new item in place, preserving the current turn, field and boosts."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    held = main_pokemon.held_item
+    # Keep the switch-out snapshot in sync too. A previous item that was
+    # consumed or knocked off this encounter must not replace the new one.
+    state._ankimon_equipped_item = normalize_name(held) if held else None
+    state.user.active.item = state._ankimon_equipped_item
+    return True
+
+
 def sync_active_pokemon_hp(state, main_pokemon):
     """Publish committed HP to this individual's battle without resetting it."""
     individual_id = getattr(main_pokemon, "individual_id", None)

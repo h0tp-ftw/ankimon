@@ -463,6 +463,104 @@ class ItemWindow(QWidget):
 
         return item_frame_widget
 
+    def battle_item_action(self, item_name, category_id=None):
+        """Classify bag rows for the reviewer without opening the full bag."""
+        from ..functions.pokedex_functions import (
+            load_items_cost_index,
+            normalize_item_identifier,
+        )
+
+        name = item_name.lower()
+        if category_id == 37:
+            return "bag"
+        if name in self.hp_heal_items:
+            return "heal"
+        if name in self.escape_items:
+            return "escape"
+        if name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS or name.endswith(
+            ("-berry", "-gem")
+        ):
+            return "unavailable"
+        if name == "shiny-charm":
+            return "passive"
+        # Legacy and mixed-case drops may lack category metadata. Use the
+        # catalogue to distinguish equipment from e.g. Revives and TMs.
+        if category_id is None:
+            row = load_items_cost_index().get(normalize_item_identifier(name), {})
+            category_id = int(row.get("category_id") or 0)
+        # Battle items (including X items), held items and scarves. Some
+        # held items like Metal Coat also have a separate evolution action.
+        if category_id in (1, 36) or 12 <= category_id <= 19:
+            return "equip"
+        return "bag"
+
+    def _equip_for_battle(self, item_name):
+        """Swap the active companion's held item without a second target picker."""
+        from ..battle_loop import _state
+        from ..events import events
+        from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_item
+        from ..functions.mobile_sync import mobile_sync_guard
+        from ..functions.pokedex_functions import (
+            load_items_cost_index,
+            normalize_item_identifier,
+        )
+        from ..singletons import notify_stats_changed
+
+        main, db = self.main_pokemon, services.db
+        with mobile_sync_guard():
+            identity = db.identity_token()
+            saved = db.get_main_pokemon()
+            if not saved or saved.get("individual_id") != main.individual_id:
+                return False
+            old = saved.get("held_item") or ""
+            if old != (main.held_item or "") or old.lower() == item_name.lower():
+                return False
+            returned = None
+            if old:
+                # The last copy may have left the bag when it was equipped.
+                # Reuse cached catalogue data when recreating the stack.
+                row = load_items_cost_index().get(normalize_item_identifier(old), {})
+                returned = {
+                    key: int(row[key]) if row.get(key) else None
+                    for key in (
+                        "id",
+                        "category_id",
+                        "cost",
+                        "fling_power",
+                        "fling_effect_id",
+                    )
+                }
+                returned["item_name"] = old
+            everstone = item_name.lower() == "everstone"
+            if not db.consume_item_and_save_main_pokemon(
+                item_name,
+                dict(saved, held_item=item_name, everstone=everstone),
+                expected_pokemon_data=saved,
+                expected_db_identity=identity,
+                return_held_item=returned,
+            ):
+                return False
+            main.held_item = item_name
+            main.everstone = everstone
+        try:
+            sync_active_pokemon_item(_state.new_state, main)
+            events.emit(
+                "stats_changed",
+                source="held_item",
+                pokemon=main.individual_id,
+                item=item_name,
+            )
+            self._report_item_use(f"{main.name} equipped {item_name}.", True)
+            if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
+                services.pokemon_pc.refresh_gui()
+            notify_stats_changed()
+            services.reviewer.refresh_hud()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Item equipped but the display could not refresh: {exc}"
+            )
+        return True
+
     def dispatch_use(
         self,
         item_name: str,
@@ -474,8 +572,8 @@ class ItemWindow(QWidget):
         to be visible. Returns {ok, message} for callers that want to surface
         a result (e.g. the web Items window's toast).
 
-        The reviewer gives non-blocking feedback for heals and escapes instead
-        of opening a second dialog. Other bag entry points keep their popups.
+        The reviewer can heal, escape or equip the current companion without
+        another dialog. Other bag entry points keep their prompts and popups.
         """
         name = (item_name or "").lower()
         if item_type == "TM":
@@ -484,6 +582,15 @@ class ItemWindow(QWidget):
                 "message": "TMs are taught from the move-learning flow, not used directly.",
             }
         try:
+            if from_reviewer:
+                entry = services.db.get_item(item_name)
+                if not entry or (entry.get("extra_data") or {}).get("type") == "TM":
+                    return {"ok": False, "message": "Item unavailable."}
+                action = self.battle_item_action(item_name, entry["category_id"])
+                if action == "equip":
+                    return {"ok": self._equip_for_battle(item_name), "message": ""}
+                if action not in ("heal", "escape"):
+                    return {"ok": False, "message": "Cannot use this item in battle."}
             if name in self.hp_heal_items:
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to heal."}
@@ -1379,7 +1486,12 @@ class ItemWindow(QWidget):
             for item in items:
                 # Prioritize SQL columns over JSON blob
                 cat_id = item.get("category_id")
-                item_type = "TM" if cat_id == 37 else None
+                item_type = (
+                    "TM"
+                    if cat_id == 37
+                    or (item.get("extra_data") or {}).get("type") == "TM"
+                    else None
+                )
 
                 # Combine database columns into the UI dictionary (preserving extra_data for legacy)
                 item_dict = {
