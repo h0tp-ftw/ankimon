@@ -461,13 +461,15 @@ def generate_changelogs(
         if highlights:
             f.write(f"{highlights}\n\n")
 
+        f.write("— scotej & h0tp 💖\n\n")
+
         # Discord Section
         f.write("### 💬 Join the [Discord](https://discord.gg/Vkvdawxd5s)!\n")
         f.write(
             "Want to stay updated or get involved? Join our server for the latest updates on what's going on, or to get help from our custom AI assistant dedicated to Ankimon development!\n\n"
         )
 
-        f.write("— h0tp 💖\n\n***\n\n")
+        f.write("***\n\n")
         f.write(f"## 📜 Full changelog — v{version_no_v}\n\n")
 
         if categories["critical"]:

@@ -8,13 +8,19 @@ import argparse
 # nickname/discord_id; treat it as "no value" so it never renders as a real ping.
 PENDING_PROFILE = "PENDING_REVIEW"
 
+
 def main():
     # Force UTF-8 stdout encoding for Windows compatibility when printing emojis
-    if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(encoding='utf-8')
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description="Generate a Discord-formatted changelog.")
-    parser.add_argument("--version", help="Version to generate for (e.g. 1.6-E). If omitted, reads from manifest.json.")
+    parser = argparse.ArgumentParser(
+        description="Generate a Discord-formatted changelog."
+    )
+    parser.add_argument(
+        "--version",
+        help="Version to generate for (e.g. 1.6-E). If omitted, reads from manifest.json.",
+    )
     args = parser.parse_args()
 
     version = args.version
@@ -25,12 +31,14 @@ def main():
                 data = json.load(f)
                 version = data.get("version")
         if not version:
-            print("Error: Could not find version in manifest.json and no --version argument was provided.")
+            print(
+                "Error: Could not find version in manifest.json and no --version argument was provided."
+            )
             return
 
     # Validate version format before using it in file paths
-    version_pattern = re.compile(r'^\d+(\.\d+)*(-[A-Z])?$')
-    version_no_v = version.lstrip('v')
+    version_pattern = re.compile(r"^\d+(\.\d+)*(-[A-Z])?$")
+    version_no_v = version.lstrip("v")
     if not version_pattern.match(version_no_v):
         print(f"Error: Invalid version format: {version_no_v}")
         print("Expected format: X.Y or X.Y-Z (e.g., 2.04 or 2.04-E)")
@@ -62,12 +70,17 @@ def main():
     if full_changelog_marker in content:
         content = content.split(full_changelog_marker)[0].strip()
 
-    # Remove Discord invite section
-    content = re.sub(r'### 💬 Join the \[Discord\].*?\n\n(— h0tp 💖)', r'\1', content, flags=re.DOTALL)
+    # Drop only the invite paragraph. Older releases signed off below it.
+    content = re.sub(
+        r"^### 💬 Join the \[Discord\].*?(?:\n\n|\Z)",
+        "",
+        content,
+        flags=re.MULTILINE | re.DOTALL,
+    )
 
     # Remove any trailing horizontal rules (*** or ---)
-    content = re.sub(r'\s*\*\*\*+\s*$', '', content)
-    content = re.sub(r'\s*---+\s*$', '', content)
+    content = re.sub(r"\s*\*\*\*+\s*$", "", content)
+    content = re.sub(r"\s*---+\s*$", "", content)
     content = content.strip()
 
     # 2. Replace contributor links in the remaining content:
@@ -81,9 +94,9 @@ def main():
         return f"@{username}"
 
     # Replace Pattern 1
-    content = re.sub(r'\[@([\w-]+)\]\([^)]+\)\s*\([^)]*\)', replace_user, content)
+    content = re.sub(r"\[@([\w-]+)\]\([^)]+\)\s*\([^)]*\)", replace_user, content)
     # Replace Pattern 2
-    content = re.sub(r'\[@([\w-]+)\]\([^)]+\)', replace_user, content)
+    content = re.sub(r"\[@([\w-]+)\]\([^)]+\)", replace_user, content)
 
     # Append download link
     download_link = f"\n\n***\n\n**Download**: https://github.com/h0tp-ftw/ankimon/releases/download/{version_no_v}/Ankimon.ankiaddon"
@@ -100,6 +113,7 @@ def main():
     print("\n================ DISCORD CHANGELOG ================\n")
     print(content)
     print("\n===================================================\n")
+
 
 if __name__ == "__main__":
     main()
