@@ -158,6 +158,17 @@ def _as_after_restart():
     _state.mutator_full_reset = 1
 
 
+
+def _hp_problem(ep, when):
+    """Why the enemy's HP is out of range, or None. A record that restores
+    with max_hp <= 0 also starts at 0 HP, so this must run before the loop's
+    0-HP exit as well as after each turn."""
+    if not (isinstance(ep.max_hp, int) and ep.max_hp > 0):
+        return "%s: enemy max_hp is %r" % (when, ep.max_hp)
+    if not 0 <= ep.hp <= ep.max_hp:
+        return "%s: enemy hp %r outside [0, %r]" % (when, ep.hp, ep.max_hp)
+    return None
+
 def check_case(d, record):
     """(problem, played): what broke (None if the contract holds), and whether
     the record was restored and fought."""
@@ -190,6 +201,9 @@ def check_case(d, record):
     _as_after_restart()
 
     ep = s.enemy_pokemon
+    problem = _hp_problem(ep, "after restore")
+    if problem:
+        return problem, True
     for turn in range(TURNS):
         if ep.hp <= 0:
             break  # a 0-HP encounter goes to the catch/defeat choice
@@ -200,10 +214,9 @@ def check_case(d, record):
         errors = [e for e in events if e.get("type") == "error"]
         if errors:
             return "turn %d emitted an error event: %r" % (turn + 1, errors[0]), True
-        if not (isinstance(ep.max_hp, int) and ep.max_hp > 0):
-            return "turn %d: enemy max_hp is %r" % (turn + 1, ep.max_hp), True
-        if not 0 <= ep.hp <= ep.max_hp:
-            return "turn %d: enemy hp %r outside [0, %r]" % (turn + 1, ep.hp, ep.max_hp), True
+        problem = _hp_problem(ep, "turn %d" % (turn + 1))
+        if problem:
+            return problem, True
         if any(e.get("type") == "encounter" for e in events):
             break  # the battle ended and a new encounter replaced this one
     return None, True

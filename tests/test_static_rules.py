@@ -109,6 +109,12 @@ def test_review_path_reads_no_files():
     assert not bad, "file reads in the review path:\n" + "\n".join(bad)
 
 
+def _is_addon_module(name):
+    """True for Ankimon or any of its modules outside the engine itself."""
+    parts = name.split(".")
+    return parts[0] == "Ankimon" and parts[1:2] != ["poke_engine"]
+
+
 def test_poke_engine_imports_nothing_from_ankimon():
     """The engine is an upstream submodule; it must not depend on the add-on."""
     bad = []
@@ -120,6 +126,12 @@ def test_poke_engine_imports_nothing_from_ankimon():
         for node in ast.walk(_tree(path)):
             if isinstance(node, ast.ImportFrom) and node.level > depth + 1:
                 bad.append(f"poke_engine/{rel}:{node.lineno}")
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                if _is_addon_module(node.module or ""):
+                    bad.append(f"poke_engine/{rel}:{node.lineno}")
+            elif isinstance(node, ast.Import):
+                if any(_is_addon_module(alias.name) for alias in node.names):
+                    bad.append(f"poke_engine/{rel}:{node.lineno}")
     assert not bad, "poke_engine reaches outside its package:\n" + "\n".join(bad)
 
 

@@ -162,6 +162,15 @@ def load_current_encounter(db) -> Optional[dict]:
         return None
     if not all(_is_int(base_stats.get(s)) and base_stats[s] > 0 for s in _BASE_STATS):
         return None
+    # A negative EV or IV gives a negative max HP, which no battle can use.
+    for spread in ("ev", "iv"):
+        values = data.get(spread)
+        if values is None:
+            continue
+        if not isinstance(values, dict):
+            return None
+        if not all(_is_int(v) and v >= 0 for s, v in values.items() if s in _BASE_STATS):
+            return None
     # The engine only normalises the ability's name, so any string will do.
     if data.get("ability") is not None and not isinstance(data["ability"], str):
         return None

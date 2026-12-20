@@ -109,6 +109,11 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": {}, "spe": 30}},
         {"base_stats": {"hp": 0, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
         {"base_stats": {"hp": True, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
+        # A negative HP EV or IV restored with a negative max HP.
+        {"ev": {"hp": -(10**9), "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"iv": {"hp": -1, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"ev": {"hp": "0", "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"ev": [0, 0, 0, 0, 0, 0]},
     ],
 )
 def test_malformed_saves_are_ignored(change):

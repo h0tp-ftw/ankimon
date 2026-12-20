@@ -24,6 +24,8 @@ def _load_update_dialog():
         "Ankimon.pyobj.update_dialog",
         "Ankimon.pyobj.update_manager",
         "Ankimon.resources",
+        "Ankimon.functions",
+        "Ankimon.functions.gui_functions",
     )
     saved = {name: sys.modules.get(name) for name in module_names}
     try:
@@ -108,6 +110,14 @@ def _load_update_dialog():
         resources.addon_ver = "test"
         resources.IS_EXPERIMENTAL_BUILD = False
         sys.modules["Ankimon.resources"] = resources
+
+        # The real gui_functions needs resource paths this stub lacks.
+        functions = types.ModuleType("Ankimon.functions")
+        functions.__path__ = [str(_SRC / "Ankimon" / "functions")]
+        sys.modules["Ankimon.functions"] = functions
+        gui_functions = types.ModuleType("Ankimon.functions.gui_functions")
+        gui_functions.set_window_icon = lambda window: None
+        sys.modules["Ankimon.functions.gui_functions"] = gui_functions
 
         spec = importlib.util.spec_from_file_location(
             "Ankimon.pyobj.update_dialog",

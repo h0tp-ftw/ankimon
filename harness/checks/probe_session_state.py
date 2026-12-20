@@ -147,6 +147,23 @@ def _mutated_names(tree):
     return names
 
 
+_BLOCKS = (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)
+if hasattr(ast, "TryStar"):
+    _BLOCKS += (ast.TryStar,)
+
+
+def _module_statements(body):
+    """Statements that run at module scope: the top level plus the bodies of
+    module-level if/try/with/loops, but never inside a function or class."""
+    for node in body:
+        yield node
+        if isinstance(node, _BLOCKS):
+            for field in ("body", "orelse", "finalbody"):
+                yield from _module_statements(getattr(node, field, []))
+            for handler in getattr(node, "handlers", []):
+                yield from _module_statements(handler.body)
+
+
 def discover(modules):
     """{"module:name": (kind, path, line)} for all module-level state."""
     mutated_anywhere = set()
@@ -156,13 +173,24 @@ def discover(modules):
     found = {}
     for mod, path, tree in modules:
         top = {}
-        for node in tree.body:
+
+        def record(name, node):
+            # Keep the first assignment, unless a later one makes a container.
+            old = top.get(name)
+            if old is None or (
+                not (old.value is not None and _is_container(old.value))
+                and node.value is not None
+                and _is_container(node.value)
+            ):
+                top[name] = node
+
+        for node in _module_statements(tree.body):
             if isinstance(node, ast.Assign):
                 for t in node.targets:
                     if isinstance(t, ast.Name):
-                        top[t.id] = node
+                        record(t.id, node)
             elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                top[node.target.id] = node
+                record(node.target.id, node)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if _is_cache_decorated(node):
                     found["%s:%s" % (mod, node.name)] = ("lru_cache", path, node.lineno)
@@ -194,26 +222,55 @@ def _functions(modules):
     return out
 
 
-def _reachable_from_hooks(functions):
+_DEFERRED = (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _direct_calls(fn):
+    """Calls ``fn`` makes when it runs. A lambda or nested def in its body is
+    skipped: it is usually a callback (a button, a timer) that runs later, if
+    ever, so it does not reset anything at the profile boundary. A nested def
+    that ``fn`` calls by name is still followed through that call, and one it
+    returns is followed here: that is a factory returning the real hook, like
+    profile_hooks._on_profile_did_open."""
+    returned = {
+        n.value.id
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Return) and isinstance(n.value, ast.Name)
+    }
+    stack = list(ast.iter_child_nodes(fn))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in returned:
+            stack.extend(ast.iter_child_nodes(node))
+            continue
+        if isinstance(node, _DEFERRED):
+            continue
+        if isinstance(node, ast.Call):
+            yield node
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _reachable_from_hooks(functions, hooks=PROFILE_HOOKS):
     """Names of functions reachable from the profile open/close hooks.
 
     Resolution is by bare function name across the package: imprecise (two
     functions sharing a name are both assumed reachable), but it errs toward
-    passing, and a reset that is not called at all is still caught.
+    passing, and a reset that is not called at all is still caught. Calls
+    inside a lambda or nested def are not followed (see _direct_calls).
     """
     by_name = {}
     for (_, name), node in functions.items():
         by_name.setdefault(name, []).append(node)
     stack = []
-    for hook in PROFILE_HOOKS:
+    for hook in hooks:
         if hook not in functions:
             raise SystemExit("FAIL: %s.%s not found; update PROFILE_HOOKS" % hook)
         stack.append(functions[hook])
     seen = set()
     while stack:
         fn = stack.pop()
-        for node in ast.walk(fn):
-            name = _call_name(node) if isinstance(node, ast.Call) else None
+        for node in _direct_calls(fn):
+            name = _call_name(node)
             if name and name not in seen and name in by_name:
                 seen.add(name)
                 stack.extend(by_name[name])
@@ -251,7 +308,53 @@ Prefer not adding module state at all: put per-profile state on an object the
 profile owns, or on `services`."""
 
 
+_SELF_TEST_STATE = """
+try:
+    in_try = {}
+except ImportError:
+    in_try = None
+if True:
+    in_if = []
+"""
+
+_SELF_TEST_HOOKS = """
+def reset_now(): pass
+def reset_later(): pass
+def reset_in_handler(): pass
+
+def on_close():
+    reset_now()
+    button.clicked.connect(lambda: reset_later())
+    def on_click():
+        reset_later()
+
+def on_open():
+    def handler():
+        reset_in_handler()
+    return handler
+"""
+
+
+def _self_test():
+    """Regression cases for the probe itself, on small made-up modules."""
+    found = discover([("t", "t.py", ast.parse(_SELF_TEST_STATE))])
+    for name in ("in_try", "in_if"):
+        if "t:%s" % name not in found:
+            return "self-test: module state set inside a module-level if/try was missed"
+    functions = _functions([("t", "t.py", ast.parse(_SELF_TEST_HOOKS))])
+    reachable = _reachable_from_hooks(functions, (("t", "on_close"), ("t", "on_open")))
+    if "reset_now" not in reachable or "reset_in_handler" not in reachable:
+        return "self-test: a reset called directly by a profile hook was not found"
+    if "reset_later" in reachable:
+        return "self-test: a reset only in a callback counted as run by a profile hook"
+    return None
+
+
 def main():
+    problem = _self_test()
+    if problem:
+        print("FAIL: " + problem)
+        return 1
     modules = list(_modules())
     found = discover(modules)
     errors = []

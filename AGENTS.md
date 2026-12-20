@@ -107,8 +107,8 @@ Several screens render as QWebEngine web views inside one shared window:
 - **Web shell** — `ankimon_items_web/shop_obj.py` `AnkimonItemsWeb` (a `QDialog`) holds
   every web screen (Items/Shop/Bag, Ankidex, Settings, Profile, Team, Mobile, History,
   Backup, Update) in a `QStackedWidget` behind one nav dropdown; the screen ids are its
-  `SCREEN_*` constants. `menu_buttons._open_shell_at(screen)` opens it at a screen.
-  Screens that react to gameplay are listed in its `_live_refreshers` (see
+  `SCREEN_*` constants. The menu opens it at a screen through `_open_shell_at(screen)`,
+  a callback inside `menu_buttons.create_menu_actions`. Screens that react to gameplay are listed in its `_live_refreshers` (see
   `ankimon_items_web/LIVE_UPDATES.md`). `singletons.get_items_window()` imports it lazily,
   so QtWebEngine loads only when the shell first opens. `webshell/host.py` `WebShellHost`
   is an unused generic frame, exercised only by `tests/test_scaffolding_smoke.py`; don't
