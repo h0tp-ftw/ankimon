@@ -1724,6 +1724,27 @@ def _install_ramping_moves():
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)
 
 
+def _install_fixed_damage_moves():
+    """Register fixed-damage moves missing from poke-engine's SPECIAL_LOGIC_MOVES."""
+    from ..poke_engine import damage_calculator
+
+    def _dragon_rage(attacker, defender):
+        types = {str(t).lower() for t in (getattr(defender, "types", None) or ())}
+        return [40] if "fairy" not in types else None
+
+    def _sonic_boom(attacker, defender):
+        types = {str(t).lower() for t in (getattr(defender, "types", None) or ())}
+        ability = str(getattr(attacker, "ability", "") or "").lower()
+        return (
+            [20]
+            if "ghost" not in types or ability in ("scrappy", "mindseye")
+            else None
+        )
+
+    damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("dragonrage", _dragon_rage)
+    damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("sonicboom", _sonic_boom)
+
+
 def _apply_engine_patch(patch):
     """Apply one hardening patch, recording a failure without propagating it.
 
@@ -1762,6 +1783,7 @@ _apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_nihil_light)
 _apply_engine_patch(_install_on_hit_boost_items)
 _apply_engine_patch(_install_ramping_moves)
+_apply_engine_patch(_install_fixed_damage_moves)
 _apply_engine_patch(battle_abilities.install)
 
 
