@@ -104,6 +104,8 @@ STATE = {
     "Ankimon.pyobj.test_window:message_box_text": (PROCESS, _QT),
     "Ankimon.pyobj.test_window:window": (PROCESS, _QT),
     "Ankimon.reviewer_ui:_current_keys": (PROCESS, "shortcut keys from settings, refreshed by setup_reviewer_ui()"),
+    "Ankimon.reviewer_ui:_button_mode": (PROCESS, "button mode from settings, refreshed by setup_reviewer_ui()"),
+    "Ankimon.reviewer_ui:_last_button_state": (PROCESS, "what the bottom webview shows; reset whenever Anki rebuilds that HTML"),
     "Ankimon.reviewer_ui:_original_shortcutkeys_wrapped": (PROCESS, _QT),
     "Ankimon.reviewer_ui:_ui_hooks_installed": (PROCESS, _QT),
     "Ankimon.utils:audio_output": (PROCESS, _QT),
