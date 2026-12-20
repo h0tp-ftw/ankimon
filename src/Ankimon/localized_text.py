@@ -8,6 +8,7 @@ localization, so those settings fall back to English here.
 Categories: ``move_names move_desc ability_names ability_desc item_names
 item_desc type_names nature_names stat_names``.
 """
+
 from __future__ import annotations
 
 import json
@@ -44,7 +45,9 @@ def _load(category: str, lang_code: str) -> dict:
         return {}
 
 
-def localized(category: str, key: str, fallback: str = "", prettify: bool = True) -> str:
+def localized(
+    category: str, key: str, fallback: str = "", prettify: bool = True
+) -> str:
     """Localized string for ``key`` in ``category`` for the current language.
 
     Returns ``fallback`` when there is no localized entry — English users and
@@ -58,10 +61,13 @@ def localized(category: str, key: str, fallback: str = "", prettify: bool = True
         return hit
     if fallback or not prettify:
         return fallback
-    return " ".join(w.capitalize() for w in str(key).replace("-", " ").replace("_", " ").split())
+    return " ".join(
+        w.capitalize() for w in str(key).replace("-", " ").replace("_", " ").split()
+    )
 
 
 # Convenience wrappers ------------------------------------------------------
+
 
 def move_name(move: str, fallback: str = "") -> str:
     return localized("move_names", move, fallback)
@@ -84,8 +90,13 @@ def item_name(item: str, fallback: str = "") -> str:
 
 
 def item_description(item: str, fallback: str = "") -> str:
-    if item == "fresh-start-mochi":
+    key = (item or "").lower()
+    if key == "fresh-start-mochi":
         fallback = "Resets all six effort values (EVs) of the active Pokémon to zero."
+    elif key == "scroll-of-darkness":
+        fallback = "Evolves Kubfu into Single Strike Urshifu (Fighting/Dark)."
+    elif key == "scroll-of-waters":
+        fallback = "Evolves Kubfu into Rapid Strike Urshifu (Fighting/Water)."
     return localized("item_desc", item, fallback, prettify=False)
 
 

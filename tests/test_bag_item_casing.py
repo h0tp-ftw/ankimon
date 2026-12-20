@@ -188,6 +188,12 @@ def _check_battle_equipment(driver, bag, db):
     ):
         assert bag.battle_item_action(name) == "equip"
     assert bag.battle_item_action("water-stone") == "bag"
+    # A stale equipment category must not let the reviewer equip Kubfu's scrolls.
+    for scroll in ("Scroll-of-Darkness", "scroll-of-waters"):
+        assert db.save_item(None, scroll, 1, category_id=16)
+        assert bag.battle_item_action(scroll, 16) == "bag"
+        assert not equip(scroll)
+        assert db.get_item(scroll)["quantity"] == 1
     assert db.add_item("leftovers", 1, extra_data={"type": "TM"})
     assert not equip("leftovers")
     assert db.get_item("leftovers")["quantity"] == 1

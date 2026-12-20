@@ -3,7 +3,7 @@
 ## Set up a new profile
 
 1. After installing Ankimon, restart Anki and open your profile.
-2. If Ankimon asks for sprite files, review the download terms. If you agree, check the box, choose **Proceed**, then **Start Download**. Wait for **Download Complete** and restart Anki. You can reopen the downloader from **Ankimon → Help → Download Resources**.
+2. If Ankimon asks for sprite files, review the download terms. If you agree, check the box, choose **Proceed**, then **Start Download**. Wait for **Download Complete** and restart Anki. You can reopen the downloader from **Ankimon → Tools → Download Resources**.
 3. Choose your starter Pokémon when prompted. Close the starter window and restart Anki to begin.
 
 If you already have a Pokémon, you can go straight to reviewing cards.
@@ -18,4 +18,4 @@ Answer cards to advance the battle. A round can take several cards. With the def
 
 ![A checkmark beside Flee shows that an escape is queued for the next round.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
 
-See [Battle controls while reviewing](reviewer-battle-actions.md) for team switching, item suggestions and shortcut settings. In Anki, open **Ankimon → Help → Open Help Guide** for a tour.
+See [Battle controls while reviewing](reviewer-battle-actions.md) for team switching, item suggestions and shortcut settings. In Anki, open **Ankimon → Help → Help Guide** for a tour.

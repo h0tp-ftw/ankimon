@@ -52,12 +52,12 @@ On the card, these are the default keys for **Show Pokémon Buttons → On**. Th
 
 - **`5` · Flee or Defeat** (`controls.defeat_key`). Queue an escape for the next battle round. Press again to cancel. At 0 HP, defeat the opponent for XP.
 - **`6` · Items or Catch** (`controls.catch_key`). Open the battle item picker. At 0 HP, catch the opponent.
-- **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Game → Choose Pokemon Team**, set **Team Rotation** to include at least two team members.
+- **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Team Rotation** to include at least two team members.
 - **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
 
-To reassign the three battle actions, open **Ankimon → Ankimon Settings → Battle → Fight Hotkeys** and save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
+To reassign the three battle actions, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
 
-The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Open Ankimon Window** for the active shortcut.
+The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
 
 ### Override automatic battle for one encounter
 
@@ -75,7 +75,7 @@ Open **Items** during a fight. Using an item closes the picker and returns to th
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
 - **`Esc`** goes back to the card without using anything.
 
-Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Collection → Itembag**. **Passive** items work automatically. **Unavailable** items have no supported battle action.
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. **Unavailable** items have no supported battle action.
 
 ### How suggestions work
 
@@ -91,7 +91,7 @@ When many items qualify, the first page makes room for a heal, an escape and dif
 
 ## Reviewer display
 
-Open **Ankimon → Ankimon Settings → HUD and Reviewer** to change the buttons and key labels independently.
+Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and key labels independently.
 
 ### Show Pokémon Buttons
 

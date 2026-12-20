@@ -27,7 +27,7 @@ Open **Items** and check the row before pressing a number. While the list has fo
 
 For example, search for `plate`, press `Return` to focus the [matching rows](screenshots/reviewer-battle-actions/item-search.png), then choose the plate you want. Equipping it returns the previous held item to your bag.
 
-[Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Collection → Itembag**. Passive items work automatically.
+[Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically.
 
 ## Why the first page changes
 
@@ -52,7 +52,7 @@ With **Automatic Battle** enabled, open [**More**](screenshots/reviewer-battle-a
 
 ## Change the buttons and shortcuts
 
-Open **Ankimon → Ankimon Settings → HUD and Reviewer**. [**Shortcut Labels**](screenshots/reviewer-battle-actions/shortcut-labels.png) controls what you see. All keys stay active.
+Open **Ankimon → Settings… → HUD and Reviewer**. [**Shortcut Labels**](screenshots/reviewer-battle-actions/shortcut-labels.png) controls what you see. All keys stay active.
 
 | [Label setting](screenshots/reviewer-battle-actions/shortcut-options.png) | Card (`5`, `6`, `9`) | Items (`1`–`9`, `0`, `-`, `=`) |
 | --- | --- | --- |
@@ -63,8 +63,8 @@ Open **Ankimon → Ankimon Settings → HUD and Reviewer**. [**Shortcut Labels**
 
 [**Show Pokémon Buttons**](screenshots/reviewer-battle-actions/button-settings.png) defaults to **On**. **Disabled** hides the buttons and keeps the shortcuts above. **Legacy** keeps Defeat and Catch throughout battle, so `6` no longer opens Items. In any mode, **Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape.
 
-To reassign `5`, `6` or `9`, open **Ankimon Settings → Battle → Fight Hotkeys** and save your changes. The label setting applies to your new keys too.
+To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. The label setting applies to your new keys too.
 
-If **Cycle Team** does nothing, open **Ankimon → Game → Choose Pokemon Team**. Set **Team Rotation** to include at least two team members.
+If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Team Rotation** to include at least two team members.
 
 See the [settings reference](../src/Ankimon/config.md#keyboard-shortcuts) for the configuration keys and [automatic battle rules](../src/Ankimon/config.md#battles).

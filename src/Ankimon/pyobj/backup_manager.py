@@ -1351,7 +1351,7 @@ class BackupManager:
                 message = (
                     "The previous save import has ALREADY installed and is the "
                     "save you are playing now. Only its leftover record could "
-                    "not be cleared.\n\nUse Ankimon → Game → Cancel Pending Save Import "
+                    "not be cleared.\n\nUse Ankimon → Saves & Backups → Cancel Pending Save Import "
                     "to clear that record, then restore this backup again. Nothing "
                     "will be installed a second time."
                 )
@@ -1359,13 +1359,13 @@ class BackupManager:
                 message = (
                     "A save import is already recorded for this save, and Ankimon "
                     "could not tell whether it has already installed."
-                    "\n\nUse Ankimon → Game → Cancel Pending Save Import to "
+                    "\n\nUse Ankimon → Saves & Backups → Cancel Pending Save Import to "
                     "clear that record, then restore this backup again."
                 )
             else:
                 message = (
                     "A save import is already pending and will install at the next "
-                    "full Anki restart.\n\nUse Ankimon → Game → Cancel Pending Save Import "
+                    "full Anki restart.\n\nUse Ankimon → Saves & Backups → Cancel Pending Save Import "
                     "first if you want to restore this backup instead."
                 )
             if interactive:
@@ -1383,7 +1383,7 @@ class BackupManager:
                 "PENDING and will install at the next full Anki restart. The "
                 "current save's final progress will still be retained in a "
                 "recovery copy first. Use "
-                "Ankimon → Game → Cancel Pending Save Import if you do not want it."
+                "Ankimon → Saves & Backups → Cancel Pending Save Import if you do not want it."
             )
             try:
                 from ..save_import import set_pending_import_warning

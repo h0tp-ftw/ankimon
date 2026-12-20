@@ -259,8 +259,61 @@ def _check_mobile_companion_names(window, db):
     }, labels
 
 
+def _check_menu_navigation(window):
+    """Menu actions should reveal their target even when the shell is already open."""
+    from Ankimon import menu_buttons
+
+    def visit(menu, label, screen, condition):
+        (action,) = [a for a in menu.actions() if a.text() == label]
+        action.trigger()
+        assert _wait_until(
+            lambda: (
+                window.current_screen == screen
+                and screen in window.ready_screens
+                and _run_javascript(window.stack.currentWidget().page(), condition)
+            )
+        ), label
+
+    profile = menu_buttons.profile_menu
+    hidden = "document.getElementById('sprite-modal').classList.contains('hidden')"
+    visit(profile, "Choose Trainer Sprite", "profile", "!" + hidden)
+    visit(
+        profile,
+        "Achievements",
+        "profile",
+        hidden
+        + " && document.getElementById('badges-section').getBoundingClientRect().top < innerHeight",
+    )
+    visit(
+        profile,
+        "Trainer Card",
+        "profile",
+        hidden + " && document.querySelector('.content-scroll').scrollTop === 0",
+    )
+
+    game = menu_buttons.game_menu
+    active = "document.querySelector('.nav-item.active')?.dataset.filter"
+    visit(game, "Item Shop", "items", active + " === 'in_shop'")
+    page = window.stack.currentWidget().page()
+    # Open the confirmation without buying a reroll, even on a new trainer's budget.
+    assert _wait_until(
+        lambda: _run_javascript(
+            page,
+            """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
+            !document.getElementById('confirm-modal').classList.contains('hidden')""",
+        )
+    )
+    visit(
+        game,
+        "Item Bag",
+        "items",
+        active
+        + " === 'owned' && document.getElementById('confirm-modal').classList.contains('hidden')",
+    )
+
+
 def main() -> int:
-    session = start_real_session(webengine=True, require_webengine=True)
+    session = start_real_session(first_run=True, webengine=True, require_webengine=True)
 
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_SETTINGS
     from Ankimon.singletons import get_items_window
@@ -438,10 +491,11 @@ def main() -> int:
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
+    _check_menu_navigation(window)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "
-        "DOM save + API-key lifecycle persisted, mobile companion badges rendered)"
+        "DOM save + API-key lifecycle persisted, mobile companion badges and menu navigation checked)"
     )
     window.close()
     return 0

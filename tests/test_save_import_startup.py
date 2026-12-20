@@ -30,7 +30,9 @@ def _runtime_saves(tmp_path):
                 "ALTER TABLE captured_pokemon ADD COLUMN is_main TEXT;"
             )
             conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT)")
-            conn.execute("INSERT INTO metadata VALUES ('base_stats_normalized', 'true')")
+            conn.execute(
+                "INSERT INTO metadata VALUES ('base_stats_normalized', 'true')"
+            )
     return target, source
 
 
@@ -67,13 +69,18 @@ def test_startup_reports_the_save_that_is_active(tmp_path, monkeypatch, installe
     services.ui = SimpleNamespace(warn=warnings.append)
     runtime = manager.get_db(logger=logger, db_path=target)
     try:
-        assert runtime.get_config_value("trainer.name") == ("incoming" if installed else "local")
+        assert runtime.get_config_value("trainer.name") == (
+            "incoming" if installed else "local"
+        )
         failures = getattr(services, "_save_import_errors", [])
         finalization = getattr(services, "_save_import_warnings", [])
         assert bool(failures) is not installed
         assert bool(finalization) is installed
-        import_events = [event for event in event_bus.peek()
-                         if event["type"] == "save_import_installed"]
+        import_events = [
+            event
+            for event in event_bus.peek()
+            if event["type"] == "save_import_installed"
+        ]
         assert len(import_events) == int(installed)
         if installed:
             assert import_events[0]["target"] == str(target)
@@ -88,8 +95,10 @@ def test_startup_reports_the_save_that_is_active(tmp_path, monkeypatch, installe
             assert "imported save" in message and "active" in message
             assert "could not install" not in message
             assert "injected final sync failure" in message
-            assert any(level == "warning" and "injected final sync failure" in text
-                       for level, text in logs)
+            assert any(
+                level == "warning" and "injected final sync failure" in text
+                for level, text in logs
+            )
             assert not any("could not be installed" in text for _, text in logs)
         else:
             assert "could not install" in message
@@ -97,7 +106,7 @@ def test_startup_reports_the_save_that_is_active(tmp_path, monkeypatch, installe
             # Only the listed saves were left alone: get_db tries both modes,
             # and the other may have been replaced in this same start.
             assert "no save was replaced" not in message
-            assert "ankimon → game → cancel pending save import" in message
+            assert "ankimon → saves & backups → cancel pending save import" in message
         assert not getattr(services, "_save_import_errors", [])
         assert not getattr(services, "_save_import_warnings", [])
         hooks._on_profile_did_open(False)()
@@ -130,7 +139,9 @@ def test_failed_warning_delivery_keeps_the_notice_and_registers_sync_hooks(monke
     assert "could not install" in delivered[0].lower()
     assert "are active" in delivered[1].lower()
     assert services._save_import_errors == ["ankimon.db: injected replacement failure"]
-    assert services._save_import_warnings == ["ankimonDEV.db: injected final sync failure"]
+    assert services._save_import_warnings == [
+        "ankimonDEV.db: injected final sync failure"
+    ]
     assert hooks.setup_ankimon_sync_hooks.called
 
 
@@ -157,15 +168,20 @@ def test_startup_installs_an_import_whose_save_was_deleted(tmp_path, monkeypatch
         assert runtime.get_config_value("trainer.name") == "incoming"
         assert not getattr(services, "_save_import_errors", [])
         assert importer.pending_import_info(target) is None
-        assert [event["target"] for event in event_bus.peek()
-                if event["type"] == "save_import_installed"] == [str(target)]
+        assert [
+            event["target"]
+            for event in event_bus.peek()
+            if event["type"] == "save_import_installed"
+        ] == [str(target)]
     finally:
         runtime.close()
 
 
 @pytest.mark.parametrize("suffixes", [("-journal",), ("-wal", "-shm")])
 def test_startup_never_opens_a_fresh_save_over_journals_it_could_not_set_aside(
-    tmp_path, monkeypatch, suffixes,
+    tmp_path,
+    monkeypatch,
+    suffixes,
 ):
     """Journals beside a deleted save may be all that is left of its progress.
 
@@ -188,16 +204,20 @@ def test_startup_never_opens_a_fresh_save_over_journals_it_could_not_set_aside(
             "conn = sqlite3.connect(target)\n"
             "conn.execute('PRAGMA journal_mode=WAL')\n"
             "conn.execute('PRAGMA wal_autocheckpoint=0')\n"
-            "conn.execute(\"INSERT INTO captured_pokemon (individual_id, data) "
+            'conn.execute("INSERT INTO captured_pokemon (individual_id, data) '
             "VALUES ('late-commit', '{}')\")\n"
             "conn.commit()\n"
-            "os._exit(0)\n", target,
+            "os._exit(0)\n",
+            target,
         )
     else:
         Path(str(target) + "-journal").write_bytes(b"unfinished transaction" * 64)
     target.unlink()
-    journals = {Path(str(target) + suffix): Path(str(target) + suffix).read_bytes()
-                for suffix in suffixes if Path(str(target) + suffix).exists()}
+    journals = {
+        Path(str(target) + suffix): Path(str(target) + suffix).read_bytes()
+        for suffix in suffixes
+        if Path(str(target) + suffix).exists()
+    }
     assert Path(str(target) + suffixes[0]) in journals
     # A file where the recovery folder belongs: mkdir refuses it, so the
     # journals cannot be moved anywhere.
@@ -227,12 +247,15 @@ def test_startup_never_opens_a_fresh_save_over_journals_it_could_not_set_aside(
     child("assert module.commit_pending_import(target) is True\n", target)
     assert names(target) == ["incoming"]
     assert importer.pending_import_info(target) is None
-    kept = [path for path in (tmp_path / "ankimon_recovery").rglob("*") if path.is_file()]
+    kept = [
+        path for path in (tmp_path / "ankimon_recovery").rglob("*") if path.is_file()
+    ]
     assert sorted(path.read_bytes() for path in kept) == sorted(journals.values())
 
 
 def test_startup_never_opens_a_fresh_save_over_journals_beside_a_damaged_import_record(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """A record that cannot be read never reaches the step that sets journals aside."""
     importer = importlib.import_module("Ankimon.save_import")
@@ -244,7 +267,9 @@ def test_startup_never_opens_a_fresh_save_over_journals_beside_a_damaged_import_
     target.unlink()
     journal = Path(str(target) + "-journal")
     journal.write_bytes(b"unfinished transaction" * 64)
-    (tmp_path / f".ankimon-import-{target.name}" / "pending.json").write_text("{damaged")
+    (tmp_path / f".ankimon-import-{target.name}" / "pending.json").write_text(
+        "{damaged"
+    )
 
     with pytest.raises(importer.ImportUnsafeToOpenError) as refused:
         manager.get_db(logger=None, db_path=target)
@@ -255,7 +280,8 @@ def test_startup_never_opens_a_fresh_save_over_journals_beside_a_damaged_import_
 
 
 def test_switching_saves_never_opens_a_fresh_save_over_journals_of_a_pending_import(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Developer mode opens ankimonDEV.db long after startup has run."""
     importer = importlib.import_module("Ankimon.save_import")
@@ -285,7 +311,8 @@ def test_switching_saves_never_opens_a_fresh_save_over_journals_of_a_pending_imp
 
 
 def test_the_save_startup_does_not_open_keeps_its_journals_through_the_notice_and_cancel(
-    tmp_path, monkeypatch,
+    tmp_path,
+    monkeypatch,
 ):
     """Startup opens one save; the other's failed install is only reported.
 
@@ -311,8 +338,9 @@ def test_the_save_startup_does_not_open_keeps_its_journals_through_the_notice_an
     runtime = manager.get_db(logger=None)
     try:
         assert runtime.db_path == target
-        [reported] = [entry for entry in services._save_import_errors
-                      if "ankimonDEV.db" in entry]
+        [reported] = [
+            entry for entry in services._save_import_errors if "ankimonDEV.db" in entry
+        ]
         assert journal.name in reported and "will not open ankimonDEV.db" in reported
 
         with pytest.raises(OSError, match="Nothing was cancelled"):

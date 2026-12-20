@@ -123,7 +123,9 @@ class SaveSync:
             raise ValueError("Restart Anki or cancel the pending import first.")
         if not os.path.lexists(pairing_path(db.db_path)):
             if db.db_path in self.paired_targets:
-                raise ValueError("Check the pairing in Ankimon → Game → AnkiSync.")
+                raise ValueError(
+                    "Check the pairing in Ankimon → Saves & Backups → AnkiSync…"
+                )
             return None
         ready = self.mobile_ready
         if not ready or ready[0] != self.scan_number or ready[1].target != db.db_path:
@@ -188,7 +190,7 @@ class SaveSync:
         if isinstance(error, ImportStagedError):
             text = "The save is pending despite a cleanup error. Restart Anki or use Cancel Pending Save Import."
         else:
-            text = f"AnkiSync paused. {error}\n\nRetry from Ankimon → Game → AnkiSync."
+            text = f"AnkiSync paused. {error}\n\nRetry from Ankimon → Saves & Backups → AnkiSync…"
         if manual or text not in self.seen:
             self.seen.add(text)
             services.ui.warn(text)
@@ -465,7 +467,7 @@ class SaveSync:
     def _show_code(self, code):
         services.ui.choose_sync(
             "AnkiSync pairing code",
-            "Sync media on both computers. On the other one, open Ankimon → Game → AnkiSync → Join and enter all 12 words. Keep this code private.\n\n"
+            "Sync media on both computers. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code and enter all 12 words. Keep this code private.\n\n"
             "For automatic transfers, enable Anki’s sync on open and close on both computers.",
             pairing_code=code,
         )
