@@ -236,8 +236,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 **Harness rules (important):**
 - It MUST stay outside `src/`. **Never move harness/test tooling into `src/Ankimon`** —
   that directory is the shipped add-on.
-- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse
-  (enforced by `tests/test_static_rules.py`).
+- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse.
 - `.tier2/` is gitignored (large, machine-specific); recreate with `setup_tier2.sh` /
   `fetch_sprites.py`.
 - Tier 2 prerequisites: PyQt6 + native Qt libs (the setup script handles both without
@@ -268,30 +267,18 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.
-- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`). `test_static_rules.py` bans file reads in the main review-path modules; helpers they call are on you.
+- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`).
 - Background `QueryOp` workers must never touch Qt widgets — return plain data and do all UI work in the main-thread success callback.
 - Mega/Gmax/alternate-form IDs ≥ 10000 must be resolved to a base species via `check_id_ok()` for gen-toggle and dex checks.
-- Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Declare each one in `harness/checks/session_state_manifest.py`; per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`. `probe_session_state.py` enforces both.
-- Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle. `probe_saved_encounter_fuzz.py` checks this for the saved wild encounter.
+- Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`.
+- Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.
 
-### Enforced by tests
+### Checked rules
 
-These rules are checked, so they are not repeated above. A failing test explains the rule.
-
-- `tests/test_static_rules.py`: encounter prerequisite chains form a DAG; no
-  `backdrop-filter: blur()` in web views; no file reads in the review-path modules;
-  `poke_engine` imports nothing from Ankimon; `src/` never imports `harness/`; nothing
-  under `user_files/` is committed; add-on code reads `services.db`/`logger`/`translator`/
-  `settings`, never their `mw.*` mirrors (kept in `singletons.py` for other add-ons);
-  every `*_text.json` has exactly the keys of `en_text.json`; every dialog and window
-  calls `set_window_icon(self)` (`functions/gui_functions.py`) for the Poké Ball icon.
-- `tests/test_addon_integrity.py`: every module in `src/Ankimon` (found on disk) imports
-  without error. A module that cannot import outside Anki goes in its `SKIP_MODULES` with
-  a comment saying why.
-- `tests/test_no_absolute_ankimon_imports.py`: add-on code uses relative imports.
-- `harness/checks/probe_session_state.py` (module-level state) and
-  `probe_saved_encounter_fuzz.py` (untrusted saved data): see the pitfalls above.
+Many rules are checked by `tests/test_static_rules.py`, `tests/test_addon_integrity.py`
+and the harness probes, and are not repeated here. Run `python3 harness/check.py` and
+`pytest tests/`; a failing check explains its rule.
 
 ## External Repos
 

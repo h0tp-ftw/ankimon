@@ -254,6 +254,9 @@ def test_ankimon_submodule_integrity(qapp):
             f"Integrity check failed with {len(errors)} error(s):"
             + divider
             + divider.join(errors)
+            + divider
+            + "A module that cannot import outside Anki goes in SKIP_MODULES,"
+            " with a comment saying why."
         )
 
     # Vacuity guard: the skip filter must never regress into excluding the
