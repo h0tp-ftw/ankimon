@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..resources import user_path_sprites
+from .github_api import get_sprite_metadata
 
 
 _EXCLUDED_ROOTS = {".github"}
@@ -64,11 +65,7 @@ def _write_update_state(state_path: Path, commit_sha: str) -> None:
 
 
 def _fetch_remote_files(commit_sha: str) -> dict[str, str]:
-    tree_url = (
-        "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/git/trees/"
-        f"{commit_sha}?recursive=1"
-    )
-    response = requests.get(tree_url, timeout=15)
+    response = get_sprite_metadata(f"git/trees/{commit_sha}?recursive=1", timeout=15)
     response.raise_for_status()
     tree_data = response.json()
     if not isinstance(tree_data, dict):
@@ -489,10 +486,7 @@ def calculate_sprite_diff(
             pass
         return (
             status == 429
-            or (
-                status == 403
-                and headers.get("X-RateLimit-Remaining") == "0"
-            )
+            or (status == 403 and headers.get("X-RateLimit-Remaining") == "0")
             or "rate limit" in body
             or "secondary rate" in body
         )
@@ -523,10 +517,7 @@ def calculate_sprite_diff(
 
         # 1. Fetch latest remote commit SHA
         report_progress(5, "Checking the latest sprite revision...")
-        res = requests.get(
-            "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/commits/main",
-            timeout=10,
-        )
+        res = get_sprite_metadata("commits/main", timeout=10)
         res.raise_for_status()
         commit_data = res.json()
         remote_sha = commit_data.get("sha") if isinstance(commit_data, dict) else None

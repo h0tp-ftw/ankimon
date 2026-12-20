@@ -713,10 +713,11 @@ def _install_nihil_light():
     from ..poke_engine import damage_calculator, find_state_instructions
     from ..poke_engine.data import all_move_json
 
-    # The two moves have identical turn-based stats and flags. Use the engine's
+    # Nihil Light is Core Enforcer's upgrade: same type, category, accuracy, PP,
+    # target and flags, but 200 power (Legends: Z-A). Use the engine's
     # already-loaded record so bridge initialization needs no Pokédex/GUI imports.
     move = copy.deepcopy(all_move_json["coreenforcer"])
-    move.update(id="nihillight", name="Nihil Light")
+    move.update(id="nihillight", name="Nihil Light", basePower=200)
     all_move_json["nihillight"] = move
     calculate = damage_calculator._calculate_damage
     if getattr(calculate, "_ankimon_nihil_light", False):
@@ -1673,6 +1674,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
         state.user.active = player
+        # The badly-poisoned counter restarts on a switch (the engine's own
+        # switch-out ends it; this swap bypasses that).
+        state.user.side_conditions[constants.TOXIC_COUNT] = 0
         ramping_moves.break_hit_streak(state.user)
         state._ankimon_booster_sides.discard(constants.USER)
     else:
@@ -1950,6 +1954,46 @@ def sync_active_pokemon_hp(state, main_pokemon):
     return True
 
 
+def round_interrupts_status_rest(battle_info):
+    """Whether a round damaged the player's Pokémon or ended its status.
+
+    Either restarts its rest toward a status cure, even when the round ends
+    with the Pokémon back at full HP (healed) or asleep again (re-applied).
+    """
+    instructions = (
+        battle_info.get("instructions") if isinstance(battle_info, dict) else None
+    )
+    for instr in instructions or ():
+        if not isinstance(instr, (list, tuple)) or len(instr) < 2:
+            continue
+        if instr[1] != constants.USER:
+            continue
+        if instr[0] == constants.MUTATOR_REMOVE_STATUS:
+            return True
+        if instr[0] == constants.MUTATOR_DAMAGE:
+            try:
+                if len(instr) >= 3 and float(instr[2]) > 0:
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
+def clear_active_pokemon_status(state, main_pokemon):
+    """Cure the lasting status of this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.status = None
+    state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
 def sync_active_pokemon_stats(state, main_pokemon):
     """Apply committed training to this individual's ongoing battle in place.
 
@@ -2209,6 +2253,21 @@ def _continues_battle(state, main_pokemon, mutator_full_reset):
     previous_id = getattr(state, "_ankimon_main_individual_id", None)
     current_id = getattr(main_pokemon, "individual_id", None)
     return previous_id is None or str(previous_id) == str(current_id)
+
+
+def switch_out_ability(state, pokemon, reset):
+    """Use the battler's current ability without changing its saved ability."""
+    if not _continues_battle(state, pokemon, reset):
+        return pokemon.ability
+    active = state.user.active
+    foe = state.opponent.active
+    if (
+        foe.hp > 0
+        and foe.ability == "neutralizinggas"
+        and active.item != "abilityshield"
+    ):
+        return None
+    return active.ability
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):

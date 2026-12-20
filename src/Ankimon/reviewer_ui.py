@@ -166,13 +166,17 @@ def cycle_team_pokemon():
                     tooltip("Could not save the active Pokémon; switch cancelled.")
                     return
 
+            from .pyobj.pokemon_obj import bench_outgoing, with_session_status
+
             incoming = copy.copy(main_pokemon)
-            incoming.update_stats(**pokemon_data)
+            # The outgoing Pokémon is benched only once the switch is saved.
+            incoming.update_stats(bench=False, **with_session_status(pokemon_data))
             # Apply the incoming row's saved HP to the runtime battle object.
             _apply_loaded_hp(incoming, pokemon_data)
             if swap_heals(getattr(services, "settings", None)):
                 # Classic swap rule: the incoming Pokémon arrives fully healed.
                 incoming.hp = incoming.current_hp = incoming.max_hp
+                incoming.battle_status = "fighting"
             incoming.reset_bonuses()
 
             # to_dict() carries no rest clock, so the save keeps the stored one.
@@ -182,6 +186,7 @@ def cycle_team_pokemon():
                 tooltip("Could not save the selected Pokémon; switch cancelled.")
                 return
             _cancel_main_faint_deferral()
+            bench_outgoing(main_pokemon)
             main_pokemon.__dict__.update(incoming.__dict__)
             # Swapping straight back returns to a battle that kept the old HP.
             publish_active_hp(main_pokemon)

@@ -149,6 +149,7 @@ GROUPS = [
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
             "Show Reviewer Pop-Ups",
+            "Battle Log Position",
             "Show Missed & Blocked Attacks",
             "Message Box Display Time",
             "HP Bar Thickness",
@@ -313,6 +314,10 @@ SELECT_OPTIONS = {
     "battle.auto_catch_scope": [
         {"value": "collection", "label": "Current collection (Living Dex)"},
         {"value": "history", "label": "Ankidex history"},
+    ],
+    "gui.battle_log_position": [
+        {"value": "below", "label": "Below card"},
+        {"value": "overlay", "label": "Over card (classic)"},
     ],
     "misc.active_region": ACTIVE_REGION_OPTIONS,
 }

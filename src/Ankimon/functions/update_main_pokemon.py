@@ -4,7 +4,7 @@ from typing import Optional
 
 from ..functions.pokedex_functions import search_pokedex, search_pokedex_by_id
 from ..resources import mainpokemon_path
-from ..pyobj.pokemon_obj import PokemonObject
+from ..pyobj.pokemon_obj import PokemonObject, with_session_status
 from ..pyobj.database_manager import canonicalize_pokemon_record
 from .hp_recovery import credit_rest
 from ..services import services
@@ -112,8 +112,8 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
         main_pokemon_data = db.get_main_pokemon()
         if main_pokemon_data:
             mainpokemon_empty = False
-            main_pokemon_data = credit_rest(
-                db, main_pokemon_data, services.logger, services.settings
+            main_pokemon_data = with_session_status(
+                credit_rest(db, main_pokemon_data, services.logger, services.settings)
             )
             # Prefer the stored species name; only fall back to a pokedex-id
             # lookup (and backfill it) when the record predates name storage.
@@ -128,7 +128,14 @@ def update_main_pokemon(main_pokemon: Optional[PokemonObject] = None):
             if "stats" in main_pokemon_data:
                 del main_pokemon_data["stats"]
             original_current_hp = main_pokemon_data.get("current_hp")
+            status_before = main_pokemon.battle_status
             _apply_main_stats(main_pokemon, main_pokemon_data)
+            if main_pokemon.battle_status != status_before:
+                # Rest cured the active Pokémon's status (credit_rest): an
+                # ongoing battle with it must not keep the old one.
+                from ..battle_loop import publish_active_status
+
+                publish_active_status(main_pokemon)
 
             current_hp = _apply_loaded_hp(main_pokemon, main_pokemon_data)
             if original_current_hp != current_hp and resolved_base_stats:

@@ -100,7 +100,7 @@ def _wait_for_saved(page):
 
 
 def _check_auto_catch_scope(page, settings):
-    """Mode 3 reveals the choice immediately, including during a search."""
+    """Mode 3 reveals the choice during search and saves alongside the battle log."""
     from Ankimon.singletons import get_settings_window
 
     result = _run_javascript(
@@ -109,6 +109,7 @@ def _check_auto_catch_scope(page, settings):
         (() => {
             const mode = document.querySelector('[data-key="battle.automatic_battle"] select');
             const scope = document.querySelector('[data-key="battle.auto_catch_scope"] select');
+            const position = document.querySelector('[data-key="gui.battle_log_position"] select');
             const save = document.getElementById('save-btn');
             const search = document.getElementById('settings-search');
             const choose = (input, value) => {
@@ -126,8 +127,13 @@ def _check_auto_catch_scope(page, settings):
             choose(mode, 3);
             const initial = scope.value;
             choose(scope, 'history');
+            search.value = 'Battle Log Position';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            if (!position.getClientRects().length) return {missing: 'Battle Log Position'};
+            const initialPosition = position.value;
+            choose(position, 'below');
             save.click();
-            return {states, clean, initial};
+            return {states, clean, initial, initialPosition};
         })()
         """,
     )
@@ -135,11 +141,13 @@ def _check_auto_catch_scope(page, settings):
         "states": [False, False, True, False],
         "clean": True,
         "initial": "collection",
+        "initialPosition": "overlay",
     }, result
     assert _wait_for_saved(page)
     config = settings.load_config()
     assert config["battle.automatic_battle"] == 3
     assert config["battle.auto_catch_scope"] == "history"
+    assert config["gui.battle_log_position"] == "below"
 
     # The legacy window must see the same values and keep unsaved edits local.
     native = get_settings_window()
@@ -147,6 +155,7 @@ def _check_auto_catch_scope(page, settings):
     mode = native.input_widgets["battle.automatic_battle"]
     scope = native.input_widgets["battle.auto_catch_scope"]
     assert scope.isVisible() and scope.currentData() == "history"
+    assert native.input_widgets["gui.battle_log_position"].currentData() == "below"
     mode.setCurrentIndex(mode.findData(2))
     native.search_bar.setText("Living Dex")
     assert mode.isVisible() and not scope.isVisible()
