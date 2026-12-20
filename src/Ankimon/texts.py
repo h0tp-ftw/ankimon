@@ -54,11 +54,8 @@ _bottomHTML_template = """
                     middle.after(actions);
                 }
             }
-            // Anki measures the bar once on load. Ask again only on a row change.
             function moveActions() {
-                if (!actions.isConnected) return;
-                place(true);
-                pycmd("ankimon_resize");
+                if (actions.isConnected) place(true);
             }
             window.ankimonSetKeys = (keys, titles) => {
                 for (const button of actions.querySelectorAll("button[data-binding]")) {
@@ -79,18 +76,25 @@ _bottomHTML_template = """
                 if (previous !== narrow.matches) moveActions();
             };
             window.ankimonSetKeys(%(keys)s);
-            window.ankimonSetActions = (enabled, alive, queued, initial = false) => {
-                if (enabled !== actions.isConnected) {
-                    place(enabled);
-                    if (!initial && narrow.matches) pycmd("ankimon_resize");
-                }
+            window.ankimonSetActions = (enabled, alive, queued) => {
+                if (enabled !== actions.isConnected) place(enabled);
                 if (!enabled) return;
                 battle.hidden = !alive;
                 decision.hidden = alive;
                 flee.setAttribute("aria-pressed", queued);
                 flee.firstElementChild.hidden = !queued;
             };
-            window.ankimonSetActions(...%(actions)s, true);
+            window.ankimonSetActions(...%(actions)s);
+            // Anki sizes the bar once on load. Long shortcuts can wrap even
+            // without crossing the breakpoint. Watch only the extra row so
+            // changing the webview's own height can't feed back into sizing.
+            let extraHeight = extra.offsetHeight;
+            new ResizeObserver(() => {
+                const height = extra.offsetHeight;
+                if (height === extraHeight) return;
+                extraHeight = height;
+                pycmd("ankimon_resize");
+            }).observe(extra);
         })();
         </script>
         """

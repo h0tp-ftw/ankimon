@@ -26,6 +26,7 @@ and it joins the suite — so this doubles as a regression gate for existing fea
 
 import os
 import sys
+from copy import deepcopy
 
 sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -763,7 +764,7 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
 
     def order(damage):
         main.current_hp = main.hp = main.max_hp - damage
-        before = main.to_dict(), enemy.to_dict()
+        before = deepcopy((main.to_dict(), enemy.to_dict()))
         choices = _battle_items(bag, main, enemy)
         assert before == (main.to_dict(), enemy.to_dict())
         assert sorted(c.key for c in choices) == sorted(stacks)

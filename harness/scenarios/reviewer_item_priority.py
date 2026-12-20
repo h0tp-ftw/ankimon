@@ -7,6 +7,7 @@ a specific example of a useful option, not a prediction of player choices.
 import csv
 import math
 import random
+from copy import deepcopy
 from itertools import combinations, product
 from pathlib import Path
 from types import SimpleNamespace
@@ -274,7 +275,7 @@ def check_exclusions(s, rank):
     def suggestions():
         return {r.key for r in rank(main, enemy, EXPANDED, battle) if r.match}
 
-    before = main.to_dict(), enemy.to_dict(), random.getstate()
+    before = deepcopy((main.to_dict(), enemy.to_dict(), random.getstate()))
     held = state.user.active.item
     assert "choice-scarf" in suggestions()
     state.trick_room = True

@@ -9,6 +9,7 @@ its return, swallowed rules, and overrides that source-level brace checks miss.
 from __future__ import annotations
 
 import itertools
+import json
 import pathlib
 import sys
 import uuid
@@ -179,7 +180,9 @@ def _check_bottom_actions(session, view):
                 _run_javascript(page, "document.querySelectorAll('tr').length") == rows
             )
         )
-        assert _run_javascript(page, "window.clicked") == "ankimon_resize"
+        assert _wait_until(
+            lambda: _run_javascript(page, "window.clicked") == "ankimon_resize"
+        )
         assert visible_actions() == live
         assert _run_javascript(
             page,
@@ -230,6 +233,34 @@ def _check_bottom_actions(session, view):
         )
         == "Ctrl+J"
     )
+    # Already narrow: changing labels can wrap the third button without
+    # crossing the media-query breakpoint. Ask Anki to grow and shrink.
+    view.resize(584, 100)
+    assert _wait_until(lambda: _run_javascript(page, "innerWidth") == 584)
+    height = "document.querySelector('#ankimon-extra-row').offsetHeight"
+    normal = _run_javascript(page, height)
+    assert normal > 0
+    for show in (True, False):
+        keys = (
+            {
+                key: "Ctrl+Alt+Shift+Meta+PageDown"
+                for key in ("defeat", "catch", "team_cycle")
+            }
+            if show
+            else {}
+        )
+        _run_javascript(
+            page, f"window.clicked = ''; window.ankimonSetKeys({json.dumps(keys)})"
+        )
+        assert _wait_until(
+            lambda: _run_javascript(page, "window.clicked") == "ankimon_resize"
+        )
+        current = _run_javascript(page, height)
+        if show:
+            assert current > normal
+        else:
+            assert current == normal
+        assert visible_actions() == live
     assert not page.errors, page.errors
 
 
