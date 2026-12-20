@@ -12,6 +12,7 @@ from PyQt6.QtGui import QDesktopServices
 
 from ..resources import manifest_path, user_path_sprites
 from ..services import services
+from . import github_api
 from . import update_manager as updater
 
 
@@ -103,6 +104,33 @@ class UpdateManagerBridge(QObject):
             )
         return opened
 
+    @pyqtSlot(result=bool)
+    def openGitHubTokenPage(self):
+        return QDesktopServices.openUrl(
+            QUrl(
+                "https://github.com/settings/personal-access-tokens/new?name=Ankimon+updates"
+            )
+        )
+
+    @pyqtSlot(str)
+    def setGitHubToken(self, token):
+        def worker(_col):
+            # A credential error must never reach the generic traceback dialog.
+            try:
+                return github_api.change_token(token)
+            except Exception:
+                return "storage"
+
+        def done(error):
+            self._send("onGitHubTokenChanged", {"error": error})
+            if not error:
+                self.loadData(refresh_developer=True)
+
+        if self._active_operations:
+            done("busy")
+            return
+        self._start_query("github-token", worker, done, lambda _: done("storage"))
+
     @pyqtSlot(str, result=bool)
     def openGitHubTarget(self, target):
         url = QUrl(target)
@@ -142,6 +170,7 @@ class UpdateManagerBridge(QObject):
         def on_success(result):
             finish()
             try:
+                self._send("onGitHubAccess", github_api.access.status())
                 success(result)
             except Exception as error:
                 self._report_code_error(error)
@@ -166,7 +195,12 @@ class UpdateManagerBridge(QObject):
         return True
 
     @pyqtSlot(result="QVariant")
-    def loadData(self):
+    def loadData(self, *, refresh_developer=False):
+        # If the shell reopens during verification, the token operation owns
+        # the next refresh. Don't race it with the previous credential.
+        if "github-token" in self._active_operations:
+            return {"pending": True}
+
         def worker(_col):
             try:
                 releases = updater.fetch_releases(per_page=100)
@@ -441,9 +475,13 @@ class UpdateManagerBridge(QObject):
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
                 },
             )
+            if refresh_developer:
+                self.loadDeveloperData()
 
         def failed(error):
             self._send("onUpdateLoadFailed", {"message": str(error)})
+            if refresh_developer:
+                self.loadDeveloperData()
 
         self._start_query("load", worker, done, failed)
         return {"pending": True}

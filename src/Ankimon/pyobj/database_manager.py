@@ -2304,6 +2304,14 @@ class AnkimonDB:
                 results.append(pokemon)
         return results
 
+    def owns_pokemon_id(self, pokedex_id: int) -> bool:
+        """Check the exact species/form in the current collection via its index."""
+        cursor = self.execute(
+            "SELECT 1 FROM captured_pokemon WHERE pokedex_id = ? LIMIT 1",
+            (pokedex_id,),
+        )
+        return cursor.fetchone() is not None
+
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
         cursor = self.execute(

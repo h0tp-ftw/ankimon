@@ -197,6 +197,32 @@
 							</div>
 						</div>
 						<p id="developer-status" class="muted hidden" role="status" aria-live="polite"></p>
+						<details id="github-access" class="update-card" data-state="anonymous">
+							<summary>
+								<svg class="token-key" viewBox="0 0 24 24" aria-hidden="true">
+									<path d="M14.5 14.5a6.5 6.5 0 1 0-5-5L2 17v5h5v-3h3v-3h3z"/>
+									<circle cx="17" cy="7" r="1.1"/>
+								</svg>
+								<h3>GitHub API token</h3>
+								<span id="github-token-state">Anonymous</span>
+								<span id="github-quota"></span>
+								<span class="custom-select-chevron" aria-hidden="true"></span>
+							</summary>
+							<div class="token-editor">
+								<div class="card-action-row">
+									<input id="github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off"
+										aria-label="GitHub personal access token" aria-describedby="github-token-hint github-token-feedback"
+										placeholder="Paste a personal access token">
+									<button id="github-token-save" class="btn btn-primary" type="button" disabled>Save &amp; refresh</button>
+									<button id="github-token-remove" class="btn btn-secondary hidden" type="button">Remove</button>
+								</div>
+								<div class="token-help">
+									<span id="github-token-hint">For higher limits, use a fine-grained token with public read access.</span>
+									<button id="github-token-create" class="source-link token-link" type="button">Create token <span aria-hidden="true">↗</span></button>
+								</div>
+								<p id="github-token-feedback" class="status-text hidden" role="status" aria-live="polite"></p>
+							</div>
+						</details>
 						<div class="update-card">
 							<h3 id="active-branch-title">Installed source: Loading</h3>
 							<table class="source-details">

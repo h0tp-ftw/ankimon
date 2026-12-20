@@ -897,6 +897,13 @@ class EvoWindow(QWidget):
                 )
                 return
 
+            # Evolving cures its status (saved as "fighting" above): the
+            # lasting status a benched Pokémon would bring back in, and the
+            # live one of the active Pokémon, which its reload keeps.
+            from .pokemon_obj import cure_status
+
+            cure_status(individual_id, main_pokemon)
+
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 

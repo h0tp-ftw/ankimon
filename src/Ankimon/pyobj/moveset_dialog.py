@@ -120,7 +120,10 @@ class MovesetDialog(QDialog):
 
     def initUI(self):
         """Build the checklist: current moves pre-checked, new moves unchecked."""
-        display_name = str(self.pokemon_name).capitalize()
+        # Only the first letter: display names and nicknames ("Mr. Mime",
+        # "McQueen") keep their own casing.
+        display_name = str(self.pokemon_name)
+        display_name = display_name[:1].upper() + display_name[1:]
         self.setWindowTitle(f"{display_name} wants to learn new moves")
         layout = QVBoxLayout()
         layout.addWidget(

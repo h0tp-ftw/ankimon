@@ -41,6 +41,7 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "What Counts as Collected?",
                     "Smart Battle",
                     "Team Level Gap",
                     "Always Catch Wishlist",
@@ -54,13 +55,13 @@ GROUPS = [
                     ),
                     "keys": [
                         ("battle.auto_catch_legendary", "Legendary"),
-                        ("battle.auto_catch_mythical",  "Mythical"),
-                        ("battle.auto_catch_ultra",     "Ultra Beast"),
-                        ("battle.auto_catch_paradox",   "Paradox"),
-                        ("battle.auto_catch_mega",      "Mega"),
-                        ("battle.auto_catch_gmax",      "Gigantamax"),
-                        ("battle.auto_catch_regional",  "Regional Form"),
-                        ("battle.auto_catch_starter",   "Starter"),
+                        ("battle.auto_catch_mythical", "Mythical"),
+                        ("battle.auto_catch_ultra", "Ultra Beast"),
+                        ("battle.auto_catch_paradox", "Paradox"),
+                        ("battle.auto_catch_mega", "Mega"),
+                        ("battle.auto_catch_gmax", "Gigantamax"),
+                        ("battle.auto_catch_regional", "Regional Form"),
+                        ("battle.auto_catch_starter", "Starter"),
                     ],
                     "note": {
                         "icon_label": "About Starter encounters",
@@ -148,6 +149,7 @@ GROUPS = [
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
             "Show Reviewer Pop-Ups",
+            "Battle Log Position",
             "Show Missed & Blocked Attacks",
             "Message Box Display Time",
             "HP Bar Thickness",
@@ -299,6 +301,26 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "hisui", "label": "Hisui (Gen 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
 ]
+
+
+# The web and native settings screens share labels and stored value types.
+SELECT_OPTIONS = {
+    "battle.automatic_battle": [
+        {"value": 0, "label": "Manual"},
+        {"value": 1, "label": "Auto-catch"},
+        {"value": 2, "label": "Auto-defeat (gain XP)"},
+        {"value": 3, "label": "Catch if uncollected"},
+    ],
+    "battle.auto_catch_scope": [
+        {"value": "collection", "label": "Current collection (Living Dex)"},
+        {"value": "history", "label": "Ankidex history"},
+    ],
+    "gui.battle_log_position": [
+        {"value": "below", "label": "Below card"},
+        {"value": "overlay", "label": "Over card (classic)"},
+    ],
+    "misc.active_region": ACTIVE_REGION_OPTIONS,
+}
 
 
 def validate_and_clamp(config, original=None):

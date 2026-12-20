@@ -35,6 +35,23 @@ _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 # Only the resolved move for this action carries the target used for Nihil Light.
 _NIHIL_TARGET = "_ankimon_nihil_target"
 
+# The damage multiplier on the attack Me First copied (see _resolve_me_first_move).
+_ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
+
+
+def _me_first_boosted(damage, move):
+    """``damage`` with Me First's boost, when ``move`` is the attack it copied.
+
+    Applied to the rolled damage rather than the copy's base power: variable-power
+    moves (Low Kick, Electro Ball, Grass Knot...) store 0 and only get their real
+    power while damage is generated.
+    """
+    boost = move.get(_ME_FIRST_BOOST_KEY)
+    if boost and damage and damage > 0:
+        return max(1, math.floor(damage * boost))
+    return damage
+
+
 # Whether a side's move was used, and whether it connected, in one branch of a
 # simulated turn. The instruction list is the only per-branch data the engine
 # carries (TransposeInstruction has __slots__ and copies nothing else), and a
@@ -319,7 +336,8 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # Version 9 marks a miss, a hit into Protect and a hit on a Substitute.
 # Version 10 lands Parental Bond's second hit and the on-hit/knockout ability
 # reactions in battle_abilities (Water Compaction, Innards Out, ...).
-_DAMAGE_WRAPPER_VERSION = 10
+# Version 11 applies Me First's boost to the attack it copied.
+_DAMAGE_WRAPPER_VERSION = 11
 
 
 def _damage_wrapper_version(fn):
@@ -383,6 +401,8 @@ if (
             accuracy *= instruction_generator.accuracy_multiplier_lookup[
                 nihil_target.evasion_boost
             ]
+        # Before review scaling, which multiplies the boosted hit like any other.
+        damage = _me_first_boosted(damage, attacking_move)
         if (
             defender == constants.OPPONENT
             and hasattr(mutator, "review_based_damage_multiplier")
@@ -445,6 +465,7 @@ if (
             if attacking_move.get(battle_abilities.PARENTAL_BOND):
 
                 def second_strike(strike_damage, branch, move):
+                    strike_damage = _me_first_boosted(strike_damage, move)
                     if defender == constants.OPPONENT and hasattr(
                         mutator, "review_based_damage_multiplier"
                     ):
@@ -692,10 +713,11 @@ def _install_nihil_light():
     from ..poke_engine import damage_calculator, find_state_instructions
     from ..poke_engine.data import all_move_json
 
-    # The two moves have identical turn-based stats and flags. Use the engine's
+    # Nihil Light is Core Enforcer's upgrade: same type, category, accuracy, PP,
+    # target and flags, but 200 power (Legends: Z-A). Use the engine's
     # already-loaded record so bridge initialization needs no Pokédex/GUI imports.
     move = copy.deepcopy(all_move_json["coreenforcer"])
-    move.update(id="nihillight", name="Nihil Light")
+    move.update(id="nihillight", name="Nihil Light", basePower=200)
     all_move_json["nihillight"] = move
     calculate = damage_calculator._calculate_damage
     if getattr(calculate, "_ankimon_nihil_light", False):
@@ -1652,6 +1674,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
         if previous_item is not None and previous_item[0] == equipped_item:
             player.item = previous_item[1]
         state.user.active = player
+        # The badly-poisoned counter restarts on a switch (the engine's own
+        # switch-out ends it; this swap bypasses that).
+        state.user.side_conditions[constants.TOXIC_COUNT] = 0
         ramping_moves.break_hit_streak(state.user)
         state._ankimon_booster_sides.discard(constants.USER)
     else:
@@ -1929,6 +1954,46 @@ def sync_active_pokemon_hp(state, main_pokemon):
     return True
 
 
+def round_interrupts_status_rest(battle_info):
+    """Whether a round damaged the player's Pokémon or ended its status.
+
+    Either restarts its rest toward a status cure, even when the round ends
+    with the Pokémon back at full HP (healed) or asleep again (re-applied).
+    """
+    instructions = (
+        battle_info.get("instructions") if isinstance(battle_info, dict) else None
+    )
+    for instr in instructions or ():
+        if not isinstance(instr, (list, tuple)) or len(instr) < 2:
+            continue
+        if instr[1] != constants.USER:
+            continue
+        if instr[0] == constants.MUTATOR_REMOVE_STATUS:
+            return True
+        if instr[0] == constants.MUTATOR_DAMAGE:
+            try:
+                if len(instr) >= 3 and float(instr[2]) > 0:
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
+def clear_active_pokemon_status(state, main_pokemon):
+    """Cure the lasting status of this individual's ongoing battle, if any."""
+    individual_id = getattr(main_pokemon, "individual_id", None)
+    if (
+        state is None
+        or individual_id is None
+        or str(getattr(state, "_ankimon_main_individual_id", None))
+        != str(individual_id)
+    ):
+        return False
+    state.user.active.status = None
+    state.user.side_conditions[constants.TOXIC_COUNT] = 0
+    return True
+
+
 def sync_active_pokemon_stats(state, main_pokemon):
     """Apply committed training to this individual's ongoing battle in place.
 
@@ -2020,6 +2085,165 @@ def sync_active_pokemon_stats(state, main_pokemon):
     return True
 
 
+# --- Me First -----------------------------------------------------------------
+# The pinned engine has no Me First: it is a status move that does nothing. The
+# bridge resolves it before the turn instead. When it succeeds, the user's action
+# becomes a copy of the attack it copied, used at Me First's priority, and the
+# damage wrapper boosts that copy's damage (_ME_FIRST_BOOST_KEY).
+ME_FIRST = "mefirst"
+_ME_FIRST_BOOST = 1.5
+
+
+def _me_first_can_copy(move):
+    """Check the engine flag and the Gen VII exclusions missing from its data."""
+    return (
+        move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
+        and "failmefirst" not in move.get(constants.FLAGS, {})
+        and move.get(constants.ID) != "chatter"
+        and not move.get("isZ")
+    )
+
+
+def sample_me_first_copy_source(enemy_pokemon, user_move):
+    """A random move from ``enemy_pokemon``'s moveset that Me First can copy.
+
+    For turns on which the wild Pokémon's action is suppressed (on a correct
+    answer it uses Splash), which would leave Me First nothing to copy. Returns
+    None unless ``user_move`` is Me First, or when the opponent knows nothing Me
+    First can copy.
+    """
+    if normalize_name(str(user_move or "")) != ME_FIRST:
+        return None
+    from ..poke_engine.find_state_instructions import lookup_move
+
+    candidates = []
+    for attack in getattr(enemy_pokemon, "attacks", None) or []:
+        try:
+            move = lookup_move(normalize_name(attack))
+        except KeyError:
+            continue
+        if _me_first_can_copy(move):
+            candidates.append(attack)
+    return random.choice(candidates) if candidates else None
+
+
+def _resolve_me_first_move(state, user_move, opponent_move, copy_source=None):
+    """The attack Me First uses this turn, or None when Me First fails.
+
+    Me First copies the opponent's move when that is a damaging move and the user
+    acts before it. ``copy_source`` stands in for an opponent whose action was
+    suppressed: when the opponent sits the turn out (Splash), Me First copies
+    ``copy_source`` instead, under the same rules.
+    """
+    if user_move != ME_FIRST:
+        return None
+    from ..poke_engine.damage_calculator import SPECIAL_LOGIC_MOVES
+    from ..poke_engine.find_state_instructions import (
+        cannot_use_move,
+        get_effective_priority,
+        lookup_move,
+        user_moves_first,
+    )
+
+    try:
+        me_first = lookup_move(ME_FIRST)
+        target_move = lookup_move(opponent_move)
+        if copy_source and opponent_move == constants.DO_NOTHING_MOVE:
+            target_move = lookup_move(normalize_name(copy_source))
+    except KeyError:
+        return None
+    user = state.user.active
+    if (
+        not _me_first_can_copy(target_move)
+        # Taunt blocks Me First itself. Checked here because the engine only
+        # sees the damaging copy, which Taunt allows.
+        or cannot_use_move(user, me_first)
+        # A Prankster-boosted status move fails against a Dark type. The engine
+        # applies that rule to status moves only, and the copy is not one.
+        or (user.ability == "prankster" and "dark" in state.opponent.active.types)
+        or not user_moves_first(state, me_first, target_move)
+    ):
+        return None
+
+    copied = dict(target_move)
+    # A damaging copy would lose the priority Prankster gives the status move Me
+    # First, letting the opponent act first. Keep the priority it was used at.
+    copied[constants.PRIORITY] = get_effective_priority(
+        state.user, me_first, state.field
+    )
+    # Fixed-damage moves (Seismic Toss, Super Fang, OHKO moves...) have no power
+    # to boost.
+    if copied[constants.ID] not in SPECIAL_LOGIC_MOVES and not copied.get("ohko"):
+        copied[_ME_FIRST_BOOST_KEY] = _ME_FIRST_BOOST
+    return copied
+
+
+def _all_state_instructions(mutator, user_move_string, opponent_move_string, user_move):
+    """The engine's ``get_all_state_instructions``, with ``user_move`` given as a dict.
+
+    The engine looks the user's move up by name. Me First's copy is a modified
+    move with no name of its own, and writing it into the engine's shared move
+    table would leak into a mobile turn simulated at the same time. This mirrors
+    the engine's function step for step otherwise.
+    """
+    from ..poke_engine import find_state_instructions as engine
+
+    opponent_move = engine.lookup_move(opponent_move_string)
+    bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
+    instructions = engine.TransposeInstruction(1.0, [], False)
+
+    all_instructions = []
+    if bot_moves_first:
+        for instruction in engine.get_state_instructions_from_move(
+            mutator,
+            user_move,
+            opponent_move,
+            constants.USER,
+            constants.OPPONENT,
+            True,
+            instructions,
+        ):
+            all_instructions += engine.get_state_instructions_from_move(
+                mutator,
+                opponent_move,
+                user_move,
+                constants.OPPONENT,
+                constants.USER,
+                False,
+                instruction,
+            )
+    else:
+        for instruction in engine.get_state_instructions_from_move(
+            mutator,
+            opponent_move,
+            user_move,
+            constants.OPPONENT,
+            constants.USER,
+            True,
+            instructions,
+        ):
+            all_instructions += engine.get_state_instructions_from_move(
+                mutator,
+                user_move,
+                opponent_move,
+                constants.USER,
+                constants.OPPONENT,
+                False,
+                instruction,
+            )
+
+    if engine.end_of_turn_triggered(user_move_string, opponent_move_string):
+        all_instructions = [
+            final
+            for instruction_set in all_instructions
+            for final in engine.instruction_generator.get_end_of_turn_instructions(
+                mutator, instruction_set, user_move, opponent_move, bot_moves_first
+            )
+        ]
+
+    return engine.remove_duplicate_instructions(all_instructions)
+
+
 def _continues_battle(state, main_pokemon, mutator_full_reset):
     """Whether the same active companion continues into this review turn."""
     if state is None or mutator_full_reset != 0:
@@ -2029,6 +2253,21 @@ def _continues_battle(state, main_pokemon, mutator_full_reset):
     previous_id = getattr(state, "_ankimon_main_individual_id", None)
     current_id = getattr(main_pokemon, "individual_id", None)
     return previous_id is None or str(previous_id) == str(current_id)
+
+
+def switch_out_ability(state, pokemon, reset):
+    """Use the battler's current ability without changing its saved ability."""
+    if not _continues_battle(state, pokemon, reset):
+        return pokemon.ability
+    active = state.user.active
+    foe = state.opponent.active
+    if (
+        foe.hp > 0
+        and foe.ability == "neutralizinggas"
+        and active.item != "abilityshield"
+    ):
+        return None
+    return active.ability
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
@@ -2064,6 +2303,7 @@ def simulate_battle_with_poke_engine(
     state: Union[State, None] = None,
     review_grade=None,
     track_move=None,
+    me_first_copy_source=None,
 ):
     """
     Simulates a battle between two Pokémon using the poke-engine if available.
@@ -2084,6 +2324,9 @@ def simulate_battle_with_poke_engine(
         track_move (str or None): A move whose use this turn should be reported
             (``battle_info["user_move_used" / "user_move_hit" / "user_move_landed"]``).
             Only arms the engine markers when the player actually chose it.
+        me_first_copy_source (str or None): A move from the opponent's moveset for
+            Me First to copy when the opponent's action is suppressed (it uses
+            Splash on a correct answer). See sample_me_first_copy_source.
 
     Returns:
         tuple: A tuple containing:
@@ -2161,16 +2404,28 @@ def simulate_battle_with_poke_engine(
         if tracking:
             _track_user_move(mutator, main_move_normalized)
         _track_move_outcomes(mutator)
+        me_first_copy = _resolve_me_first_move(
+            state, main_move_normalized, enemy_move_normalized, me_first_copy_source
+        )
+        # Record the attack that ran for successive-hit power and lock-in.
+        # Keep the selection separate for announcements and evolution counters.
         turn_moves = {
-            constants.USER: main_move_normalized,
+            constants.USER: (
+                me_first_copy[constants.ID] if me_first_copy else main_move_normalized
+            ),
             constants.OPPONENT: enemy_move_normalized,
         }
         for side, move_id in turn_moves.items():
             if move_id in ramping_moves.RAMPING_MOVES:
                 _track_move(mutator, side, move_id)
-        transpose_instructions = get_all_state_instructions(
-            mutator, main_move_normalized, enemy_move_normalized
-        )
+        if me_first_copy is None:
+            transpose_instructions = get_all_state_instructions(
+                mutator, main_move_normalized, enemy_move_normalized
+            )
+        else:
+            transpose_instructions = _all_state_instructions(
+                mutator, main_move_normalized, enemy_move_normalized, me_first_copy
+            )
 
         # Randomly select ONE outcome from possible outcomes, using probability weights for the outcomes in actual Pokemon battles
         # e.g. if P(outcome 1):P(outcome 2) = 20% : 80%, then 20% chance to pick outcome 1 (picks randomly)
@@ -2246,7 +2501,9 @@ def simulate_battle_with_poke_engine(
             state_before, state_after, changes=entry_changes
         )
         # After the diff, so the counters never read as a change to report.
-        ramping_moves.record_turn(mutator.state, turn_result)
+        ramping_moves.record_turn(
+            mutator.state, turn_result, user_caller=ME_FIRST if me_first_copy else None
+        )
 
         # Save changes from State to Pokemon objects (enhanced for volatile status)
         main_pokemon.hp = state.user.active.hp
@@ -2336,6 +2593,11 @@ def simulate_battle_with_poke_engine(
             "acted": acted,
             "state": new_state,
         }
+        if main_move_normalized == ME_FIRST:
+            # The attack Me First copied, or None when it failed.
+            battle_info["me_first_copied"] = (
+                me_first_copy[constants.ID] if me_first_copy is not None else None
+            )
 
         return (
             battle_info,
