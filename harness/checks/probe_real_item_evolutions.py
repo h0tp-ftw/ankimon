@@ -1,4 +1,4 @@
-"""PR #838: purchase and use the remapped items through real WebEngine + Qt.
+"""Exercise remapped item evolutions through real WebEngine + Qt (#838, #904).
 
 Run: QT_QPA_PLATFORM=offscreen python3 -m harness.checks.probe_real_item_evolutions
 Optional screenshot directory: ANKIMON_PROOF_SCREENSHOTS=/tmp/pr838-screenshots
@@ -13,7 +13,7 @@ import tempfile
 from unittest.mock import patch
 
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
-from harness.checks.probe_item_evolutions import LINKING_CORD_EVOLUTIONS
+from harness.checks.probe_item_evolutions import ITEM_EVOLUTIONS
 from harness.real_driver import RealDriver
 
 
@@ -56,10 +56,16 @@ def _run(directory, fixtures):
     from harness.fixtures import build_pokemon
     from Ankimon import utils
     from Ankimon.functions import pokedex_functions
-    from Ankimon.singletons import get_items_window, get_item_window, get_evo_window
+    from Ankimon.singletons import (
+        get_items_window,
+        get_item_window,
+        get_evo_window,
+        get_pokemon_pc,
+    )
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.pyobj import ankimon_shop
+    from Ankimon.pyobj.pc_box import GiveItemWindow
 
     db = d.services.db
     utils.items_path.mkdir(parents=True, exist_ok=True)
@@ -89,20 +95,18 @@ def _run(directory, fixtures):
             "technical_machines": [],
         },
     )
-    pairs = [
-        (prevo, evolved, "linking-cord") for prevo, evolved in LINKING_CORD_EVOLUTIONS
-    ]
-    pairs.append((440, 113, "oval-stone"))
     records = []
-    for prevo, evolved, item in pairs:
-        mon = build_pokemon({"id": prevo, "level": 30, "moves": ["Tackle"]}).to_dict()
-        mon["nickname"] = f"Proof {prevo}"
-        db.save_pokemon(mon)
-        records.append((mon, evolved, item))
-    db.save_item(2160, "linking-cord", 12)
-    db.save_item(110, "oval-stone", 1)
+    for item, pairs, item_id in ITEM_EVOLUTIONS:
+        db.save_item(item_id, item, len(pairs))
+        for prevo, evolved in pairs:
+            mon = build_pokemon(
+                {"id": prevo, "level": 30, "moves": ["Tackle"]}
+            ).to_dict()
+            mon["nickname"] = f"Proof {prevo}-{evolved}"
+            db.save_pokemon(mon)
+            records.append((mon, evolved, item))
     bag = get_item_window()
-    assert {"linking-cord", "oval-stone"} <= bag.evolution_items
+    assert {item for item, _, _ in ITEM_EVOLUTIONS} <= bag.evolution_items
     native_card = bag.ItemLabel("linking-cord", 12, None)
     assert any(
         not label.pixmap().isNull() for label in native_card.findChildren(QLabel)
@@ -287,6 +291,10 @@ def _run(directory, fixtures):
         get_evo_window().close()
     print("UI time gate: delayed confirmation preserves Happiny and the Oval Stone")
 
+    scroll_results = {
+        "scroll-of-darkness": ("Single Strike", "Dark", "wickedblow"),
+        "scroll-of-waters": ("Rapid Strike", "Water", "surgingstrikes"),
+    }
     for mon, evolved, item in records:
         time_context = (
             patch.object(pokedex_functions, "get_time_of_day", return_value="day")
@@ -296,6 +304,17 @@ def _run(directory, fixtures):
         with time_context:
             before = db.get_item(item)["quantity"]
             open_picker(item)
+            if item in scroll_results:
+                assert scroll_results[item][0] in js(
+                    "document.querySelector('#det-description').textContent"
+                )
+                assert _wait_until(
+                    lambda: js(
+                        f"document.querySelector('#det-sprite').src.endsWith('/{item}.png')"
+                        " && document.querySelector('#det-sprite').naturalWidth > 0"
+                    )
+                ), item
+                screenshot(f"{item}-picker")
             choose(mon)
             press("Evolve Pokémon")
             assert _wait_until(
@@ -303,16 +322,51 @@ def _run(directory, fixtures):
             ), (mon["id"], evolved)
             saved = db.get_pokemon(mon["individual_id"])
             assert saved["nickname"] == mon["nickname"]
+            if item in scroll_results:
+                _, second_type, move = scroll_results[item]
+                assert saved["type"] == ["Fighting", second_type], saved
+                assert move in saved["attacks"], saved
+                assert saved["ability"] == "Unseen Fist", saved
             assert (db.get_item(item) or {}).get("quantity", 0) == before - 1
             print(
                 f"UI evolution: {mon['id']} -> {evolved} ({get_pretty_name_for_id(evolved)}), consumed one {item}"
             )
             get_evo_window().close()
 
+    # Check both Bag routes and the PC with mixed-case inventory keys.
+    ability_items = ("ability-capsule", "Ability-Patch")
+    for item in (*ability_items, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
+        assert db.add_item(item, 1)
+    window.update_ui_data()
+    click('.nav-item[data-filter="owned"]')
+    target_id = records[0][0]["individual_id"]
+    for item in ability_items:
+        selector = f'[data-item-name="{item}"]'
+        assert _wait_until(lambda: js(f"!!document.querySelector('{selector}')"))
+        click(selector)
+        assert js("document.querySelector('.det-action-btn.use').disabled")
+        assert not window.handle_use_with_target(item, target_id)["ok"]
+        assert not bag.dispatch_use(item)["ok"]
+        assert db.get_item(item)["quantity"] == 1
+
+    buttons = {}
+
+    def capture_give_buttons(dialog):
+        buttons.update(
+            {b.text(): b.isEnabled() for b in dialog.findChildren(QPushButton)}
+        )
+        return 0
+
+    with patch.object(GiveItemWindow, "exec", capture_give_buttons):
+        get_pokemon_pc().give_held_item(db.get_pokemon(target_id))
+    assert not buttons["Give Ability Capsule"] and not buttons["Give Ability Patch"]
+    assert buttons["Give Leftovers"]
+    assert not any("Scroll" in label for label in buttons)
+    assert not db.get_pokemon(target_id).get("held_item")
     assert not [event for event in d.drain_events() if event["type"] == "error"]
     window.close()
     print(
-        "probe_real_item_evolutions: OK (real Chromium icon + purchase + 13 picker/Qt confirmations + cancellation + stale inventory + failed charge rollback + delayed time gate + SQLite checks)"
+        "probe_real_item_evolutions: OK (real Chromium icons + purchase + 15 picker/Qt confirmations + cancellation + stale inventory + failed charge rollback + delayed time gate + held items + SQLite checks)"
     )
     return True
 

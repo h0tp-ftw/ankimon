@@ -52,6 +52,7 @@ from ..functions.ev_items import (
     apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
+from ..functions.item_usage import NON_HOLDABLE_ITEMS
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -303,9 +304,9 @@ class ItemWindow(QWidget):
         self._give_held_item_by_id(individual_id, item_name)
 
     def _give_held_item_by_id(self, individual_id, item_name):
-        if item_name.lower() == "shiny-charm":
+        if item_name.lower() in NON_HOLDABLE_ITEMS:
             self.logger.log_and_showinfo(
-                "error", "shiny-charm cannot be given to a pokemon"
+                "error", f"{item_name} cannot be given to a pokemon"
             )
             return
 

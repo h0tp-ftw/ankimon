@@ -16,6 +16,7 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
+from .functions.item_usage import KUBFU_SCROLLS
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -400,14 +401,21 @@ USELESS_ITEMS = {
 }
 
 
-# Keep the bundled item names available to the daily shop when downloaded
-# sprites are missing. Review rewards use the same registry when downloaded
-# item sprites are absent.
+# Both review rewards and the daily shop can use bundled sprites. The scrolls
+# have a zero price in items.csv, so they only drop during reviews.
 _BUNDLED_ITEM_SPRITES = {
-    "linking-cord": addon_dir / "addon_sprites" / "items" / "linking-cord.png",
-    "shiny-charm": addon_dir / "addon_sprites" / "items" / "shiny-charm.png",
+    name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
+    for name in ("linking-cord", "shiny-charm", *KUBFU_SCROLLS)
 }
-for _prefix in ("health", "muscle", "resist", "genius", "clever", "swift", "fresh-start"):
+for _prefix in (
+    "health",
+    "muscle",
+    "resist",
+    "genius",
+    "clever",
+    "swift",
+    "fresh-start",
+):
     _BUNDLED_ITEM_SPRITES[f"{_prefix}-mochi"] = (
         addon_dir / "addon_sprites" / "items" / f"{_prefix}-mochi.png"
     )
@@ -428,6 +436,7 @@ def clear_utils_caches():
     _random_item_cache = None
 
     from .functions.pokemon_functions import invalidate_shiny_charm_cache
+
     invalidate_shiny_charm_cache()
 
 
@@ -1181,9 +1190,7 @@ def sql_tier_membership_clause(column: str = "json_extract(data, '$.tier')") -> 
     so an equality test hides every Paradox Legendary from both filters. This
     compares against each comma-separated name instead.
     """
-    return (
-        f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
-    )
+    return f"instr(',' || replace({column}, ' ', '') || ',', ',' || ? || ',') > 0"
 
 
 def missing_tiers(stored, canonical) -> list[str]:

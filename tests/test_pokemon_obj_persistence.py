@@ -263,6 +263,28 @@ def test_held_item_lifecycle(held_item_env):
     assert db.get_pokemon("test-uuid")["held_item"] is None
 
 
+@pytest.mark.parametrize(
+    "item",
+    ["scroll-of-darkness", "Scroll-of-Waters", "ability-capsule", "Ability-Patch"],
+)
+def test_non_holdable_items_leave_the_bag_and_existing_held_item_unchanged(
+    held_item_env, item
+):
+    _, db, PokemonObject = held_item_env
+    pokemon = _make_pokemon(
+        PokemonObject, individual_id="test-uuid", held_item="lucky-egg"
+    )
+    db.save_pokemon(pokemon.to_dict())
+    db.add_item(item, 1)
+
+    pokemon.give_held_item(item)
+
+    assert pokemon.held_item == "lucky-egg"
+    assert db.get_pokemon("test-uuid")["held_item"] == "lucky-egg"
+    assert db.get_item("lucky-egg") is None
+    assert db.get_item(item)["quantity"] == 1
+
+
 def test_main_pokemon_singleton_sync(held_item_env):
     services, db, PokemonObject = held_item_env
 
