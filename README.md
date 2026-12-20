@@ -53,6 +53,7 @@
       <td align="center" valign="top" width="20%"><a href="https://github.com/Euophrys"><img src="https://github.com/Euophrys.png?s=80" width="80px;" alt="Euophrys"/><br /><sub><b>Euophrys</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=Euophrys" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/NamelessGO"><img src="https://github.com/NamelessGO.png?s=80" width="80px;" alt="NamelessGO"/><br /><sub><b>NamelessGO</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=NamelessGO" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/squirtleai"><img src="https://github.com/squirtleai.png?s=80" width="80px;" alt="squirtleai"/><br /><sub><b>squirtleai</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=squirtleai" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/limeefun"><img src="https://github.com/limeefun.png?s=80" width="80px;" alt="limeefun"/><br /><sub><b>limeefun</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=limeefun" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
