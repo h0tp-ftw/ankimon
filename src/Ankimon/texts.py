@@ -10,6 +10,11 @@ _bottomHTML_template = """
             }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; }
             #ankimon-extra-row button { margin-top: 0; }
+            /* Anki's six standard buttons take 624px together. Keep More
+               reachable down to the width where Anki hides the side cells. */
+            @media (max-width: 624px) {
+                #innertable .stat > button { min-width: 3em; margin-inline: 5px; }
+            }
         </style>
         <template id="ankimon-actions-template">
         <td align=center valign=top id="ankimon-actions">

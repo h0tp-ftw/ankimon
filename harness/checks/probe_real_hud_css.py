@@ -136,12 +136,19 @@ def _check_bottom_actions(session, view):
     enemy.hp = 1
     enemy.ability = "Keen Eye"
     reviewer = Reviewer()
-    # Fake Anki's _bottomHTML is empty. Supply the grading cell and bridge.
+    # Fake Anki's _bottomHTML is empty. Supply the native side cells, the
+    # space taken by four grading buttons and the bridge.
     loaded = []
     view.loadFinished.connect(loaded.append)
     view.resize(1000, 100)
     view.setHtml(
-        '<table><tr><td id="middle">Good</td></tr></table>'
+        "<style>body { margin: 0 } .stat > button { font: 13px sans-serif; "
+        "box-sizing: content-box; margin: 0 9px; min-width: 60px; "
+        "padding: 3px 12px; border: 1px solid }</style>"
+        '<table id="innertable" width="100%" cellspacing="0" cellpadding="0"><tr>'
+        '<td class="stat"><button>Edit</button></td>'
+        '<td id="middle" style="min-width:416px">Good</td>'
+        '<td class="stat"><button id="more">More</button></td></tr></table>'
         "<script>function pycmd(command) { window.clicked = command; }</script>"
         + reviewer._bottomHTML()
     )
@@ -162,7 +169,7 @@ def _check_bottom_actions(session, view):
             .filter(b => b.offsetWidth).map(b => b.dataset.key)""",
     ) == ["5", "6", "9"]
     # Resizing should move the same controls into their own row and back.
-    for width, rows in ((740, 2), (1000, 1)):
+    for width, rows in ((584, 2), (1000, 1)):
         view.resize(width, 100)
         assert _wait_until(
             lambda: (
@@ -171,6 +178,10 @@ def _check_bottom_actions(session, view):
         )
         assert _run_javascript(page, "window.clicked") == "ankimon_resize"
         assert visible_actions() == live
+        assert _run_javascript(
+            page,
+            "document.getElementById('more').getBoundingClientRect().right <= innerWidth",
+        )
     for queued in (True, False):
         reviewer._linkHandler("ankimon_flee")
         assert _run_javascript(
