@@ -1,5 +1,6 @@
 """Fixed-damage move regression tests for Dragon Rage and Sonic Boom (#357)."""
 
+import subprocess
 import sys
 import types
 import unittest
@@ -11,12 +12,27 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-for _pkg in ("Ankimon", "Ankimon.functions"):
-    if _pkg not in sys.modules:
-        _mod = types.ModuleType(_pkg)
-        _mod.__path__ = [str(_SRC / _pkg.replace(".", "/"))]
-        _mod.__package__ = _pkg
-        sys.modules[_pkg] = _mod
+def _ensure_pkg(name):
+    """(Re)establish ``name`` as a real package rooted at src/."""
+    mod = sys.modules.get(name)
+    if not isinstance(mod, types.ModuleType) or not getattr(mod, "__path__", None):
+        stub = types.ModuleType(name)
+        stub.__path__ = [str(_SRC / name.replace(".", "/"))]
+        stub.__package__ = name
+        sys.modules[name] = stub
+    return sys.modules[name]
+
+
+_ankimon_pkg = _ensure_pkg("Ankimon")
+_functions_pkg = _ensure_pkg("Ankimon.functions")
+_ankimon_pkg.functions = _functions_pkg
+
+# The real poke_engine is needed; drop any non-real stand-ins so the actual
+# modules load under Ankimon.__path__.
+for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine")]:
+    _m = sys.modules[_name]
+    if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
+        del sys.modules[_name]
 
 from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 from Ankimon.functions import smart_move_selection
@@ -236,6 +252,161 @@ class TestFixedDamageMoves(unittest.TestCase):
         self.assertAlmostEqual(_scores(dragon_user, fairy_def)["dragonrage"], 0.0)
         self.assertAlmostEqual(_scores(dragon_user, ghost_def)["sonicboom"], 0.0)
         self.assertAlmostEqual(_scores(scrappy_user, ghost_def)["sonicboom"], 18.0)
+
+    def test_sonic_boom_blocked_by_neutralizing_gas_against_ghost(self):
+        for ability in ("scrappy", "mindseye"):
+            with self.subTest(ability=ability):
+                attacker = _engine_pokemon(
+                    "attacker", level=50, types=("normal",), ability=ability
+                )
+                defender = _engine_pokemon(
+                    "gengar", level=50, types=("ghost",), ability="neutralizinggas"
+                )
+                state = _state(attacker, defender)
+                self.assertIsNone(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, "sonicboom", "splash"
+                    )
+                )
+                self.assertEqual(
+                    _damage_values_against_opponent(state, "sonicboom"),
+                    set(),
+                )
+
+    def test_wonder_guard_blocks_non_super_effective_fixed_damage_moves(self):
+        shedinja = _engine_pokemon(
+            "shedinja", level=50, types=("bug", "ghost"), ability="wonderguard", hp=1
+        )
+        normal_bug = _engine_pokemon(
+            "dummy", level=50, types=("bug", "normal"), ability="wonderguard", hp=50
+        )
+        dragon_wg = _engine_pokemon(
+            "dragonwg", level=50, types=("dragon",), ability="wonderguard", hp=50
+        )
+
+        attacker = _engine_pokemon("charmeleon", level=50, types=("fire",))
+        mold_breaker = _engine_pokemon(
+            "haxorus", level=50, types=("dragon",), ability="moldbreaker"
+        )
+        scrappy = _engine_pokemon(
+            "kangaskhan", level=50, types=("normal",), ability="scrappy"
+        )
+
+        # Dragon Rage vs Shedinja (neutral) -> blocked
+        state = _state(attacker, shedinja)
+        self.assertIsNone(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "dragonrage", "splash"
+            )
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "dragonrage"), set())
+
+        # Dragon Rage vs hypothetical Dragon + Wonder Guard (super effective) -> 40
+        state = _state(attacker, dragon_wg)
+        self.assertEqual(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "dragonrage", "splash"
+            ),
+            [40],
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "dragonrage"), {40})
+
+        # Dragon Rage with Mold Breaker bypasses Wonder Guard (clamped to Shedinja's 1 HP)
+        state = _state(mold_breaker, shedinja)
+        self.assertEqual(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "dragonrage", "splash"
+            ),
+            [40],
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "dragonrage"), {1})
+
+        # Sonic Boom vs bug/normal Wonder Guard -> blocked (Normal is never super effective)
+        state = _state(attacker, normal_bug)
+        self.assertIsNone(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "sonicboom", "splash"
+            )
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
+
+        # Sonic Boom with Scrappy vs Shedinja -> Ghost bypassed, Wonder Guard still blocks
+        state = _state(scrappy, shedinja)
+        self.assertIsNone(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "sonicboom", "splash"
+            )
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
+
+        # Sonic Boom with Mold Breaker bypasses Wonder Guard on non-Ghost defender
+        state = _state(mold_breaker, normal_bug)
+        self.assertEqual(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "sonicboom", "splash"
+            ),
+            [20],
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), {20})
+
+        # Sonic Boom with Mold Breaker still blocked by Ghost type immunity
+        state = _state(mold_breaker, shedinja)
+        self.assertIsNone(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "sonicboom", "splash"
+            )
+        )
+        self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
+
+    def test_review_based_damage_multiplier_scales_fixed_damage_once(self):
+        attacker = _engine_pokemon("charmeleon", level=50, types=("fire",))
+        cases = [
+            ("dragonrage", ("normal",), {60}, True),
+            ("dragonrage", ("fairy",), set(), False),
+            ("sonicboom", ("normal",), {30}, True),
+            ("sonicboom", ("ghost",), set(), False),
+        ]
+        for move, def_types, expected_damages, expected_applied in cases:
+            with self.subTest(move=move, defender_types=def_types):
+                defender = _engine_pokemon("target", level=50, types=def_types)
+                mutator = StateMutator(_state(attacker, defender))
+                mutator.review_based_damage_multiplier = 1.5
+                branches = find_state_instructions.get_all_state_instructions(
+                    mutator, move, "splash"
+                )
+                damages = {
+                    instr[2]
+                    for branch in branches
+                    for instr in branch.instructions
+                    if instr[0] == constants.MUTATOR_DAMAGE
+                    and instr[1] == constants.OPPONENT
+                }
+                self.assertEqual(damages, expected_damages)
+                self.assertIs(
+                    getattr(mutator, "review_based_damage_multiplier_applied", False),
+                    expected_applied,
+                )
+
+    def test_bootstrap_survives_pathless_ankimon_and_fake_poke_engine_stubs(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        script = (
+            "import sys, types\n"
+            f"sys.path.insert(0, {str(repo_root)!r})\n"
+            "sys.modules['Ankimon'] = types.ModuleType('Ankimon')\n"
+            "fake_engine = types.ModuleType('Ankimon.poke_engine')\n"
+            "sys.modules['Ankimon.poke_engine'] = fake_engine\n"
+            "sys.modules['Ankimon.poke_engine.constants'] = types.ModuleType('Ankimon.poke_engine.constants')\n"
+            "import tests.test_fixed_damage_moves as mod\n"
+            "assert mod.damage_calculator.SPECIAL_LOGIC_MOVES['dragonrage']\n"
+            "assert hasattr(sys.modules['Ankimon'], 'functions')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

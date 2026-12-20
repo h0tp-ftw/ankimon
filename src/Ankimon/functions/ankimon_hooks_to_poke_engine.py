@@ -1729,17 +1729,31 @@ def _install_fixed_damage_moves():
     from ..poke_engine import damage_calculator
 
     def _dragon_rage(attacker, defender):
-        types = {str(t).lower() for t in (getattr(defender, "types", None) or ())}
-        return [40] if "fairy" not in types else None
+        types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
+        if "fairy" in types:
+            return None
+        if (
+            str(getattr(defender, "ability", "") or "").lower() == "wonderguard"
+            and not _ability_suppressed(attacker, defender)
+            and damage_calculator.type_effectiveness_modifier("dragon", types) <= 1
+        ):
+            return None
+        return [40]
 
     def _sonic_boom(attacker, defender):
-        types = {str(t).lower() for t in (getattr(defender, "types", None) or ())}
-        ability = str(getattr(attacker, "ability", "") or "").lower()
-        return (
-            [20]
-            if "ghost" not in types or ability in ("scrappy", "mindseye")
-            else None
-        )
+        types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
+        attacker_ability = str(getattr(attacker, "ability", "") or "").lower()
+        defender_ability = str(getattr(defender, "ability", "") or "").lower()
+        if "ghost" in types and (
+            defender_ability == "neutralizinggas"
+            or attacker_ability not in ("scrappy", "mindseye")
+        ):
+            return None
+        if defender_ability == "wonderguard" and not _ability_suppressed(
+            attacker, defender
+        ):
+            return None
+        return [20]
 
     damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("dragonrage", _dragon_rage)
     damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("sonicboom", _sonic_boom)
