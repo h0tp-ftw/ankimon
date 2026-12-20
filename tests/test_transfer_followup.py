@@ -670,13 +670,14 @@ def test_every_menu_path_an_import_or_recovery_notice_names_exists():
     title = labels["ankimon_saves_button_title"]
     keys = re.findall(r'_action\(\s*saves_menu,\s*"([^"]+)"', menu)
     paths = [f"Ankimon → {title} → {labels[key]}" for key in keys]
-    assert len(paths) >= 5
+    assert len(paths) >= 6
 
     checked = 0
     for path in (
         root / "save_import.py",
         root / "profile_hooks.py",
         root / "pyobj/save_transfer.py",
+        root / "pyobj/ankiweb_sync.py",
         root / "pyobj/backup_manager.py",
         root / "ankimon_items_web/shop_obj.py",
         root / "ankimon_manager_web/backup_manager/backup_manager.js",

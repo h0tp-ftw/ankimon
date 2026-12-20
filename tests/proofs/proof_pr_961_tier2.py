@@ -43,6 +43,7 @@ def run_proof():
         from Ankimon.functions import (
             trainer_functions as trainer,
             mobile_sync,
+            mobile_undo,
             encounter_functions as encounter,
         )
         from Ankimon.functions.update_main_pokemon import update_main_pokemon
@@ -365,6 +366,24 @@ def run_proof():
                 print(
                     f"PASS: {ordering} production queued replay preserves both rewards and all confirmed moves"
                 )
+                receipt = mobile_undo.latest(db)
+                assert receipt["reviews"] == 1
+                if ordering == "desktop-first":
+                    assert mobile_undo.undo(db, receipt["id"]) == 1
+                    restored = persisted()
+                    assert restored["attacks"] == WANTED, restored
+                    assert restored["level"] == 15 and restored["xp"] == 1, restored
+                    assert db.get_pending_mobile_count() == 1
+                else:
+                    try:
+                        mobile_undo.undo(db, receipt["id"])
+                    except ValueError as error:
+                        assert "later progress" in str(error)
+                    else:
+                        raise AssertionError("Undo overwrote a later desktop choice")
+                    assert persisted() == saved
+                    assert db.get_pending_mobile_count() == 0
+                print(f"PASS: {ordering} Undo protects the confirmed desktop moves")
 
             destination_path = Path(directory) / "ankimonDEV.db"
             destination = type(db)(s.logger, db_path=destination_path)

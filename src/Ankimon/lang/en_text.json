@@ -93,6 +93,7 @@
   "mobile_reviews_button": "Mobile & Web Reviews",
   "leaderboard_button": "Trainer Leaderboard",
   "backup_manager_button": "Backup Manager",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "Export Save File…",
   "import_save_button": "Import Save File…",
   "cancel_save_import_button": "Cancel Pending Save Import",

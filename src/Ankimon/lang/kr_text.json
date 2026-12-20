@@ -78,6 +78,7 @@
   "mobile_reviews_button": "모바일 및 웹 복습",
   "leaderboard_button": "트레이너 순위",
   "backup_manager_button": "백업 관리",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "저장 파일 내보내기…",
   "import_save_button": "저장 파일 가져오기…",
   "cancel_save_import_button": "대기 중인 가져오기 취소",

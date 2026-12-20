@@ -262,6 +262,15 @@ def create_menu_actions(
     _action(community_menu, "join_discord_button", join_discord_url)
     _action(community_menu, "rate_this_button", rate_addon_url)
 
+    def _open_save_sync():
+        session = getattr(services, "_save_sync", None)
+        if session is not None:
+            session.menu()
+        else:
+            services.ui.warn(
+                "Open a profile with Anki media sync support to use AnkiSync."
+            )
+
     # A save can need recovery even on an installation missing game assets.
     def _cancel_pending_save_import_in_backup_manager():
         window = _open_shell_at("backup_manager")
@@ -276,6 +285,7 @@ def create_menu_actions(
     _action(
         saves_menu, "backup_manager_button", lambda: _open_shell_at("backup_manager")
     )
+    _action(saves_menu, "ankisync_button", _open_save_sync)
     saves_menu.addSeparator()
     _action(saves_menu, "export_save_button", lambda: export_save(mw))
     _action(saves_menu, "import_save_button", lambda: import_save(mw))

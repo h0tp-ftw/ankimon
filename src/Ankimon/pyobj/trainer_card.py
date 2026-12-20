@@ -12,6 +12,11 @@ import time
 BASE_XP = 50  # Base XP required for level 1
 EXPONENTIAL_FACTOR = 1.5  # Scaling factor for exponential XP curve
 
+
+def xp_for_level(level):
+    return int(BASE_XP * math.pow(level, EXPONENTIAL_FACTOR))
+
+
 # Tier-based XP rewards (can be extended)
 POKEMON_TIERS = {
     "normal": 10,
@@ -59,11 +64,15 @@ class TrainerCard:
         self.trainer_id = trainer_id  # Unique ID for the trainer
         self.level = int(settings_obj.get("trainer.level"))  # Trainer's level
         self.xp = int(settings_obj.get("trainer.xp"))  # Experience points
-        self.total_xp = int(settings_obj.get("trainer.total_xp", 0)) # Total Experience points
+        self.total_xp = int(
+            settings_obj.get("trainer.total_xp", 0)
+        )  # Total Experience points
         self.achievements = (
             achievements if achievements else []
         )  # List of achievements (if any)
-        self.team = team if team is not None else self.get_team()  # Team as a simple string
+        self.team = (
+            team if team is not None else self.get_team()
+        )  # Team as a simple string
         highest_level = self.get_highest_level_pokemon()
         self.highest_level = highest_level  # Highest level Pokémon
         highest_pokemon_level = int(self.highest_pokemon_level())
@@ -140,7 +149,9 @@ class TrainerCard:
         """Method to find the name of the highest-level Pokémon from the database."""
         try:
             db = services.db
-            cursor = db.execute("SELECT name, level FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1")
+            cursor = db.execute(
+                "SELECT name, level FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
+            )
             row = cursor.fetchone()
 
             if not row:
@@ -155,7 +166,9 @@ class TrainerCard:
         """Method to find the highest level from all Pokémon in the database."""
         try:
             db = services.db
-            cursor = db.execute("SELECT level FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1")
+            cursor = db.execute(
+                "SELECT level FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
+            )
             row = cursor.fetchone()
 
             if not row:
@@ -174,12 +187,14 @@ class TrainerCard:
         """Method to get the trainer's active team (team as a string)"""
         try:
             team_data = services.db.get_team()
-            
+
             if not team_data:
                 return "No Team Set"
 
             # Use new DB method for targeted fetch
-            ids_to_fetch = [str(t.get("individual_id")) for t in team_data if t.get("individual_id")]
+            ids_to_fetch = [
+                str(t.get("individual_id")) for t in team_data if t.get("individual_id")
+            ]
             my_pokemon_data = services.db.get_pokemons_by_individual_ids(ids_to_fetch)
 
             # Create lookup dict
@@ -283,7 +298,9 @@ class TrainerCard:
                 "trainerRank": f"{find_trainer_rank(highest_level, level)}",
                 "trainerName": settings_obj.get("trainer.name", self.trainer_name),
                 "level": max(1, level),
-                "pokedex": services.db.execute("SELECT COUNT(DISTINCT pokedex_id) FROM captured_pokemon WHERE pokedex_id IS NOT NULL").fetchone()[0],
+                "pokedex": services.db.execute(
+                    "SELECT COUNT(DISTINCT pokedex_id) FROM captured_pokemon WHERE pokedex_id IS NOT NULL"
+                ).fetchone()[0],
                 "caughtPokemon": services.db.get_pokemon_count(),
                 "trainerLevel": level,
                 "highestLevel": highest_level,
@@ -316,7 +333,7 @@ class TrainerCard:
 
     def xp_for_next_level(self):
         """Calculate XP required for the next level."""
-        return int(BASE_XP * math.pow(self.level, EXPONENTIAL_FACTOR))
+        return xp_for_level(self.level)
 
     def on_level_up(self):
         """Triggered when leveling up."""
@@ -342,7 +359,8 @@ class TrainerCard:
             "trainer.xp", int(self.settings_obj.get("trainer.xp") + xp_gained)
         )
         self.settings_obj.set(
-            "trainer.total_xp", int(self.settings_obj.get("trainer.total_xp", 0) + xp_gained)
+            "trainer.total_xp",
+            int(self.settings_obj.get("trainer.total_xp", 0) + xp_gained),
         )
         self.xp = self.settings_obj.get("trainer.xp")
         self.total_xp = self.settings_obj.get("trainer.total_xp")
@@ -359,6 +377,7 @@ class TrainerCard:
         events.emit("stats_changed")
         try:
             from ..singletons import notify_stats_changed
+
             notify_stats_changed()
         except Exception:
             pass

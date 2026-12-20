@@ -78,6 +78,7 @@
   "mobile_reviews_button": "モバイルとウェブでの復習",
   "leaderboard_button": "トレーナーランキング",
   "backup_manager_button": "バックアップ管理",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "セーブデータを書き出す…",
   "import_save_button": "セーブデータを読み込む…",
   "cancel_save_import_button": "保留中の読み込みをキャンセル",

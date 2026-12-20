@@ -87,11 +87,25 @@ def _exercise_menu(profile, ready):
     assert groups["Profile"]["Trainer Card"].shortcut() == QKeySequence("Ctrl+Shift+Q")
     assert list(groups["Saves & Backups"]) == [
         "Backup Manager",
+        "AnkiSync…",
         "Export Save File…",
         "Import Save File…",
         "Cancel Pending Save Import",
         "Browse Pre-import Recovery Saves…",
     ]
+
+    # The active sync session can change after the menu is built.
+    sync_action = groups["Saves & Backups"]["AnkiSync…"]
+    with patch.object(session.services, "_save_sync", create=True) as sync:
+        sync_action.trigger()
+        sync.menu.assert_called_once_with()
+    with (
+        patch.object(session.services, "_save_sync", None, create=True),
+        patch.object(session.services.ui, "warn") as warn,
+    ):
+        sync_action.trigger()
+        warn.assert_called_once()
+        assert "AnkiSync" in warn.call_args.args[0]
 
     # Changing profiles can change developer access after the tree has been built.
     mw.pm.name = "dev_Test"

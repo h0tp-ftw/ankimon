@@ -6,6 +6,7 @@ from typing import Any, NamedTuple, Optional
 from .services import services
 from .events import events
 from .ui_port import FLEE_CHOICE
+from .functions.encounter_persistence import changes_encounter
 from .functions.encounter_functions import (
     handle_enemy_faint,
     handle_main_pokemon_faint,
@@ -374,6 +375,7 @@ def _get_cards_per_round() -> int:
     return 2
 
 
+@changes_encounter
 def on_review_card(*args):
     # Startup-readiness gate: a review that arrives before the async boot has
     # finished cannot be battled. Instead of reading exp's raw
@@ -395,7 +397,7 @@ def on_review_card(*args):
         ankimon_tracker_obj.cards_battle_round += 1
         ankimon_tracker_obj.cry_counter += 1
         cry_counter = ankimon_tracker_obj.cry_counter
-        total_reviews = ankimon_tracker_obj.get_total_reviews()
+        today_str, total_reviews = ankimon_tracker_obj.refresh_study_day()
         reviewer_obj.seconds = 0
         reviewer_obj.myseconds = 0
         ankimon_tracker_obj.general_card_count_for_battle += 1
@@ -445,9 +447,6 @@ def on_review_card(*args):
         if getattr(main_pokemon, "held_item", None) in ("amulet-coin", "luck-incense"):
             cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
-            from datetime import date
-
-            today_str = str(date.today())
             last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
             cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
 

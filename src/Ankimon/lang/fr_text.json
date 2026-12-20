@@ -78,6 +78,7 @@
   "mobile_reviews_button": "Révisions sur mobile et sur le Web",
   "leaderboard_button": "Classement des Dresseurs",
   "backup_manager_button": "Gérer les copies de secours",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "Exporter une sauvegarde…",
   "import_save_button": "Importer une sauvegarde…",
   "cancel_save_import_button": "Annuler l’importation en attente",

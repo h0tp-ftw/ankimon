@@ -78,6 +78,7 @@
   "mobile_reviews_button": "移动端和网页版复习",
   "leaderboard_button": "训练家排行榜",
   "backup_manager_button": "备份管理器",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "导出存档…",
   "import_save_button": "导入存档…",
   "cancel_save_import_button": "取消待处理的存档导入",

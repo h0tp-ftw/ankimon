@@ -1549,7 +1549,7 @@ def _notify_affected_user(logger) -> None:
             return
 
         showInfo(
-            "Ankimon's automatic AnkiWeb save-sync has been removed.\n\n"
+            "Ankimon's old automatic AnkiWeb save-sync has been removed.\n\n"
             "It decided which device's save was newer by comparing file "
             "timestamps, but AnkiWeb never sends a save's authoring time — so it "
             "could pick the wrong one and overwrite newer progress. It could not "
@@ -1558,8 +1558,8 @@ def _notify_affected_user(logger) -> None:
             "Your save on this computer is untouched. Media-save protection "
             "is checked separately; any files that could not be verified are "
             "reported and retried.\n\n"
-            "To move a save between computers now, use Ankimon → Saves & Backups → Export Save "
-            "File… on one and Import Save File… on the other."
+            "To pair computers, open Ankimon → Saves & Backups → AnkiSync…\n"
+            "For a manual transfer, use Export Save File… on one and Import Save File… on the other."
         )
         try:
             # Through the committing helper, not a bare ``db.execute``: that
@@ -2233,7 +2233,7 @@ def _apply_migration_decision(result: Dict[str, Any], logger) -> None:
 
     if target is not None and _dominates(media_stats, local_stats) and not answered:
         if askUser(
-            "Ankimon's automatic AnkiWeb save-sync has been removed — it "
+            "Ankimon's old automatic AnkiWeb save-sync has been removed — it "
             "could not tell reliably which device's save was newer, and "
             "sometimes overwrote the wrong one.\n\n"
             "A save recovered from your Anki media folder (synced from AnkiWeb, "
@@ -2289,7 +2289,7 @@ def _apply_migration_decision(result: Dict[str, Any], logger) -> None:
         # offering the replace would be the same lie the removed sync told. Say
         # what is true and leave both files alone.
         showInfo(
-            "Ankimon's automatic AnkiWeb save-sync has been removed — it "
+            "Ankimon's old automatic AnkiWeb save-sync has been removed — it "
             "could not tell reliably which device's save was newer.\n\n"
             "There is a save recovered from your Anki media folder that has "
             "DIVERGED from the one on this computer: each contains progress the "

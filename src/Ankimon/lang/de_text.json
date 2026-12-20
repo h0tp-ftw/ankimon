@@ -78,6 +78,7 @@
   "mobile_reviews_button": "Wiederholungen auf Mobilgeräten und im Web",
   "leaderboard_button": "Trainer-Rangliste",
   "backup_manager_button": "Backups verwalten",
+  "ankisync_button": "AnkiSync…",
   "export_save_button": "Spielstand exportieren…",
   "import_save_button": "Spielstand importieren…",
   "cancel_save_import_button": "Ausstehenden Import abbrechen",

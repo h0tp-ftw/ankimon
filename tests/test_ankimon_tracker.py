@@ -22,6 +22,8 @@ Re-fit vs. the experimental original:
 
 import sys
 import types
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -105,11 +107,11 @@ def test_faint_processed_guard_defaults_false(tracker_module):
 
 def test_get_total_reviews_database_success(tracker_module):
     """``get_total_reviews`` queries the revlog and returns the scalar count,
-    filtering from the start of today (``day_cutoff`` minus 24h, in ms)."""
+    including the first millisecond of the study day."""
     tracker = _make_tracker(tracker_module)
 
     mock_col = MagicMock()
-    mock_col.sched.day_cutoff = 1716800000
+    mock_col.sched.day_cutoff = int(datetime(2026, 10, 5).timestamp())
     mock_col.db.scalar.return_value = 42
     tracker_module.services.col = mock_col
 
@@ -117,8 +119,32 @@ def test_get_total_reviews_database_success(tracker_module):
 
     assert reviews == 42
     mock_col.db.scalar.assert_called_once_with(
-        "SELECT count() FROM revlog WHERE id > ?", (1716800000 - 86400) * 1000
+        "SELECT count() FROM revlog WHERE id >= ?",
+        int(datetime(2026, 10, 4).timestamp() * 1000),
     )
+
+
+def test_streak_waits_for_profile_and_counts_study_days(tracker_module):
+    sys.modules["aqt"].mw = None
+    tracker = _make_tracker(tracker_module)
+    assert tracker.streak_days == []
+
+    sched = types.SimpleNamespace(day_cutoff=int(datetime(2026, 6, 17, 4).timestamp()))
+    db = MagicMock()
+    db.scalar.return_value = 35
+    tracker_module.services.col = types.SimpleNamespace(sched=sched, db=db)
+    assert tracker.refresh_study_day() == ("2026-06-16", 35)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(tracker.get_total_reviews).result(timeout=2) == 35
+    db.scalar.assert_called_once()
+    tracker.check_streak()
+    assert tracker.streak_days == [[date(2026, 6, 16), 1]]
+    sched.day_cutoff = int(datetime(2026, 6, 18, 4).timestamp())
+    tracker.check_streak()
+    assert tracker.streak_days == [[date(2026, 6, 17), 2]]
+    sched.day_cutoff = int(datetime(2026, 6, 20, 4).timestamp())
+    tracker.check_streak()
+    assert tracker.streak_days == [[date(2026, 6, 19), 1]]
 
 
 def test_get_total_reviews_database_failure_fallback_english(tracker_module):

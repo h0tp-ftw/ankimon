@@ -145,7 +145,9 @@ def wired(tmp_path, monkeypatch):
     tooltip = MagicMock()
     monkeypatch.setattr(asy, "tooltip", tooltip, raising=False)
 
-    def build(review_ids, resolution_mode="manual", mobile_enabled=True):
+    def build(
+        review_ids, resolution_mode="manual", mobile_enabled=True, save_sync=None
+    ):
         services.col = _FakeCol(review_ids)
         settings = _Settings(
             {
@@ -158,7 +160,7 @@ def wired(tmp_path, monkeypatch):
         # local ``from aqt import gui_hooks`` could resolve to a different object
         # than the one setup_ankimon_sync_hooks appends to.
         asy.gui_hooks.sync_did_finish = MagicMock()
-        asy.setup_ankimon_sync_hooks(settings, _Logger())
+        asy.setup_ankimon_sync_hooks(settings, _Logger(), save_sync=save_sync)
         return asy.gui_hooks.sync_did_finish.append.call_args[0][0]
 
     try:
@@ -189,6 +191,155 @@ def test_auto_mode_resolves_via_bridge(wired):
     tooltip.assert_called_with(
         "⚔ Auto-resolved 3 mobile/web reviews! +100 XP, +50¥. Caught: Pikachu."
     )
+
+
+def test_paired_detection_waits_for_media_and_respects_peer_ledger(wired):
+    db, build, tooltip, bridge = wired
+    sync = MagicMock()
+    sync.active.return_value = True
+    hook = build([10, 11, 12], resolution_mode="auto", save_sync=sync)
+    hook()
+    sync.scan.assert_called_once()
+    assert db.get_pending_mobile_count() == 0
+    # A previously received save covers one review through its watermark
+    # and another via its desktop ledger. Only the phone review remains.
+    db.set_mobile_watermark(10)
+    db.record_desktop_processed_review(12)
+    sync.resume_reviews()
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 1
+    # Discovery alone must not publish a different game. Keep 11 eligible
+    # until it is claimed, and never lose evidence that 12 was a desktop turn.
+    assert db.get_mobile_watermark() == 10
+    assert db.get_desktop_processed_revlog_ids() == {12}
+    assert not bridge.resolveAll.called
+
+
+def test_paired_backlog_waits_for_room_and_retires_only_confirmed_reviews(
+    wired, monkeypatch
+):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, bridge = wired
+    monkeypatch.setattr(ms, "MOBILE_QUEUE_CAP", 2)
+    sync = MagicMock()
+    sync.active.return_value = True
+    build([11, 12, 13, 14, 15, 16], resolution_mode="auto", save_sync=sync)
+    db.set_mobile_watermark(10)
+    db.record_desktop_processed_review(15)
+    for expected in ([11, 12], [13, 14], [16]):
+        sync.resume_reviews()
+        sync.resume_reviews()
+        assert [
+            r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)
+        ] == expected
+        assert db.get_mobile_watermark() == 10
+        assert ms.dismiss_mobile_reviews(db) == len(expected)
+    recent = 16 + 7 * 86_400_000
+    db.record_desktop_processed_review(recent)
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 0
+    assert db.get_mobile_watermark() == 16
+    assert db.get_desktop_processed_revlog_ids() == {recent}
+    assert not bridge.resolveAll.called
+
+
+def test_phone_upload_after_a_newer_desktop_sync_is_found_once(wired):
+    from Ankimon.functions import mobile_sync as ms
+
+    db, build, _, _ = wired
+    sync = MagicMock()
+    sync.active.return_value = True
+    day = 86_400_000
+    db.set_mobile_watermark(day)
+    db.record_desktop_processed_review(2 * day)
+    db.record_desktop_processed_review(10 * day)
+    build([2 * day, 10 * day], save_sync=sync)
+    sync.resume_reviews()
+    assert db.get_mobile_watermark() == 3 * day
+    assert db.get_desktop_processed_revlog_ids() == {10 * day}
+    # The phone was offline for six days. A retired ID is never reopened.
+    services.col = _FakeCol([2 * day, 3 * day, 4 * day, 10 * day])
+    sync.resume_reviews()
+    assert [r["revlog_id"] for r in db.get_next_pending_mobile_batch(10)] == [4 * day]
+    assert ms.dismiss_mobile_reviews(db) == 1
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 0
+
+
+def test_inactive_paired_save_is_never_advanced_by_the_other_mode(wired):
+    db, build, tooltip, bridge = wired
+    dev = AnkimonDB(db_path=db.db_path.with_name("ankimonDEV.db"))
+    sync = MagicMock()
+    sync.active.return_value = False
+    sync.paired.return_value = True
+    try:
+        hook = build([1, 2], save_sync=sync)
+        hook()
+        assert db.get_pending_mobile_count() == 2
+        assert dev.get_mobile_watermark() == 0
+        assert dev.get_pending_mobile_count() == 0
+        sync.paired.assert_called_once_with(dev.db_path)
+    finally:
+        dev.close()
+
+
+@pytest.mark.parametrize("change", ["sync", "retry", "reopen"])
+def test_paired_review_approval_expires_before_detection(wired, monkeypatch, change):
+    from Ankimon import background_ops
+    from Ankimon.functions.mobile_sync import mobile_sync_guard
+
+    db, build, _, bridge = wired
+    scheduled = []
+    monkeypatch.setattr(
+        background_ops,
+        "call_when_anki_idle",
+        lambda callback, reason, **kwargs: scheduled.append(callback),
+    )
+    sync = MagicMock(scan_number=1)
+    sync.active.return_value = True
+    build([10, 11], resolution_mode="auto", save_sync=sync)
+    sync.resume_reviews()
+    if change == "retry":
+        with mobile_sync_guard():
+            scheduled.pop()()
+        assert len(scheduled) == 1
+    if change == "reopen":
+        db.close()
+    else:
+        sync.scan_number += 1
+    scheduled.pop()()
+    assert db.get_mobile_watermark() == db.get_pending_mobile_count() == 0
+    assert not bridge.resolveAll.called
+
+
+@pytest.mark.parametrize("dev_active", [False, True])
+def test_unpaired_sibling_can_queue_while_paired_save_awaits_choice(wired, dev_active):
+    db, build, _, bridge = wired
+    dev = AnkimonDB(db_path=db.db_path.with_name("ankimonDEV.db"))
+    active, sibling = (dev, db) if dev_active else (db, dev)
+    services.db = active
+    sync = MagicMock(scan_number=2)
+    sync.active.return_value = True
+    sync.paired.return_value = False
+    identity = active.identity_token()
+    try:
+        active.record_desktop_processed_review(11, 1011)
+        sibling.record_desktop_processed_review(12, 1012)
+        hook = build([10, 11, 12], resolution_mode="auto", save_sync=sync)
+        hook()
+        sync.scan.assert_called_once()
+        assert active.identity_token() == identity
+        assert active.get_mobile_watermark() == active.get_pending_mobile_count() == 0
+        assert sibling.get_mobile_watermark() == 12
+        assert [r["revlog_id"] for r in sibling.get_next_pending_mobile_batch()] == [10]
+        sync.resume_reviews()
+        assert active.get_pending_mobile_count() == 2
+        assert sibling.get_pending_mobile_count() == 1
+        assert not bridge.resolveAll.called
+    finally:
+        services.db = db
+        dev.close()
 
 
 def test_disabled_skips_detection(wired):
@@ -441,7 +592,9 @@ def test_deferred_mobile_detection_drops_changed_profile(wired, monkeypatch):
 
 
 @pytest.mark.parametrize("day_cutoff", [None, 0, 123456])
-def test_mobile_worker_never_reads_anki_collection(wired, monkeypatch, day_cutoff, anki_host):
+def test_mobile_worker_never_reads_anki_collection(
+    wired, monkeypatch, day_cutoff, anki_host
+):
     from concurrent.futures import ThreadPoolExecutor
     from Ankimon.functions import mobile_sync as ms
 
@@ -469,11 +622,19 @@ def test_mobile_worker_never_reads_anki_collection(wired, monkeypatch, day_cutof
     assert result == {"done": True}
 
 
-def _open_mobile_profile(monkeypatch, review_ids):
+def _open_mobile_profile(monkeypatch, review_ids, save_sync=None):
     """Run the real profile initializer and sync hook against the real test DB."""
     from test_profile_hooks import _exec_profile_hooks, _fresh_gui_hooks
 
     profile = _exec_profile_hooks(monkeypatch, _fresh_gui_hooks())
+    if save_sync is not None:
+        profile.gui_hooks.sync_will_start = []
+        profile.gui_hooks.media_sync_did_start_or_stop = []
+        monkeypatch.setitem(
+            sys.modules,
+            "Ankimon.pyobj.ankiweb_sync",
+            types.SimpleNamespace(register_save_sync=lambda *_: save_sync),
+        )
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj.ankimon_sync", asy)
     monkeypatch.setattr(
         profile, "setup_ankimon_sync_hooks", asy.setup_ankimon_sync_hooks
@@ -487,6 +648,18 @@ def _open_mobile_profile(monkeypatch, review_ids):
     profile.mw.col = services.col = _FakeCol(review_ids)
     profile._on_profile_did_open(False)()
     return profile, asy.gui_hooks.sync_did_finish.append.call_args[0][0]
+
+
+def test_paired_empty_ledger_includes_shutdown_reviews(wired, monkeypatch):
+    db, _, _, bridge = wired
+    sync = MagicMock()
+    sync.active.return_value = True
+    _open_mobile_profile(monkeypatch, [101, 102], sync)
+    sync.scan.assert_called_once()
+    assert db.get_mobile_watermark() == 0
+    sync.resume_reviews()
+    assert db.get_pending_mobile_count() == 2
+    assert not bridge.resolveAll.called
 
 
 @pytest.mark.parametrize("watermark", [0, 100])
