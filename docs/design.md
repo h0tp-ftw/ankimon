@@ -22,6 +22,16 @@ Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
 
+## Settings
+
+Keep the name and current value on one row. Explain only the highlighted
+choice in the dialogue box below the list. Keep costs such as **Half XP**
+beside the setting so players can see them before they make a change.
+
+In **Battle → Gameplay**, compare [Classic XP Share](screenshots/settings/classic.png)
+with [ORAS in a smaller window](screenshots/settings/oras.png). The same menu
+works [without sprites](screenshots/settings/no-sprites.png).
+
 ## Reviewer controls
 
 See the [player guide](reviewer-battle-actions.md) for the default keys and

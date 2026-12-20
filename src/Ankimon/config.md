@@ -1,9 +1,12 @@
 # Ankimon settings
 
-Use these settings to customize battles, shortcuts, and the reviewer display. For toggle settings, `true` enables the option and `false` disables it. Some changes, such as background checks, require an Anki restart.
+In **Settings**, point to a row or focus it to see what it does. Use ↑ and ↓ to move between rows, ← and → to change a choice, and `/` to search. **Save** applies your edits across all sections.
+
+For toggle settings, `true` enables the option and `false` disables it. Some changes, such as background checks, require an Anki restart.
 
 ## Battles
 
+- **XP Share** (`trainer.xp_share_mode`) is under **Battle → Gameplay**. In Classic mode (`classic`, the default), choose a holder in Team to split XP 50/50 with your active Pokémon. In ORAS mode (`oras`), every teammate gets full XP.
 - `battle.cards_per_round` [number or range]: Cards to review between battle rounds. Use a number such as `2`, or a range such as `"2-4"` for a random interval.
 - `battle.automatic_battle` [0/1/2/3] (default: 0): Choose what happens when a wild Pokémon reaches 0 HP:
     - `0` (Manual) lets you choose **Defeat** or **Catch** on the card or in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
@@ -114,7 +117,7 @@ Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and 
 
 ### Pokémon and animations
 
-- `gui.show_mainpkmn_in_reviewer` [0/1/2]: Choose the Pokémon layout: `0` shows only the wild Pokémon, `1` shows both Pokémon with their HP bars at the same height, and `2` uses a battle-style layout.
+- **Battle layout** (`gui.show_mainpkmn_in_reviewer`) shows just the wild Pokémon (`0`), both side by side (`1`), or a battle view (`2`). Choose **Hide HUD** (`3`) to hide the display.
 - `gui.reviewer_image_gif` [true/false]: Use animated Pokémon GIFs in the reviewer. This follows `gui.gif_in_collection` unless explicitly overridden when saving settings.
 - `gui.view_main_front` [true/false]: Show your main Pokémon from the front when reviewer GIFs are enabled. Disable it to show the back view.
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.

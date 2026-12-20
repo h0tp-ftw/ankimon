@@ -3438,14 +3438,16 @@ class AnkimonItemsWeb(QDialog):
             entry["type"] = "wishlist"
             from ..functions.pokedex_functions import get_pretty_name_for_id
 
+            # QWebChannel stringifies maps with integer keys when Settings
+            # refreshes after a save. Use the same keys as the initial JSON.
             names_dict = {}
             if isinstance(value, list):
                 for pid in value:
                     try:
                         pid_int = int(pid)
-                        names_dict[pid_int] = get_pretty_name_for_id(pid_int)
+                        names_dict[str(pid_int)] = get_pretty_name_for_id(pid_int)
                     except Exception:
-                        names_dict[pid] = f"#{pid}"
+                        names_dict[str(pid)] = f"#{pid}"
             entry["names"] = names_dict
             return entry
 
@@ -3453,9 +3455,20 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key in settings_schema.SELECT_OPTIONS:
+        if key == "audio.volume":
+            # The web slider uses percentages. The native input takes 0–1.
+            entry["type"] = "range"
+            entry["description"] = "Adjust the volume of Ankimon sounds."
+        elif key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
             entry["options"] = settings_schema.SELECT_OPTIONS[key]
+        elif key in settings_schema.WEB_NUMBER_CHOICES:
+            description, choices = settings_schema.WEB_NUMBER_CHOICES[key]
+            entry["type"] = "select"
+            entry["description"] = description
+            entry["options"] = [
+                {"value": code, "label": label} for code, label in choices.items()
+            ]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):
@@ -3530,9 +3543,13 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
-                working_config[key] = self._coerce_incoming(
-                    working_config[key], raw_val
+                # A saved volume of 1 or UTC offset of 0 can come back as
+                # an int. Keep fractional edits like 45% and UTC+5.5.
+                default = DEFAULT_CONFIG.get(key)
+                expected = (
+                    default if isinstance(default, float) else working_config[key]
                 )
+                working_config[key] = self._coerce_incoming(expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 

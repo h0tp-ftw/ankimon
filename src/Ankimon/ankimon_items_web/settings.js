@@ -10,7 +10,11 @@
         explicitHudOverrides: new Set(),
         explicitGifOverrides: new Set(),
         search: '',
-        activeGroup: null,    // currently scrolled-into-view group label
+        activeGroup: null,
+        page: null,
+        activeKey: null,
+        settings: new Map(),
+        rows: new Map(),
     };
 
     let bridge = null;
@@ -60,138 +64,249 @@
         renderAll();
     };
 
-    // ---------- Rendering ----------
+    // The original labels also identify settings in the native window and
+    // player guides. Keep them as search terms alongside the menu wording.
+    const MENU_LABELS = {
+        'trainer.name': 'Trainer name',
+        'misc.show_tip_on_startup': 'Daily tip',
+        'misc.ssh': 'Check for updates',
+        'misc.YouShallNotPass_Ankimon_News': 'Hide news at startup',
+        'misc.developer_mode': 'Developer mode',
+        'misc.discord_rich_presence': 'Discord activity',
+        'misc.discord_rich_presence_text': 'Activity text',
+        'trainer.xp_share_mode': 'XP Share',
+        'battle.cards_per_round': 'Cards per round',
+        'battle.review_based_damage': 'Review-based damage',
+        'battle.ignore_learning_cards': 'Ignore learning grades',
+        'battle.heal_on_swap': 'Heal on switch',
+        'battle.hp_regeneration': 'HP recovery',
+        'controls.allow_to_choose_moves': 'Choose moves',
+        'misc.remove_level_cap': 'Remove level cap',
+        'battle.automatic_battle': 'When a wild Pokémon faints',
+        'battle.auto_catch_scope': 'Count as collected',
+        'battle.team_level_gap': 'Team level gap',
+        'battle.auto_catch_wishlist': 'Catch wishlist',
+        '__chips__always_catch_tiers': 'Always catch',
+        'evolution.friendship_time_enabled': 'Friendship evolutions',
+        'evolution.count_missed_move_uses': 'Count missed moves',
+        'evolution.timezone_auto': 'Use device time zone',
+        'evolution.timezone_offset': 'UTC offset',
+        'controls.defeat_key': 'Flee or defeat',
+        'controls.catch_key': 'Items or catch',
+        'controls.team_cycle_key': 'Next teammate',
+        'controls.key_for_opening_closing_ankimon': 'Open or close Ankimon',
+        'gui.team_deck_view': 'Team on deck overview',
+        'gui.animate_time': 'Hit animation',
+        'gui.gif_in_collection': 'Animated sprites',
+        'gui.show_sprites_across_ankimon': 'Show sprites',
+        'gui.show_mainpkmn_in_reviewer': 'Battle layout',
+        'gui.hud_hidden_on_startup': 'Start with HUD hidden',
+        'controls.pokemon_buttons': 'Action buttons',
+        'controls.shortcut_labels': 'Shortcut labels',
+        'gui.review_hp_bar_thickness': 'HP bar thickness',
+        'gui.reviewer_image_gif': 'Animated Pokémon',
+        'gui.view_main_front': 'Face forward',
+        'gui.xp_bar_location': 'XP bar',
+        'gui.show_reviewer_popups': 'Review pop-ups',
+        'gui.battle_log_position': 'Battle log',
+        'gui.show_missed_and_blocked_attacks': 'Missed and blocked attacks',
+        'gui.reviewer_text_message_box_time': 'Message duration',
+        'gui.pop_up_dialog_message_on_defeat': 'Defeat alert',
+        'gui.pop_up_dialog_message_on_encounter': 'Rare encounter alert',
+        'gui.pop_up_dialog_message_on_item': 'Item alert',
+        '__chips__hud_element_toggles': 'Visible elements',
+        'audio.sound_effects': 'Sound effects',
+        'audio.sounds': 'Pokémon cries',
+        'audio.battle_sounds': 'Battle cries',
+        'battle.daily_average': 'Daily review goal',
+        'battle.card_max_time': 'Answer time goal',
+        'trainer.cash_reward_amount': 'Cash per reward',
+        'trainer.cash_reward_interval': 'Cards per reward',
+        'misc.active_region': 'Active region',
+        '__chips__enabled_generations': 'Enabled generations',
+        'mobile.enabled': 'Mobile and web reviews',
+        'mobile.resolution_mode': 'Synced battles',
+        'misc.leaderboard': 'Sync leaderboard',
+        'leaderboard.api_key': 'API key',
+    };
+
+    const ICONS = {
+        'General': 'poke-ball',
+        'Battle': 'great-ball',
+        'Styling': 'prism-scale',
+        'HUD and Reviewer': 'scope-lens',
+        'Sound': 'soothe-bell',
+        'Study': 'red-card',
+        'Generations': 'master-ball',
+        'Mobile Reviews': 'elixir',
+        'Leaderboard': 'amulet-coin',
+        'trainer.xp_share_mode': 'exp-share',
+        'battle.cards_per_round': 'red-card',
+        'battle.review_based_damage': 'power-bracer',
+        'battle.ignore_learning_cards': 'expert-belt',
+        'battle.heal_on_swap': 'potion',
+        'battle.hp_regeneration': 'leftovers',
+        'controls.allow_to_choose_moves': 'choice-band',
+        'misc.remove_level_cap': 'lucky-egg',
+        'battle.smart_battle': 'black-belt',
+        'battle.auto_catch_wishlist': 'heart-scale',
+        'evolution.friendship_time_enabled': 'heart-scale',
+        'evolution.timezone_auto': 'dawn-stone',
+        'trainer.cash_reward_amount': 'amulet-coin',
+    };
+
+    const WARNINGS = {
+        'controls.allow_to_choose_moves': 'Half XP',
+        'battle.smart_battle': 'Half XP',
+        'misc.ssh': 'Restart Anki',
+        'controls.key_for_opening_closing_ankimon': 'Restart Anki',
+    };
+
+    // [parent, required value, dependent]. Search keeps the parent reachable.
+    const DEPENDENCIES = [
+        ['battle.automatic_battle', 3, 'battle.auto_catch_scope'],
+        ['battle.smart_battle', true, 'battle.team_level_gap'],
+        ['evolution.timezone_auto', false, 'evolution.timezone_offset'],
+        ['mobile.enabled', true, 'mobile.resolution_mode'],
+    ];
+
+    function menuLabel(setting) {
+        return MENU_LABELS[setting.key] || setting.label;
+    }
+
+    function sectionLabel(group) {
+        if (group === 'HUD and Reviewer') return 'HUD & reviewer';
+        if (group === 'Mobile Reviews') return 'Mobile reviews';
+        return group;
+    }
+
+    function setIcon(image, name) {
+        if (image.dataset.icon === name) return;
+        image.dataset.icon = name;
+        image.onerror = () => image.classList.add('hidden');
+        image.classList.remove('hidden');
+        image.src = '../user_files/sprites/items/' + name + '.png';
+    }
+
+    function button(className, label, click) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = className;
+        btn.textContent = label;
+        btn.addEventListener('click', click);
+        return btn;
+    }
+
+    function pagesFor(group) {
+        const pages = group.subgroups || [];
+        if (!pages.length) return [{label: '', settings: group.settings}];
+        if (!group.settings?.length) return pages;
+        return [{label: 'General', settings: group.settings}, ...pages];
+    }
+
+    // Build the form once per settings payload. Page changes and search only
+    // hide rows, so keyboard focus and unfinished edits stay on their controls.
     function renderAll() {
-        renderGroupJumps();
-        renderContent();
+        const groups = state.data.groups || [];
+        state.settings.clear();
+        state.rows.clear();
+        const jumps = document.getElementById('group-jumps');
+        const select = document.getElementById('section-select');
+        const tabs = document.getElementById('section-tabs');
+        jumps.replaceChildren();
+        select.replaceChildren();
+        tabs.replaceChildren();
+        const content = document.createDocumentFragment();
+        for (const group of groups) {
+            const title = sectionLabel(group.label);
+            const pages = pagesFor(group);
+            const jump = button('group-jump', title, () => openPage(group.label));
+            jump.dataset.group = group.label;
+            const icon = document.createElement('img');
+            icon.alt = '';
+            icon.className = 'icon-item-sprite';
+            setIcon(icon, ICONS[group.label] || 'x-speed');
+            jump.prepend(icon);
+            jumps.appendChild(jump);
+            select.add(new Option(title, group.label));
+            for (const page of pages) {
+                if (pages.length > 1) {
+                    const tab = button('section-tab', page.label, () => openPage(group.label, page.label));
+                    tab.dataset.group = group.label;
+                    tab.dataset.page = page.label;
+                    tabs.appendChild(tab);
+                }
+                const section = document.createElement('section');
+                section.className = 'settings-group';
+                section.dataset.group = group.label;
+                section.dataset.page = page.label;
+                const heading = document.createElement('h3');
+                heading.textContent = [title, page.label].filter(Boolean).join(' / ');
+                section.appendChild(heading);
+                for (const setting of page.settings || []) {
+                    state.settings.set(setting.key, setting);
+                    for (const chip of setting.chips || []) state.settings.set(chip.key, chip);
+                    const row = buildSettingRow(setting);
+                    state.rows.set(setting.key, row);
+                    section.appendChild(row);
+                }
+                content.appendChild(section);
+            }
+        }
+        document.getElementById('settings-content').replaceChildren(content);
         updateHudStylingDependentUi();
+        const group = groups.find(g => g.label === state.activeGroup) || groups[0];
+        state.activeGroup = group?.label;
+        const pages = group ? pagesFor(group) : [];
+        if (!pages.some(p => p.label === state.page)) state.page = pages[0]?.label;
         applySearchFilter();
         updateDirtyUI();
-        // Re-run the spy after render so the active button reflects the
-        // post-render scroll position (in case the DOM rebuild moved things
-        // around).
-        updateActiveSection();
-    }
-
-    function renderGroupJumps() {
-        const container = document.getElementById('group-jumps');
-        // Build into a fragment then swap atomically to avoid a brief
-        // empty-state on every save refresh.
-        const frag = document.createDocumentFragment();
-        (state.data.groups || []).forEach((g) => {
-            const btn = document.createElement('button');
-            btn.className = 'group-jump';
-            btn.dataset.group = g.label;
-            const label = document.createElement('span');
-            label.textContent = g.label;
-            const count = document.createElement('span');
-            count.className = 'group-jump-count';
-            count.textContent = countSettings(g);
-            btn.appendChild(label);
-            btn.appendChild(count);
-            btn.addEventListener('click', () => scrollToGroup(g.label));
-            frag.appendChild(btn);
-        });
-        container.replaceChildren(frag);
-    }
-
-    function countSettings(group) {
-        let n = (group.settings || []).length;
-        (group.subgroups || []).forEach((s) => { n += (s.settings || []).length; });
-        return n;
-    }
-
-    function renderContent() {
-        const root = document.getElementById('settings-content');
-        // Build the whole settings tree into a fragment off-DOM, then swap
-        // it in atomically. Without this, every save → re-fetch cycle
-        // flashes an empty form area while ~60 rows rebuild sequentially.
-        const frag = document.createDocumentFragment();
-        (state.data.groups || []).forEach((group) => {
-            const groupEl = document.createElement('section');
-            groupEl.className = 'settings-group';
-            groupEl.dataset.group = group.label;
-
-            const header = document.createElement('div');
-            header.className = 'settings-group-header';
-            const title = document.createElement('h2');
-            title.className = 'settings-group-title';
-            title.textContent = group.label;
-            const count = document.createElement('span');
-            count.className = 'settings-group-count';
-            count.textContent = countSettings(group) + ' settings';
-            header.appendChild(title);
-            header.appendChild(count);
-            groupEl.appendChild(header);
-
-            (group.settings || []).forEach((s) => {
-                groupEl.appendChild(buildSettingRow(s));
-            });
-
-            (group.subgroups || []).forEach((sub) => {
-                const subEl = document.createElement('div');
-                subEl.className = 'settings-subgroup';
-                subEl.dataset.subgroup = sub.label;
-                const subTitle = document.createElement('div');
-                subTitle.className = 'settings-subgroup-title';
-                subTitle.textContent = sub.label;
-                subEl.appendChild(subTitle);
-                (sub.settings || []).forEach((s) => {
-                    subEl.appendChild(buildSettingRow(s));
-                });
-                groupEl.appendChild(subEl);
-            });
-
-            frag.appendChild(groupEl);
-        });
-        root.replaceChildren(frag);
     }
 
     function buildSettingRow(setting) {
         const row = document.createElement('div');
         row.className = 'setting-row';
         row.dataset.key = setting.key;
-        row.dataset.label = (setting.label || '').toLowerCase();
-        row.dataset.desc = [setting.description, ...(setting.options || []).map(o => o.label)]
-            .join(' ').toLowerCase();
-
-        // Info column
+        row.classList.toggle('wide', ['chips', 'wishlist'].includes(setting.type));
+        if (setting.options?.some(o => (o.menu_label || o.label).length > 10)) row.classList.add('long-choice');
         const info = document.createElement('div');
         info.className = 'setting-info';
-        const label = document.createElement('span');
-        label.className = 'setting-label';
-        label.textContent = setting.label;
+        const label = button('setting-label', menuLabel(setting), () => selectRow(row));
+        label.setAttribute('aria-controls', 'setting-help');
         info.appendChild(label);
-        // Config key only surfaces in dev mode — irrelevant noise otherwise.
-        if (state.data && state.data.dev_mode) {
+        if (WARNINGS[setting.key]) {
+            const warning = document.createElement('span');
+            warning.className = 'setting-warning';
+            warning.textContent = WARNINGS[setting.key];
+            info.appendChild(warning);
+        }
+        if (state.data.dev_mode) {
             const key = document.createElement('span');
             key.className = 'setting-key';
             key.textContent = setting.key;
             info.appendChild(key);
         }
-        if (setting.description) {
-            const desc = document.createElement('div');
-            desc.className = 'setting-description';
-            desc.innerHTML = setting.description;
-            info.appendChild(desc);
-        }
-        row.appendChild(info);
-
-        // Control column
         const control = document.createElement('div');
         control.className = 'setting-control';
         control.appendChild(buildControl(setting));
-        row.appendChild(control);
-
-        if (setting.note && setting.note.html) {
-            row.appendChild(buildSettingNote(setting.note));
-        }
-
+        const input = control.querySelector('input');
+        if (input) input.setAttribute('aria-label', menuLabel(setting));
+        row.append(info, control);
+        if (setting.note?.html) row.appendChild(buildSettingNote(setting.note));
+        row.dataset.search = normalize([
+            menuLabel(setting), setting.label, setting.description, WARNINGS[setting.key],
+            state.data.dev_mode ? setting.key : '',
+            ...(setting.options || []).map(o => [o.label, o.menu_label, o.description].join(' ')),
+            ...(setting.chips || []).map(c => c.label),
+        ].join(' '));
         return row;
     }
 
     function buildControl(setting) {
+        if (setting.key === 'battle.cards_per_round') return buildNumberInput(setting);
         switch (setting.type) {
+            case 'range':
+                return buildVolume(setting);
             case 'boolean':
                 return buildToggle(setting);
             case 'select':
@@ -237,7 +352,6 @@
         input.addEventListener('input', () => {
             setEdit(setting.key, input.value);
             updateDirtyUI();
-            markRowDirty(setting.key);
         });
         return input;
     }
@@ -308,7 +422,6 @@
             setEdit(setting.key, next);
             renderChips();
             updateDirtyUI();
-            markRowDirty(setting.key);
 
             if (activeModalGrid) {
                 renderModalGrid(activeModalGrid);
@@ -323,7 +436,6 @@
                 setEdit(setting.key, next);
                 renderChips();
                 updateDirtyUI();
-                markRowDirty(setting.key);
 
                 if (activeModalGrid) {
                     renderModalGrid(activeModalGrid);
@@ -359,7 +471,6 @@
                     setEdit(setting.key, next);
                     renderChips();
                     updateDirtyUI();
-                    markRowDirty(setting.key);
 
                     if (activeModalGrid) {
                         renderModalGrid(activeModalGrid);
@@ -458,6 +569,7 @@
                 img.className = 'wishlist-suggestion-sprite';
                 img.src = `../user_files/sprites/front_default/${p.id}.png`;
                 img.onerror = () => {
+                    img.onerror = null;
                     img.src = '../user_files/sprites/front_default/0.png';
                 };
 
@@ -543,9 +655,10 @@
 
         chooseBtn.addEventListener('click', openCaughtModal);
 
-        // Close dropdown on outside click
-        document.addEventListener('click', (e) => {
-            if (!searchRow.contains(e.target)) {
+        // Keep the input focused until a suggestion receives its click.
+        dropdown.addEventListener('mousedown', e => e.preventDefault());
+        wrap.addEventListener('focusout', (e) => {
+            if (!searchRow.contains(e.relatedTarget)) {
                 dropdown.classList.add('hidden');
             }
         });
@@ -568,7 +681,9 @@
                 ? state.edits[chip.key] : chip.value;
             if (current && !eventOnly) btn.classList.add('active');
             btn.textContent = chip.label;
+            btn.setAttribute('aria-pressed', String(!!current && !eventOnly));
             if (eventOnly) {
+                btn.setAttribute('aria-disabled', 'true');
                 btn.addEventListener('click', () => {
                     // Restart the flash when clicked repeatedly mid-animation.
                     btn.classList.remove('flash');
@@ -588,19 +703,16 @@
                     return;
                 }
                 const now = !btn.classList.contains('active');
-                // Manually track edits since chips don't go through setEdit's
-                // findSetting() lookup (each chip's "setting" is a sub-entry).
-                if (chip.value === now) {
-                    delete state.edits[chip.key];
-                } else {
-                    state.edits[chip.key] = now;
+                if (HUD_TOGGLE_AUTO_SYNC_KEYS.includes(chip.key)) {
+                    state.explicitHudOverrides.add(chip.key);
                 }
+                setEdit(chip.key, now);
                 btn.classList.toggle('active', now);
+                btn.setAttribute('aria-pressed', String(now));
                 if (chip.key === 'gui.hud_styling') {
                     updateHudStylingDependentUi();
                 }
                 updateDirtyUI();
-                markChipRowDirty(setting.key);
             });
             wrap.appendChild(btn);
         });
@@ -636,84 +748,84 @@
         return row;
     }
 
-    function markChipRowDirty(rowKey) {
-        const row = document.querySelector(`.setting-row[data-key="${cssEscape(rowKey)}"]`);
-        if (!row) return;
-        const anyDirty = Array.from(row.querySelectorAll('.setting-chip')).some((c) =>
-            Object.prototype.hasOwnProperty.call(state.edits, c.dataset.key));
-        row.classList.toggle('dirty', anyDirty);
-    }
-
-    function buildToggle(setting) {
+    function stepper(setting, control, step) {
         const wrap = document.createElement('div');
-        wrap.className = 'setting-toggle';
-        const current = currentValue(setting);
-        ['Enabled', 'Disabled'].forEach((label, i) => {
-            const isOn = (i === 0 && current) || (i === 1 && !current);
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'setting-toggle-option' + (isOn ? ' active' : '') + (i === 1 ? ' off' : '');
-            btn.textContent = label;
-            btn.addEventListener('click', () => {
-                const nextValue = i === 0;
-                if (setting.key === 'gui.show_sprites_across_ankimon') {
-                    // A new master-toggle action starts a new sync transaction.
-                    // HUD choices only count as overrides when the user reselects
-                    // them after this automatic synchronization.
-                    state.explicitHudOverrides.clear();
-                    setEdit(setting.key, nextValue);
-                    syncHudTogglesForSpriteVisibility();
-                    HUD_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
-                } else if (setting.key === 'gui.gif_in_collection') {
-                    state.explicitGifOverrides.clear();
-                    setEdit(setting.key, nextValue);
-                    syncGifTogglesForGifVisibility();
-                    GIF_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
-                } else {
-                    if (HUD_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
-                        state.explicitHudOverrides.add(setting.key);
-                    }
-                    if (GIF_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
-                        state.explicitGifOverrides.add(setting.key);
-                    }
-                    setEdit(setting.key, nextValue);
-                }
-                updateToggleButtons(wrap, setting.key);
-                if (setting.key === 'gui.hud_styling') {
-                    updateHudStylingDependentUi();
-                }
-                updateDirtyUI();
-                markRowDirty(setting.key);
-            });
-            wrap.appendChild(btn);
-        });
+        wrap.className = 'setting-stepper';
+        for (const direction of [-1, 1]) {
+            const action = direction < 0 ? 'Previous' : 'Next';
+            const arrow = button('step-' + action.toLowerCase(), '', () => step(direction));
+            arrow.setAttribute('aria-label', action + ' value for ' + menuLabel(setting));
+            // The value itself is a single tab stop. Left/right do the same
+            // work as the two pointer targets.
+            arrow.tabIndex = -1;
+            wrap.appendChild(arrow);
+            if (direction < 0) wrap.appendChild(control);
+        }
         return wrap;
     }
 
-    /**
-     * Repaints whichever control currently renders `key` after its value was
-     * changed programmatically. Every HUD element ships as a `.setting-chip`
-     * inside one shared chip row rather than as its own boolean row, so a
-     * `.setting-row`-only lookup would silently refresh nothing; the toggle
-     * branch keeps working if a key is ever promoted to a row of its own.
-     */
-    function refreshBooleanControl(key) {
-        const value = !!getSettingValue(key);
-        const selector = cssEscape(key);
-        document.querySelectorAll(`.setting-chip[data-key="${selector}"]`)
-            .forEach((chip) => chip.classList.toggle('active', value));
-        document.querySelectorAll(`.setting-row[data-key="${selector}"] .setting-toggle`)
-            .forEach((toggle) => updateToggleButtons(toggle, key));
+    function buildToggle(setting) {
+        const toggle = button('setting-toggle', '', () => {
+            const nextValue = !getSettingValue(setting.key);
+            setEdit(setting.key, nextValue);
+            if (setting.key === 'gui.show_sprites_across_ankimon') {
+                state.explicitHudOverrides.clear();
+                syncHudTogglesForSpriteVisibility();
+                HUD_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
+            } else if (setting.key === 'gui.gif_in_collection') {
+                state.explicitGifOverrides.clear();
+                syncGifTogglesForGifVisibility();
+                GIF_TOGGLE_AUTO_SYNC_KEYS.forEach(refreshBooleanControl);
+            } else {
+                if (HUD_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
+                    state.explicitHudOverrides.add(setting.key);
+                }
+                if (GIF_TOGGLE_AUTO_SYNC_KEYS.includes(setting.key)) {
+                    state.explicitGifOverrides.add(setting.key);
+                }
+            }
+            paintToggle(toggle, nextValue);
+            afterChoice(setting);
+        });
+        toggle.setAttribute('role', 'switch');
+        toggle.setAttribute('aria-label', menuLabel(setting));
+        paintToggle(toggle, currentValue(setting));
+        return stepper(setting, toggle, () => toggle.click());
     }
 
-    function updateToggleButtons(wrap, key) {
-        const value = getSettingValue(key);
-        const btns = wrap.querySelectorAll('.setting-toggle-option');
-        btns.forEach((btn, idx) => {
-            const isOn = (idx === 0 && value) || (idx === 1 && !value);
-            btn.classList.toggle('active', isOn);
-            btn.classList.toggle('off', idx === 1);
-        });
+    function paintToggle(toggle, value) {
+        toggle.setAttribute('aria-checked', String(value));
+        toggle.textContent = value ? 'On' : 'Off';
+    }
+
+    function afterChoice(setting) {
+        const dependency = DEPENDENCIES.find(([parent]) => parent === setting.key);
+        if (dependency) {
+            const [, required, child] = dependency;
+            // Keep valid edits. Don't trap an unfinished number in a field
+            // the user just disabled and can no longer reach.
+            const invalid = state.rows.get(child)?.querySelector('[aria-invalid="true"]');
+            if (invalid && currentValue(setting) !== required) {
+                delete state.edits[child];
+                invalid.value = getSettingValue(child);
+                invalid.removeAttribute('aria-invalid');
+            }
+            applySearchFilter();
+        }
+        const row = state.rows.get(setting.key);
+        if (!row.classList.contains('hidden')) selectRow(row);
+        updateDirtyUI();
+    }
+
+    function refreshBooleanControl(key) {
+        const value = !!getSettingValue(key);
+        const chip = document.querySelector(`.setting-chip[data-key="${key}"]`);
+        if (chip) {
+            chip.classList.toggle('active', value);
+            chip.setAttribute('aria-pressed', String(value));
+        }
+        const toggle = state.rows.get(key)?.querySelector('.setting-toggle');
+        if (toggle) paintToggle(toggle, value);
     }
 
     function syncHudTogglesForSpriteVisibility() {
@@ -743,46 +855,73 @@
     }
 
     function buildSelect(setting) {
-        const sel = document.createElement('select');
-        sel.className = 'setting-select';
-        sel.setAttribute('aria-label', setting.label);
+        const select = document.createElement('select');
+        select.className = 'setting-select';
+        select.setAttribute('aria-label', menuLabel(setting));
         const current = currentValue(setting);
-        (setting.options || []).forEach((opt) => {
-            const o = document.createElement('option');
-            o.value = (opt.value === null || opt.value === undefined) ? '__null__' : String(opt.value);
-            o.textContent = opt.label;
-            if (opt.value === current) o.selected = true;
-            sel.appendChild(o);
+        const options = setting.options || [];
+        for (const option of options) {
+            const value = option.value == null ? '__null__' : String(option.value);
+            const selected = String(option.value) === String(current);
+            select.add(new Option(option.menu_label || option.label, value, false, selected));
+        }
+        // A custom or newer saved value must never look like the first option.
+        if (!options.some(o => String(o.value) === String(current))) {
+            select.add(new Option(String(current ?? 'Unknown'), '', false, true));
+            select.lastElementChild.disabled = true;
+        }
+        select.addEventListener('change', () => {
+            const option = options[select.selectedIndex];
+            if (!option) return;
+            const value = String(option.value) === String(setting.value) ? setting.value : option.value;
+            setEdit(setting.key, value);
+            afterChoice(setting);
         });
-        sel.addEventListener('change', () => {
-            if (sel.selectedIndex < 0) return;
-            // Preserve the schema value (including numeric battle modes and null regions).
-            setEdit(setting.key, setting.options[sel.selectedIndex].value);
-            if (setting.key === 'battle.automatic_battle') applySearchFilter();
+        if (options.length > 4) return select;
+        return stepper(setting, select, direction => {
+            const index = select.selectedIndex;
+            const start = index >= options.length && direction > 0 ? -1 : index;
+            select.selectedIndex = (start + direction + options.length) % options.length;
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+    }
+
+    function buildVolume(setting) {
+        const wrap = document.createElement('div');
+        wrap.className = 'volume-control';
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = 0;
+        slider.max = 100;
+        slider.value = Math.round(currentValue(setting) * 100);
+        const output = document.createElement('output');
+        output.textContent = slider.value + '%';
+        slider.addEventListener('input', () => {
+            output.textContent = slider.value + '%';
+            setEdit(setting.key, Number(slider.value) / 100);
             updateDirtyUI();
-            markRowDirty(setting.key);
         });
-        return sel;
+        wrap.append(slider, output);
+        return wrap;
     }
 
     function buildNumberInput(setting) {
         const input = document.createElement('input');
-        input.type = 'text';  // text so range strings like "1-3" work too
+        const cards = setting.key === 'battle.cards_per_round';
+        const decimal = setting.type === 'float' || setting.key === 'evolution.timezone_offset';
+        input.type = 'text';  // Also accepts ranges such as 1-3.
         input.className = 'setting-input numeric';
         input.value = currentValue(setting);
         input.addEventListener('input', () => {
-            const raw = input.value.trim();
-            // Allow ranges for cards_per_round; otherwise coerce to number.
-            if (setting.key === 'battle.cards_per_round' && raw.includes('-')) {
-                setEdit(setting.key, raw);
-            } else if (raw === '') {
-                setEdit(setting.key, raw);
-            } else {
-                const n = Number(raw);
-                setEdit(setting.key, Number.isFinite(n) ? n : raw);
-            }
+            const text = input.value.trim();
+            const raw = cards ? text.replace(/\s*[-–]\s*/g, '-') : text;
+            const valid = cards
+                ? /^[1-9]\d*(-[1-9]\d*)?$/.test(raw)
+                : raw !== '' && (decimal ? Number.isFinite(Number(raw)) : Number.isInteger(Number(raw)));
+            input.setAttribute('aria-invalid', String(!valid));
+            const value = valid && !(cards && raw.includes('-')) ? Number(raw) : raw;
+            setEdit(setting.key, value);
             updateDirtyUI();
-            markRowDirty(setting.key);
         });
         return input;
     }
@@ -795,7 +934,6 @@
         input.addEventListener('input', () => {
             setEdit(setting.key, input.value);
             updateDirtyUI();
-            markRowDirty(setting.key);
         });
         return input;
     }
@@ -809,7 +947,7 @@
 
     // ---------- Edit tracking ----------
     function setEdit(key, value) {
-        const original = findSetting(key);
+        const original = state.settings.get(key);
         if (!original) return;
         if (deepEqual(original.value, value)) {
             delete state.edits[key];
@@ -818,35 +956,11 @@
         }
     }
 
-    function findSetting(key) {
-        for (const g of (state.data.groups || [])) {
-            for (const s of (g.settings || [])) {
-                if (s.key === key) return s;
-                if (s.type === 'chips') {
-                    for (const chip of (s.chips || [])) {
-                        if (chip.key === key) return chip;
-                    }
-                }
-            }
-            for (const sub of (g.subgroups || [])) {
-                for (const s of (sub.settings || [])) {
-                    if (s.key === key) return s;
-                    if (s.type === 'chips') {
-                        for (const chip of (s.chips || [])) {
-                            if (chip.key === key) return chip;
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
     function getSettingValue(key) {
         if (Object.prototype.hasOwnProperty.call(state.edits, key)) {
             return state.edits[key];
         }
-        const setting = findSetting(key);
+        const setting = state.settings.get(key);
         return setting ? setting.value : undefined;
     }
 
@@ -874,12 +988,8 @@
             capturedStateToggle.textContent = stylingEnabled
                 ? 'Pokéball Icon'
                 : 'Captured State';
-            const row = capturedStateToggle.closest('.setting-row');
-            if (row) {
-                row.dataset.label = Array.from(
-                    row.querySelectorAll('.setting-chip')
-                ).map((chip) => chip.textContent.toLowerCase()).join(' ');
-            }
+            // Both names should find the same row after Styling changes.
+            capturedStateToggle.closest('.setting-row').dataset.alias = 'captured state';
         }
     }
 
@@ -889,77 +999,101 @@
         return JSON.stringify(a) === JSON.stringify(b);
     }
 
-    function markRowDirty(key) {
-        document.querySelectorAll('.setting-row').forEach((row) => {
-            if (row.dataset.key !== key) return;
-            row.classList.toggle('dirty',
-                Object.prototype.hasOwnProperty.call(state.edits, key));
-        });
-    }
-
     function updateDirtyUI() {
         const n = Object.keys(state.edits).length;
-        const dirty = n > 0;
-        const saveBtn = document.getElementById('save-btn');
-        const discardBtn = document.getElementById('discard-btn');
-        const pill = document.getElementById('dirty-count');
-        const status = document.getElementById('save-status');
-        saveBtn.disabled = !dirty;
-        saveBtn.classList.toggle('dirty', dirty);
-        discardBtn.classList.toggle('hidden', !dirty);
-        if (dirty) {
-            pill.classList.remove('hidden');
-            pill.textContent = n;
-            status.textContent = n + ' unsaved';
-            status.style.color = 'var(--accent-gold)';
-        } else {
-            pill.classList.add('hidden');
-            status.textContent = 'All saved';
-            status.style.color = 'var(--accent-green)';
+        const save = document.getElementById('save-btn');
+        save.disabled = n === 0;
+        save.textContent = n ? 'Save (' + n + ')' : 'Save changes';
+        document.getElementById('discard-btn').classList.toggle('hidden', !n);
+        document.getElementById('save-status').textContent = n ? n + ' unsaved' : 'All saved';
+        for (const [key, row] of state.rows) {
+            const setting = state.settings.get(key);
+            const changed = key in state.edits || setting.chips?.some(c => c.key in state.edits);
+            row.classList.toggle('dirty', !!changed);
         }
-        // Sync the row-level dirty markers (in case render rebuilt them).
-        // Chip rows key their edits under each chip's sub-key, not the row's
-        // group key, so fall back to scanning the row's chips for those.
-        document.querySelectorAll('.setting-row').forEach((row) => {
-            let rowDirty = Object.prototype.hasOwnProperty.call(state.edits, row.dataset.key);
-            if (!rowDirty) {
-                rowDirty = Array.from(row.querySelectorAll('.setting-chip')).some((c) =>
-                    Object.prototype.hasOwnProperty.call(state.edits, c.dataset.key));
-            }
-            row.classList.toggle('dirty', rowDirty);
-        });
     }
 
-    // ---------- Search ----------
-    function applySearchFilter() {
-        const q = state.search;
-        const catchUncollected = getSettingValue('battle.automatic_battle') === 3;
-        const matches = row => !q || row.dataset.label.includes(q) || row.dataset.desc.includes(q);
-        // Searching either setting should leave the mode selector accessible.
-        const battleMatch = Array.from(document.querySelectorAll(
-            '.setting-row[data-key="battle.automatic_battle"], .setting-row[data-key="battle.auto_catch_scope"]'
-        )).some(matches);
-        const empty = document.getElementById('settings-empty');
-        let visible = 0;
-        document.querySelectorAll('.settings-group').forEach((groupEl) => {
-            let groupVisible = 0;
-            groupEl.querySelectorAll('.setting-row').forEach((row) => {
-                let hit = matches(row);
-                if (row.dataset.key === 'battle.automatic_battle') hit = battleMatch;
-                if (row.dataset.key === 'battle.auto_catch_scope') hit = battleMatch && catchUncollected;
-                row.classList.toggle('hidden', !hit);
-                if (hit) groupVisible++;
-            });
-            // Hide empty subgroups
-            groupEl.querySelectorAll('.settings-subgroup').forEach((sub) => {
-                const anyHit = Array.from(sub.querySelectorAll('.setting-row'))
-                    .some((r) => !r.classList.contains('hidden'));
-                sub.classList.toggle('hidden', !anyHit);
-            });
-            groupEl.classList.toggle('hidden', groupVisible === 0);
-            visible += groupVisible;
+    function selectRow(row) {
+        const previous = state.rows.get(state.activeKey);
+        if (previous !== row) previous?.classList.remove('current');
+        state.activeKey = row?.dataset.key;
+        const help = document.getElementById('setting-help');
+        help.classList.toggle('hidden', !row);
+        if (!row) return;
+        row.classList.add('current');
+        const setting = state.settings.get(state.activeKey);
+        const value = currentValue(setting);
+        const option = setting.options?.find(o => String(o.value) === String(value));
+        const description = option?.description || setting.description || menuLabel(setting);
+        const [main, detail = ''] = description.split('\n');
+        document.getElementById('help-text').textContent = main;
+        document.getElementById('help-detail').textContent = detail;
+        const group = row.closest('.settings-group').dataset.group;
+        setIcon(help.querySelector('img'), ICONS[setting.key] || ICONS[group] || 'x-speed');
+    }
+
+    function openPage(group, page) {
+        const target = state.data.groups.find(g => g.label === group);
+        if (!target) return;
+        state.activeGroup = group;
+        state.page = page ?? pagesFor(target)[0].label;
+        setSearch('');
+    }
+
+    function normalize(text) {
+        return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_.]/g, ' ');
+    }
+
+    function setSearch(text) {
+        const input = document.getElementById('settings-search');
+        if (input.value !== text) input.value = text;
+        state.search = normalize(text.trim());
+        document.getElementById('clear-search').classList.toggle('hidden', !text);
+        applySearchFilter(true);
+        document.querySelector('.content-scroll').scrollTop = 0;
+    }
+
+    function applySearchFilter(resetSelection = false) {
+        const search = state.search;
+        const group = state.activeGroup;
+        document.getElementById('section-title').textContent = search ? 'Search results' : sectionLabel(group);
+        document.getElementById('section-select').value = group;
+        document.querySelectorAll('.group-jump').forEach(btn => {
+            btn.setAttribute('aria-current', String(!search && btn.dataset.group === group));
         });
-        empty.classList.toggle('hidden', visible > 0);
+        document.querySelectorAll('.section-tab').forEach(tab => {
+            tab.classList.toggle('hidden', !!search || tab.dataset.group !== group);
+            tab.setAttribute('aria-current', String(tab.dataset.page === state.page));
+        });
+
+        const hits = new Set();
+        const words = search.split(/\s+/);
+        for (const [key, row] of state.rows) {
+            const section = row.closest('.settings-group');
+            const {group: name, page} = section.dataset;
+            const onPage = name === group && page === state.page;
+            const terms = [row.dataset.search, row.dataset.alias, normalize(name + ' ' + page)].join(' ');
+            if (search ? words.every(word => terms.includes(word)) : onPage) hits.add(key);
+        }
+        for (const [parent, required, child] of DEPENDENCIES) {
+            if (!state.rows.has(parent)) continue;
+            if (hits.has(child)) hits.add(parent);
+            if (getSettingValue(parent) !== required) hits.delete(child);
+            else if (hits.has(parent) && state.rows.has(child)) hits.add(child);
+        }
+        for (const [key, row] of state.rows) {
+            row.classList.toggle('hidden', !hits.has(key));
+        }
+        document.querySelectorAll('.settings-group').forEach(section => {
+            section.classList.toggle('hidden', !section.querySelector('.setting-row:not(.hidden)'));
+            section.querySelector('h3').classList.toggle('hidden', !search);
+        });
+        document.getElementById('settings-empty').classList.toggle('hidden', hits.size > 0);
+        // Use document order even if a matching child added its parent later.
+        const active = !resetSelection && hits.has(state.activeKey)
+            ? state.rows.get(state.activeKey)
+            : document.querySelector('.setting-row:not(.hidden)');
+        selectRow(active);
     }
 
     // ---------- Save ----------
@@ -968,6 +1102,20 @@
         // callers like the unsaved-changes guard can chain navigation.
         const done = typeof onDone === 'function' ? onDone : null;
         if (!bridge) { if (done) done(); return; }
+        const invalid = document.querySelector('.setting-input[aria-invalid="true"]');
+        if (invalid) {
+            // An unfinished edit can be on another tab or outside the search.
+            const {group, page} = invalid.closest('.settings-group').dataset;
+            openPage(group, page);
+            invalid.focus();
+            const row = invalid.closest('.setting-row');
+            selectRow(row);
+            const key = row.dataset.key;
+            showToast(key === 'battle.cards_per_round'
+                ? 'Enter a number or range, like 2 or 1-3.'
+                : 'Check the number for ' + menuLabel(state.settings.get(key)) + '.', true);
+            return;
+        }
         const edits = {...state.edits};
         if (Object.keys(edits).length === 0) { if (done) done(); return; }
         const payload = {
@@ -982,12 +1130,12 @@
             if (!result) { if (done) done(); return; }
             if (result.ok) {
                 const adj = (result.adjustments || []).join('\n');
-                const msg = adj ? result.message + '\n' + adj : result.message;
-                showToast(msg);
+                if (adj) showToast(result.message + '\n' + adj);
                 // Re-fetch fresh data so the UI reflects what was actually
                 // persisted (including any clamping).
                 bridge.getSettings(function (fresh) {
                     if (fresh) window.initializeSettings(fresh);
+                    if (!adj) confirmAction('Saved');
                     if (done) done();
                 });
             } else {
@@ -1059,6 +1207,7 @@
         discardBtn.addEventListener('click', () => {
             state.edits = {};
             state.explicitHudOverrides.clear();
+            state.explicitGifOverrides.clear();
             renderAll();
             close();
             proceed();
@@ -1089,8 +1238,21 @@
         if (Object.keys(state.edits).length === 0) return;
         state.edits = {};
         state.explicitHudOverrides.clear();
+        state.explicitGifOverrides.clear();
         renderAll();
-        showToast('Changes discarded');
+        confirmAction('Discarded');
+    }
+
+    // A routine confirmation should never cover the selected setting or its help.
+    function confirmAction(message) {
+        const save = document.getElementById('save-btn');
+        if (!save.disabled) return;
+        document.getElementById('toast').classList.remove('visible');
+        save.textContent = message;
+        clearTimeout(save._timer);
+        save._timer = setTimeout(() => {
+            if (save.disabled) save.textContent = 'Save changes';
+        }, 1800);
     }
 
     function showToast(message, isError, isHudBarsNotice) {
@@ -1104,136 +1266,85 @@
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
 
-    // ---------- Scroll spy / jumps ----------
-    //
-    // Approach (after several iterations):
-    // 1. Clicking a section in the sidebar SETS the active state directly
-    //    and suppresses the scroll-spy for 1.5s. This means the user's
-    //    explicit choice wins even when the scroll lands at max (e.g.
-    //    Generations near the bottom of a short page).
-    // 2. Otherwise the spy runs on scroll. The active section is the LAST
-    //    one whose top has crossed a reading line near the top of the
-    //    scroller — the classic "where am I" check.
-    // 3. When the user is at max scroll AND later sections couldn't reach
-    //    the line, fall back to whichever section's top is closest to
-    //    (just below) the line. That's how Study/Generations become
-    //    select-able via manual scrolling on short content.
-
-    let suppressSpyUntil = 0;
-    const READING_LINE_PX = 80;
-
-    function setActiveButton(label) {
-        if (label === state.activeGroup) return;
-        state.activeGroup = label;
-        document.querySelectorAll('.group-jump').forEach((b) => {
-            b.classList.toggle('active', b.dataset.group === label);
-        });
-    }
-
-    function scrollToGroup(label) {
-        const el = document.querySelector(`.settings-group[data-group="${cssEscape(label)}"]`);
-        const scroller = document.querySelector('.content-scroll');
-        if (!el || !scroller) return;
-        const elTop = el.getBoundingClientRect().top;
-        const scrollerTop = scroller.getBoundingClientRect().top;
-        const offsetWithinScroller = elTop - scrollerTop + scroller.scrollTop;
-        // 32px breathing room so the section header sits comfortably
-        // below the top-bar instead of butting up against it.
-        const target = Math.max(0, offsetWithinScroller - 32);
-        scroller.scrollTo({top: target, behavior: 'smooth'});
-        flashSection(el);
-        // Win against the spy: the user's click wins even if the resulting
-        // scroll position would normally activate a different section.
-        setActiveButton(label);
-        suppressSpyUntil = Date.now() + 1500;
-    }
-
-    function flashSection(el) {
-        // Brief tint so the user sees the jump landed on the right section.
-        // Re-trigger the animation if the class is already present
-        // (consecutive clicks on the same nav item).
-        el.classList.remove('flash-highlight');
-        // Force reflow so the animation restarts on re-add.
-        void el.offsetWidth;
-        el.classList.add('flash-highlight');
-    }
-
-    function cssEscape(s) {
-        return s.replace(/"/g, '\\"');
-    }
-
-    function updateActiveSection() {
-        if (Date.now() < suppressSpyUntil) return;
-        const scroller = document.querySelector('.content-scroll');
-        if (!scroller) return;
-        const sRect = scroller.getBoundingClientRect();
-        const sections = Array.from(document.querySelectorAll('.settings-group'))
-            .filter((g) => !g.classList.contains('hidden'));
-        if (!sections.length) return;
-
-        const readingLine = sRect.top + READING_LINE_PX;
-
-        // Primary: last section whose top has crossed the reading line.
-        let active = null;
-        sections.forEach((g) => {
-            if (g.getBoundingClientRect().top <= readingLine + 4) active = g;
-        });
-
-        // Fallback when we're at max scroll: short later sections that
-        // couldn't physically be scrolled past the line still need to be
-        // select-able. Pick whichever section's top is closest to (just
-        // below) the line.
-        const atMax = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 4;
-        if (atMax) {
-            let nearestBelow = null;
-            let nearestDist = Infinity;
-            sections.forEach((g) => {
-                const dist = g.getBoundingClientRect().top - readingLine;
-                if (dist > 0 && dist < nearestDist) {
-                    nearestDist = dist;
-                    nearestBelow = g;
-                }
-            });
-            if (nearestBelow) active = nearestBelow;
+    // Arrow navigation is local to Settings. Text fields, sliders, long
+    // dropdowns and open dialogs keep their own editing/navigation keys.
+    function onKeyDown(event) {
+        if (event.defaultPrevented || event.isComposing || !state.data
+            || document.querySelector('.wishlist-modal-backdrop')
+            || !document.getElementById('nav-menu').classList.contains('hidden')) return;
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            onSave();
+            return;
         }
-
-        if (!active) active = sections[0];
-        setActiveButton(active.dataset.group);
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const search = document.getElementById('settings-search');
+        const target = document.activeElement;
+        if (event.key === 'Escape' && state.search && !target.matches('.setting-input, select')) {
+            event.preventDefault();
+            setSearch('');
+            search.focus();
+            return;
+        }
+        if (target.matches('input') && !(target === search && event.key === 'ArrowDown')) return;
+        if (event.key === '/') {
+            event.preventDefault();
+            search.focus();
+            search.select();
+            return;
+        }
+        if (target.matches('select') && !target.closest('.setting-stepper')) return;
+        const focused = target.closest('.setting-row');
+        const row = state.rows.get(state.activeKey);
+        if (!row) return;
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            if (!focused && target !== document.body && target !== search) return;
+            event.preventDefault();
+            const rows = Array.from(document.querySelectorAll('.setting-row:not(.hidden)'));
+            const offset = event.key === 'ArrowUp' ? -1 : 1;
+            const index = target === search ? 0 : (rows.indexOf(row) + offset + rows.length) % rows.length;
+            const next = rows[index];
+            selectRow(next);
+            next.querySelector('.setting-label').focus({preventScroll: true});
+            next.scrollIntoView({block: 'nearest'});
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            if ((!focused && target !== document.body) || target.closest('.setting-chips')) return;
+            const arrow = row.querySelector(event.key === 'ArrowLeft' ? '.step-previous' : '.step-next');
+            if (arrow) {
+                event.preventDefault();
+                if (focused !== row) row.querySelector('.setting-label').focus();
+                arrow.click();
+            }
+        } else if (event.key === 'Enter' && target.matches('.setting-label')) {
+            event.preventDefault();
+            const primary = focused.querySelector('.setting-toggle, select, input, .setting-chip');
+            primary?.focus();
+        }
     }
 
-    // ---------- UI plumbing ----------
     function bindUI() {
         const search = document.getElementById('settings-search');
-        const clear = document.getElementById('clear-search');
-        search.addEventListener('input', () => {
-            state.search = search.value.trim().toLowerCase();
-            clear.classList.toggle('hidden', !state.search);
-            applySearchFilter();
+        search.addEventListener('input', () => setSearch(search.value));
+        document.getElementById('clear-search').addEventListener('click', () => {
+            setSearch('');
+            search.focus();
         });
-        clear.addEventListener('click', () => {
-            search.value = '';
-            state.search = '';
-            clear.classList.add('hidden');
-            applySearchFilter();
-        });
-
+        document.getElementById('section-select').addEventListener('change', e => openPage(e.target.value));
         document.getElementById('save-btn').addEventListener('click', () => onSave());
         document.getElementById('discard-btn').addEventListener('click', onDiscard);
-        // Let the shared nav switcher consult us before leaving with unsaved edits.
         window.navBeforeLeave = guardUnsavedNavigation;
 
-        const scroller = document.querySelector('.content-scroll');
-        if (scroller) scroller.addEventListener('scroll', updateActiveSection);
-
-        document.addEventListener('keydown', (e) => {
-            if (e.key === '/' && document.activeElement !== search) {
-                e.preventDefault();
-                search.focus();
-            } else if ((e.metaKey || e.ctrlKey) && e.key === 's') {
-                e.preventDefault();
-                onSave();
-            }
+        const list = document.getElementById('settings-content');
+        const highlight = e => {
+            const row = e.target.closest('.setting-row');
+            if (row && row.dataset.key !== state.activeKey) selectRow(row);
+        };
+        list.addEventListener('focusin', highlight);
+        list.addEventListener('pointerdown', highlight);
+        list.addEventListener('pointermove', e => {
+            if (e.pointerType === 'mouse' && !e.buttons) highlight(e);
         });
+        document.addEventListener('keydown', onKeyDown);
     }
 
     document.addEventListener('DOMContentLoaded', () => {

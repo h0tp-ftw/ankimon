@@ -99,6 +99,68 @@ def _wait_for_saved(page):
     )
 
 
+def _check_settings_menu(page, settings):
+    """Check the cursor, contextual help and edits across tabs and searches."""
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const find = selector => document.querySelector(selector);
+            const current = () => {
+                const rows = document.querySelectorAll('.setting-row.current');
+                if (rows.length !== 1 || !rows[0].getClientRects().length) return null;
+                return rows[0].dataset.key;
+            };
+            const press = key => document.activeElement.dispatchEvent(
+                new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+            );
+            find('.group-jump[data-group="Battle"]').click();
+            const first = current();
+            const classic = find('#help-text').textContent;
+            find('.current .setting-label').focus();
+            press('ArrowRight');
+            const oras = find('#help-text').textContent;
+            press('ArrowDown');
+            const second = current();
+            find('.section-tab[data-page="Evolution"]').click();
+            const evolution = current();
+            const search = find('#settings-search');
+            search.value = 'ORAS';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const draft = find('.current select').value;
+            find('#discard-btn').click();
+            const restored = find('.current select').value;
+            const clean = find('#save-btn').disabled;
+            find('.current .step-next').click();
+            find('.group-jump[data-group="Sound"]').click();
+            const volume = find('[data-key="audio.volume"] input[type="range"]');
+            volume.value = '45';
+            volume.dispatchEvent(new Event('input', {bubbles: true}));
+            find('.group-jump[data-group="HUD and Reviewer"]').click();
+            const layout = find('[data-key="gui.show_mainpkmn_in_reviewer"] select');
+            layout.value = '0';
+            layout.dispatchEvent(new Event('change', {bubbles: true}));
+            find('#save-btn').click();
+            return {first, classic, oras, second, evolution, draft, restored, clean};
+        })()
+        """,
+    )
+    assert result and result["first"] == "trainer.xp_share_mode", result
+    assert "50/50" in result["classic"] and "full XP" in result["oras"], result
+    assert result["second"] == "battle.cards_per_round", result
+    assert result["evolution"] == "evolution.friendship_time_enabled", result
+    assert result["draft"] == "oras" and result["restored"] == "classic", result
+    assert result["clean"] and _wait_for_saved(page), result
+    config = settings.load_config()
+    assert config["trainer.xp_share_mode"] == "oras"
+    assert config["audio.volume"] == 0.45, config["audio.volume"]
+    assert config["gui.show_mainpkmn_in_reviewer"] == 0
+    wishlist = _run_javascript(
+        page, "document.querySelector('.wishlist-chips').textContent"
+    )
+    assert "Pikachu (#25)" in wishlist and "Eevee (#133)" in wishlist, wishlist
+
+
 def _check_auto_catch_scope(page, settings):
     """Mode 3 reveals the choice during search and saves alongside the battle log."""
     from Ankimon.singletons import get_settings_window
@@ -321,6 +383,7 @@ def main() -> int:
     original_secret = "webengine-original-api-secret"
     session.services.settings.set("leaderboard.username", "WebEngineUser")
     session.services.settings.set("leaderboard.api_key", original_secret)
+    session.services.settings.set("audio.volume", 1)  # Whole-number legacy value.
 
     window = get_items_window()
     view = window.webview_settings
@@ -488,6 +551,7 @@ def main() -> int:
         "placeholder": "Enter your API key",
     }, cleared_dom
 
+    _check_settings_menu(page, session.services.settings)
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
