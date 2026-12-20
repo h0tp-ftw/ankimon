@@ -115,6 +115,7 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
+from ..functions.item_usage import UNIMPLEMENTED_ABILITY_ITEMS
 from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
 from ..study_day import study_day_key
@@ -2742,6 +2743,8 @@ class AnkimonItemsWeb(QDialog):
             entry["move_pp"] = self._coerce_int(move.get("pp"))
             entry["move_damage_class"] = (move.get("category") or "").title() or None
         else:
+            if name.lower() in UNIMPLEMENTED_ABILITY_ITEMS:
+                entry["use_disabled"] = True
             entry["image_url"] = QUrl.fromLocalFile(
                 str(get_item_sprite_path(name))
             ).toString()
@@ -3184,6 +3187,8 @@ class AnkimonItemsWeb(QDialog):
             return {"ok": False, "message": "Item not found in your bag."}
         if (item.get("owned_quantity") or 0) <= 0:
             return {"ok": False, "message": "You don't own that item."}
+        if item.get("use_disabled"):
+            return {"ok": False, "message": "This item isn't usable yet."}
         if item_name.lower() == "shiny-charm":
             return {
                 "ok": False,

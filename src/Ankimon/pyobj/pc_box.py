@@ -44,6 +44,7 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
+from ..functions.item_usage import BAG_ONLY_ITEMS, UNIMPLEMENTED_ABILITY_ITEMS
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -2722,7 +2723,7 @@ class PokemonPC(QDialog):
             item_data = item.get("data") or {}
             if item_data.get("type") is None:
                 name = item.get("item_name") or item_data.get("item", "")
-                if name and name != "shiny-charm":
+                if name and name.lower() not in BAG_ONLY_ITEMS:
                     items_names.append(name)
 
         items_names = [n for n in items_names if n]  # Remove empty strings
@@ -2965,6 +2966,7 @@ class GiveItemWindow(QDialog):
 
     # Make it a class variable so it can be accessed from other classes
     NOT_YET_IMPLEMENTED_ITEMS = {
+        *UNIMPLEMENTED_ABILITY_ITEMS,
         "focus-sash",
         "focus-band",
         "white-herb",
@@ -2999,25 +3001,15 @@ class GiveItemWindow(QDialog):
 
             item_label = QLabel(format_item_name(item))
             give_button = QPushButton(f"Give {format_item_name(item)}")
-            give_button.clicked.connect(
-                lambda clicked, i=item: self.expanded_give_item_func(i)
-            )
-            if (
-                item in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-                or item.endswith("-berry")
-                or item.endswith("-gem")
+            name = item.lower()
+            if name in self.NOT_YET_IMPLEMENTED_ITEMS or name.endswith(
+                ("-berry", "-gem")
             ):
-                # NOTE (Axil): As time of writing, single use items are not yet implemented.
-                # It seems to me that, actually, they are not even implemented in the Poke-engine. Although
-                # I haven't dug too much.
-                # Therefore, for now, and hopefully as a not too permanent temporary fix, I will prevent the
-                # user from giving out single-use items.
-                give_button.setToolTip("Single use held items are not yet implemented.")
+                give_button.setToolTip("This item isn't usable yet.")
                 give_button.setEnabled(False)
+            else:
                 give_button.clicked.connect(
-                    lambda clicked: self.logger.log_and_showinfo(
-                        "info", "Single use held items are not yet implemented."
-                    )
+                    lambda clicked, i=item: self.expanded_give_item_func(i)
                 )
 
             row_layout.addWidget(item_label)

@@ -319,12 +319,14 @@ def test_black_augurite_offers_scyther_in_any_region(shop_obj, item, region):
         ("Pumpkaboo-Small", 10027, 10030, "linking-cord"),
         ("Pumpkaboo-Large", 10028, 10031, "linking-cord"),
         ("Pumpkaboo-Super", 10029, 10032, "linking-cord"),
+        ("Kubfu", 891, 892, "scroll-of-darkness"),
+        ("Kubfu", 891, 10191, "scroll-of-waters"),
     ],
 )
 def test_remapped_item_evolutions_are_offered(
     shop_obj, name, prevo_id, evolved_id, item
 ):
-    """Include regional forms and every Pumpkaboo size."""
+    """Check the exact target form as well as eligibility in the picker."""
     assert (
         shop_obj.check_evolution_by_item(
             prevo_id, shop_obj.return_id_for_item_name(item)

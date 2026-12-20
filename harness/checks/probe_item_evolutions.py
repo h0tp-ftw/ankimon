@@ -1,4 +1,4 @@
-"""PR #838: prove bundled shop availability and every remapped item evolution.
+"""Prove bundled item availability and remapped item evolutions (#838, #904).
 
 Run with plain Python: python3 harness/checks/probe_item_evolutions.py
 """
@@ -30,6 +30,15 @@ LINKING_CORD_EVOLUTIONS = (
     (10029, 10032),
 )
 
+# Both Urshifu forms share species 892 in the CSV. The Pokédex selects
+# the actual form ID for each scroll.
+ITEM_EVOLUTIONS = (
+    ("linking-cord", LINKING_CORD_EVOLUTIONS, 2160),
+    ("scroll-of-darkness", ((891, 892),), 1675),
+    ("scroll-of-waters", ((891, 10191),), 1676),
+    ("oval-stone", ((440, 113),), 110),
+)
+
 
 def run_proof():
     """Check every remapped evolution and shop fallback in a disposable profile."""
@@ -47,10 +56,7 @@ def run_proof():
     pokedex = _load_pokedex_cache()
     with open(poke_evo_path, newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
-    for item, pairs, item_id in (
-        ("linking-cord", LINKING_CORD_EVOLUTIONS, 2160),
-        ("oval-stone", ((440, 113),), 110),
-    ):
+    for item, pairs, item_id in ITEM_EVOLUTIONS:
         assert int(return_id_for_item_name(item)) == item_id
         for prevo, evolved in pairs:
             if item == "oval-stone":
@@ -89,6 +95,15 @@ def run_proof():
 
     # Simulate an older sprite pack in the disposable profile.
     utils.items_path.mkdir(parents=True, exist_ok=True)
+    stock = {entry["name"] for entry in utils.daily_item_list()}
+    for item in ("scroll-of-darkness", "scroll-of-waters"):
+        assert item not in stock
+        assert utils.get_item_sprite_path(item).is_file(), item
+        with patch.object(utils.random, "choice", return_value=item) as pick:
+            assert utils.random_item() == item
+            assert pick.call_args.args[0].count(item) == 1
+        assert d.services.db.get_item(item)["quantity"] == 1
+
     cord = utils.items_path / "linking-cord.png"
     assert not cord.exists()
     fallback = utils.get_item_sprite_path("linking-cord")
@@ -111,7 +126,7 @@ def run_proof():
     ] == expected
     assert not [event for event in d.drain_events() if event["type"] == "error"]
     print(
-        "probe_item_evolutions: OK (13 evolutions, exact CSV items, invalid targets, sprite fallback + deduplication)"
+        "probe_item_evolutions: OK (15 evolutions, exact CSV items, invalid targets, scroll drops, sprite fallback + deduplication)"
     )
     return True
 

@@ -41188,8 +41188,8 @@
       "Sub-Legendary"
     ],
     "prevo": "Kubfu",
-    "evoType": "other",
-    "evoCondition": "Defeat the Single Strike Tower",
+    "evoType": "useItem",
+    "evoItem": "Scroll of Darkness",
     "eggGroups": [
       "Undiscovered"
     ],
@@ -41232,8 +41232,8 @@
     "weightkg": 105,
     "color": "Gray",
     "prevo": "Kubfu",
-    "evoType": "other",
-    "evoCondition": "Defeat the Rapid Strike Tower",
+    "evoType": "useItem",
+    "evoItem": "Scroll of Waters",
     "eggGroups": [
       "Undiscovered"
     ],
