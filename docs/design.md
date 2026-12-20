@@ -45,6 +45,8 @@ narrow windows, keyboard use and the layout with sprites turned off.
 
 | Review state | Reference |
 | --- | --- |
-| Fighting | [Flee queued with shortcut hints](screenshots/reviewer-battle-actions/flee-queued.png) |
+| Fighting | [Flee queued with shortcut hints](screenshots/reviewer-battle-actions/flee-queued.png) · [Hints hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) |
 | Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) |
-| Items | [Healing and escape](screenshots/reviewer-battle-actions/battle-items.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
+| Settings | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
+| Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
+| Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
