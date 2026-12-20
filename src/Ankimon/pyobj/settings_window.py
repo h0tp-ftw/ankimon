@@ -400,8 +400,8 @@ class SettingsWindow(QMainWindow):
                 "subgroups": {
                     "Fight Hotkeys": {
                         "settings": [
-                            "Key for Defeat",
-                            "Key for Catching",
+                            "Key for Flee or Defeat",
+                            "Key for Items or Catch",
                             "Key for Team Cycling",
                             "Key for Opening/Closing Ankimon",
                             "Allow Choosing Moves",
@@ -982,7 +982,7 @@ class SettingsWindow(QMainWindow):
 
                 catch_key = self.config.get("controls.catch_key", "6")
                 defeat_key = self.config.get("controls.defeat_key", "5")
-                pokemon_buttons = self.config.get("controls.pokemon_buttons", True)
+                pokemon_buttons = self.config.get("controls.pokemon_buttons", "on")
                 team_cycle_key = self.config.get("controls.team_cycle_key", "9")
                 if len(inspect.signature(setup_reviewer_ui).parameters) >= 4:
                     setup_reviewer_ui(

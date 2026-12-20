@@ -118,8 +118,8 @@ GROUPS = [
             {
                 "label": "Fight Hotkeys",
                 "settings": [
-                    "Key for Defeat",
-                    "Key for Catching",
+                    "Key for Flee or Defeat",
+                    "Key for Items or Catch",
                     "Key for Team Cycling",
                     "Key for Opening/Closing Ankimon",
                     "Allow Choosing Moves",
@@ -305,6 +305,11 @@ ACTIVE_REGION_OPTIONS = [
 
 # The web and native settings screens share labels and stored value types.
 SELECT_OPTIONS = {
+    "controls.pokemon_buttons": [
+        {"value": "disabled", "label": "Disabled"},
+        {"value": "legacy", "label": "Legacy"},
+        {"value": "on", "label": "On"},
+    ],
     "battle.automatic_battle": [
         {"value": 0, "label": "Manual"},
         {"value": 1, "label": "Auto-catch"},

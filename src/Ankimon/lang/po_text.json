@@ -32,6 +32,8 @@
   "reviewer_items": "Itens",
   "reviewer_defeat": "Derrotar",
   "reviewer_catch": "Capturar",
+  "reviewer_defeat_at_zero": "Derrotar com 0 PS",
+  "reviewer_catch_at_zero": "Capturar com 0 PS",
   "reviewer_cycle_team": "Trocar",
   "battle_items": "Itens de batalha",
   "battle_item_hp": "{current}/{maximum} PS",

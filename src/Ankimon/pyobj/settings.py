@@ -37,7 +37,7 @@ DEFAULT_CONFIG = {
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,
     "evolution.timezone_offset": 0.0,
-    "controls.pokemon_buttons": True,
+    "controls.pokemon_buttons": "on",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
     "controls.team_cycle_key": "9",
@@ -143,6 +143,14 @@ GIF_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.reviewer_image_gif",
     "ankidex.spriteMode",
 )
+
+
+def reviewer_button_mode(value):
+    """Accept the old checkbox, including Python booleans stored as text."""
+    mode = str(value).strip().lower()
+    if mode in ("disabled", "false", "0"):
+        return "disabled"
+    return "legacy" if mode == "legacy" else "on"
 
 
 class Settings:
@@ -253,6 +261,10 @@ class Settings:
             or legacy_sprite_mode_migrated
             or gif_mode_override_migrated
         )
+        buttons = reviewer_button_mode(config.get("controls.pokemon_buttons"))
+        if config.get("controls.pokemon_buttons") != buttons:
+            config["controls.pokemon_buttons"] = buttons
+            modified = True
         # A profile that stored the collection GIF choice but never a reviewer
         # one must not pick up the (now True) reviewer default against it.
         if config.get("gui.reviewer_image_gif") is None and isinstance(
@@ -302,7 +314,16 @@ class Settings:
         return self.config
 
     def _apply_type_coercion(self, config):
-        """Apply type coercion to config values that need to be integers."""
+        """Restore setting types after decoding SQLite scalars."""
+        # Numeric hotkeys would otherwise become number fields in web settings,
+        # preventing a switch from e.g. 5 to a letter or key combination.
+        for key in (
+            "controls.defeat_key",
+            "controls.catch_key",
+            "controls.team_cycle_key",
+        ):
+            if isinstance(config.get(key), int):
+                config[key] = str(config[key])
         keys_to_coerce_to_int = [
             "battle.automatic_battle",
             "battle.team_level_gap",

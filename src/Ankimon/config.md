@@ -49,14 +49,25 @@ When enabled, wild levels use the same ±3 range without the upper cap. Wild Pok
 ## Keyboard shortcuts
 
 - `controls.key_for_opening_closing_ankimon` [shortcut] (default: `Ctrl+Shift+P`): Open or close the Ankimon window while reviewing.
-- `controls.catch_key` [key or shortcut] (default: `6`): Catch the wild Pokémon when it reaches 0 HP.
-- `controls.defeat_key` [key or shortcut] (default: `5`): Defeat the wild Pokémon when it reaches 0 HP.
+- `controls.defeat_key` defaults to `5`. During battle it queues or cancels **Flee** for the next battle round. At 0 HP it selects **Defeat**.
+- `controls.catch_key` defaults to `6`. During battle it opens **Items**. At 0 HP it selects **Catch**.
+- `controls.team_cycle_key` defaults to `9` and selects **Cycle Team**.
 
-Use the catch and defeat shortcuts as configured; the defaults do not need Ctrl. With automatic battle enabled, pressing either shortcut before the wild Pokémon faints toggles that action as an override for the encounter.
+To override automatic battle for one encounter, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it.
 
 ## Reviewer display
 
 The reviewer is the screen where you study cards. Its HUD shows your Pokémon and battle information.
+
+**Show Pokémon Buttons** (`controls.pokemon_buttons`) has three modes.
+
+| Mode | During battle | At 0 HP |
+| --- | --- | --- |
+| Disabled (`disabled`) | Buttons hidden, shortcuts as in On | Buttons hidden, shortcuts as in On |
+| Legacy (`legacy`) | Defeat, Catch, Cycle Team | Defeat, Catch, Cycle Team |
+| On (`on`, default) | Flee, Items, Cycle Team | Defeat, Catch, Cycle Team |
+
+Legacy keeps the Defeat and Catch shortcuts throughout the encounter, including auto-battle overrides. **Ankimon → Game → Flee** remains available in every mode.
 
 ### Pokémon and animations
 

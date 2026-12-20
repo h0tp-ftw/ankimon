@@ -240,3 +240,34 @@ def test_a_failed_save_leaves_the_legacy_row_alone(isolated_env):
 
     recovered, _ = _boot(env)
     assert recovered.get(NEW_KEY) is False
+
+
+@pytest.mark.parametrize(
+    "previous, expected",
+    [
+        (False, "disabled"),
+        ("False", "disabled"),
+        (True, "on"),
+        ("True", "on"),
+        ("legacy", "legacy"),
+        ("disabled", "disabled"),
+        ("on", "on"),
+    ],
+)
+def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    assert settings.get(key) == "on"
+    db.set_config_value(key, previous)
+    settings.load_config()
+    assert settings.get(key) == db.get_config_value(key) == expected
+    assert settings.get("controls.defeat_key") == "5"
+    assert settings.get("controls.catch_key") == "6"
+    writes = db.write_token()
+    settings.load_config()
+    assert db.write_token() == writes
+    settings.set(key, "legacy")
+    settings.set("controls.catch_key", "Ctrl+J")
+    settings.load_config()
+    assert settings.get(key) == "legacy"
+    assert settings.get("controls.catch_key") == "Ctrl+J"

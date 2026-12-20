@@ -32,6 +32,8 @@
   "reviewer_items": "道具",
   "reviewer_defeat": "击败",
   "reviewer_catch": "捕捉",
+  "reviewer_defeat_at_zero": "HP 归零时击败",
+  "reviewer_catch_at_zero": "HP 归零时捕捉",
   "reviewer_cycle_team": "切换队员",
   "battle_items": "对战道具",
   "battle_item_hp": "HP {current}/{maximum}",

@@ -436,6 +436,77 @@ def check_flee_from_game_menu(d, app, db, pc, pool):
     )
 
 
+def check_reviewer_shortcuts(d, app, db, pc, pool):
+    """One set of installed shortcuts follows the mode and the current encounter."""
+    from unittest.mock import patch
+
+    from aqt.reviewer import Reviewer
+    from PyQt6.QtWidgets import QMenu
+    from Ankimon import reviewer_ui as ui
+    from Ankimon.functions.encounter_functions import get_auto_battle_override
+    from harness.fixtures import set_enemy
+
+    s = d.services
+    set_enemy(s, d.events, {"species": "Pidgey", "level": 10})
+    reviewer = Reviewer()
+    keys = dict(reviewer._shortcutKeys())
+
+    def more():
+        menu = QMenu()
+        audio = menu.addAction("Pause audio")
+        audio.setShortcut("5")
+        d.gui_hooks.reviewer_will_show_context_menu(reviewer, menu)
+        assert audio.shortcut().isEmpty() and audio.isEnabled()
+        assert len(menu.actions()) == 4
+        return menu
+
+    with (
+        patch.dict(s.settings.config, {"battle.automatic_battle": 2}),
+        patch.object(s.ui, "show_battle_items") as items,
+    ):
+        for mode in ("on", "disabled"):
+            ui.setup_reviewer_ui("6", "5", mode)
+            keys["5"]()
+            assert s.tracker.flee_requested
+            keys["5"]()
+            assert not s.tracker.flee_requested
+            keys["6"]()
+            assert get_auto_battle_override() is None
+        assert items.call_count == 2
+        menu = more()
+        defeat, catch = menu.actions()[-2:]
+        assert [defeat.text(), catch.text()] == ["Defeat at 0 HP", "Catch at 0 HP"]
+        catch.trigger()
+        assert get_auto_battle_override() == "catch"
+        menu = more()
+        assert menu.actions()[-1].isChecked()
+        menu.actions()[-2].trigger()
+        assert get_auto_battle_override() == "defeat"
+        ui.setup_reviewer_ui("6", "5", "legacy")
+        keys["5"]()
+        assert get_auto_battle_override() is None
+        keys["6"]()
+        assert get_auto_battle_override() == "catch"
+        keys["6"]()
+        assert get_auto_battle_override() is None and items.call_count == 2
+        s.settings.config["battle.automatic_battle"] = 0
+        menu = more()
+        assert not any(a.isEnabled() for a in menu.actions()[-2:])
+        ui.setup_reviewer_ui("6", "5", "on")
+        s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+        menu = more()
+        assert [a.text() for a in menu.actions()[-2:]] == ["Defeat", "Catch"]
+        with (
+            patch.object(ui, "defeat_shortcut_function") as defeat,
+            patch.object(ui, "catch_shortcut_function") as catch,
+        ):
+            keys["5"]()
+            keys["6"]()
+            defeat.assert_called_once_with()
+            catch.assert_called_once_with()
+    return "reviewer_shortcuts", True, "5/6 in all three modes and More overrides"
+
+
 def check_reviewer_battle_actions(d, app, db, pc, pool):
     """Drive one bottom bar through a flee, a potion, a faint and a catch."""
     from types import SimpleNamespace
@@ -548,6 +619,7 @@ CHECKS = [
     check_update_channel,
     check_update_dialog_git_mode,
     check_flee_from_game_menu,
+    check_reviewer_shortcuts,
     check_reviewer_battle_actions,
 ]
 

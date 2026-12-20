@@ -32,6 +32,8 @@
   "reviewer_items": "Objetos",
   "reviewer_defeat": "Debilitar",
   "reviewer_catch": "Atrapar",
+  "reviewer_defeat_at_zero": "Debilitar al llegar a 0 PS",
+  "reviewer_catch_at_zero": "Atrapar al llegar a 0 PS",
   "reviewer_cycle_team": "Cambiar",
   "battle_items": "Objetos de combate",
   "battle_item_hp": "{current}/{maximum} PS",

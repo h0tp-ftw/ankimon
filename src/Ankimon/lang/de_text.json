@@ -32,6 +32,8 @@
   "reviewer_items": "Items",
   "reviewer_defeat": "Besiegen",
   "reviewer_catch": "Fangen",
+  "reviewer_defeat_at_zero": "Bei 0 KP besiegen",
+  "reviewer_catch_at_zero": "Bei 0 KP fangen",
   "reviewer_cycle_team": "Wechseln",
   "battle_items": "Kampf-Items",
   "battle_item_hp": "{current}/{maximum} KP",

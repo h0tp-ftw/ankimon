@@ -32,6 +32,8 @@
   "reviewer_items": "Objets",
   "reviewer_defeat": "Vaincre",
   "reviewer_catch": "Attraper",
+  "reviewer_defeat_at_zero": "Vaincre à 0 PV",
+  "reviewer_catch_at_zero": "Attraper à 0 PV",
   "reviewer_cycle_team": "Changer",
   "battle_items": "Objets de combat",
   "battle_item_hp": "{current}/{maximum} PV",

@@ -33,6 +33,8 @@
   "reviewer_items": "Items",
   "reviewer_defeat": "Defeat",
   "reviewer_catch": "Catch",
+  "reviewer_defeat_at_zero": "Defeat at 0 HP",
+  "reviewer_catch_at_zero": "Catch at 0 HP",
   "reviewer_cycle_team": "Cycle Team",
   "battle_items": "Battle items",
   "battle_item_hp": "{current}/{maximum} HP",

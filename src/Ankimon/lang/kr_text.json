@@ -32,6 +32,8 @@
   "reviewer_items": "도구",
   "reviewer_defeat": "쓰러뜨리기",
   "reviewer_catch": "잡기",
+  "reviewer_defeat_at_zero": "HP가 0이 되면 쓰러뜨리기",
+  "reviewer_catch_at_zero": "HP가 0이 되면 잡기",
   "reviewer_cycle_team": "교체",
   "battle_items": "배틀 도구",
   "battle_item_hp": "HP {current}/{maximum}",

@@ -3687,7 +3687,7 @@ class AnkimonItemsWeb(QDialog):
             setup_reviewer_ui(
                 config.get("controls.catch_key", "6"),
                 config.get("controls.defeat_key", "5"),
-                config.get("controls.pokemon_buttons", True),
+                config.get("controls.pokemon_buttons", "on"),
                 config.get("controls.team_cycle_key", "9"),
             )
         except Exception:

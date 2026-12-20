@@ -156,6 +156,11 @@ def _check_bottom_actions(session, view):
 
     live = ["ankimon_flee", "ankimon_items", "team_cycle"]
     assert visible_actions() == live
+    assert _run_javascript(
+        page,
+        """Array.from(document.querySelectorAll('#ankimon-actions button'))
+            .filter(b => b.offsetWidth).map(b => b.dataset.key)""",
+    ) == ["5", "6", "9"]
     # Resizing should move the same controls into their own row and back.
     for width, rows in ((740, 2), (1000, 1)):
         view.resize(width, 100)
@@ -183,12 +188,14 @@ def _check_bottom_actions(session, view):
         enemy.hp = 1
         s.reviewer.refresh_hud()
         assert visible_actions() == live
-    reviewer_ui.setup_reviewer_ui("6", "5", False)
+    reviewer_ui.setup_reviewer_ui("6", "5", "legacy")
+    assert visible_actions() == ["defeat", "catch", "team_cycle"]
+    reviewer_ui.setup_reviewer_ui("6", "5", "disabled")
     assert visible_actions() == []
     assert (
         _run_javascript(page, "document.getElementById('middle').innerText") == "Good"
     )
-    reviewer_ui.setup_reviewer_ui("6", "5", True)
+    reviewer_ui.setup_reviewer_ui("6", "5", "on")
     assert visible_actions() == live
     assert not page.errors, page.errors
 

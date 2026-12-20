@@ -2,20 +2,26 @@ _bottomHTML_template = """
         <style>
             #ankimon-actions { white-space: nowrap; padding-top: 10px; }
             #ankimon-actions button { margin-inline: 5px; }
+            #ankimon-actions button[data-key]::after {
+                content: attr(data-key);
+                font-size: 0.85em;
+                margin-inline-start: 6px;
+                opacity: 0.72;
+            }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; }
             #ankimon-extra-row button { margin-top: 0; }
         </style>
         <template id="ankimon-actions-template">
         <td align=center valign=top id="ankimon-actions">
         <span id="ankimon-battle">
-            <button id="ankimon-flee" title="%(flee_title)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
-            <button title="%(battle_items)s" onclick="pycmd('ankimon_items');">%(items)s</button>
+            <button id="ankimon-flee" data-binding="defeat" data-hint="%(flee_title)s" title="%(DefeatKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
+            <button data-binding="catch" data-hint="%(battle_items)s" title="%(CatchKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
         </span>
         <span id="ankimon-decision">
-            <button title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
-            <button title="%(CatchKey)s" onclick="pycmd('catch');">%(catch)s</button>
+            <button data-binding="defeat" title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
+            <button data-binding="catch" title="%(CatchKey)s" onclick="pycmd('catch');">%(catch)s</button>
         </span>
-        <button title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">%(cycle_team)s</button>
+        <button data-binding="team_cycle" title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">%(cycle_team)s</button>
         </td>
         </template>
         <script>
@@ -26,6 +32,17 @@ _bottomHTML_template = """
             const battle = actions.querySelector("#ankimon-battle");
             const decision = actions.querySelector("#ankimon-decision");
             const flee = actions.querySelector("#ankimon-flee");
+            window.ankimonSetKeys = (keys, titles) => {
+                for (const button of actions.querySelectorAll("button[data-binding]")) {
+                    const {binding, hint} = button.dataset;
+                    const key = keys[binding];
+                    if (key.length === 1) button.dataset.key = key.toUpperCase();
+                    else delete button.dataset.key;
+                    const shortcut = titles ? titles[binding] : button.title;
+                    button.title = hint ? hint + " · " + shortcut : shortcut;
+                }
+            };
+            window.ankimonSetKeys(%(keys)s);
             // Leave enough room for all four grading buttons, even on the question side.
             const narrow = matchMedia("(max-width: 950px)");
             const extra = document.createElement("tr");

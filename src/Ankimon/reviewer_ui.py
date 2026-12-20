@@ -1,6 +1,7 @@
 import copy
 import json
 from html import escape
+from typing import Union
 
 from anki.hooks import wrap
 from aqt.reviewer import Reviewer
@@ -330,14 +331,77 @@ def test_encounter_shortcut_function():
 _current_keys = {"catch": "6", "defeat": "5", "team_cycle": "9"}
 _original_shortcutkeys_wrapped = False
 _ui_hooks_installed = False
-_buttons_enabled = False
+_button_mode = "disabled"
 _last_button_state = None
+
+
+def _battle_actions_active():
+    # Disabled hides the bar only. The shortcuts follow the same battle state.
+    return _button_mode != "legacy" and services.enemy_pokemon.hp > 0
+
+
+def _flee_or_defeat():
+    if _battle_actions_active():
+        flee_menu_function()
+    else:
+        defeat_shortcut_function()
+
+
+def _items_or_catch():
+    if _battle_actions_active():
+        services.ui.show_battle_items()
+    else:
+        catch_shortcut_function()
+
+
+def _add_more_actions(reviewer, menu):
+    """Keep per-encounter overrides available even while the bar shows Flee and Items."""
+    from .functions.encounter_functions import get_auto_battle_override
+
+    alive = services.enemy_pokemon.hp > 0
+    automatic = bool(get_auto_battle_setting(services.settings))
+    override = get_auto_battle_override()
+    encounter = getattr(services.enemy_pokemon, "_ankimon_encounter_token", None)
+    translate = services.translator.translate
+
+    def trigger(callback):
+        # Auto-advance can change the target while the menu is open.
+        enemy = services.enemy_pokemon
+        if (
+            getattr(enemy, "_ankimon_encounter_token", None) is not encounter
+            or (enemy.hp > 0) != alive
+        ):
+            return
+        if reviewer is not None and getattr(reviewer, "mw", None) is not None:
+            if reviewer.mw.state != "review":
+                return
+            reviewer.mw.activateWindow()
+            reviewer.web.setFocus()
+        callback()
+
+    # Anki binds 5 and 6 to audio controls by default. Its last binding wins.
+    # Keep those actions clickable without advertising keys we have taken over.
+    for action in menu.actions():
+        if action.shortcut().toString().lower() in _current_keys.values():
+            action.setShortcut("")
+    menu.addSeparator()
+    for name, callback in (
+        ("defeat", defeat_shortcut_function),
+        ("catch", catch_shortcut_function),
+    ):
+        label = f"reviewer_{name}_at_zero" if alive else f"reviewer_{name}"
+        action = menu.addAction(translate(label))
+        action.setEnabled(not alive or automatic)
+        if alive and automatic:
+            action.setCheckable(True)
+            action.setChecked(override == name)
+        action.triggered.connect(lambda checked=False, fn=callback: trigger(fn))
 
 
 def _button_state() -> tuple[bool, bool, bool]:
     return (
-        _buttons_enabled,
-        services.enemy_pokemon.hp > 0,
+        _button_mode != "disabled",
+        _battle_actions_active(),
         bool(services.tracker.flee_requested),
     )
 
@@ -379,7 +443,7 @@ def _resolve_team_cycle_key(team_cycle_shortcut):
 def setup_reviewer_ui(
     catch_shortcut: str,
     defeat_shortcut: str,
-    reviewer_buttons: bool,
+    reviewer_buttons: Union[bool, str],
     team_cycle_shortcut: str = None,
 ):
     """Install reviewer hotkeys / bottom-bar buttons.
@@ -389,9 +453,13 @@ def setup_reviewer_ui(
     with the reloader). Repeat calls (e.g. saving settings) only refresh
     ``_current_keys`` and button visibility.
     """
-    global _buttons_enabled, _original_shortcutkeys_wrapped, _ui_hooks_installed
+    from aqt import gui_hooks
+    from .pyobj.settings import reviewer_button_mode
 
-    _buttons_enabled = reviewer_buttons is True
+    global _button_mode, _original_shortcutkeys_wrapped, _ui_hooks_installed
+
+    _button_mode = reviewer_button_mode(reviewer_buttons)
+    old_keys = _current_keys.copy()
     _current_keys["catch"] = str(catch_shortcut).lower()
     _current_keys["defeat"] = str(defeat_shortcut).lower()
     _current_keys["team_cycle"] = _resolve_team_cycle_key(team_cycle_shortcut)
@@ -410,11 +478,10 @@ def setup_reviewer_ui(
 
         def _shortcutKeys_wrap(self, _old):
             original = _old(self)
-            # These lambdas read _current_keys at CALL time, not definition time.
-            original.append((_current_keys["catch"], lambda: catch_shortcut_function()))
-            original.append(
-                (_current_keys["defeat"], lambda: defeat_shortcut_function())
-            )
+            # Resolve the action when the key is pressed. The same shortcuts
+            # stay installed across many encounters in a single review.
+            original.append((_current_keys["catch"], _items_or_catch))
+            original.append((_current_keys["defeat"], _flee_or_defeat))
             original.append(
                 (_current_keys["team_cycle"], lambda: team_cycle_shortcut_function())
             )
@@ -428,22 +495,26 @@ def setup_reviewer_ui(
         _original_shortcutkeys_wrapped = True
 
     if not _ui_hooks_installed:
+        gui_hooks.reviewer_will_show_context_menu.append(_add_more_actions)
 
         def _linkHandler_wrap(self, url, _old):
             if url == "ankimon_resize":
                 self.bottom.web.adjustHeightToFit()
                 return True
-            if not _buttons_enabled:
+            if _button_mode == "disabled":
                 return _old(self, url)
             if url == "ankimon_flee":
-                flee_menu_function()
+                if _battle_actions_active():
+                    flee_menu_function()
             elif url == "ankimon_items":
-                if services.enemy_pokemon.hp > 0:
+                if _battle_actions_active():
                     services.ui.show_battle_items()
             elif url == "catch":
-                catch_shortcut_function()
+                if not _battle_actions_active():
+                    catch_shortcut_function()
             elif url == "defeat":
-                defeat_shortcut_function()
+                if not _battle_actions_active():
+                    defeat_shortcut_function()
             elif url == "team_cycle":
                 team_cycle_shortcut_function()
             else:
@@ -458,6 +529,7 @@ def setup_reviewer_ui(
             translate = services.translator.translate
             return bottom + _bottomHTML_template % dict(
                 actions=json.dumps(_last_button_state),
+                keys=json.dumps(_current_keys).replace("<", "\\u003c"),
                 flee=escape(translate("reviewer_flee")),
                 flee_title=escape(translate("flee_menu_action")),
                 items=escape(translate("reviewer_items")),
@@ -490,3 +562,21 @@ def setup_reviewer_ui(
         _ui_hooks_installed = True
     else:
         refresh_battle_buttons()
+        if old_keys != _current_keys:
+            _refresh_reviewer_keys()
+
+
+def _refresh_reviewer_keys():
+    """Apply a key remap without reloading the card or its grading buttons."""
+    from aqt import mw
+
+    if getattr(mw, "state", None) != "review":
+        return
+    mw.clearStateShortcuts()
+    mw.setStateShortcuts(mw.reviewer._shortcutKeys())
+    titles = {
+        name: tr.actions_shortcut_key(val=key) for name, key in _current_keys.items()
+    }
+    mw.bottomWeb.eval(
+        f"window.ankimonSetKeys?.({json.dumps(_current_keys)}, {json.dumps(titles)});"
+    )

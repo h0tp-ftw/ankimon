@@ -32,6 +32,8 @@
   "reviewer_items": "Strumenti",
   "reviewer_defeat": "Sconfiggi",
   "reviewer_catch": "Cattura",
+  "reviewer_defeat_at_zero": "Sconfiggi a 0 PS",
+  "reviewer_catch_at_zero": "Cattura a 0 PS",
   "reviewer_cycle_team": "Cambia",
   "battle_items": "Strumenti da lotta",
   "battle_item_hp": "{current}/{maximum} PS",
