@@ -161,13 +161,16 @@ def _check_bottom_actions(session, view):
                 .filter(b => b.offsetWidth).map(b => { b.click(); return window.clicked; })""",
         )
 
+    def visible_keys():
+        return _run_javascript(
+            page,
+            """Array.from(document.querySelectorAll('#ankimon-actions button[data-key]'))
+                .filter(b => b.offsetWidth).map(b => b.dataset.key)""",
+        )
+
     live = ["ankimon_flee", "ankimon_items", "team_cycle"]
     assert visible_actions() == live
-    assert _run_javascript(
-        page,
-        """Array.from(document.querySelectorAll('#ankimon-actions button'))
-            .filter(b => b.offsetWidth).map(b => b.dataset.key)""",
-    ) == ["5", "6", "9"]
+    assert visible_keys() == []
     # Resizing should move the same controls into their own row and back.
     for width, rows in ((584, 2), (1000, 1)):
         view.resize(width, 100)
@@ -211,12 +214,7 @@ def _check_bottom_actions(session, view):
     for mode in ("hide_reviewer", "hide_both", "hide_items", "all"):
         s.settings.set("controls.shortcut_labels", mode)
         reviewer_ui.setup_reviewer_ui("6", "5", "on")
-        labels = _run_javascript(
-            page,
-            """Array.from(document.querySelectorAll('#ankimon-actions button[data-key]'))
-                .filter(b => b.offsetWidth).map(b => b.dataset.key)""",
-        )
-        assert labels == (
+        assert visible_keys() == (
             [] if mode in ("hide_reviewer", "hide_both") else ["5", "6", "9"]
         )
         assert visible_actions() == live

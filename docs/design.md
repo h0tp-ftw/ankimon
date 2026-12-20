@@ -26,9 +26,9 @@ manage its lifetime and focus.
 
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
-- Respect **Shortcut Labels** when showing configured keys beside actions.
-  Hiding a label leaves the shortcut active. Describe each mode and its
-  button names in Settings, including where to find actions moved to **More**.
+- By default, **Shortcut Labels** hides reviewer keys and shows the item row
+  and paging keys. Hiding a label leaves the shortcut active. Describe each
+  mode in Settings, including button names and actions moved to **More**.
 - Keep picker shortcuts local to the dialog. While the user types in the
   search field, digits and punctuation belong to the query. Return focus to
   the card when the picker closes.
@@ -45,7 +45,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 
 | Review state | Reference |
 | --- | --- |
-| Fighting | [Flee queued with shortcut hints](screenshots/reviewer-battle-actions/flee-queued.png) · [Hints hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) |
+| Fighting | [Default with reviewer keys hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) · [Show all](screenshots/reviewer-battle-actions/flee-queued.png) |
 | Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) |
 | Settings | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |

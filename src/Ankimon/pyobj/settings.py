@@ -38,7 +38,7 @@ DEFAULT_CONFIG = {
     "evolution.timezone_auto": True,
     "evolution.timezone_offset": 0.0,
     "controls.pokemon_buttons": "on",
-    "controls.shortcut_labels": "all",
+    "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
     "controls.team_cycle_key": "9",
@@ -156,7 +156,7 @@ def reviewer_button_mode(value):
 
 def shortcut_labels_visible(group):
     """Hiding hints never unbinds the reviewer's or the picker's keys."""
-    mode = services.settings.get("controls.shortcut_labels", "all")
+    mode = services.settings.get("controls.shortcut_labels")
     return mode not in ("hide_both", f"hide_{group}")
 
 

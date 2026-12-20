@@ -281,6 +281,15 @@ def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
     assert db.get_config_value(key) is True
 
 
+def test_shortcut_labels_default_and_saved_preference(isolated_env):
+    key = "controls.shortcut_labels"
+    settings, db = _boot(isolated_env, {"controls.pokemon_buttons": True})
+    assert settings.get(key) == db.get_config_value(key) == "hide_reviewer"
+    settings.set(key, "all")
+    restarted, _ = _boot(isolated_env)
+    assert restarted.get(key) == "all"
+
+
 def test_reviewer_button_visibility_after_rollback(isolated_env):
     settings, db = _boot(isolated_env)
     key = "controls.pokemon_buttons"

@@ -24,7 +24,7 @@
     "evolution.timezone_auto": "Use this device's local time zone to decide day vs night for evolutions. Turn off to set a fixed UTC offset below.",
     "evolution.timezone_offset": "UTC offset in hours used for the day/night cycle when Auto-detect Time Zone is off (e.g. -5 = New York, 1 = Berlin, 5.5 = India, 0 = UTC). Ignored while auto-detect is on.",
     "controls.pokemon_buttons": "On shows Flee and Items during battle, then Defeat and Catch at 0 HP. Legacy keeps Defeat and Catch throughout. Both show Cycle Team. Disabled hides the buttons and keeps the On shortcuts. Find auto-battle overrides in More.",
-    "controls.shortcut_labels": "Hide the keys beside reviewer actions (5, 6, 9), the item row and page keys (1–9, 0, -, =), or both. Shortcuts still work, including any keys you changed.",
+    "controls.shortcut_labels": "By default, reviewer keys (5, 6, 9) are hidden and item keys (1–9, 0, -, =) are visible. Show or hide either group. All shortcuts still work, including any keys you changed.",
     "controls.defeat_key": "Queue or cancel Flee during battle. At 0 HP or in Legacy mode, use Defeat. The default key is 5.",
     "controls.catch_key": "Open Items during battle. At 0 HP or in Legacy mode, use Catch. The default key is 6.",
     "controls.team_cycle_key": "Key for cycling to the next Pokémon in your team. [A-Z or 0-9]",

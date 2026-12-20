@@ -91,8 +91,8 @@ Legacy keeps the Defeat and Catch shortcuts throughout the encounter, including 
 
 | Choice | Visible key labels |
 | --- | --- |
-| Show all (`all`, default) | Reviewer and item keys |
-| Hide reviewer keys (`hide_reviewer`) | Item rows and paging keys only |
+| Show all (`all`) | Reviewer and item keys |
+| Hide reviewer keys (`hide_reviewer`, default) | Item rows and paging keys only |
 | Hide item keys (`hide_items`) | Reviewer keys only |
 | Hide both (`hide_both`) | Neither group |
 

@@ -184,7 +184,7 @@ def _check_reviewer_buttons(page, settings):
             const initial = select.value;
             const options = Array.from(select.options, o => [o.value, o.text]);
             const hints = document.querySelector('[data-key="controls.shortcut_labels"] select');
-            if (hints.value !== 'all') return {unexpectedDefault: hints.value};
+            if (hints.value !== 'hide_reviewer') return {unexpectedDefault: hints.value};
             hints.value = 'hide_items';
             hints.dispatchEvent(new Event('change', {bubbles: true}));
             select.value = 'legacy';
