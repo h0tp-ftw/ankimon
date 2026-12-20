@@ -654,6 +654,18 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         patch.dict(s.settings.config, {"gui.reviewer_text_message_box": False}),
     ):
         round_cards = s.tracker.cards_battle_round
+        for mode in ("hide_reviewer", "hide_items", "hide_both", "all"):
+            with patch.dict(s.settings.config, {"controls.shortcut_labels": mode}):
+                hidden = mode in ("hide_items", "hide_both")
+                dialog = open_picker()
+                assert dialog.items.isColumnHidden(0) == hidden
+                assert ("=" in dialog.next.text()) != hidden
+                assert ("−" in dialog.previous.text()) != hidden
+                QTest.keyClick(dialog.items, Qt.Key.Key_Equal)
+                assert dialog.page == 1
+                QTest.keyClick(dialog.items, Qt.Key.Key_Minus)
+                assert dialog.page == 0
+                QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
         dialog = open_picker()
         tree = dialog.items
         assert "".join(tree.topLevelItem(i).text(0) for i in range(10)) == "1234567890"
@@ -689,7 +701,8 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         with patch.object(db, "identity_token", return_value=object()):
             QTest.keyClick(dialog.items, Qt.Key.Key_1)
         assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
-        dialog = open_picker()
+        with patch.dict(s.settings.config, {"controls.shortcut_labels": "hide_both"}):
+            dialog = open_picker()
         search(dialog, "flame-plate")
         QTest.keyClick(dialog.items, Qt.Key.Key_1)
         assert not dialog.isVisible()

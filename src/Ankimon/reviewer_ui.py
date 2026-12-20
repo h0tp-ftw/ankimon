@@ -426,6 +426,14 @@ def refresh_battle_buttons() -> None:
         _last_button_state = state
 
 
+def _shortcut_labels():
+    from .pyobj.settings import shortcut_labels_visible
+
+    if not shortcut_labels_visible("reviewer"):
+        return {}
+    return {name: key.title() for name, key in _current_keys.items()}
+
+
 def _resolve_team_cycle_key(team_cycle_shortcut):
     """4th-arg default: read controls.team_cycle_key via services.settings.
 
@@ -529,7 +537,7 @@ def setup_reviewer_ui(
             translate = services.translator.translate
             return bottom + _bottomHTML_template % dict(
                 actions=json.dumps(_last_button_state),
-                keys=json.dumps(_current_keys).replace("<", "\\u003c"),
+                keys=json.dumps(_shortcut_labels()).replace("<", "\\u003c"),
                 flee=escape(translate("reviewer_flee")),
                 flee_title=escape(translate("flee_menu_action")),
                 items=escape(translate("reviewer_items")),
@@ -562,21 +570,21 @@ def setup_reviewer_ui(
         _ui_hooks_installed = True
     else:
         refresh_battle_buttons()
-        if old_keys != _current_keys:
-            _refresh_reviewer_keys()
+        _refresh_reviewer_keys(rebind=old_keys != _current_keys)
 
 
-def _refresh_reviewer_keys():
-    """Apply a key remap without reloading the card or its grading buttons."""
+def _refresh_reviewer_keys(*, rebind):
+    """Refresh hints on save, re-registering shortcuts only for a key remap."""
     from aqt import mw
 
     if getattr(mw, "state", None) != "review":
         return
-    mw.clearStateShortcuts()
-    mw.setStateShortcuts(mw.reviewer._shortcutKeys())
+    if rebind:
+        mw.clearStateShortcuts()
+        mw.setStateShortcuts(mw.reviewer._shortcutKeys())
     titles = {
         name: tr.actions_shortcut_key(val=key) for name, key in _current_keys.items()
     }
     mw.bottomWeb.eval(
-        f"window.ankimonSetKeys?.({json.dumps(_current_keys)}, {json.dumps(titles)});"
+        f"window.ankimonSetKeys?.({json.dumps(_shortcut_labels())}, {json.dumps(titles)});"
     )

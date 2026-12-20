@@ -26,6 +26,7 @@
     "evolution.timezone_offset": "Time Zone UTC Offset",
 
     "controls.pokemon_buttons": "Show Pokémon Buttons",
+    "controls.shortcut_labels": "Shortcut Labels",
     "controls.defeat_key": "Key for Flee or Defeat",
     "controls.catch_key": "Key for Items or Catch",
     "controls.team_cycle_key": "Key for Team Cycling",

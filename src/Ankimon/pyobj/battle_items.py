@@ -27,6 +27,7 @@ from ..reviewer_notifications import reviewer_tooltip
 from ..services import services
 from ..utils import get_item_sprite_path
 from .database_manager import coerce_item_quantity
+from .settings import shortcut_labels_visible
 
 _PAGE_KEYS = "1234567890"
 _ACTION_ORDER = {"heal": 0, "escape": 1, "equip": 2}
@@ -102,15 +103,19 @@ class BattleItemsDialog(QDialog):
         self.search.setClearButtonEnabled(True)
         self.search.installEventFilter(self)
         layout.addWidget(self.search)
+        self.show_keys = shortcut_labels_visible("items")
         self.items = QTreeWidget()
         self._setup_list()
         layout.addWidget(self.items)
-        hint = QLabel(self.tr_text("battle_item_keys"))
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        if self.show_keys:
+            hint = QLabel(self.tr_text("battle_item_keys"))
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
         footer = QHBoxLayout()
-        self.previous = QPushButton(f"−  {self.tr_text('battle_item_previous')}")
-        self.next = QPushButton(f"{self.tr_text('battle_item_next')}  =")
+        previous = self.tr_text("battle_item_previous")
+        following = self.tr_text("battle_item_next")
+        self.previous = QPushButton(f"−  {previous}" if self.show_keys else previous)
+        self.next = QPushButton(f"{following}  =" if self.show_keys else following)
         self.page_label = QLabel()
         for button, step in ((self.previous, -1), (self.next, 1)):
             button.setAutoDefault(False)
@@ -183,6 +188,7 @@ class BattleItemsDialog(QDialog):
     def _setup_list(self):
         tree = self.items
         tree.setColumnCount(4)
+        tree.setColumnHidden(0, not self.show_keys)
         tree.setHeaderHidden(True)
         tree.setRootIsDecorated(False)
         tree.setAlternatingRowColors(True)
@@ -270,7 +276,7 @@ class BattleItemsDialog(QDialog):
                     "battle_item_bag" if action == "tm" else f"battle_item_{action}"
                 )
             row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
-            row.setSizeHint(0, self.row_size)
+            row.setSizeHint(0 if self.show_keys else 1, self.row_size)
             font = row.font(0)
             font.setBold(True)
             row.setFont(0, font)

@@ -170,6 +170,7 @@ def _check_reviewer_buttons(page, settings):
     from Ankimon.singletons import get_settings_window
 
     key = "controls.pokemon_buttons"
+    hints = "controls.shortcut_labels"
     options = [["disabled", "Disabled"], ["legacy", "Legacy"], ["on", "On"]]
     result = _run_javascript(
         page,
@@ -182,6 +183,10 @@ def _check_reviewer_buttons(page, settings):
             if (!select || !select.getClientRects().length) return null;
             const initial = select.value;
             const options = Array.from(select.options, o => [o.value, o.text]);
+            const hints = document.querySelector('[data-key="controls.shortcut_labels"] select');
+            if (hints.value !== 'all') return {unexpectedDefault: hints.value};
+            hints.value = 'hide_items';
+            hints.dispatchEvent(new Event('change', {bubbles: true}));
             select.value = 'legacy';
             select.dispatchEvent(new Event('change', {bubbles: true}));
             document.getElementById('save-btn').click();
@@ -192,11 +197,21 @@ def _check_reviewer_buttons(page, settings):
     assert result == {"initial": "on", "options": options}, result
     assert _wait_for_saved(page)
     assert settings.load_config()[key] == "legacy"
+    assert settings.get(hints) == "hide_items"
     native = get_settings_window()
     native.show_window()
     native.search_bar.setText("Show Pokémon Buttons")
     combo = native.input_widgets[key]
     assert combo.isVisible() and combo.currentData() == "legacy"
+    native.search_bar.setText("Shortcut Labels")
+    hint_combo = native.input_widgets[hints]
+    assert hint_combo.isVisible() and hint_combo.currentData() == "hide_items"
+    assert [hint_combo.itemData(i) for i in range(hint_combo.count())] == [
+        "all",
+        "hide_reviewer",
+        "hide_items",
+        "hide_both",
+    ]
     assert [
         [combo.itemData(i), combo.itemText(i)] for i in range(combo.count())
     ] == options

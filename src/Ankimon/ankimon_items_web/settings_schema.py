@@ -148,6 +148,7 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Shortcut Labels",
             "Show Reviewer Pop-Ups",
             "Battle Log Position",
             "Show Missed & Blocked Attacks",
@@ -309,6 +310,12 @@ SELECT_OPTIONS = {
         {"value": "disabled", "label": "Disabled"},
         {"value": "legacy", "label": "Legacy"},
         {"value": "on", "label": "On"},
+    ],
+    "controls.shortcut_labels": [
+        {"value": "all", "label": "Show all"},
+        {"value": "hide_reviewer", "label": "Hide reviewer keys (5, 6, 9)"},
+        {"value": "hide_items", "label": "Hide item keys (1–9, 0, -, =)"},
+        {"value": "hide_both", "label": "Hide both"},
     ],
     "battle.automatic_battle": [
         {"value": 0, "label": "Manual"},

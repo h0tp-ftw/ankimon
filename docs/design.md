@@ -26,7 +26,8 @@ manage its lifetime and focus.
 
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
-- Show the configured shortcut beside its action. Describe each mode and its
+- Respect **Shortcut Labels** when showing configured keys beside actions.
+  Hiding a label leaves the shortcut active. Describe each mode and its
   button names in Settings, including where to find actions moved to **More**.
 - Keep picker shortcuts local to the dialog. While the user types in the
   search field, digits and punctuation belong to the query. Return focus to

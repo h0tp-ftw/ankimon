@@ -8,7 +8,7 @@ _bottomHTML_template = """
                 margin-inline-start: 6px;
                 opacity: 0.72;
             }
-            #ankimon-extra-row #ankimon-actions { padding-top: 0; }
+            #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
             #ankimon-extra-row button { margin-top: 0; }
             /* Anki's six standard buttons take 624px together. Keep More
                reachable down to the width where Anki hides the side cells. */
@@ -37,19 +37,7 @@ _bottomHTML_template = """
             const battle = actions.querySelector("#ankimon-battle");
             const decision = actions.querySelector("#ankimon-decision");
             const flee = actions.querySelector("#ankimon-flee");
-            window.ankimonSetKeys = (keys, titles) => {
-                for (const button of actions.querySelectorAll("button[data-binding]")) {
-                    const {binding, hint} = button.dataset;
-                    const key = keys[binding];
-                    if (key.length === 1) button.dataset.key = key.toUpperCase();
-                    else delete button.dataset.key;
-                    const shortcut = titles ? titles[binding] : button.title;
-                    button.title = hint ? hint + " · " + shortcut : shortcut;
-                }
-            };
-            window.ankimonSetKeys(%(keys)s);
-            // Leave enough room for all four grading buttons, even on the question side.
-            const narrow = matchMedia("(max-width: 950px)");
+            let narrow;
             const extra = document.createElement("tr");
             extra.id = "ankimon-extra-row";
             function place(enabled) {
@@ -67,11 +55,30 @@ _bottomHTML_template = """
                 }
             }
             // Anki measures the bar once on load. Ask again only on a row change.
-            narrow.addEventListener("change", () => {
+            function moveActions() {
                 if (!actions.isConnected) return;
                 place(true);
                 pycmd("ankimon_resize");
-            });
+            }
+            window.ankimonSetKeys = (keys, titles) => {
+                for (const button of actions.querySelectorAll("button[data-binding]")) {
+                    const {binding, hint} = button.dataset;
+                    if (keys[binding]) button.dataset.key = keys[binding];
+                    else delete button.dataset.key;
+                    const shortcut = titles ? titles[binding] : button.title;
+                    button.title = hint ? hint + " · " + shortcut : shortcut;
+                }
+                // Reserve the grading buttons' space even on the question side.
+                // Longer custom key combinations may need an earlier line break.
+                const extraChars = Object.values(keys).reduce(
+                    (sum, key) => sum + Math.max(0, key.length - 1), 0);
+                const previous = narrow?.matches;
+                narrow?.removeEventListener("change", moveActions);
+                narrow = matchMedia(`(max-width: calc(950px + ${extraChars}ch))`);
+                narrow.addEventListener("change", moveActions);
+                if (previous !== narrow.matches) moveActions();
+            };
+            window.ankimonSetKeys(%(keys)s);
             window.ankimonSetActions = (enabled, alive, queued, initial = false) => {
                 if (enabled !== actions.isConnected) {
                     place(enabled);

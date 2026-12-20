@@ -83,6 +83,15 @@ The reviewer is the screen where you study cards. Its HUD shows your Pokémon an
 
 Legacy keeps the Defeat and Catch shortcuts throughout the encounter, including auto-battle overrides. **Ankimon → Game → Flee** remains available in every mode.
 
+**Settings → HUD and Reviewer → Shortcut Labels** (`controls.shortcut_labels`) controls which keys appear on screen. All shortcuts keep working in every mode.
+
+| Choice | Visible key labels |
+| --- | --- |
+| Show all (`all`, default) | Reviewer and item keys |
+| Hide reviewer keys (`hide_reviewer`) | Item rows and paging keys only |
+| Hide item keys (`hide_items`) | Reviewer keys only |
+| Hide both (`hide_both`) | Neither group |
+
 ### Pokémon and animations
 
 - `gui.show_mainpkmn_in_reviewer` [0/1/2]: Choose the Pokémon layout: `0` shows only the wild Pokémon, `1` shows both Pokémon with their HP bars at the same height, and `2` uses a battle-style layout.

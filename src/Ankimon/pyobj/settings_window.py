@@ -427,6 +427,7 @@ class SettingsWindow(QMainWindow):
                     "Show Main Pokémon in Reviewer",
                     "Hide HUD on Reviewer Startup",
                     "Show Pokémon Buttons",
+                    "Shortcut Labels",
                     "Show Reviewer Pop-Ups",
                     "Battle Log Position",
                     "Show Missed & Blocked Attacks",
