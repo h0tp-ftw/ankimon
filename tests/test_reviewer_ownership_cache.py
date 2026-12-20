@@ -49,6 +49,8 @@ class FakeDB:
         self._team = team or []
         self._pokemon = pokemon or {}
         self.query_count = 0
+        self.get_all_pokemon_ids_calls = 0
+        self.get_caught_ids_calls = 0
         self.get_team_calls = 0
         self.get_pokemon_args = []
 
@@ -57,8 +59,14 @@ class FakeDB:
         pid = params[0] if params else None
         return FakeCursor(pid in self.owned)
 
+    def get_all_pokemon_ids(self):
+        self.query_count += 1
+        self.get_all_pokemon_ids_calls += 1
+        return set(self.owned)
+
     def get_caught_ids(self):
         self.query_count += 1
+        self.get_caught_ids_calls += 1
         return set(self.owned)
 
     def get_team(self):
@@ -247,10 +255,14 @@ def test_update_life_bar_populates_and_reuses_ownership_cache():
     mgr.update_life_bar(reviewer, 0, 0)
     assert mgr._ownership_cache == {25: True}
     assert db.query_count == 1
+    assert db.get_all_pokemon_ids_calls == 1
+    assert db.get_caught_ids_calls == 0
 
     # Second repaint of the same enemy uses the cache — no new DB query.
     mgr.update_life_bar(reviewer, 0, 0)
     assert db.query_count == 1
+    assert db.get_all_pokemon_ids_calls == 1
+    assert db.get_caught_ids_calls == 0
 
 
 def test_reset_forces_a_fresh_ownership_query():
@@ -261,9 +273,12 @@ def test_reset_forces_a_fresh_ownership_query():
 
     mgr.update_life_bar(reviewer, 0, 0)
     assert db.query_count == 1
+    assert db.get_all_pokemon_ids_calls == 1
     mgr.reviewer_reset_life_bar_inject()
     mgr.update_life_bar(reviewer, 0, 0)
     assert db.query_count == 2
+    assert db.get_all_pokemon_ids_calls == 2
+    assert db.get_caught_ids_calls == 0
 
 
 def test_ownership_read_goes_through_services_db_not_mw():
@@ -274,6 +289,8 @@ def test_ownership_read_goes_through_services_db_not_mw():
     _, mgr = _new_manager(fake_services, enemy_id=99)
     mgr.update_life_bar(MagicMock(), 0, 0)
     assert db.query_count == 1
+    assert db.get_all_pokemon_ids_calls == 1
+    assert db.get_caught_ids_calls == 0
     assert mgr._ownership_cache == {99: False}
 
 

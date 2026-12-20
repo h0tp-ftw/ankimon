@@ -440,13 +440,15 @@ class Reviewer_Manager:
 
         main_hp, main_max_hp = self._safe_hp_pair(main_hp, main_max)
 
-        # The Pokeball records a previous catch, including released or evolved
-        # Pokemon. Keep exact form IDs and cache the result for this encounter.
+        # The Pokeball marks exact species/form IDs currently in the collection.
+        # Cache the result for this encounter; DB mutations invalidate the cache.
         is_pokemon_owned = self._ownership_cache.get(self.enemy_pokemon.id)
         if is_pokemon_owned is None:
             is_pokemon_owned = False
             try:
-                is_pokemon_owned = self.enemy_pokemon.id in services.db.get_caught_ids()
+                is_pokemon_owned = (
+                    self.enemy_pokemon.id in services.db.get_all_pokemon_ids()
+                )
                 self._ownership_cache[self.enemy_pokemon.id] = is_pokemon_owned
             except Exception:
                 pass

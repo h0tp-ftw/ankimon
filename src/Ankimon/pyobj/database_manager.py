@@ -706,6 +706,8 @@ class AnkimonDB:
         self._deferred_mirror_revlog_ids: Optional[list] = None
         self._connection_epoch = 0
         self._connection_epoch_gui = -1
+        self._all_pokemon_ids_cache: Optional[frozenset] = None
+        self._all_pokemon_ids_gen = 0
         self._setup_database()
         self._normalize_captured_pokemon_hp_safely()
         self._reconcile_pokedex_history_safely()
@@ -1040,6 +1042,8 @@ class AnkimonDB:
             return False
 
         self._connection_epoch += 1
+        self._all_pokemon_ids_cache = None
+        self._all_pokemon_ids_gen += 1
         self._connection = None
         self._all_connections.clear()
         if hasattr(self, "_local_conn"):
@@ -1429,6 +1433,7 @@ class AnkimonDB:
 
             self._log("info", f"Switched database to {db_filename}")
 
+        self._clear_reviewer_ownership_cache()
         # Deliberately outside ``quiesce``: that holds ``_conn_lock`` for the whole
         # block, and the sweep takes ``_pokedex_lock`` and *then* a connection
         # (i.e. ``_conn_lock``). Running it in there would invert the order every
@@ -2163,6 +2168,7 @@ class AnkimonDB:
         outside of a live Anki session.
         """
         self._all_pokemon_ids_cache = None
+        self._all_pokemon_ids_gen += 1
         try:
             from ..services import services
 
@@ -2314,10 +2320,19 @@ class AnkimonDB:
 
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
+        cached = self._all_pokemon_ids_cache
+        if cached is not None:
+            return set(cached)
+        gen = self._all_pokemon_ids_gen
         cursor = self.execute(
             "SELECT pokedex_id FROM captured_pokemon WHERE pokedex_id IS NOT NULL"
         )
-        return {row[0] for row in cursor.fetchall()}
+        ids = frozenset(
+            self._coerce_pokedex_id_list([row[0] for row in cursor.fetchall()])
+        )
+        if self._all_pokemon_ids_gen == gen:
+            self._all_pokemon_ids_cache = ids
+        return set(ids)
 
     # --- Main Pokemon Operations ---
 
@@ -3063,6 +3078,7 @@ class AnkimonDB:
                         # Our lease defers the close until this operation exits.
                         conn.close()
                 raise
+        self._clear_reviewer_ownership_cache()
         return True
 
     def _restore_item_units(self, cursor, item, count):
