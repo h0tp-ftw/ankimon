@@ -49,9 +49,9 @@ GROUPS = [
                 "chip_group": {
                     "label": "Always Catch Tiers",
                     "description": (
-                        "In automatic battle mode, Pokémon of these tiers are always caught "
-                        "regardless of your collection status or mode setting. "
-                        "Shiny Pokémon are always caught automatically."
+                        "In Automatic Battle, selected tiers are always caught, even if you "
+                        "choose Defeat at 0 HP. For other tiers, that choice overrides "
+                        "shiny and wishlist auto-catches for this encounter."
                     ),
                     "keys": [
                         ("battle.auto_catch_legendary", "Legendary"),
