@@ -355,7 +355,9 @@ def show_warning_with_traceback(
 
     def copy_debug_info():
         # Wrap in triple backticks for markdown code block formatting
-        full_debug = f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
+        full_debug = (
+            f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
+        )
         if _mw is not None:
             _mw.app.clipboard().setText(full_debug)
 
