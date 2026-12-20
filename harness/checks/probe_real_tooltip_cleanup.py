@@ -28,6 +28,7 @@ def check_reviewer_position(driver):
     from Ankimon.functions.drawing_utils import tooltipWithColour
     from Ankimon.pyobj.reviewer_messages import BattleMessage, ReviewerMessages
     from Ankimon.reviewer_notifications import reviewer_tooltip, show_battle_info
+    from Ankimon.singletons import get_settings_window
 
     mw = driver.aqt.mw
     mw.state = "review"
@@ -45,11 +46,32 @@ def check_reviewer_position(driver):
     QApplication.processEvents()
     driver.set_setting("gui.reviewer_text_message_box_time", 3)
     mw.resize(800, 600)
+    QApplication.processEvents()
+
+    # A profile with no saved choice floats messages over the card (classic).
+    # Nothing is added between the card and the answer buttons.
+    settings = get_settings_window()
+    position = settings.input_widgets["gui.battle_log_position"]
+    assert position.currentData() == "overlay"
+    assert driver.services.settings.get("gui.battle_log_position") == "overlay"
+    card_rect = card.geometry()
+    tooltipWithColour("Classic by default", "#F0B27A")
+    QApplication.processEvents()
+    floating = card.findChild(ReviewerMessages)
+    assert floating and floating.isVisible()
+    assert mw.mainLayout.count() == 2 and card.geometry() == card_rect
+
+    # Choosing Below card in Settings moves the next message into its own row.
+    position.setCurrentIndex(position.findData("below"))
+    settings.on_save()
+    assert driver.services.settings.get("gui.battle_log_position") == "below"
     tooltipWithColour("2.0x Multiplier\nBulbasaur used Tackle!", "#F0B27A")
     tooltipWithColour(" -5 HP ", "#F06060", x=200)
     tooltipWithColour("Bulbasaur grew to level 6!", "#6A4DAC")
     tooltipWithColour("Bulbasaur gained 64 XP!", "#a17cf7")
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     QApplication.processEvents()
+    assert not card.findChildren(ReviewerMessages)
     row = mw.findChild(ReviewerMessages)
     assert row and row.isVisible()
     labels = {label.text(): label for label in row.findChildren(BattleMessage)}
