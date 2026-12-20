@@ -14,6 +14,27 @@ from aqt.qt import (
 from ..utils import is_alive
 
 
+class SyncWarning(QLabel):
+    """Persistent AnkiSync warning, independent of the optional battle graphics."""
+
+    def __init__(self, parent=None):
+        super().__init__("⚠︎  OUT OF SYNC", parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setStyleSheet(
+            "background-color: #b91c1c; color: white; padding: 8px;"
+            "font-size: 19px; font-weight: bold;"
+        )
+        message = (
+            "This version is out of sync with your other devices.\n"
+            "Continuing to play without closing and reopening Anki\n"
+            "can result in irrecoverable data loss."
+        )
+        self.setToolTip(message)
+        self.setAccessibleDescription(message)
+
+
 class BattleMessage(QLabel):
     def __init__(self):
         super().__init__()

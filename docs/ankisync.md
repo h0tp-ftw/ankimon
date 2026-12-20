@@ -12,15 +12,16 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
 
 1. On the computer with the game you want to share, open
    **Ankimon → Saves & Backups → AnkiSync…** and select
-   **Start with this computer’s save**. Save the
-   private pairing code using **Copy code** or write down all four rows of
-   three words. You can show it again from the same menu.
-2. Run Anki’s **Sync** and wait for media to finish. Repeat that sync on
-   the second computer.
-3. On the second computer, open **AnkiSync… → Join using a pairing code**.
-   Paste the code or type all 12 words in order. Hyphens, spaces and line
-   breaks work. Older 32-character codes still work too. Joining never
-   publishes the second computer’s starter.
+   **Start with this computer’s save**. Use **Copy code** or write down the
+   six words in order. **Show pairing code** lets you see them again.
+2. Choose **Sync now**. Wait for media sync to finish, then quit Anki on
+   this computer. If you choose **Sync later**, run Anki’s **Sync** yourself
+   before switching computers.
+3. On the second computer, run **Sync** and wait for media to finish. Open
+   **AnkiSync… → Join using a pairing code**. Paste the code or type the
+   six words. Spaces, hyphens and line breaks work. Older 12-word and
+   32-character codes still work too. Joining never publishes the second
+   computer’s starter.
 4. Review the trainer, balance, Pokémon and badges. Choose the incoming game,
    confirm and fully quit and reopen Anki. Switching profiles or reloading
    the add-on will leave the change pending.
@@ -30,7 +31,7 @@ computer creates separate groups. Normal and developer saves pair separately.
 
 ![Set up a new AnkiSync pairing or join an existing game](screenshots/ankisync/pair-computers.png)
 
-![Example pairing code in four rows with a Copy code button](screenshots/ankisync/pairing-example.png)
+![The first computer shows a six-word example and offers Sync now or Sync later](screenshots/ankisync/pairing-example.png)
 
 Use the words from your own computer. The example above uses a public test
 code. Keep your own code out of screenshots and support requests.
@@ -59,6 +60,15 @@ it. The game you’re playing stays live. Playing further on this computer can
 create a conflict. AnkiSync checks again on startup before applying anything.
 
 ![An update downloaded after the game opened](screenshots/ankisync/downloaded.png)
+
+**OUT OF SYNC** appears above the grading buttons when another save needs
+attention. Hover over the red bar to [see the warning](screenshots/ankisync/out-of-sync-tooltip.png).
+Quit and reopen Anki before playing again. If you played on both computers
+or use manual receiving, open **AnkiSync… → Compare or publish saves** and
+choose which game to keep. Closing the comparison leaves the warning in
+place. Choosing the other save takes effect when you restart Anki.
+
+![The red OUT OF SYNC warning between the HP bars and the grading buttons](screenshots/ankisync/out-of-sync.png)
 
 ## Mobile reviews on either computer
 
@@ -189,9 +199,11 @@ It serializes explicit game columns and keys, with the live encounter that
 would be saved at profile close. If a card answer, catch, defeat or escape
 overlaps that snapshot, AnkiSync skips it and asks for a fresh sync.
 A private 128-bit pairing code derives a key scoped to the account and save
-mode. The display uses the [BIP-39 English word list](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt)
-and a four-bit checksum. All 12 words encode the same bytes as the original
-hex code, so existing pairings need no migration. Each flat, underscore-prefixed
+mode. Six generated words encode the same 128 bits and four checksum bits.
+Each word alternates four consonants with three vowels. The older
+[BIP-39 English](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt)
+and hexadecimal forms still decode to the same bytes. Existing pairings need
+no migration. Each flat, underscore-prefixed
 media filename includes the SHA-256 of the authenticated compressed bytes.
 A same-volume hard link publishes the complete file without replacing any
 existing version. A local record written first lets the next sync recover

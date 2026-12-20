@@ -182,35 +182,51 @@ class QtPresenter:
         code, ok = QInputDialog.getMultiLineText(
             mw,
             "Join AnkiSync",
-            "Enter all 12 words from your other computer.\n"
-            "You can also paste an older 32-character pairing code.",
+            "Enter the 6 words from your other computer.\n"
+            "Older 12-word and 32-character codes also work.",
         )
         return code if ok else None
 
-    def choose_sync(self, title, message, options=(), *, pairing_code=None):
+    def choose_sync(
+        self, title, message, options=(), *, pairing_code=None, conflict=False
+    ):
         """Keep player names plain text and make Cancel the default."""
         from aqt.qt import (
             QApplication,
             QDialogButtonBox,
+            QFontDatabase,
+            QIcon,
             QLabel,
             QListWidget,
             Qt,
             QVBoxLayout,
         )
+        from .resources import icon_path
 
         dialog = QDialog(mw)
         dialog.setWindowTitle(title)
-        dialog.setMinimumWidth(570)
+        dialog.setWindowIcon(QIcon(str(icon_path)))
+        width = 740 if conflict else 570
+        dialog.setMinimumWidth(
+            min(width, dialog.screen().availableGeometry().width() - 32)
+        )
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(14)
+        body = dialog.font()
+        if conflict:
+            from .pyobj.reviewer_messages import SyncWarning
+
+            layout.addWidget(SyncWarning())
+            body.setPointSizeF(body.pointSizeF() + 2)
         heading = QLabel(title)
         font = heading.font()
         font.setBold(True)
-        font.setPointSizeF(font.pointSizeF() + 3)
+        font.setPointSizeF(body.pointSizeF() + 3)
         heading.setFont(font)
         layout.addWidget(heading)
         label = QLabel()
+        label.setFont(body)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         label.setWordWrap(True)
@@ -226,7 +242,16 @@ class QtPresenter:
                 Qt.TextInteractionFlag.TextSelectableByMouse
                 | Qt.TextInteractionFlag.TextSelectableByKeyboard
             )
-            words.setFont(font)
+            code_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+            code_font.setPointSizeF(font.pointSizeF() + 2)
+            code_font.setBold(True)
+            code_font.setWordSpacing(10)
+            words.setFont(code_font)
+            words.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            words.setStyleSheet(
+                "background: palette(base); color: palette(text);"
+                "padding: 12px; border: 1px solid palette(mid); border-radius: 6px;"
+            )
             words.setText(pairing_code)
             layout.addWidget(words)
             copy = buttons.addButton(
@@ -246,6 +271,7 @@ class QtPresenter:
                 proceed.setText(options[0])
             else:
                 actions = QListWidget()
+                actions.setFont(body)
                 actions.addItems(list(options))
                 actions.setWordWrap(True)
                 # Draw focus at the row edge. The native Windows focus rect
@@ -271,6 +297,8 @@ class QtPresenter:
                 )
             buttons.accepted.connect(dialog.accept)
         cancel = buttons.addButton(standard.Cancel if options else standard.Close)
+        if pairing_code and options:
+            cancel.setText("Sync later")
         cancel.setDefault(True)
         cancel.setFocus()
         buttons.rejected.connect(dialog.reject)

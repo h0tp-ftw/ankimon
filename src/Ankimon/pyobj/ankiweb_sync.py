@@ -13,6 +13,8 @@ from ..save_import import ImportStagedError, pending_import_info, reserve_save_o
 from ..save_sync import SyncStore, automatic_enabled, pairing_path
 from ..services import services
 
+_PENDING_SYNC = object()
+
 
 class _BattleChanged(RuntimeError):
     """The game moved on while a worker was reading its snapshot."""
@@ -95,6 +97,7 @@ class SaveSync:
         self.scan_number = 0
         self.closing = False
         self.paired_targets = set()
+        self.out_of_sync_targets = set()
         self.pairing = None
         self.mobile_ready = None
         self.mobile_compare = None
@@ -111,6 +114,19 @@ class SaveSync:
 
     def active(self):
         return services.db is not None and self.paired(services.db.db_path)
+
+    def _set_out_of_sync(self, target, incoming):
+        # Only a current comparison can establish a mismatch. Dismissing a
+        # dialog or staging a save for restart leaves the live game unchanged.
+        if (target in self.out_of_sync_targets) == incoming:
+            return
+        if incoming:
+            self.out_of_sync_targets.add(target)
+        else:
+            self.out_of_sync_targets.discard(target)
+        reviewer = getattr(services, "reviewer", None)
+        if reviewer is not None:
+            reviewer.refresh_sync_warning()
 
     def mobile_permission(self, db):
         """Recheck the exact profile and media scan before paying any reviews.
@@ -299,8 +315,10 @@ class SaveSync:
         # but don't show choices or mutate the ledger during shutdown.
         self.closing = True
         self.scan_number += 1
+        for target in tuple(self.out_of_sync_targets):
+            self._set_out_of_sync(target, False)
 
-    def scan(self, *, manual=False, history=False):
+    def scan(self, *, manual=False, history=False, joining=False):
         """A stop includes errors and aborts. Inspect only what arrived."""
         try:
             if self.closing or not self.active():
@@ -326,6 +344,15 @@ class SaveSync:
                     def display(view):
                         if number != self.scan_number or view is None:
                             return
+                        if view is _PENDING_SYNC:
+                            # Reloading an add-on can replace this session
+                            # without installing the save chosen for restart.
+                            self._set_out_of_sync(services.db.db_path, True)
+                            return
+                        if view.heads:
+                            # Use the guarded live path, which may have an add-on
+                            # symlink. The reviewer must not resolve paths on a card.
+                            self._set_out_of_sync(services.db.db_path, view.incoming)
                         ready = bool(view.heads) and not view.incoming
                         if ready:
                             self.mobile_ready = (number, store, object())
@@ -347,7 +374,7 @@ class SaveSync:
                                     "Keep playing here and you’ll choose between saves."
                                 )
                         elif manual or view.incoming or not view.heads:
-                            self._compare(store, view, manual, history)
+                            self._compare(store, view, manual, history, joining=joining)
                         if (
                             self.resume_reviews
                             and ready
@@ -357,8 +384,12 @@ class SaveSync:
                             self.resume_reviews()
 
                     def inspect(_):
-                        if not manual and pending_import_info(store.target):
-                            return None
+                        if not manual:
+                            pending = pending_import_info(store.target)
+                            if pending:
+                                return (
+                                    _PENDING_SYNC if "sync_guard" in pending else None
+                                )
                         return store.inspect(history=history)
 
                     self._run(store, inspect, display, manual=manual, read_only=True)
@@ -425,10 +456,15 @@ class SaveSync:
                         )
                         == 0
                     ):
+
+                        def disconnected(_):
+                            self._set_out_of_sync(services.db.db_path, False)
+                            ui.notify("info", "AnkiSync disconnected.")
+
                         self._run(
                             store,
                             lambda _: store.disconnect(),
-                            lambda _: ui.notify("info", "AnkiSync disconnected."),
+                            disconnected,
                             manual=True,
                             pairing=True,
                         )
@@ -447,7 +483,7 @@ class SaveSync:
                 self._run(
                     store,
                     lambda _: store.create(),
-                    self._show_code,
+                    lambda code: self._first_sync(store, code),
                     manual=True,
                     pairing=True,
                 )
@@ -457,22 +493,48 @@ class SaveSync:
                     self._run(
                         store,
                         lambda _: store.join(code),
-                        lambda _: self.scan(manual=True),
+                        lambda _: self.scan(manual=True, joining=True),
                         manual=True,
                         pairing=True,
                     )
         except Exception as exc:
             self._error(exc, True)
 
+    def _first_sync(self, store, code):
+        ui = services.ui
+        action = ui.choose_sync(
+            "Sync this computer first",
+            "Copy these six words and keep them private.\n\n"
+            "1. Choose Sync now. Wait for media sync to finish, then quit Anki.\n"
+            "2. On the other computer, sync Anki and wait for media to finish. "
+            "Open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code.",
+            ["Sync now"],
+            pairing_code=code,
+        )
+        if action != 0 or self.closing or self.mw.col is None:
+            return
+        # The modal can run a nested event loop. Check the original profile
+        # again before invoking the same action as Anki's Sync button.
+        store.guard(lambda: None)
+        _check_profile(self.mw, self.mw.pm.profile)
+        if _account(self.mw.pm.profile) != store.account:
+            raise RuntimeError("Sync account changed. Please check again.")
+        if self.mw.media_syncer.is_syncing():
+            ui.warn(
+                "Anki is already syncing media. Wait for it to finish, then run Sync again before quitting Anki."
+            )
+            return
+        self.mw.on_sync_button_clicked()
+
     def _show_code(self, code):
         services.ui.choose_sync(
             "AnkiSync pairing code",
-            "Sync media on both computers. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code and enter all 12 words. Keep this code private.\n\n"
+            "Sync media on both computers. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code and enter all 6 words. Keep this code private.\n\n"
             "For automatic transfers, enable Anki’s sync on open and close on both computers.",
             pairing_code=code,
         )
 
-    def _compare(self, store, view, manual, history):
+    def _compare(self, store, view, manual, history, *, joining=False):
         number = self.scan_number
         key = (store.target, tuple(r.id for r in view.heads))
         if not manual and key in self.seen:
@@ -490,12 +552,17 @@ class SaveSync:
         title = "Earlier AnkiSync revisions" if history else "Compare AnkiSync saves"
         text = "This computer" + (f" · based on {view.base[:8]}" if view.base else "")
         text += "\n" + view.local.describe(local=True)
+        # The second computer has no shared ancestor on its first join. A
+        # single incoming game is expected, but multiple tips still conflict.
+        first_choice = joining and len(view.heads) == 1 and not view.base
         if not view.heads:
             text += "\n\nNo paired revision found. Finish media sync on both computers before republishing."
         elif history:
             text += "\n\nChoose an earlier save to restore after restarting Anki."
+        elif first_choice:
+            text += "\n\nSelect the save from your other computer to continue that game here. Publishing this computer’s save instead will make it the shared game."
         elif view.conflict:
-            text += "\n\nThese saves have different histories. Choose one complete game. Progress cannot be combined."
+            text += "\n\nThese saves have different histories. Choose one complete game. Progress cannot be combined. If you’re unsure, cancel and check both computers before playing again."
         elif view.overlap:
             text += (
                 f"\n\nUnverified local reviews: {view.overlap}. The other computer already checked this period. "
@@ -522,7 +589,12 @@ class SaveSync:
             actions.append("Move older versions out of synced media…")
         elif not history:
             actions.append("Continue with this computer and publish its save")
-        index = ui.choose_sync(title, text, actions)
+        index = ui.choose_sync(
+            title,
+            text,
+            actions,
+            conflict=view.conflict and not history and not first_choice,
+        )
         if index is None:
             return
         if history and index == len(choices):
@@ -603,6 +675,7 @@ class SaveSync:
 def register_save_sync(mw, hooks, manager):
     previous = getattr(services, "_save_sync", None)
     if previous:
+        previous.close()
         for hook, callback in previous.hooks:
             hook.remove(callback)
     session = SaveSync(mw, manager)

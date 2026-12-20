@@ -53,6 +53,7 @@ class Reviewer_Manager:
         self.ankimon_tracker = ankimon_tracker
         self.life_bar_injected = False
         self._battle_messages = None
+        self._sync_warning = None
         self.seconds = 0
         self.myseconds = 0
         # === PERFORMANCE STATE ===
@@ -126,9 +127,39 @@ class Reviewer_Manager:
             self._battle_messages.deleteLater()
             self._battle_messages = None
 
+    def refresh_sync_warning(self):
+        """Update only the warning row, without a HUD repaint or a save read."""
+        sync = getattr(services, "_save_sync", None)
+        if (
+            getattr(mw, "state", None) != "review"
+            or sync is None
+            or services.db is None
+            or services.db.db_path not in sync.out_of_sync_targets
+        ):
+            self._clear_sync_warning()
+            return
+        if self._sync_warning is None:
+            from .reviewer_messages import SyncWarning
+
+            # Reserve a row below the HUD so the warning never covers card
+            # content, HP bars or grading buttons, even on a narrow window.
+            layout = mw.mainLayout
+            index = layout.indexOf(mw.bottomWeb)
+            if index >= 0:
+                self._sync_warning = SyncWarning(layout.parentWidget())
+                layout.insertWidget(index, self._sync_warning)
+                self._sync_warning.show()
+
+    def _clear_sync_warning(self):
+        if self._sync_warning is not None:
+            self._sync_warning.hide()
+            self._sync_warning.deleteLater()
+            self._sync_warning = None
+
     def reviewer_reset_life_bar_inject(self):
         """Clear per-session HUD state when the battle/review session ends."""
         self._clear_battle_messages()
+        self._clear_sync_warning()
         self.life_bar_injected = False
         self._ownership_cache.clear()
         self._last_state = None
@@ -336,6 +367,7 @@ class Reviewer_Manager:
         if card is not None and not isinstance(card, int):
             return  # Hook received a Card object
 
+        self.refresh_sync_warning()
         if self.enemy_pokemon is None or self.main_pokemon is None:
             self._last_state = None
             return

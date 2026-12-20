@@ -58,27 +58,41 @@ def peers(tmp_path):
     "hex_byte, repeated, last",
     [("00", "abandon", "about"), ("ff", "zoo", "wrong")],
 )
-def test_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
+def test_legacy_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
     raw = hex_byte * 16
     words = [repeated] * 11 + [last]
-    code = format_pairing_code(raw)
-    assert [group.split("-") for group in code.splitlines()] == [
-        words[i : i + 3] for i in range(0, 12, 3)
-    ]
+    code = "\n".join("-".join(words[i : i + 3]) for i in range(0, 12, 3))
     assert parse_pairing_code(code) == raw
     assert parse_pairing_code(" ".join(words)) == raw
     assert parse_pairing_code("\r\n".join(words).upper()) == raw
     assert parse_pairing_code("-".join(words)) == raw
 
 
-def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path):
+@pytest.mark.parametrize(
+    "raw, code",
+    [
+        ("00" * 16, "bababab bababab bababab\nbababab bababab bababag"),
+        ("ff" * 16, "zozozoz zozozoz zozozoz\nzozozoz zozozoz zozozoj"),
+        ("0123456789abcdef" * 2, "bahiged jilifep rogevos\nbefataj kevanip zatorof"),
+    ],
+)
+def test_six_word_pairing_format(raw, code):
+    assert format_pairing_code(raw) == code
+    assert parse_pairing_code(code) == raw
+    assert parse_pairing_code(" - ".join(code.upper().split())) == raw
+    assert parse_pairing_code("\r\n".join(code.split())) == raw
+
+
+def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path, monkeypatch):
     original = make_peer(tmp_path / "original", 42)
+    monkeypatch.setattr(save_sync.secrets, "token_hex", lambda size: "00" * size)
     code = original.create()
     raw = json.loads(original.state.read_bytes())["code"]
     assert code == original.pairing_code() == format_pairing_code(raw)
-    assert len(raw) == 32
+    assert len(raw) == 32 and len(code.split()) == 6
     for name, entry in (
         ("words", code.upper().replace("\n", "\r\n")),
+        ("bip39", "abandon " * 11 + "about"),
         ("old", raw),
         ("grouped", raw[:16].upper() + "-" + raw[16:]),
     ):
@@ -93,7 +107,12 @@ def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path):
 @pytest.mark.parametrize(
     "entry, error",
     [
-        ("abandon-abandon-about", "12 pairing words"),
+        ("abandon-abandon-about", "6 pairing words"),
+        ("bababab " * 5, "6 pairing words"),
+        ("bababab bababab typo bababab bababab bababag", "word 3"),
+        ("bababab " * 5 + "bababaq", "word 6"),
+        ("bababab " * 6, "spelling and order"),
+        ("bababab " * 5 + "bababag", "No matching save"),
         ("abandon " * 11 + "typo", "word 12"),
         ("abandon " * 12, "spelling and order"),
         ("abandon " * 11 + "about", "No matching save"),

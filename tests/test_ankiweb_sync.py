@@ -67,6 +67,7 @@ def host(tmp_path, monkeypatch, anki_host):
     mw = SimpleNamespace(
         pm=pm,
         col=object(),
+        on_sync_button_clicked=Mock(),
         media_syncer=SimpleNamespace(is_syncing=lambda: False, start_monitoring=Mock()),
         taskman=SimpleNamespace(
             run_in_background=lambda task, done, uses_collection=True: queue.append(
@@ -111,6 +112,79 @@ def test_default_is_off_and_reloads_never_stack_hooks(host):
     current = integration.register_save_sync(h.mw, h.hooks, h.manager)
     assert h.hooks.sync_will_start == [current.before_sync]
     assert h.hooks.media_sync_did_start_or_stop == [current.media_changed]
+
+
+@pytest.mark.parametrize("action", [None, 0])
+def test_first_computer_prompts_for_sync_only_on_creation(host, action):
+    h = host
+    h.ui.choose_sync.side_effect = [0, action, 2, None]
+    h.session.menu()
+    h.mw.on_sync_button_clicked.assert_not_called()
+    h.drain()
+    store = h.session._capture()
+    assert store.inspect().heads[0].cash == 100
+    first = h.ui.choose_sync.call_args
+    assert first.args[0] == "Sync this computer first"
+    assert "media" in first.args[1] and "quit Anki" in first.args[1]
+    assert first.args[2] == ["Sync now"]
+    assert first.kwargs["pairing_code"] == store.pairing_code()
+    assert len(store.pairing_code().split()) == 6
+    h.session.menu()  # Show pairing code
+    h.drain()
+    again = h.ui.choose_sync.call_args
+    assert again.args[0] == "AnkiSync pairing code"
+    assert again.kwargs == first.kwargs
+    assert h.mw.on_sync_button_clicked.call_count == (action == 0)
+    h.ui.warn.assert_not_called()
+
+
+@pytest.mark.parametrize("interrupt", ["close", "account", "replaced", "busy"])
+def test_first_sync_rechecks_host_after_showing_code(host, interrupt):
+    h = host
+
+    def choose(title, *args, **kwargs):
+        if title == "Sync this computer first":
+            if interrupt == "close":
+                h.session.close()
+            elif interrupt == "account":
+                h.profile["syncUser"] = "Elsewhere"
+            elif interrupt == "replaced":
+                h.pm.profile = dict(h.profile, syncUser="New profile")
+            else:
+                h.mw.media_syncer.is_syncing = lambda: True
+        return 0
+
+    h.ui.choose_sync.side_effect = choose
+    h.session.menu()
+    h.drain()
+    h.mw.on_sync_button_clicked.assert_not_called()
+    assert h.ui.warn.called == (interrupt != "close")
+
+
+@pytest.mark.parametrize("fork", [False, True])
+def test_join_prompts_for_choice_but_only_flags_a_real_fork(host, tmp_path, fork):
+    h = host
+    first = make_peer(tmp_path / "first", 250, media=h.peer.media)
+    first.account = h.session._capture().account
+    code = first.create()
+    if fork:
+        second = make_peer(tmp_path / "second", 350, media=h.peer.media)
+        second.account = first.account
+        second.join(code)
+        second.choose(second.inspect(), None)
+        change(first, 500)
+        first.publish()
+    h.ui.choose_sync.side_effect = [1, None]
+    h.ui.enter_sync_code.return_value = code
+    h.session.menu()
+    h.drain()
+    assert h.ui.choose_sync.call_count == 2
+    choice = h.ui.choose_sync.call_args
+    assert choice.args[0] == "Compare AnkiSync saves"
+    assert choice.kwargs["conflict"] is fork
+    assert ("different histories" in choice.args[1]) is fork
+    assert h.session.out_of_sync_targets == {h.db.db_path}
+    h.mw.on_sync_button_clicked.assert_not_called()
 
 
 def test_reload_open_profile_replaces_session_and_publishes_without_prompts(
@@ -342,6 +416,74 @@ def _remote_progress(h, tmp_path):
     remote.join(store.create())
     continue_game(store, remote)
     return store
+
+
+def test_warning_survives_dismissal_and_clears_on_confirmed_local_choice(
+    host, tmp_path
+):
+    h = host
+    h.services.reviewer = Mock()
+    store = _remote_progress(h, tmp_path)
+    change(store, 105)
+    assert store.inspect().conflict
+    for _ in range(2):
+        h.session.media_changed(False)
+        h.drain()
+    h.ui.choose_sync.assert_called_once()
+    assert h.ui.choose_sync.call_args.kwargs["conflict"]
+    assert h.session.out_of_sync_targets == {store.target}
+    h.services.reviewer.refresh_sync_warning.assert_called_once_with()
+    h.ui.choose_sync.side_effect = [1, 0]  # keep local, confirm
+    h.session.scan(manual=True)
+    h.drain()
+    assert not store.inspect().incoming
+    assert not h.session.out_of_sync_targets
+    assert h.services.reviewer.refresh_sync_warning.call_count == 2
+    h.ui.warn.assert_not_called()
+
+
+def test_download_warning_stays_until_restart_even_after_staging(host, tmp_path):
+    h = host
+    store = _remote_progress(h, tmp_path)
+    h.session.scan()
+    h.drain()
+    h.ui.sync_notice.assert_called_once()
+    assert h.session.out_of_sync_targets == {store.target}
+    h.ui.choose_sync.side_effect = [0, 0, None]  # select, confirm, quit later
+    h.session.scan(manual=True)
+    h.drain()
+    assert integration.pending_import_info(store.target)
+    h.session.media_changed(False)
+    h.drain()
+    assert h.session.out_of_sync_targets == {store.target}
+    h.session.close()
+    assert not h.session.out_of_sync_targets
+    # Reopening a profile or reloading the add-on is not an Anki restart.
+    replacement = integration.register_save_sync(h.mw, h.hooks, h.manager)
+    replacement.scan()
+    h.drain()
+    assert replacement.out_of_sync_targets == {store.target}
+    h.ui.warn.assert_not_called()
+
+
+def test_warning_ignores_stale_scans_and_clears_on_disconnect(host, tmp_path):
+    h = host
+    store = _remote_progress(h, tmp_path)
+    h.session.scan()
+    h.idle.pop(0)()
+    complete = h.run_worker()
+    h.session.media_changed(True)
+    complete()
+    h.drain()
+    assert not h.session.out_of_sync_targets
+    h.session.media_changed(False)
+    h.drain()
+    assert h.session.out_of_sync_targets == {store.target}
+    h.ui.choose_sync.side_effect = [4, 0]
+    h.session.menu()
+    h.drain()
+    assert not h.session.active()
+    assert not h.session.out_of_sync_targets
 
 
 def test_only_an_approved_media_scan_allows_mobile_actions(host, tmp_path):
