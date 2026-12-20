@@ -57,8 +57,17 @@
 		minute: '2-digit',
 		hour12: false,
 	});
+	const requestCount = new Intl.NumberFormat().format;
+	const resetClock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+	const accessWarnings = {
+		session: 'Secure storage is unavailable. This token will be forgotten when Anki quits.',
+		rejected: 'GitHub rejected the token. Using anonymous requests until you replace it.',
+		unavailable: 'Could not read the saved token. Using anonymous requests.',
+	};
 
 	const byId = (id) => document.getElementById(id);
+	const accessPanel = byId('github-access');
+	const tokenInput = byId('github-token');
 	const setText = (id, value) => { byId(id).textContent = value; };
 	const setVisible = (element, visible) => element.classList.toggle('hidden', !visible);
 	// Rendered at all: false for display:none on the element or any ancestor.
@@ -327,6 +336,7 @@
 		statusLine.classList.remove(...STATUS_TONES);
 		if (tone) statusLine.classList.add(tone);
 		statusLine.textContent = message || '';
+		if (tone === 'rate-limit') offerToken(statusLine);
 		const countList = byId('sprites-counts');
 		let total = 0;
 		countList.querySelectorAll('.sprite-count').forEach((item) => {
@@ -340,10 +350,138 @@
 		if (message) setVisible(byId('sprites-progress'), false);
 	}
 
+	function beginSpriteCheck() {
+		setSpriteResult('');
+		setSpriteProgress(0, 'Checking for sprite updates');
+		setVisible(byId('sprites-progress'), true);
+	}
+
 	function setDeveloperStatus(message) {
 		setText('developer-status', message || '');
 		setVisible(byId('developer-status'), Boolean(message));
 	}
+
+	function tokenFeedback(message, tone = 'warning') {
+		const line = byId('github-token-feedback');
+		line.textContent = message || '';
+		line.classList.remove(...STATUS_TONES);
+		if (message) line.classList.add(tone);
+		setVisible(line, Boolean(message));
+	}
+
+	function offerToken(line) {
+		const link = document.createElement('button');
+		link.type = 'button';
+		link.className = 'source-link token-link';
+		link.textContent = accessPanel.dataset.state === 'anonymous' ? 'Add GitHub token' : 'View GitHub limit';
+		link.addEventListener('click', () => {
+			if (!byId('panel-developer').classList.contains('active')) switchTab('developer');
+			accessPanel.open = true;
+			tokenInput.focus();
+			accessPanel.scrollIntoView({ block: 'center' });
+		});
+		line.appendChild(link);
+	}
+
+	window.onGitHubAccess = ({ state, remaining, limit, reset }) => {
+		const labels = {
+			anonymous: 'Anonymous', saved: 'Saved', session: 'Session only',
+			rejected: 'Token expired or invalid', unavailable: 'Token unavailable',
+		};
+		const previous = accessPanel.dataset.state;
+		accessPanel.dataset.state = state;
+		setText('github-token-state', labels[state]);
+		const resetTime = new Date(reset * 1000);
+		const quota = limit && resetTime > new Date()
+			? `${requestCount(remaining)} of ${requestCount(limit)} requests left · Resets at ${resetClock.format(resetTime)}`
+			: '';
+		setText('github-quota', quota);
+		byId('github-quota').classList.toggle('empty-quota', remaining === 0);
+		const configured = state !== 'anonymous';
+		setVisible(byId('github-token-remove'), configured);
+		tokenInput.placeholder = configured
+			? 'Paste a replacement token'
+			: 'Paste a personal access token';
+		setText('github-token-save', configured ? 'Replace & refresh' : 'Save & refresh');
+		if (previous !== state) {
+			tokenFeedback(accessWarnings[state]);
+			if (accessWarnings[state]) accessPanel.open = true;
+		}
+	};
+
+	window.onGitHubTokenChanged = ({ error }) => {
+		const messages = {
+			format: 'Paste just the token, without spaces or a prefix such as Bearer.',
+			invalid: 'GitHub rejected this token. Check the value and its expiration date.',
+			denied: 'GitHub blocked verification. Check public read access or try again later.',
+			connection: 'Could not reach GitHub to verify the token. Try again later.',
+			storage: 'Could not update the token. Check your system password manager.',
+			busy: 'Wait for the current update check to finish, then try again.',
+		};
+		if (error) {
+			accessPanel.open = true;
+			tokenFeedback(messages[error], 'error');
+			tokenInput.focus();
+			return;
+		}
+		const state = accessPanel.dataset.state;
+		tokenFeedback(accessWarnings[state]);
+		if (state !== 'session') {
+			accessPanel.open = false;
+			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();
+		}
+		showToast(state === 'anonymous' ? 'Token removed' :
+			state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		developerData = null;
+		developerLoading = true;
+		if (prLookupFailure) {
+			prLookupFailure = null;
+			byId('pr-search').value = '';
+		}
+		byId('source-target').querySelector('.custom-select-trigger').disabled = true;
+		setDropdownLabel('source-target', 'Refreshing sources…');
+		setVisible(byId('source-rate-limit-status'), false);
+		if (byId('sprites-result-status').classList.contains('rate-limit')) setSpriteResult('');
+	};
+
+	function clearTokenInput() {
+		tokenInput.value = '';
+		byId('github-token-save').disabled = true;
+	}
+
+	tokenInput.addEventListener('input', updateButtonStates);
+	tokenInput.addEventListener('keydown', (event) => {
+		if (event.key === 'Enter') byId('github-token-save').click();
+		if (event.key === 'Escape') {
+			clearTokenInput();
+			accessPanel.open = false;
+			accessPanel.querySelector('summary').focus();
+		}
+	});
+	accessPanel.addEventListener('toggle', () => {
+		if (!accessPanel.open) clearTokenInput();
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) clearTokenInput();
+	});
+	byId('github-token-create').addEventListener('click', () => {
+		if (bridge) bridge.openGitHubTokenPage((opened) => {
+			if (!opened) showToast('Could not open GitHub token settings.', true);
+		});
+	});
+	byId('github-token-save').addEventListener('click', () => {
+		if (!bridge || !tokenInput.value.trim()) return;
+		bridge.setGitHubToken(tokenInput.value);
+		clearTokenInput();
+		tokenFeedback('Verifying token with GitHub', 'checking');
+	});
+	byId('github-token-remove').addEventListener('click', () => {
+		if (!bridge) return;
+		showModal('Remove GitHub token?', 'Updates will use anonymous requests. The token will still exist on GitHub.', 'Remove', () => {
+			clearTokenInput();
+			bridge.setGitHubToken('');
+		});
+	});
 
 	// One format for every installed-source date, in the viewer's local time:
 	// "17 Nov 2026, 10:58". Returns '' for a missing or unparseable value.
@@ -601,13 +739,16 @@
 
 	function updateButtonStates() {
 		const busy = currentBusy();
+		tokenInput.disabled = busyOperations.has('github-token');
+		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
+		byId('github-token-remove').disabled = busy;
 		const switchToRelease = shouldSwitchToLatestRelease();
 		byId('branch-update-btn').disabled = busy || !branchCanUpdate;
 		byId('git-pull-btn').disabled = busy || !gitPullAllowed;
 		byId('latest-release-btn').disabled = busy || !latestRelease ||
 			(latestRelease.name === (updateData && updateData.version) && !switchToRelease);
 		byId('release-install-btn').disabled = busy || !selectedRelease;
-		byId('developer-install-btn').disabled = busy || !selectedTarget;
+		byId('developer-install-btn').disabled = busy || !developerData || !selectedTarget;
 		byId('sprites-check-btn').disabled = busy || spriteCheckUpToDate;
 		byId('sprites-install-btn').disabled = busy || !spriteUpdateAvailable;
 	}
@@ -914,6 +1055,7 @@
 			commits.appendChild(item);
 		}
 
+		if (status.classList.contains('rate-limit')) offerToken(status);
 		const skipUntil = Number(state.skip_until);
 		byId('branch-snooze').checked = Number.isFinite(skipUntil) &&
 			skipUntil > Date.now() / 1000;
@@ -1038,6 +1180,7 @@
 		if (error === 'rate_limited') {
 			latestLabel.textContent = RATE_LIMIT_MESSAGE;
 			latestLabel.classList.add('rate-limit');
+			offerToken(latestLabel);
 		} else if (!latestRelease) {
 			latestLabel.textContent = 'Could not check for updates.';
 			latestLabel.classList.add('warning');
@@ -1409,6 +1552,7 @@
 	}
 
 	function switchTab(tab) {
+		if (tab !== 'developer') clearTokenInput();
 		document.querySelectorAll('.update-tab-link').forEach((button) => {
 			markSidebarTab(button, button.dataset.tab === tab);
 		});
@@ -1807,6 +1951,9 @@
 
 	window.onUpdateData = (data) => {
 		updateData = data;
+		if ([data.releases_error, data.main_error, data.branch_error].includes('rate_limited')) {
+			accessPanel.open = true;
+		}
 		spriteCheckUpToDate = Boolean(data.sprite_check_up_to_date);
 		renderVersion(data);
 		renderBranch(data);
@@ -1828,6 +1975,7 @@
 
 	window.onDeveloperData = (data) => {
 		developerData = data;
+		if (Object.values(data.errors || {}).includes('rate_limited')) accessPanel.open = true;
 		developerLoading = false;
 		developerLoadFailed = false;
 		setDeveloperStatus('');
@@ -1860,6 +2008,7 @@
 	window.onDeveloperLoadFailed = (data) => {
 		developerLoading = false;
 		developerLoadFailed = true;
+		if (!developerData) setDropdownLabel('source-target', 'Could not load sources');
 		setDeveloperStatus(`Could not load developer options: ${data.message}`);
 	};
 
@@ -1892,11 +2041,7 @@
 			developerLoading = false;
 			setDeveloperStatus('');
 		}
-		if (data.busy && data.kind === 'sprites-check') {
-			setSpriteResult('');
-			setSpriteProgress(0, 'Checking for sprite updates');
-			byId('sprites-progress').classList.remove('hidden');
-		}
+		if (data.busy && data.kind === 'sprites-check') beginSpriteCheck();
 		if (data.busy && data.kind === 'sprites-install') {
 			setSpriteResult('');
 			byId('sprites-progress').classList.remove('hidden');
@@ -1949,6 +2094,7 @@
 	};
 
 	window.onSpritesChecked = (result) => {
+		if (result.rate_limited) accessPanel.open = true;
 		byId('sprites-install-btn').classList.add('hidden');
 		spriteUpdateAvailable = result.status === 'update_available';
 		spriteCheckUpToDate = result.status === 'up_to_date';
@@ -2172,9 +2318,7 @@
 		if (!bridge || spriteCheckUpToDate) return;
 		spriteUpdateAvailable = false;
 		byId('sprites-install-btn').classList.add('hidden');
-		setSpriteResult('');
-		setSpriteProgress(0, 'Checking for sprite updates');
-		byId('sprites-progress').classList.remove('hidden');
+		beginSpriteCheck();
 		bridge.checkSprites();
 	});
 

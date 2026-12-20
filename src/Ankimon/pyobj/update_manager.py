@@ -21,10 +21,11 @@ from aqt.operations import QueryOp
 
 from ..resources import addon_dir
 from ..save_import import _fsync_directory, _is_link
+from . import github_api
 
 REPO_OWNER = "h0tp-ftw"
 REPO_NAME = "ankimon"
-GITHUB_API = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}"
+GITHUB_API = github_api.ANKIMON_API
 GIT_REMOTE_URL = f"https://github.com/{REPO_OWNER}/{REPO_NAME}.git"
 DOWNLOAD_TIMEOUT = 30
 USER_AGENT = "Ankimon-Updater (https://github.com/h0tp-ftw/ankimon)"
@@ -507,7 +508,7 @@ def _api_get(endpoint: str) -> Optional[dict]:
     req = _make_request(url)
     _api_request_state.error = None
     try:
-        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+        with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
@@ -600,7 +601,8 @@ def fetch_releases(per_page: Optional[int] = None) -> list[dict]:
             "published_at": r.get("published_at") or r.get("created_at"),
         }
         for r in data
-        if _is_supported_version(r["tag_name"])
+        # A maintainer's token can also see unpublished drafts.
+        if not r.get("draft") and _is_supported_version(r["tag_name"])
     ]
 
 
@@ -616,6 +618,9 @@ def fetch_release_by_tag(tag: str) -> Optional[dict]:
         _api_request_state.error = "not_found"
         return None
     data = _api_get(f"releases/tags/{tag}")
+    if isinstance(data, dict) and data.get("draft"):
+        _api_request_state.error = "not_found"
+        return None
     return data if isinstance(data, dict) else None
 
 
@@ -1107,7 +1112,7 @@ def persist_update_state_commit_metadata(
 def _download_zip_to_temp(url: str, progress_cb=None) -> Optional[str]:
     req = _make_request(url)
     try:
-        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+        with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
             total = int(resp.headers.get("Content-Length", 0))
 
             # Create a named temporary file that persists after closing the object
@@ -1257,10 +1262,10 @@ def _extract_ref_from_prefix(src_prefix: str) -> str:
 
 
 def _fetch_submodule_sha(ref: str) -> Optional[str]:
-    url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/contents/src/Ankimon/poke_engine?ref={ref}"
+    url = f"{GITHUB_API}/contents/src/Ankimon/poke_engine?ref={quote(ref, safe='')}"
     req = _make_request(url)
     try:
-        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp:
+        with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
             data = json.loads(resp.read().decode())
             if isinstance(data, dict) and data.get("type") == "submodule":
                 return data.get("sha")
