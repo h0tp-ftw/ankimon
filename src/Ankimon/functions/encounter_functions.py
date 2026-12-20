@@ -2032,6 +2032,12 @@ def save_caught_pokemon(
         if check is False:
             achievements = receive_badge(7, achievements)
 
+    if _in_bulk_resolve():
+        # The mobile transaction publishes its own stats only after commit.
+        if not save_success:
+            raise RuntimeError("Could not save the mobile catch.")
+        return
+
     try:
         from ..singletons import notify_stats_changed
 

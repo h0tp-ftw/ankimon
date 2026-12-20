@@ -76,7 +76,9 @@ def main() -> int:
         seed_db(
             {
                 "main": {
-                    "species": "Stantler", "level": 30, "individual_id": STANTLER,
+                    "species": "Stantler",
+                    "level": 30,
+                    "individual_id": STANTLER,
                     "moves": ["Psyshield Bash"],
                 },
             },
@@ -86,7 +88,9 @@ def main() -> int:
             record["evo_condition"] = 2
         update_main_pokemon(services.main_pokemon)
         main = services.main_pokemon
-        assert main.individual_id == STANTLER and main.evo_condition == 2, main.evo_condition
+        assert main.individual_id == STANTLER and main.evo_condition == 2, (
+            main.evo_condition
+        )
 
         # Every replay meets the same wild Snorlax that only Splashes back; the
         # real engine (seeded per battle) decides each Bash.
@@ -111,7 +115,9 @@ def main() -> int:
             reviews = []
             for _ in range(count):
                 next_review[0] += 1
-                reviews.append({"id": next_review[0], "cid": 7, "ease": 3, "time": 900, "type": 1})
+                reviews.append(
+                    {"id": next_review[0], "cid": 7, "ease": 3, "time": 900, "type": 1}
+                )
             assert db.queue_mobile_battles(reviews) == count
 
         def saved():
@@ -126,7 +132,9 @@ def main() -> int:
         window = get_items_window()
         window.load_screen(SCREEN_MOBILE)
         window.show()
-        assert _wait_until(lambda: SCREEN_MOBILE in window.ready_screens), "mobile page never loaded"
+        assert _wait_until(lambda: SCREEN_MOBILE in window.ready_screens), (
+            "mobile page never loaded"
+        )
         page = window.webview_mobile.page()
         bridge = window._mobile_bridge
         js = lambda script: _run_javascript(page, script)  # noqa: E731
@@ -199,12 +207,24 @@ def main() -> int:
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
             after = saved()
-            assert after["uses"] == min(20, before["uses"] + uses), (before, after, outcome["move_uses"])
-            assert after["pending"] == before["pending"] - len(outcome["review_ids"]), (before, after)
-            assert after["xp"] > before["xp"] or outcome["battle_xp"] == 0, (before, after)
+            assert after["uses"] == min(20, before["uses"] + uses), (
+                before,
+                after,
+                outcome["move_uses"],
+            )
+            assert after["pending"] == before["pending"] - len(outcome["review_ids"]), (
+                before,
+                after,
+            )
+            assert after["xp"] > before["xp"] or outcome["battle_xp"] == 0, (
+                before,
+                after,
+            )
             assert after["history"] == before["history"] + 1
             # The live main shows the committed count once the commit lands.
-            assert services.main_pokemon.evo_condition == after["uses"], services.main_pokemon.evo_condition
+            assert services.main_pokemon.evo_condition == after["uses"], (
+                services.main_pokemon.evo_condition
+            )
             assert bridge._current_pending_outcome is None
             assert bridge._committing_replay is None
             narration = js("document.getElementById('narration-text').textContent")
@@ -223,7 +243,9 @@ def main() -> int:
         wait_for_result()
         assert commits == ["defeat"], commits
         counted = check_committed(before, outcome)
-        print(f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history")
+        print(
+            f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history"
+        )
 
         # 2. A real worker thread: the reply arrives first, the result later.
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mobile-commit")
@@ -263,7 +285,9 @@ def main() -> int:
             assert commits == ["defeat"], commits
             assert order == ["queued", "replied", "delivered"], order
             counted = check_committed(before, outcome)
-            print(f"PASS: worker-thread commit reported after commit: {counted} Bash uses")
+            print(
+                f"PASS: worker-thread commit reported after commit: {counted} Bash uses"
+            )
         finally:
             background_ops.run_query = run_query
             pool.shutdown(wait=True)
@@ -280,18 +304,26 @@ def main() -> int:
         db._get_connection().commit()
         before = saved()
         click_defeat_twice()
-        assert _wait_until(lambda: js("_replayRunning === false && _replayCommit === null")), (
-            "the page stayed in the stale replay"
-        )
+        assert _wait_until(
+            lambda: js("_replayRunning === false && _replayCommit === null")
+        ), "the page stayed in the stale replay"
         assert saved() == before, (before, saved())
         assert services.main_pokemon.evo_condition == before["uses"]
-        assert bridge._current_pending_outcome is None and bridge._committing_replay is None
+        assert (
+            bridge._current_pending_outcome is None
+            and bridge._committing_replay is None
+        )
         assert "no longer pending" in dismiss_alerts()
         print("PASS: a stale replay is refused, awards nothing and leaves the replay")
 
         # 4. The page recovers: a fresh replay of what is left, caught this time.
         assert _wait_until(
-            lambda: js("document.getElementById('state-replay').classList.contains('active')") is False
+            lambda: (
+                js(
+                    "document.getElementById('state-replay').classList.contains('active')"
+                )
+                is False
+            )
         ), "the page never returned from the replay"
         next_battle()
         outcome = bridge._current_pending_outcome
@@ -317,7 +349,9 @@ def main() -> int:
         assert services.main_pokemon.evo_condition == after["uses"]
         narration = js("document.getElementById('narration-text').textContent")
         assert "caught" in narration, narration
-        print(f"PASS: the page recovers; a caught replay saves the catch and {uses} Bash uses")
+        print(
+            f"PASS: the page recovers; a caught replay saves the catch and {uses} Bash uses"
+        )
 
         # 5. A commit that fails (nothing saved) lets the player try again.
         next_battle()
@@ -336,7 +370,9 @@ def main() -> int:
         try:
             commits.clear()
             js("document.getElementById('replay-defeat-btn').click(); true")
-            assert _wait_until(lambda: js("_replayCommit === null")), "the failed commit never reported"
+            assert _wait_until(lambda: js("_replayCommit === null")), (
+                "the failed commit never reported"
+            )
             assert "injected commit failure" in dismiss_alerts()
             assert saved() == before, (before, saved())
             assert bridge._current_pending_outcome is outcome
@@ -349,14 +385,21 @@ def main() -> int:
                     choices: !document.getElementById('replay-choice-controls').classList.contains('hidden'),
                 }))()"""
             )
-            assert state == {"running": True, "defeat": False, "catch": False, "choices": True}, state
+            assert state == {
+                "running": True,
+                "defeat": False,
+                "catch": False,
+                "choices": True,
+            }, state
             click_defeat_twice()
             wait_for_result()
         finally:
             mobile_sync._commit_move_uses = commit_uses
         assert commits == ["defeat", "defeat"], commits
         counted = check_committed(before, outcome)
-        print(f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)")
+        print(
+            f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)"
+        )
 
         # 6. Resolve All on its worker thread: rewards and uses reach the live
         #    main Pokémon only after the commit, on the GUI thread, and its
@@ -373,7 +416,9 @@ def main() -> int:
         with db.pokemon_reward_transaction(STANTLER) as record:
             record["xp"] = threshold
         main.xp = threshold
-        battle_loop._state.new_state = prepare_battle_state(main, services.enemy_pokemon, None, 1)
+        battle_loop._state.new_state = prepare_battle_state(
+            main, services.enemy_pokemon, None, 1
+        )
         before = saved()
         level_before = main.level
         refreshes = []
@@ -386,7 +431,9 @@ def main() -> int:
         condition_evolutions.refresh_live_move_uses = observed_refresh
         try:
             bridge.startBulkResolve()
-            assert _wait_until(lambda: bool(refreshes), REPLAY_TIMEOUT), "the bulk run never published"
+            assert _wait_until(lambda: bool(refreshes), REPLAY_TIMEOUT), (
+                "the bulk run never published"
+            )
         finally:
             condition_evolutions.refresh_live_move_uses = refresh_live_move_uses
         assert refreshes == [True], refreshes
@@ -396,13 +443,62 @@ def main() -> int:
         assert main.evo_condition == after["uses"], (main.evo_condition, after)
         assert main.level == db.get_pokemon(STANTLER)["level"] > level_before
         engine = battle_loop._state.new_state
-        assert engine._ankimon_main_stats == dict(main.stats), (engine._ankimon_main_stats, main.stats)
-        assert engine.user.active.maxhp == main.max_hp, (engine.user.active.maxhp, main.max_hp)
-        assert _wait_until(lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT)
+        assert engine._ankimon_main_stats == dict(main.stats), (
+            engine._ankimon_main_stats,
+            main.stats,
+        )
+        assert engine.user.active.maxhp == main.max_hp, (
+            engine.user.active.maxhp,
+            main.max_hp,
+        )
+        assert _wait_until(
+            lambda: bridge.getBulkResolveProgress()["done"], REPLAY_TIMEOUT
+        )
         assert bridge.getBulkResolveProgress()["error"] is None
         print(
             f"PASS: Resolve All on a worker published {after['uses'] - before['uses']} uses "
             f"and level {main.level} on the GUI thread after commit"
+        )
+
+        # 7. Undo is available even with an empty queue. The same control must
+        # leave the game alone on cancel and refresh live state on confirmation.
+        confirmations = []
+        choose = services.ui.choose_sync
+
+        def confirm(title, message, options):
+            confirmations.append((title, message, options))
+            return None if len(confirmations) == 1 else 0
+
+        services.ui.choose_sync = confirm
+        try:
+            js("loadStatus(); true")
+            available = "!!document.getElementById('undo-mobile').offsetWidth"
+            assert _wait_until(lambda: js(available)), js("document.body.innerText")
+            click = "document.getElementById('undo-mobile').click(); true"
+            js(click)
+            assert _wait_until(
+                lambda: (
+                    confirmations
+                    and js("!document.getElementById('undo-mobile').disabled")
+                )
+            )
+            assert saved() == after and main.level == level_before + 1
+            js(click)
+            assert _wait_until(lambda: len(confirmations) == 2 and not js(available)), (
+                dismiss_alerts()
+            )
+            assert (
+                "scheduling" in confirmations[0][1]
+                and confirmations[0] == confirmations[1]
+            )
+            assert saved() == before, (saved(), before)
+            assert main.level == level_before and main.evo_condition == before["uses"]
+            assert engine._ankimon_main_stats == dict(main.stats)
+            assert engine.user.active.maxhp == main.max_hp
+        finally:
+            services.ui.choose_sync = choose
+        print(
+            "PASS: cancelling preserves the reward and Undo restores the queue, history and battle"
         )
 
         mobile_sync.commit_replay_outcome = commit_replay_outcome

@@ -86,8 +86,8 @@ def main():
         assert settings.get("trainer.mobile_cash_earned_today") == 380
         replay = preview_replay()
 
-        # Hold back the GUI callback. Resolve All must see the replay's ¥20
-        # even while the live wallet still shows the previous balance.
+        # The queue, allowance and wallet commit together. Hold back the GUI
+        # refresh so Resolve All has to read the committed allowance.
         jobs, results = [], []
         with patch.object(background_ops, "run_query", lambda *job: jobs.append(job)):
             mobile_sync.commit_replay_outcome(
@@ -96,14 +96,17 @@ def main():
         task, success, _ = jobs.pop()
         with ThreadPoolExecutor(max_workers=1) as pool:
             remaining = pool.submit(task).result(timeout=10)
+        assert db.get_config_value("trainer.cash") == 520
+        assert db.get_config_value("trainer.mobile_cash_earned_today") == 400
         assert settings.get("trainer.cash") == 500
-        assert settings.get("trainer.mobile_cash_earned_today") == 400
+        assert settings.get("trainer.mobile_cash_earned_today") == 380
         queue(2)
         result = mobile_sync.resolve_all(db, settings, None, None, player)
         assert result["cash_gained"] == 0
         success(remaining)
         assert results[0]["cash_gained"] == 20
         assert settings.get("trainer.cash") == 520
+        assert settings.get("trainer.mobile_cash_earned_today") == 400
 
         queue(3)
         replay = preview_replay()
