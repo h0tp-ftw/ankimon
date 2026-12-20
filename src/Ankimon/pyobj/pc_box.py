@@ -1273,6 +1273,7 @@ class PokemonPC(QDialog):
             (self.translator.translate("Name"), "name"),
             (self.translator.translate("Level"), "level"),
             (self.translator.translate("cp_label"), "cp"),
+            (self.translator.translate("cp_lv100_label"), "cp_lv100"),
             (self.translator.translate("friendship_label"), "friendship"),
             ("IV (Total)", "iv (total)"),
             ("EV (Total)", "ev (total)"),
@@ -2037,7 +2038,11 @@ class PokemonPC(QDialog):
             "holding": self.filter_is_holding_item.isChecked()
             if self.filter_is_holding_item
             else False,
-            "sort": self.sort_combo.currentText() if self.sort_combo else "Date",
+            "sort": (
+                (self.sort_combo.currentData() or self.sort_combo.currentText())
+                if self.sort_combo
+                else getattr(self, "selected_sort_key", "Date")
+            ),
             "desc": self.desc_sort.isChecked() if self.desc_sort else False,
             "count": self._total_pokemon_count,  # Force refresh if count changes
         }
@@ -2151,7 +2156,7 @@ class PokemonPC(QDialog):
             order_clause = f"ORDER BY level {direction}"
         elif sort_key_str == "id":
             order_clause = f"ORDER BY pokedex_id {direction}"
-        elif sort_key_str == "cp":
+        elif sort_key_str in ("cp", "cp_lv100"):
             use_python_sort = True
             order_clause = f"ORDER BY original_index {direction}"
         elif sort_key_str in ["iv (total)", "ev (total)", "iv", "ev"]:
@@ -2241,7 +2246,7 @@ class PokemonPC(QDialog):
                             pokemon_id=row["id"],
                             pokemon_name=row["name"],
                         )
-                    elif sort_key_str == "cp":
+                    elif sort_key_str in ("cp", "cp_lv100"):
                         # Re-calculate CP for sorting to ensure it uses the new formula
                         iv_dict = json.loads(row["iv_json"]) if row["iv_json"] else {}
                         ev_dict = json.loads(row["ev_json"]) if row["ev_json"] else {}
@@ -2255,7 +2260,13 @@ class PokemonPC(QDialog):
                         )
 
                         # Mirror calculate_cp_from_dict's contract: prefer base_stats, else stats fallback
-                        cp_dict = {"level": row["level"], "iv": iv_dict, "ev": ev_dict}
+                        cp_dict = {
+                            "level": 100
+                            if sort_key_str == "cp_lv100"
+                            else row["level"],
+                            "iv": iv_dict,
+                            "ev": ev_dict,
+                        }
                         if base_stats_dict:
                             cp_dict["base_stats"] = base_stats_dict
                         else:

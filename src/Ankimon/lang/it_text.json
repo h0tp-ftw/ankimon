@@ -527,6 +527,7 @@
   "wish_started": "{pokemon_name} ha espresso un desiderio! Guarirà {heal_amount} PS a breve.",
   "pc_box_label": "Box {current}/{total}",
   "cp_label": "PL",
+  "cp_lv100_label": "PL (Lv. 100)",
   "bp_label": "PL",
   "combat_power": "Potenza di combattimento",
   "battle_power": "Potenza di lotta",

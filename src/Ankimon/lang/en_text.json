@@ -542,6 +542,7 @@
   "wish_started": "{pokemon_name} made a wish! It will heal {heal_amount} HP soon.",
   "pc_box_label": "Box {current}/{total}",
   "cp_label": "CP",
+  "cp_lv100_label": "CP (Lv. 100)",
   "bp_label": "BP",
   "combat_power": "Combat Power",
   "battle_power": "Battle Power",

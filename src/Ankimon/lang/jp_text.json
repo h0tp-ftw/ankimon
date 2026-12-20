@@ -527,6 +527,7 @@
   "wish_started": "{pokemon_name}は願い事をした！まもなく{heal_amount} HPを回復する。",
   "pc_box_label": "Box {current}/{total}",
   "cp_label": "CP",
+  "cp_lv100_label": "CP (Lv. 100)",
   "bp_label": "BP",
   "combat_power": "戦闘力",
   "battle_power": "バトルパワー",
