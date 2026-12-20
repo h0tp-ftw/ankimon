@@ -26,6 +26,7 @@ manage its lifetime and focus.
 
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
+  Let the bar grow or shrink when longer shortcuts wrap or are hidden.
 - By default, **Shortcut Labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
@@ -51,6 +52,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | --- | --- |
 | Fighting | [Default with reviewer keys hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) · [Show all](screenshots/reviewer-battle-actions/flee-queued.png) |
 | Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) |
+| Narrow window | [Long shortcuts wrapping below the grading buttons](screenshots/reviewer-battle-actions/wrapped-shortcuts.png) |
 | Settings | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
