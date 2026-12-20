@@ -582,9 +582,16 @@ def _refresh_reviewer_keys(*, rebind):
     if rebind:
         mw.clearStateShortcuts()
         mw.setStateShortcuts(mw.reviewer._shortcutKeys())
+    bottom = getattr(mw, "bottomWeb", None)
+    if bottom is None:
+        return
     titles = {
         name: tr.actions_shortcut_key(val=key) for name, key in _current_keys.items()
     }
-    mw.bottomWeb.eval(
-        f"window.ankimonSetKeys?.({json.dumps(_shortcut_labels())}, {json.dumps(titles)});"
-    )
+    try:
+        bottom.eval(
+            f"window.ankimonSetKeys?.({json.dumps(_shortcut_labels())}, {json.dumps(titles)});"
+        )
+    except RuntimeError:
+        # The next bottom bar will pick up the labels in _bottomHTML.
+        return

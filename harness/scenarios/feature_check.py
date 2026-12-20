@@ -461,6 +461,8 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
         return menu
 
     with (
+        patch.object(d.aqt.mw, "state", "review", create=True),
+        patch.object(d.aqt.mw, "bottomWeb", None, create=True),
         patch.dict(s.settings.config, {"battle.automatic_battle": 2}),
         patch.object(s.ui, "show_battle_items") as items,
     ):
@@ -592,6 +594,9 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         main.current_hp = main.hp = healed - 1
         s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
         with patch.object(bottom, "eval", side_effect=RuntimeError("deleted webview")):
+            from Ankimon.reviewer_ui import setup_reviewer_ui
+
+            setup_reviewer_ui("6", "5", "on")
             s.reviewer.refresh_hud()
         assert db.get_main_pokemon()["current_hp"] == healed - 1
         s.reviewer.refresh_hud()
