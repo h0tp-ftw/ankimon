@@ -3245,12 +3245,6 @@ def _calculate_mobile_reward(
                     pending.append(new_attack)
             pkmndata["attacks"] = attacks
 
-    # A Pokémon at the level cap holds no XP: drop what is stored and what is
-    # left over from reaching it, so the XP bar and later rewards never build
-    # on it (#1047).
-    if level_cap is not None and level >= level_cap:
-        xp = 0
-
     pkmndata["level"] = level
     pkmndata["xp"] = xp
 

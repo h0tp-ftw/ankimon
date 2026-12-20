@@ -22,6 +22,8 @@ import types
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 _src = Path(__file__).parent.parent / "src"
 _orig_modules = {}
 
@@ -326,6 +328,41 @@ def test_gender_symbol_follows_each_pokemon_name():
 
     assert "Snorunt ♀ (Gen 1)" in _name_line(html, "name-display")
     assert "Bulbasaur ♂ (Gen 1)" in _name_line(html, "myname-display")
+
+
+@pytest.mark.parametrize(
+    (
+        "level",
+        "remove_level_cap",
+        "xp_bar_enabled",
+        "expected_values",
+        "expected_capped",
+    ),
+    [
+        (100, False, True, "All Maxed!", True),
+        (100, False, False, "All Maxed!", True),
+        (99, False, True, "XP: 25/100", False),
+        (100, True, True, "XP: 25/100", False),
+    ],
+)
+def test_xp_hud_shows_maxed_only_at_the_level_cap(
+    level, remove_level_cap, xp_bar_enabled, expected_values, expected_capped
+):
+    mod, mgr, _, _ = _manager()
+    mgr.main_pokemon.level = level
+    mgr.main_pokemon.xp = 25
+    mgr.settings.values["misc.remove_level_cap"] = remove_level_cap
+    mgr.settings.values["gui.hud_xp_values"] = True
+    mgr.settings.values["gui.hud_xp_bar"] = xp_bar_enabled
+    css_builder = MagicMock(return_value="")
+    mod.create_css_for_reviewer = css_builder
+
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    assert expected_values in html
+    assert css_builder.call_args.args[-1] is expected_capped
 
 
 def test_gender_symbol_defaults_on_for_saves_without_the_key():

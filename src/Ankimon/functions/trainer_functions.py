@@ -468,10 +468,9 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
             return not remove_level_cap and level >= 100
 
         if at_level_cap(current_level):
-            # A Pokémon at the level cap gains and holds no XP (#1047). It
-            # still earns the friendship below.
+            # Freeze XP at the cap; the reward still earns friendship below.
             exp = 0
-            current_xp = 0
+            current_xp = pokemon.get("xp") or pokemon.get("stats", {}).get("xp", 0)
         else:
             if pokemon.get("held_item") == "lucky-egg":
                 exp = int(exp * 1.5)  # Multiply by 1.5 if pokemon holds lucky egg
@@ -487,48 +486,47 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
 
         levels_gained = 0
         logger.log("info", "Running XP share function")
-        if experience_needed > exp + current_xp:
-            pokemon["xp"] = current_xp + exp
-        else:
-            while exp + current_xp > experience_needed:
-                if remove_level_cap or current_level < 100:
-                    if levels_gained >= 10:
-                        logger.log(
-                            "error",
-                            f"XP Share level-up loop exceeded safety cap of 10 for {pokemon['name']}",
-                        )
-                        exp = max(0, experience_needed - 1)
+        if not at_level_cap(current_level):
+            if experience_needed > exp + current_xp:
+                pokemon["xp"] = current_xp + exp
+            else:
+                while exp + current_xp > experience_needed:
+                    if remove_level_cap or current_level < 100:
+                        if levels_gained >= 10:
+                            logger.log(
+                                "error",
+                                f"XP Share level-up loop exceeded safety cap of 10 for {pokemon['name']}",
+                            )
+                            exp = max(0, experience_needed - 1)
+                            current_xp = 0
+                            break
+                        levels_gained += 1
+                        current_level += 1
+                        exp = exp + current_xp - experience_needed
                         current_xp = 0
+                        experience_needed = int(
+                            find_experience_for_level(
+                                growth_rate, current_level, remove_level_cap
+                            )
+                        )  # MODIFIED: Recalculate needed XP
+                        msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
+                    else:
                         break
-                    levels_gained += 1
-                    current_level += 1
-                    exp = exp + current_xp - experience_needed
-                    current_xp = 0
-                    if at_level_cap(current_level):
-                        exp = 0  # the remainder past the cap is not kept
-                    experience_needed = int(
-                        find_experience_for_level(
-                            growth_rate, current_level, remove_level_cap
-                        )
-                    )  # MODIFIED: Recalculate needed XP
-                    msg += f"XP increased for {pokemon['name']} with level {current_level} and XP {exp}\n"
-                else:
-                    break
-            pokemon["level"] = current_level
-            pokemon["xp"] = 0 if exp < 0 else exp
-            if levels_gained > 0:
-                # Levelling up fully heals the Pokemon to its new max HP.
-                # _derived_max_hp, not _pokemon_max_hp: the latter falls back
-                # to stats.hp, which legacy saves used for *base* HP.
-                new_max_hp = db._derived_max_hp(pokemon)
-                if new_max_hp is not None:
-                    pokemon["current_hp"] = int(new_max_hp)
-                    pokemon.pop("hp", None)
-                    if (
-                        str(pokemon.get("battle_status") or "").strip().lower()
-                        == "fainted"
-                    ):
-                        pokemon["battle_status"] = "fighting"
+                pokemon["level"] = current_level
+                pokemon["xp"] = 0 if exp < 0 else exp
+                if levels_gained > 0:
+                    # Levelling up fully heals the Pokemon to its new max HP.
+                    # _derived_max_hp, not _pokemon_max_hp: the latter falls back
+                    # to stats.hp, which legacy saves used for *base* HP.
+                    new_max_hp = db._derived_max_hp(pokemon)
+                    if new_max_hp is not None:
+                        pokemon["current_hp"] = int(new_max_hp)
+                        pokemon.pop("hp", None)
+                        if (
+                            str(pokemon.get("battle_status") or "").strip().lower()
+                            == "fainted"
+                        ):
+                            pokemon["battle_status"] = "fighting"
 
         # Passive XP Share earns less friendship than battling; neither is capped.
         friendship_gain = random.randint(1, 2)

@@ -585,6 +585,10 @@ class Reviewer_Manager:
         main_hp_true_percent = (main_hp / main_max_hp) * 100
         xp_values_enabled = bool(self.settings.get("gui.hud_xp_values", False))
         hud_styling_enabled = bool(self.settings.get("gui.hud_styling", True))
+        xp_at_level_cap = (
+            not self.settings.get("misc.remove_level_cap")
+            and self.main_pokemon.level >= 100
+        )
         xp_current = int(self.main_pokemon.xp or 0)
         experience_for_next_lvl = int(
             find_experience_for_level(
@@ -592,6 +596,11 @@ class Reviewer_Manager:
                 self.main_pokemon.level,
                 self.settings.get("misc.remove_level_cap"),
             )
+        )
+        xp_values_text = (
+            "All Maxed!"
+            if xp_at_level_cap
+            else f"XP: {xp_current}/{experience_for_next_lvl}"
         )
 
         # Build hud_html. The HUD carries Anki's theme as its own class: its
@@ -608,7 +617,7 @@ class Reviewer_Manager:
         xp_bar_enabled = bool(self.settings.get("gui.hud_xp_bar"))
         if hud_styling_enabled and xp_bar_enabled:
             xp_value_markup = (
-                f'<span id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</span>'
+                f'<span id="xp-values" class="Ankimon">{xp_values_text}</span>'
                 if xp_values_enabled
                 else ""
             )
@@ -619,9 +628,9 @@ class Reviewer_Manager:
             if not xp_values_enabled:
                 hud_html += '<div id="xp_text" class="Ankimon">XP:</div>'
         if not hud_styling_enabled and xp_values_enabled:
-            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
+            hud_html += f'<div id="xp-values" class="Ankimon">{xp_values_text}</div>'
         elif hud_styling_enabled and not xp_bar_enabled and xp_values_enabled:
-            hud_html += f'<div id="xp-values" class="Ankimon">XP: {xp_current}/{experience_for_next_lvl}</div>'
+            hud_html += f'<div id="xp-values" class="Ankimon">{xp_values_text}</div>'
 
         # display_name handles translations, regional forms, megas and gmax.
         # Every value in these lists is rendered into an HTML text-node context.
@@ -869,6 +878,7 @@ class Reviewer_Manager:
                 enemy_hp_true_percent,
                 main_hp_true_percent,
                 xp_values_enabled,
+                xp_at_level_cap,
             )
             enemy_details_bottom = (
                 20 + xp_bar_spacer

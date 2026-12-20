@@ -309,7 +309,7 @@ def test_mobile_sync_gain_exp_caps_at_10_levelups():
             delattr(pf, "get_levelup_move_for_pokemon")
 
 
-# --- Level cap: a Pokémon at the cap holds no XP (#1047) -------------------
+# --- Level cap: stored XP is frozen while capped ---------------------------
 
 
 def _cap_settings(remove_cap):
@@ -356,8 +356,8 @@ def no_levelup_moves(monkeypatch):
 
 
 @pytest.mark.parametrize("xp_share", [False, True])
-def test_reward_at_cap_clears_stored_xp(no_levelup_moves, xp_share):
-    """A level-100 Pokémon keeps no XP: none is added and stored XP is dropped."""
+def test_reward_at_cap_preserves_stored_xp(no_levelup_moves, xp_share):
+    """A capped Pokémon gains no XP, but existing progress remains stored."""
     from Ankimon.functions.mobile_sync import _calculate_mobile_reward
 
     record = _reward_record(100, 5000)
@@ -365,11 +365,22 @@ def test_reward_at_cap_clears_stored_xp(no_levelup_moves, xp_share):
         record, 1000, {}, _cap_settings(False), 1, xp_share=xp_share
     )
     assert record["level"] == 100
-    assert record["xp"] == 0
+    assert record["xp"] == 5000
     assert record["friendship"] > 0  # friendship is not part of the cap
 
 
-def test_reward_reaching_cap_discards_leftover_xp(no_levelup_moves):
+def test_reenabling_level_cap_resumes_from_preserved_xp(no_levelup_moves):
+    from Ankimon.functions.mobile_sync import _calculate_mobile_reward
+
+    record = _reward_record(100, 5000)
+    _calculate_mobile_reward(record, 1000, {}, _cap_settings(False), 1, xp_share=False)
+    assert record["xp"] == 5000
+
+    _calculate_mobile_reward(record, 1000, {}, _cap_settings(True), 1, xp_share=False)
+    assert record["xp"] == 6000
+
+
+def test_reward_reaching_cap_preserves_leftover_xp(no_levelup_moves):
     from Ankimon.functions.mobile_sync import _calculate_mobile_reward
     from Ankimon.functions.pokemon_functions import find_experience_for_level
 
@@ -377,17 +388,17 @@ def test_reward_reaching_cap_discards_leftover_xp(no_levelup_moves):
     record = _reward_record(99, to_100 - 10)
     _calculate_mobile_reward(record, 5000, {}, _cap_settings(False), 1, xp_share=False)
     assert record["level"] == 100
-    assert record["xp"] == 0
+    assert record["xp"] == 4990
 
 
 def test_reward_above_cap_does_not_accumulate(no_levelup_moves):
-    """Turning the cap back on freezes a level-105 Pokémon's XP as well."""
+    """The cap freezes a level-105 Pokémon's XP without erasing it."""
     from Ankimon.functions.mobile_sync import _calculate_mobile_reward
 
     record = _reward_record(105, 10)
     _calculate_mobile_reward(record, 1000, {}, _cap_settings(False), 1, xp_share=False)
     assert record["level"] == 105
-    assert record["xp"] == 0
+    assert record["xp"] == 10
 
 
 def test_reward_without_cap_still_accumulates_past_100(no_levelup_moves):
@@ -438,25 +449,25 @@ def _grant(monkeypatch, record, exp, remove_cap=False):
     return " ".join(str(c.args[1]) for c in logger.log.call_args_list)
 
 
-def test_xp_share_at_cap_clears_stored_xp(monkeypatch):
-    """The live bug: a level-100 XP Share recipient kept filling its XP bar."""
+def test_xp_share_at_cap_preserves_stored_xp(monkeypatch):
+    """A level-100 XP Share recipient keeps its saved progress unchanged."""
     record = _reward_record(100, 500, held_item="lucky-egg")
     log = _grant(monkeypatch, record, 1000)
     assert record["level"] == 100
-    assert record["xp"] == 0
+    assert record["xp"] == 500
     assert record["friendship"] > 0
     assert "Lucky Egg" not in log
 
 
-def test_xp_share_reaching_cap_discards_leftover_xp(monkeypatch):
+def test_xp_share_reaching_cap_preserves_leftover_xp(monkeypatch):
     from Ankimon.functions.pokemon_functions import find_experience_for_level
 
     to_100 = int(find_experience_for_level("medium-fast", 99, False))
     record = _reward_record(99, to_100 - 10)
     log = _grant(monkeypatch, record, 5000)
     assert record["level"] == 100
-    assert record["xp"] == 0
-    assert "XP 4990" not in log  # the discarded remainder is not reported
+    assert record["xp"] == 4990
+    assert "XP 4990" in log
 
 
 def test_xp_share_without_cap_still_accumulates_past_100(monkeypatch):
@@ -509,7 +520,7 @@ def test_defeat_at_cap_reports_no_xp(monkeypatch, no_levelup_moves):
 
     level = ef.save_main_pokemon_progress(main, enemy, 1000, {}, mock.MagicMock(), None)
     assert level == 100
-    assert main.xp == 0
-    assert services.db.record["xp"] == 0
+    assert main.xp == 700
+    assert services.db.record["xp"] == 700
     keys = [c.args[0] for c in ef.translator.translate.call_args_list if c.args]
     assert "mainpokemon_gained_xp" not in keys

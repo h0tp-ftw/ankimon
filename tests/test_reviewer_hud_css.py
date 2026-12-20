@@ -10,6 +10,7 @@ them, which nothing in the suite noticed. These read the literal and check its
 shape.
 """
 
+import importlib.util
 import re
 from pathlib import Path
 
@@ -58,6 +59,45 @@ def _create_css_source():
         / "create_css_for_reviewer.py"
     )
     return path.read_text(encoding="utf-8")
+
+
+def _create_css_builder():
+    path = (
+        Path(__file__).parent.parent
+        / "src"
+        / "Ankimon"
+        / "functions"
+        / "create_css_for_reviewer.py"
+    )
+    spec = importlib.util.spec_from_file_location("_reviewer_css_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.create_css_for_reviewer
+
+
+def test_capped_xp_bar_is_filled_even_without_stored_progress():
+    css = _create_css_builder()(
+        0,
+        0,
+        10,
+        0,
+        -1,
+        0,
+        0,
+        0,
+        True,
+        type("Pokemon", (), {"xp": 0})(),
+        100,
+        "bottom",
+        100,
+        100,
+        False,
+        True,
+    )
+
+    assert "width: 100%;" in "".join(
+        _blocks_for(css, "#ankimon-hud #xp-bar-fill {")
+    )
 
 
 # A selector that leads with any of these needs an element OUTSIDE the HUD's

@@ -14,6 +14,7 @@ def create_css_for_reviewer(
     enemy_hp_true_percent,
     main_hp_true_percent,
     xp_values_config=False,
+    xp_at_level_cap=False,
 ):
     css = ""
 
@@ -419,9 +420,13 @@ def create_css_for_reviewer(
         # out of the HUD, so render an empty bar (issue #101).
         _exp_next = int(experience_for_next_lvl or 0)
         xp_bar_percent = (
-            min(100, max(0, int((int(main_pokemon.xp or 0) / _exp_next) * 100)))
-            if _exp_next
-            else 0
+            100
+            if xp_at_level_cap
+            else (
+                min(100, max(0, int((int(main_pokemon.xp or 0) / _exp_next) * 100)))
+                if _exp_next
+                else 0
+            )
         )
         xp_text_alignment = (
             "translateY(-50%)" if xp_bar_location == "top" else "translateY(50%)"
