@@ -151,7 +151,7 @@ class HeadlessPresenter:
         )
         return chosen
 
-    def choose_sync(self, title, message, options=()):
+    def choose_sync(self, title, message, options=(), *, pairing_code=None):
         """Cancel unless a presenter explicitly selects an action."""
         events.emit("dialog", dialog="save_sync", title=title)
         return None

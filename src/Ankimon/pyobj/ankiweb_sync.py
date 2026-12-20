@@ -465,9 +465,9 @@ class SaveSync:
     def _show_code(self, code):
         services.ui.choose_sync(
             "AnkiSync pairing code",
-            "Sync media on both computers. On the other one, open Ankimon → Game → AnkiSync → Join and enter this private code.\n\n"
-            "For automatic transfers, enable Anki’s sync on open and close on both computers.\n\n"
-            + code,
+            "Sync media on both computers. On the other one, open Ankimon → Game → AnkiSync → Join and enter all 12 words. Keep this code private.\n\n"
+            "For automatic transfers, enable Anki’s sync on open and close on both computers.",
+            pairing_code=code,
         )
 
     def _compare(self, store, view, manual, history):

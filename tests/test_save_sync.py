@@ -16,6 +16,7 @@ import pytest
 from Ankimon import save_import, save_sync
 from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.save_sync import SyncStore
+from Ankimon.sync_code import format_pairing_code, parse_pairing_code
 
 
 def make_peer(folder, cash, name="ankimon.db", media=None, wal=False):
@@ -51,6 +52,59 @@ def peers(tmp_path):
     b = make_peer(tmp_path / "b", 100, media=a.media)
     b.join(a.create())
     return a, b
+
+
+@pytest.mark.parametrize(
+    "hex_byte, repeated, last",
+    [("00", "abandon", "about"), ("ff", "zoo", "wrong")],
+)
+def test_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
+    raw = hex_byte * 16
+    words = [repeated] * 11 + [last]
+    code = format_pairing_code(raw)
+    assert [group.split("-") for group in code.splitlines()] == [
+        words[i : i + 3] for i in range(0, 12, 3)
+    ]
+    assert parse_pairing_code(code) == raw
+    assert parse_pairing_code(" ".join(words)) == raw
+    assert parse_pairing_code("\r\n".join(words).upper()) == raw
+    assert parse_pairing_code("-".join(words)) == raw
+
+
+def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path):
+    original = make_peer(tmp_path / "original", 42)
+    code = original.create()
+    raw = json.loads(original.state.read_bytes())["code"]
+    assert code == original.pairing_code() == format_pairing_code(raw)
+    assert len(raw) == 32
+    for name, entry in (
+        ("words", code.upper().replace("\n", "\r\n")),
+        ("old", raw),
+        ("grouped", raw[:16].upper() + "-" + raw[16:]),
+    ):
+        peer = make_peer(tmp_path / name, 0, media=original.media)
+        peer.join(entry)
+        assert peer.pairing_code() == code
+        assert peer.key == original.key
+        assert peer.inspect().heads[0].cash == 42
+        assert json.loads(peer.state.read_bytes())["code"] == raw
+
+
+@pytest.mark.parametrize(
+    "entry, error",
+    [
+        ("abandon-abandon-about", "12 pairing words"),
+        ("abandon " * 11 + "typo", "word 12"),
+        ("abandon " * 12, "spelling and order"),
+        ("abandon " * 11 + "about", "No matching save"),
+    ],
+)
+def test_invalid_pairing_does_not_bind_or_publish(tmp_path, entry, error):
+    peer = make_peer(tmp_path / "peer", 10)
+    with pytest.raises(ValueError, match=error):
+        peer.join(entry)
+    assert not peer.state.exists()
+    assert not list(peer.media.iterdir())
 
 
 def boot(peer, success=True):
@@ -90,6 +144,7 @@ def test_only_game_state_travels_and_local_preferences_survive(peers):
         "lang-200",
         "unknown-private-key",
         a.pairing_code(),
+        json.loads(a.state.read_bytes())["code"],
         "CREATE TABLE",
     ):
         assert private.encode() not in raw

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import save_import as saves
 from .functions.encounter_persistence import ENCOUNTER_KEY
+from .sync_code import format_pairing_code, parse_pairing_code
 
 # The game schema. Only these columns and keys cross machines. In particular
 # no SQLite pages, schema, free space, auth, update settings or machine paths.
@@ -529,7 +530,7 @@ class SyncStore:
         saves._fsync_directory(self.state.parent)
 
     def pairing_code(self):
-        return self._load()["code"]
+        return format_pairing_code(self._load()["code"])
 
     def set_automatic(self, enabled):
         self._check_pending()
@@ -584,9 +585,7 @@ class SyncStore:
 
     def _pairing_key(self, code):
         if not re.fullmatch("[a-f0-9]{32}", code):
-            raise ValueError(
-                "Enter the 32-character pairing code from your other computer."
-            )
+            raise ValueError("Invalid stored AnkiSync pairing code.")
         if saves._is_link(self.media) or not self.media.is_dir():
             raise ValueError("Anki media folder is missing or linked.")
         return hmac.digest(
@@ -601,17 +600,18 @@ class SyncStore:
         """Start a new independent line. Joining never calls this."""
         self._check_unpaired()
         code = secrets.token_hex(16)
+        display = format_pairing_code(code)
         self._key(code)
         self._send(
             {"owner": self.owner, "code": code, "automatic": True},
             *self._snapshot(),
             [],
         )
-        return code
+        return display
 
     def join(self, code):
         self._check_unpaired()
-        code = code.replace("-", "").strip().lower()
+        code = parse_pairing_code(code)
         self._key(code)
         if not self._scan():
             raise ValueError(

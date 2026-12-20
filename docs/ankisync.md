@@ -12,12 +12,14 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
 
 1. On the computer with the game you want to share, open **Ankimon → Game →
    AnkiSync…** and select **Start with this computer’s save**. Save the
-   private pairing code. You can show it again from the same menu.
+   private pairing code using **Copy code** or write down all four rows of
+   three words. You can show it again from the same menu.
 2. Run Anki’s **Sync** and wait for media to finish. Repeat that sync on
    the second computer.
 3. On the second computer, open **AnkiSync… → Join using a pairing code**.
-   Enter the first computer’s code. Joining never publishes the second
-   computer’s starter.
+   Paste the code or type all 12 words in order. Hyphens, spaces and line
+   breaks work. Older 32-character codes still work too. Joining never
+   publishes the second computer’s starter.
 4. Review the trainer, balance, Pokémon and badges. Choose the incoming game,
    confirm and fully quit and reopen Anki. Switching profiles or reloading
    the add-on will leave the change pending.
@@ -26,6 +28,11 @@ Use **Join** for each additional computer. Starting a new game link on each
 computer creates separate groups. Normal and developer saves pair separately.
 
 ![Set up a new AnkiSync pairing or join an existing game](screenshots/ankisync/pair-computers.png)
+
+![Example pairing code in four rows with a Copy code button](screenshots/ankisync/pairing-example.png)
+
+Use the words from your own computer. The example above uses a public test
+code. Keep your own code out of screenshots and support requests.
 
 ## Switch computers
 
@@ -180,8 +187,10 @@ AnkiSync reads a single SQLite transaction, including committed WAL data.
 It serializes explicit game columns and keys, with the live encounter that
 would be saved at profile close. If a card answer, catch, defeat or escape
 overlaps that snapshot, AnkiSync skips it and asks for a fresh sync.
-A private random pairing code
-derives a key scoped to the account and save mode. Each flat, underscore-prefixed
+A private 128-bit pairing code derives a key scoped to the account and save
+mode. The display uses the [BIP-39 English word list](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt)
+and a four-bit checksum. All 12 words encode the same bytes as the original
+hex code, so existing pairings need no migration. Each flat, underscore-prefixed
 media filename includes the SHA-256 of the authenticated compressed bytes.
 A same-volume hard link publishes the complete file without replacing any
 existing version. A local record written first lets the next sync recover

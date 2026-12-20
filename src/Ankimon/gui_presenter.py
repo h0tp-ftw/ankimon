@@ -157,14 +157,24 @@ class QtPresenter:
     def enter_sync_code(self):
         from aqt.qt import QInputDialog
 
-        code, ok = QInputDialog.getText(
-            mw, "Join AnkiSync", "Pairing code from your other computer"
+        code, ok = QInputDialog.getMultiLineText(
+            mw,
+            "Join AnkiSync",
+            "Enter all 12 words from your other computer.\n"
+            "You can also paste an older 32-character pairing code.",
         )
         return code if ok else None
 
-    def choose_sync(self, title, message, options=()):
+    def choose_sync(self, title, message, options=(), *, pairing_code=None):
         """Keep player names plain text and make Cancel the default."""
-        from aqt.qt import QDialogButtonBox, QLabel, QListWidget, Qt, QVBoxLayout
+        from aqt.qt import (
+            QApplication,
+            QDialogButtonBox,
+            QLabel,
+            QListWidget,
+            Qt,
+            QVBoxLayout,
+        )
 
         dialog = QDialog(mw)
         dialog.setWindowTitle(title)
@@ -187,6 +197,26 @@ class QtPresenter:
         layout.addWidget(label)
         buttons = QDialogButtonBox()
         standard = QDialogButtonBox.StandardButton
+        if pairing_code:
+            words = QLabel()
+            words.setTextFormat(Qt.TextFormat.PlainText)
+            words.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+                | Qt.TextInteractionFlag.TextSelectableByKeyboard
+            )
+            words.setFont(font)
+            words.setText(pairing_code)
+            layout.addWidget(words)
+            copy = buttons.addButton(
+                "Copy code", QDialogButtonBox.ButtonRole.ActionRole
+            )
+            copy.setAutoDefault(False)
+
+            def copy_code():
+                QApplication.clipboard().setText(pairing_code)
+                copy.setText("Copied")
+
+            copy.clicked.connect(copy_code)
         if options:
             proceed = buttons.addButton(standard.Ok)
             proceed.setAutoDefault(False)
@@ -196,15 +226,21 @@ class QtPresenter:
                 actions = QListWidget()
                 actions.addItems(list(options))
                 actions.setWordWrap(True)
-                actions.setStyleSheet("QListWidget::item { padding: 7px; }")
-                actions.setFixedHeight(
-                    sum(
-                        actions.fontMetrics().height() * (1 + option.count("\n")) + 15
-                        for option in options[:6]
-                    )
-                    + 6
+                # Draw focus at the row edge. The native Windows focus rect
+                # otherwise paints a second highlight inside the padding.
+                actions.setStyleSheet(
+                    "QListWidget { outline: none; }"
+                    "QListWidget::item { padding: 6px; border: 1px solid transparent; }"
+                    "QListWidget::item:selected { background: palette(highlight);"
+                    " color: palette(highlighted-text); }"
+                    "QListWidget::item:focus { border-color: palette(text); }"
                 )
                 layout.addWidget(actions)
+                actions.ensurePolished()
+                actions.setFixedHeight(
+                    sum(actions.sizeHintForRow(i) for i in range(min(6, len(options))))
+                    + 2 * actions.frameWidth()
+                )
                 proceed.setText("Continue")
                 proceed.setEnabled(False)
                 # Qt can give row zero focus on show without a selection.
