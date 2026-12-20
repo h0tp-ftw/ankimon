@@ -57,6 +57,8 @@
   "battle_item_equipped_now": "已携带{item}。",
   "battle_item_bag": "仅限背包",
   "battle_item_unavailable": "不可用",
+  "item_effect_unavailable": "暂时无法在 Ankimon 中使用这个道具。",
+  "battle_item_sp_atk": "特攻",
   "battle_item_passive": "被动",
   "battle_item_used": "使用了{item}。",
   "battle_item_failed": "无法使用{item}。",

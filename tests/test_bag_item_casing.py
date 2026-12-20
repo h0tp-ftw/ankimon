@@ -157,6 +157,12 @@ def _check_held_item(main, bag, db):
     bag._give_held_item_by_id(main.individual_id, "Everstone")
     assert main.everstone and db.get_main_pokemon()["everstone"]
     assert db.get_item("Everstone") is None
+    for item in ("Rowap Berry", "Psychic-Gem"):
+        assert db.add_item(item, 1)
+        with patch.object(bag.logger, "log_and_showinfo"):
+            bag._give_held_item_by_id(main.individual_id, item)
+        assert db.get_item(item)["quantity"] == 1
+        assert db.get_main_pokemon()["held_item"] == main.held_item == "Everstone"
     main.remove_held_item()
     assert db.get_item("Everstone")["quantity"] == 1
 

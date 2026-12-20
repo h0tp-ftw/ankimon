@@ -57,6 +57,8 @@
   "battle_item_equipped_now": "Pokémon nyní drží {item}.",
   "battle_item_bag": "Jen v batohu",
   "battle_item_unavailable": "Nedostupné",
+  "item_effect_unavailable": "Tento předmět zatím v Ankimonu nelze použít.",
+  "battle_item_sp_atk": "Spec. útok",
   "battle_item_passive": "Pasivní",
   "battle_item_used": "Použitý předmět: {item}.",
   "battle_item_failed": "Předmět {item} nelze použít.",

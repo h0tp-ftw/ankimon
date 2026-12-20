@@ -25,7 +25,6 @@ from PyQt6.QtWidgets import (
 
 from ..pyobj.evolution_window import EvoWindow
 from ..pyobj.InfoLogger import ShowInfoLogger
-from ..pyobj.pc_box import GiveItemWindow
 from ..pyobj.pokemon_obj import PokemonObject
 from ..pyobj.settings import Settings
 from ..pyobj.starter_window import StarterWindow
@@ -52,7 +51,11 @@ from ..functions.ev_items import (
     apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
-from ..functions.item_usage import NON_HOLDABLE_ITEMS
+from ..functions.item_usage import (
+    BAG_ONLY_ITEMS,
+    is_non_holdable,
+    is_unavailable_in_picker,
+)
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -304,7 +307,7 @@ class ItemWindow(QWidget):
         self._give_held_item_by_id(individual_id, item_name)
 
     def _give_held_item_by_id(self, individual_id, item_name):
-        if item_name.lower() in NON_HOLDABLE_ITEMS:
+        if is_non_holdable(item_name):
             self.logger.log_and_showinfo(
                 "error", f"{item_name} cannot be given to a pokemon"
             )
@@ -441,12 +444,10 @@ class ItemWindow(QWidget):
             )
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
-        elif (
-            name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-            or name.endswith("-berry")
-            or name.endswith("-gem")
-        ):
-            use_item_button = QLabel("Not implemented yet")
+        elif is_unavailable_in_picker(name):
+            use_item_button = QLabel(
+                services.translator.translate("battle_item_unavailable")
+            )
             use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif name == "shiny-charm":
             use_item_button = QLabel("Passive (Key Item)")
@@ -478,13 +479,11 @@ class ItemWindow(QWidget):
             return "heal"
         if name in self.escape_items:
             return "escape"
-        if name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS or name.endswith(
-            ("-berry", "-gem")
-        ):
+        if is_unavailable_in_picker(name):
             return "unavailable"
         if name == "shiny-charm":
             return "passive"
-        if name in NON_HOLDABLE_ITEMS:
+        if name in BAG_ONLY_ITEMS:
             return "bag"
         # Legacy and mixed-case drops may lack category metadata. Use the
         # catalogue to distinguish equipment from e.g. Revives and TMs.
@@ -670,11 +669,7 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": "The Shiny Charm works automatically while in your bag.",
                 }
-            if (
-                name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-                or name.endswith("-berry")
-                or name.endswith("-gem")
-            ):
+            if is_unavailable_in_picker(name):
                 return {"ok": False, "message": "This item isn't usable yet."}
             self._prompt_and_give_held_item(item_name)
             return {"ok": True, "message": ""}
@@ -1576,6 +1571,11 @@ class ItemWindow(QWidget):
     def more_info_button_act(self, item_name: str):
         from ..localized_text import item_description
 
+        if is_unavailable_in_picker(item_name):
+            self.logger.log_and_showinfo(
+                "info", services.translator.translate("item_effect_unavailable")
+            )
+            return
         description = item_description(
             item_name, get_id_and_description_by_item_name(item_name) or ""
         )

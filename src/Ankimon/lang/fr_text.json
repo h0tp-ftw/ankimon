@@ -57,6 +57,8 @@
   "battle_item_equipped_now": "{item} a été donné au Pokémon.",
   "battle_item_bag": "Sac uniquement",
   "battle_item_unavailable": "Indisponible",
+  "item_effect_unavailable": "Cet objet n’est pas encore utilisable dans Ankimon.",
+  "battle_item_sp_atk": "Atq. Spé.",
   "battle_item_passive": "Passif",
   "battle_item_used": "Objet utilisé : {item}.",
   "battle_item_failed": "Impossible d’utiliser {item}.",

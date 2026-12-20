@@ -239,8 +239,11 @@ class BattleItemsDialog(QDialog):
             self._show_page()
         self.items.setFocus()
 
-    def _equipment_hint(self, match):
+    def _equipment_hint(self, choice):
+        match = choice.match
         if match.kind == "attack":
+            if normalize_item_identifier(choice.key) == "choice-specs":
+                return f"↑ {self.tr_text('battle_item_sp_atk')}"
             return f"↑ {move_name(match.move)}"
         if match.kind == "speed":
             return f"↑ {stat_name('speed')}"
@@ -277,8 +280,10 @@ class BattleItemsDialog(QDialog):
                     "battle_item_bag" if action == "tm" else f"battle_item_{action}"
                 )
             row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
-            if choice.match:
-                hint = f"{effect} · {self._equipment_hint(choice.match)}"
+            if action == "unavailable":
+                row.setToolTip(3, self.tr_text("item_effect_unavailable"))
+            elif choice.match:
+                hint = f"{effect} · {self._equipment_hint(choice)}"
                 row.setToolTip(3, hint)
                 row.setText(
                     3,

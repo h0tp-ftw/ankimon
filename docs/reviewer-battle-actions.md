@@ -27,7 +27,7 @@ Open **Items** and check the row before pressing a number. While the list has fo
 
 For example, search for `plate`, press `Return` to focus the [matching rows](screenshots/reviewer-battle-actions/item-search.png), then choose the plate you want. Equipping it returns the previous held item to your bag.
 
-[Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically.
+[Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Berries and gems show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
 
 ## Why the first page changes
 
@@ -38,7 +38,7 @@ The picker applies fixed rules each time it opens. Search keeps matches in the s
 | ![Moomoo Milk restores the missing 89 HP.](screenshots/reviewer-battle-actions/battle-items.png) | ![Super Potion restores 58 HP. Lucky Egg, Light Ball and Air Balloon are also near the top.](screenshots/reviewer-battle-actions/battle-counters.png) |
 
 - **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled.
-- **↑ Iron Tail** means the item increases that move’s power compared with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
+- **↑ Sp. Atk** means Choice Specs boost Special Attack. **↑ Iron Tail** gives an example of a move that would be stronger than it is with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
 - **HP/turn** marks gradual healing from items like Leftovers. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and defeating it could earn extra XP. **↑ Cash** marks gear that could increase the next review’s payout under the daily limit.
 

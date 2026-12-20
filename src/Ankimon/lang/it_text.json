@@ -57,6 +57,8 @@
   "battle_item_equipped_now": "Hai dato {item} al Pokémon.",
   "battle_item_bag": "Solo nella Borsa",
   "battle_item_unavailable": "Non disponibile",
+  "item_effect_unavailable": "Non puoi ancora usare questo strumento in Ankimon.",
+  "battle_item_sp_atk": "Att. Sp.",
   "battle_item_passive": "Passivo",
   "battle_item_used": "Hai usato {item}.",
   "battle_item_failed": "Impossibile usare {item}.",

@@ -44,7 +44,7 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
-from ..functions.item_usage import BAG_ONLY_ITEMS, UNIMPLEMENTED_ABILITY_ITEMS
+from ..functions.item_usage import BAG_ONLY_ITEMS, is_unavailable_in_picker
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -2964,18 +2964,6 @@ class GiveItemWindow(QDialog):
     Small window that opens up when the user gives an item to the Pokemon from a PC box
     """
 
-    # Make it a class variable so it can be accessed from other classes
-    NOT_YET_IMPLEMENTED_ITEMS = {
-        *UNIMPLEMENTED_ABILITY_ITEMS,
-        "focus-sash",
-        "focus-band",
-        "white-herb",
-        "mental-herb",
-        "power-herb",
-        "throat-spray",
-        "weakness-policy",
-    }
-
     def __init__(self, item_list: list[str], give_item_func: Callable, logger):
         super().__init__()
         self.setWindowTitle("Give an Item")
@@ -3001,11 +2989,13 @@ class GiveItemWindow(QDialog):
 
             item_label = QLabel(format_item_name(item))
             give_button = QPushButton(f"Give {format_item_name(item)}")
-            name = item.lower()
-            if name in self.NOT_YET_IMPLEMENTED_ITEMS or name.endswith(
-                ("-berry", "-gem")
-            ):
-                give_button.setToolTip("This item isn't usable yet.")
+            if is_unavailable_in_picker(item):
+                give_button.setText(
+                    services.translator.translate("battle_item_unavailable")
+                )
+                give_button.setToolTip(
+                    services.translator.translate("item_effect_unavailable")
+                )
                 give_button.setEnabled(False)
             else:
                 give_button.clicked.connect(

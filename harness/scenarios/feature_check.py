@@ -757,6 +757,7 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         "expert-belt": 1,
         "revive": 1,
         "oran-berry": 1,
+        "Psychic-Gem": 1,
     }
 
     def inventory():
@@ -780,6 +781,26 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         full = order(0)
         assert full[:3] == ["choice-specs", "life-orb", "twisted-spoon"]
         assert not any("potion" in key.lower() for key in full)
+        with (
+            patch.object(d.services, "main_pokemon", main),
+            patch.object(d.services, "enemy_pokemon", enemy),
+        ):
+            dialog = BattleItemsDialog(bag, d.aqt.mw)
+            for key, hint in (
+                ("choice-specs", "Equip · ↑ Sp. Atk"),
+                ("twisted-spoon", "Equip · ↑ Psychic"),
+            ):
+                dialog.search.setText(key)
+                row = dialog.items.topLevelItem(0)
+                assert row.toolTip(3) == hint, row.toolTip(3)
+            for key in ("oran-berry", "Psychic-Gem"):
+                dialog.search.setText(key)
+                row = dialog.items.topLevelItem(0)
+                assert row.isDisabled() and row.text(3) == "Unavailable"
+                assert row.toolTip(3) == dialog.tr_text("item_effect_unavailable")
+                assert not dialog.use.isEnabled()
+            dialog.reject()
+            dialog.deleteLater()
         main.held_item = "Choice-Specs"
         held = order(0)
         assert "choice-specs" not in held
@@ -812,6 +833,8 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
             assert not dialog.use.isEnabled()  # Snapshot was at full HP.
             dialog.search.clear()
             assert dialog.matches[0].key == "choice-band"
+            dialog.search.setText("choice-specs")
+            assert dialog.items.topLevelItem(0).text(3) == "Equip"  # Tackle only.
             dialog.reject()
             dialog.deleteLater()
     return (

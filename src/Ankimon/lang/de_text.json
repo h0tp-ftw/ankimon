@@ -57,6 +57,8 @@
   "battle_item_equipped_now": "{item} zum Tragen gegeben.",
   "battle_item_bag": "Nur im Beutel",
   "battle_item_unavailable": "Nicht verfügbar",
+  "item_effect_unavailable": "Dieses Item kannst du in Ankimon noch nicht einsetzen.",
+  "battle_item_sp_atk": "Sp.-Ang.",
   "battle_item_passive": "Passiv",
   "battle_item_used": "{item} eingesetzt.",
   "battle_item_failed": "{item} konnte nicht eingesetzt werden.",

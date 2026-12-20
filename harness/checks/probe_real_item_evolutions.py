@@ -69,6 +69,10 @@ def _run(directory, fixtures):
 
     db = d.services.db
     utils.items_path.mkdir(parents=True, exist_ok=True)
+    for name in ("oran-berry", "psychic-gem", "berry-juice"):
+        (utils.items_path / f"{name}.png").touch()
+    pool = {entry["name"] for entry in utils.daily_item_list()}
+    assert "berry-juice" in pool and not {"oran-berry", "psychic-gem"} & pool
     assert not (utils.items_path / "linking-cord.png").exists()
     assert not QPixmap(str(utils.get_item_sprite_path("linking-cord"))).isNull()
     # This proof buys a Cord before testing evolutions. Owning one does not
@@ -91,7 +95,7 @@ def _run(directory, fixtures):
         "todays_shop",
         {
             "date": "2026-10-15",
-            "items": [cord],
+            "items": [cord, {"name": "Psychic-Gem", "price": 200}],
             "technical_machines": [],
         },
     )
@@ -149,6 +153,9 @@ def _run(directory, fixtures):
             "(() => { const i = document.querySelector('[data-item-name=\"linking-cord\"] img'); return !!i && i.complete && i.naturalWidth === 88 && i.naturalHeight === 87; })()"
         )
     ), "Bundled icon did not load in Chromium"
+    # A shop saved by a previous version must not sell unusable gems.
+    assert not window.handle_buy("Psychic-Gem", False)["ok"]
+    assert d.services.settings.get("trainer.cash") == 20000
     click('[data-item-name="linking-cord"]')
     click(".det-action-btn.buy")
     assert _wait_until(lambda: db.get_item("linking-cord")["quantity"] == 13)
@@ -334,34 +341,58 @@ def _run(directory, fixtures):
             get_evo_window().close()
 
     # Check both Bag routes and the PC with mixed-case inventory keys.
-    ability_items = ("ability-capsule", "Ability-Patch")
-    for item in (*ability_items, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
+    unavailable = ("ability-capsule", "Ability-Patch", "Rowap-Berry", "psychic-gem")
+    for item in (*unavailable, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
         assert db.add_item(item, 1)
     window.update_ui_data()
     click('.nav-item[data-filter="owned"]')
     target_id = records[0][0]["individual_id"]
-    for item in ability_items:
+    for item in unavailable:
         selector = f'[data-item-name="{item}"]'
         assert _wait_until(lambda: js(f"!!document.querySelector('{selector}')"))
         click(selector)
         assert js("document.querySelector('.det-action-btn.use').disabled")
+        assert (
+            js("document.querySelector('.det-action-btn.use span').textContent")
+            == "Unavailable"
+        )
+        assert (
+            js(f"document.querySelector('{selector} .cat-pill').textContent")
+            == "Unavailable"
+        )
+        assert js(
+            "document.getElementById('det-description').textContent"
+        ) == d.services.translator.translate("item_effect_unavailable")
+        assert not window.handle_use(item)["ok"]
         assert not window.handle_use_with_target(item, target_id)["ok"]
         assert not bag.dispatch_use(item)["ok"]
+        native_card = bag.ItemLabel(item, 1, None)
+        assert any(
+            label.text() == "Unavailable" for label in native_card.findChildren(QLabel)
+        )
+        native_card.deleteLater()
         assert db.get_item(item)["quantity"] == 1
 
     buttons = {}
 
     def capture_give_buttons(dialog):
-        buttons.update(
-            {b.text(): b.isEnabled() for b in dialog.findChildren(QPushButton)}
-        )
+        for button in dialog.findChildren(QPushButton):
+            name = button.parentWidget().findChild(QLabel).text()
+            buttons[name] = button.text(), button.isEnabled()
         return 0
 
     with patch.object(GiveItemWindow, "exec", capture_give_buttons):
         get_pokemon_pc().give_held_item(db.get_pokemon(target_id))
-    assert not buttons["Give Ability Capsule"] and not buttons["Give Ability Patch"]
-    assert buttons["Give Leftovers"]
+    for item in unavailable:
+        assert buttons[item.replace("-", " ").title()] == ("Unavailable", False)
+    assert buttons["Leftovers"] == ("Give Leftovers", True)
     assert not any("Scroll" in label for label in buttons)
+    assert not db.get_pokemon(target_id).get("held_item")
+
+    # A gem equipped before the restriction can still be returned to the Bag.
+    db.save_pokemon(dict(db.get_pokemon(target_id), held_item="fire-gem"))
+    assert window.handle_unequip_item(target_id, "fire-gem")["ok"]
+    assert db.get_item("fire-gem")["quantity"] == 1
     assert not db.get_pokemon(target_id).get("held_item")
     assert not [event for event in d.drain_events() if event["type"] == "error"]
     window.close()

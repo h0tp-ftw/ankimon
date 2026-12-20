@@ -75,7 +75,7 @@ Open **Items** during a fight. Using an item closes the picker and returns to th
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
 - **`Esc`** goes back to the card without using anything.
 
-Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. **Unavailable** items have no supported battle action.
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Berries and gems are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
 
 ### How suggestions work
 
@@ -83,7 +83,7 @@ The picker applies fixed rules when it opens. Search and paging preserve the ord
 
 - **Flee now** spends one escape item immediately. If Shadow Tag blocks normal Flee, escape items come first.
 - **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled.
-- **Equip · ↑ Psychic** means the item makes Psychic stronger than it is with your current equipment. **Equip · vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
+- **Equip · ↑ Sp. Atk** means Choice Specs boost Special Attack. A move name like **↑ Psychic** shows one move that would be stronger with the suggested item. **Equip · vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
 - **HP/turn** marks gradual healing. **↑ Speed** means a Choice Scarf could change who moves first.
 - **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and a defeat could grant extra XP. **↑ Cash** marks equipment that could increase the next review’s cash reward under the daily cap.
 

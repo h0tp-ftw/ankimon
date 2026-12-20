@@ -58,6 +58,8 @@
   "battle_item_equipped_now": "Equipped {item}.",
   "battle_item_bag": "Bag only",
   "battle_item_unavailable": "Unavailable",
+  "item_effect_unavailable": "You can’t use this item in Ankimon yet.",
+  "battle_item_sp_atk": "Sp. Atk",
   "battle_item_passive": "Passive",
   "battle_item_used": "Used {item}.",
   "battle_item_failed": "Couldn’t use {item}.",
