@@ -25,7 +25,6 @@ from PyQt6.QtWidgets import (
 
 from ..pyobj.evolution_window import EvoWindow
 from ..pyobj.InfoLogger import ShowInfoLogger
-from ..pyobj.pc_box import GiveItemWindow
 from ..pyobj.pokemon_obj import PokemonObject
 from ..pyobj.settings import Settings
 from ..pyobj.starter_window import StarterWindow
@@ -52,7 +51,11 @@ from ..functions.ev_items import (
     apply_ev_item,
 )
 from ..functions.hp_recovery import HEAL_ITEMS, USER_ACTION_WAIT_MS, heal_item_amount
-from ..functions.item_usage import NON_HOLDABLE_ITEMS
+from ..functions.item_usage import (
+    BAG_ONLY_ITEMS,
+    is_non_holdable,
+    is_unavailable_in_picker,
+)
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -304,7 +307,7 @@ class ItemWindow(QWidget):
         self._give_held_item_by_id(individual_id, item_name)
 
     def _give_held_item_by_id(self, individual_id, item_name):
-        if item_name.lower() in NON_HOLDABLE_ITEMS:
+        if is_non_holdable(item_name):
             self.logger.log_and_showinfo(
                 "error", f"{item_name} cannot be given to a pokemon"
             )
@@ -441,12 +444,10 @@ class ItemWindow(QWidget):
             )
             use_item_button = QPushButton(label)
             use_item_button.clicked.connect(lambda: self._use_ev_item(item_name))
-        elif (
-            name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-            or name.endswith("-berry")
-            or name.endswith("-gem")
-        ):
-            use_item_button = QLabel("Not implemented yet")
+        elif is_unavailable_in_picker(name):
+            use_item_button = QLabel(
+                services.translator.translate("battle_item_unavailable")
+            )
             use_item_button.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif name == "shiny-charm":
             use_item_button = QLabel("Passive (Key Item)")
@@ -464,12 +465,118 @@ class ItemWindow(QWidget):
 
         return item_frame_widget
 
-    def dispatch_use(self, item_name: str, item_type: Optional[str] = None) -> dict:
+    def battle_item_action(self, item_name, category_id=None):
+        """Classify bag rows for the reviewer without opening the full bag."""
+        from ..functions.pokedex_functions import (
+            load_items_cost_index,
+            normalize_item_identifier,
+        )
+
+        name = item_name.lower()
+        if category_id == 37:
+            return "bag"
+        if name in self.hp_heal_items:
+            return "heal"
+        if name in self.escape_items:
+            return "escape"
+        if is_unavailable_in_picker(name):
+            return "unavailable"
+        if name == "shiny-charm":
+            return "passive"
+        if name in BAG_ONLY_ITEMS:
+            return "bag"
+        # Legacy and mixed-case drops may lack category metadata. Use the
+        # catalogue to distinguish equipment from e.g. Revives and TMs.
+        if not isinstance(category_id, int):
+            row = load_items_cost_index().get(normalize_item_identifier(name), {})
+            category_id = int(row.get("category_id") or 0)
+        # items.csv groups held items in 12–19. Battle items (including X
+        # items), scarves, Mega Stones, memories and held Z-Crystals have
+        # separate categories. Equipping never invokes an evolution.
+        if category_id in (1, 36, 43, 44, 45, 46) or 12 <= category_id <= 19:
+            return "equip"
+        return "bag"
+
+    def _equip_for_battle(self, item_name):
+        """Swap the active companion's held item without a second target picker."""
+        from ..battle_loop import _state
+        from ..events import events
+        from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_item
+        from ..functions.mobile_sync import mobile_sync_guard
+        from ..functions.pokedex_functions import (
+            load_items_cost_index,
+            normalize_item_identifier,
+        )
+        from ..singletons import notify_stats_changed
+
+        main, db = self.main_pokemon, services.db
+        with mobile_sync_guard():
+            identity = db.identity_token()
+            saved = db.get_main_pokemon()
+            if not saved or saved.get("individual_id") != main.individual_id:
+                return False
+            old = saved.get("held_item") or ""
+            if old != (main.held_item or "") or old.lower() == item_name.lower():
+                return False
+            returned = None
+            if old:
+                # The last copy may have left the bag when it was equipped.
+                # Reuse cached catalogue data when recreating the stack.
+                row = load_items_cost_index().get(normalize_item_identifier(old), {})
+                returned = {
+                    key: int(row[key]) if row.get(key) else None
+                    for key in (
+                        "id",
+                        "category_id",
+                        "cost",
+                        "fling_power",
+                        "fling_effect_id",
+                    )
+                }
+                returned["item_name"] = old
+            everstone = item_name.lower() == "everstone"
+            if not db.consume_item_and_save_main_pokemon(
+                item_name,
+                dict(saved, held_item=item_name, everstone=everstone),
+                expected_pokemon_data=saved,
+                expected_db_identity=identity,
+                return_held_item=returned,
+            ):
+                return False
+            main.held_item = item_name
+            main.everstone = everstone
+        try:
+            sync_active_pokemon_item(_state.new_state, main)
+            events.emit(
+                "stats_changed",
+                source="held_item",
+                pokemon=main.individual_id,
+                item=item_name,
+            )
+            self._report_item_use(f"{main.name} equipped {item_name}.", True)
+            if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
+                services.pokemon_pc.refresh_gui()
+            notify_stats_changed()
+            services.reviewer.refresh_hud()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Item equipped but the display could not refresh: {exc}"
+            )
+        return True
+
+    def dispatch_use(
+        self,
+        item_name: str,
+        item_type: Optional[str] = None,
+        *,
+        from_reviewer: bool = False,
+    ) -> dict:
         """Invoke the right use-action for an item without requiring the bag UI
         to be visible. Returns {ok, message} for callers that want to surface
         a result (e.g. the web Items window's toast).
 
-        The branching mirrors ItemLabel above; keep them in sync if rules change.
+        The reviewer can heal, escape or equip the current companion without
+        another dialog. Other bag entry points keep their prompts and popups.
         """
         name = (item_name or "").lower()
         if item_type == "TM":
@@ -478,6 +585,15 @@ class ItemWindow(QWidget):
                 "message": "TMs are taught from the move-learning flow, not used directly.",
             }
         try:
+            if from_reviewer:
+                entry = services.db.get_item(item_name)
+                if not entry or (entry.get("extra_data") or {}).get("type") == "TM":
+                    return {"ok": False, "message": "Item unavailable."}
+                action = self.battle_item_action(item_name, entry["category_id"])
+                if action == "equip":
+                    return {"ok": self._equip_for_battle(item_name), "message": ""}
+                if action not in ("heal", "escape"):
+                    return {"ok": False, "message": "Cannot use this item in battle."}
             if name in self.hp_heal_items:
                 if not self.main_pokemon:
                     return {"ok": False, "message": "No active Pokémon to heal."}
@@ -485,7 +601,11 @@ class ItemWindow(QWidget):
                 # Healing can be refused for HP, inventory, or save failures.
                 # Check_Heal_Item reports the specific reason to the player.
                 if not self.Check_Heal_Item(
-                    self.main_pokemon.name, hp_heal, item_name, self.achievements
+                    self.main_pokemon.name,
+                    hp_heal,
+                    item_name,
+                    self.achievements,
+                    from_reviewer=from_reviewer,
                 ):
                     return {
                         "ok": False,
@@ -514,7 +634,7 @@ class ItemWindow(QWidget):
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
             if name in self.escape_items:
-                if self.Handle_EscapeItem(item_name):
+                if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
                 return {"ok": False, "message": f"Could not escape using {name}."}
             if name in self.pokeball_chances:
@@ -549,11 +669,7 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": "The Shiny Charm works automatically while in your bag.",
                 }
-            if (
-                name in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-                or name.endswith("-berry")
-                or name.endswith("-gem")
-            ):
+            if is_unavailable_in_picker(name):
                 return {"ok": False, "message": "This item isn't usable yet."}
             self._prompt_and_give_held_item(item_name)
             return {"ok": True, "message": ""}
@@ -693,7 +809,7 @@ class ItemWindow(QWidget):
         return catch_chance
 
     @changes_encounter
-    def Handle_EscapeItem(self, item_name: str) -> bool:
+    def Handle_EscapeItem(self, item_name: str, *, from_reviewer: bool = False) -> bool:
         """Spend an escape item, replace the encounter, and record its outcome."""
         if self.enemy_pokemon is None or self.main_pokemon is None:
             self.logger.log_and_showinfo("error", "No active battle to escape.")
@@ -766,10 +882,6 @@ class ItemWindow(QWidget):
                     f"Escape with {item_name} succeeded with display errors: {exc}",
                 )
 
-        try:
-            self._refresh_bag()
-        except Exception as exc:
-            self.logger.log("warning", f"Could not refresh the bag after escape: {exc}")
         if self.settings_obj.get("mobile.enabled", True):
             try:
                 if not services.db.add_mobile_history_entry(history):
@@ -780,10 +892,21 @@ class ItemWindow(QWidget):
                 self.logger.log(
                     "warning", f"Could not record the escaped encounter: {exc}"
                 )
-        self.logger.log_and_showinfo(
-            "info", f"You used the {item_name} and successfully escaped the battle!"
+        self._report_item_use(
+            f"You used the {item_name} and successfully escaped the battle!",
+            from_reviewer,
         )
         return True
+
+    def _report_item_use(self, message: str, from_reviewer: bool) -> None:
+        # showEvent rebuilds the grid on open. Avoid building widgets for the
+        # entire inventory when only the compact picker was visible.
+        if not from_reviewer or (is_alive(self) and self.isVisible()):
+            self._refresh_bag()
+        if from_reviewer:
+            self.logger.log("info", message)
+        else:
+            self.logger.log_and_showinfo("info", message)
 
     def Handle_Pokeball(self, item_name: str):
         name = item_name.lower()
@@ -880,7 +1003,13 @@ class ItemWindow(QWidget):
         return True
 
     def Check_Heal_Item(
-        self, prevo_name: str, heal_points: int, item_name: str, achievements
+        self,
+        prevo_name: str,
+        heal_points: int,
+        item_name: str,
+        achievements,
+        *,
+        from_reviewer: bool = False,
     ) -> bool:
         """Heal the main Pokemon with ``item_name``, consuming one from the bag.
 
@@ -1013,10 +1142,9 @@ class ItemWindow(QWidget):
         check = check_for_badge(achievements, 20)
         if check is False:
             receive_badge(20, achievements)
-        self._refresh_bag()
         play_effect_sound(self.settings_obj, "HpHeal")
-        self.logger.log_and_showinfo(
-            "info", f"{prevo_name} was healed for {actual_heal} HP."
+        self._report_item_use(
+            f"{prevo_name} was healed for {actual_heal} HP.", from_reviewer
         )
         return True
 
@@ -1357,7 +1485,12 @@ class ItemWindow(QWidget):
             for item in items:
                 # Prioritize SQL columns over JSON blob
                 cat_id = item.get("category_id")
-                item_type = "TM" if cat_id == 37 else None
+                item_type = (
+                    "TM"
+                    if cat_id == 37
+                    or (item.get("extra_data") or {}).get("type") == "TM"
+                    else None
+                )
 
                 # Combine database columns into the UI dictionary (preserving extra_data for legacy)
                 item_dict = {
@@ -1438,6 +1571,11 @@ class ItemWindow(QWidget):
     def more_info_button_act(self, item_name: str):
         from ..localized_text import item_description
 
+        if is_unavailable_in_picker(item_name):
+            self.logger.log_and_showinfo(
+                "info", services.translator.translate("item_effect_unavailable")
+            )
+            return
         description = item_description(
             item_name, get_id_and_description_by_item_name(item_name) or ""
         )

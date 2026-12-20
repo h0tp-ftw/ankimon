@@ -265,7 +265,15 @@ def test_held_item_lifecycle(held_item_env):
 
 @pytest.mark.parametrize(
     "item",
-    ["scroll-of-darkness", "Scroll-of-Waters", "ability-capsule", "Ability-Patch"],
+    [
+        "scroll-of-darkness",
+        "Scroll-of-Waters",
+        "ability-capsule",
+        "Ability-Patch",
+        "Rowap-Berry",
+        "psychic-gem",
+        "Sableye-Gem",
+    ],
 )
 def test_non_holdable_items_leave_the_bag_and_existing_held_item_unchanged(
     held_item_env, item

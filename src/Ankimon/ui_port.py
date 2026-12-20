@@ -67,6 +67,9 @@ class HeadlessPresenter:
         events.emit("dialog", dialog="confirm_ev_reset", pokemon=pokemon_name, evs=evs)
         return False
 
+    def show_battle_items(self) -> None:
+        events.emit("dialog", dialog="battle_items")
+
     def choose_move(self, attacks: Sequence[str]) -> Optional[str]:
         """Pick which of ``attacks`` to use this turn. None → caller decides.
 

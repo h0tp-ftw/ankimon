@@ -99,6 +99,9 @@ core modules' top-level imports (guard or lazy-import) so they stay headless-imp
 
 ### Web shell & feature surfaces
 
+For new windows and reviewer controls, see [Ankimon UI design](docs/design.md)
+for the Poké Ball window icon, keyboard behavior, and screenshots from Anki.
+
 Several screens now render as QWebEngine web views hosted by a shared shell:
 
 - **Web shell** — `webshell/host.py` `WebShellHost` (a `QDialog`) is a reusable frame:

@@ -37,7 +37,8 @@ DEFAULT_CONFIG = {
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,
     "evolution.timezone_offset": 0.0,
-    "controls.pokemon_buttons": True,
+    "controls.pokemon_buttons": "on",
+    "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
     "controls.team_cycle_key": "9",
@@ -143,6 +144,32 @@ GIF_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.reviewer_image_gif",
     "ankidex.spriteMode",
 )
+
+
+def reviewer_button_mode(value):
+    """Accept the old checkbox, including Python booleans stored as text."""
+    mode = str(value).strip().lower()
+    if mode in ("disabled", "false", "0"):
+        return "disabled"
+    return "legacy" if mode == "legacy" else "on"
+
+
+def shortcut_labels_visible(group):
+    """Hiding hints never unbinds the reviewer's or the picker's keys."""
+    mode = services.settings.get("controls.shortcut_labels")
+    return mode not in ("hide_both", f"hide_{group}")
+
+
+def _stored_config(config):
+    """Keep the old visibility checkbox readable if the add-on is rolled back."""
+    if "controls.pokemon_buttons" not in config:
+        return config
+    mode = reviewer_button_mode(config["controls.pokemon_buttons"])
+    return {
+        **config,
+        "controls.pokemon_buttons": mode != "disabled",
+        "controls.legacy_pokemon_buttons": mode == "legacy",
+    }
 
 
 class Settings:
@@ -253,6 +280,17 @@ class Settings:
             or legacy_sprite_mode_migrated
             or gif_mode_override_migrated
         )
+        # Present one three-way choice to both settings windows. The boolean
+        # from an older build remains authoritative if it hides the buttons.
+        buttons = config.get("controls.pokemon_buttons")
+        legacy = config.pop("controls.legacy_pokemon_buttons", False)
+        if not isinstance(buttons, bool):
+            modified = True
+        config["controls.pokemon_buttons"] = (
+            "legacy"
+            if buttons is True and legacy is True
+            else reviewer_button_mode(buttons)
+        )
         # A profile that stored the collection GIF choice but never a reviewer
         # one must not pick up the (now True) reviewer default against it.
         if config.get("gui.reviewer_image_gif") is None and isinstance(
@@ -302,7 +340,16 @@ class Settings:
         return self.config
 
     def _apply_type_coercion(self, config):
-        """Apply type coercion to config values that need to be integers."""
+        """Restore setting types after decoding SQLite scalars."""
+        # Numeric hotkeys would otherwise become number fields in web settings,
+        # preventing a switch from e.g. 5 to a letter or key combination.
+        for key in (
+            "controls.defeat_key",
+            "controls.catch_key",
+            "controls.team_cycle_key",
+        ):
+            if isinstance(config.get(key), int):
+                config[key] = str(config[key])
         keys_to_coerce_to_int = [
             "battle.automatic_battle",
             "battle.team_level_gap",
@@ -435,7 +482,7 @@ class Settings:
         # 1. Always save to database if available
         if services.db is not None:
             try:
-                services.db.save_all_config(config)
+                services.db.save_all_config(_stored_config(config))
             except Exception as e:
                 print(f"Ankimon: Failed to save config to database: {e}")
 
@@ -465,7 +512,7 @@ class Settings:
             from ..pyobj.ankimon_sync import AnkimonDataSync
 
             sync_handler = AnkimonDataSync()  # Re-use the obfuscation logic
-            obfuscated_str = sync_handler._obfuscate_data(self.config)
+            obfuscated_str = sync_handler._obfuscate_data(_stored_config(self.config))
             warning_message = "WARNING: This file contains important user data. Do not delete or modify this file. Deleting or modifying this file can lead to data loss in the Ankimon addon.\n---"
             file_content = warning_message + obfuscated_str
             with open(obfuscated_config_path, "w", encoding="utf-8") as f:
@@ -484,6 +531,8 @@ class Settings:
         return DEFAULT_CONFIG.get(key)
 
     def set(self, key, value, explicit_overrides=None):
+        if key == "controls.pokemon_buttons":
+            value = reviewer_button_mode(value)
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
         previous_gif_value = self.config.get("gui.gif_in_collection", True)
         previous_sprite_mode = self.config.get("ankidex.spriteMode")
@@ -512,7 +561,11 @@ class Settings:
         # cash per review, so a single battle rewrote all of config dozens of times.
         if services.db is not None:
             try:
-                services.db.set_config_value(key, value)
+                if key == "controls.pokemon_buttons":
+                    # Upsert both parts of the choice in one transaction.
+                    services.db.save_all_config(_stored_config({key: value}))
+                else:
+                    services.db.set_config_value(key, value)
                 for changed_key in changed_keys:
                     services.db.set_config_value(changed_key, self.config[changed_key])
             except Exception as e:

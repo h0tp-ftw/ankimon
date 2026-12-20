@@ -49,9 +49,9 @@ GROUPS = [
                 "chip_group": {
                     "label": "Always Catch Tiers",
                     "description": (
-                        "In automatic battle mode, Pokémon of these tiers are always caught "
-                        "regardless of your collection status or mode setting. "
-                        "Shiny Pokémon are always caught automatically."
+                        "In Automatic Battle, selected tiers are always caught, even if you "
+                        "choose Defeat at 0 HP. For other tiers, that choice overrides "
+                        "shiny and wishlist auto-catches for this encounter."
                     ),
                     "keys": [
                         ("battle.auto_catch_legendary", "Legendary"),
@@ -118,8 +118,8 @@ GROUPS = [
             {
                 "label": "Fight Hotkeys",
                 "settings": [
-                    "Key for Defeat",
-                    "Key for Catching",
+                    "Key for Flee or Defeat",
+                    "Key for Items or Catch",
                     "Key for Team Cycling",
                     "Key for Opening/Closing Ankimon",
                     "Allow Choosing Moves",
@@ -148,6 +148,7 @@ GROUPS = [
             "Show Main Pokémon in Reviewer",
             "Hide HUD on Reviewer Startup",
             "Show Pokémon Buttons",
+            "Shortcut Labels",
             "Show Reviewer Pop-Ups",
             "Battle Log Position",
             "Show Missed & Blocked Attacks",
@@ -305,6 +306,17 @@ ACTIVE_REGION_OPTIONS = [
 
 # The web and native settings screens share labels and stored value types.
 SELECT_OPTIONS = {
+    "controls.pokemon_buttons": [
+        {"value": "disabled", "label": "Disabled"},
+        {"value": "legacy", "label": "Legacy"},
+        {"value": "on", "label": "On"},
+    ],
+    "controls.shortcut_labels": [
+        {"value": "all", "label": "Show all"},
+        {"value": "hide_reviewer", "label": "Hide reviewer keys (5, 6, 9)"},
+        {"value": "hide_items", "label": "Hide item keys (1–9, 0, -, =)"},
+        {"value": "hide_both", "label": "Hide both"},
+    ],
     "battle.automatic_battle": [
         {"value": 0, "label": "Manual"},
         {"value": 1, "label": "Auto-catch"},

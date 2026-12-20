@@ -1,26 +1,101 @@
 _bottomHTML_template = """
-        <center id=outer>
-        <table id=innertable width=100%% cellspacing=0 cellpadding=0>
-        <tr>
-        <td align=start valign=top class=stat>
-        <button title="%(editkey)s" onclick="pycmd('edit');">%(edit)s</button></td>
-        <td align=center valign=top id=middle>
+        <style>
+            #ankimon-actions { white-space: nowrap; padding-top: 10px; }
+            #ankimon-actions button { margin-inline: 5px; }
+            #ankimon-actions button[data-key]::after {
+                content: attr(data-key);
+                font-size: 0.85em;
+                margin-inline-start: 6px;
+                opacity: 0.72;
+            }
+            #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
+            #ankimon-extra-row button { margin-top: 0; }
+            /* Anki's six standard buttons take 624px together. Keep More
+               reachable down to the width where Anki hides the side cells. */
+            @media (max-width: 624px) {
+                #innertable .stat > button { min-width: 3em; margin-inline: 5px; }
+            }
+        </style>
+        <template id="ankimon-actions-template">
+        <td align=center valign=top id="ankimon-actions">
+        <span id="ankimon-battle">
+            <button id="ankimon-flee" data-binding="defeat" data-hint="%(flee_title)s" title="%(DefeatKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
+            <button data-binding="catch" data-hint="%(battle_items)s" title="%(CatchKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
+        </span>
+        <span id="ankimon-decision">
+            <button data-binding="defeat" title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
+            <button data-binding="catch" title="%(CatchKey)s" onclick="pycmd('catch');">%(catch)s</button>
+        </span>
+        <button data-binding="team_cycle" title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">%(cycle_team)s</button>
         </td>
-        <td align=center valign=top class=stat>
-        <button title="%(DefeatKey)s" onclick="pycmd('defeat');">Defeat Pokemon</button>
-        <button title="%(CatchKey)s" onclick="pycmd('catch');">Catch Pokemon</button>
-        <button title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">Cycle Team</button>
-        </td>
-        <td align=end valign=top class=stat>
-        <button title="%(morekey)s" onclick="pycmd('more');">%(more)s %(downArrow)s</button>
-        <span id=time class=stattxt></span>
-        </td>
-        </tr>
-        </table>
-        </center>
+        </template>
         <script>
-        time = %(time)d;
-        timerStopped = false;
+        (() => {
+            const middle = document.getElementById("middle");
+            if (!middle) return;
+            const actions = document.getElementById("ankimon-actions-template").content.firstElementChild;
+            const battle = actions.querySelector("#ankimon-battle");
+            const decision = actions.querySelector("#ankimon-decision");
+            const flee = actions.querySelector("#ankimon-flee");
+            let narrow;
+            const extra = document.createElement("tr");
+            extra.id = "ankimon-extra-row";
+            function place(enabled) {
+                extra.remove();
+                actions.remove();
+                if (!enabled) return;
+                const row = middle.parentElement;
+                if (narrow.matches) {
+                    actions.colSpan = row.cells.length;
+                    extra.append(actions);
+                    row.after(extra);
+                } else {
+                    actions.colSpan = 1;
+                    middle.after(actions);
+                }
+            }
+            function moveActions() {
+                if (actions.isConnected) place(true);
+            }
+            window.ankimonSetKeys = (keys, titles) => {
+                for (const button of actions.querySelectorAll("button[data-binding]")) {
+                    const {binding, hint} = button.dataset;
+                    if (keys[binding]) button.dataset.key = keys[binding];
+                    else delete button.dataset.key;
+                    const shortcut = titles ? titles[binding] : button.title;
+                    button.title = hint ? hint + " · " + shortcut : shortcut;
+                }
+                // Reserve the grading buttons' space even on the question side.
+                // Longer custom key combinations may need an earlier line break.
+                const extraChars = Object.values(keys).reduce(
+                    (sum, key) => sum + Math.max(0, key.length - 1), 0);
+                const previous = narrow?.matches;
+                narrow?.removeEventListener("change", moveActions);
+                narrow = matchMedia(`(max-width: calc(950px + ${extraChars}ch))`);
+                narrow.addEventListener("change", moveActions);
+                if (previous !== narrow.matches) moveActions();
+            };
+            window.ankimonSetKeys(%(keys)s);
+            window.ankimonSetActions = (enabled, alive, queued) => {
+                if (enabled !== actions.isConnected) place(enabled);
+                if (!enabled) return;
+                battle.hidden = !alive;
+                decision.hidden = alive;
+                flee.setAttribute("aria-pressed", queued);
+                flee.firstElementChild.hidden = !queued;
+            };
+            window.ankimonSetActions(...%(actions)s);
+            // Anki sizes the bar once on load. Long shortcuts can wrap even
+            // without crossing the breakpoint. Watch only the extra row so
+            // changing the webview's own height can't feed back into sizing.
+            let extraHeight = extra.offsetHeight;
+            new ResizeObserver(() => {
+                const height = extra.offsetHeight;
+                if (height === extraHeight) return;
+                extraHeight = height;
+                pycmd("ankimon_resize");
+            }).observe(extra);
+        })();
         </script>
         """
 
@@ -36,7 +111,7 @@ button_style = """
         }
     """
 
-pokedex_html_template = '''
+pokedex_html_template = """
         <!DOCTYPE html>
         <html lang="en">
         <head>
@@ -63,7 +138,7 @@ pokedex_html_template = '''
         </table>
         </body>
         </html>
-        '''
+        """
 
 attack_details_window_template = """
     <style>

@@ -1,0 +1,184 @@
+"""Rank a snapshot of the bag without spending an item or advancing a turn."""
+
+from typing import NamedTuple, Optional
+
+from ..services import services
+from .ankimon_hooks_to_poke_engine import BattleItemMatch, battle_item_matchups
+from .battle_abilities import traps_player
+
+
+class BattleItemChoice(NamedTuple):
+    key: str
+    label: str
+    quantity: int
+    action: str
+    heal: int = 0
+    waste: int = 0
+    match: Optional[BattleItemMatch] = None
+
+    @property
+    def usable(self):
+        return self.action in ("escape", "equip") or self.heal > 0
+
+    def heal_order(self):
+        # Restore as much as possible, wasting as little as possible. Break
+        # equal-strength ties by spending from the larger stack first.
+        return (-self.heal, self.waste, -self.quantity, self.key.casefold(), self.key)
+
+
+def _xp_opportunity(main, enemy, battle):
+    """Favour Lucky Egg near a defeat, never for a known automatic catch."""
+    from .encounter_functions import (
+        _enemy_protected_by_auto_catch,
+        auto_catch_uses_collection,
+        get_auto_battle_override,
+        get_auto_battle_setting,
+    )
+
+    if enemy.hp * 4 > enemy.max_hp:
+        return False
+    settings = services.settings
+    if main.level >= 100 and not settings.get("misc.remove_level_cap", False):
+        return False
+    auto = get_auto_battle_setting(settings)
+    override = get_auto_battle_override() if auto else None
+    if override:
+        return override == "defeat" and not _enemy_protected_by_auto_catch(enemy)
+    wishlist = settings.get("battle.auto_catch_wishlist", [])
+    if isinstance(wishlist, list) and enemy.id in wishlist:
+        return False
+    if not auto:
+        return True
+    if auto == 1 or enemy.shiny or _enemy_protected_by_auto_catch(enemy):
+        return False
+    if auto == 3:
+        # Use existing snapshots only. The final catch decision rechecks
+        # ownership when the wild Pokémon faints.
+        ids = (
+            services.tracker.owned_pokemon_ids
+            if auto_catch_uses_collection(settings)
+            else getattr(battle, "collected_pokemon_ids", ())
+        )
+        return enemy.id in (ids or ())
+    return True
+
+
+def _cash_opportunity():
+    """Use the review counter already maintained by the battle loop."""
+    from ..study_day import study_day_key
+
+    settings = services.settings
+    try:
+        interval = int(settings.get("trainer.cash_reward_interval", 10))
+        amount = int(settings.get("trainer.cash_reward_amount", 100))
+        earned = int(settings.get("trainer.cash_earned_today", 0))
+    except (ValueError, TypeError):
+        return False
+    if interval <= 0 or (services.tracker.total_reviews + 1) % interval:
+        return False
+    if earned and settings.get("trainer.last_cash_reward_date", "") != study_day_key():
+        earned = 0
+    return 0 < amount < 400 - earned
+
+
+def _equipment(choices, main, enemy, battle, poison_type):
+    keys = [c.key for c in choices if c.action == "equip"]
+    if not keys or not enemy or min(main.current_hp, enemy.hp) <= 0:
+        return {}
+    try:
+        matches = battle_item_matchups(
+            main,
+            enemy,
+            keys,
+            live_state=getattr(battle, "new_state", None),
+            reset=getattr(battle, "mutator_full_reset", 1),
+        )
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        ArithmeticError,
+        IndexError,
+    ):
+        # Suggestions are optional. Incomplete legacy combatants must still
+        # be able to heal, escape, equip and search the full bag.
+        matches = {}
+    held = (main.held_item or "").lower()
+    recovery = {"leftovers"}
+    if poison_type:
+        recovery.add("black-sludge")
+    money = {"amulet-coin", "luck-incense"}
+    for key in keys:
+        if key.lower() in recovery and held not in recovery:
+            matches[key] = BattleItemMatch("recovery")
+        elif key == "lucky-egg" and _xp_opportunity(main, enemy, battle):
+            matches[key] = BattleItemMatch("xp")
+    if held not in money and money.intersection(keys) and _cash_opportunity():
+        for key in money.intersection(keys):
+            matches[key] = BattleItemMatch("cash")
+    return matches
+
+
+def rank_battle_items(choices, main, enemy, page_size, battle=None):
+    """Give distinct useful actions a first-page slot before repeated alternatives."""
+    trapped = traps_player(enemy, main)
+    best_heal = min(
+        (c for c in choices if c.heal), key=BattleItemChoice.heal_order, default=None
+    )
+    poison_type = any(t.lower() == "poison" for t in main.type or ())
+    matches = _equipment(choices, main, enemy, battle, poison_type)
+    injured = main.current_hp < main.max_hp
+
+    def priority(choice):
+        if not choice.usable:
+            return (10,)
+        if choice.action == "escape":
+            return (0 if trapped else 7, -choice.quantity, choice.key)
+        if choice is best_heal:
+            return (1,)
+        if choice.heal:
+            return (8, choice.heal_order())
+        match = matches.get(choice.key)
+        if not match:
+            # HP-costing gear is still available, below other equipment.
+            key = choice.key.lower()
+            risk = (key == "black-sludge" and not poison_type) or (
+                key == "life-orb" and injured
+            )
+            return (9, risk)
+        if match.kind == "recovery":
+            group = 2 if injured else 6
+        elif match.kind in ("xp", "cash"):
+            group = 3
+        elif match.kind == "attack":
+            group = 4
+        else:
+            group = 5
+        # Changing UI language must not change the preferred shortcut.
+        return (group, -match.score, choice.key.casefold(), choice.key)
+
+    choices.sort(key=lambda c: (priority(c), c.label.casefold(), c.key))
+    # A four-move set can have a dozen power boosters. Keep the best of
+    # each effect, a heal and an escape reachable without paging. Preserve
+    # the usual order whenever all useful choices already fit.
+    featured = [
+        c for c in choices if c is best_heal or c.action == "escape" or c.key in matches
+    ]
+    if len(featured) > page_size:
+        first = {}
+        for c in featured:
+            role = matches[c.key].kind if c.key in matches else c.action
+            if trapped and role == "escape":
+                role = c.key
+            first.setdefault(role, c)
+        # More effects than slots can coincide on a reward turn. Preserve
+        # an immediate exit even then. Trapped exits are already first.
+        front = list(first.values())[:page_size]
+        if "escape" in first and first["escape"] not in front:
+            front[-1] = first["escape"]
+        promoted = set(front)
+        choices.sort(key=lambda c: c not in promoted)
+    return [
+        c._replace(match=matches[c.key]) if c.key in matches else c for c in choices
+    ]

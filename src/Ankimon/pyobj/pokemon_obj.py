@@ -12,7 +12,7 @@ from .database_manager import canonicalize_pokemon_record, is_shedinja
 # top-level `from ..utils import give_item` forms an import cycle that breaks
 # whichever module in it loads first. The lazy import sidesteps that entirely.
 from ..functions.sprite_functions import get_sprite_path
-from ..functions.item_usage import NON_HOLDABLE_ITEMS
+from ..functions.item_usage import is_non_holdable
 
 from ..poke_engine.objects import Pokemon
 from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
@@ -1048,7 +1048,7 @@ class PokemonObject:
         If the Pokémon is already holding an item, it is removed first.
         """
         identifier = held_item.lower()
-        if identifier in NON_HOLDABLE_ITEMS:
+        if is_non_holdable(identifier):
             return
 
         db = services.db

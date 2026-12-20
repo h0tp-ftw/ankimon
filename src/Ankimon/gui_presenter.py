@@ -25,6 +25,28 @@ from .pyobj.error_handler import show_warning_with_traceback
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
+    def __init__(self):
+        self._battle_items = None
+
+    def show_battle_items(self) -> None:
+        """Open one picker without blocking the reviewer's WebEngine callback."""
+        from .pyobj.battle_items import BattleItemsDialog
+        from .singletons import get_item_window
+
+        if self._battle_items is not None:
+            return
+        dialog = BattleItemsDialog(get_item_window(), parent=mw)
+        self._battle_items = dialog
+        dialog.finished.connect(self._battle_items_closed)
+        dialog.open()
+
+    def _battle_items_closed(self) -> None:
+        self._battle_items.deleteLater()
+        self._battle_items = None
+        if getattr(mw, "state", None) == "review":
+            mw.activateWindow()
+            mw.reviewer.web.setFocus()
+
     def get_evolution_window(self):
         from .singletons import get_evo_window
 

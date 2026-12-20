@@ -16,7 +16,7 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS
+from .functions.item_usage import KUBFU_SCROLLS, is_berry_or_gem
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -542,7 +542,7 @@ def daily_item_list():
         return []
 
     # Items with these suffixes will be excluded from the daily shop
-    excluded_suffixes = ["dust", "-piece", "-nugget", "-berry"]
+    excluded_suffixes = ["dust", "-piece", "-nugget"]
     # Add full item names here to exclude them from the daily shop, e.g., ["master-ball"]
 
     files = os.listdir(items_path)
@@ -560,6 +560,7 @@ def daily_item_list():
         if (
             get_item_price(item_name) == 0
             or item_name in USELESS_ITEMS
+            or is_berry_or_gem(item_name)
             or any(item_name.endswith(suffix) for suffix in excluded_suffixes)
         ):
             continue

@@ -16,7 +16,8 @@
     "battle.daily_average": 100,
     "battle.card_max_time": 60,
 
-    "controls.pokemon_buttons": true,
+    "controls.pokemon_buttons": "on",
+    "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
     "controls.team_cycle_key": "9",

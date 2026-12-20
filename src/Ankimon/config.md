@@ -6,7 +6,7 @@ Use these settings to customize battles, shortcuts, and the reviewer display. Fo
 
 - `battle.cards_per_round` [number or range]: Cards to review between battle rounds. Use a number such as `2`, or a range such as `"2-4"` for a random interval.
 - `battle.automatic_battle` [0/1/2/3] (default: 0): Choose what happens when a wild Pokémon reaches 0 HP:
-    - `0`: Choose whether to catch or defeat it in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
+    - `0` (Manual) lets you choose **Defeat** or **Catch** on the card or in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
     - `1`: Catch it automatically.
     - `2`: Defeat it automatically so your main Pokémon gains XP.
     - `3` (Catch if uncollected) catches missing Pokémon and defeats duplicates. Selecting this mode reveals **What Counts as Collected?** in Battle settings.
@@ -16,7 +16,7 @@ Use these settings to customize battles, shortcuts, and the reviewer display. Fo
 
 Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 
-In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist`, and Pokémon covered by enabled always-auto-catch settings are caught instead.
+In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Choosing **Defeat at 0 HP** in **More** can override shiny and wishlist catches for one encounter. Enabled tier protections still apply.
 
 ### Generations
 
@@ -48,15 +48,69 @@ When enabled, wild levels use the same ±3 range without the upper cap. Wild Pok
 
 ## Keyboard shortcuts
 
-- `controls.key_for_opening_closing_ankimon` [shortcut] (default: `Ctrl+Shift+P`): Open or close the Ankimon window while reviewing.
-- `controls.catch_key` [key or shortcut] (default: `6`): Catch the wild Pokémon when it reaches 0 HP.
-- `controls.defeat_key` [key or shortcut] (default: `5`): Defeat the wild Pokémon when it reaches 0 HP.
+On the card, these are the default keys for **Show Pokémon Buttons → On**. The first two actions change when the **wild Pokémon** faints and a decision is pending.
 
-Use the catch and defeat shortcuts as configured; the defaults do not need Ctrl. With automatic battle enabled, pressing either shortcut before the wild Pokémon faints toggles that action as an override for the encounter.
+- **`5` · Flee or Defeat** (`controls.defeat_key`). Queue an escape for the next battle round. Press again to cancel. At 0 HP, defeat the opponent for XP.
+- **`6` · Items or Catch** (`controls.catch_key`). Open the battle item picker. At 0 HP, catch the opponent.
+- **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Team Rotation** to include at least two team members.
+- **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
+
+To reassign the three battle actions, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
+
+The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
+
+### Override automatic battle for one encounter
+
+While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it. In Manual mode these commands stay disabled until the opponent faints.
+
+**An explicit Defeat can override shiny and wishlist auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
+
+### Battle items
+
+Open **Items** during a fight. Using an item closes the picker and returns to the same card. Equipping an item returns the previous held item to your bag.
+
+- **`1`–`9`, `0`** use or equip the corresponding row immediately. `0` is row ten. While the list has focus, these keys act on items, even if you normally use them to grade cards or switch Pokémon.
+- **`-` and `=`** go to the previous and next pages.
+- **`Ctrl+F`** (`⌘F` on Mac) searches the whole bag. While typing, numbers and punctuation go into the search box. Press `Return` or `↓` to focus the results without using an item.
+- **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
+- **`Esc`** goes back to the card without using anything.
+
+Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Berries and gems are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
+
+### How suggestions work
+
+The picker applies fixed rules when it opens. Search and paging preserve the order of the matching items. Reopen the picker to refresh it after the battle changes.
+
+- **Flee now** spends one escape item immediately. If Shadow Tag blocks normal Flee, escape items come first.
+- **Healing** favors the smallest heal that fills your HP bar. If none can, it picks the largest available heal. Each row shows the HP you would recover. At full HP, healing items are disabled.
+- **Equip · ↑ Sp. Atk** means Choice Specs boost Special Attack. A move name like **↑ Psychic** shows one move that would be stronger with the suggested item. **Equip · vs Earthquake** means the item can help against a move the opponent knows. The picker cannot predict the next attack.
+- **HP/turn** marks gradual healing. **↑ Speed** means a Choice Scarf could change who moves first.
+- **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and a defeat could grant extra XP. **↑ Cash** marks equipment that could increase the next review’s cash reward under the daily cap.
+
+When many items qualify, the first page makes room for a heal, an escape and different effects before showing similar alternatives.
 
 ## Reviewer display
 
-The reviewer is the screen where you study cards. Its HUD shows your Pokémon and battle information.
+Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and key labels independently.
+
+### Show Pokémon Buttons
+
+`controls.pokemon_buttons` controls which actions appear on the card.
+
+- **On** (`on`, default) shows Flee, Items and Cycle Team during battle. Defeat and Catch replace the first two actions at 0 HP.
+- **Disabled** (`disabled`) hides the buttons. The shortcuts work as in On.
+- **Legacy** (`legacy`) keeps Defeat, Catch and Cycle Team throughout the encounter. With automatic battle enabled, the Defeat and Catch keys toggle one-encounter overrides while the opponent is still fighting.
+
+**Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape in all three modes.
+
+### Shortcut Labels
+
+`controls.shortcut_labels` controls the labels beside reviewer actions and the item row and page keys. Hiding labels leaves shortcuts active, including any keys you changed.
+
+- **Hide reviewer keys** (`hide_reviewer`, default) hides `5`, `6` and `9` on the card. The item list still shows `1`–`9`, `0`, `-` and `=`.
+- **Show all** (`all`) shows both groups.
+- **Hide item keys** (`hide_items`) shows only reviewer keys.
+- **Hide both** (`hide_both`) hides both groups.
 
 ### Pokémon and animations
 
@@ -65,7 +119,7 @@ The reviewer is the screen where you study cards. Its HUD shows your Pokémon an
 - `gui.view_main_front` [true/false]: Show your main Pokémon from the front when reviewer GIFs are enabled. Disable it to show the back view.
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
-- `gui.show_sprites_across_ankimon` [true/false] (default: true): Show sprites, GIFs, and HP/XP bars across Ankimon. Disable for a text-based presentation; the Ankimon Window (Ctrl+Shift +P) is excluded.
+- `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -127,19 +181,24 @@ Enable an element to show it; disable it to hide it.
 
 Set `misc.language` to the ID for your preferred Pokémon names and descriptions.
 
-| ID | Language | Official |
-| --- | --- | --- |
-| 1 | Japanese (Hiragana and Katakana) | Yes |
-| 2 | Japanese (Romaji) | Yes |
-| 3 | Korean | Yes |
-| 4 | Chinese (Traditional) | Yes |
-| 5 | French | Yes |
-| 6 | German | Yes |
-| 7 | Spanish | Yes |
-| 8 | Italian | Yes |
-| 9 | English | Yes |
-| 10 | Czech | No |
-| 11 | Japanese | Yes |
-| 12 | Chinese (Simplified) | Yes |
-| 13 | Portuguese (Brazil) | No |
-| 14 | Spanish (Latin America) | No |
+<table>
+  <thead>
+    <tr><th>ID</th><th>Language</th><th>Official</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td>Japanese (Hiragana and Katakana)</td><td>Yes</td></tr>
+    <tr><td>2</td><td>Japanese (Romaji)</td><td>Yes</td></tr>
+    <tr><td>3</td><td>Korean</td><td>Yes</td></tr>
+    <tr><td>4</td><td>Chinese (Traditional)</td><td>Yes</td></tr>
+    <tr><td>5</td><td>French</td><td>Yes</td></tr>
+    <tr><td>6</td><td>German</td><td>Yes</td></tr>
+    <tr><td>7</td><td>Spanish</td><td>Yes</td></tr>
+    <tr><td>8</td><td>Italian</td><td>Yes</td></tr>
+    <tr><td>9</td><td>English</td><td>Yes</td></tr>
+    <tr><td>10</td><td>Czech</td><td>No</td></tr>
+    <tr><td>11</td><td>Japanese</td><td>Yes</td></tr>
+    <tr><td>12</td><td>Chinese (Simplified)</td><td>Yes</td></tr>
+    <tr><td>13</td><td>Portuguese (Brazil)</td><td>No</td></tr>
+    <tr><td>14</td><td>Spanish (Latin America)</td><td>No</td></tr>
+  </tbody>
+</table>

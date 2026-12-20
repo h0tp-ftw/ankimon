@@ -240,3 +240,64 @@ def test_a_failed_save_leaves_the_legacy_row_alone(isolated_env):
 
     recovered, _ = _boot(env)
     assert recovered.get(NEW_KEY) is False
+
+
+@pytest.mark.parametrize(
+    "previous, expected",
+    [
+        (False, "disabled"),
+        ("False", "disabled"),
+        (True, "on"),
+        ("True", "on"),
+        ("legacy", "legacy"),
+        ("disabled", "disabled"),
+        ("on", "on"),
+    ],
+)
+def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    assert settings.get(key) == "on"
+    db.set_config_value(key, previous)
+    settings.load_config()
+    assert settings.get(key) == expected
+    assert db.get_config_value(key) is (expected != "disabled")
+    assert settings.get("controls.defeat_key") == "5"
+    assert settings.get("controls.catch_key") == "6"
+    writes = db.write_token()
+    settings.load_config()
+    assert db.write_token() == writes
+    settings.set(key, "legacy")
+    settings.set("controls.catch_key", "Ctrl+J")
+    settings.load_config()
+    assert settings.get(key) == "legacy"
+    assert settings.get("controls.catch_key") == "Ctrl+J"
+    assert db.get_config_value(key) is True
+    settings.save_config({**settings.config, key: "disabled"})
+    assert db.get_config_value(key) is False
+    assert settings.load_config()[key] == "disabled"
+    settings.set(key, "on")
+    assert settings.load_config()[key] == "on"
+    assert db.get_config_value(key) is True
+
+
+def test_shortcut_labels_default_and_saved_preference(isolated_env):
+    key = "controls.shortcut_labels"
+    settings, db = _boot(isolated_env, {"controls.pokemon_buttons": True})
+    assert settings.get(key) == db.get_config_value(key) == "hide_reviewer"
+    settings.set(key, "all")
+    restarted, _ = _boot(isolated_env)
+    assert restarted.get(key) == "all"
+
+
+def test_reviewer_button_visibility_after_rollback(isolated_env):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    settings.save_config({**settings.config, key: "legacy"})
+    assert db.get_all_config()[key] is True
+    assert settings.load_config()[key] == "legacy"
+    # The old checkbox writes only the visibility flag.
+    db.set_config_value(key, False)
+    writes = db.write_token()
+    assert settings.load_config()[key] == "disabled"
+    assert db.write_token() == writes

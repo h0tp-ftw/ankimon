@@ -2954,6 +2954,7 @@ class AnkimonDB:
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
         expected_db_identity: Optional[tuple] = None,
+        return_held_item: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Spend one item and update the existing main Pokemon atomically.
 
@@ -2964,6 +2965,7 @@ class AnkimonDB:
         cannot recreate a deleted Pokemon or switch the main selection.
         When supplied, the expected persisted record must still match after
         acquiring the writer lock; a concurrent reward/edit is never overwritten.
+        A held-item swap also returns the old item to the bag in this transaction.
         """
         if not isinstance(item_name, str) or not item_name:
             return False
@@ -3020,6 +3022,15 @@ class AnkimonDB:
                     ):
                         conn.rollback()
                         return False
+                    if return_held_item is not None and (
+                        not current_data.get("held_item")
+                        or current_data["held_item"]
+                        != return_held_item.get("item_name")
+                        or pokemon_data.get("held_item") != item_name
+                        or current_data["held_item"] == item_name
+                    ):
+                        conn.rollback()
+                        return False
                     cursor.execute(
                         "UPDATE items SET quantity = quantity - 1 "
                         "WHERE item_name = ? AND quantity >= 1",
@@ -3032,6 +3043,8 @@ class AnkimonDB:
                         "DELETE FROM items WHERE item_name = ? AND quantity = 0",
                         (item_name,),
                     )
+                    if return_held_item is not None:
+                        self._restore_item_units(cursor, return_held_item, 1)
                     cursor.execute(
                         "UPDATE captured_pokemon SET data = ? "
                         "WHERE individual_id = ? AND is_main = 1",
@@ -3052,6 +3065,25 @@ class AnkimonDB:
                 raise
         return True
 
+    def _restore_item_units(self, cursor, item, count):
+        """Return units under the caller's writer lock, preserving existing metadata."""
+        cursor.execute(
+            "UPDATE items SET quantity = quantity + ? WHERE item_name = ?",
+            (count, item["item_name"]),
+        )
+        if cursor.rowcount == 0:
+            self.save_item(
+                item.get("id"),
+                item["item_name"],
+                count,
+                extra_data=item.get("extra_data"),
+                category_id=item.get("category_id"),
+                cost=item.get("cost"),
+                fling_power=item.get("fling_power"),
+                fling_effect_id=item.get("fling_effect_id"),
+                commit=False,
+            )
+
     def refund_item(self, item: Dict[str, Any], count: int = 1) -> None:
         """Return spent units, retaining metadata if consumption deleted the row.
 
@@ -3064,22 +3096,7 @@ class AnkimonDB:
         conn = self._get_connection()
         try:
             with conn.cursor() as cursor:
-                cursor.execute(
-                    "UPDATE items SET quantity = quantity + ? WHERE item_name = ?",
-                    (count, item["item_name"]),
-                )
-                if cursor.rowcount == 0:
-                    self.save_item(
-                        item.get("id"),
-                        item["item_name"],
-                        count,
-                        extra_data=item.get("extra_data"),
-                        category_id=item.get("category_id"),
-                        cost=item.get("cost"),
-                        fling_power=item.get("fling_power"),
-                        fling_effect_id=item.get("fling_effect_id"),
-                        commit=False,
-                    )
+                self._restore_item_units(cursor, item, count)
             conn.commit()
         except Exception:
             conn.rollback()

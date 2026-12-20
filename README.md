@@ -3,6 +3,8 @@
 
 ---
 
+**Playing Ankimon?** [Set up your first battle](docs/HowToStart.md) · [Battle controls and item suggestions](docs/reviewer-battle-actions.md) · [Settings reference](src/Ankimon/config.md)
+
 ### GitHub Contributors
 #### Ankimon Experimental: `h0tp-ftw/ankimon`
 

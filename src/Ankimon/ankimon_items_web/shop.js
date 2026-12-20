@@ -342,6 +342,8 @@
         if (nameEl) {
             nameEl.textContent = item.ui_name || item.name;
         }
+        const category = card.querySelector('.cat-pill');
+        if (category) category.textContent = item.unavailable_label || CATEGORY_LABELS[item.category];
 
         // Update price pill
         let priceEl = card.querySelector('.shop-card-price-pill');
@@ -438,10 +440,10 @@
             t.textContent = item.move_type_label || item.move_type;
             t.style.background = TYPE_COLORS[item.move_type.toLowerCase()] || 'var(--border-main)';
             tagsRow.appendChild(t);
-        } else if (CATEGORY_LABELS[item.category]) {
+        } else if (item.unavailable_label || CATEGORY_LABELS[item.category]) {
             const c = document.createElement('span');
             c.className = 'cat-pill';
-            c.textContent = CATEGORY_LABELS[item.category];
+            c.textContent = item.unavailable_label || CATEGORY_LABELS[item.category];
             tagsRow.appendChild(c);
         }
         card.appendChild(tagsRow);
@@ -628,9 +630,13 @@
             const use = document.createElement('button');
             use.className = 'det-action-btn use';
             use.disabled = !!item.use_disabled;
-            const label = use.disabled ? 'Not implemented yet' : useLabelFor(item);
-            use.innerHTML = '<span>' + label + '</span><span class="det-action-meta">x' + ownedQty + '</span>';
-            use.onclick = () => onUse(item);
+            const label = document.createElement('span');
+            label.textContent = use.disabled ? item.unavailable_label : useLabelFor(item);
+            const count = document.createElement('span');
+            count.className = 'det-action-meta';
+            count.textContent = 'x' + ownedQty;
+            use.append(label, count);
+            if (!use.disabled) use.onclick = () => onUse(item);
             actions.appendChild(use);
         }
 
