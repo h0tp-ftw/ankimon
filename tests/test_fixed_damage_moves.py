@@ -25,7 +25,9 @@ def _ensure_pkg(name):
 
 _ankimon_pkg = _ensure_pkg("Ankimon")
 _functions_pkg = _ensure_pkg("Ankimon.functions")
+_pyobj_pkg = _ensure_pkg("Ankimon.pyobj")
 _ankimon_pkg.functions = _functions_pkg
+_ankimon_pkg.pyobj = _pyobj_pkg
 
 # The real poke_engine is needed; drop any non-real stand-ins so the actual
 # modules load under Ankimon.__path__.
@@ -391,14 +393,18 @@ class TestFixedDamageMoves(unittest.TestCase):
         repo_root = Path(__file__).resolve().parent.parent
         script = (
             "import sys, types\n"
+            "from unittest.mock import MagicMock\n"
             f"sys.path.insert(0, {str(repo_root)!r})\n"
             "sys.modules['Ankimon'] = types.ModuleType('Ankimon')\n"
+            "sys.modules['Ankimon.pyobj'] = MagicMock()\n"
             "fake_engine = types.ModuleType('Ankimon.poke_engine')\n"
             "sys.modules['Ankimon.poke_engine'] = fake_engine\n"
             "sys.modules['Ankimon.poke_engine.constants'] = types.ModuleType('Ankimon.poke_engine.constants')\n"
             "import tests.test_fixed_damage_moves as mod\n"
             "assert mod.damage_calculator.SPECIAL_LOGIC_MOVES['dragonrage']\n"
+            "assert mod.damage_calculator.SPECIAL_LOGIC_MOVES['sonicboom']\n"
             "assert hasattr(sys.modules['Ankimon'], 'functions')\n"
+            "assert hasattr(sys.modules['Ankimon'], 'pyobj')\n"
         )
         proc = subprocess.run(
             [sys.executable, "-c", script],
