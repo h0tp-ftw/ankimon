@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QMessageBox,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 class DownloadThread(QThread):
@@ -409,6 +410,7 @@ class DownloadThread(QThread):
 class DownloadDialog(QDialog):
     def __init__(self, parent=None, force_download=False):
         super().__init__(parent)
+        set_window_icon(self)
 
         self.force_download = force_download
         self.setWindowTitle("Ankimon Sprites Download")

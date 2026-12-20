@@ -16,7 +16,7 @@ from PyQt6.QtCore import Qt, QSize, QRect
 from PyQt6.QtGui import QIcon, QColor, QFont
 
 from ..functions.pokedex_functions import find_details_move
-from ..functions.gui_functions import type_icon_path, move_category_path
+from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
 from ..utils import format_move_name
 
 
@@ -97,6 +97,7 @@ class MovePickerDialog(QDialog):
         force_show_current=False,
     ):
         super().__init__(parent)
+        set_window_icon(self)
         self.setWindowTitle("Move Selection & Details")
         self.setMinimumSize(1000, 650)
 

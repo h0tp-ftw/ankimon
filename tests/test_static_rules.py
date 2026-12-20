@@ -6,6 +6,7 @@ message says what the rule is and why it exists.
 
 import ast
 import graphlib
+import json
 import pathlib
 import re
 import subprocess
@@ -63,21 +64,48 @@ def test_no_backdrop_blur_in_web_views():
     assert not bad, "backdrop-filter blur flickers on Windows:\n" + "\n".join(bad)
 
 
+# Helpers the review path calls, as (module, Class.method or function). These
+# modules also run startup code that may read files, so only the named
+# function is checked.
+REVIEW_PATH_HELPERS = (
+    ("pyobj/translator.py", "Translator.translate"),
+)
+
+
+def _file_reads(node, where):
+    bad = []
+    for call in ast.walk(node):
+        if not isinstance(call, ast.Call):
+            continue
+        fn = call.func
+        name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+        if name in ("open", "read_text", "read_bytes") or (
+            name == "load" and isinstance(fn, ast.Attribute) and getattr(fn.value, "id", None) == "json"
+        ):
+            bad.append(f"{where}:{call.lineno} {name}()")
+    return bad
+
+
+def _find_def(tree, qualname):
+    scope = tree.body
+    found = None
+    for part in qualname.split("."):
+        found = next(
+            n for n in scope
+            if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == part
+        )
+        scope = found.body
+    return found
+
+
 def test_review_path_reads_no_files():
     """A disk read in the review path stalls every card. Use the startup caches
     (search_pokedex_by_id, _get_learnset_moves) instead."""
     bad = []
     for rel in REVIEW_PATH:
-        path = SRC / rel
-        for node in ast.walk(_tree(path)):
-            if not isinstance(node, ast.Call):
-                continue
-            fn = node.func
-            name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
-            if name in ("open", "read_text", "read_bytes") or (
-                name == "load" and isinstance(fn, ast.Attribute) and getattr(fn.value, "id", None) == "json"
-            ):
-                bad.append(f"{rel}:{node.lineno} {name}()")
+        bad += _file_reads(_tree(SRC / rel), rel)
+    for rel, qualname in REVIEW_PATH_HELPERS:
+        bad += _file_reads(_find_def(_tree(SRC / rel), qualname), f"{rel} {qualname}")
     assert not bad, "file reads in the review path:\n" + "\n".join(bad)
 
 
@@ -156,3 +184,70 @@ def test_addon_reads_services_not_mw():
             ):
                 bad.append(f"{path.relative_to(SRC)}:{node.lineno} {node.func.id}(mw, {node.args[1].value!r})")
     assert not bad, "use services.db/logger/translator/settings instead of:\n" + "\n".join(bad)
+
+
+def _language_keys(path, bad):
+    """The file's keys; a repeated key is reported, since JSON keeps only the last."""
+    pairs = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=list)
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            bad.append(f"{path.name} repeats key: {key}")
+        seen.add(key)
+    return seen
+
+
+def test_language_files_have_every_english_key():
+    """A key missing from a language falls back to English, so the player sees
+    mixed languages. Add every new en_text.json key to each *_text.json, once."""
+    lang = SRC / "lang"
+    bad = []
+    english = _language_keys(lang / "en_text.json", bad)
+    for path in sorted(lang.glob("*_text.json")):
+        if path.name == "en_text.json":
+            continue
+        keys = _language_keys(path, bad)
+        if missing := sorted(english - keys):
+            bad.append(f"{path.name} lacks: {', '.join(missing)}")
+        if extra := sorted(keys - english):
+            bad.append(f"{path.name} has keys en_text.json lacks: {', '.join(extra)}")
+    assert not bad, "language files out of step with en_text.json:\n" + "\n".join(bad)
+
+
+def _self_calls(cls):
+    return {
+        n.func.attr
+        for n in ast.walk(cls)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and getattr(n.func.value, "id", None) == "self"
+    }
+
+
+def _calls_icon_helper(cls):
+    return any(
+        isinstance(n, ast.Call)
+        and getattr(n.func, "id", None) == "set_window_icon"
+        and n.args
+        and getattr(n.args[0], "id", None) == "self"
+        for n in ast.walk(cls)
+    )
+
+
+def test_windows_use_pokeball_icon():
+    """Windows shows a window's own icon in its title bar; without one it shows
+    Anki's. Call set_window_icon(self) (functions/gui_functions.py) in every
+    dialog, main window, and QWidget that titles itself as a window."""
+    bad = []
+    for path in _addon_files(".py"):
+        for cls in ast.walk(_tree(path)):
+            if not isinstance(cls, ast.ClassDef):
+                continue
+            bases = {getattr(b, "id", None) or getattr(b, "attr", None) for b in cls.bases}
+            calls = _self_calls(cls)
+            is_window = bases & {"QDialog", "QMainWindow"} or (
+                "QWidget" in bases and "setWindowTitle" in calls
+            )
+            if is_window and "setWindowIcon" not in calls and not _calls_icon_helper(cls):
+                bad.append(f"{path.relative_to(SRC)}:{cls.lineno} {cls.name}")
+    assert not bad, "windows without the Poké Ball icon:\n" + "\n".join(bad)

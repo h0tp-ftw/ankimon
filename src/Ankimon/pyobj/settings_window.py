@@ -32,6 +32,7 @@ from .settings import (
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 # create_rounded_pixmap function remains the same
@@ -56,6 +57,7 @@ class SettingsWindow(QMainWindow):
         self, config, set_config_callback, save_config_callback, load_config_callback
     ):
         super().__init__()
+        set_window_icon(self)
         self.config = config
         self.original_config = config.copy()
         self.save_config_callback = save_config_callback

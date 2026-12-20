@@ -7,11 +7,13 @@ from aqt.qt import *
 
 from ..pyobj.settings import Settings
 from ..services import services
+from ..functions.gui_functions import set_window_icon
 
 
 class TipOfTheDayDialog(QDialog):
     def __init__(self, tip_text, tip_number, total_tips, parent=None):
         super().__init__(parent)
+        set_window_icon(self)
         self.setWindowTitle(f"Ankimon Tip #{tip_number + 1}/{total_tips}")
         self.setMinimumWidth(400)
 

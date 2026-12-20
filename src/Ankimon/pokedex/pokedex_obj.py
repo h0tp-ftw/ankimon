@@ -6,11 +6,13 @@ from aqt.qt import Qt, QFile, QUrl, QFrame, QPushButton
 from aqt.utils import showInfo
 
 from ..services import services
+from ..functions.gui_functions import set_window_icon
 
 
 class Pokedex(QDialog):
     def __init__(self, addon_dir, ankimon_tracker):
         super().__init__()
+        set_window_icon(self)
         self.addon_dir = addon_dir
         self.ankimon_tracker = ankimon_tracker
         self.owned_pokemon_ids = ankimon_tracker.owned_pokemon_ids
