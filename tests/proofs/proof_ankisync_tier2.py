@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 def run_proof():
-    from PyQt6.QtCore import Qt, QTimer
+    from PyQt6.QtCore import QRect, Qt, QTimer
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import (
         QApplication,
@@ -30,7 +30,11 @@ def run_proof():
     from Ankimon.sync_code import format_pairing_code
 
     presenter = QtPresenter()
-    sample = "Trainer <b>Test</b>"
+    sample = (
+        "Trainer <b>Test</b>\nLv 10 · 105 XP · ¥455\n\n"
+        "These saves have different histories. Choose one complete game. "
+        "If you're unsure, cancel and check both computers before playing again."
+    )
     errors = []
 
     def act():
@@ -38,16 +42,25 @@ def run_proof():
         try:
             label = next(w for w in dialog.findChildren(QLabel) if sample in w.text())
             assert label.textFormat() == Qt.TextFormat.PlainText
+            assert label.height() >= label.heightForWidth(label.width())
             if conflict:
                 assert dialog.findChild(SyncWarning).isVisible()
+                assert dialog.height() <= dialog.screen().availableGeometry().height()
             box = dialog.findChild(QDialogButtonBox)
             assert box.button(QDialogButtonBox.StandardButton.Cancel).isDefault()
             confirm = box.button(QDialogButtonBox.StandardButton.Ok)
             if len(choices) > 1:
                 assert not confirm.isEnabled()  # focus alone is not selection
                 actions = dialog.findChild(QListWidget)
+                assert not actions.horizontalScrollBar().isVisible()
                 assert (actions.verticalScrollBar().maximum() > 0) == (len(choices) > 6)
                 actions.setCurrentRow(len(choices) - 1)
+                actions.scrollToItem(actions.currentItem())
+                assert (
+                    actions.viewport()
+                    .rect()
+                    .contains(actions.visualItemRect(actions.currentItem()).center())
+                )
             assert confirm.isEnabled()
             if key is None:
                 QTest.mouseClick(confirm, Qt.MouseButton.LeftButton)
@@ -82,12 +95,18 @@ def run_proof():
             errors.append(exc)
             dialog.reject()
 
-    with patch.object(QDialog, "exec", lambda dialog: native_exec(dialog)):
+    # Simulate the available area of an 800px screen with 150% scaling.
+    screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 533, 533))
+    details = "Use incoming\nTrainer details · 748 Pokémon · 40 badges · 1,097 items · 205 pending reviews"
+    with (
+        patch.object(QDialog, "exec", lambda dialog: native_exec(dialog)),
+        patch.object(QDialog, "screen", return_value=screen),
+    ):
         for choices, conflict in (
             (["Use this save"], False),
             (["Use incoming", "Publish local"], False),
-            (["Use incoming\nTrainer details", "Publish local"], True),
-            (list("123456789"), True),
+            ([details, "Publish local"], True),
+            ([details] * 8 + ["Publish local"], True),
         ):
             for key in (Qt.Key.Key_Return, Qt.Key.Key_Escape, None):
                 QTimer.singleShot(10, act)

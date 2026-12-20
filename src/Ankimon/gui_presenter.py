@@ -206,10 +206,9 @@ class QtPresenter:
         dialog = QDialog(mw)
         dialog.setWindowTitle(title)
         dialog.setWindowIcon(QIcon(str(icon_path)))
-        width = 740 if conflict else 570
-        dialog.setMinimumWidth(
-            min(width, dialog.screen().availableGeometry().width() - 32)
-        )
+        available = dialog.screen().availableGeometry()
+        width = min(740 if conflict else 570, available.width() - 32)
+        dialog.setMinimumWidth(width)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(14)
@@ -264,6 +263,7 @@ class QtPresenter:
                 copy.setText("Copied")
 
             copy.clicked.connect(copy_code)
+        actions = None
         if options:
             proceed = buttons.addButton(standard.Ok)
             proceed.setAutoDefault(False)
@@ -274,6 +274,11 @@ class QtPresenter:
                 actions.setFont(body)
                 actions.addItems(list(options))
                 actions.setWordWrap(True)
+                actions.setResizeMode(QListWidget.ResizeMode.Adjust)
+                actions.setHorizontalScrollBarPolicy(
+                    Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                )
+                actions.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
                 # Draw focus at the row edge. The native Windows focus rect
                 # otherwise paints a second highlight inside the padding.
                 actions.setStyleSheet(
@@ -284,11 +289,6 @@ class QtPresenter:
                     "QListWidget::item:focus { border-color: palette(text); }"
                 )
                 layout.addWidget(actions)
-                actions.ensurePolished()
-                actions.setFixedHeight(
-                    sum(actions.sizeHintForRow(i) for i in range(min(6, len(options))))
-                    + 2 * actions.frameWidth()
-                )
                 proceed.setText("Continue")
                 proceed.setEnabled(False)
                 # Qt can give row zero focus on show without a selection.
@@ -303,9 +303,23 @@ class QtPresenter:
         cancel.setFocus()
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
-        dialog.resize(
-            dialog.minimumWidth(), layout.totalHeightForWidth(dialog.minimumWidth())
-        )
+        if actions is not None:
+            # Measure wrapped rows at the final width. On short screens keep
+            # the warning and buttons in view and scroll only the save list.
+            dialog.resize(width, layout.totalHeightForWidth(width))
+            layout.activate()
+            actions.doItemsLayout()
+            rows = sum(
+                actions.visualItemRect(actions.item(i)).height()
+                for i in range(min(6, actions.count()))
+            )
+            actions.setFixedHeight(rows + 2 * actions.frameWidth())
+            overflow = layout.totalHeightForWidth(width) + 48 - available.height()
+            if overflow > 0:
+                actions.setFixedHeight(
+                    max(actions.minimumSizeHint().height(), actions.height() - overflow)
+                )
+        dialog.resize(width, layout.totalHeightForWidth(width))
         try:
             if dialog.exec() == QDialog.DialogCode.Accepted and options:
                 if len(options) == 1:
