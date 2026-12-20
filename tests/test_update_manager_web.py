@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import re
 import sys
 import types
 import urllib.error
@@ -91,8 +92,8 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert 'src="../../user_files/sprites/items/up-grade.png"' in html
     assert 'src="../../user_files/sprites/items/exp-share.png"' not in html
     assert 'id="pr-search"' in html
-    assert 'href="update_manager.css?v=20261121.2"' in html
-    assert 'src="update_manager.js?v=20261121.2"' in html
+    revisions = re.findall(r'update_manager\.(?:js|css)\?v=([\d.]+)"', html)
+    assert len(revisions) == 2 and revisions[0] == revisions[1]
     assert 'id="developer-warning-info"' in html
     assert 'aria-label="Show developer warning"' in html
     info_icon_start = html.index('id="developer-warning-info"')
@@ -143,13 +144,13 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "byId('pr-page-prev').disabled = sourcePage === 0;" in paging
     assert "byId('pr-page-next').disabled = sourcePage >= pageCount - 1;" in paging
     assert "setText(" not in paging
-    # Only the release footer stacks summary / arrows / limit on a narrow window.
+    # On a narrow window the release count and page arrows share the footer.
     narrow = css[css.index("@media (max-width: 760px)") :]
-    assert "#release-pagination {\n\t\tgrid-template-columns: minmax(0, 1fr);" in narrow
     assert (
-        "#release-pagination .dropdown-page-controls {\n\t\tgrid-area: controls;"
+        "#release-pagination {\n\t\tgrid-template-columns: minmax(0, 1fr) auto;"
         in narrow
     )
+    assert "#release-page-limit {\n\t\tdisplay: none;" in narrow
     assert "\t.dropdown-pagination {" not in narrow
     assert 'id="release-pagination"' in html
     assert "Max 100 releases shown" in html
@@ -179,7 +180,10 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "entry.title" in javascript
     assert "update-card" in css
     assert 'id="github-link"' in html
-    assert "Auto-update channel: Experimental</p>" in html
+    assert 'id="channel-label"' in html
+    assert 'id="channel-switch"' in html
+    assert "bridge.setChannel(target," in javascript
+    assert "Auto-update channel: Experimental" not in html
     assert "(-E)" not in html
     assert "<select" not in html
     assert 'id="sprites-check-progress"' not in html
@@ -187,19 +191,18 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "normalizeTagSearch" in javascript
     assert ".custom-checkbox:checked + .checkbox-indicator" in css
     assert "height: 10px;" in css
-    assert (
-        "font-style: italic;"
-        not in css[css.index(".lost-commits-more") : css.index(".btn:disabled")]
-    )
     assert 'id="pre-release-progress"' in html
     assert 'id="developer-subtabs"' in html
     assert 'data-developer-view="source"' in html
-    assert 'data-developer-view="main"' in html
+    assert 'data-developer-view="main"' not in html
     assert 'data-developer-view="current"' in html
     assert 'id="release-subtabs"' in html
-    assert 'data-release-view="releases">Release</button>' in html
-    assert 'data-release-view="releases"' in html
-    assert 'data-release-view="pre-release"' in html
+    assert re.findall(r'data-release-view="([^"]+)"', html) == [
+        "stable",
+        "experimental",
+        "pre-release",
+    ]
+    assert html.count(">Pre-release</button>") == 1
     assert 'id="panel-branch"' not in html
     sidebar = html[
         html.index('<nav class="sidebar-nav">') : html.index(
@@ -234,7 +237,7 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     )
     source_view = developer_panel[
         developer_panel.index('id="developer-view-source"') : developer_panel.index(
-            'id="developer-view-main"'
+            'id="developer-view-current"'
         )
     ]
     assert "Install from source" in source_view
@@ -257,7 +260,8 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
         'id="recent-commits"'
     )
     assert (
-        'id="branch-snooze"' in pre_release and 'id="branch-update-btn"' in pre_release
+        'id="branch-snooze"' in releases_panel
+        and 'id="branch-update-btn"' in pre_release
     )
     assert 'id="pre-release-progress"' in pre_release
     release_view = releases_panel[
@@ -266,18 +270,14 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
         )
     ]
     assert 'id="release-progress"' in release_view
-    release_panel_start = css.index("#panel-releases,")
-    release_panel_padding = css[
-        release_panel_start : css.index("}", release_panel_start)
-    ]
-    assert "padding-bottom: 90px;" in release_panel_padding
+    assert "padding-bottom: 90px;" not in css
     assert "border-bottom-color: var(--accent-blue);" in css
-    # Installed source: a labelled grid (Installed / Pre-release rows against
+    # Installed source: a labelled grid (Installed / Main branch rows against
     # Commit / Date columns) built from real cells, not newline-joined text.
     assert '<th scope="row">Installed</th><td id="installed-commit">' in html
     assert '<td id="commit-date">' in html
     assert (
-        '<tr id="pre-release-source-row" class="hidden"><th scope="row">Pre-release</th>'
+        '<tr id="pre-release-source-row" class="hidden"><th scope="row">Main branch</th>'
         in html
     )
     assert '<th scope="col">Commit</th><th scope="col">Date</th>' in html
@@ -310,30 +310,19 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     ).read_text(encoding="utf-8")
     assert "Installed source: " in javascript
     assert "Active branch: " not in javascript
-    assert "sourceUrl(data.source_type, data.source_name)" in javascript
+    assert "sourceLinkTarget('installed')" in javascript
     assert "sourceLinkTarget(sourceType, sourceName)" in javascript
-    assert "sourceLinkLabel(linkTarget.sourceType, linkTarget.sourceName)" in javascript
+    assert "sourceLinkLabel(type, name)" in javascript
     assert "sourceLinkLabel(data.source_type, data.source_name)" in javascript
-    # A non-Git install of main reads "Pre-release" in the heading; the link
-    # still opens the real branch and sourceLinkLabel itself is unchanged.
+    # Developer details use the GitHub ref name, keeping the pre-release
+    # destination in Releases only.
     heading = javascript[
         javascript.index("'Installed source: '") : javascript.index(
-            "activeBranchTitle.appendChild(sourceLink);"
+            "const mainCommitSha"
         )
     ]
-    assert (
-        "const preReleaseSource = !data.git_clone && recordedSource.source_type === 'branch' &&\n"
-        "\t\t\t(recordedSource.source_name || 'main') === 'main';"
-    ) in heading
-    assert (
-        "if (preReleaseSource || (data.source_type && data.source_name)) {" in heading
-    )
-    assert (
-        "sourceLink.textContent = preReleaseSource\n"
-        "\t\t\t\t? 'Pre-release'\n"
-        "\t\t\t\t: sourceLinkLabel(data.source_type, data.source_name);"
-    ) in heading
-    assert "sourceUrl(data.source_type, data.source_name)," in heading
+    assert "'Pre-release'" not in heading
+    assert "sourceLinkTarget('installed')" in heading
     assert "return sourceName || 'main';" in javascript
     assert "if (sourceType === 'installed' && updateData)" in javascript
     assert "if (sourceType === 'pr') return `PR #${sourceName}`" in javascript
@@ -350,19 +339,17 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "activeProgressBranchView" not in javascript
     assert "syncBranchProgressVisibility()" not in javascript
     assert "activeProgressKey = progressKey;" in javascript
-    assert "hostId === 'release-view-pre-release'" in javascript
+    assert "install('branch', 'main', 'pre-release')" in javascript
+    assert "install('installed', 'current', 'developer-current'" in javascript
     assert 'id="release-progress"' in html
     assert 'id="pre-release-progress"' in html
     assert 'id="developer-source-progress"' in html
-    assert 'id="developer-main-progress"' in html
+    assert 'id="developer-main-progress"' not in html
     assert 'id="developer-current-progress"' in html
     assert 'id="git-progress"' in html
     assert 'id="sprites-progress"' in html
     assert "<output>0%</output>" in html
-    assert (
-        "Update applied successfully. Please restart Anki for changes to take effect."
-        in javascript
-    )
+    assert "Restart Anki to use the new version." in javascript
     assert "sprite_check_up_to_date" in javascript
     assert "openGitHubTarget" in javascript
     assert "install" in javascript and "sourceUrl(sourceType, sourceName)" in javascript
@@ -370,12 +357,9 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "event.stopPropagation()" in javascript
     assert 'id="update-tabs"' not in html
     assert "event.target.closest('.update-tab')" not in javascript
-    assert "'--dropdown-scroll-extra'" in javascript
-    assert "getBoundingClientRect().bottom" in javascript
-    assert (
-        "contentScroll.scrollTop = Math.min(contentScroll.scrollTop + scrollBy, maxScroll);"
-        in javascript
-    )
+    assert "'--menu-height'" in javascript
+    assert "getBoundingClientRect()" in javascript
+    assert "classList.toggle('opens-up', opensUp)" in javascript
     # A quiet, always-visible text link; the visible text is its name.
     assert '<span class="github-link-text">Star on GitHub</span>' in html
     assert 'title="Star Ankimon' not in html
@@ -398,26 +382,15 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "progress-message-failure" in javascript
     assert "setOperationStatus('', false)" in javascript
     assert "github-link').classList.toggle('hidden', tab === 'sprites')" in javascript
-    # The Developer warning pop-up (shown when the tab is first opened and
-    # from the info button) carries the warning and ends on the bold
-    # "Install only from trusted sources."
+    # The developer introduction remains accessible even after opting out.
     popup = javascript[
         javascript.index("function showDeveloperWarningIfNeeded") : javascript.index(
             "function renderReleases"
         )
     ]
-    assert (
-        "'This section contains developer tools and is usually for testing purposes. Installations made here are '"
-        in popup
-    )
-    assert "irreversible.textContent = 'irreversible';" in popup
-    assert "trustSources.textContent = 'Install only from trusted sources.';" in popup
-    assert "warning.appendChild(trustSources);" in popup
-    warning_built = popup[: popup.index("content.append(warning, row);")]
-    assert warning_built.rindex("warning.") == warning_built.index(
-        "warning.appendChild(trustSources);"
-    )
-    assert "'Developer warning'," in popup
+    assert "Only install code you trust." in popup
+    assert "bridge.setDeveloperWarningHidden(checkbox.checked" in popup
+    assert "checkboxRow('Don’t show this again', Boolean(hidden))" in popup
     assert (
         "if (tab === 'developer') {\n\t\t\tswitchDeveloperView(selectedDeveloperView);\n\t\t\tshowDeveloperWarningIfNeeded();"
         in javascript
@@ -472,11 +445,9 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
             )
         ]
     )
-    assert "padding-bottom: 90px;" in css
-    assert ".update-content.has-open-dropdown" not in css
-    assert "#panel-releases.has-open-dropdown" in css
-    assert "#panel-developer.has-open-dropdown" in css
-    assert "padding-bottom: 360px;" not in css
+    assert ".custom-select.opens-up .custom-select-menu" in css
+    assert "--menu-height" in css
+    assert "--dropdown-scroll-extra" not in css
     assert "fetch_source_sha" in (ADDON / "pyobj" / "update_manager_web.py").read_text(
         encoding="utf-8"
     )
@@ -492,51 +463,28 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
             "function showDeveloperWarningIfNeeded"
         )
     ]
-    assert "selectedBranchView = selectedDeveloperView;" in branch_switch
-    assert "appendChild(byId('branch-update-view'))" in branch_switch
-    assert "Update to pre-release" in javascript
+    assert "selectedBranchView = 'current';" in branch_switch
+    assert "selectedBranchView = 'main';" in branch_switch
+    assert branch_switch.count("prepend(byId('branch-update-view'))") == 2
     assert "Update now" in javascript
-    assert ": inPreRelease ? 'Recent changes' : 'Recent branch changes'" in javascript
+    assert (
+        "inPreRelease ? 'Recent changes on main' : 'Changes to your installed source'"
+        in javascript
+    )
     assert "Main comparison point not recorded" not in javascript
     assert "unknown (not recorded)" not in javascript
     assert "'Unknown'" in javascript
     assert "'Never'" in javascript
-    assert "Switch to latest release" in javascript
-    assert "You currently have " in javascript
-    assert (
-        "` installed, which will be removed once you ${replacementVerb}.\\n\\n`"
-        in javascript
-    )
-    assert "createSourceLink(replacingSource, installedLabel)" in javascript
+    assert "This will replace " in javascript
+    assert "sourceLink(replacing, previousName)" in javascript
     assert "sourceUrl(target.sourceType, target.sourceName)" in javascript
     assert "function installedExternalSource()" in javascript
     assert "source.sourceType === 'pr'" in javascript
     assert "source.sourceName !== 'main'" in javascript
-    assert "sourceType !== 'installed'" in javascript
-    assert "sourceType !== 'current'" in javascript
-    assert "progressKey !== 'developer-current'" in javascript
-    assert "function installActionVerb(buttonLabel)" in javascript
-    assert "installActionVerb(byId('latest-release-btn').textContent)" in javascript
-    assert "installActionVerb(byId('release-install-btn').textContent)" in javascript
-    assert "installActionVerb(byId('developer-install-btn').textContent)" in javascript
-    assert "Updates that will be lost" in javascript
-    assert "lostReleaseCommits.slice(0, 100)" in javascript
-    assert "...And more." in javascript
-    assert (
-        "These are collaborator branches, separate from the pre-release." in javascript
-    )
-    assert (
-        "Anyone can open a pull request; this code is unreviewed and unreleased. "
-        "Installing it runs unverified code on your device. It may or may not "
-        "behave as expected, and can even break the add-on. Please proceed if you "
-        "trust this PR. Use at your own risk."
-    ) in javascript
-    assert "unreleased — installing it runs unverified code" not in javascript
-    assert "warning-modal" in css
-    assert "Do not show this again" in javascript
-    assert "'Developer warning'" in javascript
+    # Only show lost commits for the actual version compared on the server.
+    assert "name === updateData.compared_release" in javascript
+    assert "renderCommits(list, updateData.release_lost_commits)" in javascript
     assert "showDeveloperWarningIfNeeded(true)" in javascript
-    assert "checkbox.checked = Boolean(hidden);" in javascript
     assert ".developer-warning-info:hover" in css
     assert (
         "stroke-width: 1.35;"
@@ -562,15 +510,7 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
             )
         ]
     )
-    assert "the code might not do as their description says" in javascript
-    assert (
-        "Pull requests and side branches may be experiments or work in progress."
-        in javascript
-    )
-    assert "row.className = 'check-row developer-warning-checkbox';" in javascript
     assert "indicator.className = 'checkbox-indicator';" in javascript
-    assert "escapeCloses = true" in javascript
-    assert "false,\n\t\t\t);" in javascript
     assert "showDeveloperWarningIfNeeded();" in javascript
     assert "def consume_api_error()" in (
         ADDON / "pyobj" / "update_manager.py"
@@ -593,7 +533,7 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "commit_cache[key] = (" in bridge
     assert "updater.consume_api_error()" in bridge
     assert '"main_commits_error": main_commits_error' in bridge
-    assert "bleeding_edge_release" in bridge
+    assert '"compared_release"' in bridge
     assert "bridge.setBranchSnooze(event.target.checked" in javascript
     assert "bridge.setSpriteSnooze(event.target.checked" in javascript
     shell = (ADDON / "ankimon_items_web" / "shop_obj.py").read_text(encoding="utf-8")
@@ -616,10 +556,10 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     assert "{ value: 'branch', label: 'Side branch' }" in javascript
     assert "status.textContent = HIGH_RISK_UPDATE_MESSAGE;" in javascript
     assert "status.textContent = 'Up to date';" in javascript
-    assert (
-        "Changes made since the last release, highly unstable (only install if "
-        "you know what you're doing)."
-    ) in html
+    assert "Recent changes on main" in html
+    assert pre_release.index('id="branch-update-btn"') < pre_release.index(
+        'id="recent-commits"'
+    )
     assert "bleeding edge" not in html and "bleeding edge" not in javascript
     assert 'id="source-rate-limit-status"' in html
     assert (
@@ -628,51 +568,21 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     )
     assert "event.deltaY > 0 ? 1 : -1" not in javascript
     assert (
-        "gap: 14px;"
-        in css[css.index("#branch-update-view") : css.index(".status-text")]
+        "gap: 14px;" in css[css.index(".subtab-panel {") : css.index(".status-text {")]
     )
     assert "version = `PR #${state.source_name}`;" in javascript
     assert "version = `Branch ${state.source_name}`;" in javascript
-    assert "const externalPrOrBranch = hasBranchViews" in javascript
-    assert "branchCanUpdate = true;" in javascript
-    assert ", which stores your Ankimon data." in javascript
     assert (
-        "userFilesLead.textContent = 'Please check if the source modifies user_files/';"
-        in javascript
+        "const switchingToMain = inPreRelease && !isMainInstalled(data);" in javascript
     )
-    assert "dropdown.id === 'release-select'" in javascript
-    assert "dropdown.id === 'source-target'" in javascript
-    assert "byId('panel-releases')" in javascript
-    assert "byId('panel-developer')" in javascript
-    assert "calc(90px + var(--dropdown-scroll-extra, 0px))" in css
-    assert javascript.count("Please check if the source modifies user_files/") == 1
     assert (
-        "const developerSourceInstall = progressKey === 'developer-source' &&"
-        in javascript
+        "const hasChanges = switchingToMain || compareSha !== remoteSha;" in javascript
     )
-    assert "isPullRequestOrSideBranch" in javascript
+    assert "navBridge.openBackupManager();" in javascript
+    assert "Ankimon → Saves & Backups → Backup Manager" in javascript
     assert (
         "Your Pokémon data, settings, and sprites will be preserved." not in javascript
     )
-    assert "Your Ankimon progress and configuration will not be lost." in javascript
-    assert "confirm-update-warning" in javascript
-    assert "risk.textContent = riskText;" in javascript
-    assert (
-        "trustSources.textContent = 'Install only from trusted sources.'" in javascript
-    )
-    assert "irreversible.textContent = 'irreversible';" in javascript
-    assert "warning.endsWith(riskText)" in javascript
-    assert (
-        "margin-bottom: 3px;"
-        in css[
-            css.index(".confirm-update-warning") : css.index(
-                ".update-modal-card .modal-warning-text"
-            )
-        ]
-    )
-    assert "user-files-warning" in javascript
-    assert ".update-modal-card .user-files-warning" in css
-    assert "--update-deep-warning: #b26a00;" in css
 
 
 def test_update_manager_treats_unreleased_sources_as_high_risk():
@@ -681,9 +591,7 @@ def test_update_manager_treats_unreleased_sources_as_high_risk():
     javascript = (UPDATE_PAGE / "update_manager.js").read_text(encoding="utf-8")
 
     # The pending-update status says so in red.
-    assert (
-        "const HIGH_RISK_UPDATE_MESSAGE = 'Update available (high risk)';" in javascript
-    )
+    assert "haven’t been released yet and may break Ankimon." in javascript
     assert "status.classList.add('high-risk');" in javascript
     assert ".status-text.high-risk" in css
     assert "'Update available!'" not in javascript
@@ -697,14 +605,13 @@ def test_update_manager_treats_unreleased_sources_as_high_risk():
         "Checkout Has Local Changes",
     ):
         assert state_label not in javascript
-    assert "setVisible(branchButton, Boolean(branchAction));" in javascript
-    assert "setVisible(latestButton, Boolean(latestAction));" in javascript
+    assert "setVisible(branchButton, branchCanUpdate);" in javascript
+    assert "setVisible(latestButton, Boolean(canInstall));" in javascript
     assert (
-        "if (branchCanUpdate && !branchAction) branchAction = updateAction;"
-        in javascript
+        "branchCanUpdate = Boolean(remoteSha && !blocked && hasChanges);" in javascript
     )
-    # The confirm modal repeats the verb of the button that opened it.
-    assert "`Confirm ${verb}`," in javascript
+    # The title identifies both the action and the target.
+    assert "`${action} ${label}?`" in javascript
     # "Update complete." is bolded; Python's "Update complete!" is still stripped.
     assert "message.match(/^(Update complete\\.)(.*)$/)" in javascript
     assert ".replace(/^Update complete[.!]?\\s*/i, '')" in javascript
@@ -724,51 +631,39 @@ def test_update_manager_treats_unreleased_sources_as_high_risk():
     assert 'else "the pre-release"' in bridge_source
     # The label is only ever shown, in "Downloading <label>".
     assert bridge_source.count('source["label"]') == 1
-    assert '{"label": source["label"], "warning": warning},' in bridge_source
+    assert '{"label": source["label"]},' in bridge_source
     assert "`Downloading ${data.label}`" in javascript
     # Every re-render clears the red tone, or it would stick to "Up to date".
     assert "'neutral', 'high-risk'];" in javascript
-    assert javascript.count("status.classList.remove(...STATUS_TONES);") == 3
+    assert "status.classList.remove(...STATUS_TONES);" in javascript
     # The label text is display only, never the thing logic branches on.
     assert "status.textContent ===" not in javascript
-    assert "branchCanUpdate && mainUpdateAvailable" in javascript
 
-    # Anything that is not a stable release needs a second confirmation.
+    # Published releases (including tags for those releases) skip the trust
+    # checkbox. Unreleased sources need both consent and a deliberate click.
     assert "if (target.type === 'release') return false;" in javascript
-    # ...and a tag that is itself a published release counts as one.
+    assert "target.type === 'tag' &&" in javascript
     assert (
-        "return !(target.type === 'tag' && isPublishedReleaseTag(target.name));"
+        "updateData.releases.some((release) => release.name === target.name)"
         in javascript
     )
-    assert "updateData.releases.some((release) => release.name === name)" in javascript
-    assert "is not a stable release" not in javascript
     install = javascript[
         javascript.index("\tfunction install(") : javascript.index(
             "\tfunction isHighRiskTarget"
         )
     ]
-    assert "isHighRiskTarget(resolvedTarget)" in install
-    assert (
-        "showHighRiskConfirmation(resolvedTarget, linkTarget, replacementVerb, proceed)"
-        in install
-    )
+    assert "isHighRiskTarget({ type, name })" in install
+    assert install.count("showModal(") == 1
     assert install.count("startInstall(sourceType, sourceName, progressKey)") == 1
-    confirmation = javascript[
-        javascript.index("\tfunction showHighRiskConfirmation") : javascript.index(
-            "\tfunction showReleaseSwitchConfirmation"
-        )
-    ]
-    assert "'High-risk update'" in confirmation
-    assert "'danger'," in confirmation
-    assert "'Install anyway'" in confirmation
-    # A double-click on the first modal's Install must not confirm the second.
-    assert "HIGH_RISK_ARM_DELAY_MS," in confirmation
-    assert "confirm.disabled = armDelayMs > 0;" in javascript
+    assert "{ requireTrust }" in install
+    assert "could change your save or stop Ankimon from loading" in install
+    assert "checkboxRow('I trust this source')" in javascript
+    assert "confirm.disabled = !armed || !checkbox.checked;" in javascript
+    assert "}, HIGH_RISK_ARM_DELAY_MS);" in javascript
     assert "clearTimeout(modalArmTimer);" in javascript
+    assert "confirm.classList.toggle('btn-danger', requireTrust);" in javascript
     assert ".btn-danger {" in css
-    assert ".update-modal-card.danger-modal" in css
-    assert ".warning-text.danger-text" in css
-    assert 'id="modal-icon"' in html
+    assert 'aria-describedby="modal-message"' in html
 
 
 def test_update_manager_visual_consistency():
@@ -782,7 +677,7 @@ def test_update_manager_visual_consistency():
     assert "version = 'Pre-release';" in javascript
     assert "version = `Tag ${state.source_name}`;" in javascript
     assert "source.textContent = version;" in javascript
-    # Progress blocks and action rows share the cards' 20px content column.
+    # A shared gutter aligns cards, progress, and controls at every window size.
     assert (
         "padding: 14px 20px 16px;"
         in css[
@@ -792,13 +687,11 @@ def test_update_manager_visual_consistency():
         ]
     )
     assert (
-        "padding: 0 20px;"
-        in css[
-            css.index(".branch-actions,\n.sprites-actions {") : css.index(
-                ".channel-row {"
-            )
-        ]
+        "padding: 0;"
+        in css[css.index(".content-scroll {") : css.index(".update-content {")]
     )
+    assert "var(--update-gutter)" in css
+    assert "@media (max-width: 680px)" in css
     sprite_progress = css[
         css.index("\n.sprite-progress {") : css.index(".sprite-progress.hidden")
     ]
@@ -813,8 +706,9 @@ def test_update_manager_visual_consistency():
             "window.onDeveloperData"
         )
     ]
-    assert "selectedReleaseView === 'pre-release'" in reload
-    assert "switchReleaseView('pre-release');" in reload
+    assert "selectedReleaseView || initialView" in reload
+    assert "switchReleaseView(view);" in reload
+    assert "switchDeveloperView('current');" in reload
     # Both view switches re-sync the shared branch button after rendering, so
     # its enabled state always matches the view just shown.
     for function in ("function switchReleaseView", "function switchDeveloperView"):
@@ -872,10 +766,11 @@ def test_update_manager_keyboard_and_focus():
     assert "button.removeAttribute('aria-current');" in javascript
     assert "button.setAttribute('aria-pressed', String(active));" in javascript
     assert 'aria-current="page" data-tab="releases"' in html
-    assert 'aria-pressed="true" data-release-view="releases"' in html
+    assert 'aria-pressed="true" data-release-view="stable"' in html
+    assert 'aria-pressed="false" data-release-view="experimental"' in html
     assert 'aria-pressed="false" data-release-view="pre-release"' in html
     assert 'aria-pressed="true" data-developer-view="source"' in html
-    assert html.count('aria-pressed="false" data-developer-view=') == 2
+    assert html.count('aria-pressed="false" data-developer-view=') == 1
     for function, call in (
         ("function switchTab", "markSidebarTab(button, button.dataset.tab === tab);"),
         (
@@ -1008,8 +903,8 @@ def test_update_manager_keyboard_and_focus():
     # A modal shown over another takes over its opener and drops its handler.
     assert "opener = modalSession.opener;" in modal
     assert "modalSession.detach();" in modal
-    assert "if (event.key === 'Escape' && escapeCloses) {" in modal
-    assert "confirm.disabled = armDelayMs > 0;" in modal
+    assert "if (event.key === 'Escape') {" in modal
+    assert "confirm.disabled = requireTrust;" in modal
     # The trap reaches the source link in the message; it gets the same ring.
     link_focus = css[
         css.index(".source-link:focus-visible {") : css.index(".modal-actions {")
@@ -1028,7 +923,7 @@ def test_update_manager_checking_state_matches_the_result_line():
     # Before the first result, the release and branch lines say "Checking"
     # as a status line: no dots, and a spinner in the icon slot.
     assert (
-        '<p id="latest-release-label" class="release-highlight checking">Checking</p>'
+        '<p id="latest-release-label" class="release-highlight checking" role="status" aria-live="polite">Checking</p>'
         in html
     )
     assert (
@@ -1220,9 +1115,7 @@ def test_update_manager_looks_up_a_pull_request_by_number():
     ]
     assert "!loadedNumbers.has(String(entry.number))" in entries
     assert "return [...found, ...loaded];" in entries
-    assert (
-        "pr: { label: 'Pull request:', entries: pullRequestEntries() }," in javascript
-    )
+    assert "pr: { label: 'Pull request', entries: pullRequestEntries() }," in javascript
     assert (
         "? pullRequestEntries().find((pr) => String(pr.number) === value)" in javascript
     )
@@ -1296,7 +1189,9 @@ def test_update_manager_looks_up_a_pull_request_by_number():
     assert (
         '<input id="pr-search" class="custom-select-search" type="search" '
         'placeholder="Search by number or title" '
-        'aria-label="Search update sources">\n\t\t\t\t\t\t\t\t\t'
+        'aria-label="Search update sources">'
+    ) in html
+    assert (
         '<p id="pr-lookup-status" class="visually-hidden" role="status" '
         'aria-live="polite"></p>'
     ) in html
@@ -1461,6 +1356,55 @@ def bridge(monkeypatch):
     instance.sent = []
     instance._send = lambda callback, payload: instance.sent.append((callback, payload))
     return instance
+
+
+def test_release_options_separate_channels_and_use_version_order(monkeypatch):
+    def unexpected_fetch():
+        pytest.fail("Rendering the release list must not contact GitHub again")
+
+    monkeypatch.setattr(updater, "fetch_releases", unexpected_fetch)
+    releases = [
+        {"name": "2.31-E", "body": "Not needed by the UI"},
+        {"name": "2.03", "published_at": "2026-06-10T00:00:00Z"},
+        {"name": "2.5.2-E"},
+        {"name": "2.4.0"},
+    ]
+    options = web._release_options(releases, "2.4.0")
+    assert [(o["name"], o["channel"], o["latest"], o["older"]) for o in options] == [
+        ("2.31-E", "experimental", False, True),
+        ("2.03", "stable", False, True),
+        ("2.5.2-E", "experimental", True, False),
+        ("2.4.0", "stable", True, False),
+    ]
+    assert options[1]["published_at"] == releases[1]["published_at"]
+    assert "body" not in options[0]
+    assert web._release_options([], "2.5.2-E") == []
+    assert web._release_options(releases[:1], "2.5.2-E")[0]["channel"] == "experimental"
+
+
+def test_channel_switch_only_saves_valid_preferences(bridge, monkeypatch):
+    saved = {}
+    settings = types.SimpleNamespace(set=saved.__setitem__, get=saved.get)
+    monkeypatch.setattr(updater, "_get_settings", lambda: settings)
+    monkeypatch.setattr(updater, "read_update_state", lambda: None)
+    assert updater.get_update_channel(installed_version="2.5.2-E") == "experimental"
+    assert updater.get_update_channel(installed_version="2.03") == "stable"
+    assert bridge.setChannel("stable")
+    assert updater.get_update_channel(installed_version="2.5.2-E") == "stable"
+    assert updater.get_update_channel() == "stable"
+    assert not bridge.setChannel("not-a-channel")
+    assert saved == {"misc.update_channel": "stable"}
+    assert bridge.setChannel("experimental")
+    assert updater.get_update_channel() == "experimental"
+
+    def fail_to_write(*_args):
+        raise OSError("read only")
+
+    settings.set = fail_to_write
+    assert not bridge.setChannel("stable")
+    assert updater.get_update_channel() == "experimental"
+    monkeypatch.setattr(updater, "_get_settings", lambda: None)
+    assert not bridge.setChannel("stable")
 
 
 def _lookup_replies(bridge):

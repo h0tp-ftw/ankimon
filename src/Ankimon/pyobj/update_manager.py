@@ -439,14 +439,18 @@ def is_newer_version(candidate: str, installed: str) -> bool:
     return _version_key(candidate) > _version_key(installed)
 
 
-def latest_release_for_channel(channel: str) -> Optional[dict]:
+def latest_release_for_channel(
+    channel: str, *, releases: Optional[list[dict]] = None
+) -> Optional[dict]:
     """Newest supported release (>= MIN_UPDATER_VERSION) on ``channel``.
     stable = tags without "-E", experimental = tags ending in "-E". Returns the
     release dict from ``fetch_releases`` (name/body/zipball_url) or None. "main"
     returns None — it's a branch, handled by the branch-SHA poll, not releases."""
     if channel == CHANNEL_MAIN:
         return None
-    matches = [r for r in fetch_releases() if channel_of_tag(r["name"]) == channel]
+    if releases is None:
+        releases = fetch_releases()
+    matches = (r for r in releases if channel_of_tag(r["name"]) == channel)
     return max(matches, key=lambda r: _version_key(r["name"]), default=None)
 
 
@@ -461,10 +465,12 @@ def _get_settings():
         return None
 
 
-def get_update_channel() -> str:
-    """The user's selected auto-update channel. Defaults to matching the installed
-    build — an "-E" build → experimental, otherwise stable — until the user picks
-    one in the update dialog. Any unrecognized stored value falls back the same way."""
+def get_update_channel(*, installed_version: Optional[str] = None) -> str:
+    """Follow the installed build until the user selects a notification channel.
+
+    The updater can read a new manifest before Anki restarts. The startup poll
+    uses the build flag from the running process.
+    """
     settings = _get_settings()
     raw = None
     if settings is not None:
@@ -477,21 +483,26 @@ def get_update_channel() -> str:
     state = read_update_state()
     if state and state.get("source_type") == "branch":
         return CHANNEL_MAIN
+    if installed_version:
+        return channel_of_tag(installed_version)
     from ..resources import IS_EXPERIMENTAL_BUILD
 
     return CHANNEL_EXPERIMENTAL if IS_EXPERIMENTAL_BUILD else CHANNEL_STABLE
 
 
-def set_update_channel(channel: str) -> None:
-    """Persist the user's channel choice (ignored if not a known channel)."""
+def set_update_channel(channel: str) -> bool:
+    """Save a notification preference without changing the installed build."""
     if channel not in UPDATE_CHANNELS:
-        return
+        return False
     settings = _get_settings()
-    if settings is not None:
-        try:
-            settings.set("misc.update_channel", channel)
-        except Exception as e:
-            print(f"Ankimon Updater: Failed to save update channel: {e}")
+    if settings is None:
+        return False
+    try:
+        settings.set("misc.update_channel", channel)
+    except Exception as e:
+        print(f"Ankimon Updater: Failed to save update channel: {e}")
+        return False
+    return True
 
 
 def _make_request(
