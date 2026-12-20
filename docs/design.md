@@ -24,6 +24,11 @@ manage its lifetime and focus.
 
 ## Reviewer controls
 
+See the [player guide](reviewer-battle-actions.md) for the default keys and
+the [settings reference](../src/Ankimon/config.md#reviewer-display) for the
+saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
+[daily tips](../src/Ankimon/addon_files/tips.json) in sync with the UI.
+
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
   Let the bar grow or shrink when longer shortcuts wrap or are hidden.
@@ -33,8 +38,8 @@ manage its lifetime and focus.
 - Keep picker shortcuts local to the dialog. While the user types in the
   search field, digits and punctuation belong to the query. Return focus to
   the card when the picker closes.
-- Rank items when the picker opens. Keep their relative order as the user
-  searches and pages through the bag so a shortcut never changes under them.
+- Rank items when the picker opens. Search preserves the relative order of
+  matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known
   move or ability the item can counter. Leave room on the first page for a
   heal, an escape and different effects before repeating similar equipment.
@@ -42,6 +47,9 @@ manage its lifetime and focus.
   across languages.
 - Use native palette colors for selection, disabled rows and progress. Include
   a text label or value so color alone never conveys the action or state.
+
+Run the [reviewer battle action checks](../harness/README.md#reviewer-battle-actions)
+to verify keyboard behavior, item rankings, settings and the reviewer layout.
 
 ## Visual references
 
@@ -51,9 +59,12 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Review state | Reference |
 | --- | --- |
 | Fighting | [Default with reviewer keys hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) · [Show all](screenshots/reviewer-battle-actions/flee-queued.png) |
-| Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) |
+| Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) · [Styling off](screenshots/reviewer-battle-actions/fainted-plain.png) |
+| Automatic battle | [One-encounter override in More](screenshots/reviewer-battle-actions/more-menu.png) |
 | Narrow window | [Long shortcuts wrapping below the grading buttons](screenshots/reviewer-battle-actions/wrapped-shortcuts.png) |
-| Settings | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
+| Button settings | [Setting descriptions](screenshots/reviewer-battle-actions/button-settings.png) · [Three modes](screenshots/reviewer-battle-actions/button-modes.png) · [Legacy](screenshots/reviewer-battle-actions/buttons-legacy.png) · [Disabled](screenshots/reviewer-battle-actions/buttons-disabled.png) |
+| Key labels | [Shortcut Labels](screenshots/reviewer-battle-actions/shortcut-labels.png) · [Visibility options](screenshots/reviewer-battle-actions/shortcut-options.png) |
 | Items | [Row and page keys visible](screenshots/reviewer-battle-actions/battle-items.png) · [Keys hidden](screenshots/reviewer-battle-actions/hidden-item-keys.png) · [Equipment](screenshots/reviewer-battle-actions/held-items.png) |
+| Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |

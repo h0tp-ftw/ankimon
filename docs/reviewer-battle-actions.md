@@ -1,0 +1,70 @@
+# Battle controls while reviewing
+
+The first two buttons change when the **wild Pokémon** faints. Their keys work even when the [shortcut labels](#change-the-buttons-and-shortcuts) are hidden, as they are by default.
+
+| Default key | While fighting | At 0 HP, if a choice is pending |
+| --- | --- | --- |
+| `5` | **Flee** on the next battle round. Press again to cancel. | **Defeat** for XP |
+| `6` | Open **Items** | **Catch** for your collection |
+| `9` | **Cycle Team** | **Cycle Team** |
+
+![Flee is checked while an escape is queued. Items and Cycle Team are beside it.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
+
+The checkmark beside **Flee** means your escape is queued. A round can take several cards. To leave immediately, spend a **Flee now** item such as a Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
+
+## Use an item without grading the card
+
+Open **Items** and check the row before pressing a number. While the list has focus, even `5`, `6` and `9` use items. The reviewer shortcuts resume when the list closes.
+
+| To do this | Use these keys |
+| --- | --- |
+| Use or equip a visible item immediately | `1`–`9` or `0` for row ten |
+| Move to the previous or next page | `-` or `=` |
+| Find an item on any page | `Ctrl+F` (`⌘F` on Mac), then type its name |
+| Move from search to the results without using anything | `Return` or `↓` |
+| Choose a row, then use it | `↑` or `↓`, then `Return` |
+| Go back to the card without using anything | `Esc` |
+
+For example, search for `plate`, press `Return` to focus the [matching rows](screenshots/reviewer-battle-actions/item-search.png), then choose the plate you want. Equipping it returns the previous held item to your bag.
+
+[Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Collection → Itembag**. Passive items work automatically.
+
+## Why the first page changes
+
+The picker applies fixed rules each time it opens. Search keeps matches in the same order and renumbers the visible rows. Reopen **Items** after a change in HP, equipment or opponent to refresh the suggestions.
+
+| Espeon needs 89 HP | Pikachu faces a Garchomp with 1 HP |
+| --- | --- |
+| ![Moomoo Milk restores the missing 89 HP.](screenshots/reviewer-battle-actions/battle-items.png) | ![Super Potion restores 58 HP. Lucky Egg, Light Ball and Air Balloon are also near the top.](screenshots/reviewer-battle-actions/battle-counters.png) |
+
+- **Healing** favors the smallest heal that fills the bar, or the largest available heal if none can. Each row shows the HP you would recover. When you’re [missing just 4 HP](screenshots/reviewer-battle-actions/small-heal.png), a Potion can come first. At [full HP](screenshots/reviewer-battle-actions/full-hp.png), healing is disabled.
+- **↑ Iron Tail** means the item increases that move’s power compared with your current gear. Air Balloon shows **vs Earthquake** because Garchomp knows Earthquake. The picker doesn’t predict the next attack.
+- **HP/turn** marks gradual healing from items like Leftovers. **↑ Speed** means a Choice Scarf could change who moves first.
+- **↑ XP** can appear on Lucky Egg when the opponent has a quarter of its HP or less and defeating it could earn extra XP. **↑ Cash** marks gear that could increase the next review’s payout under the daily limit.
+
+A crowded first page makes room for different effects and an escape before repeating similar equipment.
+
+## Change one automatic battle
+
+With **Automatic Battle** enabled, open [**More**](screenshots/reviewer-battle-actions/more-menu.png) with `M` before the wild Pokémon faints. Choose **Catch at 0 HP** or **Defeat at 0 HP** for this encounter. Choose the checked action again to clear it. In Manual mode these choices are disabled until the wild Pokémon faints.
+
+**Defeat at 0 HP can override shiny and wishlist auto-catches.** Pokémon protected by enabled **Always Catch Tiers** are still caught.
+
+## Change the buttons and shortcuts
+
+Open **Ankimon → Ankimon Settings → HUD and Reviewer**. [**Shortcut Labels**](screenshots/reviewer-battle-actions/shortcut-labels.png) controls what you see. All keys stay active.
+
+| [Label setting](screenshots/reviewer-battle-actions/shortcut-options.png) | Card (`5`, `6`, `9`) | Items (`1`–`9`, `0`, `-`, `=`) |
+| --- | --- | --- |
+| **Hide reviewer keys** (default) | Hidden | Shown |
+| Show all | Shown | Shown |
+| Hide item keys | Shown | Hidden |
+| Hide both | Hidden | Hidden |
+
+[**Show Pokémon Buttons**](screenshots/reviewer-battle-actions/button-settings.png) defaults to **On**. **Disabled** hides the buttons and keeps the shortcuts above. **Legacy** keeps Defeat and Catch throughout battle, so `6` no longer opens Items. In any mode, **Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape.
+
+To reassign `5`, `6` or `9`, open **Ankimon Settings → Battle → Fight Hotkeys** and save your changes. The label setting applies to your new keys too.
+
+If **Cycle Team** does nothing, open **Ankimon → Game → Choose Pokemon Team**. Set **Team Rotation** to include at least two team members.
+
+See the [settings reference](../src/Ankimon/config.md#keyboard-shortcuts) for the configuration keys and [automatic battle rules](../src/Ankimon/config.md#battles).

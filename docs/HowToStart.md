@@ -1,16 +1,21 @@
-I have installed Ankimon => What do I need to do now ?
+# Your first battle in Ankimon
 
-- [ ] 1.  After Installation, Close and Re-Open Anki
-- [ ] 2. Download following Files by pressing these Buttons in the top menu: 'Ankimon' =>
-- [ ] Download extra Resource Files
+## Set up a new profile
 
-![image](https://github.com/Unlucky-Life/ankimon/assets/77027147/e726ebaf-aaee-4bb8-a50f-1f9cb5b4eadd)
-- [ ] 3. Close and Re-Open Anki
-- [ ] 4. Now pick your Starter !
+1. After installing Ankimon, restart Anki and open your profile.
+2. If Ankimon asks for sprite files, review the download terms. If you agree, check the box, choose **Proceed**, then **Start Download**. Wait for **Download Complete** and restart Anki. You can reopen the downloader from **Ankimon → Help → Download Resources**.
+3. Choose your starter Pokémon when prompted. Close the starter window and restart Anki to begin.
 
-![image](https://github.com/Unlucky-Life/ankimon/assets/77027147/55cfae77-f710-46a7-a27f-f9310cf65cd2)
+If you already have a Pokémon, you can go straight to reviewing cards.
 
-- [ ] 5. Start your Ankimon Journey by restarting Anki !
+## Review a card
 
-![image](https://github.com/Unlucky-Life/ankimon/assets/77027147/b68a857a-be83-4e00-9539-86b62650d2ed)
+Answer cards to advance the battle. A round can take several cards. With the default settings, the buttons show their names and the shortcut keys work even though the numbers are hidden.
 
+- Press `5` to queue **Flee** for the next round. A checkmark appears. Press `5` again to cancel.
+- Press `6` to open **Items**. Check the highlighted row before using an item. Press `Esc` to go back to your card.
+- When the wild Pokémon faints, press `5` for **Defeat** or `6` for **Catch** if the game is waiting for your choice.
+
+![A checkmark beside Flee shows that an escape is queued for the next round.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
+
+See [Battle controls while reviewing](reviewer-battle-actions.md) for team switching, item suggestions and shortcut settings. In Anki, open **Ankimon → Help → Open Help Guide** for a tour.

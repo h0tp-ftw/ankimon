@@ -93,15 +93,7 @@ python -m harness.checks.probe_real_boot   # real add-on boots; objects are the 
 python -m harness.checks.probe_real_play   # plays via real hooks: real windows, real battles
 python -m harness.checks.probe_real_move_selection  # real modal input + cancellation + deletion
 python -m harness.checks.probe_real_tm_learnsets  # both TM screens: form filtering + SQLite saves
-python -m harness.scenarios.reviewer_item_priority  # reviewer bag rankings across all languages
 ```
-
-The reviewer item scenario runs in Tier 2 CI. It checks the first ten rows with
-40 stacks, 90 stacks and the full catalogue. It checks the reason for each
-suggestion, verifies that previewing gear leaves the live battle untouched,
-and covers healing thresholds, every combination of healing items, Shadow Tag
-and its exceptions. It uses a disposable profile and a fixed random seed for
-the HP deficits. These are targeted examples of battle decisions.
 
 The move-selection probe restores the real modal event loop for that dialog
 after boot (and restores the harness stub afterwards), and sends
@@ -159,6 +151,33 @@ python -m harness.scenarios.screenshots    # PNGs of the real battle window + PC
 `harness/screenshot.py` (`grab(widget, path)`) renders any real widget to a PNG via
 `widget.grab()` — offscreen Qt still paints to a buffer, so you get the genuine UI
 (real sprites + layout) with no display.
+
+### Reviewer battle actions
+
+With the Tier 2 environment active, run these from the repository root.
+Compare the results with the [player guide](../docs/reviewer-battle-actions.md)
+and the [reviewer screenshots](../docs/design.md#visual-references).
+
+```bash
+python -m harness.scenarios.feature_check           # shortcuts, overrides, search and item use
+python -m harness.scenarios.reviewer_item_priority  # ranking and battle state
+
+# Also run these with the WebEngine setup above.
+python -m harness.checks.probe_real_hud_css         # grading buttons, wrapped keys and layout
+python -m harness.checks.probe_real_webengine       # settings controls and saved values
+```
+
+The [ranking scenario](scenarios/reviewer_item_priority.py) runs in Tier 2 CI.
+It checks whether a target item or an equivalent appears in the first ten
+rows for the expected reason. It varies HP and inventory across 30 battle
+examples, using 40 stacks, 90 stacks and the full catalogue. Cases without
+a target in the bag are skipped. Each supported language must give the
+target the same position.
+
+The scenario also checks healing thresholds and combinations of healing
+items, Shadow Tag and its exceptions, reward limits and whether previewing
+gear leaves the live battle unchanged. It uses a disposable profile and a
+fixed seed for the HP deficits. The results measure these cases only.
 
 ### Real sprites (pixel-accurate)
 
