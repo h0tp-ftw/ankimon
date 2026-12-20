@@ -77,6 +77,15 @@
       box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
     }
     
+    .image-container a {
+      display: flex;
+      width: 100%;
+      height: 100%;
+      align-items: center;
+      justify-content: center;
+      cursor: zoom-in;
+    }
+
     .image-container img {
       max-width: 100%;
       max-height: 100%;
@@ -192,6 +201,8 @@
     .dot {
       width: 10px;
       height: 10px;
+      padding: 0;
+      border: 0;
       border-radius: 50%;
       background: rgba(255, 255, 255, 0.2);
       cursor: pointer;
@@ -204,6 +215,7 @@
     }
     
     .page-counter {
+      white-space: nowrap;
       font-size: 0.95rem;
       color: #BBB;
       margin-left: auto;
@@ -212,18 +224,30 @@
     
     /* Responsive adjustments */
     @media (max-width: 900px) {
-      .content-area {
-        flex-direction: column;
-        gap: 15px;
-      }
-      
-      .image-container {
-        height: 250px;
-      }
-      
-      header h1 {
-        font-size: 1.9rem;
-      }
+      #container { width: 96%; height: 96vh; }
+      header, .content-area, footer { padding: 16px; }
+      header h1 { font-size: 1.9rem; }
+      .content-area { gap: 16px; }
+    }
+
+    @media (max-width: 700px) {
+      .content-area { flex-direction: column; overflow-y: auto; }
+      .text-content { order: -1; flex: none; overflow: visible; }
+      .image-container { flex: none; }
+      .image-container a { height: auto; }
+      .image-container img { max-height: min(70vh, 550px); }
+      .subtitle { font-size: 1.2rem; margin-bottom: 8px; }
+      .description { font-size: 1rem; margin-bottom: 12px; }
+      .feature-text { padding: 10px 14px; }
+      footer .btn { white-space: nowrap; margin-right: 8px; padding: 10px 12px; }
+      footer .skip-btn { margin-right: 0; }
+    }
+
+    @media (max-width: 520px) {
+      footer { flex-wrap: wrap; justify-content: space-between; padding: 10px; }
+      .dots-container { order: -1; flex-basis: 100%; margin-bottom: 10px; }
+      footer .btn { font-size: 0.85rem; margin: 0; padding: 8px; }
+      .page-counter { margin: 0; }
     }
     
     /* Skip button */
@@ -301,7 +325,7 @@
 <body>
   <div id="container">
     <header>
-      <h1 id="page-title">Welcome to Ankimon</h1>
+      <h1 id="page-title" aria-live="polite">Welcome to Ankimon</h1>
     </header>
 
     <div class="content-area">
@@ -322,7 +346,7 @@
       
       <div class="dots-container" id="dots-navigation"></div>
       
-      <div class="page-counter" id="page-counter">1 of 7</div>
+      <div class="page-counter" id="page-counter"></div>
       <button id="skip-btn" class="btn skip-btn">Skip Tour</button>
     </footer>
   </div>
@@ -335,48 +359,59 @@
         subtitle: "Gotta catch 'em all, Ankimon style!",
         description: "Ankimon seamlessly blends the excitement of Pokémon with your Anki flashcard reviews!",
         content: "Whether you're learning languages, medical terms, or any subject, Ankimon turns the grind into an adventure.",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_logo.png"
+        image: "ankimon_logo.png"
       },
       {
         title: "Battle During Reviews",
-        subtitle: "Study hard, and let your Pokémon fight!",
-        description: "As you review cards, wild Pokémon appear automatically, and your main Pokémon springs into action!",
-        content: "The better you perform on your cards, the more dominant you become in battle! It's studying, but with the thrill of becoming the best Ankimon trainer.",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_reviewer.png"
+        subtitle: "While the wild Pokémon has HP",
+        description: "Review cards to advance the battle. By default, press 5 for Flee, 6 for Items or 9 for Cycle Team. These keys work even when their labels are hidden.",
+        content: "A checkmark beside Flee means you’ll leave on the next battle round. Press 5 again to cancel. A round can take several cards.",
+        image: "../../docs/screenshots/reviewer-battle-actions/hidden-reviewer-keys.png",
+        alt: "The reviewer shows Flee checked beside Items and Cycle Team."
       },
       {
-        title: "Defeat and Catch Pokémon",
-        subtitle: "Become the Ultimate Trainer!",
-        description: "When enemy Pokémon fall in battle, you face an exciting choice that shapes your journey - defeat or catch.",
-        content: "Defeating Pokémon grants XP to level up your Pokémon, increasing their stats and unlocking powerful new moves. But catching them adds unique species to your collection! The choice is always yours!",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_fainted.png"
+        title: "Use Battle Items",
+        subtitle: "Check the row first",
+        description: "The list updates each time you open Items. Here, Espeon needs 89 HP, so Moomoo Milk comes first. If Shadow Tag blocks Flee, an escape item takes priority.",
+        content: "Press 1–9 or 0 to use a row immediately. Use - and = to change pages. Search with Ctrl+F (⌘F on Mac), then press Return to focus the results. Esc returns to the card.",
+        image: "../../docs/screenshots/reviewer-battle-actions/battle-items.png",
+        alt: "Espeon at 56 of 145 HP with Moomoo Milk on row one for 89 HP."
+      },
+      {
+        title: "When the Wild Pokémon Faints",
+        subtitle: "Defeat for XP or Catch to collect",
+        description: "If a choice is pending at 0 HP, the buttons change. Press 5 to defeat the wild Pokémon or 6 to catch it. Automatic Battle can make this choice for you.",
+        content: "To change one automatic battle, open More (M) before the opponent faints. Choose Catch at 0 HP or Defeat at 0 HP. Defeat can override shiny and wishlist catches. Choose the checked action again to cancel.",
+        image: "../../docs/screenshots/reviewer-battle-actions/fainted-narrow.png",
+        alt: "Defeat and Catch replace Flee and Items below Anki’s grading buttons."
       },
       {
         title: "Manage Your Collection",
-        subtitle: "Organize Your Dream Team",
-        description: "Your Pokémon collection is your personal army of study companions!",
-        content: "Check your collection to change main Pokémon, change moves, use items, and trade your Pokémon with fellow trainers!",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_collection.png"
+        subtitle: "Ankimon → Collection → Pokémon PC",
+        description: "Open the Pokémon PC to pick your main Pokémon, change moves or arrange a trade.",
+        content: "To use Cycle Team, go to Ankimon → Game → Choose Pokemon Team. Include at least two team members in Team Rotation.",
+        image: "ankimon_collection.png"
       },
       {
-        title: "Spectate with the Ankimon Window",
-        subtitle: "Epic Visual Experience",
-        description: "Want to see the action up close? The dedicated battle window transforms your study session into a cinematic experience with full-screen battle animations.",
-        content: "Open this window alongside your reviews to have the full Pokémon experience! Open using Ctrl + N or Cmd + N",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_window.png"
+        title: "Watch the Battle",
+        subtitle: "Open a separate window",
+        description: "Choose Ankimon → Game → Open Ankimon Window to watch the battle alongside your cards. The menu shows your current shortcut.",
+        content: "To change the window shortcut, go to Ankimon Settings → Battle → Fight Hotkeys. Save the change and restart Anki.",
+        image: "ankimon_window.png"
       },
       {
-        title: "Customize Your Ankimon Experience",
-        subtitle: "Tailor Everything to Your Style!",
-        description: "There are many features and options waiting for you in the Ankimon Settings!",
-        content: "Check features like automatic battle, Pokémon GIFs, sound effects, Ankimon Leaderboard, and more!",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_settings.png"
+        title: "Choose What You See",
+        subtitle: "Ankimon Settings → HUD and Reviewer",
+        description: "By default, you see key labels in Items but not on the card. Under Shortcut Labels, you can also show all labels, hide only item keys or hide both groups. The keys keep working.",
+        content: "Set Show Pokémon Buttons to On to switch actions at 0 HP. Disabled hides the buttons. Legacy keeps Defeat and Catch visible throughout the battle.",
+        image: "../../docs/screenshots/reviewer-battle-actions/shortcut-labels.png",
+        alt: "Shortcut Labels is set to Hide reviewer keys (5, 6, 9)."
       },
       {
         title: "Join Our Community!",
         subtitle: "Connect with Fellow Ankimon Trainers!",
-        content: "Whether you need help troubleshooting, want to share your impressive Pokémon collection, or have ideas for new features, our community is here for you.",
-        image: "https://raw.githubusercontent.com/h0tp-ftw/ankimon/refs/heads/main/assets/HelpInfos/ankimon_contributors.png",
+        description: "Get help, share your collection or suggest a new feature.",
+        image: "ankimon_contributors.png",
         final: true
       }
     ];
@@ -403,9 +438,11 @@
     function createDots() {
       dotsNavigation.innerHTML = '';
       for (let i = 0; i < totalPages; i++) {
-        const dot = document.createElement('div');
-        dot.className = 'dot' + (i === currentPage ? ' active' : '');
-        dot.addEventListener('click', () => goToPage(i));
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'dot';
+        dot.setAttribute('aria-label', `${i + 1}. ${pages[i].title}`);
+        dot.addEventListener('click', () => loadPage(i));
         dotsNavigation.appendChild(dot);
       }
     }
@@ -419,8 +456,10 @@
       pageTitle.textContent = page.title;
       
       // Update image
-      pageImage.innerHTML = `<img src="${page.image}" alt="${page.title}" 
-                              onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+      pageImage.innerHTML = `<a href="${page.image}" title="Open full-size image in your browser">
+                               <img src="${page.image}" alt="${page.alt || page.title}"
+                                 onerror="this.parentNode.style.display='none'; this.parentNode.nextElementSibling.style.display='block';">
+                             </a>
                              <div class="placeholder" style="display:none;">Image not available</div>`;
       
       // Update text content
@@ -474,8 +513,9 @@
         pageFeatures.textContent = page.content;
       }
 
-      
-      // Update navigation
+      // Start at the heading even if the previous page was scrolled.
+      document.querySelector('.content-area').scrollTop = 0;
+      document.querySelector('.text-content').scrollTop = 0;
       updateNavigation();
     }
 
@@ -491,7 +531,8 @@
       // Update dots
       const dots = dotsNavigation.querySelectorAll('.dot');
       dots.forEach((dot, index) => {
-        dot.className = index === currentPage ? 'dot active' : 'dot';
+        dot.classList.toggle('active', index === currentPage);
+        dot.setAttribute('aria-current', index === currentPage ? 'step' : 'false');
       });
     }
 
@@ -545,6 +586,7 @@
       
       // Keyboard navigation
       document.addEventListener('keydown', event => {
+        if (event.key === ' ' && event.target.closest?.('button, a')) return;
         if (event.key === 'ArrowRight' || event.key === ' ') {
           event.preventDefault();
           goToNextPage();
