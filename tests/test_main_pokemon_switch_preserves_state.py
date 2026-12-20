@@ -719,3 +719,40 @@ def test_switch_missing_pokedex_with_corrupt_base_stats_does_not_crash(
     assert main.base_stats == collection_dialog._PokemonObject._DEFAULT_BASE_STATS
     assert main.max_hp > 0
     assert db.saved_main[-1]["base_stats"] == main.base_stats
+
+
+def test_a_pc_box_switch_keeps_each_pokemons_own_status(collection_dialog):
+    """The PC box builds the incoming Pokemon from scratch, so the switch has
+    to bench the outgoing Pokemon's lasting status and bring back the incoming
+    one's, as the reviewer's cycle does."""
+    pokemon_obj = sys.modules["Ankimon.pyobj.pokemon_obj"]
+    pokemon_obj._benched_statuses.clear()
+    PokemonObject = collection_dialog._PokemonObject
+    live = PokemonObject(
+        name="pikachu", id=25, shiny=False, level=5, ability="Static",
+        type=["Electric"], gender="M", growth_rate="medium", captured_date=None,
+        tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
+    )
+    live.battle_status = "psn"
+    outgoing_row = live.to_dict()
+    db = _FakeDB(existing_main=outgoing_row)
+    collection_dialog.mw.ankimon_db = db
+    picks = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+
+    def pick(row):
+        db._main = {**db._main, "individual_id": live.individual_id}
+        collection_dialog.MainPokemon(row, live, *picks)
+
+    pick(_stored_pokemon())
+    assert live.individual_id == "incoming-uuid"
+    assert live.battle_status == "fighting"  # the poison stayed with Pikachu
+
+    live.battle_status = "par"
+    pick(_stored_pokemon(individual_id="incoming-uuid"))  # re-selecting it
+    assert live.battle_status == "par"
+
+    pick({**outgoing_row, "id": 150, "name": "mewtwo"})
+    assert live.individual_id == "outgoing-uuid"
+    assert live.battle_status == "psn"  # and came back with it
+    pick(_stored_pokemon())
+    assert live.battle_status == "par"

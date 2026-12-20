@@ -31,11 +31,16 @@ from .utils import (
 )
 from .functions.ankimon_hooks_to_poke_engine import (
     COMPANION_SWITCH,
+    clear_active_pokemon_status,
+    round_interrupts_status_rest,
     locked_in_moves,
     pending_two_turn_moves,
+    sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
+    switch_out_ability,
     sync_active_pokemon_hp,
 )
+from .functions.battle_abilities import traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,
@@ -112,6 +117,11 @@ def mark_swap_turn_lost():
             _state.swap_turn_pending = True
 
 
+def outgoing_ability_for_swap(main_pokemon):
+    """Read the active ability before a committed switch resets the battle."""
+    return switch_out_ability(_state.new_state, main_pokemon, _state.mutator_full_reset)
+
+
 def outgoing_hp_for_swap(main_pokemon):
     """HP to save for the active Pokemon as it is swapped out.
 
@@ -142,6 +152,27 @@ def publish_active_hp(main_pokemon):
         return False
 
 
+def publish_active_status(main_pokemon):
+    """Cure the engine's status for this individual if it no longer has one.
+
+    For a status cured outside a battle round (rest credited while reloading
+    the active Pokemon): the next round would otherwise continue the snapshot
+    that still has it.
+    """
+    from .pyobj.pokemon_obj import is_lasting_status
+
+    try:
+        if is_lasting_status(getattr(main_pokemon, "battle_status", None)):
+            return False
+        return clear_active_pokemon_status(_state.new_state, main_pokemon)
+    except Exception as error:
+        if logger is not None:
+            logger.log(
+                "warning", f"Could not publish the active Pokemon's status: {error}"
+            )
+        return False
+
+
 # (individual_id, timestamp) of the last regeneration credited to the active
 # Pokemon, so the per-card loop touches the database once a tick, not per card.
 _last_rest_credit = None
@@ -152,21 +183,22 @@ def _credit_rest_to_active(main_pokemon, state):
 
     Runs before a battle round so the engine fights with the regenerated HP.
     A fainted Pokemon does not rest. With regeneration off
-    (battle.hp_regeneration) the rest is settled without a gain.
+    (battle.hp_regeneration) the rest is settled without a gain. Returns True
+    when regeneration has just brought the Pokemon back to full HP.
     """
     global _last_rest_credit
     individual_id = getattr(main_pokemon, "individual_id", None)
     db = services.db
     if not individual_id or db is None:
-        return
+        return False
     now = current_timestamp()
     if _last_rest_credit is not None:
         last_id, last_at = _last_rest_credit
         if last_id == str(individual_id) and 0 <= now - last_at < REGEN_TICK_SECONDS:
-            return
+            return False
     try:
         if int(main_pokemon.current_hp) <= 0:
-            return
+            return False
         _last_rest_credit = (str(individual_id), now)
         gained = db.regenerate_pokemon_hp(
             str(individual_id), now=now, heal=regenerates(settings_obj)
@@ -178,8 +210,37 @@ def _credit_rest_to_active(main_pokemon, state):
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
+            return healed >= int(main_pokemon.max_hp)
     except Exception as error:
         logger.log("warning", f"Could not regenerate the active Pokemon's HP: {error}")
+    return False
+
+
+def _rest_active_status(main_pokemon, state, reached_full=False):
+    """Credit rest toward curing the active Pokemon's lasting status.
+
+    Runs before every round (not throttled like HP: it touches no database),
+    so a clock left over from a status that has since ended is dropped before
+    a new status can land, and again after it, so a status that lands starts
+    resting at once. Returns the cured status, or None.
+    """
+    from .pyobj.pokemon_obj import rest_lasting_status
+
+    try:
+        status = getattr(main_pokemon, "battle_status", None)
+        if not rest_lasting_status(
+            main_pokemon,
+            current_timestamp(),
+            heal=regenerates(settings_obj),
+            reached_full=reached_full,
+        ):
+            return None
+        clear_active_pokemon_status(state, main_pokemon)
+        events.emit("status_cured", pokemon=main_pokemon.name, status=status)
+        return status
+    except Exception as error:
+        logger.log("warning", f"Could not rest the active Pokemon's status: {error}")
+        return None
 
 
 def _main_faint_pending_for(main_pokemon, individual_id):
@@ -454,7 +515,11 @@ def on_review_card(*args):
             # battle ends with no exp and no capture, and a new wild Pokemon
             # appears. Not once the enemy has fainted: then the catch/defeat
             # decision is pending, and resolving it rolls the next encounter.
-            if getattr(ankimon_tracker_obj, "flee_requested", False) and enemy_pokemon.hp > 0:
+            if (
+                getattr(ankimon_tracker_obj, "flee_requested", False)
+                and enemy_pokemon.hp > 0
+                and not _trapped_from_fleeing()
+            ):
                 _flee_from_battle()
                 return
             ankimon_tracker_obj.pokemon_encounter += 1
@@ -463,7 +528,11 @@ def on_review_card(*args):
             is_review_based_damage_enabled = settings_obj.get(
                 "battle.review_based_damage", True
             )
-            _credit_rest_to_active(main_pokemon, s.new_state)
+            _rest_active_status(
+                main_pokemon,
+                s.new_state,
+                reached_full=_credit_rest_to_active(main_pokemon, s.new_state),
+            )
 
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
@@ -511,12 +580,14 @@ def on_review_card(*args):
                             else None,
                         )
                     elif settings_obj.get("controls.allow_to_choose_moves") == True:
-                        user_attack = (
-                            services.ui.choose_move(main_pokemon.attacks) or user_attack
-                        )
-                        if user_attack == FLEE_CHOICE:
-                            _flee_from_battle()
-                            return
+                        chosen = services.ui.choose_move(main_pokemon.attacks)
+                        if chosen == FLEE_CHOICE:
+                            if not _trapped_from_fleeing():
+                                _flee_from_battle()
+                                return
+                            # Trapped: the turn goes ahead with the move it had.
+                            chosen = None
+                        user_attack = chosen or user_attack
                 color_move = user_attack
 
             color = "#F0B27A"
@@ -525,6 +596,15 @@ def on_review_card(*args):
                     "category"
                 )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
+
+            # A correct answer makes the wild Pokemon sit out (it uses Splash),
+            # which would leave Me First nothing to copy. Let it copy a damaging
+            # move from the wild Pokemon's moveset instead.
+            me_first_copy_source = None
+            if enemy_active and not (opponent_forced or multiplier < 1):
+                me_first_copy_source = sample_me_first_copy_source(
+                    enemy_pokemon, user_attack
+                )
 
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
@@ -535,6 +615,7 @@ def on_review_card(*args):
                 s.new_state,
                 review_grade,
                 track_move=tracked_move(main_pokemon.id),
+                me_first_copy_source=me_first_copy_source,
             )
 
             battle_info = results[0]
@@ -591,6 +672,15 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
+            if round_interrupts_status_rest(battle_info):
+                # Rest counts from the last hit or the end of the last status,
+                # even if the round healed it back to full or put it back to
+                # sleep.
+                from .pyobj.pokemon_obj import restart_status_rest
+
+                restart_status_rest(getattr(main_pokemon, "individual_id", None))
+            # A status that landed this round starts resting toward a cure.
+            _rest_active_status(main_pokemon, s.new_state)
 
             formatted_battle_log = process_battle_data(
                 battle_info=battle_info,
@@ -863,12 +953,38 @@ def on_review_card(*args):
         )
 
 
+def _trapped_from_fleeing():
+    """Whether a wild Shadow Tag holder keeps the player in battle. If so, say why
+    and drop the queued flee, so the battle simply carries on."""
+    if not traps_player(enemy_pokemon, main_pokemon):
+        return False
+    from .localized_text import ability_name
+
+    ankimon_tracker_obj.flee_requested = False
+    name = (
+        getattr(enemy_pokemon, "display_name", None)
+        or str(enemy_pokemon.name).capitalize()
+    )
+    events.emit("flee_trapped", pokemon=enemy_pokemon.name, id=enemy_pokemon.id)
+    tooltipWithColour(
+        services.translator.translate(
+            "flee_trapped",
+            pokemon_name=name,
+            ability=ability_name("shadowtag", "Shadow Tag"),
+        ),
+        "#E74C3C",
+    )
+    return True
+
+
 def _flee_from_battle():
     """End the wild battle without exp or capture and roll a new encounter."""
     fled_from = enemy_pokemon.name
     name = getattr(enemy_pokemon, "display_name", None) or str(fled_from).capitalize()
     ankimon_tracker_obj.general_card_count_for_battle = 0
-    events.emit("flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level)
+    events.emit(
+        "flee", pokemon=fled_from, id=enemy_pokemon.id, level=enemy_pokemon.level
+    )
     test_window = services.test_window
     new_pokemon(
         enemy_pokemon,
@@ -917,7 +1033,9 @@ def _offer_move_use_evolution(offer):
         rejected = record.get("evolution_rejected", False)
         name = record.get("name")
         nature = record.get("nature")
-    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(offer.level):
+    if safe_int(species) != safe_int(offer.id) or safe_int(level) != safe_int(
+        offer.level
+    ):
         return
     evo_id = check_evolution_for_pokemon(
         offer.individual_id,

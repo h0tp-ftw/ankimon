@@ -9,7 +9,12 @@ Use these settings to customize battles, shortcuts, and the reviewer display. Fo
     - `0`: Choose whether to catch or defeat it in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
     - `1`: Catch it automatically.
     - `2`: Defeat it automatically so your main Pokémon gains XP.
-    - `3` (Catch if uncollected): Catch it if it is missing from your permanent Pokédex caught history; otherwise, defeat it. Releasing, evolving, or trading away a Pokémon does not make it uncollected. Each form is checked by its exact ID, and seeing a Pokémon does not count as catching it. History refreshes after each completed encounter, including changes from evolution, trades, and imports.
+    - `3` (Catch if uncollected) catches missing Pokémon and defeats duplicates. Selecting this mode reveals **What Counts as Collected?** in Battle settings.
+- `battle.auto_catch_scope` controls how mode `3` checks each exact species or form, including in mobile battle estimates and Resolve All.
+    - **Current collection (Living Dex)** (`"collection"`, default) counts only forms you own now. For example, evolve your only Shinx into Luxio and the next Shinx will be caught. Further Shinx count as duplicates while you still own one.
+    - **Ankidex history** (`"history"`) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
+
+Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 
 In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist`, and Pokémon covered by enabled always-auto-catch settings are caught instead.
 
@@ -73,6 +78,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
+- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD and Reviewer** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.

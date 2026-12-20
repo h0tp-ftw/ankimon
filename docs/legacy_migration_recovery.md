@@ -4,6 +4,27 @@ Retry preserves imported identities, later gameplay changes, and intentional
 releases. It is safe to retry the **same source files** after a transient write
 failure or cancellation.
 
+## Repeated migration prompts on 2.03 (#1117)
+
+Version 2.03 can show `'str' object has no attribute 'get'` for several
+different files, including a list of item names in `items.json`. The team on
+the home screen can come directly from the JSON files even when SQLite has
+no Pokémon. Neither symptom identifies a damaged collection.
+
+Close Anki and back up the entire `user_files` folder, including the database
+and the original JSON files. Keep those files together and unchanged when
+upgrading. The newer importer supports string items and missing Pokémon IDs.
+If migration still fails, report the Ankimon version, the filename shown in
+the dialog and the relevant error line. On 2.03, the function and line number
+in the traceback can identify the step. Omit personal paths and account data.
+
+While migration is pending, startup reads the old starter for display without
+saving it over the database. After a successful retry, the active Pokémon
+comes from the verified database. Cancelling leaves gameplay paused until
+the next Anki launch.
+
+## Recovery safeguards
+
 Once a source has been read for import, its SHA-256 fingerprint is stored before
 any records can be written. Changing or removing that source makes migration
 stop with an explicit reconciliation error. This includes removing a malformed

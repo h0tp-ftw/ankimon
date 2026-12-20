@@ -181,7 +181,8 @@
         row.className = 'setting-row';
         row.dataset.key = setting.key;
         row.dataset.label = (setting.label || '').toLowerCase();
-        row.dataset.desc = (setting.description || '').toLowerCase();
+        row.dataset.desc = [setting.description, ...(setting.options || []).map(o => o.label)]
+            .join(' ').toLowerCase();
 
         // Info column
         const info = document.createElement('div');
@@ -865,8 +866,9 @@
     function buildSelect(setting) {
         const sel = document.createElement('select');
         sel.className = 'setting-select';
+        sel.setAttribute('aria-label', setting.label);
         const current = currentValue(setting);
-        (setting.options || []).forEach((opt, i) => {
+        (setting.options || []).forEach((opt) => {
             const o = document.createElement('option');
             o.value = (opt.value === null || opt.value === undefined) ? '__null__' : String(opt.value);
             o.textContent = opt.label;
@@ -874,8 +876,10 @@
             sel.appendChild(o);
         });
         sel.addEventListener('change', () => {
-            const raw = sel.value === '__null__' ? null : sel.value;
-            setEdit(setting.key, raw);
+            if (sel.selectedIndex < 0) return;
+            // Preserve the schema value (including numeric battle modes and null regions).
+            setEdit(setting.key, setting.options[sel.selectedIndex].value);
+            if (setting.key === 'battle.automatic_battle') applySearchFilter();
             updateDirtyUI();
             markRowDirty(setting.key);
         });
@@ -1057,12 +1061,20 @@
     // ---------- Search ----------
     function applySearchFilter() {
         const q = state.search;
+        const catchUncollected = getSettingValue('battle.automatic_battle') === 3;
+        const matches = row => !q || row.dataset.label.includes(q) || row.dataset.desc.includes(q);
+        // Searching either setting should leave the mode selector accessible.
+        const battleMatch = Array.from(document.querySelectorAll(
+            '.setting-row[data-key="battle.automatic_battle"], .setting-row[data-key="battle.auto_catch_scope"]'
+        )).some(matches);
         const empty = document.getElementById('settings-empty');
         let visible = 0;
         document.querySelectorAll('.settings-group').forEach((groupEl) => {
             let groupVisible = 0;
             groupEl.querySelectorAll('.setting-row').forEach((row) => {
-                const hit = !q || row.dataset.label.includes(q) || row.dataset.desc.includes(q);
+                let hit = matches(row);
+                if (row.dataset.key === 'battle.automatic_battle') hit = battleMatch;
+                if (row.dataset.key === 'battle.auto_catch_scope') hit = battleMatch && catchUncollected;
                 row.classList.toggle('hidden', !hit);
                 if (hit) groupVisible++;
             });

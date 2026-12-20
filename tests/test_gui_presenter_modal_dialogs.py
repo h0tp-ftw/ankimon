@@ -75,6 +75,7 @@ class _DialogProbe:
         self.callbacks = callbacks
         self.selected_move = "tackle"
         self.selected_attack = "growl"
+        self.selected_moves = ["growl", "tackle", "ember", "leer"]
 
     def show(self):
         self.events.append("show")
@@ -104,6 +105,12 @@ class _DialogProbe:
             "AttackDialog",
             (["growl"], "tackle"),
             "growl",
+        ),
+        (
+            "choose_moveset",
+            "MovesetDialog",
+            ("Charmander", ["growl", "scratch", "ember", "leer"], ["tackle"]),
+            ["growl", "tackle", "ember", "leer"],
         ),
     ],
 )

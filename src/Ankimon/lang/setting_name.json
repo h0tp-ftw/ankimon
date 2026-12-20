@@ -1,5 +1,6 @@
 {
     "battle.automatic_battle": "Automatic Battle",
+    "battle.auto_catch_scope": "What Counts as Collected?",
     "battle.smart_battle": "Smart Battle",
     "battle.team_level_gap": "Team Level Gap",
     "battle.auto_catch_wishlist": "Always Catch Wishlist",
@@ -43,6 +44,7 @@
     "gui.review_hp_bar_thickness": "HP Bar Thickness",
     "gui.reviewer_image_gif": "Reviewer Image as GIF",
     "gui.show_reviewer_popups": "Show Reviewer Pop-Ups",
+    "gui.battle_log_position": "Battle Log Position",
     "gui.show_missed_and_blocked_attacks": "Show Missed & Blocked Attacks",
     "gui.reviewer_text_message_box": "Show Text Message Box in Reviewer",
     "gui.reviewer_text_message_box_time": "Message Box Display Time",

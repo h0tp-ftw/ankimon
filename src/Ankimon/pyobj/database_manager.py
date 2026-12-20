@@ -535,6 +535,35 @@ def find_matching_captured(
 
 SHEDINJA_DEX_ID = 292
 
+# Bump when pokedex.json corrects a form's ability, to re-run the startup refresh.
+SPECIES_ABILITY_REFRESH = "1"
+
+
+def _ability_key(name: Any) -> str:
+    return "".join(c for c in str(name or "").lower() if c.isalnum())
+
+
+def required_species_ability(record: Dict[str, Any]) -> Optional[str]:
+    """The ability ``record`` must have, when it holds a different one; else None.
+
+    The form is resolved strictly by its saved id, and the saved name must name
+    that same form: search_pokedex's fall-back to a shorter, base-species name
+    would hand a form its base species' ability. Only a form with exactly one
+    listed ability has a required one.
+    """
+    from ..functions.pokedex_functions import _load_pokedex_cache, search_pokedex_by_id
+
+    key = search_pokedex_by_id(record.get("id"))
+    entry = _load_pokedex_cache().get(key) if isinstance(key, str) else None
+    if not isinstance(entry, dict) or _ability_key(record.get("name")) != key:
+        return None
+    abilities = [a for a in (entry.get("abilities") or {}).values() if a]
+    if len(abilities) != 1:
+        return None
+    if _ability_key(record.get("ability")) == _ability_key(abilities[0]):
+        return None
+    return abilities[0]
+
 
 def is_shedinja(pokemon_id=None, pokemon_name=None) -> bool:
     """Return True if the species is Shedinja (#292), whose max HP is always 1."""
@@ -1648,6 +1677,59 @@ class AnkimonDB:
         except Exception as e:
             self._log("error", f"Failed to run tier wiring on startup: {e}")
 
+        # Re-run whenever pokedex.json corrects a form's ability (bump the value).
+        try:
+            cursor.execute(
+                "SELECT value FROM metadata WHERE key = 'species_ability_refresh'"
+            )
+            marker = cursor.fetchone()
+            if marker is None or marker[0] != SPECIES_ABILITY_REFRESH:
+                self._refresh_species_abilities()
+                cursor.execute(
+                    "INSERT OR REPLACE INTO metadata (key, value) "
+                    "VALUES ('species_ability_refresh', ?)",
+                    (SPECIES_ABILITY_REFRESH,),
+                )
+                conn.commit()
+        except Exception as e:
+            self._log("error", f"Failed to refresh species abilities on startup: {e}")
+
+    def _refresh_species_abilities(self):
+        """Give each stored Pokemon the ability its form must have (#1145).
+
+        A Pokemon keeps the ability it was caught with, so correcting a form's
+        ability in pokedex.json (#1134 fixed 36 Megas) never reached the ones
+        already caught: a Mega Dragonite stayed on Inner Focus. Only a form with
+        exactly one possible ability is touched, so no legitimate choice between
+        abilities is ever overwritten.
+        """
+        conn = self._get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT individual_id, data FROM captured_pokemon")
+        rows = cursor.fetchall()
+
+        updates = []
+        for ind_id, obfuscated_data in rows:
+            pokemon_data = self._deobfuscate(obfuscated_data)
+            if not isinstance(pokemon_data, dict):
+                continue
+            ability = required_species_ability(pokemon_data)
+            if ability is None:
+                continue
+            pokemon_data["ability"] = ability
+            updates.append((self._obfuscate(pokemon_data), ind_id))
+
+        if updates:
+            self._log(
+                "info",
+                f"Correcting the ability of {len(updates)} stored pokemon records...",
+            )
+            cursor.executemany(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?", updates
+            )
+            conn.commit()
+            self._clear_reviewer_ownership_cache()
+
     def _normalize_pokemon_tiers(self):
         """Rewire every stored record's `tier` to the canonical tier tables.
 
@@ -2221,6 +2303,14 @@ class AnkimonDB:
             if pokemon:
                 results.append(pokemon)
         return results
+
+    def owns_pokemon_id(self, pokedex_id: int) -> bool:
+        """Check the exact species/form in the current collection via its index."""
+        cursor = self.execute(
+            "SELECT 1 FROM captured_pokemon WHERE pokedex_id = ? LIMIT 1",
+            (pokedex_id,),
+        )
+        return cursor.fetchone() is not None
 
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
