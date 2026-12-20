@@ -94,9 +94,7 @@ achievements = _core.achievements
 
 # Back-compat shims: modules not yet migrated still read mw.<service>. These
 # mirror the registry and are removed file-by-file as call sites move to
-# `services`. (NOTE: menu_buttons.py re-creates mw.translator at its own import
-# time; __init__.py re-points mw.translator back afterwards. Both go away when
-# menu_buttons is migrated.)
+# `services`.
 mw.ankimon_db = ankimon_db
 mw.logger = logger
 mw.translator = translator

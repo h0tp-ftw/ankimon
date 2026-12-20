@@ -464,10 +464,17 @@
 
     // ---------------- Init ----------------
     function handleAction(action) {
-        if (action === 'sprite') openSpriteModal();
-        else if (action === 'badges') {
-            const sec = document.getElementById('badges-section');
-            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (action === 'sprite') {
+            openSpriteModal();
+        } else if (action === 'badges' || action === 'card') {
+            // Menu requests can reuse an open Profile with the picker still covering it.
+            // Ordinary refreshes have no action and leave the current view alone.
+            closeSpriteModal();
+            if (action === 'badges') {
+                document.getElementById('badges-section')?.scrollIntoView({ block: 'start' });
+            } else {
+                document.querySelector('.content-scroll')?.scrollTo({ top: 0 });
+            }
         }
     }
 

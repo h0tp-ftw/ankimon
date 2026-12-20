@@ -74,15 +74,6 @@ from .events import events
 # services.populate() and BEFORE any TrainerCard construction.
 # This ensures migration completes before any sync can fire.
 
-# singletons.py already populated the service registry and mirrored these onto
-# mw (see services.py), so the previous mw.settings_ankimon/logger/settings_obj
-# writes here were pure duplication and are gone. The translator write stays:
-# importing menu_buttons (above) re-creates mw.translator at its module top
-# (menu_buttons.py:45), so we re-point mw.translator back to the registry's
-# instance to keep mw.translator identical to services.translator. Remove this
-# once menu_buttons stops building its own translator.
-mw.translator = translator
-
 # Deck-browser / deck-overview team grid (F19). Registration is gated on the
 # gui.team_deck_view setting and reload-safe (F31 registry-anchored record on
 # services), so an add-on reload swaps the handlers instead of stacking them.

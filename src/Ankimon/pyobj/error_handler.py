@@ -176,10 +176,11 @@ def build_dialog_ui(
     friendly_label.setWordWrap(True)
     left_layout.addWidget(friendly_label)
 
-    # Report links
+    from ..functions.url_functions import BUG_REPORT_URL
+
     links = (
         '<a href="https://discord.gg/rGNywfX436"><b>Report on Discord</b></a> | '
-        '<a href="https://github.com/Unlucky-Life/ankimon/issues">Report on GitHub</a>'
+        f'<a href="{BUG_REPORT_URL}">Report on GitHub</a>'
     )
     links_label = QLabel(links)
     links_label.setTextFormat(Qt.TextFormat.RichText)

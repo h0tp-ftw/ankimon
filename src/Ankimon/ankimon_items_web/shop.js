@@ -96,6 +96,9 @@
         // is a one-shot from Python — it's only present on the push that
         // follows a menu click, so it won't override the user's own filtering.
         if (data && data.initial_view) {
+            // A dialog from the previous view can still cover the requested one.
+            closeConfirm();
+            if (state.picker.open) closePicker();
             setView(data.initial_view);
         }
         const urls = (data.items || []).map((i) => i.image_url).filter(Boolean);

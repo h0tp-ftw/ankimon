@@ -1364,17 +1364,17 @@ class BackupBridge(QObject):
                         "pending": (
                             "This save is prepared for installation at the next full "
                             "Anki restart. The current session continues using its "
-                            "active save until then. Use Ankimon → Game → Cancel "
+                            "active save until then. Use Ankimon → Saves & Backups → Cancel "
                             "Pending Save Import to cancel it."
                         ),
                         "installed": (
                             "This save import has already installed. Only its leftover "
-                            "record remains; use Ankimon → Game → Cancel Pending Save "
+                            "record remains; use Ankimon → Saves & Backups → Cancel Pending Save "
                             "Import to clear it. It will not install again."
                         ),
                         "unknown": (
                             "Ankimon could not determine whether this save import has "
-                            "installed. Use Ankimon → Game → Cancel Pending Save Import "
+                            "installed. Use Ankimon → Saves & Backups → Cancel Pending Save Import "
                             "before choosing another save."
                         ),
                         "cancelled": (
@@ -2263,8 +2263,7 @@ class AnkimonItemsWeb(QDialog):
             self.webview_history.page().runJavaScript(js)
 
     def get_profile_payload(self):
-        """Profile data + a one-shot UI action ('sprite' opens the picker,
-        'badges' scrolls to the badge case), set by the menu entry points."""
+        """Profile data and the requested menu destination (card, sprite or badges)."""
         data = self.profile_data.get_profile_data()
         data["action"] = self._consume_profile_action()
         return data

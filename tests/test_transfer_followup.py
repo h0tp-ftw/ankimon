@@ -1,4 +1,5 @@
 """Real-file regressions for the follow-up safety review of #797."""
+import json
 import os
 import re
 import sqlite3
@@ -599,31 +600,32 @@ def test_a_second_import_over_a_record_of_unknown_state_claims_neither_answer(
 
 
 def test_every_menu_path_an_import_or_recovery_notice_names_exists():
-    """These notices are the only pointer to Cancel and to the recovery copies.
-
-    One named an item that never existed ("Browse Recovered Saves"), and every
-    path left out the Game submenu the actions actually live in.
-    """
+    """Check the actual English labels, including paths in the two web managers."""
     root = Path(__file__).resolve().parents[1] / "src" / "Ankimon"
     menu = (root / "menu_buttons.py").read_text(encoding="utf-8")
-    game_items = [label for variable, label in
-                  re.findall(r'(\w+) = QAction\("([^"]+)", mw\)', menu)
-                  if f"game_menu.addAction({variable})" in menu]
-    assert "Cancel Pending Save Import" in game_items
-    assert "Browse Pre-import Recovery Saves…" in game_items
+    labels = json.loads((root / "lang/en_text.json").read_text(encoding="utf-8"))
+    title = labels["ankimon_saves_button_title"]
+    keys = re.findall(r'_action\(\s*saves_menu,\s*"([^"]+)"', menu)
+    paths = [f"Ankimon → {title} → {labels[key]}" for key in keys]
+    assert len(paths) >= 5
 
     checked = 0
-    for path in (root / "save_import.py", root / "profile_hooks.py",
-                 root / "pyobj" / "save_transfer.py", root / "pyobj" / "backup_manager.py"):
+    for path in (
+        root / "save_import.py",
+        root / "profile_hooks.py",
+        root / "pyobj/save_transfer.py",
+        root / "pyobj/backup_manager.py",
+        root / "ankimon_items_web/shop_obj.py",
+        root / "ankimon_manager_web/backup_manager/backup_manager.js",
+        root / "ankimon_manager_web/update_manager/update_manager.js",
+    ):
         # Join implicitly concatenated literals, so a path split across two
         # source lines is read the way the user reads it.
         text = re.sub(r'"\s*\n\s*f?"', "", path.read_text(encoding="utf-8"))
         text = text.replace("\\u2192", "→")
         for match in re.finditer("Ankimon → ", text):
-            rest = text[match.end():]
-            assert rest.startswith("Game → ") and any(
-                rest[len("Game → "):].startswith(label) for label in game_items
-            ), f"{path.name}: Ankimon → {rest[:60]!r}"
+            rest = text[match.start():]
+            assert rest.startswith(tuple(paths)), f"{path.name}: {rest[:80]!r}"
             checked += 1
     assert checked >= 10
 

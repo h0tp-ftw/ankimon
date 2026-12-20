@@ -206,7 +206,25 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
    When choosing a Pokémon for an item in the web Bag, search by its custom nickname, localized species name, or English species name (including internal names such as `wooperpaldea`). Custom nicknames remain separate from species names; automatically assigned English names do not replace localized species names.
 4. **Battles:** Challenge other users on Pokémon Showdown to battles using your trained Pokémon.
-5. **Bug Reporting:** If you encounter any issues or bugs, please report them on the [GitHub Issues Page](https://github.com/Unlucky-Life/ankimon/issues). Your feedback helps improve the addon for everyone.
+5. **Bug reporting** — Choose **Ankimon → Help → Report a Bug on GitHub…** to open a [new bug report](https://github.com/h0tp-ftw/ankimon/issues/new?template=bug_report.md). To check whether someone has already reported it, choose **Browse Issues on GitHub** in the same menu.
+
+### Desktop menu
+
+Open **Ankimon** in Anki’s menu bar on Windows or in the macOS menu bar.
+
+| To do this | Open |
+| --- | --- |
+| Watch or flee a battle, use an item or visit the shop | **Game** |
+| Manage your Pokémon, change your team or view the Ankidex | **Collection** |
+| Change your trainer sprite, see badges or check the monthly challenge | **Profile** |
+| Resolve reviews from other devices | **Mobile & Web Reviews** |
+| Look up type matchups, natures or generations | **Charts** |
+| Copy Pokémon for Showdown or PokéPaste | **Share Pokémon** |
+| View the leaderboard, join Discord or rate the add-on | **Community** |
+| Back up, transfer or recover a save | **Saves & Backups** |
+| Download resources, check files, repair the database or view logs | **Tools** |
+| Configure the add-on | **Settings…** |
+| Read the guide, report a bug, check for updates or see your version | **Help** |
 
 ## Important Notes
 
