@@ -1739,7 +1739,25 @@ def _install_curse_compat():
         weather,
         terrain,
     ):
-        resolved = update(
+        # Rewrite Curse BEFORE calling the engine's update_attacking_move so
+        # ability/item hooks (Contrary, White Herb, Defiant, Competitive) see
+        # the real target and boosts rather than the raw moves.json entry.
+        if attacking_move and attacking_move.get(constants.ID) == "curse":
+            attacking_move = dict(attacking_move)
+            attacker_types = {
+                str(t).lower()
+                for t in (getattr(attacking_pokemon, "types", None) or ())
+            }
+            if "ghost" not in attacker_types:
+                attacking_move[constants.TARGET] = constants.SELF
+                attacking_move.pop(constants.VOLATILE_STATUS, None)
+                attacking_move[constants.BOOSTS] = dict(
+                    attacking_move.get(constants.BOOSTS)
+                    or {constants.ATTACK: 1, constants.DEFENSE: 1, constants.SPEED: -1}
+                )
+            else:
+                attacking_move.pop(constants.BOOSTS, None)
+        return update(
             attacking_side,
             attacking_pokemon,
             defending_pokemon,
@@ -1749,22 +1767,6 @@ def _install_curse_compat():
             weather,
             terrain,
         )
-        if resolved and resolved.get(constants.ID) == "curse":
-            resolved = dict(resolved)
-            attacker_types = {
-                str(t).lower()
-                for t in (getattr(attacking_pokemon, "types", None) or ())
-            }
-            if "ghost" not in attacker_types:
-                resolved[constants.TARGET] = constants.SELF
-                resolved.pop(constants.VOLATILE_STATUS, None)
-                resolved[constants.BOOSTS] = dict(
-                    resolved.get(constants.BOOSTS)
-                    or {constants.ATTACK: 1, constants.DEFENSE: 1, constants.SPEED: -1}
-                )
-            else:
-                resolved.pop(constants.BOOSTS, None)
-        return resolved
 
     patched_update_attacking_move._ankimon_curse_compat = True
     find_state_instructions.update_attacking_move = patched_update_attacking_move

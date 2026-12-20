@@ -39,15 +39,15 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
 
-def _make_pokemon(identifier, types, speed=100):
+def _make_pokemon(identifier, types, speed=100, ability="runaway", item=None):
     return Pokemon(
         identifier=identifier,
         level=50,
         types=list(types),
         hp=150,
         maxhp=150,
-        ability="runaway",
-        item=None,
+        ability=ability,
+        item=item,
         attack=100,
         defense=100,
         special_attack=100,
@@ -57,18 +57,38 @@ def _make_pokemon(identifier, types, speed=100):
     )
 
 
-def _make_state(user_types, opponent_types):
+def _make_state(
+    user_types,
+    opponent_types,
+    *,
+    user_ability="runaway",
+    user_item=None,
+    opponent_ability="runaway",
+    opponent_item=None,
+):
     ShowdownConfig.damage_calc_type = "average"
     return State(
         Side(
-            _make_pokemon("user_mon", user_types, speed=120),
+            _make_pokemon(
+                "user_mon",
+                user_types,
+                speed=120,
+                ability=user_ability,
+                item=user_item,
+            ),
             {},
             (0, 0),
             defaultdict(int),
             (0, "none"),
         ),
         Side(
-            _make_pokemon("opp_mon", opponent_types, speed=80),
+            _make_pokemon(
+                "opp_mon",
+                opponent_types,
+                speed=80,
+                ability=opponent_ability,
+                item=opponent_item,
+            ),
             {},
             (0, 0),
             defaultdict(int),
@@ -140,6 +160,59 @@ class TestCurseTargeting(unittest.TestCase):
             {constants.ATTACK: 1, constants.DEFENSE: 1, constants.SPEED: -1},
         )
         self.assertEqual(curse[constants.VOLATILE_STATUS], "curse")
+
+    def test_non_ghost_curse_ignores_opponent_defiant(self):
+        state = _run_turn(
+            _make_state(["normal"], ["normal"], opponent_ability="defiant"),
+            "curse",
+            "splash",
+        )
+        self.assertEqual(state.user.active.attack_boost, 1)
+        self.assertEqual(state.user.active.defense_boost, 1)
+        self.assertEqual(state.user.active.speed_boost, -1)
+        self.assertEqual(state.opponent.active.attack_boost, 0)
+
+    def test_non_ghost_curse_ignores_opponent_competitive(self):
+        state = _run_turn(
+            _make_state(["normal"], ["normal"], opponent_ability="competitive"),
+            "curse",
+            "splash",
+        )
+        self.assertEqual(state.user.active.attack_boost, 1)
+        self.assertEqual(state.user.active.defense_boost, 1)
+        self.assertEqual(state.user.active.special_attack_boost, 0)
+        self.assertEqual(state.user.active.speed_boost, -1)
+        self.assertEqual(state.opponent.active.special_attack_boost, 0)
+
+    def test_non_ghost_curse_ignores_opponent_contrary(self):
+        state = _run_turn(
+            _make_state(["normal"], ["normal"], opponent_ability="contrary"),
+            "curse",
+            "splash",
+        )
+        self.assertEqual(state.user.active.attack_boost, 1)
+        self.assertEqual(state.user.active.defense_boost, 1)
+        self.assertEqual(state.user.active.speed_boost, -1)
+
+    def test_non_ghost_curse_applies_attacker_contrary(self):
+        state = _run_turn(
+            _make_state(["normal"], ["normal"], user_ability="contrary"),
+            "curse",
+            "splash",
+        )
+        self.assertEqual(state.user.active.attack_boost, -1)
+        self.assertEqual(state.user.active.defense_boost, -1)
+        self.assertEqual(state.user.active.speed_boost, 1)
+
+    def test_non_ghost_curse_applies_attacker_whiteherb(self):
+        state = _run_turn(
+            _make_state(["normal"], ["normal"], user_item="whiteherb"),
+            "curse",
+            "splash",
+        )
+        self.assertEqual(state.user.active.attack_boost, 1)
+        self.assertEqual(state.user.active.defense_boost, 1)
+        self.assertEqual(state.user.active.speed_boost, 0)
 
     def test_install_curse_compat_is_idempotent(self):
         first = find_state_instructions.update_attacking_move
