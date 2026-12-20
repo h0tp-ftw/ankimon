@@ -25,10 +25,10 @@ from aqt.qt import (
 from aqt.utils import showWarning
 from aqt import mw
 from aqt.theme import theme_manager
+from ..ankimon_items_web.settings_schema import SELECT_OPTIONS
 from ..services import services
 from ..utils import is_alive
 from .settings import (
-    BATTLE_LOG_POSITIONS,
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
 )
@@ -241,30 +241,16 @@ class SettingsWindow(QMainWindow):
         self.setting_description_widgets[key] = description_label
         created_widgets.extend([label, description_label])
 
-        options = None
-        if key == "misc.active_region":
-            options = [
-                (None, "No Region"),
-                ("kanto", "Kanto (Gen 1)"),
-                ("johto", "Johto (Gen 2)"),
-                ("hoenn", "Hoenn (Gen 3)"),
-                ("sinnoh", "Sinnoh (Gen 4)"),
-                ("unova", "Unova (Gen 5)"),
-                ("kalos", "Kalos (Gen 6)"),
-                ("alola", "Alola (Gen 7)"),
-                ("galar", "Galar (Gen 8)"),
-                ("hisui", "Hisui (Gen 8)"),
-                ("paldea", "Paldea (Gen 9)"),
-            ]
-        elif key == "gui.battle_log_position":
-            options = BATTLE_LOG_POSITIONS
-
-        if options:
+        if key in SELECT_OPTIONS:
             combo = QComboBox()
-            for val, option_label in options:
-                combo.addItem(option_label, userData=val)
-            # Read currentData() on Save so closing the window discards edits.
-            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.setAccessibleName(friendly_name)
+            for i, option in enumerate(SELECT_OPTIONS[key]):
+                combo.addItem(option["label"], userData=option["value"])
+                if option["value"] == value:
+                    combo.setCurrentIndex(i)
+            # Keep edits local until on_save reads currentData().
+            if key == "battle.automatic_battle":
+                combo.currentIndexChanged.connect(self._update_auto_catch_scope)
             self.input_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
@@ -389,6 +375,7 @@ class SettingsWindow(QMainWindow):
             "Battle": {
                 "settings": [
                     "Automatic Battle",
+                    "What Counts as Collected?",
                     "Smart Battle",
                     "Team Level Gap",
                     "Always Catch Wishlist",
@@ -525,6 +512,12 @@ class SettingsWindow(QMainWindow):
                 widgets, name, desc = self._create_setting(key, scroll_area_layout)
                 if widgets:
                     l1_widgets.extend(widgets)
+                    if key == "battle.automatic_battle":
+                        # A search for the hidden choice must find its parent.
+                        scope = "battle.auto_catch_scope"
+                        desc += " " + self.friendly_names.get(scope, "")
+                        desc += " " + self.descriptions.get(scope, "")
+                        desc += " " + " ".join(o["label"] for o in SELECT_OPTIONS[key])
                     self.searchable_settings.append(
                         {
                             "widgets": widgets,
@@ -576,6 +569,7 @@ class SettingsWindow(QMainWindow):
         save_button.clicked.connect(self.on_save)
         layout.addWidget(save_button)
         self._update_hud_styling_dependent_settings()
+        self._update_auto_catch_scope()
 
     def show_window(self):
         self._apply_stylesheet()
@@ -609,6 +603,7 @@ class SettingsWindow(QMainWindow):
         if region_combo is not None:
             self._refresh_region_dropdown(region_combo)
         self._update_hud_styling_dependent_settings()
+        self._update_auto_catch_scope()
 
     def _refresh_live_windows(self):
         """Refresh native Ankimon windows that depend on sprite visibility."""
@@ -768,6 +763,17 @@ class SettingsWindow(QMainWindow):
         if should_reset:
             combo.setCurrentIndex(0)  # Reset to "No Region"
 
+    def _update_auto_catch_scope(self):
+        mode = self.input_widgets.get("battle.automatic_battle")
+        key = "battle.auto_catch_scope"
+        if mode is None or key not in self.input_widgets:
+            return
+        # Follow the parent row through search and Battle group collapse.
+        visible = mode.currentData() == 3 and not mode.isHidden()
+        self.setting_label_widgets[key].setVisible(visible)
+        self.setting_description_widgets[key].setVisible(visible)
+        self.input_widgets[key].setVisible(visible)
+
     def _on_search_changed(self, text):
         search_term = text.lower().strip()
         if not search_term:
@@ -779,6 +785,7 @@ class SettingsWindow(QMainWindow):
                 is_expanded = self.group_states.get(title, True)
                 for w in self.group_widgets.get(title, []):
                     w.setVisible(is_expanded)
+            self._update_auto_catch_scope()
             return
 
         for setting in self.searchable_settings:
@@ -801,6 +808,7 @@ class SettingsWindow(QMainWindow):
         for title in titles_to_show:
             if title in self.title_buttons:
                 self.title_buttons[title].setVisible(True)
+        self._update_auto_catch_scope()
 
     def _toggle_group_visibility(self, title, button):
         is_expanded = not self.group_states.get(title, True)
@@ -808,6 +816,7 @@ class SettingsWindow(QMainWindow):
         if title in self.group_widgets:
             for widget in self.group_widgets[title]:
                 widget.setVisible(is_expanded)
+        self._update_auto_catch_scope()
 
     def on_save(self) -> Union[int, str]:
         # Load the CURRENT live config as our baseline

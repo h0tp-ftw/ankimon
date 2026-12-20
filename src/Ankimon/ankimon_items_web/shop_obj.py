@@ -50,7 +50,6 @@ from PyQt6.QtWidgets import QStackedWidget
 import csv
 from ..utils import get_item_sprite_path, give_item, is_alive
 from ..pyobj.settings import (
-    BATTLE_LOG_POSITIONS,
     DEFAULT_CONFIG,
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
@@ -504,7 +503,7 @@ class MobileBridge(QObject):
                 0: "Manual (Auto-Resolve)",
                 1: "Auto-Catch",
                 2: "Auto-Defeat",
-                3: "Catch Uncollected",
+                3: "Catch new Ankidex entries",
             }
             auto_battle_val = 0
             try:
@@ -512,6 +511,11 @@ class MobileBridge(QObject):
             except Exception:
                 pass
             auto_battle_mode = auto_battle_mode_names.get(auto_battle_val, "Manual")
+            if auto_battle_val == 3:
+                from ..functions.encounter_functions import auto_catch_uses_collection
+
+                if auto_catch_uses_collection(settings_obj):
+                    auto_battle_mode = "Catch missing from PC"
 
             rare_catch_active = False
             if settings_obj is not None:
@@ -748,10 +752,7 @@ class MobileBridge(QObject):
 
     @pyqtSlot(result="QVariant")
     def resolveAll(self) -> dict:
-        """
-        Runs the deterministic auto-resolve for all pending reviews, applying the exact same
-        encounters and outcomes simulated in the preview.
-        """
+        """Resolve pending reviews using current state, which may have changed since the preview."""
         try:
             return self._run_resolve_all()
         except Exception as e:
@@ -3415,15 +3416,9 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key == "misc.active_region":
+        if key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
-            entry["options"] = settings_schema.ACTIVE_REGION_OPTIONS
-        elif key == "gui.battle_log_position":
-            entry["type"] = "select"
-            entry["options"] = [
-                {"value": option, "label": label}
-                for option, label in BATTLE_LOG_POSITIONS
-            ]
+            entry["options"] = settings_schema.SELECT_OPTIONS[key]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):

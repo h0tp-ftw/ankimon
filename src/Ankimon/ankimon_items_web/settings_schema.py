@@ -41,6 +41,7 @@ GROUPS = [
                 "label": "Auto-Battle Rules",
                 "settings": [
                     "Automatic Battle",
+                    "What Counts as Collected?",
                     "Smart Battle",
                     "Team Level Gap",
                     "Always Catch Wishlist",
@@ -300,6 +301,26 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "hisui", "label": "Hisui (Gen 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
 ]
+
+
+# The web and native settings screens share labels and stored value types.
+SELECT_OPTIONS = {
+    "battle.automatic_battle": [
+        {"value": 0, "label": "Manual"},
+        {"value": 1, "label": "Auto-catch"},
+        {"value": 2, "label": "Auto-defeat (gain XP)"},
+        {"value": 3, "label": "Catch if uncollected"},
+    ],
+    "battle.auto_catch_scope": [
+        {"value": "collection", "label": "Current collection (Living Dex)"},
+        {"value": "history", "label": "Ankidex history"},
+    ],
+    "gui.battle_log_position": [
+        {"value": "below", "label": "Below card"},
+        {"value": "overlay", "label": "Over card (classic)"},
+    ],
+    "misc.active_region": ACTIVE_REGION_OPTIONS,
+}
 
 
 def validate_and_clamp(config, original=None):

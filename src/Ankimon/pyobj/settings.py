@@ -6,10 +6,9 @@ from ..resources import user_path
 from ..services import services
 from ..functions.hp_recovery import regenerates
 
-BATTLE_LOG_POSITIONS = (("below", "Below card"), ("overlay", "Over card (classic)"))
-
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
+    "battle.auto_catch_scope": "collection",
     # Smart Battle: strongest move + best team member per new wild Pokémon.
     # Applies the same 50% XP penalty as Allow Choosing Moves.
     "battle.smart_battle": False,
