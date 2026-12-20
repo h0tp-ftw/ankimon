@@ -109,6 +109,7 @@
 	margin: 0;
 }
 
+#github-token,
 .update-content input[type="search"] {
 	min-height: 38px;
 	padding: 8px 10px;
@@ -121,6 +122,7 @@
 
 /* Keyboard focus on a dropdown's trigger and its search box: the accent
    border plus a soft ring. A search box shows it whenever it has focus. */
+#github-token:focus-visible,
 .update-content input[type="search"]:focus-visible {
 	outline: none;
 	border-color: var(--accent-blue);
@@ -184,6 +186,7 @@
 	transition: transform .15s ease;
 }
 
+#github-access[open] .custom-select-chevron,
 .custom-select.open .custom-select-chevron {
 	transform: rotate(180deg);
 }
@@ -424,6 +427,135 @@
 
 .card-action-row > .custom-select + .btn {
 	align-self: stretch;
+}
+
+#github-access {
+	display: block;
+	padding: 0;
+}
+
+#github-access summary {
+	display: grid;
+	grid-template-columns: auto auto auto 1fr auto;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 16px 20px;
+	border-radius: 11px;
+	cursor: pointer;
+}
+
+#github-access summary::-webkit-details-marker {
+	display: none;
+}
+
+#github-access summary:hover .custom-select-chevron {
+	background: var(--text-bright);
+}
+
+#github-access .btn:focus-visible {
+	outline: 2px solid var(--accent-blue);
+	outline-offset: 2px;
+}
+
+#github-access summary:focus-visible {
+	outline: 2px solid var(--accent-blue);
+	outline-offset: -2px;
+}
+
+.token-key {
+	width: 19px;
+	height: 19px;
+	stroke: var(--accent-blue);
+	stroke-width: 1.8;
+	stroke-linejoin: round;
+	fill: none;
+}
+
+#github-token-state {
+	background: var(--bg-card-hover);
+	color: var(--text-main);
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: .76rem;
+	font-weight: 600;
+}
+
+#github-access:is([data-state="saved"], [data-state="session"]) #github-token-state {
+	background: rgba(63, 185, 80, .12);
+	color: #66d585;
+}
+
+#github-quota {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.token-editor {
+	padding: 0 20px 16px;
+	display: grid;
+	gap: 10px;
+}
+
+#github-token {
+	background: var(--bg-dark);
+	font-size: .9rem;
+	user-select: text;
+}
+
+#github-token::placeholder {
+	color: var(--text-muted);
+}
+
+.token-editor .btn {
+	align-self: stretch;
+}
+
+.token-editor .btn + .btn {
+	margin-left: 0;
+}
+
+#github-quota,
+.token-help {
+	color: var(--text-muted);
+	font-size: .84rem;
+	line-height: 1.5;
+}
+
+.token-help {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+}
+
+.token-link {
+	font: inherit;
+	background: none;
+	border: none;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+#github-quota.empty-quota {
+	color: #f5c518;
+}
+
+@media (max-width: 960px) {
+	#github-access summary {
+		grid-template-columns: auto 1fr auto auto;
+	}
+
+	#github-quota:not(:empty) {
+		grid-area: 2 / 2 / 3 / -1;
+		text-align: left;
+	}
+
+	#github-quota:empty {
+		display: none;
+	}
+
+	#github-token {
+		flex-basis: 100%;
+	}
 }
 
 /* Installed source: a small labelled grid, Installed / Pre-release rows
