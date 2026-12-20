@@ -2,7 +2,7 @@ import random
 from collections import defaultdict
 import copy
 import traceback
-from typing import Union
+from typing import NamedTuple, Union
 
 from ..poke_engine import constants
 from ..services import services
@@ -81,59 +81,186 @@ def is_engine_move(move_name: str) -> bool:
     return normalize_name(move_name) in all_move_json
 
 
-def battle_item_boosts(main, enemy, items):
-    """Match held items to the moves they strengthen against this target.
+class BattleItemMatch(NamedTuple):
+    """A reason to surface a held item and a relative score within that reason."""
 
-    Compare base power with the current equipment. The item hooks need the user's
-    species and target's types. Building full engine Pokémon would look up
-    every move, including unsupported moves on either side, before we can skip it.
-    """
-    from types import SimpleNamespace
+    kind: str
+    score: float = 0
+    move: str = ""
 
-    from ..poke_engine.damage_calculator import get_move, type_effectiveness_modifier
+
+def _preview_combatant(pokemon):
+    # An old save can include a move the current engine doesn't know. Its
+    # Pokémon constructor looks up every move, even before a turn is played.
+    preview = copy.copy(pokemon)
+    preview.attacks = [
+        normalize_name(name)
+        for name in pokemon.attacks or ()
+        if isinstance(name, str) and is_engine_move(name)
+    ]
+    return preview
+
+
+def _item_preview_moves(state, names):
+    """Resolve damaging moves once, including type changes and ability blocks."""
+    from .smart_move_selection import SELF_KO_MOVES, _resolved_move
+    from ..poke_engine.damage_calculator import type_effectiveness_modifier
+
+    forced = state.user.active.forced_move() or ramping_moves.rolling_move(
+        state.user, names
+    )
+    for name in [forced] if forced else names:
+        if name in SELF_KO_MOVES:
+            continue
+        try:
+            move = _resolved_move(state, name, "splash")
+            if (
+                move[constants.CATEGORY] not in constants.DAMAGING_CATEGORIES
+                or not move[constants.BASE_POWER]
+                or not move[constants.ACCURACY]
+            ):
+                continue
+            effectiveness = type_effectiveness_modifier(
+                move[constants.TYPE], state.opponent.active.types
+            )
+        except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
+            # Incomplete/unsupported move data must not block using the bag.
+            continue
+        yield move, effectiveness
+
+
+def _battle_item_attacks(state, moves, candidates, matches):
     from ..poke_engine.special_effects.items.modify_attack_being_used import (
         item_modify_attack_being_used,
     )
+    from .smart_move_selection import _resolved_move
 
-    if not items or not enemy or main.current_hp <= 0:
-        return {}
-    attacker = SimpleNamespace(id=normalize_name(main.name))
-    target = SimpleNamespace(types=[normalize_name(t) for t in enemy.type or ()])
-    held = normalize_name(main.held_item or "")
-    candidates = {key: normalize_name(key) for key in items}
-    boosts = {}
-    for name in main.attacks or ():
-        if not isinstance(name, str):
-            continue
-        move = get_move(normalize_name(name))
-        if (
-            not move
-            or move[constants.CATEGORY] not in constants.DAMAGING_CATEGORIES
-            or not move[constants.BASE_POWER]
-        ):
-            continue
-        try:
-            effectiveness = type_effectiveness_modifier(
-                move[constants.TYPE], target.types
-            )
-        except KeyError:
-            continue
+    player, foe = state.user.active, state.opponent.active
+    held = player.item
+    for move, effectiveness in moves:
         # Ankimon treats some type immunities as heavy resistance (1/8).
-        # Keep gear for resisted attacks available without promoting it.
         if effectiveness < 1:
             continue
-        current = item_modify_attack_being_used(held, move, attacker, target)
         for key, item in candidates.items():
-            # Avoid recommending recoil to an injured companion.
-            if item == "lifeorb" and main.current_hp < main.max_hp:
+            if item == "lifeorb" and player.hp < player.maxhp:
                 continue
-            boosted = item_modify_attack_being_used(item, move, attacker, target)
+            # Only resolve actual power modifiers again. Population Bomb
+            # handles Wide Lens in the move itself instead of the item hook.
+            probe = item_modify_attack_being_used(item, move, player, foe)
+            if probe[constants.BASE_POWER] <= move[constants.BASE_POWER] and not (
+                item == "widelens" and move[constants.ID] == "populationbomb"
+            ):
+                continue
+            try:
+                player.item = item
+                boosted = _resolved_move(state, move[constants.ID], "splash")
+            finally:
+                player.item = held
             gain = (
-                boosted[constants.BASE_POWER] - current[constants.BASE_POWER]
+                boosted[constants.BASE_POWER] - move[constants.BASE_POWER]
             ) * effectiveness
-            if gain > boosts.get(key, (0, ""))[0]:
-                boosts[key] = (gain, move.get(constants.NAME) or name)
-    return boosts
+            if gain > 0 and (key not in matches or gain > matches[key].score):
+                matches[key] = BattleItemMatch("attack", gain, move[constants.NAME])
+
+
+def _battle_item_defenses(state, attacks, threats, candidates, matches):
+    from ..poke_engine.special_effects.items.modify_attack_against import (
+        item_modify_attack_against,
+    )
+
+    player, foe = state.user.active, state.opponent.active
+    physical = any(m[constants.CATEGORY] == constants.PHYSICAL for m, _ in attacks)
+    for move, effectiveness in threats:
+        if effectiveness < 0.25:
+            continue
+        power = move[constants.BASE_POWER]
+        current = item_modify_attack_against(player.item, move, foe, player)
+        for key, item in candidates.items():
+            if item == "eviolite" and not _engine_pokedex.get(player.id, {}).get(
+                "evos"
+            ):
+                continue
+            changed = item_modify_attack_against(item, move, foe, player)
+            if changed is move:
+                continue
+            reduction = current[constants.BASE_POWER] - changed[constants.BASE_POWER]
+            if reduction > 0:
+                kind = "guard"
+            elif item == "rockyhelmet" and foe.item != "protectivepads":
+                kind = "contact"
+            elif item == "covertcloak":
+                status = move[constants.SECONDARY].get(constants.STATUS)
+                if status and instruction_generator.immune_to_status(
+                    state, player, foe, status
+                ):
+                    continue
+                kind = "secondary"
+            elif (
+                item == "cellbattery"
+                and physical
+                and changed.get(_ON_HIT_BOOSTS_KEY, {}).get(constants.ATTACK, 0) > 0
+                and player.attack_boost < constants.MAX_BOOSTS
+            ):
+                kind = "battery"
+            else:
+                continue
+            score = (reduction if reduction > 0 else power) * effectiveness
+            if key not in matches or score > matches[key].score:
+                matches[key] = BattleItemMatch(kind, score, move[constants.NAME])
+
+
+def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
+    """Preview the current matchup on a private copy. Never roll or play a turn."""
+    from ..poke_engine.find_state_instructions import user_moves_first
+    from .smart_move_selection import _build_state
+
+    if not items or not enemy or min(main.current_hp, enemy.hp) <= 0:
+        return {}
+    attacker, defender = _preview_combatant(main), _preview_combatant(enemy)
+    state = _build_state(attacker, defender, live_state, reset)
+    player, foe = state.user.active, state.opponent.active
+    candidates = {key: normalize_name(key) for key in items}
+    matches = {}
+    attacks = list(_item_preview_moves(state, attacker.attacks))
+    _battle_item_attacks(state, attacks, candidates, matches)
+
+    # Compare defenses against the same incoming move before either item
+    # modifies it. The opponent's ability, item, field and boosts still apply.
+    incoming = copy.copy(state)
+    incoming.user, incoming.opponent = state.opponent, state.user
+    held, player.item = player.item, None
+    try:
+        threats = list(_item_preview_moves(incoming, defender.attacks))
+    finally:
+        player.item = held
+    _battle_item_defenses(state, attacks, threats, candidates, matches)
+
+    contact_status = {"static": constants.PARALYZED, "flamebody": constants.BURN}
+    for key, item in candidates.items():
+        if item == "choicescarf":
+            # Account for priority, speed stages, weather and Trick Room.
+            slower = [
+                (a, b)
+                for a, _ in attacks
+                for b, _ in threats
+                if not user_moves_first(state, a, b)
+            ]
+            try:
+                player.item = item
+                if any(user_moves_first(state, a, b) for a, b in slower):
+                    matches[key] = BattleItemMatch("speed")
+            finally:
+                player.item = held
+        elif (
+            item == "protectivepads"
+            and foe.ability in contact_status
+            and any(constants.CONTACT in a[constants.FLAGS] for a, _ in attacks)
+            and not instruction_generator.immune_to_status(
+                state, player, foe, contact_status[foe.ability]
+            )
+        ):
+            matches[key] = BattleItemMatch("pads", move=foe.ability)
+    return matches
 
 
 def _no_state_change(*_args):

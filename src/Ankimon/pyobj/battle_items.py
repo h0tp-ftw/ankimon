@@ -1,7 +1,6 @@
 """Single-use item picker for the reviewer. The bag owns all item effects."""
 
 from functools import partial
-from typing import NamedTuple
 
 from PyQt6.QtCore import QEvent, QSize, Qt
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
@@ -19,11 +18,10 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..functions.ankimon_hooks_to_poke_engine import battle_item_boosts
-from ..functions.battle_abilities import traps_player
+from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount
 from ..functions.pokedex_functions import normalize_item_identifier
-from ..localized_text import item_name, move_name
+from ..localized_text import ability_name, item_name, move_name, stat_name
 from ..resources import icon_path
 from ..reviewer_notifications import reviewer_tooltip
 from ..services import services
@@ -34,26 +32,7 @@ from .settings import shortcut_labels_visible
 _PAGE_KEYS = "1234567890"
 
 
-class _Choice(NamedTuple):
-    key: str
-    label: str
-    quantity: int
-    action: str
-    heal: int = 0
-    waste: int = 0
-    boosted_move: str = ""
-
-    @property
-    def usable(self):
-        return self.action in ("escape", "equip") or self.heal > 0
-
-    def heal_order(self):
-        # Restore as much as possible, wasting as little as possible. Break
-        # equal-strength ties by spending from the larger stack first.
-        return (-self.heal, self.waste, -self.quantity, self.label.casefold(), self.key)
-
-
-def _battle_items(bag, main, enemy):
+def _battle_items(bag, main, enemy, battle=None):
     """Take one battle snapshot so page keys stay stable until the picker closes."""
     missing = max(0, main.max_hp - main.current_hp) if main.current_hp > 0 else 0
     held = (main.held_item or "").lower()
@@ -64,7 +43,9 @@ def _battle_items(bag, main, enemy):
         if not isinstance(key, str) or not key.strip() or not quantity:
             continue
         if entry["type"] == "TM":
-            choices.append(_Choice(key, f"TM · {move_name(key)}", quantity, "tm"))
+            choices.append(
+                BattleItemChoice(key, f"TM · {move_name(key)}", quantity, "tm")
+            )
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
         if action == "equip" and key.lower() == held:
@@ -72,42 +53,10 @@ def _battle_items(bag, main, enemy):
         amount = heal_item_amount(key.lower(), main.max_hp) if action == "heal" else 0
         heal = min(missing, amount)
         choices.append(
-            _Choice(key, item_name(key), quantity, action, heal, amount - heal)
+            BattleItemChoice(key, item_name(key), quantity, action, heal, amount - heal)
         )
 
-    trapped = traps_player(enemy, main)
-    best_heal = min(
-        (c for c in choices if c.heal), key=_Choice.heal_order, default=None
-    )
-    recovery = {"leftovers"}
-    if any(t.lower() == "poison" for t in main.type or ()):
-        recovery.add("black-sludge")
-    if held in recovery:
-        recovery.clear()
-    boosts = battle_item_boosts(
-        main, enemy, [c.key for c in choices if c.action == "equip"]
-    )
-
-    def priority(choice):
-        if not choice.usable:
-            return (8,)
-        if choice.action == "escape":
-            return (0 if trapped else 5,)
-        if choice is best_heal:
-            return (1,)
-        if choice.heal:
-            return (6, choice.heal_order())
-        if choice.key.lower() in recovery:
-            return (2 if missing else 4,)
-        if choice.key in boosts:
-            return (3, -boosts[choice.key][0])
-        return (7,)
-
-    choices.sort(key=lambda c: (priority(c), c.label.casefold(), c.key))
-    return [
-        c._replace(boosted_move=boosts[c.key][1]) if c.key in boosts else c
-        for c in choices
-    ]
+    return rank_battle_items(choices, main, enemy, len(_PAGE_KEYS), battle)
 
 
 class BattleItemsDialog(QDialog):
@@ -130,7 +79,9 @@ class BattleItemsDialog(QDialog):
         buttons = QDialogButtonBox(cancel)
         buttons.button(cancel).setText(self.tr_text("battle_item_cancel"))
         buttons.rejected.connect(self.reject)
-        self.choices = _battle_items(bag, main, services.enemy_pokemon)
+        from ..battle_loop import _state
+
+        self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
         if not self.choices:
             layout.addWidget(QLabel(self.tr_text("battle_items_empty")))
             layout.addWidget(buttons)
@@ -288,6 +239,18 @@ class BattleItemsDialog(QDialog):
             self._show_page()
         self.items.setFocus()
 
+    def _equipment_hint(self, match):
+        if match.kind == "attack":
+            return f"↑ {move_name(match.move)}"
+        if match.kind == "speed":
+            return f"↑ {stat_name('speed')}"
+        if match.kind in ("recovery", "xp", "cash"):
+            return self.tr_text(f"battle_item_{match.kind}")
+        target = (
+            ability_name(match.move) if match.kind == "pads" else move_name(match.move)
+        )
+        return self.tr_text("battle_item_against", target=target)
+
     def _show_page(self):
         self.items.clear()
         self.use.setEnabled(False)
@@ -314,8 +277,8 @@ class BattleItemsDialog(QDialog):
                     "battle_item_bag" if action == "tm" else f"battle_item_{action}"
                 )
             row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
-            if choice.boosted_move:
-                hint = f"{effect} · ↑ {move_name(choice.boosted_move)}"
+            if choice.match:
+                hint = f"{effect} · {self._equipment_hint(choice.match)}"
                 row.setToolTip(3, hint)
                 row.setText(
                     3,

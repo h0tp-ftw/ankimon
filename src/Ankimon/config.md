@@ -61,7 +61,9 @@ Open **Items** during a battle. The order updates each time you open the picker 
 
 - If Shadow Tag blocks **Flee**, escape items come first. They end the encounter immediately.
 - When you're missing HP, the picker favors the smallest heal that would fill your HP bar. If none can, it picks the largest available heal. Each row shows how much HP you'd actually recover. At full HP, healing items move below usable items.
-- Equipment that restores HP or strengthens a move against the current opponent moves up the list. **Equip · ↑ Psychic**, for example, means the item increases Psychic's power compared with your current equipment. Equipping an item returns the previous one to the bag.
+- **Equip · ↑ Psychic** means the item makes Psychic stronger than it is with your current equipment. **Equip · vs Earthquake** means the item can help if the opponent uses Earthquake. The picker checks known moves, so the opponent may still choose a different move.
+- **HP/turn** marks gradual healing. **↑ Speed** appears when a Choice Scarf can change who moves first. **↑ XP** appears for a Lucky Egg when the wild Pokémon has a quarter of its HP or less and you could earn extra XP for defeating it. **↑ Cash** appears when equipping an item could increase the next review's cash reward.
+- A crowded first page makes room for different effects and an escape before showing more items with the same effect. You can still search the whole bag. Equipping an item returns the previous one to the bag.
 
 | Key | Action |
 | --- | --- |

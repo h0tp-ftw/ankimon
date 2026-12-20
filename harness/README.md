@@ -93,7 +93,15 @@ python -m harness.checks.probe_real_boot   # real add-on boots; objects are the 
 python -m harness.checks.probe_real_play   # plays via real hooks: real windows, real battles
 python -m harness.checks.probe_real_move_selection  # real modal input + cancellation + deletion
 python -m harness.checks.probe_real_tm_learnsets  # both TM screens: form filtering + SQLite saves
+python -m harness.scenarios.reviewer_item_priority  # reviewer bag rankings across all languages
 ```
+
+The reviewer item scenario runs in Tier 2 CI. It checks the first ten rows with
+40 stacks, 90 stacks and the full catalogue. It checks the reason for each
+suggestion, verifies that previewing gear leaves the live battle untouched,
+and covers healing thresholds, every combination of healing items, Shadow Tag
+and its exceptions. It uses a disposable profile and a fixed random seed for
+the HP deficits. These are targeted examples of battle decisions.
 
 The move-selection probe restores the real modal event loop for that dialog
 after boot (and restores the harness stub afterwards), and sends
