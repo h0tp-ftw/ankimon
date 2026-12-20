@@ -28,6 +28,10 @@ SCOPES = (PROCESS, KEYED, PROFILE, UNREVIEWED)
 
 _BUNDLED = "parsed from a file bundled with the add-on; the same for every profile"
 _QT = "a Qt object or hook-installation flag for this Anki process"
+_BOOT = (
+    "set once by _start_ankimon, which runs once per Anki process "
+    "(sync_startup removes its hooks before calling it); public for integrations"
+)
 
 STATE = {
     # --- Per-profile caches, cleared by profile_hooks._on_profile_close (F20) ---
@@ -111,6 +115,26 @@ STATE = {
     "Ankimon.pyobj.ankimon_sync:_mobile_detection_warned": (PROCESS, "one tooltip per Anki session"),
     "Ankimon.pyobj.save_transfer:_LAST_PROTECTION_NOTICE": (PROCESS, "notice de-duplication"),
     "Ankimon.pyobj.update_manager_web:_sprite_check_up_to_date": (PROCESS, "sprite files are shared by every profile"),
+    "Ankimon.menu_buttons:game_menu": (PROCESS, _QT),
+    "Ankimon.menu_buttons:profile_menu": (PROCESS, _QT),
+    "Ankimon.functions.encounter_persistence:_revision": (PROCESS, "an identity marker compared with `is`; holds no save data"),
+    "Ankimon.sync_code:_words": (PROCESS, _BUNDLED),
+    # --- Boot results (#1151 moved the boot into _start_ankimon) ---
+    "Ankimon:settings_obj": (PROCESS, _BOOT),
+    "Ankimon:logger": (PROCESS, _BOOT),
+    "Ankimon:translator": (PROCESS, _BOOT),
+    "Ankimon:ankimon_tracker_obj": (PROCESS, _BOOT),
+    "Ankimon:shop_manager": (PROCESS, _BOOT),
+    "Ankimon:trainer_card": (PROCESS, _BOOT),
+    "Ankimon:backup_manager": (PROCESS, _BOOT),
+    "Ankimon:services": (PROCESS, _BOOT),
+    "Ankimon:events": (PROCESS, _BOOT),
+    "Ankimon:on_webview_will_set_content": (PROCESS, _BOOT),
+    "Ankimon:online_connectivity": (PROCESS, _BOOT),
+    "Ankimon:ssh": (PROCESS, _BOOT),
+    "Ankimon:no_more_news": (PROCESS, _BOOT),
+    "Ankimon:start_asynchronous_startup": (PROCESS, _BOOT),
+    "Ankimon:_on_review_card_gated": (PROCESS, _BOOT),
     # --- Not yet decided ---
     "Ankimon:collected_pokemon_ids": (UNREVIEWED, "filled with .update() at startup and never emptied: does a second profile see the first one's caught IDs?"),
     "Ankimon.reviewer_ui:_collected_pokemon_ids": (UNREVIEWED, "the same set as Ankimon:collected_pokemon_ids"),
