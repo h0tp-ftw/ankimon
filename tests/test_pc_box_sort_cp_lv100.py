@@ -1,5 +1,6 @@
 """Headless regression tests for sorting PC Box by projected CP at Level 100 (#1100)."""
 
+import ast
 import importlib.util
 import json
 import re
@@ -34,7 +35,7 @@ _EXPECTED_CP_LV100_LABELS = {
     "de_text.json": "WP (Lv. 100)",
     "en_text.json": "CP (Lv. 100)",
     "es_latam_text.json": "PC (Nv. 100)",
-    "fr_text.json": "PC (Nv. 100)",
+    "fr_text.json": "PC (Niv. 100)",
     "it_text.json": "PL (Lv. 100)",
     "jp_text.json": "CP (Lv. 100)",
     "kr_text.json": "CP (Lv. 100)",
@@ -187,35 +188,39 @@ def _load_pc_box_headless():
     tracked = (*to_install, *parent_pkgs, "Ankimon.business", _MODULE_NAME)
     saved = {name: sys.modules.get(name) for name in tracked}
 
-    for pkg in parent_pkgs:
-        mod = types.ModuleType(pkg)
-        mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
-        mod.__package__ = pkg
-        sys.modules[pkg] = mod
-    for name, mod in to_install.items():
-        sys.modules[name] = mod
-
-    sys.modules.pop("Ankimon.business", None)
-    business_spec = importlib.util.spec_from_file_location(
-        "Ankimon.business", _SRC / "Ankimon" / "business.py"
-    )
-    business = importlib.util.module_from_spec(business_spec)
-    sys.modules["Ankimon.business"] = business
-    business_spec.loader.exec_module(business)
-
-    spec = importlib.util.spec_from_file_location(
-        _MODULE_NAME, _SRC / "Ankimon" / "pyobj" / "pc_box.py"
-    )
-    pc_box = importlib.util.module_from_spec(spec)
-    sys.modules[_MODULE_NAME] = pc_box
-    spec.loader.exec_module(pc_box)
-
     def cleanup():
         for name, val in saved.items():
             if val is None:
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = val
+
+    try:
+        for pkg in parent_pkgs:
+            mod = types.ModuleType(pkg)
+            mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
+            mod.__package__ = pkg
+            sys.modules[pkg] = mod
+        for name, mod in to_install.items():
+            sys.modules[name] = mod
+
+        sys.modules.pop("Ankimon.business", None)
+        business_spec = importlib.util.spec_from_file_location(
+            "Ankimon.business", _SRC / "Ankimon" / "business.py"
+        )
+        business = importlib.util.module_from_spec(business_spec)
+        sys.modules["Ankimon.business"] = business
+        business_spec.loader.exec_module(business)
+
+        spec = importlib.util.spec_from_file_location(
+            _MODULE_NAME, _SRC / "Ankimon" / "pyobj" / "pc_box.py"
+        )
+        pc_box = importlib.util.module_from_spec(spec)
+        sys.modules[_MODULE_NAME] = pc_box
+        spec.loader.exec_module(pc_box)
+    except BaseException:
+        cleanup()
+        raise
 
     return pc_box, business, services_obj, cleanup
 
@@ -226,6 +231,18 @@ class _FakeCheckBox:
 
     def isChecked(self) -> bool:
         return self._checked
+
+
+class _FakeSortCombo:
+    def __init__(self, data, text):
+        self._data = data
+        self._text = text
+
+    def currentData(self):
+        return self._data
+
+    def currentText(self):
+        return self._text
 
 
 def _make_memory_db(rows):
@@ -392,6 +409,169 @@ class TestPCBoxSortCPLv100(unittest.TestCase):
                 expected_cp_100,
                 msg=f"Mismatch for {row['individual_id']}",
             )
+
+    def test_cache_invalidation_with_non_none_sort_combo_data_and_text_fallback(self):
+        pc = self._make_pc_stub("cp", desc=True)
+        # Same display text across switches verifies currentData() drives the cache key.
+        pc.sort_combo = _FakeSortCombo("cp", "Power")
+        first = pc.fetch_filtered_pokemon()
+        self.assertEqual(
+            [r["individual_id"] for r in first],
+            ["caterpie-lv50", "mewtwo-lv5"],
+        )
+        self.assertEqual(pc._last_filter_state["sort"], "cp")
+
+        pc.sort_combo = _FakeSortCombo("cp_lv100", "Power")
+        pc.selected_sort_key = "cp_lv100"
+        second = pc.fetch_filtered_pokemon()
+        self.assertEqual(
+            [r["individual_id"] for r in second],
+            ["mewtwo-lv5", "caterpie-lv50"],
+        )
+        self.assertEqual(pc._last_filter_state["sort"], "cp_lv100")
+
+        # When currentData() is None, currentText() is used as the cache key fallback.
+        pc.sort_combo = _FakeSortCombo(None, "CP (Lv. 100)")
+        pc.selected_sort_key = "cp_lv100"
+        third = pc.fetch_filtered_pokemon()
+        self.assertEqual(pc._last_filter_state["sort"], "CP (Lv. 100)")
+        self.assertEqual(
+            [r["individual_id"] for r in third],
+            ["mewtwo-lv5", "caterpie-lv50"],
+        )
+
+        pc.sort_combo = _FakeSortCombo(None, "CP")
+        pc.selected_sort_key = "cp"
+        fourth = pc.fetch_filtered_pokemon()
+        self.assertEqual(pc._last_filter_state["sort"], "CP")
+        self.assertEqual(
+            [r["individual_id"] for r in fourth],
+            ["caterpie-lv50", "mewtwo-lv5"],
+        )
+
+    def test_level_above_100_normalized_to_projected_lv100_cp(self):
+        overleveled_row = {
+            "individual_id": "mewtwo-lv120",
+            "name": "mewtwo",
+            "level": 120,
+            "pokedex_id": 150,
+            "data": {
+                "base_stats": dict(_MEWTWO_BASE_STATS),
+                "iv": dict(_ALL_31_IV),
+                "ev": dict(_ALL_0_EV),
+            },
+        }
+        conn = _make_memory_db([overleveled_row])
+        try:
+            self.services_obj.db = conn
+            pc_cp = self._make_pc_stub("cp", desc=True)
+            actual_cp = pc_cp.fetch_filtered_pokemon()[0]["_sort_value"]
+
+            pc_lv100 = self._make_pc_stub("cp_lv100", desc=True)
+            projected_cp = pc_lv100.fetch_filtered_pokemon()[0]["_sort_value"]
+
+            payload = dict(overleveled_row["data"], level=120)
+            expected_lv100 = _parse_cp_at_100_from_tooltip(
+                self.business.cp_breakdown_tooltip(payload)
+            )
+            self.assertEqual(projected_cp, expected_lv100)
+            self.assertGreater(actual_cp, projected_cp)
+        finally:
+            conn.close()
+            self.services_obj.db = self.conn
+
+    def test_base_stats_wins_over_stats_and_empty_base_stats_falls_back(self):
+        rows = [
+            {
+                "individual_id": "both-present",
+                "name": "mewtwo",
+                "level": 10,
+                "pokedex_id": 150,
+                "data": {
+                    "base_stats": dict(_MEWTWO_BASE_STATS),
+                    "stats": dict(_CATERPIE_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+            {
+                "individual_id": "empty-base-stats",
+                "name": "caterpie",
+                "level": 10,
+                "pokedex_id": 10,
+                "data": {
+                    "base_stats": {},
+                    "stats": dict(_CATERPIE_BASE_STATS),
+                    "iv": dict(_ALL_10_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+        ]
+        conn = _make_memory_db(rows)
+        try:
+            self.services_obj.db = conn
+            pc = self._make_pc_stub("cp_lv100", desc=True)
+            by_id = {r["individual_id"]: r for r in pc.fetch_filtered_pokemon()}
+
+            expected_mewtwo = self.business.calculate_cp_from_dict(
+                {
+                    "level": 100,
+                    "base_stats": _MEWTWO_BASE_STATS,
+                    "iv": _ALL_31_IV,
+                    "ev": _ALL_0_EV,
+                }
+            )
+            expected_caterpie = self.business.calculate_cp_from_dict(
+                {
+                    "level": 100,
+                    "stats": _CATERPIE_BASE_STATS,
+                    "iv": _ALL_10_IV,
+                    "ev": _ALL_0_EV,
+                }
+            )
+            self.assertEqual(by_id["both-present"]["_sort_value"], expected_mewtwo)
+            self.assertEqual(
+                by_id["empty-base-stats"]["_sort_value"], expected_caterpie
+            )
+        finally:
+            conn.close()
+            self.services_obj.db = self.conn
+
+    def test_on_sort_changed_uses_current_data_for_cp_lv100(self):
+        pc = self._make_pc_stub("cp", desc=True)
+        pc.sort_combo = _FakeSortCombo("cp_lv100", "PC (Niv. 100)")
+        visited = []
+        pc.go_to_box = visited.append
+
+        pc.on_sort_changed("PC (Niv. 100)")
+
+        self.assertEqual(pc.selected_sort_key, "cp_lv100")
+        self.assertEqual(visited, [0])
+
+    def test_sort_options_places_cp_lv100_immediately_after_cp(self):
+        source = (_SRC / "Ankimon" / "pyobj" / "pc_box.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        found = None
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Assign)
+                and any(
+                    isinstance(t, ast.Name) and t.id == "sort_options"
+                    for t in node.targets
+                )
+                and isinstance(node.value, ast.List)
+            ):
+                keys = []
+                for elt in node.value.elts:
+                    if isinstance(elt, ast.Tuple) and len(elt.elts) == 2:
+                        if isinstance(elt.elts[1], ast.Constant):
+                            keys.append(elt.elts[1].value)
+                found = keys
+                break
+
+        self.assertIsNotNone(found, "sort_options assignment not found in pc_box.py")
+        cp_idx = found.index("cp")
+        self.assertEqual(found[cp_idx + 1], "cp_lv100")
 
     def test_all_lang_files_have_cp_lv100_label_no_duplicates_and_match_en_keys(self):
         def _load_no_dupes(path: Path):
