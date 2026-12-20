@@ -73,7 +73,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
-- **Battle Log Position** (`gui.battle_log_position`) defaults to **Below card** (`below`), which puts messages above the answer buttons. Choose **Over card (classic)** (`overlay`) in **Settings → HUD and Reviewer** to float messages just above the HP bars without moving the card. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
+- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD and Reviewer** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
