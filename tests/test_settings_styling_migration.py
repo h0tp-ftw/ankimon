@@ -260,7 +260,8 @@ def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
     assert settings.get(key) == "on"
     db.set_config_value(key, previous)
     settings.load_config()
-    assert settings.get(key) == db.get_config_value(key) == expected
+    assert settings.get(key) == expected
+    assert db.get_config_value(key) is (expected != "disabled")
     assert settings.get("controls.defeat_key") == "5"
     assert settings.get("controls.catch_key") == "6"
     writes = db.write_token()
@@ -271,3 +272,23 @@ def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
     settings.load_config()
     assert settings.get(key) == "legacy"
     assert settings.get("controls.catch_key") == "Ctrl+J"
+    assert db.get_config_value(key) is True
+    settings.save_config({**settings.config, key: "disabled"})
+    assert db.get_config_value(key) is False
+    assert settings.load_config()[key] == "disabled"
+    settings.set(key, "on")
+    assert settings.load_config()[key] == "on"
+    assert db.get_config_value(key) is True
+
+
+def test_reviewer_button_visibility_after_rollback(isolated_env):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    settings.save_config({**settings.config, key: "legacy"})
+    assert db.get_all_config()[key] is True
+    assert settings.load_config()[key] == "legacy"
+    # The old checkbox writes only the visibility flag.
+    db.set_config_value(key, False)
+    writes = db.write_token()
+    assert settings.load_config()[key] == "disabled"
+    assert db.write_token() == writes
