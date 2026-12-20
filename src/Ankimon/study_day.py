@@ -18,21 +18,30 @@ def active_collection():
     return getattr(mw, "col", None)
 
 
-def current_day_cutoff():
-    """Capture the next rollover before dispatching work. Zero means unavailable."""
-    try:
-        col = active_collection()
-        cutoff = col.sched.day_cutoff if col is not None else 0
-    except Exception:
-        # The backend can be unavailable while opening or closing a profile.
-        return 0
-    return cutoff if type(cutoff) in (int, float) else 0
-
-
 def study_day_start(day_cutoff=None) -> datetime:
     """Local start of this study day, or local midnight without a scheduler."""
     if day_cutoff is None:
-        day_cutoff = current_day_cutoff()
+        col = active_collection()
+        if col is not None:
+            # Anki computes next_day_at with the *current* UTC offset. Across
+            # DST, decoding it in tomorrow's offset can shift the hour or date.
+            try:
+                hour = col.get_preferences().scheduling.rollover
+            except Exception:
+                hour = None
+            if type(hour) is int and 0 <= hour < 24:
+                now = datetime.now()
+                # A repeated hour starts at its first occurrence.
+                start = now.replace(
+                    hour=hour, minute=0, second=0, microsecond=0, fold=0
+                )
+                return start if now >= start else start - timedelta(days=1)
+
+            # Older hosts may only expose the scheduler cutoff.
+            try:
+                day_cutoff = col.sched.day_cutoff
+            except Exception:
+                pass
     if type(day_cutoff) in (int, float) and day_cutoff > 0:
         try:
             # Subtract a calendar day in local time. A day spanning a daylight
@@ -43,5 +52,5 @@ def study_day_start(day_cutoff=None) -> datetime:
     return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def study_day_key(day_cutoff=None) -> str:
-    return study_day_start(day_cutoff).date().isoformat()
+def study_day_key() -> str:
+    return study_day_start().date().isoformat()

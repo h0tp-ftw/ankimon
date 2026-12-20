@@ -117,7 +117,7 @@ from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
 from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
-from ..study_day import current_day_cutoff, study_day_key, study_day_start
+from ..study_day import study_day_key
 from ..events import events
 from .channel_policy import register_screen_bridges
 
@@ -417,11 +417,9 @@ class ItemsBridge(QObject):
 
 
 def _mobile_review_day():
-    """Capture both scheduler and revlog data before a collection-free worker."""
-    cutoff = current_day_cutoff()
-    tracker = services.tracker
-    count = tracker.get_total_reviews(study_day_start(cutoff)) if tracker else 0
-    return cutoff, count
+    from ..functions.mobile_sync import capture_mobile_review_day
+
+    return capture_mobile_review_day(services.db, services.tracker)
 
 
 class MobileBridge(QObject):
@@ -592,7 +590,7 @@ class MobileBridge(QObject):
             }
             if pending_count > 0:
                 estimates_loading = True
-                day_cutoff, review_count = _mobile_review_day()
+                review_day = _mobile_review_day()
 
                 def run_sim(col):
                     reviews_rows_thread = db.execute(
@@ -627,8 +625,7 @@ class MobileBridge(QObject):
                         trainer_card,
                         ankimon_tracker_obj,
                         ankimon_db=db,
-                        day_cutoff=day_cutoff,
-                        review_count=review_count,
+                        review_day=review_day,
                     )
 
                 def on_sim_success(sim_res):
@@ -746,7 +743,7 @@ class MobileBridge(QObject):
         # absence into a benign error payload instead of crashing the shell.
         from ..functions.mobile_sync import resolve_all
 
-        day_cutoff, review_count = _mobile_review_day()
+        review_day = _mobile_review_day()
         return resolve_all(
             db=services.db,
             settings_obj=services.settings,
@@ -754,8 +751,7 @@ class MobileBridge(QObject):
             trainer_card=services.trainer_card,
             main_pokemon=services.main_pokemon,
             logger=services.logger,
-            day_cutoff=day_cutoff,
-            review_count=review_count,
+            review_day=review_day,
             limit=limit,
         )
 
@@ -811,7 +807,7 @@ class MobileBridge(QObject):
         self._bulk_refreshed = False
         self._bulk_last_yield = 0.0  # GIL-yield throttle clock (Bug 2)
 
-        day_cutoff, review_count = _mobile_review_day()
+        review_day = _mobile_review_day()
 
         def bg_resolve():
             try:
@@ -860,8 +856,7 @@ class MobileBridge(QObject):
                     trainer_card=services.trainer_card,
                     main_pokemon=services.main_pokemon,
                     logger=services.logger,
-                    day_cutoff=day_cutoff,
-                    review_count=review_count,
+                    review_day=review_day,
                     limit=None,
                     progress_callback=progress_cb,
                 )
@@ -964,7 +959,7 @@ class MobileBridge(QObject):
             tracker = services.tracker
             trainer_card = services.trainer_card
             main_pokemon = services.main_pokemon
-            day_cutoff, review_count = _mobile_review_day()
+            review_day = _mobile_review_day()
 
             # Test seam: under the suite aqt.operations is stubbed with a no-op
             # MagicMock, so QueryOp never delivers a result. Resolve synchronously
@@ -979,8 +974,7 @@ class MobileBridge(QObject):
                     trainer_card=trainer_card,
                     main_pokemon=main_pokemon,
                     logger=services.logger,
-                    day_cutoff=day_cutoff,
-                    review_count=review_count,
+                    review_day=review_day,
                 )
                 if isinstance(res, dict) and "current_pending_outcome" in res:
                     outcome = res["current_pending_outcome"]
@@ -1007,8 +1001,7 @@ class MobileBridge(QObject):
                         trainer_card=trainer_card,
                         main_pokemon=main_pokemon,
                         logger=services.logger,
-                        day_cutoff=day_cutoff,
-                        review_count=review_count,
+                        review_day=review_day,
                     )
 
                 def on_sim_success(sim_res):
