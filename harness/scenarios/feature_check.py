@@ -670,6 +670,14 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 assert dialog.page == 1
                 QTest.keyClick(dialog.items, Qt.Key.Key_Minus)
                 assert dialog.page == 0
+                search(dialog, "z-56")
+                empty = dialog.items.topLevelItem(0)
+                assert not dialog.matches and not dialog.use.isEnabled()
+                assert any(
+                    not dialog.items.isColumnHidden(i)
+                    and empty.text(i) == dialog.tr_text("battle_item_no_matches")
+                    for i in range(dialog.items.columnCount())
+                )
                 QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
         dialog = open_picker()
         tree = dialog.items
@@ -692,8 +700,6 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
         assert db.get_main_pokemon()["current_hp"] == min(main.max_hp, 1 + tenth.heal)
         dialog = open_picker()
-        search(dialog, "z-56")
-        assert not dialog.matches and not dialog.use.isEnabled()
         for query in ("revive", "oran-berry"):
             search(dialog, query)
             assert dialog.items.topLevelItem(0).isDisabled()

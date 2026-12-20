@@ -298,9 +298,10 @@ class BattleItemsDialog(QDialog):
         self.next.setEnabled(self.page + 1 < pages)
         self.page_label.setText(f"{self.page + 1} / {pages}" if pages else "0 / 0")
         if not self.matches:
-            row = QTreeWidgetItem([self.tr_text("battle_item_no_matches")])
+            # The shortcut column can be hidden, even for a spanning row.
+            row = QTreeWidgetItem(["", self.tr_text("battle_item_no_matches")])
+            row.setSizeHint(1, self.row_size)
             self.items.addTopLevelItem(row)
-            row.setFirstColumnSpanned(True)
             row.setDisabled(True)
             return
         sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
