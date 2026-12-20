@@ -684,6 +684,12 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
             assert dialog.isVisible() and db.get_item(query)["quantity"] == 2
         search(dialog, "x-speed")
         assert dialog.use.isEnabled()
+        # A profile switch or save recovery can invalidate the dialog while
+        # the reviewer still has the same companion and wild Pokémon.
+        with patch.object(db, "identity_token", return_value=object()):
+            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+        assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
+        dialog = open_picker()
         search(dialog, "flame-plate")
         QTest.keyClick(dialog.items, Qt.Key.Key_1)
         assert not dialog.isVisible()

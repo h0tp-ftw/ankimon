@@ -485,12 +485,13 @@ class ItemWindow(QWidget):
             return "passive"
         # Legacy and mixed-case drops may lack category metadata. Use the
         # catalogue to distinguish equipment from e.g. Revives and TMs.
-        if category_id is None:
+        if not isinstance(category_id, int):
             row = load_items_cost_index().get(normalize_item_identifier(name), {})
             category_id = int(row.get("category_id") or 0)
-        # Battle items (including X items), held items and scarves. Some
-        # held items like Metal Coat also have a separate evolution action.
-        if category_id in (1, 36) or 12 <= category_id <= 19:
+        # items.csv groups held items in 12–19. Battle items (including X
+        # items), scarves, Mega Stones, memories and held Z-Crystals have
+        # separate categories. Equipping never invokes an evolution.
+        if category_id in (1, 36, 43, 44, 45, 46) or 12 <= category_id <= 19:
             return "equip"
         return "bag"
 

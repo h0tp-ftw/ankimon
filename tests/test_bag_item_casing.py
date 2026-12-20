@@ -176,6 +176,19 @@ def _check_battle_equipment(driver, bag, db):
     def equip(name):
         return bag.dispatch_use(name, from_reviewer=True)["ok"]
 
+    for name in (
+        "X-Speed",
+        "x-speed-2",
+        "gengarite",
+        "flying-memory",
+        "normalium-z--held",
+    ):
+        assert bag.battle_item_action(name) == "equip"
+    assert bag.battle_item_action("water-stone") == "bag"
+    assert db.add_item("leftovers", 1, extra_data={"type": "TM"})
+    assert not equip("leftovers")
+    assert db.get_item("leftovers")["quantity"] == 1
+
     assert db.add_item("Flame-Plate", 2)
     assert db.add_item("flame-plate", 3)
     assert equip("Everstone")
