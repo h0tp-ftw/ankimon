@@ -23,6 +23,28 @@ _PR_NUMBER_RE = re.compile(r"#?(\d{1,12})")
 _PR_LOOKUP_ERRORS = {"rate_limited", "not_found", "connection"}
 
 
+def _release_options(releases, version):
+    """Use the notification checker's tag rules on the list we already fetched."""
+    latest = {
+        channel: updater.latest_release_for_channel(channel, releases=releases)
+        for channel in (updater.CHANNEL_STABLE, updater.CHANNEL_EXPERIMENTAL)
+    }
+    options = []
+    for release in releases:
+        name = release["name"]
+        channel = updater.channel_of_tag(name)
+        options.append(
+            {
+                "name": name,
+                "channel": channel,
+                "latest": release is latest[channel],
+                "older": updater.is_newer_version(version, name),
+                "published_at": release.get("published_at"),
+            }
+        )
+    return options
+
+
 def _pull_request_entry(number, request):
     """The fields of a fetch_open_prs entry, and nothing else.
 
@@ -359,7 +381,6 @@ class UpdateManagerBridge(QObject):
             latest_release = releases[0] if releases else None
             latest_release_sha = None
             release_lost_commits = []
-            bleeding_edge_release = False
             if latest_release and is_main_source and main_commit_sha:
                 try:
                     latest_release_sha = updater.fetch_source_sha(
@@ -368,7 +389,6 @@ class UpdateManagerBridge(QObject):
                 except Exception:
                     latest_release_sha = None
                 if latest_release_sha and latest_release_sha != main_commit_sha:
-                    bleeding_edge_release = True
                     try:
                         release_lost_commits, _ = commits_between(
                             latest_release_sha, main_commit_sha
@@ -434,7 +454,9 @@ class UpdateManagerBridge(QObject):
                 "main_commits": main_commits,
                 "main_commits_error": main_commits_error,
                 "current_commits": current_commits,
-                "bleeding_edge_release": bleeding_edge_release,
+                "compared_release": latest_release["name"]
+                if latest_release_sha
+                else None,
                 "release_lost_commits": release_lost_commits,
                 "show_branch_views": show_branch_views,
                 "installed_pr": installed_pr,
@@ -468,9 +490,14 @@ class UpdateManagerBridge(QObject):
                 "onUpdateData",
                 {
                     **data,
+                    "releases": _release_options(self._releases, version),
                     "version": version,
-                    "experimental_build": version.endswith("-E"),
-                    "channel": updater.get_update_channel(),
+                    "experimental_build": (
+                        updater.channel_of_tag(version) == updater.CHANNEL_EXPERIMENTAL
+                    ),
+                    "channel": updater.get_update_channel(
+                        installed_version=version if version != "unknown" else None
+                    ),
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
                 },
@@ -629,14 +656,27 @@ class UpdateManagerBridge(QObject):
 
     @pyqtSlot(str, result=bool)
     def setChannel(self, channel):
-        if channel not in updater.UPDATE_CHANNELS:
+        # Settings.set updates its cache even when a DB write fails. Verify
+        # this choice before the page promises to follow a different channel.
+        key = "misc.update_channel"
+        if services.db is None:
+            return updater.set_update_channel(channel)
+        if services.settings is None:
+            return False
+        config = services.settings.config
+        previous = config.get(key)
+        if not updater.set_update_channel(channel):
             return False
         try:
-            updater.set_update_channel(channel)
+            if services.db.get_config_value(key) == channel:
+                return True
         except Exception as error:
-            self._report_code_error(error)
-            return False
-        return True
+            self._log_error(f"Could not verify update channel: {error}")
+        if previous is None:
+            config.pop(key, None)
+        else:
+            config[key] = previous
+        return False
 
     @pyqtSlot(bool, result=bool)
     def setBranchSnooze(self, snoozed):
@@ -781,14 +821,6 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return {"success": False, "message": str(error)}
-
-        warning = (
-            "WARNING: Anyone can open a pull request. This code is unreviewed and "
-            "unreleased — installing it runs unverified code on your device. "
-            "Please proceed if you trust this PR. Use at your own risk."
-            if source["source_type"] == "pr"
-            else ""
-        )
 
         def worker(_col):
             source_type = source["source_type"]
@@ -954,7 +986,7 @@ class UpdateManagerBridge(QObject):
             }
         self._send(
             "onUpdateInstallStarted",
-            {"label": source["label"], "warning": warning},
+            {"label": source["label"]},
         )
         # Windows cannot remove a sound file the player still has open.
         updater.pause_sounds_for_update()

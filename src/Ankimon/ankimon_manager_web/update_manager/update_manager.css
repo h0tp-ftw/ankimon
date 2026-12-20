@@ -1,56 +1,108 @@
 :root {
 	--update-success: #3fb950;
 	--update-warning: #d29922;
-	--update-deep-warning: #b26a00;
+	--update-gutter: 24px;
+	--update-width: 1050px;
 	--update-error: #f85149;
-	--update-caution: #f0883e;
 	--update-danger-fill: #da3633;
 }
 
-.update-content {
-	width: min(100%, 1050px);
+.top-bar {
+	height: auto;
+	min-height: 82px;
+	flex: none;
+	padding: 14px max(var(--update-gutter), calc((100% - var(--update-width)) / 2 + var(--update-gutter)));
+	gap: 12px;
+}
+
+.top-bar-titles,
+.tab-panel,
+.subtab-panel,
+.target-fields,
+.operation-progress,
+.update-modal-card {
 	min-width: 0;
-	margin: 0 auto;
-	padding: 24px 32px 48px;
-	display: grid;
-	gap: 16px;
+	overflow-wrap: anywhere;
+}
+
+.sidebar-header {
+	padding: 18px 16px;
+}
+
+.nav-trigger {
+	gap: 8px;
+}
+
+.nav-trigger h1 {
+	color: var(--text-bright);
+	font-size: 1rem;
+	letter-spacing: .02em;
 }
 
 .content-scroll {
+	padding: 0;
 	min-width: 0;
 	overflow-x: hidden;
 }
 
-.channel-row,
-.branch-actions,
+.update-content {
+	width: min(100%, var(--update-width));
+	margin: 0 auto;
+	padding: 18px var(--update-gutter) 24px;
+	display: grid;
+	gap: 16px;
+	font-size: .92rem;
+}
+
+.update-content,
+.tab-panel,
+.subtab-panel,
+.update-card,
+.target-fields {
+	grid-template-columns: minmax(0, 1fr);
+}
+
 .button-row {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	justify-content: flex-end;
+	gap: 10px;
+	flex-wrap: wrap;
 }
 
-.branch-actions,
 .sprites-actions {
 	justify-content: space-between;
-	padding: 0 20px;
 }
 
-.channel-row {
-	width: 100%;
-	min-width: 0;
-	box-sizing: border-box;
-	min-height: 42px;
-}
-
-.channel-label,
-.update-card label,
-.target-fields label {
+.source-form label {
 	color: var(--text-main);
-	font-weight: 600;
+	font-weight: 500;
+	font-size: .875rem;
 }
 
-.channel-label {
-	margin: 0;
+.release-summary {
+	display: grid;
+	gap: 6px;
+}
+
+.release-meta {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	flex-wrap: wrap;
+	font-size: .86rem;
+	color: var(--text-muted);
+}
+
+.release-meta span:empty {
+	display: none;
+}
+
+button.source-link {
+	background: none;
+	border: 0;
+	font: inherit;
+	cursor: pointer;
 }
 
 /* A quiet text link: always readable, brightens on hover/focus, no pill. */
@@ -91,7 +143,7 @@
 
 .installed-source-detail {
 	display: inline-block;
-	margin-left: 8px;
+	max-width: 100%;
 	padding: 1px 9px;
 	color: var(--text-main);
 	background: var(--bg-card-hover);
@@ -102,11 +154,19 @@
 }
 
 .top-bar-titles h2 {
-	margin-bottom: 8px;
+	color: var(--text-bright);
+	font-size: 1.25rem;
+	line-height: 1.3;
+	margin-bottom: 4px;
 }
 
 .top-bar-titles p {
-	margin: 0;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	color: var(--text-muted);
+	font-size: .875rem;
 }
 
 #github-token,
@@ -199,11 +259,13 @@
 
 .custom-select-menu {
 	position: absolute;
-	top: calc(100% + 7px);
+	top: var(--menu-top, calc(100% + 6px));
+	max-height: var(--menu-height, 50vh);
 	left: 0;
 	right: 0;
 	z-index: 40;
-	display: grid;
+	display: flex;
+	flex-direction: column;
 	min-width: 0;
 	max-width: 100%;
 	box-sizing: border-box;
@@ -216,7 +278,13 @@
 	overscroll-behavior: contain;
 }
 
+.custom-select.opens-up .custom-select-menu {
+	top: auto;
+	bottom: calc(100% + 6px);
+}
+
 .custom-select-menu .custom-select-search {
+	flex: none;
 	width: 100%;
 	min-width: 0;
 	max-width: 100%;
@@ -229,12 +297,14 @@
 	max-width: 100%;
 	gap: 3px;
 	max-height: 230px;
+	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
 }
 
 .dropdown-pagination {
 	display: grid;
+	flex: none;
 	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	align-items: center;
 	gap: 8px;
@@ -393,8 +463,7 @@
 	line-height: 1.5;
 }
 
-/* An action that belongs to a card sits at the card's right edge, sized to
-   its label, like the .branch-actions row under the pre-release card. */
+/* Keep standalone actions aligned with the right edge of the card. */
 .update-card > .btn {
 	justify-self: end;
 }
@@ -558,7 +627,7 @@
 	}
 }
 
-/* Installed source: a small labelled grid, Installed / Pre-release rows
+/* Installed source: a small labelled grid, Installed / Main branch rows
    against Commit / Date columns. */
 .source-details {
 	justify-self: start;
@@ -621,7 +690,7 @@
 
 .branch-subtabs {
 	display: flex;
-	width: fit-content;
+	width: 100%;
 	max-width: 100%;
 	gap: 6px;
 	padding: 0;
@@ -629,7 +698,7 @@
 }
 
 .branch-subtab {
-	padding: 10px 16px;
+	padding: 10px 14px;
 	color: var(--text-muted);
 	background: transparent;
 	border: 1px solid transparent;
@@ -667,12 +736,6 @@
 
 .subtab-panel.active {
 	display: grid;
-}
-
-#branch-update-view {
-	display: grid;
-	gap: 14px;
-	min-width: 0;
 }
 
 .status-text {
@@ -798,7 +861,7 @@
 	list-style: none;
 	display: grid;
 	gap: 8px;
-	max-height: 190px;
+	max-height: 16em;
 	overflow: auto;
 }
 
@@ -810,12 +873,6 @@
 	font-size: .84rem;
 	line-height: 1.45;
 	overflow-wrap: anywhere;
-}
-
-.commit-list li.commit-list-empty {
-	padding: 0;
-	color: var(--text-muted);
-	background: transparent;
 }
 
 .commit-list code {
@@ -834,11 +891,6 @@
 
 .commit-link:hover {
 	color: #8bc4ff;
-}
-
-#panel-releases,
-#panel-developer {
-	padding-bottom: 90px;
 }
 
 .operation-progress,
@@ -974,39 +1026,9 @@
 }
 
 .release-highlight {
-	color: var(--text-muted);
-	font-size: 1rem;
-	font-weight: 700;
-}
-
-/* Notes: a plain outlined box; body copy stays in the normal text colour and
-   the tone lives only in the emphasised words. */
-.warning-text {
-	margin: 0;
-	padding: 12px 16px;
 	color: var(--text-main);
-	background: transparent;
-	border: 1px solid var(--border-main);
-	border-radius: 8px;
-	font-weight: 400;
-	line-height: 1.55;
 	font-size: .9rem;
-}
-
-.warning-text strong {
-	color: var(--update-warning);
-	font-weight: 700;
-}
-
-/* The high-risk banner keeps its red fill and bar. */
-.warning-text.danger-text {
-	background: rgba(248, 81, 73, .1);
-	border-color: rgba(248, 81, 73, .4);
-	border-left: 4px solid var(--update-error);
-}
-
-.warning-text.danger-text strong {
-	color: var(--update-error);
+	line-height: 1.5;
 }
 
 .developer-tab-row {
@@ -1075,7 +1097,39 @@
 
 .target-fields {
 	display: grid;
-	gap: 8px;
+	gap: 6px;
+}
+
+.source-form {
+	gap: 14px 12px;
+}
+
+@media (min-width: 740px) {
+	.source-form {
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: end;
+	}
+
+	.source-form > h3,
+	.source-form > p,
+	.source-form > .target-fields:first-of-type {
+		grid-column: 1 / -1;
+	}
+
+	#developer-install-btn {
+		grid-column: -2;
+		min-height: 40px;
+	}
+}
+
+@media (min-width: 961px) {
+	.source-form {
+		grid-template-columns: 156px minmax(0, 1fr) auto;
+	}
+
+	.source-form > .target-fields:first-of-type {
+		grid-column: auto;
+	}
 }
 
 .operation-status {
@@ -1140,6 +1194,18 @@ progress::-moz-progress-bar {
 
 [data-result="rate-limit"] progress::-moz-progress-bar {
 	background: var(--update-error);
+}
+
+.btn {
+	min-height: 36px;
+	max-width: 100%;
+	font-family: inherit;
+	line-height: 1.35;
+}
+
+.btn:focus-visible {
+	outline: 2px solid var(--accent-blue);
+	outline-offset: 2px;
 }
 
 /* White on #1f6feb clears 4.5:1; hover goes darker, never lighter. */
@@ -1259,19 +1325,6 @@ progress::-moz-progress-bar {
 
 .sprites-actions .button-row {
 	justify-content: flex-end;
-	flex: 0 0 auto;
-}
-
-.sprites-actions .check-row {
-	flex: 0 1 auto;
-}
-
-#panel-releases.has-open-dropdown {
-	padding-bottom: calc(90px + var(--dropdown-scroll-extra, 0px));
-}
-
-#panel-developer.has-open-dropdown {
-	padding-bottom: calc(90px + var(--dropdown-scroll-extra, 0px));
 }
 
 .code-error {
@@ -1300,74 +1353,68 @@ progress::-moz-progress-bar {
 	-webkit-user-select: text;
 }
 
+.shop-toast {
+	width: max-content;
+	max-width: calc(100% - 32px);
+	overflow-wrap: anywhere;
+}
+
 .update-modal {
 	position: fixed;
 	inset: 0;
 	z-index: 500;
 	display: grid;
 	place-items: center;
-	padding: 24px;
-	background: rgba(3, 5, 8, .82);
+	grid-template-columns: minmax(0, 1fr);
+	padding: 16px;
+	background: rgba(3, 5, 8, .68);
 }
 
 .update-modal-card {
-	width: min(100%, 520px);
-	max-height: calc(100vh - 48px);
-	box-sizing: border-box;
-	overflow: auto;
-	padding: 24px;
+	width: min(100%, 444px);
+	max-height: calc(100vh - 32px);
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 22px 24px 20px;
 	background: var(--bg-card);
 	border: 1px solid var(--border-main);
 	border-radius: 12px;
-	box-shadow: 0 24px 64px rgba(0, 0, 0, .6);
-}
-
-/* Tone is a strip along the top edge plus the header icon, not a glow. */
-.update-modal-card.warning-modal {
-	border-color: rgba(210, 153, 34, .5);
-	box-shadow: inset 0 4px 0 var(--update-warning), 0 24px 64px rgba(0, 0, 0, .6);
-}
-
-.update-modal-card.danger-modal {
-	border-color: rgba(248, 81, 73, .55);
-	box-shadow: inset 0 4px 0 var(--update-error), 0 24px 64px rgba(0, 0, 0, .6);
-}
-
-.modal-header {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	margin-bottom: 14px;
+	box-shadow: 0 16px 48px rgba(0, 0, 0, .4);
 }
 
 .update-modal-card h2 {
 	color: var(--text-bright);
-	margin: 0;
+	font-size: 1.16rem;
+	font-weight: 600;
+	line-height: 1.3;
+	max-height: 25vh;
+	overflow: auto;
 }
 
-.modal-icon {
-	width: 28px;
-	height: 28px;
-	flex: 0 0 28px;
-	display: grid;
-	place-items: center;
-	color: var(--update-warning);
-	background: rgba(210, 153, 34, .15);
-	border: 1px solid rgba(210, 153, 34, .5);
-	border-radius: 50%;
-	font: 800 1rem/1 'Outfit', sans-serif;
-}
-
-.danger-modal .modal-icon {
-	color: var(--update-error);
-	background: rgba(248, 81, 73, .15);
-	border-color: rgba(248, 81, 73, .55);
-}
-
-.update-modal-card p {
+#modal-message {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	overflow: auto;
+	padding: 4px;
+	margin: -4px;
 	color: var(--text-main);
-	line-height: 1.55;
-	white-space: pre-line;
+	font-size: .92rem;
+	line-height: 1.5;
+}
+
+#modal-message > * {
+	flex: none;
+}
+
+#modal-message .check-row {
+	color: var(--text-bright);
+	padding: 4px 0;
+}
+
+#modal-message summary {
+	cursor: pointer;
 }
 
 .source-link {
@@ -1388,62 +1435,19 @@ progress::-moz-progress-bar {
 
 .modal-actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
-	gap: 10px;
-	margin-top: 20px;
-	padding-top: 16px;
-	border-top: 1px solid var(--border-main);
+	gap: 8px;
+	margin-top: 4px;
 }
 
-.modal-actions .btn:focus-visible {
-	outline: 2px solid var(--accent-blue);
-	outline-offset: 2px;
-}
-
-.update-modal-card .high-risk-advice {
-	margin: 0;
-	color: var(--text-muted);
-	font-size: .9rem;
-}
-
-.modal-warning-text {
-	margin: 0 0 12px;
-}
-
-.confirm-update-warning {
-	margin-bottom: 3px;
-}
-
-.update-modal-card .modal-warning-text {
-	color: var(--text-main);
-}
-
-/* Same outlined note as the warning above it; only the lead words differ. */
-.update-modal-card .user-files-warning strong {
-	color: var(--update-caution);
-}
-
-.developer-warning-checkbox {
-	display: inline-flex;
-	align-items: center;
-	margin-top: 16px;
-	color: var(--text-main);
-	font-size: .9rem;
-	cursor: pointer;
-}
-
-.developer-warning-text {
-	margin-bottom: 0;
+.modal-actions .btn {
+	min-width: 84px;
 }
 
 .lost-commit-list {
-	max-height: min(45vh, 360px);
-}
-
-.lost-commits-more {
-	color: var(--text-muted) !important;
-	font-size: .76rem !important;
-	text-align: center;
+	margin-top: 8px;
+	max-height: min(32vh, 220px);
 }
 
 .btn:disabled {
@@ -1454,36 +1458,44 @@ progress::-moz-progress-bar {
 	opacity: .55;
 }
 
+@media (max-width: 960px) {
+	:root {
+		--update-gutter: 18px;
+		--sidebar-width: 212px;
+	}
+
+	.sidebar-header {
+		padding: 12px;
+	}
+
+	.nav-trigger h1 {
+		font-size: .94rem;
+	}
+
+	.sidebar-nav {
+		padding: 0 12px;
+	}
+
+	.update-card {
+		padding: 16px;
+	}
+
+	#github-access summary {
+		padding: 14px 16px;
+	}
+
+	.token-editor {
+		padding: 0 16px 16px;
+	}
+}
+
 @media (max-width: 760px) {
-	.update-content {
-		padding: 18px 16px 36px;
-	}
-
-	/* The release footer stacks its summary, arrows and limit; the source
-	   footer is the arrows alone and needs no stacking. */
-	#release-pagination {
-		grid-template-columns: minmax(0, 1fr);
-		grid-template-areas:
-			"summary"
-			"controls"
-			"limit";
-	}
-
-	#source-target .custom-select-menu.paged-menu,
-	#release-select .custom-select-menu {
-		grid-template-rows: auto minmax(0, 1fr) auto;
-	}
-
-	#release-page-summary {
-		grid-area: summary;
-	}
-
 	#release-page-limit {
-		grid-area: limit;
+		display: none;
 	}
 
-	#release-pagination .dropdown-page-controls {
-		grid-area: controls;
+	#release-pagination {
+		grid-template-columns: minmax(0, 1fr) auto;
 	}
 
 	.source-details th,
@@ -1493,18 +1505,118 @@ progress::-moz-progress-bar {
 	}
 
 	.git-notice,
-	.branch-actions,
 	.sprites-actions {
 		align-items: stretch;
 		flex-direction: column;
 	}
+}
 
-	.branch-actions,
-	.sprites-actions {
-		padding: 0 4px;
+@media (max-width: 680px) {
+	:root {
+		--update-gutter: 14px;
 	}
 
-	.custom-select-menu {
-		max-height: min(55vh, 360px);
+	.app-container {
+		flex-direction: column;
+	}
+
+	.sidebar {
+		width: 100%;
+		border-right: 0;
+		border-bottom: 1px solid var(--border-main);
+	}
+
+	.sidebar-header {
+		padding: 4px var(--update-gutter);
+	}
+
+	.nav-switcher {
+		max-width: 250px;
+	}
+
+	.nav-trigger {
+		padding: 4px 0;
+	}
+
+	.sidebar-nav {
+		flex: none;
+		padding: 0 var(--update-gutter) 8px;
+	}
+
+	.nav-group {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin: 0;
+	}
+
+	.nav-group label {
+		display: none;
+	}
+
+	.update-tab-link,
+	.developer-tab-row {
+		width: auto;
+		padding: 8px;
+		margin: 0;
+	}
+
+	.developer-tab-row {
+		padding: 0;
+	}
+
+	.top-bar {
+		min-height: 0;
+		padding-block: 10px;
+	}
+
+	.top-bar-titles h2 {
+		font-size: 1.1rem;
+	}
+
+	.github-link-text {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.update-content {
+		padding-top: 10px;
+	}
+
+	.branch-subtabs {
+		gap: 0;
+	}
+
+	.branch-subtab {
+		padding: 9px 10px;
+	}
+
+	.update-modal-card {
+		padding: 18px;
+	}
+}
+
+@media (max-width: 440px) {
+	#github-access summary {
+		grid-template-columns: auto 1fr auto;
+		gap: 6px 10px;
+	}
+
+	#github-access .custom-select-chevron {
+		grid-area: 1 / 3;
+	}
+
+	#github-token-state,
+	#github-quota:not(:empty) {
+		grid-area: auto / 2 / auto / -1;
+		justify-self: start;
+	}
+
+	.branch-subtab {
+		padding-inline: 6px;
+		font-size: .84rem;
 	}
 }
