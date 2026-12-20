@@ -1252,7 +1252,7 @@ def _damaged_save_refusal(target: Path, error: BaseException) -> str:
     return (
         f"{target.name} failed SQLite's integrity check{detail}, so Ankimon could not "
         "keep a verified copy of it before replacing it, and restarting will not change "
-        "that. Nothing was replaced. To install anyway, use Ankimon → Game → Cancel "
+        "that. Nothing was replaced. To install anyway, use Ankimon → Saves & Backups → Cancel "
         "Pending Save Import, then choose the import or backup again: Ankimon checks the "
         "save when you do, and asks whether to keep it as it is, unverified, instead."
     )
@@ -1435,7 +1435,7 @@ def refuse_to_open_over_journals(target: Path, cause: BaseException = None) -> N
             f"be read ({unreadable}), so the journals were not moved anywhere.\n\n"
             "To continue, move the journal files listed above somewhere safe, and restart "
             "Anki if this stopped Ankimon from loading.\n"
-            "Ankimon → Game → Cancel Pending Save Import then clears the damaged record."
+            "Ankimon → Saves & Backups → Cancel Pending Save Import then clears the damaged record."
         )
     raise ImportUnsafeToOpenError(f"{exposed}\n\n{detail}") from cause
 
@@ -1627,7 +1627,7 @@ def commit_pending_import(target: Path, logger=None, deadline: float = None) -> 
     if not missing and not target.is_file():
         raise OSError(
             f"{target.name} is not a file, so the save import prepared for it "
-            "cannot be installed. Use Ankimon \u2192 Game \u2192 Cancel Pending Save "
+            "cannot be installed. Use Ankimon → Saves & Backups → Cancel Pending Save "
             "Import to discard it."
         )
 

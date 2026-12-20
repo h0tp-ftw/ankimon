@@ -243,7 +243,7 @@
 		const pending = {
 			state: 'pending',
 			target,
-			message: 'Your current save remains active until Anki fully exits. Restart Anki manually to install this restore. To cancel it, use Ankimon → Game → Cancel Pending Save Import.',
+			message: 'Your current save remains active until Anki fully exits. Restart Anki manually to install this restore. To cancel it, use Ankimon → Saves & Backups → Cancel Pending Save Import.',
 			warning,
 			token,
 		};

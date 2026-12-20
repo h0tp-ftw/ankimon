@@ -1,4 +1,6 @@
 """Real-file regressions for the follow-up safety review of #797."""
+
+import json
 import os
 import re
 import sqlite3
@@ -17,14 +19,20 @@ from test_save_transfer_safety import transfer
 
 
 @pytest.mark.parametrize("failure", [None, "redaction", "publication"])
-def test_export_never_places_secrets_in_destination(transfer, tmp_path, monkeypatch, failure):
+def test_export_never_places_secrets_in_destination(
+    transfer, tmp_path, monkeypatch, failure
+):
     secret = b"synthetic-secret-destination-observer"
     with sqlite3.connect(transfer.active) as conn:
-        conn.execute("INSERT INTO config VALUES ('leaderboard.api_key', ?)", (secret.decode(),))
+        conn.execute(
+            "INSERT INTO config VALUES ('leaderboard.api_key', ?)", (secret.decode(),)
+        )
     destination = tmp_path / "shared"
     destination.mkdir()
     exported = destination / "portable.db"
-    monkeypatch.setattr(st.QFileDialog, "getSaveFileName", lambda *a, **k: (str(exported), ""))
+    monkeypatch.setattr(
+        st.QFileDialog, "getSaveFileName", lambda *a, **k: (str(exported), "")
+    )
     observed = []
 
     def observe():
@@ -61,12 +69,16 @@ def test_export_never_places_secrets_in_destination(transfer, tmp_path, monkeypa
     assert list(destination.iterdir()) == ([exported] if failure is None else [])
 
 
-def test_export_statistics_describe_snapshot_after_picker(transfer, tmp_path, monkeypatch):
+def test_export_statistics_describe_snapshot_after_picker(
+    transfer, tmp_path, monkeypatch
+):
     dest = tmp_path / "export.db"
 
     def picker(*args):
         with sqlite3.connect(transfer.active) as conn:
-            conn.execute("INSERT INTO captured_pokemon VALUES ('during-picker', 0, '{}')")
+            conn.execute(
+                "INSERT INTO captured_pokemon VALUES ('during-picker', 0, '{}')"
+            )
         return str(dest), ""
 
     monkeypatch.setattr(st.QFileDialog, "getSaveFileName", picker)
@@ -76,7 +88,9 @@ def test_export_statistics_describe_snapshot_after_picker(transfer, tmp_path, mo
 
 
 @pytest.mark.parametrize("change", ["replace", "delete"])
-def test_both_bare_saves_are_guarded_until_worker_captures_them(transfer, tmp_path, monkeypatch, change):
+def test_both_bare_saves_are_guarded_until_worker_captures_them(
+    transfer, tmp_path, monkeypatch, change
+):
     media = tmp_path / "collection.media"
     media.mkdir()
     for name in ("ankimon.db", "ankimonDEV.db"):
@@ -84,10 +98,16 @@ def test_both_bare_saves_are_guarded_until_worker_captures_them(transfer, tmp_pa
     monkeypatch.setattr(st, "_media_dir", lambda: media)
     monkeypatch.setattr(st, "_migration_done", lambda: False)
     monkeypatch.setattr(st, "_MIGRATION_SCAN_STATE", {"running": False, "rerun": False})
-    pm = SimpleNamespace(profileFolder=lambda: str(tmp_path), media_syncing_enabled=lambda: True)
+    pm = SimpleNamespace(
+        profileFolder=lambda: str(tmp_path), media_syncing_enabled=lambda: True
+    )
     monkeypatch.setattr(st.mw, "pm", pm)
     work = []
-    monkeypatch.setattr(st.mw.taskman, "run_in_background", lambda scan, done, **kw: work.append((scan, done)))
+    monkeypatch.setattr(
+        st.mw.taskman,
+        "run_in_background",
+        lambda scan, done, **kw: work.append((scan, done)),
+    )
     st.start_media_migration(None, _Logger())
     assert pm.media_syncing_enabled() is False
     assert _protected(media) == []
@@ -123,9 +143,12 @@ def test_verified_recovery_copies_stay_outside_anki_media_sync(transfer, tmp_pat
     assert protected.parent != media
     assert not list(media.glob("_ankimon_save_*.db"))
     with sqlite3.connect(protected) as conn:
-        assert conn.execute(
-            "SELECT value FROM config WHERE key='leaderboard.api_key'"
-        ).fetchone()[0] == "local-private-key"
+        assert (
+            conn.execute(
+                "SELECT value FROM config WHERE key='leaderboard.api_key'"
+            ).fetchone()[0]
+            == "local-private-key"
+        )
 
 
 def test_media_preservation_captures_wal(transfer, tmp_path):
@@ -145,14 +168,18 @@ def test_media_preservation_captures_wal(transfer, tmp_path):
         writer.close()
 
 
-def test_existing_digest_copy_must_verify_before_being_reported_protected(transfer, tmp_path):
+def test_existing_digest_copy_must_verify_before_being_reported_protected(
+    transfer, tmp_path
+):
     media = tmp_path / "collection.media"
     media.mkdir()
     source = _make_save(media / "ankimon.db", pokemon=17)
     snapshot = tmp_path / "copied.db"
     st._sqlite_backup(source, snapshot)
     recovery = st._recovery_store(media, create=True)
-    existing = recovery / st._protected_copy_name(source.name, st._content_digest(snapshot))
+    existing = recovery / st._protected_copy_name(
+        source.name, st._content_digest(snapshot)
+    )
     existing.write_bytes(b"damaged existing save")
 
     protection = st._protect_bare_saves(media)
@@ -164,7 +191,9 @@ def test_existing_digest_copy_must_verify_before_being_reported_protected(transf
     assert existing.read_bytes() == b"damaged existing save"
 
 
-def test_locked_media_archive_is_never_claimed_verified(transfer, tmp_path, monkeypatch):
+def test_locked_media_archive_is_never_claimed_verified(
+    transfer, tmp_path, monkeypatch
+):
     media = tmp_path / "collection.media"
     media.mkdir()
     source = _make_save(media / "ankimon.db", pokemon=17)
@@ -189,7 +218,9 @@ def test_locked_media_archive_is_never_claimed_verified(transfer, tmp_path, monk
         writer.close()
 
 
-def test_damaged_existing_raw_archive_is_not_reported_as_a_retained_copy(transfer, tmp_path, monkeypatch):
+def test_damaged_existing_raw_archive_is_not_reported_as_a_retained_copy(
+    transfer, tmp_path, monkeypatch
+):
     media = tmp_path / "collection.media"
     media.mkdir()
     source = _make_save(media / "ankimon.db", pokemon=17)
@@ -215,10 +246,14 @@ def test_damaged_existing_raw_archive_is_not_reported_as_a_retained_copy(transfe
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX unreadable-file reproduction")
-@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
-                    reason="root bypasses the mode bits this test relies on")
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root bypasses the mode bits this test relies on",
+)
 def test_uncaptured_original_pauses_only_its_profile_and_successful_retry_restores_sync(
-    transfer, tmp_path, monkeypatch,
+    transfer,
+    tmp_path,
+    monkeypatch,
 ):
     profiles = [tmp_path / "profile-a", tmp_path / "profile-b"]
     for path in profiles:
@@ -235,7 +270,11 @@ def test_uncaptured_original_pauses_only_its_profile_and_successful_retry_restor
     monkeypatch.setattr(st, "_LAST_PROTECTION_NOTICE", None)
     monkeypatch.setattr(st, "_MIGRATION_SCAN_STATE", {"running": False, "rerun": False})
     callbacks = []
-    monkeypatch.setattr(st.mw.taskman, "run_in_background", lambda scan, done, **kw: callbacks.append((scan, done)))
+    monkeypatch.setattr(
+        st.mw.taskman,
+        "run_in_background",
+        lambda scan, done, **kw: callbacks.append((scan, done)),
+    )
     source = _make_save(profiles[0] / "collection.media" / "ankimon.db", pokemon=17)
     original_mode = source.stat().st_mode
     source.chmod(0)
@@ -254,7 +293,10 @@ def test_uncaptured_original_pauses_only_its_profile_and_successful_retry_restor
         failed.set_result(scan())
         done(failed)
         assert pm.media_syncing_enabled() is False
-        assert any("Media sync is paused" in call.args[0] for call in st.showWarning.call_args_list)
+        assert any(
+            "Media sync is paused" in call.args[0]
+            for call in st.showWarning.call_args_list
+        )
     finally:
         source.chmod(original_mode)
 
@@ -271,7 +313,9 @@ def test_uncaptured_original_pauses_only_its_profile_and_successful_retry_restor
     assert pm.media_syncing_enabled() is False
 
 
-def test_dispatch_failure_guards_files_without_running_scan(transfer, tmp_path, monkeypatch):
+def test_dispatch_failure_guards_files_without_running_scan(
+    transfer, tmp_path, monkeypatch
+):
     media = tmp_path / "collection.media"
     media.mkdir()
     _make_save(media / "ankimon.db", pokemon=17)
@@ -298,7 +342,9 @@ def test_dispatch_failure_guards_files_without_running_scan(transfer, tmp_path, 
 def test_import_keeps_old_runtime_on_original_database(transfer, monkeypatch, shutdown):
     def queued_old_write(*args):
         with sqlite3.connect(transfer.active) as conn:
-            conn.execute("UPDATE config SET value='Old runtime' WHERE key='trainer.name'")
+            conn.execute(
+                "UPDATE config SET value='Old runtime' WHERE key='trainer.name'"
+            )
 
     monkeypatch.setattr(st, "showInfo", queued_old_write)
 
@@ -307,21 +353,28 @@ def test_import_keeps_old_runtime_on_original_database(transfer, monkeypatch, sh
             raise RuntimeError("shutdown failed")
         if shutdown == "sync":
             with sqlite3.connect(transfer.active) as conn:
-                conn.execute("INSERT INTO captured_pokemon VALUES ('shutdown-sync', 0, '{}')")
+                conn.execute(
+                    "INSERT INTO captured_pokemon VALUES ('shutdown-sync', 0, '{}')"
+                )
         # Keep Editing never invokes Anki's completion callback.
 
     monkeypatch.setattr(st, "close_anki", close)
     st.import_save()
-    assert st.get_db_stats(transfer.active)["pokemon"] == (4 if shutdown == "sync" else 3)
+    assert st.get_db_stats(transfer.active)["pokemon"] == (
+        4 if shutdown == "sync" else 3
+    )
     assert st.get_db_stats(transfer.active)["trainer_name"] == "Old runtime"
     from Ankimon.save_import import pending_import_info
+
     pending = pending_import_info(transfer.active)
     assert pending is not None
     assert st.get_db_stats(pending["pending_path"])["pokemon"] == 42
     assert st.get_db_stats(pending["pending_path"])["trainer_name"] == "Offered"
 
 
-def test_import_without_config_cannot_resurrect_legacy_local_credentials(transfer, tmp_path, monkeypatch):
+def test_import_without_config_cannot_resurrect_legacy_local_credentials(
+    transfer, tmp_path, monkeypatch
+):
     from Ankimon.pyobj import settings as settings_module
     from Ankimon.pyobj.ankimon_sync import AnkimonDataSync
     from Ankimon.pyobj.database_manager import AnkimonDB
@@ -332,10 +385,14 @@ def test_import_without_config_cannot_resurrect_legacy_local_credentials(transfe
     incoming_db.close()
     with sqlite3.connect(transfer.incoming) as conn:
         conn.execute("DROP TABLE config")
-    (tmp_path / "config.obf").write_text(AnkimonDataSync()._obfuscate_data({
-        "leaderboard.username": "LegacyLocalAccount",
-        "leaderboard.api_key": "synthetic-legacy-local-api-key",
-    }))
+    (tmp_path / "config.obf").write_text(
+        AnkimonDataSync()._obfuscate_data(
+            {
+                "leaderboard.username": "LegacyLocalAccount",
+                "leaderboard.api_key": "synthetic-legacy-local-api-key",
+            }
+        )
+    )
     monkeypatch.setattr(settings_module, "user_path", tmp_path)
 
     assert st.import_save()
@@ -363,7 +420,9 @@ def test_an_armed_import_is_never_reported_as_aborted_when_qt_fails(
     from Ankimon import save_import as importer
 
     error = (
-        importer.ImportStagedError("injected durability failure", token="injected-token")
+        importer.ImportStagedError(
+            "injected durability failure", token="injected-token"
+        )
         if outcome == "staged"
         else importer.ImportAlreadyPendingError("an import is already staged")
     )
@@ -418,7 +477,9 @@ def test_cancelling_a_record_for_an_installed_import_does_not_claim_nothing_chan
 
 
 @pytest.mark.parametrize("kept", [True, False])
-def test_cancel_points_at_a_recovery_copy_only_when_one_exists(transfer, monkeypatch, kept):
+def test_cancel_points_at_a_recovery_copy_only_when_one_exists(
+    transfer, monkeypatch, kept
+):
     """An install into a save that no longer existed replaced nothing and kept nothing."""
     import shutil
 
@@ -440,7 +501,7 @@ def test_cancel_points_at_a_recovery_copy_only_when_one_exists(transfer, monkeyp
 def test_a_second_import_is_not_told_the_installed_one_is_still_coming(
     transfer, monkeypatch
 ):
-    """"Will install at the next restart" describes a replacement already made."""
+    """ "Will install at the next restart" describes a replacement already made."""
     _install_without_cleanup(transfer)
     shown = []
     monkeypatch.setattr(st, "showWarning", lambda message: shown.append(message))
@@ -555,7 +616,10 @@ def test_mixed_outcomes_are_each_named_against_their_own_save(
     st.cancel_pending_save_import()
 
     assert len(shown) == 1
-    assert "ankimon.db: the pending import was cancelled. This save is unchanged." in shown[0]
+    assert (
+        "ankimon.db: the pending import was cancelled. This save is unchanged."
+        in shown[0]
+    )
     assert "ankimonDEV.db: that import had ALREADY installed" in shown[0]
 
 
@@ -599,31 +663,33 @@ def test_a_second_import_over_a_record_of_unknown_state_claims_neither_answer(
 
 
 def test_every_menu_path_an_import_or_recovery_notice_names_exists():
-    """These notices are the only pointer to Cancel and to the recovery copies.
-
-    One named an item that never existed ("Browse Recovered Saves"), and every
-    path left out the Game submenu the actions actually live in.
-    """
+    """Check the actual English labels, including paths in the two web managers."""
     root = Path(__file__).resolve().parents[1] / "src" / "Ankimon"
     menu = (root / "menu_buttons.py").read_text(encoding="utf-8")
-    game_items = [label for variable, label in
-                  re.findall(r'(\w+) = QAction\("([^"]+)", mw\)', menu)
-                  if f"game_menu.addAction({variable})" in menu]
-    assert "Cancel Pending Save Import" in game_items
-    assert "Browse Pre-import Recovery Saves…" in game_items
+    labels = json.loads((root / "lang/en_text.json").read_text(encoding="utf-8"))
+    title = labels["ankimon_saves_button_title"]
+    keys = re.findall(r'_action\(\s*saves_menu,\s*"([^"]+)"', menu)
+    paths = [f"Ankimon → {title} → {labels[key]}" for key in keys]
+    assert len(paths) >= 6
 
     checked = 0
-    for path in (root / "save_import.py", root / "profile_hooks.py",
-                 root / "pyobj" / "save_transfer.py", root / "pyobj" / "backup_manager.py"):
+    for path in (
+        root / "save_import.py",
+        root / "profile_hooks.py",
+        root / "pyobj/save_transfer.py",
+        root / "pyobj/ankiweb_sync.py",
+        root / "pyobj/backup_manager.py",
+        root / "ankimon_items_web/shop_obj.py",
+        root / "ankimon_manager_web/backup_manager/backup_manager.js",
+        root / "ankimon_manager_web/update_manager/update_manager.js",
+    ):
         # Join implicitly concatenated literals, so a path split across two
         # source lines is read the way the user reads it.
         text = re.sub(r'"\s*\n\s*f?"', "", path.read_text(encoding="utf-8"))
         text = text.replace("\\u2192", "→")
         for match in re.finditer("Ankimon → ", text):
-            rest = text[match.end():]
-            assert rest.startswith("Game → ") and any(
-                rest[len("Game → "):].startswith(label) for label in game_items
-            ), f"{path.name}: Ankimon → {rest[:60]!r}"
+            rest = text[match.start() :]
+            assert rest.startswith(tuple(paths)), f"{path.name}: {rest[:80]!r}"
             checked += 1
     assert checked >= 10
 
@@ -640,8 +706,9 @@ def test_every_read_only_open_works_on_a_network_path(transfer, tmp_path, monkey
     save = _make_save(tmp_path / "shared-ankimon.db", pokemon=4)
     copy, snapshot = tmp_path / "copy.db", tmp_path / "snapshot.db"
     with monkeypatch.context() as patched:
-        patched.setattr(Path, "as_uri",
-                        lambda self: "file://server" + urllib.parse.quote(str(self)))
+        patched.setattr(
+            Path, "as_uri", lambda self: "file://server" + urllib.parse.quote(str(self))
+        )
         assert st.get_db_stats(save)["pokemon"] == 4
         assert _verify_sqlite_integrity(save) is True
         st._sqlite_backup(save, copy)
@@ -650,7 +717,9 @@ def test_every_read_only_open_works_on_a_network_path(transfer, tmp_path, monkey
     assert st.get_db_stats(snapshot)["pokemon"] == 4
 
 
-def test_cancel_says_where_the_journals_of_a_missing_save_went(transfer, tmp_path, monkeypatch):
+def test_cancel_says_where_the_journals_of_a_missing_save_went(
+    transfer, tmp_path, monkeypatch
+):
     """Cancelling moves them into the import's recovery folder first; say so."""
     from Ankimon.save_import import pending_import_info, stage_import
 
@@ -668,7 +737,8 @@ def test_cancel_says_where_the_journals_of_a_missing_save_went(transfer, tmp_pat
     assert pending_import_info(developer) is None
     assert not journal.exists()
     assert [path.read_bytes() for path in staged["recovery_path"].parent.iterdir()] == [
-        b"unfinished transaction" * 64]
+        b"unfinished transaction" * 64
+    ]
     [message] = shown
     outcome = message.split("ankimonDEV.db:", 1)[1]
     assert "journals" in outcome and "Browse Pre-import Recovery Saves" in outcome
@@ -676,7 +746,9 @@ def test_cancel_says_where_the_journals_of_a_missing_save_went(transfer, tmp_pat
 
 
 def test_a_cancel_that_moved_the_journals_before_failing_still_says_where_they_are(
-    transfer, tmp_path, monkeypatch,
+    transfer,
+    tmp_path,
+    monkeypatch,
 ):
     """Moving them comes before the cancellation is committed, and that can still fail.
 

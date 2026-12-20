@@ -220,7 +220,7 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                 services.ui.warn(
                     "Ankimon could not install the pending imports listed below, "
                     "so those saves were not replaced. They will retry on a full "
-                    "restart, or use Ankimon → Game → Cancel Pending Save Import, "
+                    "restart, or use Ankimon → Saves & Backups → Cancel Pending Save Import, "
                     "which covers both save modes.\n\n" + "\n".join(failures)
                 )
                 services._save_import_errors = []

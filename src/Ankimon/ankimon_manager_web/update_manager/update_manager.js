@@ -1666,7 +1666,7 @@
 			userFilesWarning.append(
 				userFilesLead,
 				document.createTextNode(
-					', which stores your Ankimon data. If it does, you may want to back up your files in Ankimon > Game > Backup Manager before proceeding.',
+					', which stores your Ankimon data. If it does, you may want to back up your files in Ankimon → Saves & Backups → Backup Manager before proceeding.',
 				),
 			);
 			fragment.append(userFilesWarning, document.createTextNode('\n'));
@@ -1782,7 +1782,7 @@
 		banner.append(lead, document.createTextNode(description));
 		const advice = document.createElement('p');
 		advice.className = 'high-risk-advice';
-		advice.textContent = 'This cannot be undone automatically. If you are unsure, cancel and create a backup first in Ankimon > Game > Backup Manager.';
+		advice.textContent = 'This cannot be undone automatically. If you are unsure, cancel and create a backup first in Ankimon → Saves & Backups → Backup Manager.';
 		content.append(banner, advice);
 		const confirmLabel = verb === 'switch'
 			? 'Switch anyway'

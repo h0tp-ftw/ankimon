@@ -10,8 +10,9 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
 
 ## Pair computers
 
-1. On the computer with the game you want to share, open **Ankimon → Game →
-   AnkiSync…** and select **Start with this computer’s save**. Save the
+1. On the computer with the game you want to share, open
+   **Ankimon → Saves & Backups → AnkiSync…** and select
+   **Start with this computer’s save**. Save the
    private pairing code using **Copy code** or write down all four rows of
    three words. You can show it again from the same menu.
 2. Run Anki’s **Sync** and wait for media to finish. Repeat that sync on

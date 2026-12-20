@@ -506,7 +506,7 @@ def export_save(parent=None) -> bool:
     showInfo(
         f"Save exported to:\n{dest}\n\n{_format_stats(stats)}\n\n"
         "Copy this file to your other computer and use "
-        "Ankimon → Game → Import Save File… there."
+        "Ankimon → Saves & Backups → Import Save File… there."
     )
     return True
 
@@ -779,7 +779,7 @@ def _stage_active_save(
                 f"{what} not started: the previous import has ALREADY installed "
                 "and is the save you are playing now. Only its leftover record "
                 "could not be cleared.\n\n"
-                "Use Ankimon → Game → Cancel Pending Save Import to clear that record, "
+                "Use Ankimon → Saves & Backups → Cancel Pending Save Import to clear that record, "
                 "then try again. Nothing will be installed a second time.",
                 f"{what} was refused over an already-installed import, "
                 "but the notice could not be shown",
@@ -792,7 +792,7 @@ def _stage_active_save(
                 f"{what} not started: a save import is already recorded for this "
                 "save, and Ankimon could not tell whether it has already "
                 "installed.\n\n"
-                "Use Ankimon → Game → Cancel Pending Save Import to clear that record, "
+                "Use Ankimon → Saves & Backups → Cancel Pending Save Import to clear that record, "
                 "then try again.",
                 f"{what} was refused over an import record of unknown state, "
                 "but the notice could not be shown",
@@ -801,7 +801,7 @@ def _stage_active_save(
         _warn_about_pending_import(
             f"{what} not started: a save import is already pending and will "
             "install at the next full Anki restart.\n\n"
-            "Use Ankimon → Game → Cancel Pending Save Import first if you want to "
+            "Use Ankimon → Saves & Backups → Cancel Pending Save Import first if you want to "
             "choose a different save instead.",
             f"{what} was refused because an import is already pending, "
             "but the notice could not be shown",
@@ -815,7 +815,7 @@ def _stage_active_save(
             f"{what} could not be finished cleanly: {error}.\n\n"
             "Your current save is still active, but this import is now PENDING "
             "and will install at the next full Anki restart. Its final progress "
-            "will still be retained in a recovery copy first. Use Ankimon → Game → "
+            "will still be retained in a recovery copy first. Use Ankimon → Saves & Backups → "
             "Cancel Pending Save Import if you do not want it.",
             f"{what} is staged but unfinished, and the notice could not be shown",
         )
@@ -836,7 +836,7 @@ def _stage_active_save(
             "before the imported save is installed:\n"
             f"{describe_recovery_destination(pending)}\n\n"
             "Please reopen Anki after it closes. If you keep editing, this import "
-            "stays pending; use Ankimon → Game → Cancel Pending Save Import to discard it.\n\n"
+            "stays pending; use Ankimon → Saves & Backups → Cancel Pending Save Import to discard it.\n\n"
             "Leaderboard credentials are not imported. Sign in again after restart."
         )
     except Exception as error:
@@ -894,7 +894,7 @@ def _import_targets() -> list:
 _KEPT_JOURNALS = (
     " SQLite journals left beside the missing save are kept in its recovery "
     "folder; find them under "
-    "Ankimon → Game → Browse Pre-import Recovery Saves…"
+    "Ankimon → Saves & Backups → Browse Pre-import Recovery Saves…"
 )
 
 
@@ -981,7 +981,7 @@ def _collect_import_cancellation(targets, validate=None):
             else:
                 kept = (
                     " The save it replaced was retained first; find it under "
-                    "Ankimon → Game → Browse Pre-import Recovery Saves…"
+                    "Ankimon → Saves & Backups → Browse Pre-import Recovery Saves…"
                 )
             outcomes.append(
                 f"{target.name}: that import had ALREADY installed, so this save IS "
@@ -994,7 +994,7 @@ def _collect_import_cancellation(targets, validate=None):
                 "installed from it. Ankimon could not tell whether that import had "
                 "already installed; if it replaced a save, that save was retained "
                 "first. Look under "
-                f"Ankimon → Game → Browse Pre-import Recovery Saves…{moved}"
+                f"Ankimon → Saves & Backups → Browse Pre-import Recovery Saves…{moved}"
             )
         else:
             outcomes.append(
@@ -1558,7 +1558,7 @@ def _notify_affected_user(logger) -> None:
             "Your save on this computer is untouched. Media-save protection "
             "is checked separately; any files that could not be verified are "
             "reported and retried.\n\n"
-            "To pair computers, open Ankimon → Game → AnkiSync…\n"
+            "To pair computers, open Ankimon → Saves & Backups → AnkiSync…\n"
             "For a manual transfer, use Export Save File… on one and Import Save File… on the other."
         )
         try:
@@ -2299,7 +2299,7 @@ def _apply_migration_decision(result: Dict[str, Any], logger) -> None:
             f"ON THIS COMPUTER\n{_format_stats(local_stats)}\n\n"
             "Nothing has been changed and nothing has been deleted. If you want "
             "the recovered copy, load the recovery file shown above with "
-            "Ankimon → Game → Import Save File… — your current save is backed up before "
+            "Ankimon → Saves & Backups → Import Save File… — your current save is backed up before "
             "it is replaced."
         )
         _set_profile_flag(_MIGRATION_ANSWERED_FLAG, answer_identity)

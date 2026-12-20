@@ -21,6 +21,7 @@ from PyQt6.QtCore import Qt
 from .resources import (
     icon_path,
     addon_dir,
+    addon_ver,
     eff_chart_html_path,
     table_gen_id_html_path,
     nature_chart_html_path,
@@ -138,11 +139,11 @@ class AgreementDialog(QDialog):
 
 
 class Version_Dialog(QDialog):
-    """Custom Dialog class"""
+    """Show the installed version even before the first changelog download."""
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Ankimon Notifications")
+        self.setWindowTitle(f"Ankimon {addon_ver}")
         self.setGeometry(100, 100, 600, 400)
         layout = QVBoxLayout()
         self.text_browser = QTextBrowser()
@@ -162,9 +163,13 @@ class Version_Dialog(QDialog):
         if not self.loaded:
             self.local_file_path = addon_dir / "updateinfos.md"
             self.local_content = read_local_file(self.local_file_path) or ""
-            self.html_content = markdown.markdown(self.local_content)
-            self.text_browser.setHtml(self.html_content)
-            self.loaded = True
+            if self.local_content.strip():
+                self.html_content = markdown.markdown(self.local_content)
+                self.text_browser.setHtml(self.html_content)
+                self.loaded = True
+            else:
+                # Retry on the next open if the background fetch was still running.
+                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
         self.exec()
 
 
@@ -228,7 +233,7 @@ class Credits(QWidget):
         self.initialized = False
 
     def initUI(self):
-        self.setWindowTitle("AnkiMon License")
+        self.setWindowTitle("Ankimon Credits")
 
         # Create a label and set HTML content
         label = QLabel()
@@ -519,9 +524,11 @@ class CheckFiles(QDialog):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Ankimon Files Checker")
-        check_files_message = "Ankimon Files:"
-        check_files_message += " \n Sprite Resource Files incomplete. \n  Please go to Ankimon => 'Help' => 'Download Resources' to download the needed files"
-        check_files_message += "\n Once all files have been downloaded: Restart Anki"
+        check_files_message = (
+            "Some sprite files are missing.\n"
+            "Open Ankimon → Tools → Download Resources, then restart Anki "
+            "when the download finishes."
+        )
 
         # Create a QLabel instance
         self.label = QLabel(f"{check_files_message}", self)

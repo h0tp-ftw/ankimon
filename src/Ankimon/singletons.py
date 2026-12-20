@@ -94,9 +94,7 @@ achievements = _core.achievements
 
 # Back-compat shims: modules not yet migrated still read mw.<service>. These
 # mirror the registry and are removed file-by-file as call sites move to
-# `services`. (NOTE: menu_buttons.py re-creates mw.translator at its own import
-# time; __init__.py re-points mw.translator back afterwards. Both go away when
-# menu_buttons is migrated.)
+# `services`.
 mw.ankimon_db = ankimon_db
 mw.logger = logger
 mw.translator = translator
@@ -151,7 +149,9 @@ def get_settings_window():
         from .pyobj.settings_window import SettingsWindow
 
         win = SettingsWindow(
-            config=dict(settings_obj.config),  # detached copy to avoid live mutation aliasing
+            config=dict(
+                settings_obj.config
+            ),  # detached copy to avoid live mutation aliasing
             set_config_callback=settings_obj.set,
             save_config_callback=settings_obj.save_config,
             load_config_callback=settings_obj.load_config,
@@ -391,6 +391,7 @@ def notify_stats_changed():
     notification. Call it from gameplay write chokepoints via a deferred
     ``from .singletons import notify_stats_changed`` wrapped in try/except."""
     from .utils import is_main_thread
+
     if not is_main_thread():
         return
 
@@ -414,7 +415,6 @@ def notify_stats_changed():
         _items_web_window.refresh_live_screen()
     except Exception as e:
         print(f"[Ankimon] notify_stats_changed failed: {e}")
-
 
 
 # The standalone Ankidex (Pokédex V2) SPA window (F16): its own QDialog +
