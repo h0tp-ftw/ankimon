@@ -12,6 +12,7 @@ import types
 import unittest
 from collections import defaultdict
 from pathlib import Path
+from unittest.mock import patch
 
 _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
@@ -33,7 +34,6 @@ for _pkg in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
 
 from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 from Ankimon.poke_engine import constants, find_state_instructions
-from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.data import all_move_json
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
@@ -66,7 +66,6 @@ def _make_state(
     opponent_ability="runaway",
     opponent_item=None,
 ):
-    ShowdownConfig.damage_calc_type = "average"
     return State(
         Side(
             _make_pokemon(
@@ -98,6 +97,25 @@ def _make_state(
         None,
         False,
     )
+
+
+def _battler(name, pokemon_types, hp=150, status=None):
+    def as_engine():
+        value = _make_pokemon(name, pokemon_types)
+        value.volatile_status = mon.volatile_status.copy()
+        value.hp = hp
+        value.status = status
+        return value
+
+    mon = types.SimpleNamespace(
+        name=name,
+        level=50,
+        volatile_status=set(),
+        attacks=["curse", "splash"],
+        stats={},
+        to_poke_engine_Pokemon=as_engine,
+    )
+    return mon
 
 
 def _run_turn(state, user_move, opponent_move):
@@ -148,6 +166,183 @@ class TestCurseTargeting(unittest.TestCase):
         self.assertEqual(state.user.active.attack_boost, 0)
         self.assertEqual(state.user.active.defense_boost, 0)
         self.assertEqual(state.user.active.speed_boost, 0)
+
+    def test_ghost_curse_cost_once_and_damage_each_turn(self):
+        state = _make_state(["grass", "ghost"], ["water"])
+        user, foe = state.user.active, state.opponent.active
+        user.hp = user.maxhp = 135
+        foe.hp = foe.maxhp = 95
+        for move, expected in (("curse", 72), ("curse", 49), ("splash", 26)):
+            _run_turn(state, move, "splash")
+            self.assertEqual((user.hp, foe.hp), (68, expected))
+            self.assertIn("curse", foe.volatile_status)
+
+    def test_wild_ghost_can_faint_from_curse_and_damage_cannot_overkill(self):
+        state = _make_state(["water"], ["ghost"])
+        state.opponent.active.hp = 12
+        state.user.active.hp = 10
+        _run_turn(state, "splash", "curse")
+        self.assertEqual((state.user.active.hp, state.opponent.active.hp), (0, 0))
+        self.assertIn("curse", state.user.active.volatile_status)
+
+    def test_blocked_ghost_curse_costs_nothing(self):
+        for status in ("fly", "dig", "phantomforce"):
+            with self.subTest(status=status):
+                state = _make_state(["ghost"], ["water"])
+                state.opponent.active.volatile_status.add(status)
+                _run_turn(state, "curse", "splash")
+                self.assertNotIn("curse", state.opponent.active.volatile_status)
+                self.assertEqual(state.user.active.hp, 150)
+        state = _make_state(["ghost"], ["water"])
+        state.user.active.volatile_status.add(constants.TAUNT)
+        _run_turn(state, "curse", "splash")
+        self.assertNotIn("curse", state.opponent.active.volatile_status)
+        self.assertEqual(state.user.active.hp, 150)
+
+    def test_status_immunity_only_blocks_opposing_curse(self):
+        for ability, foe_ability in (
+            ("runaway", "goodasgold"),
+            ("prankster", "runaway"),
+        ):
+            with self.subTest(ability=ability, foe_ability=foe_ability):
+                state = _make_state(
+                    ["normal"],
+                    ["dark"],
+                    user_ability=ability,
+                    opponent_ability=foe_ability,
+                )
+                _run_turn(state, "curse", "splash")
+                user = state.user.active
+                self.assertEqual(
+                    (user.attack_boost, user.defense_boost, user.speed_boost),
+                    (1, 1, -1),
+                )
+                user.types = ["ghost"]
+                _run_turn(state, "curse", "splash")
+                self.assertEqual(user.hp, 150)
+                self.assertNotIn("curse", state.opponent.active.volatile_status)
+
+    def test_curse_bypasses_substitute_but_magic_guard_prevents_damage(self):
+        state = _make_state(["ghost"], ["normal"], opponent_ability="magicguard")
+        state.opponent.active.volatile_status.add(constants.SUBSTITUTE)
+        _run_turn(state, "curse", "splash")
+        self.assertEqual(state.user.active.hp, 75)
+        self.assertIn("curse", state.opponent.active.volatile_status)
+        self.assertEqual(state.opponent.active.hp, 150)
+        state.user.active.ability = "neutralizinggas"
+        _run_turn(state, "splash", "splash")
+        self.assertEqual(state.opponent.active.hp, 113)
+        state.opponent.active.item = "abilityshield"
+        _run_turn(state, "splash", "splash")
+        self.assertEqual(state.opponent.active.hp, 113)
+
+    def test_curse_cost_and_damage_follow_only_the_acting_branch(self):
+        state = _make_state(["ghost"], ["normal"])
+        state.user.active.status = constants.PARALYZED
+        mutator = StateMutator(state)
+        outcomes = get_all_state_instructions(mutator, "curse", "splash")
+        observed = set()
+        for outcome in outcomes:
+            self.assertEqual(
+                (state.user.active.hp, state.opponent.active.hp), (150, 150)
+            )
+            self.assertNotIn("curse", state.opponent.active.volatile_status)
+            mutator.apply(outcome.instructions)
+            observed.add((state.user.active.hp, state.opponent.active.hp))
+            mutator.reverse(outcome.instructions)
+        self.assertEqual(observed, {(150, 150), (75, 113)})
+
+    def test_curse_damage_uses_hp_left_after_review_scaled_poison(self):
+        for hp, multiplier, expected in (
+            (10, 0.5, [5, 5]),
+            (40, 0.5, [9, 31]),
+            (40, 2, [36, 4]),
+            (100, 0.5, [9, 37]),
+        ):
+            with (
+                self.subTest(hp=hp, multiplier=multiplier),
+                patch.object(
+                    bridge, "settings_obj", {"battle.review_based_damage": True}
+                ),
+                patch.object(
+                    bridge,
+                    "ankimon_tracker_obj",
+                    types.SimpleNamespace(multiplier=multiplier),
+                ),
+            ):
+                player = _battler("gengar", ["ghost"])
+                wild = _battler("snorlax", ["normal"], hp, constants.POISON)
+                info = bridge.simulate_battle_with_poke_engine(
+                    player, wild, "curse", "splash", 1, None
+                )[0]
+                damage = [
+                    action[2]
+                    for action in info["instructions"]
+                    if action[:2] == [constants.DAMAGE, constants.OPPONENT]
+                ]
+                self.assertEqual(damage, expected)
+                self.assertEqual(wild.hp, hp - sum(expected))
+
+    def test_curse_is_independent_of_review_multiplier_and_ends_with_encounter(self):
+        player = _battler("gengar", ["ghost"])
+        wild = _battler("duskull", ["ghost"])
+        with (
+            patch.object(bridge, "settings_obj", {"battle.review_based_damage": True}),
+            patch.object(
+                bridge, "ankimon_tracker_obj", types.SimpleNamespace(multiplier=2)
+            ),
+        ):
+
+            def play(move, previous=None):
+                return bridge.simulate_battle_with_poke_engine(
+                    player, wild, move, move, int(previous is None), previous
+                )[1]
+
+            turn = play("curse")
+            self.assertEqual((player.hp, wild.hp), (38, 38))
+            play("splash", turn)
+            self.assertEqual((player.hp, wild.hp), (1, 1))
+            play("splash")
+            self.assertEqual((player.hp, wild.hp), (150, 150))
+
+    def test_self_drops_bypass_stat_protection_only_for_curse(self):
+        for ability, item in (
+            ("clearbody", None),
+            ("whitesmoke", None),
+            ("fullmetalbody", None),
+            ("runaway", "clearamulet"),
+        ):
+            with self.subTest(ability=ability, item=item):
+                state = _make_state(
+                    ["rock"], ["water"], user_ability=ability, user_item=item
+                )
+                _run_turn(state, "curse", "growl")
+                user = state.user.active
+                self.assertEqual(
+                    (user.attack_boost, user.defense_boost, user.speed_boost),
+                    (1, 1, -1),
+                )
+                user.speed_boost = -6
+                _run_turn(state, "curse", "splash")
+                self.assertEqual(user.speed_boost, -6)
+
+    def test_curse_still_respects_white_herb_and_contrary(self):
+        state = _make_state(
+            ["water"], ["rock"], opponent_ability="clearbody", opponent_item="whiteherb"
+        )
+        _run_turn(state, "splash", "curse")
+        self.assertEqual(state.opponent.active.speed_boost, 0)
+        state = _make_state(
+            ["water"],
+            ["rock"],
+            opponent_ability="contrary",
+            opponent_item="clearamulet",
+        )
+        _run_turn(state, "splash", "curse")
+        wild = state.opponent.active
+        self.assertEqual(
+            (wild.attack_boost, wild.defense_boost, wild.speed_boost), (-1, -1, 1)
+        )
 
     def test_curse_move_json_is_not_mutated(self):
         _run_turn(_make_state(["normal"], ["normal"]), "curse", "splash")
