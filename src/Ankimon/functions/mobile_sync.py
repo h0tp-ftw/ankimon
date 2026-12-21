@@ -581,6 +581,7 @@ def _heal_to_full(p) -> None:
         p.reset_bonuses()
     except Exception:
         pass
+    p.volatile_status = set()
 
 
 def detect_mobile_reviews(
@@ -760,6 +761,7 @@ def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> 
                     p_clone.reset_bonuses()
                 except Exception:
                     pass
+        p_clone.volatile_status = set()
         return p_clone
 
     if not clones and main_pokemon_fallback is not None:
@@ -1514,6 +1516,7 @@ def _run_mobile_battles_impl(
                                 pkmn.reset_bonuses()
                             except Exception:
                                 pass
+                        pkmn.volatile_status = set()
                         selected_override = pkmn
                 except Exception:
                     pass
@@ -1581,10 +1584,33 @@ def _run_mobile_battles_impl(
 
             from ..move_names import format_move_name
 
+            recharging = (
+                battle_info.get("recharging")
+                if isinstance(battle_info, dict)
+                else None
+            )
+            if not isinstance(recharging, dict):
+                header = (
+                    battle_info.get("battle_header")
+                    if isinstance(battle_info, dict)
+                    else None
+                )
+                recharging = (
+                    header.get("recharging") if isinstance(header, dict) else None
+                )
+            if not isinstance(recharging, dict):
+                recharging = {}
+
             turns_log.append(
                 {
-                    "user_attack": format_move_name(user_attack),
-                    "enemy_attack": format_move_name(enemy_attack),
+                    "user_attack": (
+                        "" if recharging.get("user") else format_move_name(user_attack)
+                    ),
+                    "enemy_attack": (
+                        ""
+                        if recharging.get("opponent")
+                        else format_move_name(enemy_attack)
+                    ),
                     "comp_hp_pct": int((comp_hp_after * 100) / companion_max_hp),
                     "enemy_hp_pct": int((enemy_hp_after * 100) / enemy_max_hp),
                 }

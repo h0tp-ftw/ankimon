@@ -910,8 +910,17 @@ def process_battle_data(
                 message_parts.append(outcome_msg)
             end_of_turn_lines.append(after)
 
+        recharging = battle_info.get("recharging")
+        if not isinstance(recharging, dict):
+            header = battle_info.get("battle_header")
+            recharging = header.get("recharging") if isinstance(header, dict) else None
+        if not isinstance(recharging, dict):
+            recharging = {}
+
         # 2. Enemy attack section
-        if enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
+        if recharging.get(constants.OPPONENT):
+            stated_status_sides.add(constants.OPPONENT)
+        elif enemy_attack and enemy_attack != constants.DO_NOTHING_MOVE:
             attack_section(
                 constants.OPPONENT,
                 enemy_pokemon,
@@ -923,7 +932,9 @@ def process_battle_data(
             )
 
         # 3. User attack section
-        if user_attack and user_attack != constants.DO_NOTHING_MOVE:
+        if recharging.get(constants.USER):
+            stated_status_sides.add(constants.USER)
+        elif user_attack and user_attack != constants.DO_NOTHING_MOVE:
             # "fainted" gets no status line, for the same reason
             # _process_battle_effects excludes it: there is no status_fainted_* /
             # pokemon_is_fainted key, so it fell through to the generic

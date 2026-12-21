@@ -535,7 +535,8 @@ def _on_hit_item_triggers(mutator, instruction_set, defender, boosts, first_adde
 # reactions in battle_abilities (Water Compaction, Innards Out, ...).
 # Version 11 applies Me First's boost to the attack it copied.
 # Version 12 marks unfrozen damaging hits for recharge moves.
-_DAMAGE_WRAPPER_VERSION = 12
+# Version 13 substitutes DO_NOTHING_MOVE for recharging sides in get_all_state_instructions.
+_DAMAGE_WRAPPER_VERSION = 13
 
 
 def _damage_wrapper_version(fn):
@@ -1808,152 +1809,194 @@ def _recharge_volatile_for(pokemon):
     return None
 
 
+def _is_live_recharging(pokemon):
+    """Whether ``pokemon`` is alive and currently forced to spend this turn recharging."""
+    return getattr(pokemon, "hp", 0) > 0 and _recharge_volatile_for(pokemon) is not None
+
+
+def _substitute_recharge_moves(state, user_move_string, opponent_move_string):
+    """Replace a live recharging side's move with DO_NOTHING_MOVE (preserving switches)."""
+    switch_prefix = constants.SWITCH_STRING + " "
+    if not user_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.user.active
+    ):
+        user_move_string = constants.DO_NOTHING_MOVE
+    if not opponent_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.opponent.active
+    ):
+        opponent_move_string = constants.DO_NOTHING_MOVE
+    return user_move_string, opponent_move_string
+
+
 def _install_recharge_moves():
     """Enforce the mandatory recharge turn for Giga Impact and peers."""
     from functools import wraps
 
     from ..poke_engine import find_state_instructions
 
-    resolve_move = find_state_instructions.get_state_instructions_from_move
-    if getattr(resolve_move, "_ankimon_recharge_moves", False):
-        return
-
     recharge_ids = _recharge_move_ids()
+    resolve_move = find_state_instructions.get_state_instructions_from_move
+    if not getattr(resolve_move, "_ankimon_recharge_moves", False):
 
-    @wraps(resolve_move)
-    def resolve_with_recharge(
-        mutator,
-        attacking_move,
-        defending_move,
-        attacker,
-        defender,
-        first_move,
-        instructions,
-    ):
-        if constants.SWITCH_STRING in attacking_move:
-            return resolve_move(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
+        @wraps(resolve_move)
+        def resolve_with_recharge(
+            mutator,
+            attacking_move,
+            defending_move,
+            attacker,
+            defender,
+            first_move,
+            instructions,
+        ):
+            if constants.SWITCH_STRING in attacking_move:
+                return resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
 
-        move_id = attacking_move.get(constants.ID)
-        mutator.apply(instructions.instructions)
-        try:
-            active_attacker = mutator.get_side(attacker).active
-            recharge_vol = _recharge_volatile_for(active_attacker)
-            attacker_hp = active_attacker.hp
-            has_flinch = constants.FLINCH in active_attacker.volatile_status
-        finally:
-            mutator.reverse(instructions.instructions)
+            move_id = attacking_move.get(constants.ID)
+            mutator.apply(instructions.instructions)
+            try:
+                active_attacker = mutator.get_side(attacker).active
+                recharge_vol = _recharge_volatile_for(active_attacker)
+                attacker_hp = active_attacker.hp
+                has_flinch = constants.FLINCH in active_attacker.volatile_status
+            finally:
+                mutator.reverse(instructions.instructions)
 
-        # Case A: Attacker is already recharging. Skip its attack and clear the volatile.
-        if recharge_vol is not None:
-            if attacker_hp <= 0:
-                return [instructions]
-            instructions.frozen = False
-            clear = (constants.MUTATOR_REMOVE_VOLATILE_STATUS, attacker, recharge_vol)
-            if clear not in instructions.instructions:
-                instructions.add_instruction(clear)
-            # Clear flinch directly without invoking get_instructions_from_flinched
-            # so Steadfast does not grant a Speed boost on a recharge turn.
-            if has_flinch:
-                clear_flinch = (
+            # Case A: Attacker is already recharging. Skip its attack and clear the volatile.
+            if recharge_vol is not None:
+                if attacker_hp <= 0:
+                    return [instructions]
+                instructions.frozen = False
+                clear = (
                     constants.MUTATOR_REMOVE_VOLATILE_STATUS,
                     attacker,
-                    constants.FLINCH,
+                    recharge_vol,
                 )
-                if clear_flinch not in instructions.instructions:
-                    instructions.add_instruction(clear_flinch)
-            return [instructions]
+                if clear not in instructions.instructions:
+                    instructions.add_instruction(clear)
+                # Clear flinch directly without invoking get_instructions_from_flinched
+                # so Steadfast does not grant a Speed boost on a recharge turn.
+                if has_flinch:
+                    clear_flinch = (
+                        constants.MUTATOR_REMOVE_VOLATILE_STATUS,
+                        attacker,
+                        constants.FLINCH,
+                    )
+                    if clear_flinch not in instructions.instructions:
+                        instructions.add_instruction(clear_flinch)
+                return [instructions]
 
-        # Phased out before acting; neither attack nor recharge occurs.
-        if not first_move and constants.DRAG in defending_move.get(constants.FLAGS, {}):
-            return resolve_move(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
+            # Phased out before acting; neither attack nor recharge occurs.
+            if not first_move and constants.DRAG in defending_move.get(
+                constants.FLAGS, {}
+            ):
+                return resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
 
-        # Case B: Attacker used a recharge move. Arm the per-call damage-hit marker
-        # so only genuine unfrozen damaging strikes trigger recharge.
-        if move_id not in recharge_ids:
-            return resolve_move(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
+            # Case B: Attacker used a recharge move. Arm the per-call damage-hit marker
+            # so only genuine unfrozen damaging strikes trigger recharge.
+            if move_id not in recharge_ids:
+                return resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
 
-        before_len = len(instructions.instructions)
-        apply_map = getattr(mutator, "apply_instructions", None)
-        reverse_map = getattr(mutator, "reverse_instructions", None)
-        armed = isinstance(apply_map, dict) and isinstance(reverse_map, dict)
-        prev_apply = apply_map.get(_RECHARGE_HIT) if armed else None
-        prev_reverse = reverse_map.get(_RECHARGE_HIT) if armed else None
-        had_apply = armed and _RECHARGE_HIT in apply_map
-        had_reverse = armed and _RECHARGE_HIT in reverse_map
-        if armed:
-            apply_map[_RECHARGE_HIT] = _no_state_change
-            reverse_map[_RECHARGE_HIT] = _no_state_change
-        try:
-            outcomes = resolve_move(
-                mutator,
-                attacking_move,
-                defending_move,
-                attacker,
-                defender,
-                first_move,
-                instructions,
-            )
-        finally:
+            before_len = len(instructions.instructions)
+            apply_map = getattr(mutator, "apply_instructions", None)
+            reverse_map = getattr(mutator, "reverse_instructions", None)
+            armed = isinstance(apply_map, dict) and isinstance(reverse_map, dict)
+            prev_apply = apply_map.get(_RECHARGE_HIT) if armed else None
+            prev_reverse = reverse_map.get(_RECHARGE_HIT) if armed else None
+            had_apply = armed and _RECHARGE_HIT in apply_map
+            had_reverse = armed and _RECHARGE_HIT in reverse_map
             if armed:
-                if had_apply:
-                    apply_map[_RECHARGE_HIT] = prev_apply
-                else:
-                    apply_map.pop(_RECHARGE_HIT, None)
-                if had_reverse:
-                    reverse_map[_RECHARGE_HIT] = prev_reverse
-                else:
-                    reverse_map.pop(_RECHARGE_HIT, None)
-
-        recharge_marker = _RECHARGE_HIT_MARKERS[attacker]
-        apply_recharge = (
-            constants.MUTATOR_APPLY_VOLATILE_STATUS,
-            attacker,
-            move_id,
-        )
-        for outcome in outcomes:
-            hit = recharge_marker in outcome.instructions[before_len:]
-            if any(instr[0] == _RECHARGE_HIT for instr in outcome.instructions):
-                outcome.instructions = [
-                    instr for instr in outcome.instructions if instr[0] != _RECHARGE_HIT
-                ]
-            if not hit or apply_recharge in outcome.instructions:
-                continue
-            mutator.apply(outcome.instructions)
+                apply_map[_RECHARGE_HIT] = _no_state_change
+                reverse_map[_RECHARGE_HIT] = _no_state_change
             try:
-                still_alive = mutator.get_side(attacker).active.hp > 0
+                outcomes = resolve_move(
+                    mutator,
+                    attacking_move,
+                    defending_move,
+                    attacker,
+                    defender,
+                    first_move,
+                    instructions,
+                )
             finally:
-                mutator.reverse(outcome.instructions)
-            if still_alive:
-                outcome.add_instruction(apply_recharge)
+                if armed:
+                    if had_apply:
+                        apply_map[_RECHARGE_HIT] = prev_apply
+                    else:
+                        apply_map.pop(_RECHARGE_HIT, None)
+                    if had_reverse:
+                        reverse_map[_RECHARGE_HIT] = prev_reverse
+                    else:
+                        reverse_map.pop(_RECHARGE_HIT, None)
 
-        return outcomes
+            recharge_marker = _RECHARGE_HIT_MARKERS[attacker]
+            apply_recharge = (
+                constants.MUTATOR_APPLY_VOLATILE_STATUS,
+                attacker,
+                move_id,
+            )
+            for outcome in outcomes:
+                hit = recharge_marker in outcome.instructions[before_len:]
+                if any(instr[0] == _RECHARGE_HIT for instr in outcome.instructions):
+                    outcome.instructions = [
+                        instr
+                        for instr in outcome.instructions
+                        if instr[0] != _RECHARGE_HIT
+                    ]
+                if not hit or apply_recharge in outcome.instructions:
+                    continue
+                mutator.apply(outcome.instructions)
+                try:
+                    still_alive = mutator.get_side(attacker).active.hp > 0
+                finally:
+                    mutator.reverse(outcome.instructions)
+                if still_alive:
+                    outcome.add_instruction(apply_recharge)
 
-    resolve_with_recharge._ankimon_recharge_moves = True
-    find_state_instructions.get_state_instructions_from_move = resolve_with_recharge
+            return outcomes
+
+        resolve_with_recharge._ankimon_recharge_moves = True
+        find_state_instructions.get_state_instructions_from_move = resolve_with_recharge
+
+    get_all = find_state_instructions.get_all_state_instructions
+    if not getattr(get_all, "_ankimon_recharge_moves", False):
+
+        @wraps(get_all)
+        def get_all_with_recharge(mutator, user_move_string, opponent_move_string):
+            user_move_string, opponent_move_string = _substitute_recharge_moves(
+                mutator.state, user_move_string, opponent_move_string
+            )
+            return get_all(mutator, user_move_string, opponent_move_string)
+
+        get_all_with_recharge._ankimon_recharge_moves = True
+        find_state_instructions.get_all_state_instructions = get_all_with_recharge
+
+    globals()["get_all_state_instructions"] = (
+        find_state_instructions.get_all_state_instructions
+    )
 
 
 _apply_engine_patch(_install_ohko_reversal_flail_logic)
@@ -2068,9 +2111,21 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
+        recharge_ids = _recharge_move_ids()
+        player.volatile_status = {
+            vs
+            for vs in player.volatile_status
+            if vs not in recharge_ids and vs != _MUST_RECHARGE
+        }
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
         if state is not None:
             wild.volatile_status.clear()
+        else:
+            wild.volatile_status = {
+                vs
+                for vs in wild.volatile_status
+                if vs not in recharge_ids and vs != _MUST_RECHARGE
+            }
         state = _AnkimonEngineState(
             reset_side(player), reset_side(wild), None, None, False
         )
@@ -2595,6 +2650,11 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
     """
     from ..poke_engine import find_state_instructions as engine
 
+    user_move_string, opponent_move_string = _substitute_recharge_moves(
+        mutator.state, user_move_string, opponent_move_string
+    )
+    if _is_live_recharging(mutator.state.user.active):
+        user_move = engine.lookup_move(constants.DO_NOTHING_MOVE)
     opponent_move = engine.lookup_move(opponent_move_string)
     bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
     instructions = engine.TransposeInstruction(1.0, [], False)
@@ -2808,18 +2868,34 @@ def simulate_battle_with_poke_engine(
             main_move_normalized = normalize_name(main_move)
             enemy_move_normalized = normalize_name(enemy_move)
 
+        user_recharging = _is_live_recharging(state.user.active)
+        opponent_recharging = _is_live_recharging(state.opponent.active)
+        recharging = {
+            constants.USER: user_recharging,
+            constants.OPPONENT: opponent_recharging,
+        }
+        battle_header["recharging"] = dict(recharging)
+
         # Get all possible outcomes
         mutator.block_player_ohko = review_blocks_ohko(review_grade)
         # After the Splash override above: a move swapped out is never used.
         tracking = (
             track_move is not None
+            and not user_recharging
             and normalize_name(track_move) == main_move_normalized
         )
         if tracking:
             _track_user_move(mutator, main_move_normalized)
         _track_move_outcomes(mutator)
-        me_first_copy = _resolve_me_first_move(
-            state, main_move_normalized, enemy_move_normalized, me_first_copy_source
+        me_first_copy = (
+            None
+            if user_recharging
+            else _resolve_me_first_move(
+                state,
+                main_move_normalized,
+                enemy_move_normalized,
+                me_first_copy_source,
+            )
         )
         # Record the attack that ran for successive-hit power and lock-in.
         # Keep the selection separate for announcements and evolution counters.
@@ -2830,7 +2906,7 @@ def simulate_battle_with_poke_engine(
             constants.OPPONENT: enemy_move_normalized,
         }
         for side, move_id in turn_moves.items():
-            if move_id in ramping_moves.RAMPING_MOVES:
+            if move_id in ramping_moves.RAMPING_MOVES and not recharging[side]:
                 _track_move(mutator, side, move_id)
         if me_first_copy is None:
             transpose_instructions = get_all_state_instructions(
@@ -2989,6 +3065,7 @@ def simulate_battle_with_poke_engine(
 
         battle_info = {
             "battle_header": battle_header,
+            "recharging": dict(recharging),
             "instructions": battle_effects,
             # The player's move as actually resolved (Splash when the target was
             # already down), and, when it was tracked, whether it was used this

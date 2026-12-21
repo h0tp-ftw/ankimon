@@ -884,6 +884,518 @@ class TestRechargeMoves(unittest.TestCase):
         after = find_state_instructions.get_state_instructions_from_move
         self.assertIs(before, after)
 
+    def test_install_recharge_moves_wraps_get_all_state_instructions_idempotently(self):
+        before = find_state_instructions.get_all_state_instructions
+        self.assertTrue(getattr(before, "_ankimon_recharge_moves", False))
+        self.assertIs(hook.get_all_state_instructions, before)
+        hook._install_recharge_moves()
+        self.assertIs(find_state_instructions.get_all_state_instructions, before)
+        self.assertIs(hook.get_all_state_instructions, before)
+
+    def test_heal_to_full_and_prepare_battle_state_clear_recharge_volatiles(self):
+        from Ankimon.functions import mobile_sync
+
+        clone = _DummyPokemon("Snorlax", max_hp=500, hp=120, individual_id=1)
+        clone.volatile_status = {"gigaimpact", "confusion"}
+        mobile_sync._heal_to_full(clone)
+        self.assertEqual(clone.hp, 500)
+        self.assertEqual(clone.current_hp, 500)
+        self.assertEqual(clone.volatile_status, set())
+
+        # Direct prepare_battle_state(state=None, reset=1) must strip recharge volatiles
+        # from both sides even when no previous engine state object is passed.
+        player = _DummyPokemon("Snorlax", max_hp=500, hp=500, individual_id=1)
+        player.volatile_status = {"gigaimpact", "mustrecharge"}
+        enemy = _DummyPokemon("Blissey", max_hp=500, hp=500, individual_id=2)
+        enemy.volatile_status = {"hyperbeam"}
+        fresh_state = hook.prepare_battle_state(player, enemy, None, 1)
+        self.assertEqual(fresh_state.user.active.volatile_status, set())
+        self.assertEqual(fresh_state.opponent.active.volatile_status, set())
+
+        # Desktop fallback clone inside load_active_team_clones must also drop stale volatiles.
+        desktop_main = _DummyPokemon("Snorlax", max_hp=500, hp=200, individual_id=1)
+        desktop_main.volatile_status = {"gigaimpact"}
+        clones = mobile_sync.load_active_team_clones(None, None, desktop_main)
+        self.assertEqual(len(clones), 1)
+        self.assertEqual(clones[0].volatile_status, set())
+
+    def test_sequential_mobile_encounters_do_not_leak_recharge_or_drift_xp(self):
+        from Ankimon.functions import mobile_sync
+
+        # Encounter 1: Snorlax KOs fragile wild Pokemon 1 with Giga Impact.
+        def _make_weak_enemy(ident):
+            return _DummyPokemon(
+                "Caterpie",
+                level=5,
+                max_hp=20,
+                hp=20,
+                stats={"hp": 20, "atk": 20, "def": 20, "spa": 20, "spd": 20, "spe": 20},
+                attacks=["tackle"],
+                individual_id=ident,
+            )
+
+        reused = _DummyPokemon(
+            "Snorlax",
+            level=50,
+            max_hp=500,
+            hp=500,
+            stats={"hp": 500, "atk": 160, "def": 100, "spa": 100, "spd": 100, "spe": 120},
+            attacks=["gigaimpact"],
+            individual_id=1,
+        )
+        fresh = _DummyPokemon(
+            "Snorlax",
+            level=50,
+            max_hp=500,
+            hp=500,
+            stats={"hp": 500, "atk": 160, "def": 100, "spa": 100, "spd": 100, "spe": 120},
+            attacks=["gigaimpact"],
+            individual_id=1,
+        )
+        real_choices = random.choices
+
+        def pick_hitting(seq, weights=None, k=1):
+            for item in seq:
+                if any(
+                    i[0] == constants.MUTATOR_DAMAGE
+                    and i[1] == constants.OPPONENT
+                    and i[2] > 0
+                    for i in item.instructions
+                ):
+                    return [item]
+            return real_choices(seq, weights=weights, k=k)
+
+        with patch.object(random, "choices", side_effect=pick_hitting):
+            res1 = hook.simulate_battle_with_poke_engine(
+                reused, _make_weak_enemy(10), "gigaimpact", "splash", 1, None
+            )
+            self.assertIsNotNone(res1)
+            self.assertIn("gigaimpact", reused.volatile_status)
+
+            # Between encounters, mobile_sync calls _heal_to_full on the reused clone
+            # and starts the next encounter with engine_state=None, mutator_full_reset=1.
+            mobile_sync._heal_to_full(reused)
+            res2_reused = hook.simulate_battle_with_poke_engine(
+                reused, _make_weak_enemy(11), "gigaimpact", "tackle", 1, None
+            )
+            res2_fresh = hook.simulate_battle_with_poke_engine(
+                fresh, _make_weak_enemy(11), "gigaimpact", "tackle", 1, None
+            )
+
+        _, _, dmg_to_reused, dmg_by_reused, _, _ = res2_reused
+        _, _, dmg_to_fresh, dmg_by_fresh, _, _ = res2_fresh
+        self.assertGreater(dmg_by_reused, 0)
+        self.assertEqual(dmg_by_reused, dmg_by_fresh)
+        self.assertEqual(dmg_to_reused, dmg_to_fresh)
+
+    def test_mobile_replay_turns_log_omits_recharging_move_name(self):
+        from Ankimon.functions import mobile_sync
+
+        snorlax = _DummyPokemon(
+            "Snorlax",
+            level=50,
+            max_hp=1000,
+            hp=1000,
+            stats={"hp": 1000, "atk": 140, "def": 100, "spa": 100, "spd": 100, "spe": 120},
+            attacks=["gigaimpact"],
+            individual_id="comp-1",
+        )
+        snorlax.id = 143
+        snorlax.type = ["Normal"]
+        snorlax.shiny = False
+        snorlax.gender = "M"
+        snorlax.base_stats = {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}
+        snorlax.ev = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+        snorlax.iv = {"hp": 15, "atk": 15, "def": 15, "spa": 15, "spd": 15, "spe": 15}
+        snorlax.growth_rate = "slow"
+        snorlax.base_experience = 189
+        snorlax.ev_yield = {"hp": 2}
+        snorlax.tier = "Normal"
+
+        class _FakeCursor:
+            def __init__(self, row):
+                self._row = row
+
+            def fetchone(self):
+                return self._row
+
+            def fetchall(self):
+                return []
+
+        class _FakeDB:
+            def execute(self, sql, *args):
+                if "COUNT(*)" in sql:
+                    return _FakeCursor((0,))
+                return _FakeCursor(None)
+
+            def get_team(self):
+                return []
+
+            def identity_token(self):
+                return ("tok",)
+
+        class _FakeSettings:
+            def get(self, key, default=None):
+                if key == "battle.cards_per_round":
+                    return 1
+                return default
+
+        enc_data = {
+            "name": "Blissey",
+            "id": 242,
+            "level": 50,
+            "ability": "immunity",
+            "type": ["Normal"],
+            "base_stats": {"hp": 255, "atk": 10, "def": 10, "spa": 75, "spd": 135, "spe": 55},
+            "attacks": ["tackle"],
+            "base_experience": 255,
+            "growth_rate": "fast",
+            "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
+            "iv": {"hp": 31, "atk": 31, "def": 31, "spa": 31, "spd": 31, "spe": 31},
+            "gender": "F",
+            "battle_status": "fighting",
+            "battle_stats": {},
+            "tier": "Normal",
+            "ev_yield": {"hp": 3},
+            "shiny": False,
+            "nature": "bold",
+        }
+        reviews = [
+            {"id": 1, "revlog_id": 101, "card_id": 1, "ease": 3, "review_time": 1000, "review_type": 1, "queued_at": 1, "resolved": 0},
+            {"id": 2, "revlog_id": 102, "card_id": 2, "ease": 3, "review_time": 1000, "review_type": 1, "queued_at": 2, "resolved": 0},
+        ]
+        real_choices = random.choices
+
+        def pick_hitting(seq, weights=None, k=1):
+            for item in seq:
+                if any(
+                    i[0] == constants.MUTATOR_DAMAGE
+                    and i[1] == constants.OPPONENT
+                    and i[2] > 0
+                    for i in item.instructions
+                ):
+                    return [item]
+            return real_choices(seq, weights=weights, k=k)
+
+        fake_enemy = _DummyPokemon(
+            "Blissey",
+            level=50,
+            max_hp=2000,
+            hp=2000,
+            stats={"hp": 2000, "atk": 20, "def": 100, "spa": 20, "spd": 100, "spe": 50},
+            attacks=["tackle"],
+            individual_id="enemy-1",
+        )
+        fake_enemy.id = 242
+        fake_enemy.shiny = False
+        fake_enemy.tier = "Normal"
+        fake_enemy.gender = "F"
+        fake_enemy.ev_yield = {"hp": 3}
+        fake_enemy.base_experience = 255
+        fake_pokemon_obj_mod = types.ModuleType("Ankimon.pyobj.pokemon_obj")
+        fake_pokemon_obj_mod.PokemonObject = lambda **_kw: fake_enemy
+        fake_utils_mod = types.ModuleType("Ankimon.utils")
+        fake_utils_mod.load_collected_pokemon_ids = lambda: set()
+        fake_business_mod = types.ModuleType("Ankimon.business")
+        fake_business_mod.calc_experience = lambda *_a, **_kw: 50
+        fake_sprite_mod = types.ModuleType("Ankimon.functions.sprite_functions")
+        fake_sprite_mod.get_relative_sprite_path = lambda *_a, **_kw: "sprite.png"
+        fake_move_names_mod = types.ModuleType("Ankimon.move_names")
+        fake_move_names_mod.format_move_name = lambda m: "Giga Impact" if hook.normalize_name(m) == "gigaimpact" else str(m).title()
+        fake_move_names_mod.normalize_move_id = lambda m: hook.normalize_name(m)
+        fake_move_names_mod._current_lang_code = lambda: "en"
+        fake_cond_evo_mod = types.ModuleType("Ankimon.functions.condition_evolutions")
+        fake_cond_evo_mod.tracked_move = lambda *_a, **_kw: None
+        fake_cond_evo_mod.counts_as_use = lambda *_a, **_kw: None
+        fake_dex_mod = types.ModuleType("Ankimon.functions.pokedex_functions")
+        fake_dex_mod._load_moves_cache = lambda: {}
+
+        temp_mods = {
+            "Ankimon.pyobj.pokemon_obj": fake_pokemon_obj_mod,
+            "Ankimon.utils": fake_utils_mod,
+            "Ankimon.business": fake_business_mod,
+            "Ankimon.functions.sprite_functions": fake_sprite_mod,
+            "Ankimon.move_names": fake_move_names_mod,
+            "Ankimon.functions.condition_evolutions": fake_cond_evo_mod,
+            "Ankimon.functions.pokedex_functions": fake_dex_mod,
+        }
+        saved = {k: sys.modules.get(k, _MISSING) for k in temp_mods}
+        sys.modules.update(temp_mods)
+        try:
+            with patch.object(mobile_sync, "_generate_encounter", return_value=enc_data), \
+                 patch.object(mobile_sync, "load_active_team_clones", return_value=[snorlax]), \
+                 patch.object(mobile_sync, "select_best_companion", return_value=snorlax), \
+                 patch.object(random, "choices", side_effect=pick_hitting):
+                out = mobile_sync._run_mobile_battles_impl(
+                    reviews=reviews,
+                    commit=False,
+                    db=_FakeDB(),
+                    settings_obj=_FakeSettings(),
+                    tracker=None,
+                    trainer_card=None,
+                    main_pokemon=snorlax,
+                    mode="next",
+                    day_cutoff=1,
+                )
+        finally:
+            for k, orig in saved.items():
+                if orig is _MISSING:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = orig
+
+        turns = out["result"]["turns"]
+        self.assertEqual(len(turns), 2)
+        self.assertEqual(turns[0]["user_attack"], "Giga Impact")
+        self.assertEqual(turns[1]["user_attack"], "")
+
+    def test_sucker_punch_focus_punch_avalanche_against_recharging_both_sides(self):
+        def _damage_to(outcomes, target_side):
+            damages = [
+                i[2]
+                for o in outcomes
+                for i in o.instructions
+                if i[0] == constants.MUTATOR_DAMAGE and i[1] == target_side
+            ]
+            return damages
+
+        for recharging_side in (constants.USER, constants.OPPONENT):
+            attacker_side = (
+                constants.OPPONENT if recharging_side == constants.USER else constants.USER
+            )
+
+            def _pair(recharging_vol=None):
+                a = _make_engine_pokemon(
+                    "machamp",
+                    maxhp=1000,
+                    hp=1000,
+                    stats={"atk": 140, "def": 100, "spa": 80, "spd": 100, "spe": 120},
+                )
+                b = _make_engine_pokemon(
+                    "snorlax",
+                    maxhp=2000,
+                    hp=2000,
+                    stats={"atk": 140, "def": 100, "spa": 80, "spd": 100, "spe": 50},
+                    volatile_status={recharging_vol} if recharging_vol else (),
+                )
+                return _make_state(b, a) if recharging_side == constants.USER else _make_state(a, b)
+
+            def _run(state, atk_move, def_move):
+                if recharging_side == constants.USER:
+                    return find_state_instructions.get_all_state_instructions(
+                        StateMutator(state), def_move, atk_move
+                    )
+                return find_state_instructions.get_all_state_instructions(
+                    StateMutator(state), atk_move, def_move
+                )
+
+            with self.subTest(recharging_side=recharging_side, move="suckerpunch"):
+                outcomes = _run(_pair("gigaimpact"), "suckerpunch", "gigaimpact")
+                self.assertEqual(_damage_to(outcomes, recharging_side), [])
+                # Non-recharging control: Sucker Punch hits active Tackle.
+                ctrl = _run(_pair(None), "suckerpunch", "tackle")
+                self.assertTrue(any(d > 0 for d in _damage_to(ctrl, recharging_side)))
+
+            with self.subTest(recharging_side=recharging_side, move="focuspunch"):
+                outcomes = _run(_pair("gigaimpact"), "focuspunch", "gigaimpact")
+                baseline = _run(_pair(None), "focuspunch", "splash")
+                dmg = _damage_to(outcomes, recharging_side)
+                base_dmg = _damage_to(baseline, recharging_side)
+                self.assertTrue(dmg and all(d > 0 for d in dmg))
+                self.assertEqual(sorted(dmg), sorted(base_dmg))
+                # Non-recharging control: Focus Punch fails (0 damage) vs Tackle.
+                ctrl = _run(_pair(None), "focuspunch", "tackle")
+                self.assertEqual(_damage_to(ctrl, recharging_side), [])
+
+            with self.subTest(recharging_side=recharging_side, move="avalanche"):
+                outcomes = _run(_pair("gigaimpact"), "avalanche", "gigaimpact")
+                baseline = _run(_pair(None), "avalanche", "splash")
+                doubled = _run(_pair(None), "avalanche", "tackle")
+                dmg = _damage_to(outcomes, recharging_side)
+                base_dmg = _damage_to(baseline, recharging_side)
+                doubled_dmg = _damage_to(doubled, recharging_side)
+                self.assertTrue(dmg)
+                self.assertEqual(sorted(dmg), sorted(base_dmg))
+                self.assertLess(max(dmg), max(doubled_dmg))
+
+        # Verify _all_state_instructions (Me First path) also treats recharging side as DO_NOTHING_MOVE.
+        recharging_user = _make_engine_pokemon(
+            "snorlax",
+            maxhp=2000,
+            hp=2000,
+            stats={"atk": 140, "def": 100, "spa": 80, "spd": 100, "spe": 50},
+            volatile_status={"gigaimpact"},
+        )
+        foe = _make_engine_pokemon(
+            "machamp",
+            maxhp=1000,
+            hp=1000,
+            stats={"atk": 140, "def": 100, "spa": 80, "spd": 100, "spe": 120},
+        )
+        mf_outcomes = hook._all_state_instructions(
+            StateMutator(_make_state(recharging_user, foe)),
+            "gigaimpact",
+            "suckerpunch",
+            dict(all_move_json["gigaimpact"]),
+        )
+        self.assertEqual(_damage_to(mf_outcomes, constants.USER), [])
+
+    def test_recharge_turn_battle_log_healthy_and_paralyzed(self):
+        en = _load_json_no_dupes(_lang_dir / "en_text.json")
+        translator = _DictTranslator(en)
+
+        for status in ("fighting", constants.PARALYZED):
+            with self.subTest(status=status):
+                player = _DummyPokemon(
+                    "Snorlax",
+                    max_hp=1000,
+                    hp=1000,
+                    stats={"hp": 1000, "atk": 140, "def": 100, "spa": 100, "spd": 100, "spe": 120},
+                    attacks=["gigaimpact"],
+                    individual_id=1,
+                )
+                player.battle_status = status
+                enemy = _DummyPokemon(
+                    "Blissey",
+                    max_hp=2000,
+                    hp=2000,
+                    stats={"hp": 2000, "atk": 20, "def": 100, "spa": 20, "spd": 100, "spe": 50},
+                    attacks=["splash"],
+                    individual_id=2,
+                )
+                s_recharge = _make_state(
+                    _make_engine_pokemon(
+                        "snorlax",
+                        maxhp=1000,
+                        hp=1000,
+                        status=None if status == "fighting" else status,
+                        volatile_status={"gigaimpact"},
+                    ),
+                    _make_engine_pokemon("blissey", maxhp=2000, hp=2000),
+                )
+                s_recharge._ankimon_main_individual_id = 1
+                s_recharge._ankimon_enemy_key = (enemy.name, enemy.individual_id)
+                s_recharge._ankimon_main_stats = dict(player.stats)
+                s_recharge._ankimon_equipped_item = player.held_item
+                s_recharge._ankimon_bench_items = {}
+                s_recharge._ankimon_booster_sides = set()
+
+                res = hook.simulate_battle_with_poke_engine(
+                    player, enemy, "gigaimpact", "splash", 0, s_recharge
+                )
+                self.assertIsNotNone(res)
+                info, state_after, dmg_to_player, dmg_to_enemy, _, changes = res
+                self.assertEqual(dmg_to_enemy, 0)
+                self.assertEqual(
+                    info["battle_header"]["recharging"],
+                    {constants.USER: True, constants.OPPONENT: False},
+                )
+                self.assertEqual(
+                    info["recharging"],
+                    {constants.USER: True, constants.OPPONENT: False},
+                )
+
+                log = battle_functions.process_battle_data(
+                    battle_info=info,
+                    multiplier=1.0,
+                    main_pokemon=player,
+                    enemy_pokemon=enemy,
+                    user_attack="gigaimpact",
+                    enemy_attack="splash",
+                    dmg_from_user_move=dmg_to_enemy,
+                    dmg_from_enemy_move=dmg_to_player,
+                    user_hp_after=state_after.user.active.hp,
+                    opponent_hp_after=state_after.opponent.active.hp,
+                    battle_status=status,
+                    pokemon_encounter=1,
+                    translator=translator,
+                    changes=changes,
+                    review_based_damage=False,
+                )
+                self.assertIn("Snorlax finishes recharging!", log)
+                self.assertNotIn("used Giga Impact", log)
+                self.assertNotIn("paralyzed", log.lower())
+
+        # Opponent recharging (paralyzed) also skips announcement and paralysis text.
+        player = _DummyPokemon("Blissey", max_hp=2000, hp=2000, individual_id=1)
+        enemy = _DummyPokemon("Snorlax", max_hp=1000, hp=1000, individual_id=2)
+        enemy.battle_status = constants.PARALYZED
+        s_opp = _make_state(
+            _make_engine_pokemon("blissey", maxhp=2000, hp=2000),
+            _make_engine_pokemon(
+                "snorlax",
+                maxhp=1000,
+                hp=1000,
+                status=constants.PARALYZED,
+                volatile_status={"gigaimpact"},
+            ),
+        )
+        s_opp._ankimon_main_individual_id = 1
+        s_opp._ankimon_enemy_key = (enemy.name, enemy.individual_id)
+        s_opp._ankimon_main_stats = dict(player.stats)
+        s_opp._ankimon_equipped_item = player.held_item
+        s_opp._ankimon_bench_items = {}
+        s_opp._ankimon_booster_sides = set()
+        res_opp = hook.simulate_battle_with_poke_engine(
+            player, enemy, "splash", "gigaimpact", 0, s_opp
+        )
+        info_opp, state_opp, dmg_p, dmg_e, _, changes_opp = res_opp
+        self.assertEqual(
+            info_opp["battle_header"]["recharging"],
+            {constants.USER: False, constants.OPPONENT: True},
+        )
+        log_opp = battle_functions.process_battle_data(
+            battle_info=info_opp,
+            multiplier=1.0,
+            main_pokemon=player,
+            enemy_pokemon=enemy,
+            user_attack="splash",
+            enemy_attack="gigaimpact",
+            dmg_from_user_move=dmg_e,
+            dmg_from_enemy_move=dmg_p,
+            user_hp_after=state_opp.user.active.hp,
+            opponent_hp_after=state_opp.opponent.active.hp,
+            battle_status="fighting",
+            pokemon_encounter=1,
+            translator=translator,
+            changes=changes_opp,
+            review_based_damage=False,
+        )
+        self.assertIn("Snorlax finishes recharging!", log_opp)
+        self.assertNotIn("used Giga Impact", log_opp)
+        self.assertNotIn("paralyzed", log_opp.lower())
+
+    def test_track_move_suppressed_on_recharge_turn(self):
+        player = _DummyPokemon("Snorlax", max_hp=1000, hp=1000, individual_id=1)
+        enemy = _DummyPokemon("Blissey", max_hp=2000, hp=2000, individual_id=2)
+        s_recharge = _make_state(
+            _make_engine_pokemon("snorlax", maxhp=1000, hp=1000, volatile_status={"gigaimpact"}),
+            _make_engine_pokemon("blissey", maxhp=2000, hp=2000),
+        )
+        s_recharge._ankimon_main_individual_id = 1
+        s_recharge._ankimon_enemy_key = (enemy.name, enemy.individual_id)
+        s_recharge._ankimon_main_stats = dict(player.stats)
+        s_recharge._ankimon_equipped_item = player.held_item
+        s_recharge._ankimon_bench_items = {}
+        s_recharge._ankimon_booster_sides = set()
+
+        with patch.object(hook, "_track_user_move", wraps=hook._track_user_move) as spy:
+            res = hook.simulate_battle_with_poke_engine(
+                player,
+                enemy,
+                "gigaimpact",
+                "splash",
+                0,
+                s_recharge,
+                track_move="gigaimpact",
+            )
+        self.assertIsNotNone(res)
+        info = res[0]
+        spy.assert_not_called()
+        self.assertFalse(info["user_move_used"])
+        self.assertFalse(info["user_move_hit"])
+        self.assertFalse(info["user_move_landed"])
+
 
 if __name__ == "__main__":
     unittest.main()
