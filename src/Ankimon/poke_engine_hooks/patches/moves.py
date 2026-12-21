@@ -761,5 +761,4 @@ def _install_stancechange_compat():
 
 def _install_ramping_moves():
     from ...poke_engine.special_effects.moves import modify_move
-
     modify_move.move_lookup.update(ramping_moves.MOVE_POWERS)

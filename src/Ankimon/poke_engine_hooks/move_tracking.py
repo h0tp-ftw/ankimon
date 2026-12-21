@@ -17,12 +17,10 @@ _MOVE_MARKERS = {
 _ALL_MOVE_MARKERS = _MOVE_MARKERS[constants.USER] + _MOVE_MARKERS[constants.OPPONENT]
 _TRACKED_MOVES = "_ankimon_tracked_moves"
 
-
 _MOVE_OUTCOME = "_ankimon_move_outcome"
 MOVE_MISSED = "missed"
 MOVE_PROTECTED = "protected"
 MOVE_HIT_SUBSTITUTE = "substitute"
-
 
 _ACTED = {
     constants.USER: ("_ankimon_user_acted",),

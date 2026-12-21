@@ -1,4 +1,5 @@
-"""Add Mega and Primal ability behavior to the battle engine.
+"""
+Add Mega and Primal ability behavior to the battle engine.
 
 This module registers ability effects in the engine and provides helpers used by
 damage and switch handling. Ankimon uses these handlers to cover abilities that

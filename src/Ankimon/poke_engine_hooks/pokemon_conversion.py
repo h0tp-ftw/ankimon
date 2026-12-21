@@ -1,4 +1,4 @@
-"""Convert Ankimon Pokémon data and handle engine lookups for alternate forms."""
+"""Convert Ankimon Pokémon objects to engine data and handle engine lookups for alternate forms."""
 
 from ..poke_engine import constants
 from ..poke_engine.data import pokedex as _engine_pokedex
@@ -10,7 +10,6 @@ _pokedex_key_cache = {}
 def is_engine_move(move_name: str) -> bool:
     """Whether the engine can simulate ``move_name`` (it raises on unknown moves)."""
     from ..poke_engine.data import all_move_json
-
     return normalize_name(move_name) in all_move_json
 
 
@@ -30,7 +29,6 @@ def resolve_pokedex_key(name):
 
 class _FormTolerantPokedex:
     """Look up alternate form ids through their base species when needed."""
-
     __slots__ = ("_base",)
     _FALLBACK = {constants.WEIGHT: 100.0}
 
