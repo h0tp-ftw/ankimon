@@ -100,6 +100,20 @@ def test_automatic_choice_never_loses_the_last_attack_to_support(choose):
     assert "tackle" in chosen
 
 
+@pytest.mark.parametrize("move", ["suckerpunch", "counter", "dragonrage"])
+def test_move_that_cannot_hit_on_a_normal_review_does_not_replace_a_reliable_move(
+    choose, move
+):
+    moves = ["quickattack", "sleeppowder", "recover", "synthesis"]
+    assert choose(moves, [move], name="Lucario") == moves
+
+
+@pytest.mark.parametrize("move", ["seismictoss", "lowkick"])
+def test_supported_fixed_and_variable_damage_can_replace_a_weaker_move(choose, move):
+    moves = ["splash", "growl", "leer", "tackle"]
+    assert choose(moves, [move]) == [move, *moves[1:]]
+
+
 def test_unavailable_scoring_preserves_moves_without_prompting(choose, monkeypatch):
     from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
 

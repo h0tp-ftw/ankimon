@@ -82,16 +82,29 @@ def is_engine_move(move_name: str) -> bool:
 
 
 def move_learning_data(move_id):
-    """Read a move and its single-type matchups without building a battle state."""
+    """Return a move and its damage matchups on an ordinary correct review."""
     from ..poke_engine.damage_calculator import (
+        SPECIAL_LOGIC_MOVES,
         get_move,
         pokemon_type_indicies,
         type_effectiveness_modifier,
     )
+    from ..poke_engine.special_effects.moves.modify_move import move_lookup
 
     move = get_move(move_id)
     if not move or move["type"] not in pokemon_type_indicies:
         return None, ()
+    # A correct answer normally leaves the opponent using Splash, so Sucker
+    # Punch fails. Zero-power attacks need an engine damage or power handler.
+    if move["category"] == constants.STATUS or move_id == "suckerpunch":
+        return move, ()
+    if not (
+        move[constants.BASE_POWER]
+        or move.get("ohko")
+        or move_id in SPECIAL_LOGIC_MOVES
+        or move_id in move_lookup
+    ):
+        return move, ()
     element = move["type"]
     # As in Smart Battle, Electric hits do no damage against Ground.
     return move, tuple(

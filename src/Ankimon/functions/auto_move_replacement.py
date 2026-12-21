@@ -92,9 +92,13 @@ def best_moves(pokemon, current, offered):
     for name in current + offered:
         key = normalize_move_id(name)
         move, matchups = move_learning_data(key)
-        if not move or key in SELF_KO_MOVES:
-            # Preserve unfamiliar saved moves. Never pick an unknown or
-            # self-sacrificing move over something the player already knows.
+        if (
+            not move
+            or key in SELF_KO_MOVES
+            or (not matchups and move["category"] != "status")
+        ):
+            # Preserve unfamiliar saved moves. Don't replace a known move
+            # with a sacrifice or an attack that cannot hit on a good answer.
             if name not in current:
                 continue
             if not move:
@@ -105,7 +109,7 @@ def best_moves(pokemon, current, offered):
             evolution_moves.add(name)
         elements[name] = move["type"]
         power[name] = _strength(move, types, attack, special)
-        if move["category"] != "status":
+        if matchups:
             hits[name] = tuple(power[name] * factor for factor in matchups)
         if name not in current:
             candidates.append(name)
