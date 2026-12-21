@@ -245,6 +245,12 @@ class LegacyMigration:
                 yield
         finally:
             conn._disable_commit = previous
+            if not previous:
+                clear_cache = getattr(
+                    self.db, "_clear_reviewer_ownership_cache", None
+                )
+                if callable(clear_cache):
+                    clear_cache()
 
     def collection_row_key(self, index, original):
         return "migration_collection_row:" + self.generated_id(

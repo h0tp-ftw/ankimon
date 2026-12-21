@@ -706,6 +706,7 @@ class AnkimonDB:
         self._deferred_mirror_revlog_ids: Optional[list] = None
         self._connection_epoch = 0
         self._connection_epoch_gui = -1
+        self._all_pokemon_ids_lock = threading.Lock()
         self._all_pokemon_ids_cache: Optional[frozenset] = None
         self._all_pokemon_ids_gen = 0
         self._setup_database()
@@ -1042,8 +1043,9 @@ class AnkimonDB:
             return False
 
         self._connection_epoch += 1
-        self._all_pokemon_ids_cache = None
-        self._all_pokemon_ids_gen += 1
+        with self._all_pokemon_ids_lock:
+            self._all_pokemon_ids_cache = None
+            self._all_pokemon_ids_gen += 1
         self._connection = None
         self._all_connections.clear()
         if hasattr(self, "_local_conn"):
@@ -2167,8 +2169,9 @@ class AnkimonDB:
         ``services`` import is always available; ``services.reviewer`` is ``None``
         outside of a live Anki session.
         """
-        self._all_pokemon_ids_cache = None
-        self._all_pokemon_ids_gen += 1
+        with self._all_pokemon_ids_lock:
+            self._all_pokemon_ids_cache = None
+            self._all_pokemon_ids_gen += 1
         try:
             from ..services import services
 
@@ -2320,18 +2323,20 @@ class AnkimonDB:
 
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
-        cached = self._all_pokemon_ids_cache
-        if cached is not None:
-            return set(cached)
-        gen = self._all_pokemon_ids_gen
+        with self._all_pokemon_ids_lock:
+            cached = self._all_pokemon_ids_cache
+            if cached is not None:
+                return set(cached)
+            gen = self._all_pokemon_ids_gen
         cursor = self.execute(
             "SELECT pokedex_id FROM captured_pokemon WHERE pokedex_id IS NOT NULL"
         )
         ids = frozenset(
             self._coerce_pokedex_id_list([row[0] for row in cursor.fetchall()])
         )
-        if self._all_pokemon_ids_gen == gen:
-            self._all_pokemon_ids_cache = ids
+        with self._all_pokemon_ids_lock:
+            if self._all_pokemon_ids_gen == gen:
+                self._all_pokemon_ids_cache = ids
         return set(ids)
 
     # --- Main Pokemon Operations ---
@@ -3361,9 +3366,11 @@ class AnkimonDB:
             return []
         ids: List[int] = []
         for entry in raw:
+            if isinstance(entry, bool):
+                continue
             try:
                 ids.append(int(entry))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
         return ids
 

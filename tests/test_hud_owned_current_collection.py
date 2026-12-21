@@ -16,8 +16,11 @@ headless (no Qt / Anki) to verify:
 """
 
 import importlib.util
+import json
+import sqlite3
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -213,6 +216,16 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
             self.reviewer_mod = _load_file_module(
                 "Ankimon.pyobj.reviewer_obj", "Ankimon/pyobj/reviewer_obj.py"
             )
+            _load_file_module("Ankimon.study_day", "Ankimon/study_day.py")
+            self.save_sync_mod = _load_file_module(
+                "Ankimon.save_sync", "Ankimon/save_sync.py"
+            )
+            self.mobile_undo_mod = _load_file_module(
+                "Ankimon.functions.mobile_undo", "Ankimon/functions/mobile_undo.py"
+            )
+            self.mobile_sync_mod = _load_file_module(
+                "Ankimon.functions.mobile_sync", "Ankimon/functions/mobile_sync.py"
+            )
             self.reviewer_mod.create_status_html = lambda *a, **k: ""
             self.reviewer_mod.create_css_for_reviewer = lambda *a, **k: ""
             self.reviewer_mod.find_experience_for_level = lambda *a, **k: 100
@@ -381,6 +394,213 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         self.assertIsInstance(self.db._all_pokemon_ids_cache, frozenset)
         self.assertTrue(self.db.close())
         self.assertIsNone(self.db._all_pokemon_ids_cache)
+
+    def test_all_pokemon_ids_lock_is_leaf_lock(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        lock = self.db._all_pokemon_ids_lock
+        held_during_execute = []
+        held_during_invalidate = []
+
+        orig_execute = self.db.execute
+
+        def spy_execute(*args, **kwargs):
+            acquired = lock.acquire(blocking=False)
+            held_during_execute.append(not acquired)
+            if acquired:
+                lock.release()
+            return orig_execute(*args, **kwargs)
+
+        orig_invalidate = mgr.invalidate_hud_cache
+
+        def spy_invalidate():
+            acquired = lock.acquire(blocking=False)
+            held_during_invalidate.append(not acquired)
+            if acquired:
+                lock.release()
+            return orig_invalidate()
+
+        with patch.object(self.db, "execute", side_effect=spy_execute), patch.object(
+            mgr, "invalidate_hud_cache", side_effect=spy_invalidate
+        ):
+            self.assertEqual(self.db.get_all_pokemon_ids(), {25})
+            self.assertTrue(self.db.delete_pokemon("pika-1"))
+
+        self.assertTrue(held_during_execute)
+        self.assertFalse(any(held_during_execute))
+        self.assertTrue(held_during_invalidate)
+        self.assertFalse(any(held_during_invalidate))
+
+    def test_gen_guard_blocks_stale_in_flight_read_after_invalidation(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        entered_coerce = threading.Event()
+        release_coerce = threading.Event()
+        orig_coerce = self.db._coerce_pokedex_id_list
+        results = {}
+
+        def delayed_coerce(raw):
+            res = orig_coerce(raw)
+            if 25 in res and not entered_coerce.is_set():
+                entered_coerce.set()
+                self.assertTrue(release_coerce.wait(timeout=5))
+            return res
+
+        def reader():
+            results["ids"] = self.db.get_all_pokemon_ids()
+
+        with patch.object(
+            self.db_mod,
+            "_is_main_thread",
+            side_effect=lambda: threading.current_thread() is threading.main_thread(),
+        ), patch.object(
+            self.db, "_coerce_pokedex_id_list", side_effect=delayed_coerce
+        ):
+            thread = threading.Thread(target=reader)
+            thread.start()
+            self.assertTrue(entered_coerce.wait(timeout=5))
+            # Delete on the main thread while Thread 1 holds the stale SELECT result.
+            self.assertTrue(self.db.delete_pokemon("pika-1"))
+            release_coerce.set()
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+
+        # Thread 1 returned its pre-invalidation snapshot, but must NOT cache it.
+        self.assertEqual(results["ids"], {25})
+        self.assertIsNone(self.db._all_pokemon_ids_cache)
+        self.assertEqual(self.db.get_all_pokemon_ids(), set())
+
+    def test_switch_database_clears_cache_and_reviewer_ownership_cache(self):
+        dev_db = self.db_mod.AnkimonDB(db_path=self.tmp_path / "ankimonDEV.db")
+        try:
+            self.assertTrue(dev_db.save_pokemon(_make_pokemon("eevee-1", 133, "Eevee")))
+        finally:
+            dev_db.close()
+
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {25})
+        self.assertTrue(self._repaint(mgr, reviewer))
+        self.assertEqual(mgr._ownership_cache, {25: True})
+
+        self.assertTrue(self.db.switch_database("ankimonDEV.db"))
+        self.assertIsNone(self.db._all_pokemon_ids_cache)
+        self.assertEqual(mgr._ownership_cache, {})
+        self.assertEqual(self.db.get_all_pokemon_ids(), {133})
+        self.assertFalse(self._repaint(mgr, reviewer))
+
+        mgr.enemy_pokemon = _FakePokemon(133, "Eevee")
+        self.assertTrue(self._repaint(mgr, reviewer))
+
+    def test_mobile_undo_invalidates_cache_only_on_commit_even_when_not_services_db(self):
+        other_db = self.db_mod.AnkimonDB(db_path=self.tmp_path / "other.db")
+        try:
+            mgr, _ = self._make_manager(enemy_id=25)
+            # services.db points to self.db, NOT other_db.
+            self.assertIsNot(self.fake_services.db, other_db)
+            self.assertTrue(
+                other_db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur"))
+            )
+            other_db.queue_mobile_battles(
+                [{"id": 1001, "cid": 1, "ease": 3, "time": 1000, "type": 1}]
+            )
+            with self.mobile_sync_mod._mobile_transaction(other_db, kind="catch") as (
+                conn,
+                capture,
+            ):
+                capture()
+                other_db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu"))
+                conn.execute(
+                    "UPDATE pending_mobile_battles SET resolved = 1 WHERE revlog_id = 1001"
+                )
+            row = other_db.execute(
+                "SELECT value FROM metadata WHERE key = 'mobile_undo'"
+            ).fetchone()
+            self.assertIsNotNone(row)
+            action = json.loads(row[0])
+            self.assertIn("captured_pokemon", action["before"])
+
+            # Warm caches on other_db and reviewer.
+            self.assertEqual(other_db.get_all_pokemon_ids(), {1, 25})
+            mgr._ownership_cache[25] = True
+
+            # Mismatched action id rolls back/errors: must NOT invalidate caches.
+            with self.assertRaises(ValueError):
+                self.mobile_undo_mod.undo(other_db, "wrong-action-id")
+            self.assertEqual(other_db._all_pokemon_ids_cache, frozenset({1, 25}))
+            self.assertEqual(mgr._ownership_cache, {25: True})
+
+            # Valid undo commits restoration and MUST invalidate even when services.db is not other_db.
+            with patch.object(
+                self.mobile_sync_mod, "_publish_mobile_queue", return_value=None
+            ):
+                count = self.mobile_undo_mod.undo(other_db, action["id"])
+            self.assertEqual(count, 1)
+            self.assertIsNone(other_db._all_pokemon_ids_cache)
+            self.assertEqual(mgr._ownership_cache, {})
+            self.assertEqual(other_db.get_all_pokemon_ids(), {1})
+        finally:
+            other_db.close()
+
+    def test_mobile_transaction_invalidates_after_commit_and_rollback(self):
+        mgr, _ = self._make_manager(enemy_id=25)
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
+
+        # Commit path: another thread caches the pre-commit snapshot while the
+        # transaction is open (deferred commit). Exiting _mobile_transaction
+        # commits and changes db._mobile_action; cache must still be invalidated.
+        with patch.object(
+            self.db_mod,
+            "_is_main_thread",
+            side_effect=lambda: threading.current_thread() is threading.main_thread(),
+        ):
+            with self.mobile_sync_mod._mobile_transaction(self.db, kind="catch") as (
+                conn,
+                capture,
+            ):
+                capture()
+                self.assertTrue(
+                    self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu"))
+                )
+                stale_snapshot = {}
+
+                def reader():
+                    stale_snapshot["ids"] = self.db.get_all_pokemon_ids()
+
+                t = threading.Thread(target=reader)
+                t.start()
+                t.join(timeout=5)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(stale_snapshot["ids"], {1})
+                self.assertEqual(self.db._all_pokemon_ids_cache, frozenset({1}))
+                mgr._ownership_cache[25] = False
+
+            # Even without on_db_work_done running (simulating stale db._mobile_action),
+            # _mobile_transaction cleared the cache after commit.
+            self.assertIsNone(self.db._all_pokemon_ids_cache)
+            self.assertEqual(mgr._ownership_cache, {})
+            self.assertEqual(self.db.get_all_pokemon_ids(), {1, 25})
+
+            # Rollback path: raising inside _mobile_transaction also clears any
+            # stale/uncommitted cache state and preserves the committed collection.
+            mgr._ownership_cache[133] = True
+            with self.assertRaises(RuntimeError):
+                with self.mobile_sync_mod._mobile_transaction(self.db, kind="catch"):
+                    self.db.save_pokemon(_make_pokemon("eevee-1", 133, "Eevee"))
+                    self.db._all_pokemon_ids_cache = frozenset({1, 25, 133})
+                    raise RuntimeError("boom")
+
+            self.assertIsNone(self.db._all_pokemon_ids_cache)
+            self.assertEqual(mgr._ownership_cache, {})
+            self.assertEqual(self.db.get_all_pokemon_ids(), {1, 25})
+
+    def test_coerce_pokedex_id_list_skips_bool_and_overflow(self):
+        self.assertEqual(
+            self.db_mod.AnkimonDB._coerce_pokedex_id_list(
+                [25, "26", True, False, float("inf"), float("-inf"), None, "bad"]
+            ),
+            [25, 26],
+        )
 
 
 if __name__ == "__main__":
