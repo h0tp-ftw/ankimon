@@ -933,14 +933,26 @@ class Reviewer_Manager:
                 right: 10px;
                 bottom: {enemy_details_bottom}px;
                 z-index: 9999;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 8px;
                 width: max-content;
             }}
+            /* The badge is out of flow, so the wrapper is sized by the name
+               row alone and the pill never moves. The badge hugs the pill's
+               inner (left) edge; the row is at least as wide as the pill and
+               grows leftward, so a badge wider than a short pill ends at the
+               pill's right edge rather than overflowing off the screen. */
+            #ankimon-hud #enemy-status-row {{
+                position: absolute;
+                right: 0;
+                bottom: calc(100% + 8px);
+                min-width: 100%;
+                width: max-content;
+                display: flex;
+                justify-content: flex-start;
+            }}
+            /* Skip the captured icon (22px + 8px gap) so the badge lines up
+               with the name pill, not the icon. */
             #ankimon-hud #enemy-status-row.has-captured-icon {{
-                margin-left: 30px;
+                min-width: calc(100% - 30px);
             }}
             #ankimon-hud #main-details {{
                 position: fixed;
