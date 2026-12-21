@@ -63,8 +63,8 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
 
 from Ankimon.poke_engine import constants, instruction_generator
 
-# Import the module that owns the poke-engine damage wrapper.
-hook = importlib.import_module("Ankimon.poke_engine_hooks.patches.damage")
+# Import the module that owns Ankimon's shared damage behavior.
+hook = importlib.import_module("Ankimon.poke_engine_hooks.ankimon_mechanics")
 
 
 class _FakeMutator:
@@ -171,7 +171,7 @@ def test_monkeypatch_is_idempotent_on_reload():
     fn_before = instruction_generator.get_instructions_from_damage
     original_before = hook._original_get_instructions_from_damage
 
-    importlib.reload(hook)
+    importlib.reload(hook)._install_damage_mechanics()
 
     # Reload must not re-wrap: the installed function and the captured pristine
     # original are unchanged, so damage can never be scaled twice.

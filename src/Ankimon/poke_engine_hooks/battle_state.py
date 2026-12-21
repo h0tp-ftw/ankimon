@@ -13,13 +13,112 @@ from ..poke_engine.objects import Pokemon, Side, State, StateMutator
 from ..poke_engine import instruction_generator
 from ..poke_engine.data import pokedex as _engine_pokedex
 from ..functions import ramping_moves
-from .patches.abilities import apply_trace, clear_abandoned_strong_weather
-from .patches.switches import (
-    _apply_switch_in_effects,
+from .patches.abilities import (
+    _apply_entry_ability,
+    _refresh_booster_energy,
+    clear_abandoned_strong_weather,
 )
-from .state_diff import diff_states
+from .patches.items import _apply_entry_item
 
 COMPANION_SWITCH = 2
+
+
+def diff_states(state_before, state_after, path="", changes=None):
+    """Return a list describing the differences between two battle states."""
+    if changes is None:
+        changes = []
+
+    if state_before is None and state_after is None:
+        return changes
+    if state_before is None or state_after is None:
+        changes.append(
+            {"key": path or "root", "before": state_before, "after": state_after}
+        )
+        return changes
+
+    if isinstance(state_before, (int, float, str, bool)) or isinstance(
+        state_after, (int, float, str, bool)
+    ):
+        if state_before != state_after:
+            changes.append(
+                {"key": path or "root", "before": state_before, "after": state_after}
+            )
+        return changes
+
+    if isinstance(state_before, set) or isinstance(state_after, set):
+        if state_before != state_after:
+            changes.append(
+                {"key": path or "root", "before": state_before, "after": state_after}
+            )
+        return changes
+
+    if isinstance(state_before, tuple) or isinstance(state_after, tuple):
+        if state_before != state_after:
+            changes.append(
+                {"key": path or "root", "before": state_before, "after": state_after}
+            )
+        return changes
+
+    if isinstance(state_before, list) and isinstance(state_after, list):
+        if len(state_before) != len(state_after):
+            changes.append(
+                {
+                    "key": f"{path}.length" if path else "length",
+                    "before": len(state_before),
+                    "after": len(state_after),
+                }
+            )
+        min_len = min(len(state_before), len(state_after))
+        for i in range(min_len):
+            new_path = f"{path}[{i}]" if path else f"[{i}]"
+            diff_states(state_before[i], state_after[i], new_path, changes)
+        if len(state_before) > min_len:
+            for i in range(min_len, len(state_before)):
+                new_path = f"{path}[{i}]" if path else f"[{i}]"
+                changes.append(
+                    {"key": new_path, "before": state_before[i], "after": None}
+                )
+        elif len(state_after) > min_len:
+            for i in range(min_len, len(state_after)):
+                new_path = f"{path}[{i}]" if path else f"[{i}]"
+                changes.append(
+                    {"key": new_path, "before": None, "after": state_after[i]}
+                )
+        return changes
+
+    if isinstance(state_before, dict) and isinstance(state_after, dict):
+        all_keys = set(state_before.keys()) | set(state_after.keys())
+        for key in all_keys:
+            new_path = f"{path}.{key}" if path else str(key)
+            diff_states(
+                state_before.get(key), state_after.get(key), new_path, changes
+            )
+        return changes
+
+    if type(state_before) != type(state_after):
+        changes.append(
+            {"key": path or "root", "before": state_before, "after": state_after}
+        )
+        return changes
+
+    attrs = set()
+    for obj in (state_before, state_after):
+        if hasattr(obj, "__dict__"):
+            attrs.update(vars(obj).keys())
+        for cls in obj.__class__.__mro__:
+            slots = cls.__dict__.get("__slots__", ())
+            if isinstance(slots, str):
+                slots = (slots,)
+            attrs.update(slots)
+
+    for attr in attrs:
+        if attr in ("__dict__", "__weakref__") or attr.startswith("_ankimon_"):
+            continue
+        before_val = getattr(state_before, attr, None)
+        after_val = getattr(state_after, attr, None)
+        new_path = f"{path}.{attr}" if path else attr
+        diff_states(before_val, after_val, new_path, changes)
+    return changes
 
 
 def reset_stat_boosts(pokemon: Pokemon) -> Pokemon:
@@ -79,6 +178,32 @@ def reset_side(pokemon: Pokemon, side_conditions: Union[dict, None] = None) -> S
         future_sight=(0, 0),
     )
     return side
+
+
+def _apply_switch_in_effects(mutator, *, both_enter):
+    """Run entrant abilities and items in battle order, then refresh field boosts."""
+    from ..poke_engine.find_state_instructions import get_effective_speed
+
+    state = mutator.state
+    clear_abandoned_strong_weather(mutator)
+    if min(state.user.active.hp, state.opponent.active.hp) <= 0:
+        return
+    entrants = [(constants.USER, constants.OPPONENT)]
+    if both_enter:
+        entrants.append((constants.OPPONENT, constants.USER))
+        if get_effective_speed(state, state.opponent) >= get_effective_speed(
+            state, state.user
+        ):
+            entrants.reverse()
+    for side, other in entrants:
+        previous_field = state.field
+        _apply_entry_ability(mutator, side, other)
+        _apply_entry_item(mutator, side, other)
+        if state.field != previous_field or (
+            not both_enter and state.user.active.ability == "neutralizinggas"
+        ):
+            _apply_entry_item(mutator, other, side)
+    _refresh_booster_energy(mutator)
 
 
 def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_changes=None):

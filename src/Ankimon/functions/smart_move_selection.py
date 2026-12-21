@@ -138,9 +138,9 @@ def score_moves(
     from ..poke_engine_hooks import (
         move_hit_probability,
         review_blocks_ohko,
-        review_scaled_damage,
         substitute_absorbs_hit,
     )
+    from ..poke_engine_hooks.patches.moves import _scale_review_damage
 
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
     if not attacks:
@@ -201,7 +201,7 @@ def score_moves(
         # Bullet Seed, Population Bomb etc. as a single hit, so the damage
         # calculator's one-hit number is what actually lands.
         attacker, defender = turn_state.user.active, turn_state.opponent.active
-        scaled_damage = review_scaled_damage(damage, resolved, review_multiplier)
+        scaled_damage = _scale_review_damage(damage, resolved, review_multiplier)
         hp_damage = min(scaled_damage, defender.hp)
         break_chance = 0.0
         if substitute_absorbs_hit(attacker, defender, resolved):

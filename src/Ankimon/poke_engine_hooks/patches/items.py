@@ -13,6 +13,48 @@ _STAT_STAGE_ABILITIES = frozenset({"contrary"})
 _STAGE_MULTIPLIER_ABILITIES = {"simple": 2}
 _ITEM_DISABLING_ABILITIES = frozenset({"klutz"})
 _ON_HIT_ITEM_VERSION = 2
+_TERRAIN_SEEDS = {
+    "electricseed": ("electricterrain", "defense"),
+    "grassyseed": ("grassyterrain", "defense"),
+    "mistyseed": ("mistyterrain", "special-defense"),
+    "psychicseed": ("psychicterrain", "special-defense"),
+}
+
+
+def _apply_entry_item(mutator, side, other):
+    """Apply a held item when its owner enters battle."""
+    holder = mutator.get_side(side).active
+    if holder.hp <= 0 or not holder.item or holder.item == "boosterenergy":
+        return
+    foe = mutator.get_side(other).active
+    ability = (
+        None if foe.hp > 0 and foe.ability == "neutralizinggas" else holder.ability
+    )
+    if ability == "klutz":
+        return
+    seed = _TERRAIN_SEEDS.get(holder.item)
+    if seed is None:
+        mutator.apply(
+            instruction_generator.item_on_switch_in(
+                holder.item, mutator.state, side, holder, other, foe
+            )
+            or ()
+        )
+        return
+
+    terrain, stat = seed
+    if mutator.state.field != terrain:
+        return
+    delta = -1 if ability == "contrary" else _STAGE_MULTIPLIER_ABILITIES.get(ability, 1)
+    stage = holder.get_boost_from_boost_string(stat)
+    delta = max(-constants.MAX_BOOSTS - stage, min(constants.MAX_BOOSTS - stage, delta))
+    if delta:
+        mutator.apply(
+            (
+                (constants.MUTATOR_BOOST, side, stat, delta),
+                (constants.MUTATOR_CHANGE_ITEM, side, None, holder.item),
+            )
+        )
 
 
 def _effective_boost(active, stat, stages):

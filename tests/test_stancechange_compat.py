@@ -141,11 +141,7 @@ def hook_env(monkeypatch):
     mechanics = _module(
         "Ankimon.poke_engine_hooks.ankimon_mechanics",
         review_scaled_damage=lambda *a, **k: 0,
-        _NIHIL_TARGET="_nihil",
-        _fissure_target=lambda *a, **k: None,
-        _reversal_power=lambda *a, **k: None,
-        move_hit_probability=lambda *a, **k: 1,
-        substitute_absorbs_hit=lambda *a, **k: False,
+        _install_damage_mechanics=lambda: None,
     )
     tracking = _module(
         "Ankimon.poke_engine_hooks.move_tracking",
@@ -158,10 +154,6 @@ def hook_env(monkeypatch):
     )
     patch_modules = {
         "conditions": {"_install_leaf_guard_compat": lambda: None},
-        "forms": {
-            "_patch_engine_constants": lambda: None,
-            "_install_form_tolerant_pokedex": lambda: None,
-        },
         "items": {
             "_install_on_hit_boost_items": lambda: None,
             "_ability_suppressed": lambda *a, **k: False,
@@ -174,10 +166,6 @@ def hook_env(monkeypatch):
             "_install_two_turn_release": lambda: None,
         },
         "abilities": {"install": lambda: None},
-        "damage": {
-            "_ohko_damage_outcomes": lambda *a, **k: [],
-            "_resolve_endure_at_one_hp": lambda *a, **k: [],
-        },
     }
     for module_name, attrs in patch_modules.items():
         module = _module(
@@ -185,6 +173,13 @@ def hook_env(monkeypatch):
         )
         monkeypatch.setitem(sys.modules, module.__name__, module)
         setattr(patches, module_name, module)
+    conversion = _module(
+        "Ankimon.poke_engine_hooks.pokemon_conversion",
+        _patch_engine_constants=lambda: None,
+        _install_form_tolerant_pokedex=lambda: None,
+    )
+    monkeypatch.setitem(sys.modules, conversion.__name__, conversion)
+    setattr(hooks, "pokemon_conversion", conversion)
     monkeypatch.setitem(sys.modules, mechanics.__name__, mechanics)
     monkeypatch.setitem(sys.modules, tracking.__name__, tracking)
 

@@ -55,8 +55,8 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
 def _load_hook():
-    """Load the module that owns the engine's move-target constants patch."""
-    return importlib.import_module("Ankimon.poke_engine_hooks.patches.forms")
+    """Load the module that owns form-aware engine lookups and target constants."""
+    return importlib.import_module("Ankimon.poke_engine_hooks.pokemon_conversion")
 
 hook = _load_hook()
 

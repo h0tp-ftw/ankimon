@@ -4,8 +4,8 @@ Ankimon sells Cell Battery and lets a Pokemon hold it, and the held item does re
 the engine ("cell-battery" -> ``normalize_name`` -> "cellbattery" -> ``Pokemon.item``),
 but poke-engine has no entry for it, so the item did nothing at all in battle.
 ``patches/items.py`` registers the effect (+1 Attack when the holder is hit by a
-damaging Electric move), and the wrapper in ``patches/damage.py`` turns it into
-boost instructions.
+damaging Electric move), and the shared battle-damage wrapper turns it into boost
+instructions.
 
 The boost deliberately does NOT ride on the move's ``BOOSTS``, the way the engine's
 own ``weaknesspolicy`` does. find_state_instructions resolves one boost payload
@@ -78,23 +78,24 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
-_damage_patch = None
+_mechanics = None
 _items_patch = None
 
 
 def _load_hook():
-    global _damage_patch, _items_patch
+    global _mechanics, _items_patch
     importlib.import_module("Ankimon.poke_engine_hooks")
-    _damage_patch = importlib.import_module(
-        "Ankimon.poke_engine_hooks.patches.damage"
+    _mechanics = importlib.import_module(
+        "Ankimon.poke_engine_hooks.ankimon_mechanics"
     )
+    _mechanics = importlib.reload(_mechanics)
+    _mechanics._install_damage_mechanics()
     _items_patch = importlib.import_module(
         "Ankimon.poke_engine_hooks.patches.items"
     )
-    _damage_patch = importlib.reload(_damage_patch)
     _items_patch = importlib.reload(_items_patch)
     _items_patch._install_on_hit_boost_items()
-    return _damage_patch
+    return _mechanics
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -576,7 +577,7 @@ def test_upgrade_over_the_previous_wrapper_generation():
     review-based damage would be scaled once per layer.
     """
     installed = instruction_generator.get_instructions_from_damage
-    pristine = _damage_patch._original_get_instructions_from_damage
+    pristine = _mechanics._original_get_instructions_from_damage
     legacy = _legacy_v1_wrapper(pristine)
     instruction_generator.get_instructions_from_damage = legacy
     try:

@@ -4,20 +4,15 @@ These patches cover special moves and move interactions that Ankimon needs.
 """
 
 import copy
-import traceback
+import math
+import random
+from functools import partial
 
 from ...poke_engine import constants, instruction_generator
+from ...poke_engine.helpers import normalize_name
 from ...poke_engine.special_effects.moves import modify_move
-from .damage import _ohko_damage_outcomes, _resolve_endure_at_one_hp
 from ..ankimon_mechanics import review_scaled_damage
 from ...functions import ramping_moves
-from ..ankimon_mechanics import (
-    _NIHIL_TARGET,
-    _fissure_target,
-    _reversal_power,
-    move_hit_probability,
-    substitute_absorbs_hit,
-)
 from .items import _ability_suppressed
 from ..move_tracking import (
     _ACTED,
@@ -27,6 +22,293 @@ from ..move_tracking import (
     _mark_unfrozen,
     _tracks_move_outcomes,
 )
+
+ME_FIRST = "mefirst"
+_ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
+_ME_FIRST_BOOST = 1.5
+_NIHIL_TARGET = "_ankimon_nihil_target"
+
+
+def _me_first_boosted(damage, move):
+    """Apply Me First's boost after the copied move's damage roll is known."""
+    boost = move.get(_ME_FIRST_BOOST_KEY)
+    if boost and damage and damage > 0:
+        return max(1, math.floor(damage * boost))
+    return damage
+
+
+def _prepare_damage(damage, accuracy, move):
+    """Apply move-specific changes to a resolved strike's damage and accuracy."""
+    nihil_target = move.get(_NIHIL_TARGET)
+    if nihil_target is not None and not isinstance(accuracy, bool):
+        accuracy *= instruction_generator.accuracy_multiplier_lookup[
+            nihil_target.evasion_boost
+        ]
+    return _me_first_boosted(damage, move), accuracy
+
+
+def _scale_review_damage(damage, move, multiplier):
+    """Keep OHKO moves exempt while using Ankimon's shared review-damage rule."""
+    if move.get("ohko"):
+        return damage
+    return review_scaled_damage(damage, multiplier)
+
+
+def _resolve_move_damage(
+    original, mutator, defender, damage, accuracy, move, instruction
+):
+    """Resolve OHKO and Endure branches before falling back to engine damage."""
+    resolve_damage = original
+    if move.get("ohko") and damage and not instruction.frozen:
+        resolve_damage = partial(_ohko_damage_outcomes, original)
+    endure_limit = move.get("_ankimon_endure_damage")
+    if endure_limit == 0 and damage and damage > 0 and not instruction.frozen:
+        return _resolve_endure_at_one_hp(
+            resolve_damage, mutator, defender, accuracy, move, instruction
+        )
+    if endure_limit is not None and damage is not None:
+        damage = min(damage, endure_limit)
+    return resolve_damage(mutator, defender, damage, accuracy, move, instruction)
+
+
+def _resolve_followup_damage(
+    original, mutator, defender, damage, move, instruction
+):
+    """Resolve a follow-up strike without bypassing Endure or Substitute."""
+    attacker = instruction_generator.opposite_side[defender]
+    mutator.apply(instruction.instructions)
+    try:
+        target = instruction_generator.get_side_from_state(
+            mutator.state, defender
+        ).active
+        striker = instruction_generator.get_side_from_state(
+            mutator.state, attacker
+        ).active
+        endures = (
+            constants.VOLATILE_ENDURE in target.volatile_status
+            and not substitute_absorbs_hit(striker, target, move)
+        )
+        endure_limit = max(0, target.hp - 1)
+    finally:
+        mutator.reverse(instruction.instructions)
+    if endures and endure_limit == 0:
+        return _resolve_endure_at_one_hp(
+            original, mutator, defender, True, move, instruction
+        )
+    if endures:
+        damage = min(damage, endure_limit)
+    return original(mutator, defender, damage, True, move, instruction)
+
+
+def _ohko_damage_outcomes(original, mutator, defender, damage, accuracy, move, instruction):
+    """Roll the level-based OHKO chance once. An OHKO miss cannot trigger Blunder Policy."""
+    miss = None
+    if accuracy is not True and accuracy < 100:
+        miss = copy.copy(instruction)
+        miss.frozen = True
+        if not accuracy:
+            return [miss]
+        miss.update_percentage(1 - accuracy / 100)
+        instruction.update_percentage(accuracy / 100)
+
+    damage = max(damage, move.get("_ankimon_substitute_hp", 0))
+    holder = move.get("_ankimon_bypassed_sturdy")
+    if holder is not None:
+        holder.ability = None
+    try:
+        results = original(mutator, defender, damage, True, move, instruction)
+    finally:
+        if holder is not None:
+            holder.ability = "sturdy"
+    if miss is not None:
+        results.append(miss)
+    return results
+
+
+def _resolve_endure_at_one_hp(
+    resolve_damage, mutator, defender, accuracy, move, instruction
+):
+    """Keep the engine's hit and miss branches when Endure prevents all HP loss."""
+    start = len(instruction.instructions)
+    move = {**move, constants.DRAIN: None, constants.RECOIL: None}
+    results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
+    for outcome in results:
+        if outcome.frozen:
+            continue
+        added = outcome.instructions[start:]
+        if added and added[0][:2] == (constants.MUTATOR_DAMAGE, defender):
+            end = start + 1
+            if len(added) > 1 and added[1][0] == constants.MUTATOR_BOOST:
+                end += 1
+            del outcome.instructions[start:end]
+    return results
+
+
+def substitute_absorbs_hit(attacker, defender, move):
+    """Whether Substitute absorbs this direct hit."""
+    return (
+        constants.SUBSTITUTE in defender.volatile_status
+        and constants.SOUND not in move.get(constants.FLAGS, {})
+        and attacker.ability != "infiltrator"
+    )
+
+
+def move_hit_probability(move, attacker, defender):
+    """Chance for a resolved damaging move to hit, using the engine's stages."""
+    accuracy = move.get(constants.ACCURACY, True)
+    if accuracy is False:
+        return 0.0
+    if accuracy is True or "glaiverush" in defender.volatile_status:
+        return 1.0
+    try:
+        accuracy = min(100.0, float(accuracy))
+    except (ValueError, TypeError):
+        return 1.0
+    if move.get("ohko"):
+        return max(0.0, accuracy) / 100.0
+    stages = instruction_generator.accuracy_multiplier_lookup
+    accuracy *= stages[attacker.accuracy_boost]
+    if move.get(constants.ID) != "nihillight":
+        accuracy /= stages[defender.evasion_boost]
+    return max(0.0, min(100.0, accuracy)) / 100.0
+
+
+def _reversal_power(
+    side, move, other_move, attacker, defender, first, weather, terrain
+):
+    hp_band = 48 * attacker.hp // attacker.maxhp
+    for threshold, power in ((2, 200), (5, 150), (10, 100), (17, 80), (33, 40)):
+        if hp_band < threshold:
+            return {**move, constants.BASE_POWER: power}
+    return {**move, constants.BASE_POWER: 20}
+
+
+def review_blocks_ohko(grade):
+    """OHKO moves fail on review grades where the player should take a risk."""
+    return grade in ("again", "hard")
+
+
+def _fissure_target(attacker, defender):
+    """Apply grounding to the target seen by Fissure's type and ability checks."""
+    volatile = defender.volatile_status
+    grounded = bool(volatile.intersection(("smackdown", "ingrain"))) or (
+        defender.item == "ironball"
+        and (defender.ability != "klutz" or attacker.ability == "neutralizinggas")
+    )
+    if not grounded and not (
+        constants.ROOST in volatile and "flying" in defender.types
+    ):
+        return defender
+    target = copy.copy(defender)
+    target.types = [t for t in defender.types if t != "flying"]
+    if grounded:
+        target.volatile_status = volatile.difference(("magnetrise", "telekinesis"))
+        if target.ability in ("levitate", "eelevate"):
+            target.ability = None
+        if target.item == "airballoon":
+            target.item = None
+    return target
+
+
+def _me_first_can_copy(move):
+    """Check the engine flag and the move exclusions missing from its data."""
+    return (
+        move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
+        and "failmefirst" not in move.get(constants.FLAGS, {})
+        and move.get(constants.ID) != "chatter"
+        and not move.get("isZ")
+    )
+
+
+def sample_me_first_copy_source(enemy_pokemon, user_move):
+    """Choose a copyable move when the opponent's action was suppressed."""
+    if normalize_name(str(user_move or "")) != ME_FIRST:
+        return None
+    from ...poke_engine.find_state_instructions import lookup_move
+
+    candidates = []
+    for attack in getattr(enemy_pokemon, "attacks", None) or []:
+        try:
+            move = lookup_move(normalize_name(attack))
+        except KeyError:
+            continue
+        if _me_first_can_copy(move):
+            candidates.append(attack)
+    return random.choice(candidates) if candidates else None
+
+
+def _resolve_me_first_move(state, user_move, opponent_move, copy_source=None):
+    """Return Me First's copied attack, or None when the move fails."""
+    if user_move != ME_FIRST:
+        return None
+    from ...poke_engine.damage_calculator import SPECIAL_LOGIC_MOVES
+    from ...poke_engine.find_state_instructions import (
+        cannot_use_move,
+        get_effective_priority,
+        lookup_move,
+        user_moves_first,
+    )
+
+    try:
+        me_first = lookup_move(ME_FIRST)
+        target_move = lookup_move(opponent_move)
+        if copy_source and opponent_move == constants.DO_NOTHING_MOVE:
+            target_move = lookup_move(normalize_name(copy_source))
+    except KeyError:
+        return None
+    user = state.user.active
+    if (
+        not _me_first_can_copy(target_move)
+        or cannot_use_move(user, me_first)
+        or (user.ability == "prankster" and "dark" in state.opponent.active.types)
+        or not user_moves_first(state, me_first, target_move)
+    ):
+        return None
+
+    copied = dict(target_move)
+    copied[constants.PRIORITY] = get_effective_priority(
+        state.user, me_first, state.field
+    )
+    if copied[constants.ID] not in SPECIAL_LOGIC_MOVES and not copied.get("ohko"):
+        copied[_ME_FIRST_BOOST_KEY] = _ME_FIRST_BOOST
+    return copied
+
+
+def _all_state_instructions(mutator, user_move_string, opponent_move_string, user_move):
+    """Generate turn outcomes for a move dict, used for Me First's copied move."""
+    from ...poke_engine import find_state_instructions as engine
+
+    opponent_move = engine.lookup_move(opponent_move_string)
+    bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
+    instructions = engine.TransposeInstruction(1.0, [], False)
+    all_instructions = []
+    if bot_moves_first:
+        for instruction in engine.get_state_instructions_from_move(
+            mutator, user_move, opponent_move, constants.USER, constants.OPPONENT,
+            True, instructions,
+        ):
+            all_instructions += engine.get_state_instructions_from_move(
+                mutator, opponent_move, user_move, constants.OPPONENT, constants.USER,
+                False, instruction,
+            )
+    else:
+        for instruction in engine.get_state_instructions_from_move(
+            mutator, opponent_move, user_move, constants.OPPONENT, constants.USER,
+            True, instructions,
+        ):
+            all_instructions += engine.get_state_instructions_from_move(
+                mutator, user_move, opponent_move, constants.USER, constants.OPPONENT,
+                False, instruction,
+            )
+    if engine.end_of_turn_triggered(user_move_string, opponent_move_string):
+        all_instructions = [
+            final
+            for instruction_set in all_instructions
+            for final in engine.instruction_generator.get_end_of_turn_instructions(
+                mutator, instruction_set, user_move, opponent_move, bot_moves_first
+            )
+        ]
+    return engine.remove_duplicate_instructions(all_instructions)
 
 
 def _install_nihil_light():
@@ -278,7 +560,7 @@ def _install_ohko_reversal_flail_logic():
             and hasattr(mutator, "review_based_damage_multiplier")
         ):
             multiplier = mutator.review_based_damage_multiplier
-            rolls = [review_scaled_damage(dmg, {}, multiplier) for dmg in rolls]
+            rolls = [review_scaled_damage(dmg, multiplier) for dmg in rolls]
             mutator.review_based_damage_multiplier_applied = True
         target = state.opponent.active if from_player else state.user.active
         enduring = constants.VOLATILE_ENDURE in target.volatile_status

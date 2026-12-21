@@ -13,6 +13,7 @@ from .battle_state import (
     COMPANION_SWITCH,
     _AnkimonEngineState,
     clear_active_pokemon_status,
+    diff_states,
     locked_in_moves,
     pending_two_turn_moves,
     prepare_battle_state,
@@ -26,21 +27,22 @@ from .battle_state import (
 )
 from .ankimon_mechanics import (
     BattleItemMatch,
-    _ME_FIRST_BOOST_KEY,
     battle_item_matchups,
+)
+from .patches.abilities import _apply_entry_ability
+from .patches.conditions import _track_paradox_field_changes
+from .patches.items import _apply_entry_item
+from .battle_state import _apply_switch_in_effects
+from .patches.moves import (
+    ME_FIRST,
+    _ME_FIRST_BOOST_KEY,
     _me_first_can_copy,
     _resolve_me_first_move,
     move_hit_probability,
     review_blocks_ohko,
-    review_scaled_damage,
-    substitute_absorbs_hit,
+    _scale_review_damage as review_scaled_damage,
     sample_me_first_copy_source,
-)
-from .patches.switches import (
-    _apply_entry_ability,
-    _apply_entry_item,
-    _apply_switch_in_effects,
-    _track_paradox_field_changes,
+    substitute_absorbs_hit,
 )
 from .pokemon_conversion import is_engine_move
 from .move_tracking import (
@@ -61,4 +63,3 @@ from .move_tracking import (
     _track_user_move,
     _track_move_outcomes,
 )
-from .state_diff import diff_states

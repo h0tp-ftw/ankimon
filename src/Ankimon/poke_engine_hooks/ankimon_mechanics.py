@@ -1,12 +1,7 @@
-"""
-Ankimon rules and battle calculations that for the poke engine.
-This module provides helpers for review damage, held-item previews, Me First,
-OHKO checks, move hits, and other Ankimon-specific mechanics.
-"""
+"""Ankimon-specific battle calculations and shared damage rules."""
 
 import copy
 import math
-import random
 from typing import NamedTuple
 
 from ..poke_engine import constants, instruction_generator
@@ -16,25 +11,8 @@ from ..poke_engine.data import pokedex as _engine_pokedex
 from ..functions import ramping_moves
 from .pokemon_conversion import is_engine_move
 
-_ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
-ME_FIRST = "mefirst"
-_ME_FIRST_BOOST = 1.5
 _ON_HIT_BOOSTS_KEY = "_ankimon_on_hit_boosts"
 _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
-_NIHIL_TARGET = "_ankimon_nihil_target"
-
-
-def _me_first_boosted(damage, move):
-    """``damage`` with Me First's boost, when ``move`` is the attack it copied.
-
-    Applied to the rolled damage rather than the copy's base power: variable-power
-    moves (Low Kick, Electro Ball, Grass Knot...) store 0 and only get their real
-    power while damage is generated.
-    """
-    boost = move.get(_ME_FIRST_BOOST_KEY)
-    if boost and damage and damage > 0:
-        return max(1, math.floor(damage * boost))
-    return damage
 
 
 class BattleItemMatch(NamedTuple):
@@ -219,225 +197,183 @@ def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     return matches
 
 
-def review_scaled_damage(damage, move, multiplier):
-    if multiplier is None or move.get("ohko"):
+def review_scaled_damage(damage, multiplier):
+    """Scale damage by Ankimon's review multiplier without allowing positive hits to vanish."""
+    if multiplier is None:
         return damage
     scaled = math.floor(damage * multiplier)
     return max(1, scaled) if damage > 0 else scaled
 
 
-def substitute_absorbs_hit(attacker, defender, move):
-    """Match the pinned engine's Substitute check for a direct strike."""
-    return (
-        constants.SUBSTITUTE in defender.volatile_status
-        and constants.SOUND not in move.get(constants.FLAGS, {})
-        and attacker.ability != "infiltrator"
-    )
+_DAMAGE_WRAPPER_VERSION = 11
 
 
-def move_hit_probability(move, attacker, defender):
-    """Chance for a resolved damaging move to hit, using the engine's stages."""
-    accuracy = move.get(constants.ACCURACY, True)
-    if accuracy is False:
-        return 0.0
-    if accuracy is True or "glaiverush" in defender.volatile_status:
-        return 1.0
-    try:
-        accuracy = min(100.0, float(accuracy))
-    except (ValueError, TypeError):
-        return 1.0
-
-    if move.get("ohko"):
-        return max(0.0, accuracy) / 100.0
-
-    stages = instruction_generator.accuracy_multiplier_lookup
-    accuracy *= stages[attacker.accuracy_boost]
-    if move.get(constants.ID) != "nihillight":
-        accuracy /= stages[defender.evasion_boost]
-    return max(0.0, min(100.0, accuracy)) / 100.0
+def _damage_wrapper_version(fn):
+    """Which generation of the Ankimon damage wrapper ``fn`` is; 0 for none."""
+    version = getattr(fn, "_ankimon_damage_wrapper_version", None)
+    if version is not None:
+        return version
+    return 1 if getattr(fn, "_ankimon_review_wrapped", False) else 0
 
 
-def _reversal_power(
-    side, move, other_move, attacker, defender, first, weather, terrain
-):
-    hp_band = 48 * attacker.hp // attacker.maxhp
-    for threshold, power in ((2, 200), (5, 150), (10, 100), (17, 80), (33, 40)):
-        if hp_band < threshold:
-            return {**move, constants.BASE_POWER: power}
-    return {**move, constants.BASE_POWER: 20}
+def _pristine_damage_fn(fn, version):
+    """Find the engine function underneath a previous Ankimon wrapper."""
+    if version == 0:
+        return fn
+    original = getattr(fn, "_ankimon_wrapped_function", None)
+    if original is None:
+        original = getattr(fn, "__globals__", {}).get(
+            "_original_get_instructions_from_damage"
+        )
+    if original is None or _damage_wrapper_version(original):
+        return None
+    return original
 
 
-def review_blocks_ohko(grade):
-    return grade in ("again", "hard")
+_original_get_instructions_from_damage = None
 
 
-def _fissure_target(attacker, defender):
-    """Apply grounding to the target seen by type, item and ability checks for this hit."""
-    volatile = defender.volatile_status
-    grounded = bool(volatile.intersection(("smackdown", "ingrain"))) or (
-        defender.item == "ironball"
-        and (defender.ability != "klutz" or attacker.ability == "neutralizinggas")
-    )
-    if not grounded and not (
-        constants.ROOST in volatile and "flying" in defender.types
+def _install_damage_mechanics():
+    """Apply shared Ankimon damage, ability, item, and outcome behavior."""
+    global _original_get_instructions_from_damage
+
+    from .patches import moves as move_patches
+    from .patches.abilities import PARENTAL_BOND, after_hit, parental_bond_second_hit
+    from .patches.items import _on_hit_item_triggers
+    from . import move_tracking
+
+    installed = instruction_generator.get_instructions_from_damage
+    installed_version = _damage_wrapper_version(installed)
+    original = _pristine_damage_fn(installed, installed_version)
+    _original_get_instructions_from_damage = original
+    if original is None or installed_version >= _DAMAGE_WRAPPER_VERSION:
+        return
+
+    def wrapped_get_instructions_from_damage(
+        mutator, defender, damage, accuracy, attacking_move, instruction
     ):
-        return defender
-    target = copy.copy(defender)
-    target.types = [t for t in defender.types if t != "flying"]
-    if grounded:
-        target.volatile_status = volatile.difference(("magnetrise", "telekinesis"))
-        if target.ability in ("levitate", "eelevate"):
-            target.ability = None
-        if target.item == "airballoon":
-            target.item = None
-    return target
-
-
-def _me_first_can_copy(move):
-    """Check the engine flag and the Gen VII exclusions missing from its data."""
-    return (
-        move.get(constants.CATEGORY) in constants.DAMAGING_CATEGORIES
-        and "failmefirst" not in move.get(constants.FLAGS, {})
-        and move.get(constants.ID) != "chatter"
-        and not move.get("isZ")
-    )
-
-
-def sample_me_first_copy_source(enemy_pokemon, user_move):
-    """A random move from ``enemy_pokemon``'s moveset that Me First can copy.
-
-    For turns on which the wild Pokémon's action is suppressed (on a correct
-    answer it uses Splash), which would leave Me First nothing to copy. Returns
-    None unless ``user_move`` is Me First, or when the opponent knows nothing Me
-    First can copy.
-    """
-    if normalize_name(str(user_move or "")) != ME_FIRST:
-        return None
-    from ..poke_engine.find_state_instructions import lookup_move
-
-    candidates = []
-    for attack in getattr(enemy_pokemon, "attacks", None) or []:
-        try:
-            move = lookup_move(normalize_name(attack))
-        except KeyError:
-            continue
-        if _me_first_can_copy(move):
-            candidates.append(attack)
-    return random.choice(candidates) if candidates else None
-
-
-def _resolve_me_first_move(state, user_move, opponent_move, copy_source=None):
-    """The attack Me First uses this turn, or None when Me First fails.
-
-    Me First copies the opponent's move when that is a damaging move and the user
-    acts before it. ``copy_source`` stands in for an opponent whose action was
-    suppressed: when the opponent sits the turn out (Splash), Me First copies
-    ``copy_source`` instead, under the same rules.
-    """
-    if user_move != ME_FIRST:
-        return None
-    from ..poke_engine.damage_calculator import SPECIAL_LOGIC_MOVES
-    from ..poke_engine.find_state_instructions import (
-        cannot_use_move,
-        get_effective_priority,
-        lookup_move,
-        user_moves_first,
-    )
-
-    try:
-        me_first = lookup_move(ME_FIRST)
-        target_move = lookup_move(opponent_move)
-        if copy_source and opponent_move == constants.DO_NOTHING_MOVE:
-            target_move = lookup_move(normalize_name(copy_source))
-    except KeyError:
-        return None
-    user = state.user.active
-    if (
-        not _me_first_can_copy(target_move)
-        # Taunt blocks Me First itself. Checked here because the engine only
-        # sees the damaging copy, which Taunt allows.
-        or cannot_use_move(user, me_first)
-        # A Prankster-boosted status move fails against a Dark type. The engine
-        # applies that rule to status moves only, and the copy is not one.
-        or (user.ability == "prankster" and "dark" in state.opponent.active.types)
-        or not user_moves_first(state, me_first, target_move)
-    ):
-        return None
-
-    copied = dict(target_move)
-    # A damaging copy would lose the priority Prankster gives the status move Me
-    # First, letting the opponent act first. Keep the priority it was used at.
-    copied[constants.PRIORITY] = get_effective_priority(
-        state.user, me_first, state.field
-    )
-    # Fixed-damage moves (Seismic Toss, Super Fang, OHKO moves...) have no power
-    # to boost.
-    if copied[constants.ID] not in SPECIAL_LOGIC_MOVES and not copied.get("ohko"):
-        copied[_ME_FIRST_BOOST_KEY] = _ME_FIRST_BOOST
-    return copied
-
-
-def _all_state_instructions(mutator, user_move_string, opponent_move_string, user_move):
-    """The engine's ``get_all_state_instructions``, with ``user_move`` given as a dict.
-
-    The engine looks the user's move up by name. Me First's copy is a modified
-    move with no name of its own, and writing it into the engine's shared move
-    table would leak into a mobile turn simulated at the same time. This mirrors
-    the engine's function step for step otherwise.
-    """
-    from ..poke_engine import find_state_instructions as engine
-
-    opponent_move = engine.lookup_move(opponent_move_string)
-    bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
-    instructions = engine.TransposeInstruction(1.0, [], False)
-
-    all_instructions = []
-    if bot_moves_first:
-        for instruction in engine.get_state_instructions_from_move(
-            mutator,
-            user_move,
-            opponent_move,
-            constants.USER,
-            constants.OPPONENT,
-            True,
-            instructions,
+        on_hit_boosts = attacking_move.get(_ON_HIT_BOOSTS_KEY)
+        turn_so_far = getattr(instruction, "instructions", None)
+        real_instruction = isinstance(turn_so_far, list)
+        first_added = len(turn_so_far) if real_instruction else 0
+        damage, accuracy = move_patches._prepare_damage(
+            damage, accuracy, attacking_move
+        )
+        if (
+            defender == constants.OPPONENT
+            and hasattr(mutator, "review_based_damage_multiplier")
+            and damage is not None
         ):
-            all_instructions += engine.get_state_instructions_from_move(
-                mutator,
-                opponent_move,
-                user_move,
-                constants.OPPONENT,
-                constants.USER,
-                False,
-                instruction,
+            damage = move_patches._scale_review_damage(
+                damage, attacking_move, mutator.review_based_damage_multiplier
             )
-    else:
-        for instruction in engine.get_state_instructions_from_move(
-            mutator,
-            opponent_move,
-            user_move,
-            constants.OPPONENT,
-            constants.USER,
-            True,
-            instructions,
+            mutator.review_based_damage_multiplier_applied = True
+
+        attacker = (
+            constants.USER if defender == constants.OPPONENT else constants.OPPONENT
+        )
+        used_marker, hit_marker = move_tracking._MOVE_MARKERS[attacker]
+        tracked = move_tracking._is_tracked_move(
+            mutator, attacker, attacking_move
+        )
+        if (
+            tracked
+            and not instruction.frozen
+            and used_marker not in instruction.instructions
         ):
-            all_instructions += engine.get_state_instructions_from_move(
-                mutator,
-                user_move,
-                opponent_move,
-                constants.USER,
-                constants.OPPONENT,
-                False,
-                instruction,
+            instruction.add_instruction(used_marker)
+
+        marking_outcomes = (
+            move_tracking._tracks_move_outcomes(mutator)
+            and not instruction.frozen
+            and damage is not None
+        )
+        guard = marking_outcomes and move_tracking._defender_guard(
+            mutator, defender, attacking_move, instruction
+        )
+        results = move_patches._resolve_move_damage(
+            _original_get_instructions_from_damage,
+            mutator,
+            defender,
+            damage,
+            accuracy,
+            attacking_move,
+            instruction,
+        )
+        if marking_outcomes:
+            move_tracking._mark_move_outcomes(
+                defender, accuracy, damage, instruction, guard, results
             )
 
-    if engine.end_of_turn_triggered(user_move_string, opponent_move_string):
-        all_instructions = [
-            final
-            for instruction_set in all_instructions
-            for final in engine.instruction_generator.get_end_of_turn_instructions(
-                mutator, instruction_set, user_move, opponent_move, bot_moves_first
-            )
-        ]
+        if real_instruction and damage:
+            if attacking_move.get(PARENTAL_BOND):
 
-    return engine.remove_duplicate_instructions(all_instructions)
+                def second_strike(strike_damage, branch, move):
+                    strike_damage = move_patches._prepare_damage(
+                        strike_damage, True, move
+                    )[0]
+                    if defender == constants.OPPONENT and hasattr(
+                        mutator, "review_based_damage_multiplier"
+                    ):
+                        strike_damage = move_patches._scale_review_damage(
+                            strike_damage,
+                            move,
+                            mutator.review_based_damage_multiplier,
+                        )
+                    return move_patches._resolve_followup_damage(
+                        _original_get_instructions_from_damage,
+                        mutator,
+                        defender,
+                        strike_damage,
+                        move,
+                        branch,
+                    )
+
+                results = parental_bond_second_hit(
+                    mutator,
+                    defender,
+                    attacking_move,
+                    results,
+                    first_added,
+                    second_strike,
+                )
+            results = after_hit(
+                mutator, defender, attacking_move, results, first_added
+            )
+
+        if on_hit_boosts:
+            spent_item = attacking_move.get(_ON_HIT_ITEM_KEY)
+            boosted = []
+            for instruction_set in results:
+                if not _on_hit_item_triggers(
+                    mutator, instruction_set, defender, on_hit_boosts, first_added
+                ):
+                    boosted.append(instruction_set)
+                    continue
+                for fired in instruction_generator.get_instructions_from_boosts(
+                    mutator, defender, on_hit_boosts, True, instruction_set
+                ):
+                    if spent_item is not None:
+                        fired.add_instruction(
+                            (
+                                constants.MUTATOR_CHANGE_ITEM,
+                                defender,
+                                None,
+                                spent_item,
+                            )
+                        )
+                    boosted.append(fired)
+            results = boosted
+
+        if tracked and damage is not None:
+            move_tracking._mark_unfrozen(results, hit_marker)
+        return results
+
+    wrapped_get_instructions_from_damage._ankimon_review_wrapped = True
+    wrapped_get_instructions_from_damage._ankimon_damage_wrapper_version = (
+        _DAMAGE_WRAPPER_VERSION
+    )
+    wrapped_get_instructions_from_damage._ankimon_wrapped_function = original
+    instruction_generator.get_instructions_from_damage = (
+        wrapped_get_instructions_from_damage
+    )

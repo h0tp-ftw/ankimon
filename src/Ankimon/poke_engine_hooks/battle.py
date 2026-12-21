@@ -15,14 +15,15 @@ from ..poke_engine.objects import Pokemon, State, StateMutator
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..services import services
 from ..functions import ramping_moves
-from .ankimon_mechanics import (
+from .patches.moves import (
     ME_FIRST,
     _all_state_instructions,
     _resolve_me_first_move,
     review_blocks_ohko,
 )
 from .battle_state import prepare_battle_state
-from .patches.switches import _track_paradox_field_changes
+from .battle_state import diff_states
+from .patches.conditions import _track_paradox_field_changes
 from .move_tracking import (
     _ACTED,
     _ALL_MOVE_MARKERS,
@@ -35,7 +36,6 @@ from .move_tracking import (
     _track_user_move,
 )
 from .patches import abilities as battle_abilities
-from .state_diff import diff_states
 
 ankimon_tracker_obj = None
 settings_obj = None

@@ -1,14 +1,15 @@
 """
 Install Ankimon compatibility patches in the battle engine.
 
-This is the one place that decides which move, item, condition, form, and
+This is the one place that decides which move, item, condition, Pokémon, and
 ability patches are active. A failed patch is reported but does not stop Ankimon.
 """
 
 from ..services import services
 
+from .ankimon_mechanics import _install_damage_mechanics
 from .patches.conditions import _install_leaf_guard_compat
-from .patches.forms import _patch_engine_constants, _install_form_tolerant_pokedex
+from .pokemon_conversion import _patch_engine_constants, _install_form_tolerant_pokedex
 from .patches.items import _install_on_hit_boost_items
 from .patches.moves import (
     _install_nihil_light,
@@ -18,7 +19,6 @@ from .patches.moves import (
     _install_two_turn_release,
 )
 from .patches.abilities import install as install_ability_patches
-from .patches import damage as _damage_patch
 
 
 def _apply_engine_patch(patch):
@@ -51,6 +51,7 @@ def install_engine_patches():
         _install_on_hit_boost_items,
         _install_ramping_moves,
         install_ability_patches,
+        _install_damage_mechanics,
     ):
         _apply_engine_patch(patch)
 

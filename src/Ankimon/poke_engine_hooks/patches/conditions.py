@@ -23,6 +23,57 @@ def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):
     return weather in (constants.SUN, constants.DESOLATE_LAND)
 
 
+def _track_paradox_field_changes(mutator):
+    """Keep Paradox ability boosts synchronized with reversible field changes."""
+    state = mutator.state
+    from .abilities import _PARADOX_ABILITIES, _refresh_booster_energy
+
+    abilities = _PARADOX_ABILITIES
+    if (
+        state.user.active.ability not in abilities
+        and state.opponent.active.ability not in abilities
+    ):
+        return
+    from functools import partial
+
+    holders = [
+        pokemon
+        for pokemon in (state.user.active, state.opponent.active)
+        if pokemon.ability in abilities
+    ]
+    snapshots = []
+
+    def apply_field(apply, *args):
+        snapshots.append(
+            (
+                state._ankimon_booster_sides.copy(),
+                [(holder.item, holder.volatile_status.copy()) for holder in holders],
+            )
+        )
+        apply(*args)
+        _refresh_booster_energy(mutator)
+
+    def reverse_field(reverse, *args):
+        reverse(*args)
+        sources, previous = snapshots.pop()
+        state._ankimon_booster_sides = sources
+        for holder, (item, volatiles) in zip(holders, previous):
+            holder.item = item
+            holder.volatile_status = volatiles
+
+    for opcode in (
+        constants.MUTATOR_WEATHER_START,
+        constants.MUTATOR_FIELD_START,
+        constants.MUTATOR_FIELD_END,
+    ):
+        mutator.apply_instructions[opcode] = partial(
+            apply_field, mutator.apply_instructions[opcode]
+        )
+        mutator.reverse_instructions[opcode] = partial(
+            reverse_field, mutator.reverse_instructions[opcode]
+        )
+
+
 def _install_leaf_guard_compat():
     """Add sunlight status immunity and cover the engine effects that bypass it."""
     from functools import partial
