@@ -128,7 +128,10 @@ class PixelFontLabel(QLabel):
             return super().sizeHint()
         margins = self.contentsMargins()
         return QSize(
-            math.ceil(self._width) + 2 * self.margin() + margins.left() + margins.right(),
+            math.ceil(self._width)
+            + 2 * self.margin()
+            + margins.left()
+            + margins.right(),
             self._ascent
             + self._descent
             + 2 * self.margin()

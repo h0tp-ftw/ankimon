@@ -524,8 +524,7 @@ def test_stats_calculation_is_told_the_species(details):
         **_details_kwargs(name="shedinja", id=292)
     )
     assert details._test_calc_stat_calls == [
-        (stat, 292, "shedinja")
-        for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        (stat, 292, "shedinja") for stat in ("hp", "atk", "def", "spa", "spd", "spe")
     ]
 
 
