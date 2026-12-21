@@ -750,18 +750,7 @@ def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> 
 
     def heal_clone(p):
         p_clone = make_safe_clone(p)
-
-        max_hp_val = getattr(p_clone, "max_hp", 100)
-        if isinstance(max_hp_val, (int, float)):
-            p_clone.hp = max_hp_val
-            if hasattr(p_clone, "current_hp"):
-                p_clone.current_hp = max_hp_val
-            if hasattr(p_clone, "reset_bonuses"):
-                try:
-                    p_clone.reset_bonuses()
-                except Exception:
-                    pass
-        p_clone.volatile_status = set()
+        _heal_to_full(p_clone)
         return p_clone
 
     if not clones and main_pokemon_fallback is not None:
@@ -1506,17 +1495,7 @@ def _run_mobile_battles_impl(
                         from ..pyobj.pokemon_obj import PokemonObject
 
                         pkmn = PokemonObject(**data)
-                        max_hp_val = getattr(pkmn, "max_hp", 100)
-                        if isinstance(max_hp_val, (int, float)):
-                            pkmn.hp = max_hp_val
-                            if hasattr(pkmn, "current_hp"):
-                                pkmn.current_hp = max_hp_val
-                        if hasattr(pkmn, "reset_bonuses"):
-                            try:
-                                pkmn.reset_bonuses()
-                            except Exception:
-                                pass
-                        pkmn.volatile_status = set()
+                        _heal_to_full(pkmn)
                         selected_override = pkmn
                 except Exception:
                     pass
@@ -1611,6 +1590,8 @@ def _run_mobile_battles_impl(
                         if recharging.get("opponent")
                         else format_move_name(enemy_attack)
                     ),
+                    "user_recharging": bool(recharging.get("user")),
+                    "enemy_recharging": bool(recharging.get("opponent")),
                     "comp_hp_pct": int((comp_hp_after * 100) / companion_max_hp),
                     "enemy_hp_pct": int((enemy_hp_after * 100) / enemy_max_hp),
                 }

@@ -1,4 +1,5 @@
 import random
+import threading
 from collections import defaultdict
 import copy
 import traceback
@@ -1814,6 +1815,24 @@ def _is_live_recharging(pokemon):
     return getattr(pokemon, "hp", 0) > 0 and _recharge_volatile_for(pokemon) is not None
 
 
+_RECHARGE_PRIORITY_SUPPRESS = threading.local()
+
+
+def _recharging_sides_for_turn(state, user_move_string, opponent_move_string):
+    """Return active Pokemon IDs whose move was substituted for a recharge turn."""
+    switch_prefix = constants.SWITCH_STRING + " "
+    suppressed = set()
+    if not user_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.user.active
+    ):
+        suppressed.add(id(state.user.active))
+    if not opponent_move_string.startswith(switch_prefix) and _is_live_recharging(
+        state.opponent.active
+    ):
+        suppressed.add(id(state.opponent.active))
+    return suppressed
+
+
 def _substitute_recharge_moves(state, user_move_string, opponent_move_string):
     """Replace a live recharging side's move with DO_NOTHING_MOVE (preserving switches)."""
     switch_prefix = constants.SWITCH_STRING + " "
@@ -1981,15 +2000,38 @@ def _install_recharge_moves():
         resolve_with_recharge._ankimon_recharge_moves = True
         find_state_instructions.get_state_instructions_from_move = resolve_with_recharge
 
+    get_priority = find_state_instructions.get_effective_priority
+    if not getattr(get_priority, "_ankimon_recharge_moves", False):
+
+        @wraps(get_priority)
+        def get_priority_with_recharge(side, move, field):
+            suppressed = getattr(_RECHARGE_PRIORITY_SUPPRESS, "active_ids", None)
+            if suppressed and id(getattr(side, "active", None)) in suppressed:
+                return 0
+            return get_priority(side, move, field)
+
+        get_priority_with_recharge._ankimon_recharge_moves = True
+        find_state_instructions.get_effective_priority = get_priority_with_recharge
+
     get_all = find_state_instructions.get_all_state_instructions
     if not getattr(get_all, "_ankimon_recharge_moves", False):
 
         @wraps(get_all)
         def get_all_with_recharge(mutator, user_move_string, opponent_move_string):
+            suppressed = _recharging_sides_for_turn(
+                mutator.state, user_move_string, opponent_move_string
+            )
             user_move_string, opponent_move_string = _substitute_recharge_moves(
                 mutator.state, user_move_string, opponent_move_string
             )
-            return get_all(mutator, user_move_string, opponent_move_string)
+            if not suppressed:
+                return get_all(mutator, user_move_string, opponent_move_string)
+            prev = getattr(_RECHARGE_PRIORITY_SUPPRESS, "active_ids", None)
+            _RECHARGE_PRIORITY_SUPPRESS.active_ids = suppressed
+            try:
+                return get_all(mutator, user_move_string, opponent_move_string)
+            finally:
+                _RECHARGE_PRIORITY_SUPPRESS.active_ids = prev
 
         get_all_with_recharge._ankimon_recharge_moves = True
         find_state_instructions.get_all_state_instructions = get_all_with_recharge
@@ -2650,13 +2692,25 @@ def _all_state_instructions(mutator, user_move_string, opponent_move_string, use
     """
     from ..poke_engine import find_state_instructions as engine
 
+    suppressed = _recharging_sides_for_turn(
+        mutator.state, user_move_string, opponent_move_string
+    )
+    switch_prefix = constants.SWITCH_STRING + " "
+    user_is_switch = user_move_string.startswith(switch_prefix)
     user_move_string, opponent_move_string = _substitute_recharge_moves(
         mutator.state, user_move_string, opponent_move_string
     )
-    if _is_live_recharging(mutator.state.user.active):
+    if not user_is_switch and _is_live_recharging(mutator.state.user.active):
         user_move = engine.lookup_move(constants.DO_NOTHING_MOVE)
     opponent_move = engine.lookup_move(opponent_move_string)
-    bot_moves_first = engine.user_moves_first(mutator.state, user_move, opponent_move)
+    prev = getattr(_RECHARGE_PRIORITY_SUPPRESS, "active_ids", None)
+    _RECHARGE_PRIORITY_SUPPRESS.active_ids = suppressed or None
+    try:
+        bot_moves_first = engine.user_moves_first(
+            mutator.state, user_move, opponent_move
+        )
+    finally:
+        _RECHARGE_PRIORITY_SUPPRESS.active_ids = prev
     instructions = engine.TransposeInstruction(1.0, [], False)
 
     all_instructions = []

@@ -23,6 +23,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: 'Wild {enemy} is vulnerable! What will you do?',
         companion_used: '{companion} used {move}!',
         enemy_used: 'Wild {enemy} used {move}!',
+        companion_recharging: '{companion} is recharging!',
+        enemy_recharging: 'Wild {enemy} is recharging!',
         caught: 'You caught {enemy}! <span style="color: var(--accent-green)">Success!</span>',
         defeated: '{enemy} was defeated! {xp}',
         btn_catch: 'Catch',
@@ -37,6 +39,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: '野生の{enemy}は目を回している！どうする？',
         companion_used: '{companion}の{move}！',
         enemy_used: '野生の{enemy}の{move}！',
+        companion_recharging: '{companion}は反動で動けない！',
+        enemy_recharging: '野生の{enemy}は反動で動けない！',
         caught: 'やった！{enemy}を捕まえた！',
         defeated: '野生の{enemy}を倒した！ {xp}',
         btn_catch: '捕まえる',
@@ -51,6 +55,8 @@ const MOBILE_I18N = {
         enemy_vulnerable: '¡El {enemy} salvaje está vulnerable! ¿Qué quieres hacer?',
         companion_used: '¡{companion} usó {move}!',
         enemy_used: '¡El {enemy} salvaje usó {move}!',
+        companion_recharging: '¡{companion} está recargando!',
+        enemy_recharging: '¡El {enemy} salvaje está recargando!',
         caught: '¡Atrapaste a {enemy}! <span style="color: var(--accent-green)">¡Bien hecho!</span>',
         defeated: '¡Derrotaste al {enemy} salvaje! {xp}',
         btn_catch: 'Atrapar',
@@ -975,18 +981,26 @@ function renderReplayBattle(result) {
         }
 
         const turn = turns[idx];
+        const userRecharging = Boolean(turn.user_recharging) || !turn.user_attack;
+        const enemyRecharging = Boolean(turn.enemy_recharging) || !turn.enemy_attack;
         
         // 1. Player Attack
-        playerCard.classList.add('attack-dash');
+        if (!userRecharging) {
+            playerCard.classList.add('attack-dash');
+        }
         if (narrateEl) {
-            narrateEl.innerHTML = mt('companion_used', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, move: `<strong>${escapeHtml(turn.user_attack)}</strong>` });
+            narrateEl.innerHTML = userRecharging
+                ? mt('companion_recharging', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>` })
+                : mt('companion_used', { companion: `<strong>${escapeHtml(result.companion_name)}</strong>`, move: `<strong>${escapeHtml(turn.user_attack)}</strong>` });
         }
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
             
             // Shake enemy and deplete enemy HP
-            enemyCard.classList.add('damaged');
+            if (!userRecharging) {
+                enemyCard.classList.add('damaged');
+            }
             if (enemyHpBar) {
                 enemyHpBar.style.width = `${turn.enemy_hp_pct}%`;
                 if (turn.enemy_hp_pct < 20) {
@@ -1008,14 +1022,20 @@ function renderReplayBattle(result) {
                 }
 
                 // 2. Enemy Attack
-                enemyCard.classList.add('attack-dash');
+                if (!enemyRecharging) {
+                    enemyCard.classList.add('attack-dash');
+                }
                 if (narrateEl) {
-                    narrateEl.innerHTML = mt('enemy_used', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`, move: `<strong>${escapeHtml(turn.enemy_attack)}</strong>` });
+                    narrateEl.innerHTML = enemyRecharging
+                        ? mt('enemy_recharging', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>` })
+                        : mt('enemy_used', { enemy: `<strong>${escapeHtml(result.enemy_name)}</strong>`, move: `<strong>${escapeHtml(turn.enemy_attack)}</strong>` });
                 }
 
                 const tEnemyAttack = setTimeout(() => {
                     enemyCard.classList.remove('attack-dash');
-                    playerCard.classList.add('damaged');
+                    if (!enemyRecharging) {
+                        playerCard.classList.add('damaged');
+                    }
 
                     if (playerHpBar) {
                         playerHpBar.style.width = `${turn.comp_hp_pct}%`;

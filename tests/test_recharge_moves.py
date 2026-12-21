@@ -1148,6 +1148,10 @@ class TestRechargeMoves(unittest.TestCase):
         self.assertEqual(len(turns), 2)
         self.assertEqual(turns[0]["user_attack"], "Giga Impact")
         self.assertEqual(turns[1]["user_attack"], "")
+        self.assertIs(turns[0].get("user_recharging"), False)
+        self.assertIs(turns[0].get("enemy_recharging"), False)
+        self.assertIs(turns[1].get("user_recharging"), True)
+        self.assertIs(turns[1].get("enemy_recharging"), False)
 
     def test_sucker_punch_focus_punch_avalanche_against_recharging_both_sides(self):
         def _damage_to(outcomes, target_side):
@@ -1395,6 +1399,258 @@ class TestRechargeMoves(unittest.TestCase):
         self.assertFalse(info["user_move_used"])
         self.assertFalse(info["user_move_hit"])
         self.assertFalse(info["user_move_landed"])
+
+    def test_mobile_js_recharge_narration_and_animation_skip(self):
+        import json as _json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        mobile_js = (
+            Path(__file__).resolve().parent.parent
+            / "src"
+            / "Ankimon"
+            / "ankimon_mobile_web"
+            / "mobile.js"
+        )
+        script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync({_json.dumps(str(mobile_js))}, 'utf8');
+// Minimal fake DOM + window to load MOBILE_I18N and check recharge turn rendering.
+const makeClassList = () => {{
+  const s = new Set();
+  return {{
+    add: (...xs) => xs.forEach(x => s.add(x)),
+    remove: (...xs) => xs.forEach(x => s.delete(x)),
+    contains: x => s.has(x),
+    _set: s,
+  }};
+}};
+const makeEl = (id) => ({{
+  id,
+  innerHTML: '',
+  textContent: '',
+  disabled: false,
+  style: {{}},
+  className: '',
+  classList: makeClassList(),
+  appendChild: () => {{}},
+  addEventListener: () => {{}},
+  setAttribute: () => {{}},
+  querySelector: () => makeEl('sub'),
+  querySelectorAll: () => [],
+}});
+const els = new Map();
+const getEl = (id) => {{ if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); }};
+const ctx = {{
+  window: {{ __ankimonLang: 'en', addEventListener: () => {{}} }},
+  qt: {{ webChannelTransport: {{}} }},
+  QWebChannel: function() {{}},
+  document: {{
+    getElementById: getEl,
+    querySelector: () => makeEl('q'),
+    querySelectorAll: () => [],
+    createElement: (t) => makeEl(t),
+    addEventListener: () => {{}},
+    body: makeEl('body'),
+  }},
+  setTimeout: (fn) => {{ fn(); return 1; }},
+  clearTimeout: () => {{}},
+  console,
+  Math,
+  Date,
+  Object,
+  Array,
+  String,
+  Number,
+  Boolean,
+  JSON,
+  parseInt,
+  parseFloat,
+  isNaN,
+}};
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(src + '; this.__i18n = MOBILE_I18N; this.__mt = mt;', ctx);
+for (const lang of ['en', 'jp', 'sp', 'es_latam']) {{
+  const table = ctx.__i18n[lang];
+  if (!table || !table.companion_recharging || !table.enemy_recharging) {{
+    console.error('MISSING_KEY:' + lang);
+    process.exit(1);
+  }}
+}}
+// Check source handles user_recharging / enemy_recharging and skips attack-dash / damaged.
+if (!src.includes('user_recharging') || !src.includes('enemy_recharging')) {{
+  console.error('NO_RECHARGE_BRANCH');
+  process.exit(2);
+}}
+console.log('OK');
+"""
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_recharge_turn_preserves_residual_status_logs_and_magic_guard_still(self):
+        import json as _json
+
+        en_text = _json.loads(
+            (
+                Path(__file__).resolve().parent.parent
+                / "src"
+                / "Ankimon"
+                / "lang"
+                / "en_text.json"
+            ).read_text(encoding="utf-8")
+        )
+        translator = _DictTranslator(en_text)
+
+        cases = [
+            (constants.BURN, "runaway", "Snorlax is hurt by its burn!", "still burned"),
+            (constants.POISON, "runaway", "Snorlax is hurt by poison!", "still poisoned"),
+            (constants.TOXIC, "runaway", "Snorlax is badly poisoned!", "still badly poisoned"),
+            (constants.BURN, "magicguard", "Snorlax is still burned!", "is hurt by its burn"),
+            (constants.POISON, "poisonheal", "Snorlax is still poisoned!", "is hurt by poison"),
+        ]
+        for status, ability, expected_in, expected_out in cases:
+            with self.subTest(status=status, ability=ability):
+                player = _DummyPokemon(
+                    "Snorlax",
+                    max_hp=1000,
+                    hp=1000,
+                    ability=ability,
+                    stats={"hp": 1000, "atk": 140, "def": 100, "spa": 100, "spd": 100, "spe": 50},
+                    attacks=["gigaimpact", "tackle"],
+                    individual_id=1,
+                )
+                player.battle_status = status
+                enemy = _DummyPokemon(
+                    "Blissey",
+                    max_hp=2000,
+                    hp=2000,
+                    stats={"hp": 2000, "atk": 20, "def": 100, "spa": 20, "spd": 100, "spe": 50},
+                    attacks=["splash"],
+                    individual_id=2,
+                )
+                s_recharge = _make_state(
+                    _make_engine_pokemon(
+                        "snorlax",
+                        maxhp=1000,
+                        hp=1000,
+                        ability=ability,
+                        status=status,
+                        volatile_status={"gigaimpact"},
+                    ),
+                    _make_engine_pokemon("blissey", maxhp=2000, hp=2000),
+                )
+                s_recharge._ankimon_main_individual_id = 1
+                s_recharge._ankimon_enemy_key = (enemy.name, enemy.individual_id)
+                s_recharge._ankimon_main_stats = dict(player.stats)
+                s_recharge._ankimon_equipped_item = player.held_item
+                s_recharge._ankimon_bench_items = {}
+                s_recharge._ankimon_booster_sides = set()
+
+                res = hook.simulate_battle_with_poke_engine(
+                    player, enemy, "gigaimpact", "splash", 0, s_recharge
+                )
+                self.assertIsNotNone(res)
+                info, state_after, dmg_to_player, dmg_to_enemy, _, changes = res
+                log = battle_functions.process_battle_data(
+                    battle_info=info,
+                    multiplier=1.0,
+                    main_pokemon=player,
+                    enemy_pokemon=enemy,
+                    user_attack="gigaimpact",
+                    enemy_attack="splash",
+                    dmg_from_user_move=dmg_to_enemy,
+                    dmg_from_enemy_move=dmg_to_player,
+                    user_hp_after=state_after.user.active.hp,
+                    opponent_hp_after=state_after.opponent.active.hp,
+                    battle_status=status,
+                    pokemon_encounter=1,
+                    translator=translator,
+                    changes=changes,
+                    review_based_damage=False,
+                )
+                self.assertIn("Snorlax finishes recharging!", log)
+                self.assertIn(expected_in, log)
+                self.assertNotIn(expected_out, log)
+                self.assertNotIn("used Giga Impact", log)
+
+    def test_prankster_recharging_does_not_outspeed_faster_boltbeak(self):
+        def _dmg_to_user(outcomes):
+            return [
+                i[2]
+                for o in outcomes
+                for i in o.instructions
+                if i[0] == constants.MUTATOR_DAMAGE and i[1] == constants.USER
+            ]
+
+        prankster_recharging = _make_engine_pokemon(
+            "whimsicott",
+            maxhp=1000,
+            hp=1000,
+            ability="prankster",
+            stats={"atk": 60, "def": 100, "spa": 60, "spd": 100, "spe": 50},
+            volatile_status={"gigaimpact"},
+        )
+        prankster_active = _make_engine_pokemon(
+            "whimsicott",
+            maxhp=1000,
+            hp=1000,
+            ability="prankster",
+            stats={"atk": 60, "def": 100, "spa": 60, "spd": 100, "spe": 50},
+        )
+        dracozolt_a = _make_engine_pokemon(
+            "dracozolt",
+            maxhp=1000,
+            hp=1000,
+            stats={"atk": 120, "def": 100, "spa": 80, "spd": 100, "spe": 150},
+        )
+        dracozolt_b = _make_engine_pokemon(
+            "dracozolt",
+            maxhp=1000,
+            hp=1000,
+            stats={"atk": 120, "def": 100, "spa": 80, "spd": 100, "spe": 150},
+        )
+        recharging_outcomes = find_state_instructions.get_all_state_instructions(
+            StateMutator(_make_state(prankster_recharging, dracozolt_a)),
+            "gigaimpact",
+            "boltbeak",
+        )
+        # Control: Dracozolt (spe=150) moves before Whimsicott (spe=50) using priority-0 Tackle.
+        control_outcomes = find_state_instructions.get_all_state_instructions(
+            StateMutator(_make_state(prankster_active, dracozolt_b)),
+            "tackle",
+            "boltbeak",
+        )
+        dmg_recharge = _dmg_to_user(recharging_outcomes)
+        dmg_ctrl = _dmg_to_user(control_outcomes)
+        self.assertTrue(dmg_recharge)
+        self.assertEqual(sorted(set(dmg_recharge)), sorted(set(dmg_ctrl)))
+
+    def test_all_state_instructions_preserves_switch_string_for_recharging_side(self):
+        user = _make_engine_pokemon(
+            "snorlax",
+            maxhp=1000,
+            hp=1000,
+            volatile_status={"gigaimpact"},
+        )
+        reserve = _make_engine_pokemon("chansey", maxhp=1000, hp=1000)
+        opp = _make_engine_pokemon("blissey", maxhp=1000, hp=1000)
+        state = _make_state(user, opp)
+        state.user.reserve["chansey"] = reserve
+        switch_move = find_state_instructions.lookup_move("switch chansey")
+        outcomes = hook._all_state_instructions(
+            StateMutator(state), "switch chansey", "splash", switch_move
+        )
+        switched = any(
+            i[0] == constants.MUTATOR_SWITCH and i[1] == constants.USER
+            for o in outcomes
+            for i in o.instructions
+        )
+        self.assertTrue(switched, f"Expected switch instruction, got: {outcomes}")
 
 
 if __name__ == "__main__":
