@@ -12,6 +12,7 @@ between the normal and dev databases keeps each one's own encounter.
 aqt-free: callers pass in the db, so this is importable headless.
 """
 
+import sys
 from functools import wraps
 from typing import Any, Optional
 
@@ -169,7 +170,9 @@ def load_current_encounter(db) -> Optional[dict]:
             continue
         if not isinstance(values, dict):
             return None
-        if not all(_is_int(v) and v >= 0 for s, v in values.items() if s in _BASE_STATS):
+        if not all(
+            _is_int(v) and v >= 0 for s, v in values.items() if s in _BASE_STATS
+        ):
             return None
     # The engine only normalises the ability's name, so any string will do.
     if data.get("ability") is not None and not isinstance(data["ability"], str):
@@ -190,7 +193,25 @@ def load_current_encounter(db) -> Optional[dict]:
         return None
     if not _is_int(data.get("current_hp")) or data["current_hp"] < 0:
         return None
+
+    # Defeat credits trainer XP before calculating these rewards. A bad value
+    # would leave a fainted enemy that can pay trainer XP again on retry.
+    # Older saves may omit either field. Supply the defaults explicitly so
+    # update_stats cannot inherit the previous encounter's rewards.
+    base_experience = data.get("base_experience", 0)
+    if not _is_int(base_experience) or base_experience < 0:
+        return None
+    # JSON integers can exceed the range of the float used by calc_experience.
+    if base_experience * data["level"] > sys.float_info.max:
+        return None
+    ev_yield = data.get("ev_yield", {})
+    if not isinstance(ev_yield, dict) or not all(
+        _is_int(value) and value >= 0 for value in ev_yield.values()
+    ):
+        return None
     encounter = {key: data[key] for key in _FIELDS if key in data}
+    encounter["base_experience"] = base_experience
+    encounter["ev_yield"] = ev_yield
     # A wild Pokemon saved before pokedex.json corrected its form's ability
     # (#1145) would otherwise fight with, and be caught with, the old one.
     # Best effort: failing to check must never cost the player the encounter.

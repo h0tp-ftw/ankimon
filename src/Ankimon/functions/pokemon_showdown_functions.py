@@ -4,6 +4,7 @@ from aqt import mw
 from aqt.qt import QDialog, QLabel,Qt, QVBoxLayout
 from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QLineEdit
 
+from ..functions.gui_functions import set_window_icon
 from ..functions.pokedex_functions import search_pokedex
 from ..functions.url_functions import open_browser_window
 
@@ -16,6 +17,7 @@ from ..pyobj.error_handler import show_warning_with_traceback
 def export_to_pkmn_showdown():
     # Create a main window
     window = QDialog(mw)
+    set_window_icon(window)
     window.setWindowTitle("Export Pokemon to Pkmn Showdown")
     for stat, value in main_pokemon.ev.items():
         if value == 0:
@@ -84,6 +86,7 @@ IVs: {} HP / {} Atk / {} Def / {} SpA / {} SpD / {} Spe
 def export_all_pkmn_showdown():
     # Create a main window
     export_window = QDialog()
+    set_window_icon(export_window)
     #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
 
     # Information label
@@ -188,6 +191,7 @@ def export_all_pkmn_showdown():
 def flex_pokemon_collection():
     # Create a main window
     export_window = QDialog()
+    set_window_icon(export_window)
     #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
 
     # Information label

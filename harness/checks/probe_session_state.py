@@ -19,14 +19,16 @@ imports, no Anki) and finds:
 
 and requires each to be listed in ``session_state_manifest.py`` with a scope.
 For PROFILE entries it also checks that the named reset function exists,
-actually resets the state, and is reachable from the profile close or open
-hook (``profile_hooks._on_profile_close`` / ``_on_profile_did_open``).
+resets the state directly, and is called on the normal path of the profile
+close or open hook (``profile_hooks._on_profile_close`` / ``_on_profile_did_open``).
 
 Run:  python3 harness/checks/probe_session_state.py
 """
 
 import ast
+from importlib.util import resolve_name
 import os
+import symtable
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -92,7 +94,9 @@ def _call_name(node):
 
 
 def _is_container(value):
-    if isinstance(value, (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, ast.SetComp)):
+    if isinstance(
+        value, (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, ast.SetComp)
+    ):
         return True
     return isinstance(value, ast.Call) and _call_name(value) in _CONTAINER_CALLS
 
@@ -100,7 +104,11 @@ def _is_container(value):
 def _is_cache_decorated(fn):
     for dec in fn.decorator_list:
         target = dec.func if isinstance(dec, ast.Call) else dec
-        name = target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", None)
+        name = (
+            target.attr
+            if isinstance(target, ast.Attribute)
+            else getattr(target, "id", None)
+        )
         if name in _CACHE_DECORATORS:
             return True
     return False
@@ -196,7 +204,11 @@ def discover(modules):
                     found["%s:%s" % (mod, node.name)] = ("lru_cache", path, node.lineno)
 
         for name, node in top.items():
-            if name.startswith("__") or node.value is None or not _is_container(node.value):
+            if (
+                name.startswith("__")
+                or node.value is None
+                or not _is_container(node.value)
+            ):
                 continue
             if name.isupper() and name not in mutated_anywhere:
                 continue  # a constant table
@@ -212,89 +224,113 @@ def discover(modules):
     return found
 
 
+def _straight_line(body):
+    """Follow ordinary statements, including the normal path through try.
+
+    A reset under a condition, in an exception handler or inside a delayed
+    callback cannot guarantee cleanup for every profile.
+    """
+    for stmt in body:
+        if isinstance(stmt, ast.Try):
+            yield from _straight_line(stmt.body)
+            yield from _straight_line(stmt.finalbody)
+        elif isinstance(stmt, ast.With):
+            yield from _straight_line(stmt.body)
+        else:
+            yield stmt
+        if isinstance(stmt, (ast.Return, ast.Raise)):
+            break
+
+
+def _bindings(statements, package):
+    """Local definitions and explicit imports, without importing the add-on."""
+    for stmt in statements:
+        if isinstance(stmt, ast.FunctionDef):
+            yield stmt.name, stmt
+        elif isinstance(stmt, ast.ImportFrom):
+            source = resolve_name("." * stmt.level + (stmt.module or ""), package)
+            for alias in stmt.names:
+                yield alias.asname or alias.name, (source, alias.name)
+
+
 def _functions(modules):
-    """{(module, function name): FunctionDef} for every function, nested included."""
-    out = {}
-    for mod, _, tree in modules:
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                out.setdefault((mod, node.name), node)
-    return out
-
-
-_DEFERRED = (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-
-
-def _direct_calls(fn):
-    """Calls ``fn`` makes when it runs. A lambda or nested def in its body is
-    skipped: it is usually a callback (a button, a timer) that runs later, if
-    ever, so it does not reset anything at the profile boundary. A nested def
-    that ``fn`` calls by name is still followed through that call, and one it
-    returns is followed here: that is a factory returning the real hook, like
-    profile_hooks._on_profile_did_open."""
-    returned = {
-        n.value.id
-        for n in ast.walk(fn)
-        if isinstance(n, ast.Return) and isinstance(n.value, ast.Name)
-    }
-    stack = list(ast.iter_child_nodes(fn))
-    while stack:
-        node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in returned:
-            stack.extend(ast.iter_child_nodes(node))
-            continue
-        if isinstance(node, _DEFERRED):
-            continue
-        if isinstance(node, ast.Call):
-            yield node
-        stack.extend(ast.iter_child_nodes(node))
+    """Keep module definitions separate from nested helpers with the same name."""
+    functions = {}
+    for mod, path, tree in modules:
+        package = (
+            mod if os.path.basename(path) == "__init__.py" else mod.rpartition(".")[0]
+        )
+        scope = dict(_bindings(_module_statements(tree.body), package))
+        scope["__package__"] = package
+        functions[mod] = scope
+    return functions
 
 
 def _reachable_from_hooks(functions, hooks=PROFILE_HOOKS):
-    """Names of functions reachable from the profile open/close hooks.
-
-    Resolution is by bare function name across the package: imprecise (two
-    functions sharing a name are both assumed reachable), but it errs toward
-    passing, and a reset that is not called at all is still caught. Calls
-    inside a lambda or nested def are not followed (see _direct_calls).
-    """
-    by_name = {}
-    for (_, name), node in functions.items():
-        by_name.setdefault(name, []).append(node)
-    stack = []
-    for hook in hooks:
-        if hook not in functions:
-            raise SystemExit("FAIL: %s.%s not found; update PROFILE_HOOKS" % hook)
-        stack.append(functions[hook])
+    """Follow direct calls and the actual handler returned by a hook factory."""
     seen = set()
-    while stack:
-        fn = stack.pop()
-        for node in _direct_calls(fn):
-            name = _call_name(node)
-            if name and name not in seen and name in by_name:
-                seen.add(name)
-                stack.extend(by_name[name])
+
+    def visit(mod, fn, outer, *, hook=False):
+        if fn in seen:
+            return
+        seen.add(fn)
+        statements = list(_straight_line(fn.body))
+        scope = dict(outer)
+        scope.update(_bindings(statements, functions[mod]["__package__"]))
+        for stmt in statements:
+            value = getattr(stmt, "value", None)
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+                target = scope.get(value.func.id)
+            elif hook and isinstance(stmt, ast.Return) and isinstance(value, ast.Name):
+                target = scope.get(value.id)
+            else:
+                continue
+            if isinstance(target, tuple):
+                owner, name = target
+                imported = functions.get(owner, {}).get(name)
+                if isinstance(imported, ast.FunctionDef):
+                    visit(owner, imported, functions[owner])
+            elif isinstance(target, ast.FunctionDef):
+                # A nested helper closes over this scope. A module-level helper
+                # sees only its own module's bindings.
+                outer_scope = (
+                    functions[mod]
+                    if functions[mod].get(target.name) is target
+                    else scope
+                )
+                visit(mod, target, outer_scope)
+
+    for mod, name in hooks:
+        fn = functions.get(mod, {}).get(name)
+        if not isinstance(fn, ast.FunctionDef):
+            raise SystemExit(
+                "FAIL: %s.%s not found; update PROFILE_HOOKS" % (mod, name)
+            )
+        visit(mod, fn, functions[mod], hook=True)
     return seen
 
 
 def _resets(fn, name):
-    """True if ``fn`` rebinds ``name`` (via global) or clears it in place."""
-    declared_global = any(
-        isinstance(n, ast.Global) and name in n.names for n in ast.walk(fn)
-    )
-    for node in ast.walk(fn):
-        if declared_global and isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    """Only direct writes to the module binding count, never a local shadow."""
+    # Let Python resolve parameters, assignments and imports that shadow the
+    # module name, including bindings later in the body.
+    table = symtable.symtable(ast.unparse(fn), "<reset>", "exec").get_children()[0]
+    if name not in table.get_identifiers() or not table.lookup(name).is_global():
+        return False
+    for stmt in _straight_line(fn.body):
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             if any(isinstance(t, ast.Name) and t.id == name for t in targets):
                 return True
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in ("clear", "cache_clear")
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == name
-        ):
-            return True
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            method = stmt.value.func
+            if (
+                isinstance(method, ast.Attribute)
+                and method.attr in ("clear", "cache_clear")
+                and isinstance(method.value, ast.Name)
+                and method.value.id == name
+            ):
+                return True
     return False
 
 
@@ -321,9 +357,16 @@ _SELF_TEST_HOOKS = """
 def reset_now(): pass
 def reset_later(): pass
 def reset_in_handler(): pass
+def reset_in_helper(): pass
+def helper(): reset_later()
 
 def on_close():
     reset_now()
+    def helper():
+        reset_in_helper()
+    helper()
+    if enabled:
+        reset_later()
     button.clicked.connect(lambda: reset_later())
     def on_click():
         reset_later()
@@ -332,6 +375,18 @@ def on_open():
     def handler():
         reset_in_handler()
     return handler
+
+def deferred_reset():
+    def later():
+        cache.clear()
+
+def shadowed_reset():
+    cache = {}
+    cache.clear()
+
+def conditional_reset():
+    if enabled:
+        cache.clear()
 """
 
 
@@ -343,10 +398,14 @@ def _self_test():
             return "self-test: module state set inside a module-level if/try was missed"
     functions = _functions([("t", "t.py", ast.parse(_SELF_TEST_HOOKS))])
     reachable = _reachable_from_hooks(functions, (("t", "on_close"), ("t", "on_open")))
-    if "reset_now" not in reachable or "reset_in_handler" not in reachable:
+    expected = ("reset_now", "reset_in_handler", "reset_in_helper")
+    if any(functions["t"][name] not in reachable for name in expected):
         return "self-test: a reset called directly by a profile hook was not found"
-    if "reset_later" in reachable:
-        return "self-test: a reset only in a callback counted as run by a profile hook"
+    if functions["t"]["reset_later"] in reachable:
+        return "self-test: a conditional, shadowed or deferred call counted as a reset"
+    for name in ("deferred_reset", "shadowed_reset", "conditional_reset"):
+        if _resets(functions["t"][name], "cache"):
+            return "self-test: %s counted as a module cache reset" % name
     return None
 
 
@@ -376,21 +435,25 @@ def main():
             errors.append("%s: unknown scope %r" % (key, scope))
             continue
         if not detail or not detail.strip():
-            errors.append("%s: give a reason (or, for PROFILE, the reset function)" % key)
+            errors.append(
+                "%s: give a reason (or, for PROFILE, the reset function)" % key
+            )
             continue
         if scope != PROFILE or key not in found:
             continue
         mod, name = key.split(":")
-        fn = functions.get((mod, detail))
-        if fn is None:
-            errors.append("%s: reset function %s() not found in %s" % (key, detail, mod))
+        fn = functions.get(mod, {}).get(detail)
+        if not isinstance(fn, ast.FunctionDef):
+            errors.append(
+                "%s: reset function %s() not found in %s" % (key, detail, mod)
+            )
         elif not _resets(fn, name):
             errors.append("%s: %s() does not reset %s" % (key, detail, name))
-        elif detail not in reachable:
+        elif fn not in reachable:
             errors.append(
-                "%s: %s() is not called when a profile opens or closes "
-                "(profile_hooks._on_profile_close / _on_profile_did_open), so the "
-                "state survives a profile switch" % (key, detail)
+                "%s: cannot verify an unconditional call to %s() from "
+                "profile_hooks._on_profile_close or _on_profile_did_open"
+                % (key, detail)
             )
 
     if errors:
@@ -406,7 +469,13 @@ def main():
     print(
         "session state: %d declared (%d process, %d keyed, %d profile-reset, "
         "%d unreviewed)"
-        % (len(STATE), counts[PROCESS], counts[KEYED], counts[PROFILE], counts[UNREVIEWED])
+        % (
+            len(STATE),
+            counts[PROCESS],
+            counts[KEYED],
+            counts[PROFILE],
+            counts[UNREVIEWED],
+        )
     )
     return 0
 

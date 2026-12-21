@@ -58,7 +58,9 @@ def test_no_backdrop_blur_in_web_views():
     pattern = re.compile(r"backdrop-filter\s*:[^;\"'}]*blur\(")
     bad = []
     for path in _addon_files(".css", ".html", ".js", ".py"):
-        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
+        ):
             if pattern.search(line):
                 bad.append(f"{path.relative_to(SRC)}:{lineno}")
     assert not bad, "backdrop-filter blur flickers on Windows:\n" + "\n".join(bad)
@@ -67,9 +69,7 @@ def test_no_backdrop_blur_in_web_views():
 # Helpers the review path calls, as (module, Class.method or function). These
 # modules also run startup code that may read files, so only the named
 # function is checked.
-REVIEW_PATH_HELPERS = (
-    ("pyobj/translator.py", "Translator.translate"),
-)
+REVIEW_PATH_HELPERS = (("pyobj/translator.py", "Translator.translate"),)
 
 
 def _file_reads(node, where):
@@ -78,9 +78,17 @@ def _file_reads(node, where):
         if not isinstance(call, ast.Call):
             continue
         fn = call.func
-        name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+        name = (
+            fn.id
+            if isinstance(fn, ast.Name)
+            else fn.attr
+            if isinstance(fn, ast.Attribute)
+            else None
+        )
         if name in ("open", "read_text", "read_bytes") or (
-            name == "load" and isinstance(fn, ast.Attribute) and getattr(fn.value, "id", None) == "json"
+            name == "load"
+            and isinstance(fn, ast.Attribute)
+            and getattr(fn.value, "id", None) == "json"
         ):
             bad.append(f"{where}:{call.lineno} {name}()")
     return bad
@@ -91,8 +99,10 @@ def _find_def(tree, qualname):
     found = None
     for part in qualname.split("."):
         found = next(
-            n for n in scope
-            if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == part
+            n
+            for n in scope
+            if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and n.name == part
         )
         scope = found.body
     return found
@@ -158,7 +168,10 @@ def test_no_user_data_is_committed():
     try:
         out = subprocess.run(
             ["git", "ls-files", "src/Ankimon/user_files"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
         pytest.skip("not a git checkout")
@@ -184,7 +197,11 @@ def test_addon_reads_services_not_mw():
         if path == SRC / "singletons.py":
             continue
         for node in ast.walk(_tree(path)):
-            if isinstance(node, ast.Attribute) and node.attr in MW_SHIMS and _is_mw(node.value):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr in MW_SHIMS
+                and _is_mw(node.value)
+            ):
                 bad.append(f"{path.relative_to(SRC)}:{node.lineno} mw.{node.attr}")
             elif (
                 isinstance(node, ast.Call)
@@ -194,8 +211,12 @@ def test_addon_reads_services_not_mw():
                 and isinstance(node.args[1], ast.Constant)
                 and node.args[1].value in MW_SHIMS
             ):
-                bad.append(f"{path.relative_to(SRC)}:{node.lineno} {node.func.id}(mw, {node.args[1].value!r})")
-    assert not bad, "use services.db/logger/translator/settings instead of:\n" + "\n".join(bad)
+                bad.append(
+                    f"{path.relative_to(SRC)}:{node.lineno} {node.func.id}(mw, {node.args[1].value!r})"
+                )
+    assert not bad, (
+        "use services.db/logger/translator/settings instead of:\n" + "\n".join(bad)
+    )
 
 
 def _language_keys(path, bad):
@@ -246,20 +267,58 @@ def _calls_icon_helper(cls):
     )
 
 
+def _missing_inline_icons(fn):
+    """Check named dialogs in this function, including self.dialog assignments."""
+    windows = {}
+    icons = set()
+    pending = list(fn.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            continue  # A callback may reuse the same variable name.
+        pending.extend(ast.iter_child_nodes(node))
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            ctor = node.value.func
+            if (getattr(ctor, "id", None) or getattr(ctor, "attr", None)) in {
+                "QDialog",
+                "QMainWindow",
+            }:
+                windows[ast.unparse(node.targets[0])] = node.lineno
+        if isinstance(node, ast.Call):
+            if getattr(node.func, "id", None) == "set_window_icon" and node.args:
+                icons.add(ast.unparse(node.args[0]))
+            elif getattr(node.func, "attr", None) == "setWindowIcon":
+                icons.add(ast.unparse(node.func.value))
+    for name, line in windows.items():
+        if name not in icons:
+            yield line, name
+
+
 def test_windows_use_pokeball_icon():
     """Windows shows a window's own icon in its title bar; without one it shows
-    Anki's. Call set_window_icon(self) (functions/gui_functions.py) in every
-    dialog, main window, and QWidget that titles itself as a window."""
+    Anki's. Call set_window_icon(window) (functions/gui_functions.py) for
+    subclasses and for dialogs created inside functions."""
     bad = []
     for path in _addon_files(".py"):
         for cls in ast.walk(_tree(path)):
+            if isinstance(cls, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for line, name in _missing_inline_icons(cls):
+                    bad.append(f"{path.relative_to(SRC)}:{line} {name}")
             if not isinstance(cls, ast.ClassDef):
                 continue
-            bases = {getattr(b, "id", None) or getattr(b, "attr", None) for b in cls.bases}
+            bases = {
+                getattr(b, "id", None) or getattr(b, "attr", None) for b in cls.bases
+            }
             calls = _self_calls(cls)
             is_window = bases & {"QDialog", "QMainWindow"} or (
                 "QWidget" in bases and "setWindowTitle" in calls
             )
-            if is_window and "setWindowIcon" not in calls and not _calls_icon_helper(cls):
+            if (
+                is_window
+                and "setWindowIcon" not in calls
+                and not _calls_icon_helper(cls)
+            ):
                 bad.append(f"{path.relative_to(SRC)}:{cls.lineno} {cls.name}")
     assert not bad, "windows without the Poké Ball icon:\n" + "\n".join(bad)

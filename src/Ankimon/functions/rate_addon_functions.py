@@ -15,8 +15,7 @@ from ..texts import (
 from ..utils import give_item
 from ..singletons import logger
 
-from aqt import mw
-
+from .gui_functions import set_window_icon
 from ..services import services
 
 
@@ -29,6 +28,7 @@ def rate_this_addon():
 
     # If we get here, user hasn't rated yet
     rate_window = QDialog()
+    set_window_icon(rate_window)
     rate_window.setWindowTitle("Please Rate this Addon!")
 
     layout = QVBoxLayout(rate_window)
@@ -46,6 +46,7 @@ def rate_this_addon():
 
     def thankyou_message():
         thankyou_window = QDialog()
+        set_window_icon(thankyou_window)
         thankyou_window.setWindowTitle("Thank you !")
         thx_layout = QVBoxLayout(thankyou_window)
         thx_label = QLabel(thankyou_message_text)

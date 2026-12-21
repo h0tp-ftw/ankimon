@@ -95,6 +95,20 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"attacks": ["body-slam", "not-a-real-move"]},
         {"current_hp": -1},
         {"current_hp": "77"},
+        # Defeat pays trainer XP before using the enemy's XP and EV rewards.
+        {"base_experience": "51"},
+        {"base_experience": None},
+        {"base_experience": True},
+        {"base_experience": -1},
+        {"base_experience": 4.5},
+        {"base_experience": 10**400},
+        {"ev_yield": "null"},
+        {"ev_yield": []},
+        {"ev_yield": None},
+        {"ev_yield": {"speed": -1}},
+        {"ev_yield": {"atk": "2"}},
+        {"ev_yield": {"special-defense": False}},
+        {"ev_yield": {"hp": []}},
         # Each of these restored, then failed every battle turn (found by
         # harness/checks/probe_saved_encounter_fuzz.py).
         {"type": None},
@@ -106,9 +120,36 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"ability": ["thick-fat"]},
         {"base_stats": {}},
         {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110}},
-        {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": {}, "spe": 30}},
-        {"base_stats": {"hp": 0, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
-        {"base_stats": {"hp": True, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}},
+        {
+            "base_stats": {
+                "hp": 160,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": {},
+                "spe": 30,
+            }
+        },
+        {
+            "base_stats": {
+                "hp": 0,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": 110,
+                "spe": 30,
+            }
+        },
+        {
+            "base_stats": {
+                "hp": True,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": 110,
+                "spe": 30,
+            }
+        },
         # A negative HP EV or IV restored with a negative max HP.
         {"ev": {"hp": -(10**9), "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
         {"iv": {"hp": -1, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
@@ -120,6 +161,29 @@ def test_malformed_saves_are_ignored(change):
     db = FakeDB()
     db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), **change}
     assert load_current_encounter(db) is None
+
+
+def test_legacy_encounter_has_its_own_reward_defaults():
+    # update_stats only replaces supplied fields. A legacy save must not
+    # inherit rewards from the placeholder or the previous wild encounter.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = encounter_to_dict(Enemy())
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 0
+    assert loaded["ev_yield"] == {}
+
+
+@pytest.mark.parametrize("reward", [{}, {"atk": 1, "spd": 2}, {"special-attack": 2}])
+def test_saved_rewards_accept_both_stat_spellings(reward):
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {
+        **encounter_to_dict(Enemy()),
+        "base_experience": 51,
+        "ev_yield": reward,
+    }
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 51
+    assert loaded["ev_yield"] == reward
 
 
 @pytest.mark.parametrize("attacks", [["body-slam", "Body Slam", "bodyslam"], []])

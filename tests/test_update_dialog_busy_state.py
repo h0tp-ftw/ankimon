@@ -513,7 +513,13 @@ def test_update_worker_failure_restores_controls():
         update_dialog.QMessageBox = original_message_box
 
 
-def test_sprite_workflows_share_busy_lifecycle(tmp_path):
+def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
+    # The worker's cache cleanup also uses the real Pokédex paths.
+    from Ankimon import resources
+
+    monkeypatch.setattr(
+        resources, "user_path_sprites", tmp_path / "ankimon-test-sprites"
+    )
     original_query_op = update_dialog.QueryOp
     original_mw = update_dialog.mw
     saved_modules = {
@@ -522,7 +528,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
             "Ankimon",
             "Ankimon.pyobj",
             "Ankimon.pyobj.sprite_updater",
-            "Ankimon.resources",
         )
     }
     update_dialog.QueryOp = _FakeQueryOp
@@ -543,10 +548,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
         sprite_updater.calculate_sprite_diff = lambda *args, **kwargs: None
         sprite_updater.SpriteUpdateDiffThread = _FakeSpriteThread
         sys.modules[sprite_updater.__name__] = sprite_updater
-
-        resources = types.ModuleType("Ankimon.resources")
-        resources.user_path_sprites = str(tmp_path / "ankimon-test-sprites")
-        sys.modules[resources.__name__] = resources
 
         check_dialog, check_buttons = _make_dialog()
         update_dialog.UpdateDialog._check_sprites(check_dialog)

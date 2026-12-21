@@ -18,7 +18,8 @@ lists and dicts) and drives the startup path on each:
 
 and fails if
   * load_current_encounter raises (it must return None instead),
-  * the restored battle emits an error event or raises,
+  * a review does not play a battle, or the battle emits an error or raises,
+  * a knockout fails to resolve once and start the next encounter,
   * the enemy's HP leaves [0, max_hp], or max_hp is not positive.
 
 A record that loads but that apply_saved_encounter cannot apply is tolerated:
@@ -26,6 +27,8 @@ startup (_apply_first_enemy) catches that and rolls a new encounter. A record
 that applies and then breaks every turn is not: the player is stuck with it,
 and the profile-close save writes it back.
 
+Exercise each record in manual and auto-defeat modes. A save restored at 0 HP
+goes straight to Defeat and does not count toward the minimum battle count.
 Deterministic: the same seed gives the same cases. Zero-dep (no hypothesis).
 
 Run:  python3 harness/checks/probe_saved_encounter_fuzz.py [cases] [seed]
@@ -69,8 +72,10 @@ def _junk(rng, depth=0):
         return rng.choice(_JUNK_STRINGS)
     if roll < 0.85:
         return [_junk(rng, depth + 1) for _ in range(rng.randint(0, 3))]
-    return {rng.choice(_JUNK_STRINGS + ("hp", "atk")): _junk(rng, depth + 1)
-            for _ in range(rng.randint(0, 3))}
+    return {
+        rng.choice(_JUNK_STRINGS + ("hp", "atk")): _junk(rng, depth + 1)
+        for _ in range(rng.randint(0, 3))
+    }
 
 
 def _break_value(rng, value):
@@ -80,7 +85,9 @@ def _break_value(rng, value):
     if isinstance(value, bool):
         return rng.choice((not value, 1, "true", None))
     if isinstance(value, int):
-        return rng.choice((0, -1, -value, value * 1000, float(value), str(value), None, True))
+        return rng.choice(
+            (0, -1, -value, value * 1000, float(value), str(value), None, True)
+        )
     if isinstance(value, str):
         return rng.choice(_JUNK_STRINGS + (value.upper(), value + " ", 5))
     if isinstance(value, list):
@@ -143,7 +150,7 @@ def _bases(d):
     return out
 
 
-def _as_after_restart():
+def _as_after_restart(s):
     """Drop the battle engine's state, as a restart does before the restore.
 
     The engine keeps its state between turns while the enemy's (name,
@@ -156,7 +163,13 @@ def _as_after_restart():
 
     _state.new_state = None
     _state.mutator_full_reset = 1
-
+    s.tracker.faint_processed = False
+    s.tracker.caught = 0
+    # Don't let a previous case's wounds or status decide the next battle.
+    main = s.main_pokemon
+    main.hp = main.current_hp = main.max_hp
+    main.reset_stats()
+    main.reset_bonuses()
 
 
 def _hp_problem(ep, when):
@@ -169,9 +182,53 @@ def _hp_problem(ep, when):
         return "%s: enemy hp %r outside [0, %r]" % (when, ep.hp, ep.max_hp)
     return None
 
+
+def _resolution_problem(events):
+    """A faint can trigger a protected auto-catch instead of a defeat."""
+    outcome = []
+    for event in events:
+        if event["type"] == "error":
+            return "resolution emitted an error: %r" % event
+        if event["type"] in ("catch", "defeat", "encounter"):
+            outcome.append(event["type"])
+    if outcome not in (["defeat", "encounter"], ["catch", "encounter"]):
+        return "expected one catch or defeat then a new encounter, got %r" % outcome
+    return None
+
+
+def _play_restored(d):
+    ep = d.services.enemy_pokemon
+    problem = _hp_problem(ep, "after restore")
+    if problem:
+        return problem, False
+    if ep.hp == 0:
+        return _resolution_problem(d.defeat()), False
+
+    for turn in range(1, TURNS + 1):
+        events = d.answer("good")
+        error = next((e for e in events if e["type"] == "error"), None)
+        if error:
+            return "turn %d emitted an error event: %r" % (turn, error), False
+        battle = next((e for e in events if e["type"] == "battle"), None)
+        if battle is None:
+            return "turn %d produced no battle event" % turn, False
+        problem = _hp_problem(ep, "turn %d" % turn)
+        if problem:
+            return problem, True
+        # Auto-defeat may have replaced the live enemy in place already.
+        # The battle event still describes the opponent that took the hit.
+        if battle["enemy_hp"] <= 0:
+            if d.services.settings.get("battle.automatic_battle") == 0:
+                events = events + d.defeat()
+            return _resolution_problem(events), True
+        if any(e["type"] == "encounter" for e in events):
+            break  # the player's Pokemon fainted
+    return None, True
+
+
 def check_case(d, record):
-    """(problem, played): what broke (None if the contract holds), and whether
-    the record was restored and fought."""
+    """Return (problem, played). Rejected saves return None for played and
+    already-fainted restores return False."""
     from Ankimon.functions.encounter_functions import check_id_ok
     from Ankimon.functions.encounter_persistence import (
         ENCOUNTER_KEY,
@@ -186,66 +243,67 @@ def check_case(d, record):
     except Exception:
         return "load_current_encounter raised:\n" + traceback.format_exc(limit=4), False
     if data is None:
-        return None, False
+        return None, None
     try:
         if not check_id_ok(data["id"]):
-            return None, False  # startup rolls a new one: the generation is off
+            return None, None  # startup rolls a new one: the generation is off
     except Exception:
-        return "check_id_ok raised on an accepted record:\n" + traceback.format_exc(limit=4), False
+        return "check_id_ok raised on an accepted record:\n" + traceback.format_exc(
+            limit=4
+        ), False
     try:
         apply_saved_encounter(s.enemy_pokemon, data)
         s.tracker.randomize_battle_scene()
     except Exception:
-        return None, False  # startup's fallback: it rolls a new encounter
+        return None, None  # startup's fallback: it rolls a new encounter
     d.drain_events()
-    _as_after_restart()
-
-    ep = s.enemy_pokemon
-    problem = _hp_problem(ep, "after restore")
-    if problem:
-        return problem, True
-    for turn in range(TURNS):
-        if ep.hp <= 0:
-            break  # a 0-HP encounter goes to the catch/defeat choice
-        try:
-            events = d.answer("good")
-        except Exception:
-            return "turn %d raised:\n%s" % (turn + 1, traceback.format_exc(limit=6)), True
-        errors = [e for e in events if e.get("type") == "error"]
-        if errors:
-            return "turn %d emitted an error event: %r" % (turn + 1, errors[0]), True
-        problem = _hp_problem(ep, "turn %d" % (turn + 1))
-        if problem:
-            return problem, True
-        if any(e.get("type") == "encounter" for e in events):
-            break  # the battle ended and a new encounter replaced this one
-    return None, True
+    _as_after_restart(s)
+    try:
+        return _play_restored(d)
+    except Exception:
+        return "battle or resolution raised:\n" + traceback.format_exc(limit=6), False
 
 
 def main(argv):
     cases = int(argv[1]) if len(argv) > 1 else CASES
     seed = int(argv[2]) if len(argv) > 2 else SEED
-    rng = random.Random(seed)
+    random.seed(seed)
     d = Driver(
         seed={"main": {"species": "Machamp", "level": 60, "moves": ["Tackle"]}},
-        settings_overrides={"battle.cards_per_round": 1},
+        settings_overrides={
+            "battle.cards_per_round": 1,
+            "battle.auto_catch_wishlist": [],
+        },
     )
     bases = _bases(d)
+    for mode in (0, 2):
+        d.set_setting("battle.automatic_battle", mode)
+        if not _run_cases(d, bases, cases, seed, "auto-defeat" if mode else "manual"):
+            return 1
+    return 0
 
-    failures, played = [], 0
+
+def _run_cases(d, bases, cases, seed, mode):
+    rng = random.Random(seed)
+    failures, played, fainted = [], 0, 0
     for i in range(cases):
         base = bases[i % len(bases)]
         record, change = make_case(rng, base)
         problem, fought = check_case(d, record)
-        played += fought
         if problem is not None:
             failures.append((i, base["name"], change, problem))
+        elif fought:
+            played += 1
+        elif fought is False:
+            fainted += 1
         # Start each case from a healthy battle, whatever the last one left.
         d.set_enemy(species="Rattata", level=5)
 
     if failures:
-        print("FAIL: %d/%d saved-encounter cases broke the contract (seed %d)\n"
-              % (len(failures), cases, seed))
+        print(
+            "FAIL: %d/%d saved-encounter cases broke the contract (%s, seed %d)\n"
+            % (len(failures), cases, mode, seed)
+        )
         seen = set()
         for i, name, change, problem in failures:
             first_line = problem.splitlines()[0]
@@ -253,18 +311,28 @@ def main(argv):
             if key in seen:
                 continue  # one example per distinct failure
             seen.add(key)
-            print("case %d (from %s): %s\n  %s\n" % (i, name, change, problem.replace("\n", "\n  ")))
-        print("Reproduce: python3 harness/checks/probe_saved_encounter_fuzz.py %d %d" % (cases, seed))
-        return 1
+            print(
+                "case %d (from %s): %s\n  %s\n"
+                % (i, name, change, problem.replace("\n", "\n  "))
+            )
+        print(
+            "Reproduce: python3 harness/checks/probe_saved_encounter_fuzz.py %d %d"
+            % (cases, seed)
+        )
+        return False
     # Guard against a vacuous pass: a loader that rejected everything would
     # satisfy the contract while restoring nothing.
-    if played < cases // 10:
-        print("FAIL: only %d/%d cases restored and fought; the generator no longer "
-              "reaches the battle" % (played, cases))
-        return 1
-    print("saved encounter: %d broken records; %d restored and played, the rest "
-          "rejected" % (cases, played))
-    return 0
+    if played < max(1, cases // 10):
+        print(
+            "FAIL: only %d/%d cases restored and fought; the generator no longer "
+            "reaches the battle" % (played, cases)
+        )
+        return False
+    print(
+        "%s: %d records, %d battled, %d resolved at 0 HP, %d rejected"
+        % (mode, cases, played, fainted, cases - played - fainted)
+    )
+    return True
 
 
 if __name__ == "__main__":

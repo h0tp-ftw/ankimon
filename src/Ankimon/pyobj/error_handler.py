@@ -341,7 +341,10 @@ def show_warning_with_traceback(
     chosen_image = load_error_images(error_json_path)
 
     # Create and configure dialog
+    from ..functions.gui_functions import set_window_icon
+
     dialog = QDialog(parent)
+    set_window_icon(dialog)
     dialog.setWindowTitle("Ankimon Error")
     dialog.setModal(True)
 
