@@ -1779,22 +1779,25 @@ def _apply_engine_patch(patch):
 
 
 _MUST_RECHARGE = "mustrecharge"
-_RECHARGE_MOVE_IDS = None
+
+
+def _build_recharge_move_ids():
+    from ..poke_engine.data import all_move_json
+
+    return frozenset(
+        move_id
+        for move_id, move in all_move_json.items()
+        if (move.get(constants.FLAGS) or {}).get("recharge")
+        or (move.get(constants.SELF) or {}).get(constants.VOLATILE_STATUS)
+        == _MUST_RECHARGE
+    )
+
+
+_RECHARGE_MOVE_IDS = _build_recharge_move_ids()
 
 
 def _recharge_move_ids():
     """Return all engine move IDs that require a recharge turn after hitting."""
-    global _RECHARGE_MOVE_IDS
-    if _RECHARGE_MOVE_IDS is None:
-        from ..poke_engine.data import all_move_json
-
-        _RECHARGE_MOVE_IDS = frozenset(
-            move_id
-            for move_id, move in all_move_json.items()
-            if (move.get(constants.FLAGS) or {}).get("recharge")
-            or (move.get(constants.SELF) or {}).get(constants.VOLATILE_STATUS)
-            == _MUST_RECHARGE
-        )
     return _RECHARGE_MOVE_IDS
 
 
