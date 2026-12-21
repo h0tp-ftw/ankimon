@@ -10,7 +10,9 @@ missing from both the active locale and ``en_text.json``. Before the fix:
     ``_still`` message in ``en_text.json``.
 """
 
+import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 import types
 import unittest
@@ -29,13 +31,42 @@ def _ensure_pkg(name):
         sys.modules[name] = stub
 
 
+def _is_real_module(mod):
+    return isinstance(mod, types.ModuleType) and getattr(mod, "__file__", None) is not None
+
+
 for _pkg in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
     _ensure_pkg(_pkg)
 
-# Drop any non-real poke_engine stand-ins so the genuine constants load.
-for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine")]:
-    _m = sys.modules[_name]
-    if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
+# Load the REAL Ankimon.resources module if missing or replaced by a stub
+# (e.g. test_database_manager installs MockResources returning /tmp paths).
+_existing_res = sys.modules.get("Ankimon.resources")
+_replaced_resources = False
+if (
+    not _is_real_module(_existing_res)
+    or not hasattr(_existing_res, "lang_path_en")
+    or not hasattr(_existing_res, "effectiveness_chart_file_path")
+):
+    _res_spec = importlib.util.spec_from_file_location(
+        "Ankimon.resources", _src / "Ankimon" / "resources.py"
+    )
+    _resources = importlib.util.module_from_spec(_res_spec)
+    sys.modules["Ankimon.resources"] = _resources
+    _res_spec.loader.exec_module(_resources)
+    _replaced_resources = True
+
+# Drop any non-real poke_engine / translator / battle_functions stand-ins so the
+# genuine modules load. Also reload translator if we just replaced a poisoned
+# resources module (translator binds lang_path_* at import time).
+for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine")] + [
+    "Ankimon.pyobj.translator",
+    "Ankimon.functions.battle_functions",
+]:
+    _m = sys.modules.get(_name)
+    if _m is not None and (
+        not _is_real_module(_m)
+        or (_replaced_resources and _name == "Ankimon.pyobj.translator")
+    ):
         del sys.modules[_name]
 
 from Ankimon.functions.battle_functions import _process_battle_effects
@@ -244,6 +275,43 @@ class TestVolatileStillMessages(unittest.TestCase):
             changes=[{"key": "user.hp", "before": 50, "after": 40}],
         )
         self.assertEqual(still_msgs, [])
+
+    def test_survives_poisoned_resources_and_translator_stubs(self):
+        repo_root = Path(__file__).parent.parent
+        script = (
+            "from pathlib import Path\n"
+            "import sys\n"
+            "from unittest.mock import MagicMock\n"
+            "class MockResources:\n"
+            "    def __getattr__(self, name):\n"
+            "        return Path('/tmp') / name\n"
+            "sys.modules['Ankimon.resources'] = MockResources()\n"
+            "sys.modules['Ankimon.pyobj.translator'] = MagicMock()\n"
+            "import tests.test_battle_volatile_still_messages as mod\n"
+            "t = mod.Translator(9)\n"
+            "assert t.translate('volatile_defensecurl_apply', pokemon_name='Pikachu') == 'Pikachu curled up!'\n"
+            "msgs = mod._process_battle_effects(\n"
+            "    instructions=[],\n"
+            "    translator=t,\n"
+            "    main_pokemon=mod._FakePokemon('Pikachu', {'defensecurl'}),\n"
+            "    enemy_pokemon=mod._FakePokemon('Rattata'),\n"
+            "    current_state=mod._FakeState(),\n"
+            "    changes=[{'key': 'user.hp', 'before': 50, 'after': 40}],\n"
+            ")\n"
+            "assert msgs == [], f'Unexpected messages: {msgs}'\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Subprocess failed with poisoned sys.modules:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
 
 
 if __name__ == "__main__":
