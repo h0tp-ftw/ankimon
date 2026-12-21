@@ -253,7 +253,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Never modify user data files (anything gitignored).
 - The `__init__.py` is a thin orchestrator — add new logic to the appropriate extracted module, not to init.
 - `singletons.py` / `core.py` instantiate objects — don't add game logic there.
-- Imports from `poke_engine/` should only happen via `functions/poke_engine_hooks.py` (the bridge file). The engine itself has zero ankimon imports.
+- Imports from `poke_engine/` should stay within `src/Ankimon/poke_engine_hooks/`, which owns the Ankimon integration. The engine itself has zero ankimon imports.
 - Keep core modules aqt-free: read db/logger/settings/state from `services`, route dialogs/popups through `services.ui`, and guard or lazy-import any `aqt`/`PyQt6` so the modules stay headless-importable.
 - You can validate most logic changes WITHOUT launching Anki via the headless harness (see "Headless agent harness") — much faster than the Anki smoke test.
 
@@ -268,7 +268,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - `aqt` and `anki` modules are only available inside Anki runtime. Tests must mock them.
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
-- `poke_engine/` contains the battle simulation engine. Only `functions/poke_engine_hooks.py` bridges it to ankimon — the engine itself has zero ankimon imports.
+- `poke_engine/` contains the battle simulation engine. The `src/Ankimon/poke_engine_hooks/` package bridges it to Ankimon — the engine itself has zero ankimon imports.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.
 - The `user_files/` directory is for runtime data. Never commit files there.
 - No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`), never `json.load(open(...))` mid-review.

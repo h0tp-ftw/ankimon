@@ -23,10 +23,12 @@ class MoveUseMarkers(unittest.TestCase):
             settings_overrides={"battle.review_based_damage": False},
         )
         from Ankimon import poke_engine_hooks as bridge
+        from Ankimon.poke_engine_hooks.patches import moves as move_patches
         from Ankimon.poke_engine import constants
         from Ankimon.poke_engine.config import ShowdownConfig
 
         self.bridge = bridge
+        self.move_patches = move_patches
         self.constants = constants
         calc = patch.object(ShowdownConfig, "damage_calc_type", "average")
         calc.start()
@@ -90,7 +92,7 @@ class MoveUseMarkers(unittest.TestCase):
         # An in-process reload keeps the pre-move hook it found (it is guarded by
         # a flag, not a version). Model one that never marks a use: the
         # versioned damage wrapper still does, for every strike it resolves.
-        with patch.object(self.bridge, "_charging_turn", lambda move: True):
+        with patch.object(self.move_patches, "_charging_turn", lambda move: True):
             self.assertEqual(self.chances(), (1.0, 0.9))
 
     def simulate(self, branch, track_move="psyshieldbash", user_move="psyshieldbash", state=None):

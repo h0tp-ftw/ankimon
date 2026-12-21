@@ -24,7 +24,7 @@ SUBSYSTEM_MAP = {
     "src/Ankimon/core.py": ("Core Decoupling", "High"),
     "src/Ankimon/battle_loop.py": ("Battle Engine", "High"),
     "src/Ankimon/functions/encounter_functions.py": ("Encounter Economy", "High"),
-    "src/Ankimon/poke_engine_hooks/__init__.py": (
+    "src/Ankimon/poke_engine_hooks/": (
         "Poke-Engine Bridge",
         "High",
     ),

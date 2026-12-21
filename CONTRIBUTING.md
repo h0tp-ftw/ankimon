@@ -189,7 +189,7 @@ Please adhere to the following rules when developing features or fixing bugs:
 - **Keep `__init__.py` Thin**: The entry point should only handle wiring, hook registration, and imports. Add new logic to dedicated, extracted modules.
 - **Do Not Add Logic to `singletons.py`**: It should only instantiate and expose objects.
 - **Never Modify User Data Files**: Never modify or check in files in `src/Ankimon/user_files/` (sprites, DBs, configuration files, etc.) as they are gitignored and managed at runtime.
-- **Bridge File for `poke_engine/`**: The battle simulation engine is a submodule. Imports from `poke_engine/` must only happen via `src/Ankimon/poke_engine_hooks/__init__.py` (the bridge file). The engine itself has zero `Ankimon` imports.
+- **Bridge Package for `poke_engine/`**: The battle simulation engine is a submodule. The `src/Ankimon/poke_engine_hooks/` package owns Ankimon's integration with it. The engine itself has zero `Ankimon` imports.
 - **Error Handling**: Use the custom error handler `show_warning_with_traceback` (imported from `src/Ankimon/pyobj/error_handler.py`) when catching exceptions. This utility logs the error, automatically scrubs user paths from the traceback for privacy, and displays a styled warning dialog featuring report links and a "Copy Debug Info" button.
 
 ### Common Pitfalls

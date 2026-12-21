@@ -3,9 +3,9 @@
 Ankimon sells Cell Battery and lets a Pokemon hold it, and the held item does reach
 the engine ("cell-battery" -> ``normalize_name`` -> "cellbattery" -> ``Pokemon.item``),
 but poke-engine has no entry for it, so the item did nothing at all in battle.
-``_install_on_hit_boost_items`` in ``poke_engine_hooks`` registers the
-effect (+1 Attack when the holder is hit by a damaging Electric move) and the damage
-wrapper in the same module turns it into boost instructions.
+``patches/items.py`` registers the effect (+1 Attack when the holder is hit by a
+damaging Electric move), and the wrapper in ``patches/damage.py`` turns it into
+boost instructions.
 
 The boost deliberately does NOT ride on the move's ``BOOSTS``, the way the engine's
 own ``weaknesspolicy`` does. find_state_instructions resolves one boost payload
@@ -78,23 +78,24 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
-from Ankimon.poke_engine_hooks.patches import damage as _damage_patch
-from Ankimon.poke_engine_hooks.patches import items as _items_patch
-
-hook = None
+_damage_patch = None
+_items_patch = None
 
 
 def _load_hook():
     global _damage_patch, _items_patch
+    importlib.import_module("Ankimon.poke_engine_hooks")
+    _damage_patch = importlib.import_module(
+        "Ankimon.poke_engine_hooks.patches.damage"
+    )
+    _items_patch = importlib.import_module(
+        "Ankimon.poke_engine_hooks.patches.items"
+    )
     _damage_patch = importlib.reload(_damage_patch)
     _items_patch = importlib.reload(_items_patch)
     _items_patch._install_on_hit_boost_items()
-    return types.SimpleNamespace(
-        _install_on_hit_boost_items=_items_patch._install_on_hit_boost_items,
-        _original_get_instructions_from_damage=(
-            _damage_patch._original_get_instructions_from_damage
-        ),
-    )
+    return _damage_patch
+
 
 @pytest.fixture(scope="module", autouse=True)
 def _installed():
@@ -113,15 +114,14 @@ def _installed():
     damage roll rather than the engine default of every roll, and leaving that set
     would quietly change what every test module collected after this one computes.
     """
-    global hook
     previous_damage_fn = instruction_generator.get_instructions_from_damage
     previous_calc_type = ShowdownConfig.damage_calc_type
     lookup = modify_attack_against.item_lookup
     had_cellbattery = "cellbattery" in lookup
     previous_cellbattery = lookup.get("cellbattery")
     ShowdownConfig.damage_calc_type = "average"
-    hook = _load_hook()
-    yield hook
+    _load_hook()
+    yield
     instruction_generator.get_instructions_from_damage = previous_damage_fn
     ShowdownConfig.damage_calc_type = previous_calc_type
     if had_cellbattery:
@@ -255,7 +255,7 @@ _SPENT = (constants.MUTATOR_CHANGE_ITEM, constants.USER, None, "cellbattery")
 
 
 def test_cellbattery_is_registered_by_importing_the_hooks():
-    assert callable(hook._install_on_hit_boost_items)
+    assert callable(_items_patch._install_on_hit_boost_items)
     assert "cellbattery" in modify_attack_against.item_lookup
 
 
@@ -576,7 +576,7 @@ def test_upgrade_over_the_previous_wrapper_generation():
     review-based damage would be scaled once per layer.
     """
     installed = instruction_generator.get_instructions_from_damage
-    pristine = hook._original_get_instructions_from_damage
+    pristine = _damage_patch._original_get_instructions_from_damage
     legacy = _legacy_v1_wrapper(pristine)
     instruction_generator.get_instructions_from_damage = legacy
     try:
