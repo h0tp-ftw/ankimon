@@ -100,7 +100,10 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"base_experience": None},
         {"base_experience": True},
         {"base_experience": -1},
-        {"base_experience": 4.5},
+        {"base_experience": -0.5},
+        {"base_experience": float("inf")},
+        {"base_experience": float("nan")},
+        {"base_experience": 1e308},  # finite, but overflows at level 40
         {"base_experience": 10**400},
         {"ev_yield": "null"},
         {"ev_yield": []},
@@ -171,6 +174,16 @@ def test_legacy_encounter_has_its_own_reward_defaults():
     loaded = load_current_encounter(db)
     assert loaded["base_experience"] == 0
     assert loaded["ev_yield"] == {}
+
+
+def test_fractional_experience_keeps_a_resumable_encounter():
+    enemy = Enemy()
+    enemy.base_experience = 4.5
+    db = FakeDB()
+    assert save_current_encounter(db, enemy)
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 4.5
+    assert loaded["current_hp"] == 77
 
 
 @pytest.mark.parametrize("reward", [{}, {"atk": 1, "spd": 2}, {"special-attack": 2}])

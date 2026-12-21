@@ -172,6 +172,26 @@ def _module_statements(body):
                 yield from _module_statements(handler.body)
 
 
+def _assignments(stmt):
+    """Pair names with their values, including literal tuple/list unpacking."""
+
+    def unpack(target, value):
+        if isinstance(target, ast.Name):
+            yield target.id, value
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            items = value.elts if isinstance(value, (ast.Tuple, ast.List)) else ()
+            if len(items) != len(target.elts):
+                items = [None] * len(target.elts)
+            for part, item in zip(target.elts, items):
+                yield from unpack(part, item)
+
+    if isinstance(stmt, ast.Assign):
+        for target in stmt.targets:
+            yield from unpack(target, stmt.value)
+    elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)):
+        yield from unpack(stmt.target, stmt.value)
+
+
 def discover(modules):
     """{"module:name": (kind, path, line)} for all module-level state."""
     mutated_anywhere = set()
@@ -182,44 +202,28 @@ def discover(modules):
     for mod, path, tree in modules:
         top = {}
 
-        def record(name, node):
-            # Keep the first assignment, unless a later one makes a container.
-            old = top.get(name)
-            if old is None or (
-                not (old.value is not None and _is_container(old.value))
-                and node.value is not None
-                and _is_container(node.value)
-            ):
-                top[name] = node
-
         for node in _module_statements(tree.body):
-            if isinstance(node, ast.Assign):
-                for t in node.targets:
-                    if isinstance(t, ast.Name):
-                        record(t.id, node)
-            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                record(node.target.id, node)
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for name, value in _assignments(node):
+                # Prefer a container to a placeholder or fallback value.
+                if name not in top or _is_container(value):
+                    top[name] = (node.lineno, value)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if _is_cache_decorated(node):
                     found["%s:%s" % (mod, node.name)] = ("lru_cache", path, node.lineno)
 
-        for name, node in top.items():
-            if (
-                name.startswith("__")
-                or node.value is None
-                or not _is_container(node.value)
-            ):
+        for name, (line, value) in top.items():
+            if name.startswith("__") or not _is_container(value):
                 continue
             if name.isupper() and name not in mutated_anywhere:
                 continue  # a constant table
-            found["%s:%s" % (mod, name)] = ("container", path, node.lineno)
+            found["%s:%s" % (mod, name)] = ("container", path, line)
 
         for node in ast.walk(tree):
             if isinstance(node, ast.Global):
                 for name in node.names:
                     key = "%s:%s" % (mod, name)
                     if key not in found:
-                        line = top[name].lineno if name in top else node.lineno
+                        line = top[name][0] if name in top else node.lineno
                         found[key] = ("global", path, line)
     return found
 
@@ -228,22 +232,29 @@ def _straight_line(body):
     """Follow ordinary statements, including the normal path through try.
 
     A reset under a condition, in an exception handler or inside a delayed
-    callback cannot guarantee cleanup for every profile.
+    callback cannot guarantee cleanup for every profile. Return True to
+    stop the containing block after an unconditional return or raise.
     """
     for stmt in body:
         if isinstance(stmt, ast.Try):
-            yield from _straight_line(stmt.body)
-            yield from _straight_line(stmt.finalbody)
+            exits = yield from _straight_line(stmt.body)
+            if not exits:
+                exits = yield from _straight_line(stmt.orelse)
+            final_exits = yield from _straight_line(stmt.finalbody)
+            if exits or final_exits:
+                return True
         elif isinstance(stmt, ast.With):
-            yield from _straight_line(stmt.body)
+            if (yield from _straight_line(stmt.body)):
+                return True
         else:
             yield stmt
-        if isinstance(stmt, (ast.Return, ast.Raise)):
-            break
+            if isinstance(stmt, (ast.Return, ast.Raise)):
+                return True
+    return False
 
 
 def _bindings(statements, package):
-    """Local definitions and explicit imports, without importing the add-on."""
+    """Resolve functions and explicit imports. Other bindings mask outer names."""
     for stmt in statements:
         if isinstance(stmt, ast.FunctionDef):
             yield stmt.name, stmt
@@ -251,6 +262,9 @@ def _bindings(statements, package):
             source = resolve_name("." * stmt.level + (stmt.module or ""), package)
             for alias in stmt.names:
                 yield alias.asname or alias.name, (source, alias.name)
+        else:
+            for name, _ in _assignments(stmt):
+                yield name, None
 
 
 def _functions(modules):
@@ -274,10 +288,17 @@ def _reachable_from_hooks(functions, hooks=PROFILE_HOOKS):
         if fn in seen:
             return
         seen.add(fn)
-        statements = list(_straight_line(fn.body))
+        package = functions[mod]["__package__"]
         scope = dict(outer)
-        scope.update(_bindings(statements, functions[mod]["__package__"]))
-        for stmt in statements:
+        # Python treats a name bound anywhere in the function as local.
+        # Credit the binding only once execution reaches its definition.
+        for arg in ast.iter_child_nodes(fn.args):
+            if isinstance(arg, ast.arg):
+                scope.pop(arg.arg, None)
+        for name, _ in _bindings(_module_statements(fn.body), package):
+            scope.pop(name, None)
+        for stmt in _straight_line(fn.body):
+            scope.update(_bindings((stmt,), package))
             value = getattr(stmt, "value", None)
             if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
                 target = scope.get(value.func.id)
@@ -351,6 +372,7 @@ except ImportError:
     in_try = None
 if True:
     in_if = []
+cache, (pending, count) = {}, ([], 0)
 """
 
 _SELF_TEST_HOOKS = """
@@ -358,10 +380,15 @@ def reset_now(): pass
 def reset_later(): pass
 def reset_in_handler(): pass
 def reset_in_helper(): pass
+def reset_shadowed(): pass
+def reset_parameter(): pass
 def helper(): reset_later()
 
-def on_close():
+def on_close(reset_parameter=lambda: None):
     reset_now()
+    reset_shadowed = lambda: None
+    reset_shadowed()
+    reset_parameter()
     def helper():
         reset_in_helper()
     helper()
@@ -387,23 +414,52 @@ def shadowed_reset():
 def conditional_reset():
     if enabled:
         cache.clear()
+
+def unreachable_reset():
+    try:
+        return
+    finally:
+        pass
+    cache.clear()
+
+def normal_reset():
+    try:
+        pass
+    except Exception:
+        pass
+    else:
+        cache.clear()
+
+def final_reset():
+    try:
+        return
+    finally:
+        cache.clear()
 """
 
 
 def _self_test():
     """Regression cases for the probe itself, on small made-up modules."""
     found = discover([("t", "t.py", ast.parse(_SELF_TEST_STATE))])
-    for name in ("in_try", "in_if"):
-        if "t:%s" % name not in found:
-            return "self-test: module state set inside a module-level if/try was missed"
+    if set(found) != {"t:in_try", "t:in_if", "t:cache", "t:pending"}:
+        return "self-test: wrong module-level containers in if/try or unpacking"
     functions = _functions([("t", "t.py", ast.parse(_SELF_TEST_HOOKS))])
     reachable = _reachable_from_hooks(functions, (("t", "on_close"), ("t", "on_open")))
     expected = ("reset_now", "reset_in_handler", "reset_in_helper")
     if any(functions["t"][name] not in reachable for name in expected):
         return "self-test: a reset called directly by a profile hook was not found"
-    if functions["t"]["reset_later"] in reachable:
-        return "self-test: a conditional, shadowed or deferred call counted as a reset"
-    for name in ("deferred_reset", "shadowed_reset", "conditional_reset"):
+    for name in ("reset_later", "reset_shadowed", "reset_parameter"):
+        if functions["t"][name] in reachable:
+            return "self-test: %s counted as a reachable reset" % name
+    for name in ("normal_reset", "final_reset"):
+        if not _resets(functions["t"][name], "cache"):
+            return "self-test: %s missed a normal-path reset" % name
+    for name in (
+        "deferred_reset",
+        "shadowed_reset",
+        "conditional_reset",
+        "unreachable_reset",
+    ):
         if _resets(functions["t"][name], "cache"):
             return "self-test: %s counted as a module cache reset" % name
     return None

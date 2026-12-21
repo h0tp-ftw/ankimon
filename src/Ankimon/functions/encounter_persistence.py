@@ -12,7 +12,7 @@ between the normal and dev databases keeps each one's own encounter.
 aqt-free: callers pass in the db, so this is importable headless.
 """
 
-import sys
+import math
 from functools import wraps
 from typing import Any, Optional
 
@@ -140,6 +140,17 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _valid_base_experience(value, level):
+    # Older saves can contain fractional XP. Defeat rounds after scaling it
+    # by level, so keep the original value if that calculation is safe.
+    if not (_is_int(value) or isinstance(value, float)) or value < 0:
+        return False
+    try:
+        return math.isfinite(value * level)
+    except OverflowError:
+        return False  # A JSON integer can be too large to convert to float.
+
+
 # The battle engine reads all six base stats, and divides by some of them.
 _BASE_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 
@@ -199,10 +210,7 @@ def load_current_encounter(db) -> Optional[dict]:
     # Older saves may omit either field. Supply the defaults explicitly so
     # update_stats cannot inherit the previous encounter's rewards.
     base_experience = data.get("base_experience", 0)
-    if not _is_int(base_experience) or base_experience < 0:
-        return None
-    # JSON integers can exceed the range of the float used by calc_experience.
-    if base_experience * data["level"] > sys.float_info.max:
+    if not _valid_base_experience(base_experience, data["level"]):
         return None
     ev_yield = data.get("ev_yield", {})
     if not isinstance(ev_yield, dict) or not all(
