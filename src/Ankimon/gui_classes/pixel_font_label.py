@@ -10,19 +10,28 @@ Qt rich text could mix the two fonts, but it cannot draw the underline
 right: it puts one underline under the whole line at the lowest position
 any of the line's fonts asks for, and PKMN Western's lies below the label.
 So this label paints the text itself, on one shared baseline, and draws a
-single underline where Qt draws Early GameBoy's own.
+single 1px underline 1px below that baseline, whatever fonts the text uses.
+
+Text Early GameBoy has no glyph for (Korean and Chinese names, the gender
+signs, the shiny star) is drawn in a fallback font, which can be taller.
+Each run is measured with QTextLayout, which sees those fallback fonts, as
+QLabel's own layout does, so the label is tall enough for them.
 """
 
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
-from PyQt6.QtGui import QFontMetricsF, QPainter
+from PyQt6.QtGui import QFontMetricsF, QPainter, QTextLayout
 from PyQt6.QtWidgets import QFrame, QLabel
 
 from ..resources import font_path
 from ..utils import load_custom_font
 
 _EARLY_GAMEBOY_BRACKETS = "()[]"
+
+# Rows between the baseline and the underline. Early GameBoy's own underline
+# is on its letters' bottom row; the name's always had a clear row above it.
+_UNDERLINE_OFFSET = 1
 
 
 def _split_brackets(text):
@@ -39,6 +48,16 @@ def _split_brackets(text):
     if current:
         runs.append(current)
     return runs
+
+
+def _layout_line(run, font):
+    """The QTextLine of `run` laid out in `font`, fallback fonts included."""
+    layout = QTextLayout(run, font)
+    layout.beginLayout()
+    line = layout.createLine()
+    layout.endLayout()
+    # The line is only valid while its layout lives.
+    return layout, line
 
 
 class PixelFontLabel(QLabel):
@@ -61,31 +80,39 @@ class PixelFontLabel(QLabel):
             # The size PKMN Western is drawn at beside Early GameBoy
             # elsewhere for the same requested size.
             bracket_font = load_custom_font(font_size, 1)
-            self._runs = [
-                (run, bracket_font if run in _EARLY_GAMEBOY_BRACKETS else font)
-                for run in _split_brackets(text)
-            ]
-            self._base_font = font
+            self._runs = []
+            for run in _split_brackets(text):
+                is_bracket = run in _EARLY_GAMEBOY_BRACKETS
+                self._runs.append((run, bracket_font if is_bracket else font))
+            self._measure()
         else:
             font.setUnderline(underline)
         self.setFont(font)
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
 
-    def _text_metrics(self):
-        """The runs' visible width, ascent and descent, and the blank space
-        (lead) before the first one's ink.
+    def _measure(self):
+        """Work out the runs' advances, the line's ascent and descent, and
+        the blank space PKMN Western leaves beside a bracket at either end of
+        the text.
 
-        PKMN Western draws "[" and "(" at the right of their cell and "]"
-        and ")" at the left, so a bracket at either end of the text would
-        leave empty space that the underline and the centering would count.
-        That space is trimmed."""
-        width = ascent = descent = 0.0
+        "[" and "(" are drawn at the right of their cell and "]" and ")" at
+        the left, so that space would push the underline and the centering
+        off the drawn text; it is trimmed."""
+        ascent = descent = 0.0
+        self._advances = []
         for run, font in self._runs:
-            metrics = QFontMetricsF(font)
-            width += metrics.horizontalAdvance(run)
-            ascent = max(ascent, metrics.ascent())
-            descent = max(descent, metrics.descent())
+            _layout, line = _layout_line(run, font)
+            self._advances.append(line.horizontalAdvance())
+            ascent = max(ascent, line.ascent())
+            descent = max(descent, line.descent())
+        self._ascent = math.ceil(ascent)
+        # Room for the underline's row too.
+        self._descent = max(math.ceil(descent), _UNDERLINE_OFFSET + 1)
+
+        # A bracket is always in PKMN Western itself, never a fallback, so
+        # its own bearings hold. (A glyph run's bounding rect would not do:
+        # it is the whole cell, blank space included.)
         lead = trail = 0.0
         first_run, first_font = self._runs[0]
         if first_run in _EARLY_GAMEBOY_BRACKETS:
@@ -93,16 +120,20 @@ class PixelFontLabel(QLabel):
         last_run, last_font = self._runs[-1]
         if last_run in _EARLY_GAMEBOY_BRACKETS:
             trail = max(0.0, QFontMetricsF(last_font).rightBearing(last_run))
-        return width - lead - trail, math.ceil(ascent), math.ceil(descent), lead
+        self._lead = lead
+        self._width = sum(self._advances) - lead - trail
 
     def sizeHint(self):
         if self._runs is None:
             return super().sizeHint()
-        width, ascent, descent, _lead = self._text_metrics()
         margins = self.contentsMargins()
         return QSize(
-            math.ceil(width) + 2 * self.margin() + margins.left() + margins.right(),
-            ascent + descent + 2 * self.margin() + margins.top() + margins.bottom(),
+            math.ceil(self._width) + 2 * self.margin() + margins.left() + margins.right(),
+            self._ascent
+            + self._descent
+            + 2 * self.margin()
+            + margins.top()
+            + margins.bottom(),
         )
 
     def minimumSizeHint(self):
@@ -116,7 +147,7 @@ class PixelFontLabel(QLabel):
             return
         # The frame and stylesheet background, without QLabel's own text.
         QFrame.paintEvent(self, event)
-        width, ascent, descent, lead = self._text_metrics()
+        width, height = self._width, self._ascent + self._descent
         rect = self.contentsRect().adjusted(
             self.margin(), self.margin(), -self.margin(), -self.margin()
         )
@@ -130,34 +161,24 @@ class PixelFontLabel(QLabel):
         if align & Qt.AlignmentFlag.AlignTop:
             top = rect.top()
         elif align & Qt.AlignmentFlag.AlignBottom:
-            top = rect.bottom() + 1 - (ascent + descent)
+            top = rect.bottom() + 1 - height
         else:
-            top = rect.top() + (rect.height() - (ascent + descent)) // 2
+            top = rect.top() + (rect.height() - height) // 2
         x = round(x)
-        baseline = top + ascent
+        baseline = top + self._ascent
 
         painter = QPainter(self)
         color = self.palette().color(self.foregroundRole())
         painter.setPen(color)
-        pen_x = x - lead
-        for run, font in self._runs:
+        pen_x = x - self._lead
+        for (run, font), advance in zip(self._runs, self._advances):
             painter.setFont(font)
             painter.drawText(QPointF(pen_x, baseline), run)
-            pen_x += QFontMetricsF(font).horizontalAdvance(run)
+            pen_x += advance
         if self._underline:
-            metrics = QFontMetricsF(self._base_font)
-            # 1px below the baseline, with a clear row above it. That is
-            # where the name's underline always sat: Early GameBoy's own
-            # position is on the letters' bottom row, but the gender sign
-            # comes from a fallback font, whose lower underline Qt used for
-            # the whole line. The end is floored, as Qt does.
+            # The end is floored, as Qt does.
             painter.fillRect(
-                QRectF(
-                    x,
-                    baseline + 1,
-                    math.floor(x + width) - x,
-                    max(1.0, metrics.lineWidth()),
-                ),
+                QRectF(x, baseline + _UNDERLINE_OFFSET, math.floor(x + width) - x, 1),
                 color,
             )
         painter.end()
