@@ -36,6 +36,8 @@ from .utils import (
     read_html_file,
 )
 from .pyobj.error_handler import show_warning_with_traceback
+from .services import services
+from .functions.gui_functions import set_window_icon
 
 
 class MovieSplashLabel(QLabel):
@@ -101,6 +103,7 @@ class UpdateNotificationWindow(QDialog):
 class AgreementDialog(QDialog):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
 
         # Setup the dialog layout
         layout = QVBoxLayout()
@@ -176,6 +179,7 @@ class Version_Dialog(QDialog):
 class License(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -230,6 +234,7 @@ class License(QWidget):
 class Credits(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -339,6 +344,7 @@ class HelpWindow(QDialog):
 class TableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -382,6 +388,7 @@ class TableWidget(QWidget):
 class IDTableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -425,6 +432,7 @@ class IDTableWidget(QWidget):
 class NatureTableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -468,11 +476,12 @@ class NatureTableWidget(QWidget):
 class Pokedex_Widget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.read_poke_coll()
         self.initUI()
 
     def read_poke_coll(self):
-        db = mw.ankimon_db
+        db = services.db
         self.available_pokedex_ids = db.get_all_pokemon_ids()
 
     def initUI(self):
@@ -523,6 +532,7 @@ class Pokedex_Widget(QWidget):
 class CheckFiles(QDialog):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("Ankimon Files Checker")
         check_files_message = (
             "Some sprite files are missing.\n"

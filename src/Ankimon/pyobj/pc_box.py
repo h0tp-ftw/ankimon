@@ -71,7 +71,7 @@ from ..functions.pokedex_functions import (
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
-from ..functions.gui_functions import type_icon_path, move_category_path
+from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
 
 MOVE_TYPE_COLORS = {
     "Normal": "#A8A878",
@@ -729,6 +729,7 @@ class PokemonPC(QDialog):
         parent=mw,
     ):
         super().__init__(parent)
+        set_window_icon(self)
 
         self.logger = logger
         self.translator = translator
@@ -2966,6 +2967,7 @@ class GiveItemWindow(QDialog):
 
     def __init__(self, item_list: list[str], give_item_func: Callable, logger):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("Give an Item")
         self.resize(400, 400)
 

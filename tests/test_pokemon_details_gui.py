@@ -316,6 +316,7 @@ def details(qapp, tmp_path):
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()
     gf.move_category_path = lambda c: _NoIconPath()
+    gf.set_window_icon = lambda window: None
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     sf = types.ModuleType("Ankimon.functions.sprite_functions")

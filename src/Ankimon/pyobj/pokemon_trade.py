@@ -61,10 +61,15 @@ from ..services import services
 from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
+from ..functions.gui_functions import set_window_icon
 
 
 class MonthlyChallengeDialog(QDialog):
     """Dialog that ignores Escape key to prevent accidental rejection."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        set_window_icon(self)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
@@ -334,7 +339,6 @@ def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=
     parent = parent_window if parent_window is not None else mw
     window = MonthlyChallengeDialog(parent)
     window.setWindowTitle("Monthly Challenge Begins!")
-    window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
     window.setMinimumWidth(620)
@@ -1872,6 +1876,7 @@ class PokemonTrade:
         parent = self.parent_window if self.parent_window is not None else mw
         window = QDialog(parent)
         window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
+        set_window_icon(window)
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
 

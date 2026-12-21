@@ -9,6 +9,7 @@ from ..move_names import format_move_name, format_move_description
 from ..services import services
 from ..ui_port import FLEE_CHOICE
 import random
+from ..functions.gui_functions import set_window_icon
 
 
 # Digit selection exists only for Key_1..Key_9, so one range bounds both the
@@ -33,6 +34,7 @@ class MoveSelectionDialog(QDialog):
         can spawn with no stacking/focus cue on some window managers, so
         exec() blocks the calling turn on a dialog nobody can see."""
         super().__init__(parent)
+        set_window_icon(self)
         self.setWindowTitle("Select a Move")
         self.resize(300, 200)
         self.selected_move = None
