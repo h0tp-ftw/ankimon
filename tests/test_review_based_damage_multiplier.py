@@ -18,7 +18,7 @@ The end-to-end seed->golden behaviour of the whole battle path is additionally
 covered by the GAMEPLAY harness gates (probe_real_play / longrun / economy).
 """
 
-import importlib.util
+import importlib
 import sys
 import types
 from pathlib import Path
@@ -63,15 +63,8 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
 
 from Ankimon.poke_engine import constants, instruction_generator
 
-# Load the module under test fresh from its file; importing installs the
-# poke-engine damage-wrapper monkeypatch (idempotently).
-_spec = importlib.util.spec_from_file_location(
-    "Ankimon.poke_engine_hooks",
-    _src / "Ankimon" / "functions" / "poke_engine_hooks.py",
-)
-hook = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = hook
-_spec.loader.exec_module(hook)
+# Import the module that owns the poke-engine damage wrapper.
+hook = importlib.import_module("Ankimon.poke_engine_hooks.patches.damage")
 
 
 class _FakeMutator:

@@ -35,6 +35,7 @@ production. These checks are what make it loud.
 """
 
 import importlib.util
+import importlib
 import math
 import sys
 import types
@@ -79,7 +80,8 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "poke_engine_hooks.py"
+from Ankimon.poke_engine_hooks.patches import damage as _damage_patch
+from Ankimon.poke_engine_hooks.patches import items as _items_patch
 
 # The module under test imports the services registry and the error dialog at module
 # scope but does not use them in these paths, so they get stubbed for the import and
@@ -91,6 +93,17 @@ hook = None
 
 
 def _load_hook():
+    global _damage_patch, _items_patch
+    _damage_patch = importlib.reload(_damage_patch)
+    _items_patch = importlib.reload(_items_patch)
+    _items_patch._install_on_hit_boost_items()
+    return types.SimpleNamespace(
+        _install_on_hit_boost_items=_items_patch._install_on_hit_boost_items,
+        _original_get_instructions_from_damage=(
+            _damage_patch._original_get_instructions_from_damage
+        ),
+    )
+
     """Import the hooks module fresh from its file; importing installs the patches."""
     saved = {k: sys.modules.get(k) for k in _STUBBED}
     for name in _STUBBED:

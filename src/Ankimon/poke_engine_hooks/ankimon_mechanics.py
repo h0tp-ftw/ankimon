@@ -14,14 +14,12 @@ from ..poke_engine.damage_calculator import type_effectiveness_modifier
 from ..poke_engine.helpers import normalize_name
 from ..functions import ramping_moves
 
-
 _ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
 ME_FIRST = "mefirst"
 _ME_FIRST_BOOST = 1.5
 _ON_HIT_BOOSTS_KEY = "_ankimon_on_hit_boosts"
 _ON_HIT_ITEM_KEY = "_ankimon_on_hit_item"
 _NIHIL_TARGET = "_ankimon_nihil_target"
-
 
 
 def _me_first_boosted(damage, move):

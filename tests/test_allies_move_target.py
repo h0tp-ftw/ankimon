@@ -66,6 +66,8 @@ _STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
 
 
 def _load_hook():
+    return importlib.import_module("Ankimon.poke_engine_hooks.patches.forms")
+
     """Import the hooks module fresh from its file; importing applies the patch.
 
     Restores every ``sys.modules`` entry it stubbed, so importing this test module

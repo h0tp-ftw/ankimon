@@ -11,6 +11,7 @@ language file must carry all six keys with the ``{pokemon_name}`` placeholder.
 """
 
 import importlib.util
+import importlib
 import json
 import math
 import sys
@@ -56,38 +57,11 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.objects import TransposeInstruction
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
-
-_HOOK_PATH = _src / "Ankimon" / "functions" / "poke_engine_hooks.py"
-
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import and
-# undone afterwards -- leaving MagicMocks under "Ankimon.*" changes what later test
-# modules see at COLLECTION time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
-
-hook = None
-
+from Ankimon.poke_engine_hooks import move_tracking as hook
 
 def _load_hook():
-    """Import the hooks module fresh from its file; importing installs the patches."""
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.poke_engine_hooks", _HOOK_PATH
-    )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
+    """Return the module that owns move outcome markers."""
+    return hook
 
 
 @pytest.fixture(scope="module", autouse=True)
