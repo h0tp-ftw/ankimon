@@ -1726,37 +1726,83 @@ def _install_ramping_moves():
 
 def _install_fixed_damage_moves():
     """Register fixed-damage moves missing from poke-engine's SPECIAL_LOGIC_MOVES."""
-    from ..poke_engine import damage_calculator
+    from functools import wraps
 
-    def _dragon_rage(attacker, defender):
+    from ..poke_engine import damage_calculator, find_state_instructions
+
+    def _resolve_dragon_rage(attacker, defender, move_type="dragon"):
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
-        if "fairy" in types:
+        resolved_type = str(move_type or "dragon").lower()
+        if resolved_type == "dragon" and "fairy" in types:
             return None
         if (
             str(getattr(defender, "ability", "") or "").lower() == "wonderguard"
             and not _ability_suppressed(attacker, defender)
-            and damage_calculator.type_effectiveness_modifier("dragon", types) <= 1
+            and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
         ):
             return None
         return [40]
 
-    def _sonic_boom(attacker, defender):
+    def _resolve_sonic_boom(attacker, defender, move_type="normal"):
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
+        resolved_type = str(move_type or "normal").lower()
         attacker_ability = str(getattr(attacker, "ability", "") or "").lower()
         defender_ability = str(getattr(defender, "ability", "") or "").lower()
-        if "ghost" in types and (
-            defender_ability == "neutralizinggas"
-            or attacker_ability not in ("scrappy", "mindseye")
+        if (
+            resolved_type == "normal"
+            and "ghost" in types
+            and (
+                defender_ability == "neutralizinggas"
+                or attacker_ability not in ("scrappy", "mindseye")
+            )
         ):
             return None
-        if defender_ability == "wonderguard" and not _ability_suppressed(
-            attacker, defender
+        if (
+            defender_ability == "wonderguard"
+            and not _ability_suppressed(attacker, defender)
+            and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
         ):
             return None
         return [20]
 
+    def _dragon_rage(attacker, defender):
+        return _resolve_dragon_rage(attacker, defender)
+
+    def _sonic_boom(attacker, defender):
+        return _resolve_sonic_boom(attacker, defender)
+
     damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("dragonrage", _dragon_rage)
     damage_calculator.SPECIAL_LOGIC_MOVES.setdefault("sonicboom", _sonic_boom)
+
+    native_calculate = damage_calculator._calculate_damage
+    if getattr(native_calculate, "_ankimon_fixed_damage_moves", False):
+        return
+
+    @wraps(native_calculate)
+    def calculate_damage(
+        attacker, defender, move, conditions=None, calc_type="average"
+    ):
+        attacking_move = damage_calculator.get_move(move)
+        if attacking_move and attacking_move.get(constants.CATEGORY) in (
+            constants.PHYSICAL,
+            constants.SPECIAL,
+        ):
+            move_id = attacking_move.get(constants.ID)
+            if move_id == "sonicboom":
+                return _resolve_sonic_boom(
+                    attacker, defender, attacking_move.get(constants.TYPE) or "normal"
+                )
+            if move_id == "dragonrage":
+                return _resolve_dragon_rage(
+                    attacker, defender, attacking_move.get(constants.TYPE) or "dragon"
+                )
+        return native_calculate(
+            attacker, defender, move, conditions=conditions, calc_type=calc_type
+        )
+
+    calculate_damage._ankimon_fixed_damage_moves = True
+    damage_calculator._calculate_damage = calculate_damage
+    find_state_instructions._calculate_damage = calculate_damage
 
 
 def _apply_engine_patch(patch):

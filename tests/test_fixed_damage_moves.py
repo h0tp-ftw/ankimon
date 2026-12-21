@@ -389,6 +389,71 @@ class TestFixedDamageMoves(unittest.TestCase):
                     expected_applied,
                 )
 
+    def test_sonic_boom_respects_post_ability_move_type_for_ghost_and_wonder_guard(
+        self,
+    ):
+        for ability in ("pixilate", "aerilate", "refrigerate", "galvanize"):
+            with self.subTest(ability=ability, target="ghost"):
+                state = _state(
+                    _engine_pokemon("porygonz", types=("normal",), ability=ability),
+                    _engine_pokemon("gengar", types=("ghost",)),
+                )
+                self.assertEqual(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, "sonicboom", "splash"
+                    ),
+                    [20],
+                )
+                self.assertEqual(
+                    _damage_values_against_opponent(state, "sonicboom"), {20}
+                )
+
+        # Aerilate makes Sonic Boom Flying-type (2x vs Bug/Ghost Shedinja).
+        shedinja_state = _state(
+            _engine_pokemon("swellow", types=("normal",), ability="aerilate"),
+            _engine_pokemon(
+                "shedinja", types=("bug", "ghost"), ability="wonderguard", hp=1
+            ),
+        )
+        self.assertEqual(
+            damage_calculator.calculate_damage(
+                shedinja_state, constants.USER, "sonicboom", "splash"
+            ),
+            [20],
+        )
+        # Shedinja has 1 HP, so battle damage clamps to {1}.
+        self.assertEqual(
+            _damage_values_against_opponent(shedinja_state, "sonicboom"), {1}
+        )
+
+        # Non-super-effective transformed types remain blocked by Wonder Guard.
+        for ability in ("pixilate", "refrigerate", "galvanize"):
+            with self.subTest(ability=ability, target="shedinja"):
+                state = _state(
+                    _engine_pokemon("porygonz", types=("normal",), ability=ability),
+                    _engine_pokemon(
+                        "shedinja", types=("bug", "ghost"), ability="wonderguard", hp=1
+                    ),
+                )
+                self.assertIsNone(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, "sonicboom", "splash"
+                    )
+                )
+
+    def test_sonic_boom_neutralizing_gas_suppresses_type_changing_ability_vs_ghost(
+        self,
+    ):
+        state = _state(
+            _engine_pokemon("porygonz", types=("normal",), ability="pixilate"),
+            _engine_pokemon("weezinggalar", types=("ghost",), ability="neutralizinggas"),
+        )
+        self.assertIsNone(
+            damage_calculator.calculate_damage(
+                state, constants.USER, "sonicboom", "splash"
+            )
+        )
+
     def test_bootstrap_survives_pathless_ankimon_and_fake_poke_engine_stubs(self):
         repo_root = Path(__file__).resolve().parent.parent
         script = (
