@@ -978,6 +978,13 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         self.assertTrue(self.db.delete_pokemon("bool-1"))
         self.assertEqual(self.db.get_all_pokemon_ids(), set())
 
+    def test_is_main_thread_ignores_mocked_pyqt6_modules(self):
+        with patch.dict(
+            sys.modules,
+            {"PyQt6.QtWidgets": MagicMock(), "PyQt6.QtCore": MagicMock()},
+        ):
+            self.assertTrue(self.db_mod._is_main_thread())
+
 
 if __name__ == "__main__":
     unittest.main()

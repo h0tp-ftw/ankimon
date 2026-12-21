@@ -408,10 +408,19 @@ def _is_main_thread() -> bool:
     if qtwidgets is None or qtcore is None:
         return True
     try:
-        app = qtwidgets.QApplication.instance()
-        if not app:
+        app_cls = getattr(qtwidgets, "QApplication", None)
+        qcore_cls = getattr(qtcore, "QCoreApplication", None)
+        qthread_cls = getattr(qtcore, "QThread", None)
+        if not (
+            isinstance(app_cls, type)
+            and isinstance(qcore_cls, type)
+            and isinstance(qthread_cls, type)
+        ):
             return True
-        return qtcore.QThread.currentThread() == app.thread()
+        app = app_cls.instance()
+        if not app or not isinstance(app, qcore_cls):
+            return True
+        return qthread_cls.currentThread() == app.thread()
     except Exception:
         return True
 
