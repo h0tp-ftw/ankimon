@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 
 from harness.bootstrap import bootstrap, quiet
@@ -59,12 +60,32 @@ def run(root, url):
     from Ankimon.functions import mobile_sync, mobile_undo
     from Ankimon.pyobj.database_manager import AnkimonDB
     from Ankimon.save_sync import SyncStore
+    from Ankimon.sync_code import collection_seed
+
+    def pairing_seed(path, *, create):
+        with closing(Collection(str(path))) as col:
+            return collection_seed(col, create=create)
 
     def sync(peer):
         col = Collection(str(peer.media.parent / "collection.anki2"))
         try:
             auth = col.sync_login("test", "temporary", url)
             auth.endpoint = url
+            current = hasattr(col, "full_upload_or_download")
+            result = (
+                col.sync_collection(auth, False)
+                if current
+                else col.sync_collection(auth)
+            )
+            if result.required != result.NO_CHANGES:
+                col.close_for_full_sync()
+                if current:
+                    col.full_upload_or_download(
+                        auth=auth, server_usn=None, upload=peer is a
+                    )
+                else:
+                    (col.full_upload if peer is a else col.full_download)(auth)
+                col.reopen(after_full_sync=True)
             col.sync_media(auth)
             # In 2.1.66 sync_media itself blocks until the transfer finishes.
             status = getattr(col, "media_sync_status", None)
@@ -82,7 +103,12 @@ def run(root, url):
         directory = root / f"desktop-{index}"
         media = directory / "collection.media"
         media.mkdir(parents=True)
-        peer = SyncStore(directory / "ankimon.db", media, str(index))
+        peer = SyncStore(
+            directory / "ankimon.db",
+            media,
+            str(index),
+            pairing_seed=partial(pairing_seed, directory / "collection.anki2"),
+        )
         with quiet():
             db = AnkimonDB(db_path=peer.target)
             db.set_config_value("trainer.cash", 100 + index)
@@ -92,7 +118,12 @@ def run(root, url):
             db.close()
         peers.append(peer)
     a, b, c = peers
+    # The second computer already syncs this collection. The third will
+    # arrive after setup, so exercise both incremental and full downloads.
+    sync(a)
+    sync(b)
     code = a.create()
+    assert len(code.split()) == 6
     sync(a)
     sync(b)
     b.join(code)

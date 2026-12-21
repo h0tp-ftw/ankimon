@@ -18,10 +18,10 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
    this computer. If you choose **Sync later**, run Anki’s **Sync** yourself
    before switching computers.
 3. On the second computer, run **Sync** and wait for media to finish. Open
-   **AnkiSync… → Join using a pairing code**. Paste the code or type the
-   six words. Spaces, hyphens and line breaks work. Older 12-word and
-   32-character codes still work too. Joining never publishes the second
-   computer’s starter.
+   **AnkiSync… → Join using a pairing code**. Type one word in each numbered
+   box. Use **Tab** to move forward or **Shift+Tab** to go back. You can
+   also paste the whole code into any box. Choose **Join**. This never
+   publishes the second computer’s starter.
 4. Review the trainer, balance, Pokémon and badges. Choose the incoming game,
    confirm and fully quit and reopen Anki. Switching profiles or reloading
    the add-on will leave the change pending.
@@ -33,8 +33,15 @@ computer creates separate groups. Normal and developer saves pair separately.
 
 ![The first computer shows a six-word example and offers Sync now or Sync later](screenshots/ankisync/pairing-example.png)
 
+![The second computer has six matching numbered boxes](screenshots/ankisync/join-pairing-code.png)
+
 Use the words from your own computer. The example above uses a public test
 code. Keep your own code out of screenshots and support requests.
+
+For a 12-word or 32-character code, choose **Older code**. You can also
+paste either format directly into a numbered box. Existing pairings keep
+working. If you restored an older Anki collection, **Show pairing code** may
+give you 12 words so you can still join the original game.
 
 ## Switch computers
 
@@ -177,8 +184,10 @@ trades or rewards could spend the same item or credit the same review twice.
   in the same profile. Use separate Anki profiles for separate accounts.
   Ankimon still has one local game per save mode shared across profiles.
   Opening another profile pauses automatic publication until you compare again.
-- Anyone with access to the media can read the game. The pairing code
-  authenticates revisions and provides no encryption. Treat it as private.
+- Anyone with access to the media can read the game. AnkiSync authenticates
+  revisions without encrypting them. New pairings also use a random value
+  synced in Anki’s collection settings. Keep the pairing words and collection
+  backups private. Pairing leaves cards and scheduling alone.
   Media includes trainer and Pokémon names, team, inventory, badges, history,
   current encounter, progression, mobile battle data, review/card identifiers
   and pending move choices. The last mobile action includes the previous
@@ -198,12 +207,18 @@ AnkiSync reads a single SQLite transaction, including committed WAL data.
 It serializes explicit game columns and keys, with the live encounter that
 would be saved at profile close. If a card answer, catch, defeat or escape
 overlaps that snapshot, AnkiSync skips it and asks for a fresh sync.
-A private 128-bit pairing code derives a key scoped to the account and save
-mode. Six generated words encode the same 128 bits and four checksum bits.
-Each word alternates four consonants with three vowels. The older
-[BIP-39 English](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt)
-and hexadecimal forms still decode to the same bytes. Existing pairings need
-no migration. Each flat, underscore-prefixed
+A new invitation uses six words from the
+[BIP-39 English word list](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt).
+This six-word format is specific to Ankimon. It carries a random invitation
+ID and a short typo check. The first computer creates a separate 32-byte
+random value in the synced collection setting `ankimon.pairing.v1` if it is
+absent. Joining only reads that setting. Both computers use HMAC-SHA256 to
+derive the 128-bit pairing key from these two inputs. A paired computer keeps
+its key locally, so subsequent transfers need no collection setting lookup.
+The original 12-word and hexadecimal codes still represent standalone keys.
+The media authentication key remains scoped to the account and save mode.
+
+Each flat, underscore-prefixed
 media filename includes the SHA-256 of the authenticated compressed bytes.
 A same-volume hard link publishes the complete file without replacing any
 existing version. A local record written first lets the next sync recover
@@ -266,7 +281,8 @@ python tests/proofs/proof_pr_961_tier2.py
 
 With Anki’s test dependencies installed, run
 `python -m harness.scenarios.ankiweb_roundtrip`. Three real Anki clients
-exchange games through a disposable [local sync server](https://docs.ankiweb.net/manual/sync-server).
+pair using incremental and full collection sync, then exchange games through
+a disposable [local sync server](https://docs.ankiweb.net/manual/sync-server).
 The scenario includes two computers discovering the same sample reviews,
 dismissing them on one, undoing on the other and syncing back. Hosted
 AnkiWeb and mobile clients are separate validation targets.

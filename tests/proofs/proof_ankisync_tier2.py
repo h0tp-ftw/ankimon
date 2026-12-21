@@ -26,6 +26,7 @@ def run_proof():
     native_exec = QDialog.exec
     driver = RealDriver(first_encounter=False)
     from Ankimon.gui_presenter import QtPresenter
+    from Ankimon.pyobj import ankiweb_pairing
     from Ankimon.pyobj.reviewer_messages import SyncWarning
     from Ankimon.sync_code import format_pairing_code
 
@@ -72,12 +73,14 @@ def run_proof():
 
     from unittest.mock import patch
 
-    code = format_pairing_code("01" * 16)
+    code = format_pairing_code("0ab75a47cde2bf32")
 
     def copy_code():
         dialog = driver.env.app.activeModalWidget()
         try:
-            assert code in [label.text() for label in dialog.findChildren(QLabel)]
+            grid = dialog.findChild(ankiweb_pairing.PairingWords)
+            assert [entry.text() for entry in grid.entries] == code.split()
+            assert all(entry.isReadOnly() for entry in grid.entries)
             box = dialog.findChild(QDialogButtonBox)
             standard = QDialogButtonBox.StandardButton
             cancel = box.button(standard.Cancel if first else standard.Close)
@@ -95,6 +98,54 @@ def run_proof():
             errors.append(exc)
             dialog.reject()
 
+    def join():
+        dialog = driver.env.app.activeModalWidget()
+        try:
+            fields = dialog.words.entries
+            assert len(fields) == 6 and fields[0].hasFocus()
+            assert not dialog.join.isEnabled()
+            if action == "type":
+                for index, word in enumerate(code.split()):
+                    field = fields[index]
+                    assert field.hasFocus()
+                    QTest.keyClicks(field, word.upper())
+                    if index < 5:
+                        QTest.keyClick(field, Qt.Key.Key_Tab)
+                QTest.keyClick(fields[5], Qt.Key.Key_Backtab)
+                assert fields[4].hasFocus()
+                QTest.keyClick(fields[4], Qt.Key.Key_Tab)
+                assert fields[5].hasFocus()
+                fields[5].selectAll()
+                QTest.keyClicks(fields[5], "typo")
+                assert "word 6" in dialog.feedback.text()
+                assert not dialog.join.isEnabled()
+                fields[5].selectAll()
+                QTest.keyClicks(fields[5], code.split()[-1])
+                QTest.keyClick(fields[5], Qt.Key.Key_Tab)
+                assert dialog.join.hasFocus()
+            elif action == "paste":
+                fields[3].insert("one two three")
+                assert not dialog.join.isEnabled()
+                assert "one word per box" in dialog.feedback.text()
+                fields[3].selectAll()
+                fields[3].insert(code.upper())
+                assert [item.text() for item in fields] == code.split()
+            elif action == "older":
+                dialog.switch.click()
+                assert dialog.legacy.hasFocus()
+                dialog.legacy.insert("01" * 16)
+            elif action == "legacy_paste":
+                fields[0].insert(format_pairing_code("02" * 16))
+                assert dialog.legacy.isVisible()
+            else:
+                QTest.keyClick(fields[0], Qt.Key.Key_Escape)
+                return
+            assert dialog.join.isEnabled()
+            QTest.mouseClick(dialog.join, Qt.MouseButton.LeftButton)
+        except Exception as exc:
+            errors.append(exc)
+            dialog.reject()
+
     # Simulate the available area of an 800px screen with 150% scaling.
     screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 533, 533))
     details = "Use incoming\nTrainer details · 748 Pokémon · 40 badges · 1,097 items · 205 pending reviews"
@@ -102,6 +153,19 @@ def run_proof():
         patch.object(QDialog, "exec", lambda dialog: native_exec(dialog)),
         patch.object(QDialog, "screen", return_value=screen),
     ):
+        for action, expected in (
+            ("type", " ".join(code.split())),
+            ("paste", " ".join(code.split())),
+            ("older", "01" * 16),
+            ("legacy_paste", format_pairing_code("02" * 16)),
+            ("cancel", None),
+        ):
+            QTimer.singleShot(10, join)
+            result = presenter.enter_sync_code()
+            if errors:
+                raise errors[0]
+            assert result == expected
+            driver.env.app.processEvents()
         for choices, conflict in (
             (["Use this save"], False),
             (["Use incoming", "Publish local"], False),

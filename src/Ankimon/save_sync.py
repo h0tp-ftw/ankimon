@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import save_import as saves
 from .functions.encounter_persistence import ENCOUNTER_KEY
-from .sync_code import format_pairing_code, parse_pairing_code
+from .sync_code import format_pairing_code, invitation_key, parse_pairing_code
 
 # The game schema. Only these columns and keys cross machines. In particular
 # no SQLite pages, schema, free space, auth, update settings or machine paths.
@@ -505,6 +505,7 @@ class SyncStore:
         account="",
         encounter=None,
         check_snapshot=None,
+        pairing_seed=None,
     ):
         self.target = Path(target)
         self.media = Path(media)
@@ -512,6 +513,7 @@ class SyncStore:
         self.account = account
         self.encounter = json.dumps(encounter) if encounter is not None else None
         self.check_snapshot = check_snapshot
+        self.pairing_seed = pairing_seed
         self.guard = publish_guard
         self.state = pairing_path(self.target)
         self.archive = self.media.parent / "ankimon-sync-history"
@@ -530,7 +532,17 @@ class SyncStore:
         saves._fsync_directory(self.state.parent)
 
     def pairing_code(self):
-        return format_pairing_code(self._load()["code"])
+        state = self._load()
+        invitation = state.get("invitation")
+        if invitation and self.pairing_seed is not None:
+            seed = self.pairing_seed(create=False)
+            if seed and hmac.compare_digest(
+                invitation_key(seed, invitation), state["code"]
+            ):
+                return format_pairing_code(invitation)
+        # Older pairings and restored collections without the original seed
+        # can still share the same game using its standalone 12-word code.
+        return format_pairing_code(state["code"])
 
     def set_automatic(self, enabled):
         self._check_pending()
@@ -596,28 +608,42 @@ class SyncStore:
         self.key = self._pairing_key(code)
         self.prefix = "_ankimon_" + _hash(self.key)[:16] + "_"
 
+    def _new_pairing(self, code, *, create):
+        state = {"owner": self.owner, "code": code, "automatic": True}
+        if len(code) == 16:
+            # Six words identify the invitation. Only the matching Anki
+            # collection can turn it into the full key used for save media.
+            if self.pairing_seed is None:
+                raise ValueError("Open the synced Anki collection to pair this game.")
+            seed = self.pairing_seed(create=create)
+            if seed is None:
+                raise ValueError(
+                    "This collection has no AnkiSync pairing data yet. Sync the first "
+                    "computer, then sync this one and try again."
+                )
+            state["invitation"] = code
+            state["code"] = invitation_key(seed, code)
+        self._key(state["code"])
+        return state
+
     def create(self):
         """Start a new independent line. Joining never calls this."""
         self._check_unpaired()
-        code = secrets.token_hex(16)
+        code = secrets.token_hex(8)
         display = format_pairing_code(code)
-        self._key(code)
-        self._send(
-            {"owner": self.owner, "code": code, "automatic": True},
-            *self._snapshot(),
-            [],
-        )
+        snapshot = self._snapshot()
+        state = self._new_pairing(code, create=True)
+        self._send(state, *snapshot, [])
         return display
 
     def join(self, code):
         self._check_unpaired()
-        code = parse_pairing_code(code)
-        self._key(code)
+        state = self._new_pairing(parse_pairing_code(code), create=False)
         if not self._scan():
             raise ValueError(
                 "No matching save. Check the code, save mode and media sync on both computers."
             )
-        self._save({"owner": self.owner, "code": code, "automatic": True})
+        self._save(state)
 
     def _check_unpaired(self):
         if os.path.lexists(self.state):

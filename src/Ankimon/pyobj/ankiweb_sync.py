@@ -12,6 +12,7 @@ from ..functions.mobile_sync import mobile_sync_guard
 from ..save_import import ImportStagedError, pending_import_info, reserve_save_operation
 from ..save_sync import SyncStore, automatic_enabled, pairing_path
 from ..services import services
+from ..sync_code import collection_seed
 
 _PENDING_SYNC = object()
 
@@ -162,6 +163,7 @@ class SaveSync:
         if not disconnect:
             _check_profile(mw, profile)
         revision = encounter_revision()
+        col = mw.col
 
         def check_snapshot():
             # A capture started during a modal reward must also be refused.
@@ -185,12 +187,19 @@ class SaveSync:
 
             return ctx.publish(checked)
 
+        def pairing_seed(*, create):
+            if self.closing or col is None:
+                raise RuntimeError("Reopen this Anki profile before pairing.")
+            guard(lambda: None)
+            return collection_seed(col, create=create)
+
         return SyncStore(
             ctx.target,
             folder / "collection.media",
             _owner(folder, account),
             guard,
             account=account,
+            pairing_seed=pairing_seed,
             check_snapshot=check_snapshot,
             encounter=live_encounter(
                 services.db, getattr(services, "enemy_pokemon", None)
@@ -221,6 +230,7 @@ class SaveSync:
         before_sync=False,
         read_only=False,
         pairing=False,
+        uses_collection=False,
     ):
         """Serialize publication against restore/import and paused replays."""
 
@@ -275,7 +285,12 @@ class SaveSync:
                 )
                 self.pairing = store.target
             try:
-                run_in_background(work, done, taskman=self.mw.taskman)
+                if pairing or uses_collection:
+                    # Reading or creating the pairing value must run on
+                    # Anki's collection queue, serialized with normal sync.
+                    self.mw.taskman.run_in_background(work, done)
+                else:
+                    run_in_background(work, done, taskman=self.mw.taskman)
             except Exception:
                 if pairing:
                     self.pairing = None
@@ -433,6 +448,7 @@ class SaveSync:
                         self._show_code,
                         manual=True,
                         read_only=True,
+                        uses_collection=True,
                     )
                 elif index == 3:
                     store = self._capture()
@@ -475,6 +491,7 @@ class SaveSync:
             index = ui.choose_sync(
                 "Set up AnkiSync",
                 f"Share this {game} through your Anki account. Any device syncing media can read your progress, trainer and Pokémon names, battle history and review IDs. Credentials and device settings stay here.\n\n"
+                "Anki syncs a random pairing value in the collection settings. Keep your code private.\n\n"
                 "Anki sends changes when it syncs. After setup, incoming progress loads at startup if this game is unchanged. You can switch to manual receiving here.\n\n"
                 "Resolve mobile reviews on either computer. Finish syncing before switching computers.",
                 ["Start with this computer’s save", "Join using a pairing code"],
@@ -527,9 +544,15 @@ class SaveSync:
         self.mw.on_sync_button_clicked()
 
     def _show_code(self, code):
+        instructions = (
+            "Choose Older code and enter all 12 words."
+            if len(code.split()) == 12
+            else "Enter all six words in order."
+        )
         services.ui.choose_sync(
             "AnkiSync pairing code",
-            "Sync media on both computers. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code and enter all 6 words. Keep this code private.\n\n"
+            "Sync Anki on both computers and wait for media to finish. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code. "
+            f"{instructions} Keep this code private.\n\n"
             "For automatic transfers, enable Anki’s sync on open and close on both computers.",
             pairing_code=code,
         )

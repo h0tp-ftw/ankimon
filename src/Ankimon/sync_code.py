@@ -1,21 +1,21 @@
-"""Six pronounceable code words for AnkiSync's existing 128-bit pairing keys."""
+"""AnkiSync codes using the English BIP-39 word list.
+
+A six-word invitation is specific to Ankimon. Twelve-word codes are the
+original, standard BIP-39 representation of a standalone pairing key.
+"""
 
 import hashlib
+import hmac
 import re
+import secrets
 from functools import lru_cache
 from pathlib import Path
 
-# Each consonant carries four bits and each vowel two. Six CVCVCVC words
-# hold the original 128 bits and the same four checksum bits. The order of
-# these alphabets is part of the format.
-_CONSONANTS = "bdfghjklmnprstvz"
-_VOWELS = "aeio"
-_PATTERN = (_CONSONANTS, _VOWELS) * 3 + (_CONSONANTS,)
+_COLLECTION_SEED = "ankimon.pairing.v1"
 
 
 @lru_cache(maxsize=1)
 def _words():
-    """Keep the BIP-39 list for users entering an older twelve-word code."""
     path = Path(__file__).with_name("data_files") / "bip39-english.txt"
     words = path.read_text(encoding="ascii").splitlines()
     # Verify the canonical order, allowing Windows line endings.
@@ -26,28 +26,24 @@ def _words():
 
 
 def _checksum(raw):
-    return hashlib.sha256(raw).digest()[0] >> 4
+    size = len(raw) // 4
+    return hashlib.sha256(raw).digest()[0] >> (8 - size)
 
 
 def format_pairing_code(code):
-    """Display the complete pairing key in two rows of three words."""
+    """Display a six-word invitation or a legacy twelve-word key."""
     raw = bytes.fromhex(code)
-    if len(raw) != 16:
+    if len(raw) not in (8, 16):
         raise ValueError("Invalid stored AnkiSync pairing code.")
-    bits = (int.from_bytes(raw, "big") << 4) | _checksum(raw)
-    phrase = []
-    for _ in range(6):
-        word = ""
-        for letters in reversed(_PATTERN):
-            bits, index = divmod(bits, len(letters))
-            word = letters[index] + word
-        phrase.append(word)
-    phrase.reverse()
-    return " ".join(phrase[:3]) + "\n" + " ".join(phrase[3:])
+    bits = (int.from_bytes(raw, "big") << (len(raw) // 4)) | _checksum(raw)
+    words = _words()
+    count = 6 if len(raw) == 8 else 12
+    phrase = [words[(bits >> (11 * i)) & 2047] for i in reversed(range(count))]
+    return "\n".join(" ".join(phrase[i : i + 3]) for i in range(0, count, 3))
 
 
 def parse_pairing_code(text):
-    """Return canonical hex so stored keys and authenticated media stay compatible."""
+    """Return the invitation ID (16 hex digits) or a legacy key (32)."""
     text = text.strip().lower()
     legacy = text.replace("-", "")
     if re.fullmatch("[a-f0-9]{32}", legacy):
@@ -58,22 +54,40 @@ def parse_pairing_code(text):
         raise ValueError(
             "Enter all 6 pairing words, an older 12-word code or the original 32-character code."
         )
-    legacy_words = _words() if len(phrase) == 12 else None
+    words = _words()
     bits = 0
     for position, word in enumerate(phrase, 1):
         try:
-            if legacy_words is not None:
-                bits = (bits << 11) | legacy_words.index(word)
-            else:
-                if len(word) != len(_PATTERN):
-                    raise ValueError
-                for letters, letter in zip(_PATTERN, word):
-                    bits = bits * len(letters) + letters.index(letter)
+            index = words.index(word)
         except ValueError:
             raise ValueError(f"Check word {position} of the pairing code.") from None
-    raw = (bits >> 4).to_bytes(16, "big")
-    if bits & 15 != _checksum(raw):
+        bits = (bits << 11) | index
+    size = len(phrase) // 3
+    raw = (bits >> size).to_bytes(4 * size, "big")
+    if bits & ((1 << size) - 1) != _checksum(raw):
         raise ValueError(
             f"Check the spelling and order of the {len(phrase)} pairing words."
         )
     return raw.hex()
+
+
+def collection_seed(col, *, create):
+    """Read on Anki's collection worker, only writing on first setup."""
+    seed = col.get_config(_COLLECTION_SEED)
+    if seed is None and create:
+        seed = secrets.token_hex(32)
+        col.set_config(_COLLECTION_SEED, seed)
+    if seed is None:
+        return None
+    if not isinstance(seed, str) or not re.fullmatch("[a-f0-9]{64}", seed):
+        raise ValueError("Invalid AnkiSync pairing data. Check your collection sync.")
+    return bytes.fromhex(seed)
+
+
+def invitation_key(seed, invitation):
+    """Bind the invitation to the synced collection without using Anki credentials."""
+    if len(seed) != 32 or not re.fullmatch("[a-f0-9]{16}", invitation):
+        raise ValueError("Invalid AnkiSync pairing data.")
+    return hmac.digest(
+        seed, b"Ankimon/AnkiSync/v1\0" + bytes.fromhex(invitation), "sha256"
+    )[:16].hex()

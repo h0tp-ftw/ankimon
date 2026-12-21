@@ -10,11 +10,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from test_save_sync import change, make_peer
+from test_save_sync import TEST_SEED, change, make_peer
 
 from Ankimon.functions.mobile_sync import mobile_sync_guard
 from Ankimon.pyobj import ankiweb_sync as integration
 from Ankimon.save_sync import SyncStore
+from Ankimon.sync_code import _COLLECTION_SEED
 
 
 def _load_hooks(name):
@@ -64,9 +65,10 @@ def host(tmp_path, monkeypatch, anki_host):
         staticmethod(lambda: peer.media.parent),
     )
     manager = backup_manager.BackupManager(services.logger, Mock())
+    config = {_COLLECTION_SEED: TEST_SEED.hex()}
     mw = SimpleNamespace(
         pm=pm,
-        col=object(),
+        col=SimpleNamespace(get_config=config.get, set_config=config.__setitem__),
         on_sync_button_clicked=Mock(),
         media_syncer=SimpleNamespace(is_syncing=lambda: False, start_monitoring=Mock()),
         taskman=SimpleNamespace(
@@ -117,11 +119,18 @@ def test_default_is_off_and_reloads_never_stack_hooks(host):
 @pytest.mark.parametrize("action", [None, 0])
 def test_first_computer_prompts_for_sync_only_on_creation(host, action):
     h = host
+    h.config.clear()
     h.ui.choose_sync.side_effect = [0, action, 2, None]
     h.session.menu()
     h.mw.on_sync_button_clicked.assert_not_called()
+    assert h.queue[0][2] and not h.config
     h.drain()
     store = h.session._capture()
+    seed = h.config[_COLLECTION_SEED]
+    assert len(bytes.fromhex(seed)) == 32
+    assert list(h.config) == [_COLLECTION_SEED]
+    assert seed not in store.state.read_text()
+    assert all(seed.encode() not in path.read_bytes() for path in store.media.iterdir())
     assert store.inspect().heads[0].cash == 100
     first = h.ui.choose_sync.call_args
     assert first.args[0] == "Sync this computer first"
@@ -130,12 +139,64 @@ def test_first_computer_prompts_for_sync_only_on_creation(host, action):
     assert first.kwargs["pairing_code"] == store.pairing_code()
     assert len(store.pairing_code().split()) == 6
     h.session.menu()  # Show pairing code
+    assert h.queue[0][2]
     h.drain()
     again = h.ui.choose_sync.call_args
     assert again.args[0] == "AnkiSync pairing code"
     assert again.kwargs == first.kwargs
     assert h.mw.on_sync_button_clicked.call_count == (action == 0)
+    assert h.config == {_COLLECTION_SEED: seed}
     h.ui.warn.assert_not_called()
+
+
+@pytest.mark.parametrize("seed", [None, "11" * 32, "bad", 42])
+def test_six_words_need_the_same_collection_and_never_seed_on_join(
+    host, tmp_path, seed
+):
+    h = host
+    first = make_peer(tmp_path / "first", 250, media=h.peer.media)
+    first.account = h.session._capture().account
+    code = first.create()
+    h.config.clear()
+    if seed is not None:
+        h.config[_COLLECTION_SEED] = seed
+    before = dict(h.config)
+    media = list(h.peer.media.iterdir())
+    h.ui.choose_sync.return_value = 1
+    h.ui.enter_sync_code.return_value = code
+    h.session.menu()
+    assert h.queue[0][2]
+    h.drain()
+    h.ui.warn.assert_called_once()
+    assert code not in h.ui.warn.call_args.args[0]
+    assert not h.session.active()
+    assert h.config == before
+    assert list(h.peer.media.iterdir()) == media
+
+
+@pytest.mark.parametrize("seed", [None, "11" * 32])
+def test_restored_collection_can_show_a_working_legacy_code(host, tmp_path, seed):
+    h = host
+    store = h.session._capture()
+    original = store.create()
+    h.config.clear()
+    if seed:
+        h.config[_COLLECTION_SEED] = seed
+    h.ui.choose_sync.side_effect = [2, None]
+    h.session.menu()
+    h.drain()
+    dialog = h.ui.choose_sync.call_args
+    assert "Older code" in dialog.args[1]
+    standalone = dialog.kwargs["pairing_code"]
+    assert len(standalone.split()) == 12
+    peer = make_peer(tmp_path / "second", 0, media=store.media)
+    peer.account = store.account
+    peer.pairing_seed = None
+    peer.join(standalone)
+    assert peer.key == store.key
+    assert peer.inspect().heads[0].cash == 100
+    h.config[_COLLECTION_SEED] = TEST_SEED.hex()
+    assert store.pairing_code() == original
 
 
 @pytest.mark.parametrize("interrupt", ["close", "account", "replaced", "busy"])
@@ -315,7 +376,13 @@ def test_switch_away_then_back_requires_confirmation_in_both_modes(host):
     store.create()
     other = store.target.with_name("ankimonDEV.db")
     other.write_bytes(store.target.read_bytes())
-    dev = SyncStore(other, store.media, store.owner, account=store.account)
+    dev = SyncStore(
+        other,
+        store.media,
+        store.owner,
+        account=store.account,
+        pairing_seed=store.pairing_seed,
+    )
     dev.create()
     h.profile["syncUser"] = "Another"
     h.manager.invalidate_context()
@@ -592,7 +659,13 @@ def test_startup_receive_is_cold_profile_bound_and_optional(
     if interrupt in ("manual_normal", "pending_normal"):
         other = store.target.with_name("ankimonDEV.db")
         other.write_bytes(store.target.read_bytes())
-        SyncStore(other, store.media, store.owner, account=store.account).create()
+        SyncStore(
+            other,
+            store.media,
+            store.owner,
+            account=store.account,
+            pairing_seed=store.pairing_seed,
+        ).create()
         if interrupt == "pending_normal":
             view = store.inspect()
             store.choose(view, view.heads[0].id)

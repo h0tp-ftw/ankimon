@@ -18,13 +18,17 @@ from Ankimon.pyobj.database_manager import AnkimonDB
 from Ankimon.save_sync import SyncStore
 from Ankimon.sync_code import format_pairing_code, parse_pairing_code
 
+TEST_SEED = bytes(range(32))
+
 
 def make_peer(folder, cash, name="ankimon.db", media=None, wal=False):
     folder.mkdir()
     if media is None:
         media = folder / "collection.media"
         media.mkdir()
-    peer = SyncStore(folder / name, media, folder.name)
+    peer = SyncStore(
+        folder / name, media, folder.name, pairing_seed=lambda *, create: TEST_SEED
+    )
     db = AnkimonDB(db_path=peer.target, wal=wal)
     db.save_main_pokemon(
         {"individual_id": "abc", "name": "eevee", "id": 133, "level": 5}
@@ -62,6 +66,7 @@ def test_legacy_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
     raw = hex_byte * 16
     words = [repeated] * 11 + [last]
     code = "\n".join("-".join(words[i : i + 3]) for i in range(0, 12, 3))
+    assert format_pairing_code(raw).split() == words
     assert parse_pairing_code(code) == raw
     assert parse_pairing_code(" ".join(words)) == raw
     assert parse_pairing_code("\r\n".join(words).upper()) == raw
@@ -71,9 +76,9 @@ def test_legacy_pairing_words_match_bip39_vectors(hex_byte, repeated, last):
 @pytest.mark.parametrize(
     "raw, code",
     [
-        ("00" * 16, "bababab bababab bababab\nbababab bababab bababag"),
-        ("ff" * 16, "zozozoz zozozoz zozozoz\nzozozoz zozozoz zozozoj"),
-        ("0123456789abcdef" * 2, "bahiged jilifep rogevos\nbefataj kevanip zatorof"),
+        ("00" * 8, "abandon abandon abandon\nabandon abandon able"),
+        ("ff" * 8, "zoo zoo zoo\nzoo zoo zebra"),
+        ("0ab75a47cde2bf32", "apple river music\norange cloud october"),
     ],
 )
 def test_six_word_pairing_format(raw, code):
@@ -88,17 +93,21 @@ def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path, monkey
     monkeypatch.setattr(save_sync.secrets, "token_hex", lambda size: "00" * size)
     code = original.create()
     raw = json.loads(original.state.read_bytes())["code"]
-    assert code == original.pairing_code() == format_pairing_code(raw)
+    assert code == original.pairing_code() == format_pairing_code("00" * 8)
     assert len(raw) == 32 and len(code.split()) == 6
     for name, entry in (
         ("words", code.upper().replace("\n", "\r\n")),
-        ("bip39", "abandon " * 11 + "about"),
+        ("bip39", format_pairing_code(raw)),
         ("old", raw),
         ("grouped", raw[:16].upper() + "-" + raw[16:]),
     ):
         peer = make_peer(tmp_path / name, 0, media=original.media)
+        if name != "words":
+            peer.pairing_seed = None  # legacy keys predate the collection setting
         peer.join(entry)
-        assert peer.pairing_code() == code
+        assert peer.pairing_code() == (
+            code if name == "words" else format_pairing_code(raw)
+        )
         assert peer.key == original.key
         assert peer.inspect().heads[0].cash == 42
         assert json.loads(peer.state.read_bytes())["code"] == raw
@@ -108,11 +117,11 @@ def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path, monkey
     "entry, error",
     [
         ("abandon-abandon-about", "6 pairing words"),
-        ("bababab " * 5, "6 pairing words"),
-        ("bababab bababab typo bababab bababab bababag", "word 3"),
-        ("bababab " * 5 + "bababaq", "word 6"),
-        ("bababab " * 6, "spelling and order"),
-        ("bababab " * 5 + "bababag", "No matching save"),
+        ("abandon " * 5, "6 pairing words"),
+        ("apple river typo orange cloud october", "word 3"),
+        ("abandon " * 5 + "typo", "word 6"),
+        ("abandon " * 6, "spelling and order"),
+        ("abandon " * 5 + "able", "No matching save"),
         ("abandon " * 11 + "typo", "word 12"),
         ("abandon " * 12, "spelling and order"),
         ("abandon " * 11 + "about", "No matching save"),

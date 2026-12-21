@@ -173,6 +173,7 @@ MODULES_TO_CHECK = [
     "Ankimon.pyobj.ankimon_sync",
     "Ankimon.pyobj.ankimon_tracker",
     "Ankimon.pyobj.ankimon_tracker_window",
+    "Ankimon.pyobj.ankiweb_pairing",
     "Ankimon.pyobj.attack_dialog",
     "Ankimon.pyobj.backup_manager",
     "Ankimon.pyobj.collection_dialog",

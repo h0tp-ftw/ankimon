@@ -177,15 +177,15 @@ class QtPresenter:
             window.refresh_live_screen()
 
     def enter_sync_code(self):
-        from aqt.qt import QInputDialog
+        from .pyobj.ankiweb_pairing import JoinDialog
 
-        code, ok = QInputDialog.getMultiLineText(
-            mw,
-            "Join AnkiSync",
-            "Enter the 6 words from your other computer.\n"
-            "Older 12-word and 32-character codes also work.",
-        )
-        return code if ok else None
+        dialog = JoinDialog(mw)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                return dialog.code()
+            return None
+        finally:
+            dialog.deleteLater()
 
     def choose_sync(
         self, title, message, options=(), *, pairing_code=None, conflict=False
@@ -194,13 +194,13 @@ class QtPresenter:
         from aqt.qt import (
             QApplication,
             QDialogButtonBox,
-            QFontDatabase,
             QIcon,
             QLabel,
             QListWidget,
             Qt,
             QVBoxLayout,
         )
+        from .pyobj.ankiweb_pairing import PairingWords
         from .resources import icon_path
 
         dialog = QDialog(mw)
@@ -235,23 +235,17 @@ class QtPresenter:
         buttons = QDialogButtonBox()
         standard = QDialogButtonBox.StandardButton
         if pairing_code:
-            words = QLabel()
-            words.setTextFormat(Qt.TextFormat.PlainText)
-            words.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse
-                | Qt.TextInteractionFlag.TextSelectableByKeyboard
-            )
-            code_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-            code_font.setPointSizeF(font.pointSizeF() + 2)
-            code_font.setBold(True)
-            code_font.setWordSpacing(10)
-            words.setFont(code_font)
-            words.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            words.setStyleSheet(
-                "background: palette(base); color: palette(text);"
-                "padding: 12px; border: 1px solid palette(mid); border-radius: 6px;"
-            )
-            words.setText(pairing_code)
+            if len(pairing_code.split()) == 6:
+                words = PairingWords(pairing_code)
+            else:
+                words = QLabel(pairing_code)
+                words.setTextFormat(Qt.TextFormat.PlainText)
+                words.setTextInteractionFlags(
+                    Qt.TextInteractionFlag.TextSelectableByMouse
+                    | Qt.TextInteractionFlag.TextSelectableByKeyboard
+                )
+                words.setFont(font)
+                words.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout.addWidget(words)
             copy = buttons.addButton(
                 "Copy code", QDialogButtonBox.ButtonRole.ActionRole
@@ -299,10 +293,10 @@ class QtPresenter:
         cancel = buttons.addButton(standard.Cancel if options else standard.Close)
         if pairing_code and options:
             cancel.setText("Sync later")
-        cancel.setDefault(True)
-        cancel.setFocus()
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        cancel.setDefault(True)
+        cancel.setFocus()
         if actions is not None:
             # Measure wrapped rows at the final width. On short screens keep
             # the warning and buttons in view and scroll only the save list.
