@@ -34,55 +34,52 @@ _lang_dir = _src / "Ankimon" / "lang"
 
 
 _MISSING = object()
-_saved_modules = {}
 
 
 def _ensure_pkg(name):
     """(Re)establish ``name`` as a real package rooted at src/."""
     mod = sys.modules.get(name)
     if not isinstance(mod, types.ModuleType) or not getattr(mod, "__path__", None):
-        _saved_modules.setdefault(name, sys.modules.get(name, _MISSING))
         stub = types.ModuleType(name)
         stub.__path__ = [str(_src / name.replace(".", "/"))]
         stub.__package__ = name
         sys.modules[name] = stub
 
 
-def _setdefault_stub(name, stub):
-    if name not in sys.modules:
-        _saved_modules.setdefault(name, _MISSING)
-        sys.modules[name] = stub
-
-
 for _pkg in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
     _ensure_pkg(_pkg)
 
-_setdefault_stub("Ankimon.services", MagicMock())
-_setdefault_stub("Ankimon.pyobj.error_handler", MagicMock())
-_setdefault_stub(
-    "Ankimon.pyobj.database_manager",
-    MagicMock(is_shedinja=lambda *_a, **_kw: False),
-)
-
+# Drop non-real poke_engine stand-ins so the real engine modules load cleanly.
 for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine")]:
     _m = sys.modules[_name]
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
-        _saved_modules.setdefault(_name, _m)
         del sys.modules[_name]
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as hook
-from Ankimon.functions import battle_functions
-from Ankimon.poke_engine import constants, find_state_instructions
-from Ankimon.poke_engine.data import all_move_json
-from Ankimon.poke_engine.objects import Pokemon, State, StateMutator
+# Temporarily stub leaf modules only for import time so MagicMocks never linger
+# in sys.modules during sibling test collection (see test_cell_battery_item_effect.py).
+_TEMP_STUBS = {
+    "Ankimon.services": MagicMock(),
+    "Ankimon.pyobj.error_handler": MagicMock(),
+    "Ankimon.pyobj.database_manager": MagicMock(is_shedinja=lambda *_a, **_kw: False),
+}
+_saved_stubs = {}
+for _name, _stub in _TEMP_STUBS.items():
+    if _name not in sys.modules:
+        _saved_stubs[_name] = _MISSING
+        sys.modules[_name] = _stub
 
-
-def tearDownModule():
-    for name, original in _saved_modules.items():
-        if original is _MISSING:
-            sys.modules.pop(name, None)
+try:
+    from Ankimon.functions import ankimon_hooks_to_poke_engine as hook
+    from Ankimon.functions import battle_functions
+    from Ankimon.poke_engine import constants, find_state_instructions
+    from Ankimon.poke_engine.data import all_move_json
+    from Ankimon.poke_engine.objects import Pokemon, State, StateMutator
+finally:
+    for _name, _original in _saved_stubs.items():
+        if _original is _MISSING:
+            sys.modules.pop(_name, None)
         else:
-            sys.modules[name] = original
+            sys.modules[_name] = _original
 
 ALL_RECHARGE_MOVES = (
     "blastburn",
