@@ -30,18 +30,20 @@ def schedule_mobile_moves(db):
 
 
 def _choose_moves(pokemon, moves):
-    """Fill newly vacant slots, then ask once about any remaining moves."""
-    from .trainer_functions import (
-        MAX_MOVES,
-        _apply_moveset_choice,
-        skip_move_replacement,
-    )
+    """Resolve pending moves using the preference in effect at recovery."""
+    from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
+    from .trainer_functions import _apply_moveset_choice, auto_learn_moves
 
     original = pokemon.get("attacks")
     if isinstance(original, str):
         original = json.loads(original)
     if not isinstance(original, list) or not all(isinstance(m, str) for m in original):
         raise ValueError("Unreadable saved moveset")
+
+    # Read the live preference in case it changed while these choices waited.
+    if auto_move_replacement_enabled(services.settings):
+        chosen = auto_learn_moves(pokemon, original, moves)
+        return chosen if chosen != original else None
 
     # Legacy saves can occupy multiple slots with spellings of the same move.
     attacks, new = [], []
@@ -57,8 +59,7 @@ def _choose_moves(pokemon, moves):
     free = max(0, MAX_MOVES - len(attacks))
     attacks.extend(new[:free])
     remaining = new[free:]
-    # The player may have disabled prompts since this reward was queued.
-    if remaining and not skip_move_replacement(services.settings):
+    if remaining:
         name = str(pokemon.get("nickname") or pokemon.get("name") or "Pokémon")
         chosen = services.ui.choose_moveset(name.capitalize(), attacks, remaining)
         if chosen is not None:

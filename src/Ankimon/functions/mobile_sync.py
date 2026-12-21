@@ -2884,7 +2884,8 @@ def _calculate_mobile_reward(
         find_experience_for_level,
         get_levelup_move_for_pokemon,
     )
-    from .trainer_functions import MAX_MOVES, skip_move_replacement
+    from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
+    from .trainer_functions import auto_learn_moves
     from ..pyobj.pokemon_obj import PokemonObject
 
     raw_current_hp = pkmndata.get("current_hp")
@@ -2915,6 +2916,7 @@ def _calculate_mobile_reward(
         level_cap = 100
 
     messages, learned, pending = [], [], []
+    offered = []
 
     levels_gained = 0
     # level-ups
@@ -2942,28 +2944,9 @@ def _calculate_mobile_reward(
         xp = int(max(0, xp - int(experience_req)))
         experience_req = int(find_experience_for_level(growth_rate, level, remove_cap))
 
-        # level-up moves
+        # Compare all moves earned by a multi-level reward together.
         name_lower = pkmndata.get("name", "").lower()
-        new_attacks = get_levelup_move_for_pokemon(name_lower, level)
-        if new_attacks:
-            attacks = pkmndata.get("attacks", [])
-            if isinstance(attacks, str):
-                try:
-                    attacks = json.loads(attacks)
-                except Exception:
-                    attacks = []
-
-            for new_attack in new_attacks:
-                if len(attacks) < MAX_MOVES and new_attack not in attacks:
-                    attacks.append(new_attack)
-                    learned.append(new_attack)
-                elif (
-                    new_attack not in attacks
-                    and new_attack not in pending
-                    and not skip_move_replacement(settings_obj)
-                ):
-                    pending.append(new_attack)
-            pkmndata["attacks"] = attacks
+        offered.extend(get_levelup_move_for_pokemon(name_lower, level) or ())
 
     pkmndata["level"] = level
     pkmndata["xp"] = xp
@@ -3102,5 +3085,33 @@ def _calculate_mobile_reward(
     pkmndata["pokemon_defeated"] = (
         int(pkmndata.get("pokemon_defeated", 0)) + battles_fought
     )
+
+    if offered:
+        attacks = pkmndata.get("attacks", [])
+        if isinstance(attacks, str):
+            try:
+                attacks = json.loads(attacks)
+            except ValueError:
+                attacks = None
+        if not isinstance(attacks, list) or not all(
+            isinstance(m, str) for m in attacks
+        ):
+            messages.append(
+                ("warning", "Skipping move learning for an unreadable moveset.")
+            )
+        elif auto_move_replacement_enabled(settings_obj):
+            chosen = auto_learn_moves(pkmndata, attacks, offered)
+            learned = [move for move in chosen if move not in attacks]
+            pkmndata["attacks"] = chosen
+        else:
+            for move in offered:
+                if move in attacks or move in pending:
+                    continue
+                if len(attacks) < MAX_MOVES:
+                    attacks.append(move)
+                    learned.append(move)
+                else:
+                    pending.append(move)
+            pkmndata["attacks"] = attacks
 
     return messages, learned, pending

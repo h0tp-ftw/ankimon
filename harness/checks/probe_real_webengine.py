@@ -224,7 +224,7 @@ def _check_move_replacement(page, settings):
     """Save the opt-in through the web toggle and check the native setting."""
     from Ankimon.singletons import get_settings_window
 
-    key = "battle.skip_move_replacement"
+    key = "battle.auto_move_replacement"
     assert settings.get(key) is False
     initial = _run_javascript(
         page,
@@ -233,7 +233,7 @@ def _check_move_replacement(page, settings):
             const search = document.getElementById('settings-search');
             search.value = 'Move Replacement';
             search.dispatchEvent(new Event('input', {bubbles: true}));
-            const row = document.querySelector('[data-key="battle.skip_move_replacement"]');
+            const row = document.querySelector('[data-key="battle.auto_move_replacement"]');
             if (!row?.getClientRects().length) return null;
             const initial = row.querySelector('button.active').textContent;
             row.querySelector('button:not(.off)').click();

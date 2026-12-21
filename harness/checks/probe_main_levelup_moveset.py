@@ -141,22 +141,49 @@ class MainLevelUpMoveset(unittest.TestCase):
         save.assert_called_once()
         self.assertEqual(learned_messages(events), [])
 
-    def test_skip_move_replacement_keeps_four_moves_and_fills_free_slots(self):
+    def test_auto_move_replacement_picks_the_best_four_and_announces_only_those(self):
         for count in (3, 4):
             with self.subTest(count=count):
                 moves = ["tackle", "growl", "vinewhip", "leechseed"][:count]
                 self.boot("Bulbasaur", 14, moves)
-                self.driver.set_setting("battle.skip_move_replacement", True)
+                self.driver.set_setting("battle.auto_move_replacement", True)
                 events = self.defeat()
-                expected = (moves + ["poisonpowder"])[:4]
+                expected = [
+                    "tackle",
+                    "sleeppowder",
+                    "vinewhip",
+                    "poisonpowder" if count == 3 else "leechseed",
+                ]
                 self.assertEqual(self.asked, [])
                 self.assertEqual(self.saved()["level"], 15)
                 self.assertEqual(self.saved()["attacks"], expected)
                 self.assertEqual(self.main.attacks, expected)
+                names = "Sleep Powder, Poison Powder" if count == 3 else "Sleep Powder"
                 self.assertEqual(
-                    learned_messages(events),
-                    ["Your Bulbasaur learned Poison Powder !"] if count == 3 else [],
+                    learned_messages(events), [f"Your Bulbasaur learned {names} !"]
                 )
+
+    def test_auto_move_replacement_can_keep_all_four(self):
+        moves = ["flamethrower", "dragonclaw", "brickbreak", "rockslide"]
+        self.boot("Charmander", 7, moves)
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        events = self.defeat()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.saved()["attacks"], moves)
+        self.assertEqual(self.main.attacks, moves)
+        self.assertEqual(learned_messages(events), [])
+
+    def test_auto_move_replacement_learns_mimic_before_bonsly_evolves(self):
+        self.boot("Bonsly", 15, ["copycat", "faketears", "flail", "rockthrow"])
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        events = self.defeat()
+        self.assertEqual(self.asked, [])
+        self.assertIn("mimic", self.saved()["attacks"])
+        self.assertEqual(self.main.attacks, self.saved()["attacks"])
+        self.assertEqual(
+            [e["evo_id"] for e in events if e["type"] == "evolution_offered"],
+            [185],
+        )
 
     def test_declining_keeps_the_moves_and_the_level(self):
         self.boot("Charmander", 7, ["scratch", "ember", "growl", "leer"])

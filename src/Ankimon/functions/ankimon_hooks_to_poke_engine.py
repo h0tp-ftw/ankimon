@@ -81,6 +81,28 @@ def is_engine_move(move_name: str) -> bool:
     return normalize_name(move_name) in all_move_json
 
 
+def move_learning_data(move_id):
+    """Read a move and its single-type matchups without building a battle state."""
+    from ..poke_engine.damage_calculator import (
+        get_move,
+        pokemon_type_indicies,
+        type_effectiveness_modifier,
+    )
+
+    move = get_move(move_id)
+    if not move or move["type"] not in pokemon_type_indicies:
+        return None, ()
+    element = move["type"]
+    # As in Smart Battle, Electric hits do no damage against Ground.
+    return move, tuple(
+        0.0
+        if element == "electric" and target == "ground"
+        else type_effectiveness_modifier(element, [target])
+        for target in pokemon_type_indicies
+        if target not in ("???", "typeless")
+    )
+
+
 class BattleItemMatch(NamedTuple):
     """A reason to surface a held item and a relative score within that reason."""
 

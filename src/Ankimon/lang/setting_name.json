@@ -19,7 +19,7 @@
     "battle.ignore_learning_cards": "Ignore Learning Cards",
     "battle.heal_on_swap": "Heal on Swap",
     "battle.hp_regeneration": "HP Regeneration",
-    "battle.skip_move_replacement": "Skip Move Replacement Pop-Ups",
+    "battle.auto_move_replacement": "Auto Move Replacement",
 
     "evolution.friendship_time_enabled": "Friendship & Time Evolution",
     "evolution.count_missed_move_uses": "Count Misses for Move Evolutions",

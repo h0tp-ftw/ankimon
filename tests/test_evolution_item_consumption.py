@@ -7,7 +7,17 @@ import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from conftest import isolated_modules
+
 _src = Path(__file__).parent.parent / "src"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_evolution_window():
+    # The window stubs replace the service registry's database and Qt modules.
+    # Leave subsequent mobile-reward tests with their own services and save.
+    with isolated_modules("Ankimon", "aqt", "anki", "PyQt6"):
+        yield
 
 
 class MockQWidget:
@@ -74,7 +84,6 @@ def setup_mocks():
         "Ankimon.pyobj.translator",
         "Ankimon.pyobj.test_window",
         "Ankimon.pyobj.reviewer_obj",
-        "Ankimon.resources",
         "Ankimon.business",
         "Ankimon.utils",
         "Ankimon.functions.pokemon_functions",
@@ -505,11 +514,11 @@ def test_evolve_pokemon_regional_form_growth_rate_fallback():
         patch.stopall()
 
 
-@pytest.mark.parametrize("skip", [False, True])
-def test_evolve_pokemon_move_dialog_order_and_opt_out(monkeypatch, skip):
+@pytest.mark.parametrize("auto", [False, True])
+def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto):
     evo_mod, pokedex_funcs = _load_evo_window()
     monkeypatch.setattr(
-        evo_mod.services, "settings", {"battle.skip_move_replacement": skip}
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
     )
     mock_db = MagicMock()
     mock_db.save_pokemon.return_value = True
@@ -528,10 +537,10 @@ def test_evolve_pokemon_move_dialog_order_and_opt_out(monkeypatch, skip):
 
     handles = _apply_common_patches()
     try:
-        handles["moves"].return_value = ["quick-attack"]
+        handles["moves"].return_value = ["watergun"]
         handles["search"].side_effect = lambda name, key: {
-            "types": ["Normal"],
-            "baseStats": {"hp": 50},
+            "types": ["Water"],
+            "baseStats": {"hp": 130, "atk": 65, "spa": 110},
             "abilities": {"0": "run-away"},
         }[key]
         pokedex_funcs.get_pretty_name_for_id = lambda pokemon_id: (
@@ -549,25 +558,31 @@ def test_evolve_pokemon_move_dialog_order_and_opt_out(monkeypatch, skip):
         )
 
         assert events == (
-            [] if skip else ["scheduled", "exec", "raise", "activate", "delete"]
+            [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
         )
         saved = mock_db.save_pokemon.call_args.args[0]
         assert saved["id"] == 134
-        assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
+        assert saved["attacks"] == [
+            "watergun" if auto else "tackle",
+            "growl",
+            "bite",
+            "swift",
+        ]
     finally:
         patch.stopall()
 
 
-@pytest.mark.parametrize("skip", [False, True])
-def test_cancel_evolution_move_dialog_order_and_opt_out(monkeypatch, skip):
+@pytest.mark.parametrize("auto", [False, True])
+def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, auto):
     evo_mod, _ = _load_evo_window()
     monkeypatch.setattr(
-        evo_mod.services, "settings", {"battle.skip_move_replacement": skip}
+        evo_mod.services, "settings", {"battle.auto_move_replacement": auto}
     )
     mock_db = MagicMock()
     mock_db.get_pokemon.return_value = {
         "id": 133,
         "name": "Eevee",
+        "type": ["Normal"],
         "level": 20,
         "attacks": ["tackle", "growl", "bite", "swift"],
     }
@@ -583,11 +598,16 @@ def test_cancel_evolution_move_dialog_order_and_opt_out(monkeypatch, skip):
         win.cancel_evolution("some-uuid", "eevee")
 
     assert events == (
-        [] if skip else ["scheduled", "exec", "raise", "activate", "delete"]
+        [] if auto else ["scheduled", "exec", "raise", "activate", "delete"]
     )
     saved = mock_db.save_pokemon.call_args.args[0]
     assert saved["evolution_rejected"] is True
-    assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
+    assert saved["attacks"] == [
+        "tackle",
+        "quick-attack" if auto else "growl",
+        "bite",
+        "swift",
+    ]
 
 
 def test_moves_gained_on_evolution_unions_levelup_and_evolution_moves():

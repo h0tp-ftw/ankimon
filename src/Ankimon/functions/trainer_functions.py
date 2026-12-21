@@ -5,17 +5,53 @@ from .pokemon_functions import find_experience_for_level
 from .pokedex_functions import check_evolution_for_pokemon, return_name_for_id
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
+from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
 from .drawing_utils import tooltipWithColour
 from ..move_names import format_move_name, normalize_move_id
 from ..services import services
 
-MAX_MOVES = 4
 LEVEL_UP_COLOR = "#6A4DAC"
 
 
-def skip_move_replacement(settings) -> bool:
-    """Skip automatic move offers only when the player has opted in."""
-    return settings is not None and settings.get("battle.skip_move_replacement") is True
+def auto_learn_moves(pokemon, attacks, new_attacks):
+    """Fill free slots and automatically choose any replacements, without UI."""
+    if not isinstance(attacks, (list, tuple)) or not all(
+        isinstance(m, str) for m in attacks
+    ):
+        return attacks
+    known = {}
+    for move in attacks:
+        known.setdefault(normalize_move_id(move), move)
+    offered = {}
+    for move in new_attacks:
+        if not isinstance(move, str) or not move.strip():
+            continue
+        key = normalize_move_id(move)
+        if key not in known:
+            offered.setdefault(key, move)
+    if not offered or len(known) > MAX_MOVES:
+        return list(attacks)
+
+    current = list(known.values())
+    candidates = list(offered.values())
+    free = MAX_MOVES - len(current)
+    current.extend(candidates[:free])
+    if len(known) != len(attacks) and len(current) == MAX_MOVES:
+        # Legacy trades can repeat a filler move. Use the repeated slot first.
+        current = _apply_moveset_choice(attacks, candidates, current) or current
+    remaining = candidates[free:]
+    if not remaining:
+        return current
+    try:
+        chosen = best_moves(pokemon, current, remaining)
+        return _apply_moveset_choice(current, remaining, chosen) or current
+    except Exception as error:
+        # A scoring problem must not abort a reward or erase a player's moves.
+        if services.logger:
+            services.logger.log(
+                "warning", f"Keeping moves after auto selection failed: {error}"
+            )
+        return current
 
 
 def _in_bulk_resolve() -> bool:
@@ -98,7 +134,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if not new_attacks:
         return
 
-    attacks = fit_new_moves(logger, display_name, attacks, new_attacks)
+    attacks = fit_new_moves(logger, display_name, attacks, new_attacks, pokemon=pokemon)
 
     if attacks == original_attacks:
         return
@@ -140,8 +176,8 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
             tooltipWithColour(msg, LEVEL_UP_COLOR)
 
 
-def fit_new_moves(logger, display_name, attacks, new_attacks):
-    """Fill free slots, then ask once about the rest unless prompts are disabled.
+def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
+    """Fill free slots, then choose automatically or ask once about the rest.
 
     Shared by the active Pokemon's level-up and XP Share recipients, so both
     get the same ``choose_moveset`` checklist instead of one prompt per move.
@@ -156,12 +192,16 @@ def fit_new_moves(logger, display_name, attacks, new_attacks):
         The moves the Pokemon knows now.
     new_attacks : list of str
         Newly available moves, in level order. Moves already known are skipped.
+    pokemon : dict, optional
+        Recipient record for automatic moveset selection.
 
     Returns
     -------
     list of str
         The moveset to store; equal to ``attacks`` when nothing was learned.
     """
+    if auto_move_replacement_enabled(services.settings):
+        return auto_learn_moves(pokemon or {}, attacks, new_attacks)
     attacks = list(attacks)
     known = {_normalize_move_id(move) for move in attacks}
     new_attacks = [m for m in new_attacks if _normalize_move_id(m) not in known]
@@ -187,7 +227,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks):
                 "info",
                 f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
             )
-        elif not skip_move_replacement(services.settings):
+        else:
             attacks = _choose_moveset_or_keep(
                 logger, display_name, attacks, new_attacks
             )

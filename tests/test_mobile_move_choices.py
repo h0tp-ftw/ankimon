@@ -50,12 +50,16 @@ def mobile(friendship_companion, monkeypatch):
 
 
 @pytest.mark.parametrize("bulk", [False, True], ids=["replay", "resolve-all"])
-def test_mobile_offers_one_choice_after_commit(mobile, monkeypatch, bulk):
+@pytest.mark.parametrize("auto", [False, True], ids=["manual", "auto"])
+def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto):
     s = mobile
     _queue(s.db, 1)
     _encounter(monkeypatch, s, s.main)
     _bash_turns(monkeypatch, s, lambda turn: True, win_on=1)
-    settings = _Settings({"battle.automatic_battle": 2, "battle.cards_per_round": 1})
+    settings = s.services.settings
+    settings.set("battle.automatic_battle", 2)
+    settings.set("battle.cards_per_round", 1)
+    settings.set("battle.auto_move_replacement", auto)
     pending = _preview(s, s.main.individual_id, s.main, settings)
     assert not s.idle
     if bulk:
@@ -79,16 +83,17 @@ def test_mobile_offers_one_choice_after_commit(mobile, monkeypatch, bulk):
     assert result["success"], result
     assert s.db.get_pending_mobile_count() == 0
     assert s.db.get_main_pokemon()["level"] == s.main.level == 51
-    assert s.main.attacks == MOVES
     s.choose.assert_not_called()
-    (show,) = s.idle
-    show()
-    s.choose.assert_called_once_with("Pikachu", MOVES, ["thunder", "agility"])
-    assert (
-        s.db.get_main_pokemon()["attacks"]
-        == s.main.attacks
-        == ["thundershock", "thunder", "tailwhip", "quickattack"]
-    )
+    if auto:
+        assert not s.idle
+        expected = ["thundershock", "growl", "thunder", "quickattack"]
+    else:
+        assert s.main.attacks == MOVES
+        (show,) = s.idle
+        show()
+        s.choose.assert_called_once_with("Pikachu", MOVES, ["thunder", "agility"])
+        expected = ["thundershock", "thunder", "tailwhip", "quickattack"]
+    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == expected
     assert not s.db.get_pending_mobile_moves()
 
     undo = importlib.import_module("Ankimon.functions.mobile_undo")
@@ -169,9 +174,11 @@ def test_mobile_reward_fills_vacant_slots_without_prompting(mobile):
     s.choose.assert_not_called()
 
 
-def test_skip_move_replacement_never_queues_skipped_moves(mobile):
+def test_auto_move_replacement_fills_a_vacant_slot_without_queuing_a_weaker_move(
+    mobile,
+):
     s = mobile
-    s.services.settings.set("battle.skip_move_replacement", True)
+    s.services.settings.set("battle.auto_move_replacement", True)
     with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
         saved["attacks"] = MOVES[:3]
     _reward(s)
@@ -183,17 +190,21 @@ def test_skip_move_replacement_never_queues_skipped_moves(mobile):
     s.choose.assert_not_called()
 
 
-def test_skip_move_replacement_settles_already_queued_choices(mobile):
+def test_auto_move_replacement_settles_already_queued_choices(mobile):
     s = mobile
     _reward(s)
     assert len(s.db.get_pending_mobile_moves()) == 2
-    s.services.settings.set("battle.skip_move_replacement", True)
+    s.services.settings.set("battle.auto_move_replacement", True)
     _offer(s)
     assert not s.db.get_pending_mobile_moves()
-    s.services.settings.set("battle.skip_move_replacement", False)
+    s.services.settings.set("battle.auto_move_replacement", False)
     _offer(s)
     s.choose.assert_not_called()
-    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == MOVES
+    assert (
+        s.db.get_main_pokemon()["attacks"]
+        == s.main.attacks
+        == ["thundershock", "growl", "thunder", "quickattack"]
+    )
 
 
 def test_recovery_preserves_unreadable_moves_and_recognizes_legacy_names(mobile):

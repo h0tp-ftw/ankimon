@@ -1,0 +1,146 @@
+"""Choose a moveset for future battles from the moves offered at level-up."""
+
+from itertools import combinations
+from math import fsum
+
+from ..localized_text import normalize_key
+from ..move_names import normalize_move_id
+
+MAX_MOVES = 4
+
+
+def auto_move_replacement_enabled(settings):
+    """Only a saved opt-in may replace a player's moves without asking."""
+    return settings is not None and settings.get("battle.auto_move_replacement") is True
+
+
+def _species_and_requirements(pokemon):
+    from .friendship_evolution import _move_type_name
+    from .pokedex_functions import (
+        _load_pokedex_cache,
+        evolution_rows_for_evolved_species,
+        search_pokedex_by_id,
+    )
+
+    dex = _load_pokedex_cache()
+    species = dex.get(normalize_key(pokemon.get("name", "")))
+    if not species:
+        species = dex.get(search_pokedex_by_id(pokemon.get("id"))) or {}
+    moves, types = set(), set()
+    for name in species.get("evos") or ():
+        target = dex.get(normalize_key(name)) or {}
+        if target.get("evoMove"):
+            moves.add(normalize_move_id(target["evoMove"]))
+        for row in evolution_rows_for_evolved_species(target.get("species_id")):
+            move_type = _move_type_name(row.get("known_move_type_id"))
+            if move_type:
+                types.add(move_type)
+    return species, moves, types
+
+
+def _strength(move, types, attack, special):
+    """Approximate usable power per turn, plus a modest value for support."""
+    accuracy = move["accuracy"]
+    chance = 1.0 if accuracy is True else accuracy / 100
+    if move["category"] == "status":
+        # Support competes for a spare slot but never counts as damage.
+        if move["id"] == "splash":
+            return 0
+        if move.get("heal") or move.get("status") == "slp":
+            return 60 * chance
+        if move.get("status") or move.get("volatileStatus") == "leechseed":
+            return 40 * chance
+        return 20 * chance
+    power = move["basePower"]
+    if not power:
+        # Fixed and variable damage have no meaningful neutral base power.
+        return 40 * chance
+    offense = attack if move["category"] == "physical" else special
+    power *= offense / max(attack, special, 1)
+    if move["type"] in types:
+        power *= 1.5
+    if "charge" in move["flags"] or "recharge" in move["flags"]:
+        power /= 2
+    if move.get("recoil"):
+        numerator, denominator = move["recoil"]
+        power *= 1 - numerator / denominator
+    return power * chance
+
+
+def best_moves(pokemon, current, offered):
+    """Compare whole sets. Return raw move names for the shared slot layout."""
+    from .ankimon_hooks_to_poke_engine import move_learning_data
+    from .smart_move_selection import SELF_KO_MOVES
+
+    species, required, required_types = _species_and_requirements(pokemon)
+    types = pokemon.get("type") or species.get("types") or ()
+    if isinstance(types, str):
+        types = [types]
+    types = {str(t).lower() for t in types}
+    stats = (
+        pokemon.get("stats")
+        or pokemon.get("base_stats")
+        or species.get("baseStats")
+        or {}
+    )
+    attack = int(stats.get("atk") or 1)
+    special = int(stats.get("spa") or 1)
+    power, hits, elements = {}, {}, {}
+    unknown = set()
+    evolution_moves = set()
+    candidates = []
+    for name in current + offered:
+        key = normalize_move_id(name)
+        move, matchups = move_learning_data(key)
+        if not move or key in SELF_KO_MOVES:
+            # Preserve unfamiliar saved moves. Never pick an unknown or
+            # self-sacrificing move over something the player already knows.
+            if name not in current:
+                continue
+            if not move:
+                unknown.add(name)
+            power[name] = 0
+            continue
+        if key in required:
+            evolution_moves.add(name)
+        elements[name] = move["type"]
+        power[name] = _strength(move, types, attack, special)
+        if move["category"] != "status":
+            hits[name] = tuple(power[name] * factor for factor in matchups)
+        if name not in current:
+            candidates.append(name)
+
+    original = set(current)
+
+    def rank(group):
+        # Value the best hit against each type and the average strength of
+        # the four slots. A second attack of the same type offers less cover,
+        # so give it half credit as a backup.
+        attacks = [hits[m] for m in group if m in hits]
+        coverage = fsum(map(max, zip(*attacks))) / len(attacks[0]) if attacks else 0
+        strongest = {}
+        for m in group:
+            if m in hits:
+                element = elements[m]
+                strongest[element] = max(strongest.get(element, 0), power[m])
+        support = fsum(power[m] for m in group if m not in hits)
+        average = (
+            fsum(power[m] for m in group) + fsum(strongest.values()) + support
+        ) / (2 * MAX_MOVES)
+        return (
+            len(unknown.intersection(group)),
+            bool(attacks),
+            len(evolution_moves.intersection(group)),
+            len(required_types.intersection(elements.get(m) for m in group)),
+            coverage + average,
+            len(original.intersection(group)),
+        )
+
+    # A ten-level reward normally offers only a handful of moves. Bound the
+    # search for old mobile queues spanning many rewards. Current moves come
+    # first so equally good sets keep the player's choices.
+    chosen = current
+    for i in range(0, len(candidates), 8):
+        pool = chosen + candidates[i : i + 8]
+        chosen = list(max(combinations(pool, MAX_MOVES), key=rank))
+    return chosen

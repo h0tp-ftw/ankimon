@@ -1649,7 +1649,9 @@ def save_main_pokemon_progress(
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
     chosen = (
-        fit_new_moves(logger, _disp_name(main_pokemon), attacks, pending)
+        fit_new_moves(
+            logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
+        )
         if pending
         else attacks
     )
@@ -1682,6 +1684,8 @@ def save_main_pokemon_progress(
             main_pokemon.attacks = list(attacks)
             learned = [m for m in attacks if normalize_move_id(m) not in known_before]
 
+    # A parked reward can teach a move that a later one just replaced.
+    learned = [move for move in learned if move in attacks]
     if learned:
         notify(
             translator.translate(

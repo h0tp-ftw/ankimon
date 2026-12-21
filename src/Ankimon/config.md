@@ -34,9 +34,11 @@ Enable each generation you want to encounter:
 
 ### Learning moves
 
-By default, Ankimon asks which moves to keep when a Pokémon already knows four. Turn on **Battle → Level Settings → Skip Move Replacement Pop-Ups** (`battle.skip_move_replacement`) to keep all four without asking. Empty slots still fill automatically on level-up and evolution, including levels gained through XP Share or mobile reviews.
+By default, Ankimon fills empty slots and asks which moves to keep once a Pokémon knows four. Turn on **Battle → Level Settings → Auto Move Replacement** (`battle.auto_move_replacement`) to let Ankimon decide on level-up and evolution, including XP Share and mobile reviews.
 
-To teach an available move later, open the **Pokémon PC**, select the Pokémon and click the move you want to replace.
+Ankimon compares the current moves with newly offered moves. It weighs power, accuracy, Attack and Special Attack, same-type bonuses and coverage against different types. It favors moves needed for evolution and keeps the current set on a tie.
+
+Automatic choices can replace moves you taught manually. To teach an available move yourself, open the **Pokémon PC**, select the Pokémon and click the move you want to replace.
 
 ### Level cap
 

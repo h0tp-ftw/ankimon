@@ -25,7 +25,8 @@ from PyQt6.QtWidgets import (
 from ..services import services
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
-from ..functions.trainer_functions import MAX_MOVES, skip_move_replacement
+from ..functions.auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
+from ..functions.trainer_functions import auto_learn_moves
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     evolution_required_time,
@@ -89,6 +90,14 @@ def _moves_gained_on_evolution(species_name, level):
             moves.append(move)
 
     return moves
+
+
+def _prepare_evolution_moves(pokemon, offered):
+    """Return the moves to keep and any offers left for the manual dialogs."""
+    attacks = pokemon.get("attacks", [])
+    if auto_move_replacement_enabled(services.settings):
+        return auto_learn_moves(pokemon, attacks, offered), ()
+    return attacks, offered
 
 
 class EvoWindow(QWidget):
@@ -737,16 +746,19 @@ class EvoWindow(QWidget):
             pokemon["name"] = evo_name.capitalize()
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
-            attacks = pokemon["attacks"]
-            new_attacks = _moves_gained_on_evolution(
-                evo_name.lower(), int(pokemon["level"])
+            base_stats = search_pokedex(evo_name.lower(), "baseStats")
+            pokemon["base_stats"] = base_stats
+            pokemon["stats"] = base_stats
+            attacks, new_attacks = _prepare_evolution_moves(
+                pokemon,
+                _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
             )
             replaced_moves = []
             for new_attack in new_attacks:
                 if new_attack not in attacks:
                     if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
-                    elif not skip_move_replacement(services.settings):
+                    else:
                         # Parent to the Anki main window, not this evolution
                         # popup. EvoWindow is a separate top-level window that
                         # gets torn down/hidden mid-flow; a child dialog of it
@@ -786,9 +798,6 @@ class EvoWindow(QWidget):
                                 "info", self.translator.translate("no_attack_selected")
                             )
             pokemon["attacks"] = attacks
-            base_stats = search_pokedex(evo_name.lower(), "baseStats")
-            pokemon["base_stats"] = base_stats
-            pokemon["stats"] = base_stats
             pokemon["xp"] = 0
             hp_stat = int(base_stats["hp"])
             iv = pokemon["iv"]
@@ -1023,17 +1032,19 @@ class EvoWindow(QWidget):
                 return
 
             # Add logic to learn new moves
-            attacks = pokemon_to_update.get("attacks", [])
             level = pokemon_to_update.get("level", 1)
             # Level-up moves only: the Pokemon stays as prevo_name, so the
             # evolution-only ("9L0") moves must not be granted here.
-            new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
+            attacks, new_attacks = _prepare_evolution_moves(
+                pokemon_to_update,
+                get_levelup_move_for_pokemon(prevo_name.lower(), int(level)),
+            )
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:
                     if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
-                    elif not skip_move_replacement(services.settings):
+                    else:
                         # Parent to the Anki main window, not this evolution
                         # popup. EvoWindow is a separate top-level window that
                         # gets torn down/hidden mid-flow; a child dialog of it
