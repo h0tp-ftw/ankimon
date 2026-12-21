@@ -218,11 +218,10 @@ def _load_pc_box_headless():
         pc_box = importlib.util.module_from_spec(spec)
         sys.modules[_MODULE_NAME] = pc_box
         spec.loader.exec_module(pc_box)
-    except BaseException:
+    finally:
         cleanup()
-        raise
 
-    return pc_box, business, services_obj, cleanup
+    return pc_box, business, services_obj
 
 
 class _FakeCheckBox:
@@ -289,13 +288,7 @@ def _parse_cp_at_100_from_tooltip(tooltip: str) -> int:
 class TestPCBoxSortCPLv100(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.pc_box, cls.business, cls.services_obj, cls._cleanup = (
-            _load_pc_box_headless()
-        )
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._cleanup()
+        cls.pc_box, cls.business, cls.services_obj = _load_pc_box_headless()
 
     def setUp(self):
         self.rows = [
