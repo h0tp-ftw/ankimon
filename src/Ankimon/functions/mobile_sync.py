@@ -2884,6 +2884,7 @@ def _calculate_mobile_reward(
         find_experience_for_level,
         get_levelup_move_for_pokemon,
     )
+    from .trainer_functions import MAX_MOVES, skip_move_replacement
     from ..pyobj.pokemon_obj import PokemonObject
 
     raw_current_hp = pkmndata.get("current_hp")
@@ -2953,10 +2954,14 @@ def _calculate_mobile_reward(
                     attacks = []
 
             for new_attack in new_attacks:
-                if len(attacks) < 4 and new_attack not in attacks:
+                if len(attacks) < MAX_MOVES and new_attack not in attacks:
                     attacks.append(new_attack)
                     learned.append(new_attack)
-                elif new_attack not in attacks and new_attack not in pending:
+                elif (
+                    new_attack not in attacks
+                    and new_attack not in pending
+                    and not skip_move_replacement(settings_obj)
+                ):
                     pending.append(new_attack)
             pkmndata["attacks"] = attacks
 

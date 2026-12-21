@@ -31,7 +31,11 @@ def schedule_mobile_moves(db):
 
 def _choose_moves(pokemon, moves):
     """Fill newly vacant slots, then ask once about any remaining moves."""
-    from .trainer_functions import MAX_MOVES, _apply_moveset_choice
+    from .trainer_functions import (
+        MAX_MOVES,
+        _apply_moveset_choice,
+        skip_move_replacement,
+    )
 
     original = pokemon.get("attacks")
     if isinstance(original, str):
@@ -53,7 +57,8 @@ def _choose_moves(pokemon, moves):
     free = max(0, MAX_MOVES - len(attacks))
     attacks.extend(new[:free])
     remaining = new[free:]
-    if remaining:
+    # The player may have disabled prompts since this reward was queued.
+    if remaining and not skip_move_replacement(services.settings):
         name = str(pokemon.get("nickname") or pokemon.get("name") or "Pokémon")
         chosen = services.ui.choose_moveset(name.capitalize(), attacks, remaining)
         if chosen is not None:

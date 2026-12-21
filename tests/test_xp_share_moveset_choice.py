@@ -4,7 +4,23 @@ import json
 
 import pytest
 
-from test_xp_share_moves import BULBASAUR, xp_share  # noqa: F401
+from test_xp_share_moves import BULBASAUR, FULL_BULBASAUR_SET, xp_share  # noqa: F401
+
+
+@pytest.mark.parametrize("mode", ["classic", "oras"])
+def test_skip_move_replacement_fills_only_free_slots(xp_share, mode):
+    s = xp_share
+    s.settings["battle.skip_move_replacement"] = True
+    s.save("active", BULBASAUR, 50, ["solarbeam"])
+    s.save("holder", BULBASAUR, 14, FULL_BULBASAUR_SET[:3])
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+
+    s.grant(s.xp_to_reach(BULBASAUR, 14, 15), mode=mode)
+
+    holder = s.db.get_pokemon("holder")
+    assert holder["level"] == 15
+    assert holder["attacks"] == [*FULL_BULBASAUR_SET[:3], "poisonpowder"]
+    s.ui.choose_moveset.assert_not_called()
 
 
 def test_duplicate_trade_moves_store_every_confirmed_move(xp_share):

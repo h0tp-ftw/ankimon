@@ -13,6 +13,11 @@ MAX_MOVES = 4
 LEVEL_UP_COLOR = "#6A4DAC"
 
 
+def skip_move_replacement(settings) -> bool:
+    """Skip automatic move offers only when the player has opted in."""
+    return settings is not None and settings.get("battle.skip_move_replacement") is True
+
+
 def _in_bulk_resolve() -> bool:
     """Report whether the mobile-sync bulk resolver is replaying reviews.
 
@@ -39,9 +44,8 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     Mirrors the active Pokemon's level-up in ``encounter_functions``, with one
     difference: a recipient can jump several levels off a single win, so all
     new moves are collected first. Free slots are filled silently; if moves
-    remain and the set is full, the user gets ONE ``choose_moveset`` prompt
-    for this Pokemon rather than one per move. Declined moves stay available
-    through Remember Attacks.
+    remain and the set is full, the user gets at most one ``choose_moveset``
+    prompt for this Pokemon. Skipped moves remain available in the Pokémon PC.
 
     Parameters
     ----------
@@ -137,7 +141,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
 
 
 def fit_new_moves(logger, display_name, attacks, new_attacks):
-    """Fill free slots with ``new_attacks``, then ask ONCE about the rest.
+    """Fill free slots, then ask once about the rest unless prompts are disabled.
 
     Shared by the active Pokemon's level-up and XP Share recipients, so both
     get the same ``choose_moveset`` checklist instead of one prompt per move.
@@ -183,7 +187,7 @@ def fit_new_moves(logger, display_name, attacks, new_attacks):
                 "info",
                 f"[Bulk Resolve] Discarded learning new moves {new_attacks} on {display_name}.",
             )
-        else:
+        elif not skip_move_replacement(services.settings):
             attacks = _choose_moveset_or_keep(
                 logger, display_name, attacks, new_attacks
             )

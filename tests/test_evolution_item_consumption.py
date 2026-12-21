@@ -505,8 +505,12 @@ def test_evolve_pokemon_regional_form_growth_rate_fallback():
         patch.stopall()
 
 
-def test_evolve_pokemon_establishes_modality_before_foregrounding_move_dialog():
+@pytest.mark.parametrize("skip", [False, True])
+def test_evolve_pokemon_move_dialog_order_and_opt_out(monkeypatch, skip):
     evo_mod, pokedex_funcs = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.skip_move_replacement": skip}
+    )
     mock_db = MagicMock()
     mock_db.save_pokemon.return_value = True
     mock_db.get_pokemon.return_value = {
@@ -544,13 +548,22 @@ def test_evolve_pokemon_establishes_modality_before_foregrounding_move_dialog():
             main_pokemon=None,
         )
 
-        assert events == ["scheduled", "exec", "raise", "activate", "delete"]
+        assert events == (
+            [] if skip else ["scheduled", "exec", "raise", "activate", "delete"]
+        )
+        saved = mock_db.save_pokemon.call_args.args[0]
+        assert saved["id"] == 134
+        assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
     finally:
         patch.stopall()
 
 
-def test_cancel_evolution_establishes_modality_before_foregrounding_move_dialog():
+@pytest.mark.parametrize("skip", [False, True])
+def test_cancel_evolution_move_dialog_order_and_opt_out(monkeypatch, skip):
     evo_mod, _ = _load_evo_window()
+    monkeypatch.setattr(
+        evo_mod.services, "settings", {"battle.skip_move_replacement": skip}
+    )
     mock_db = MagicMock()
     mock_db.get_pokemon.return_value = {
         "id": 133,
@@ -569,7 +582,12 @@ def test_cancel_evolution_establishes_modality_before_foregrounding_move_dialog(
         win.main_pokemon = None
         win.cancel_evolution("some-uuid", "eevee")
 
-    assert events == ["scheduled", "exec", "raise", "activate", "delete"]
+    assert events == (
+        [] if skip else ["scheduled", "exec", "raise", "activate", "delete"]
+    )
+    saved = mock_db.save_pokemon.call_args.args[0]
+    assert saved["evolution_rejected"] is True
+    assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
 
 
 def test_moves_gained_on_evolution_unions_levelup_and_evolution_moves():

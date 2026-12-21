@@ -141,6 +141,23 @@ class MainLevelUpMoveset(unittest.TestCase):
         save.assert_called_once()
         self.assertEqual(learned_messages(events), [])
 
+    def test_skip_move_replacement_keeps_four_moves_and_fills_free_slots(self):
+        for count in (3, 4):
+            with self.subTest(count=count):
+                moves = ["tackle", "growl", "vinewhip", "leechseed"][:count]
+                self.boot("Bulbasaur", 14, moves)
+                self.driver.set_setting("battle.skip_move_replacement", True)
+                events = self.defeat()
+                expected = (moves + ["poisonpowder"])[:4]
+                self.assertEqual(self.asked, [])
+                self.assertEqual(self.saved()["level"], 15)
+                self.assertEqual(self.saved()["attacks"], expected)
+                self.assertEqual(self.main.attacks, expected)
+                self.assertEqual(
+                    learned_messages(events),
+                    ["Your Bulbasaur learned Poison Powder !"] if count == 3 else [],
+                )
+
     def test_declining_keeps_the_moves_and_the_level(self):
         self.boot("Charmander", 7, ["scratch", "ember", "growl", "leer"])
         before = self.saved()

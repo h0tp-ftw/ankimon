@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 from ..services import services
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
+from ..functions.trainer_functions import MAX_MOVES, skip_move_replacement
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     evolution_required_time,
@@ -743,9 +744,9 @@ class EvoWindow(QWidget):
             replaced_moves = []
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
-                    else:
+                    elif not skip_move_replacement(services.settings):
                         # Parent to the Anki main window, not this evolution
                         # popup. EvoWindow is a separate top-level window that
                         # gets torn down/hidden mid-flow; a child dialog of it
@@ -1030,9 +1031,9 @@ class EvoWindow(QWidget):
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:
-                    if len(attacks) < 4:
+                    if len(attacks) < MAX_MOVES:
                         attacks.append(new_attack)
-                    else:
+                    elif not skip_move_replacement(services.settings):
                         # Parent to the Anki main window, not this evolution
                         # popup. EvoWindow is a separate top-level window that
                         # gets torn down/hidden mid-flow; a child dialog of it

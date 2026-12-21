@@ -169,6 +169,33 @@ def test_mobile_reward_fills_vacant_slots_without_prompting(mobile):
     s.choose.assert_not_called()
 
 
+def test_skip_move_replacement_never_queues_skipped_moves(mobile):
+    s = mobile
+    s.services.settings.set("battle.skip_move_replacement", True)
+    with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
+        saved["attacks"] = MOVES[:3]
+    _reward(s)
+
+    saved = s.db.get_main_pokemon()
+    assert saved["level"] == 51
+    assert saved["attacks"] == [*MOVES[:3], "thunder"]
+    assert not s.db.get_pending_mobile_moves()
+    s.choose.assert_not_called()
+
+
+def test_skip_move_replacement_settles_already_queued_choices(mobile):
+    s = mobile
+    _reward(s)
+    assert len(s.db.get_pending_mobile_moves()) == 2
+    s.services.settings.set("battle.skip_move_replacement", True)
+    _offer(s)
+    assert not s.db.get_pending_mobile_moves()
+    s.services.settings.set("battle.skip_move_replacement", False)
+    _offer(s)
+    s.choose.assert_not_called()
+    assert s.db.get_main_pokemon()["attacks"] == s.main.attacks == MOVES
+
+
 def test_recovery_preserves_unreadable_moves_and_recognizes_legacy_names(mobile):
     s = mobile
     _reward(s)

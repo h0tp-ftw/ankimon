@@ -32,6 +32,12 @@ Enable each generation you want to encounter:
 - `misc.gen8` [true/false]
 - `misc.gen9` [true/false]
 
+### Learning moves
+
+By default, Ankimon asks which moves to keep when a Pokémon already knows four. Turn on **Battle → Level Settings → Skip Move Replacement Pop-Ups** (`battle.skip_move_replacement`) to keep all four without asking. Empty slots still fill automatically on level-up and evolution, including levels gained through XP Share or mobile reviews.
+
+To teach an available move later, open the **Pokémon PC**, select the Pokémon and click the move you want to replace.
+
 ### Level cap
 
 `misc.remove_level_cap` [true/false] (default: false): Allow Pokémon to level beyond 100.

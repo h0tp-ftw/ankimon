@@ -412,6 +412,7 @@ class SettingsWindow(QMainWindow):
                     "Level Settings": {
                         "settings": [
                             "Remove Level Cap",
+                            "Skip Move Replacement Pop-Ups",
                         ]
                     },
                 },

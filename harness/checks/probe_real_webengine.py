@@ -220,6 +220,39 @@ def _check_reviewer_buttons(page, settings):
     native.close()
 
 
+def _check_move_replacement(page, settings):
+    """Save the opt-in through the web toggle and check the native setting."""
+    from Ankimon.singletons import get_settings_window
+
+    key = "battle.skip_move_replacement"
+    assert settings.get(key) is False
+    initial = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            search.value = 'Move Replacement';
+            search.dispatchEvent(new Event('input', {bubbles: true}));
+            const row = document.querySelector('[data-key="battle.skip_move_replacement"]');
+            if (!row?.getClientRects().length) return null;
+            const initial = row.querySelector('button.active').textContent;
+            row.querySelector('button:not(.off)').click();
+            document.getElementById('save-btn').click();
+            return initial;
+        })()
+        """,
+    )
+    assert initial == "Disabled", initial
+    assert _wait_for_saved(page)
+    assert settings.load_config()[key] is True
+    native = get_settings_window()
+    native.show_window()
+    native.search_bar.setText("Move Replacement")
+    assert native.input_widgets[key].button(1).isVisible()
+    assert native.input_widgets[key].checkedId() == 1
+    native.close()
+
+
 def _check_mobile_companion_names(window, db):
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_MOBILE
     from harness.fixtures import build_pokemon
@@ -490,6 +523,7 @@ def main() -> int:
 
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
+    _check_move_replacement(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
     print(
