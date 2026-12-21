@@ -170,6 +170,9 @@ def collection_dialog():
         )
         module._PokemonObject = pokemon_obj.PokemonObject
         module._singletons = singletons
+        # A private registry per test, so the DB a test installs never reaches
+        # the shared ``services`` other suites read.
+        module.services = types.SimpleNamespace(db=None, settings=module.services.settings)
         yield module
     finally:
         for name, val in saved.items():
@@ -222,7 +225,7 @@ def _call(module, stored, db=None):
         tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
     )
     db = db or _FakeDB(existing_main=outgoing.to_dict())
-    module.mw.ankimon_db = db
+    module.services.db = db
 
     logger = MagicMock()
     translator = MagicMock()
@@ -242,7 +245,7 @@ def test_switch_stantlers_keeps_each_individuals_saved_uses(
 
     path = tmp_path / "stantlers.db"
     db = AnkimonDB(db_path=path)
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     monkeypatch.setattr(collection_dialog, "search_pokedex_by_id", lambda _: "stantler")
     live = collection_dialog._PokemonObject(
         **_stored_pokemon(id=234, name="stantler", individual_id="first", evo_condition=19),
@@ -386,7 +389,7 @@ def test_special_form_does_not_leak_from_the_outgoing_main(collection_dialog):
     outgoing.special_form = "gmax"
 
     db = _FakeDB(existing_main=outgoing.to_dict())
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     test_window = MagicMock()
     test_window.isVisible.return_value = False
     stored = _stored_pokemon()
@@ -421,7 +424,7 @@ def test_outgoing_save_failure_is_shown_to_the_player(collection_dialog):
         tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
     )
     db = _BoomDB(existing_main=outgoing.to_dict())
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     logger = MagicMock()
     test_window = MagicMock()
     test_window.isVisible.return_value = False
@@ -549,7 +552,7 @@ def test_hud_refresh_and_grid_refresh_are_triggered(collection_dialog):
         tier="Normal", individual_id="outgoing-uuid", base_stats=dict(_BASE_STATS),
     )
     db = _FakeDB(existing_main=outgoing.to_dict())
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     reviewer_obj = MagicMock()
     test_window = MagicMock()
     test_window.isVisible.return_value = False
@@ -581,7 +584,7 @@ def test_reselect_main_preserves_live_hp_and_refreshes_saved_moves(collection_di
     main.hp = main.current_hp = 40
     main.attacks = ["psychic"]
     db = _FakeDB(existing_main=dict(stored))
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     test_window = MagicMock()
     test_window.isVisible.return_value = False
 
@@ -637,7 +640,7 @@ def test_heal_on_swap_does_not_heal_a_reselected_main(collection_dialog, monkeyp
     main = collection_dialog._PokemonObject(**stored, base_stats=dict(_BASE_STATS))
     assert main.hp == 7
     db = _FakeDB(existing_main=dict(stored))
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     test_window = MagicMock()
     test_window.isVisible.return_value = False
 
@@ -652,7 +655,7 @@ def test_heal_on_swap_does_not_heal_a_reselected_main(collection_dialog, monkeyp
 def test_reselecting_the_current_main_does_not_cost_a_turn(collection_dialog):
     stored = _stored_pokemon(current_hp=100, hp=100)
     main = collection_dialog._PokemonObject(**stored, base_stats=dict(_BASE_STATS))
-    collection_dialog.mw.ankimon_db = _FakeDB(existing_main=dict(stored))
+    collection_dialog.services.db = _FakeDB(existing_main=dict(stored))
     test_window = MagicMock()
     test_window.isVisible.return_value = False
 
@@ -736,7 +739,7 @@ def test_a_pc_box_switch_keeps_each_pokemons_own_status(collection_dialog):
     live.battle_status = "psn"
     outgoing_row = live.to_dict()
     db = _FakeDB(existing_main=outgoing_row)
-    collection_dialog.mw.ankimon_db = db
+    collection_dialog.services.db = db
     picks = MagicMock(), MagicMock(), MagicMock(), MagicMock()
 
     def pick(row):

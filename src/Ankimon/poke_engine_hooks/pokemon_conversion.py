@@ -13,6 +13,13 @@ def is_engine_move(move_name: str) -> bool:
     return normalize_name(move_name) in all_move_json
 
 
+def is_engine_type(type_name: str) -> bool:
+    """Whether the engine knows the type ``type_name`` (it raises on unknown types)."""
+    from ..poke_engine.damage_calculator import pokemon_type_indicies
+
+    return normalize_name(type_name) in pokemon_type_indicies
+
+
 def resolve_pokedex_key(name):
     """Find the known base species for a form name, if the engine has one."""
     if name in _engine_pokedex:

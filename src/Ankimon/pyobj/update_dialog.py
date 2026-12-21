@@ -70,6 +70,7 @@ def _start_query_op(parent, op, success, failure):
 
 import re
 from html import escape as _escape
+from ..functions.gui_functions import set_window_icon
 
 
 def _format_inline(text: str) -> str:
@@ -236,6 +237,7 @@ def markdown_to_html(text: str) -> str:
 class UpdateDialog(QDialog):
     def __init__(self, parent=None, select_tab=None):
         super().__init__(parent or mw)
+        set_window_icon(self)
         self.setWindowTitle("Update Ankimon")
         self.setMinimumWidth(520)
         self.resize(560, 460)
@@ -1774,6 +1776,7 @@ class BranchUpdatePromptDialog(QDialog):
         self, branch_name: str, remote_sha: str, commits: list[dict] = None, parent=None
     ):
         super().__init__(parent or mw)
+        set_window_icon(self)
         self.setWindowTitle("Ankimon Update Available")
         self.setMinimumWidth(460)
         if commits:

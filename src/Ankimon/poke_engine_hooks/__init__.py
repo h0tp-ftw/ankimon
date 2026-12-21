@@ -44,7 +44,7 @@ from .patches.moves import (
     sample_me_first_copy_source,
     substitute_absorbs_hit,
 )
-from .pokemon_conversion import is_engine_move
+from .pokemon_conversion import is_engine_move, is_engine_type
 from .move_tracking import (
     MOVE_MISSED,
     MOVE_PROTECTED,

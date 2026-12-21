@@ -198,7 +198,10 @@ class QtPresenter:
             QVBoxLayout,
         )
 
+        from .functions.gui_functions import set_window_icon
+
         dialog = QDialog(mw)
+        set_window_icon(dialog)
         dialog.setWindowTitle(title)
         dialog.setMinimumWidth(570)
         layout = QVBoxLayout(dialog)

@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 
 from ..resources import user_path_sprites
 from .github_api import get_sprite_metadata
+from ..functions.gui_functions import set_window_icon
 
 
 _EXCLUDED_ROOTS = {".github"}
@@ -216,6 +217,7 @@ class SpriteUpdateDialog(QDialog):
         self, parent=None, silent_on_up_to_date=False, precalculated_result=None
     ):
         super().__init__(parent)
+        set_window_icon(self)
         self.dest_dir = Path(user_path_sprites)
         self.silent_on_up_to_date = silent_on_up_to_date
         self.precalculated_result = precalculated_result

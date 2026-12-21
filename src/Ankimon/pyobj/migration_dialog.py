@@ -24,6 +24,7 @@ from PyQt6.QtGui import QFont
 from pathlib import Path
 
 from ..resources import addon_ver, user_path
+from ..functions.gui_functions import set_window_icon
 
 
 class MigrationDialog(QDialog):
@@ -43,6 +44,7 @@ class MigrationDialog(QDialog):
         rate_path=None,
     ):
         super().__init__(parent)
+        set_window_icon(self)
         self.db = db
         self.mypokemon_path = Path(mypokemon_path)
         self.mainpokemon_path = Path(mainpokemon_path)

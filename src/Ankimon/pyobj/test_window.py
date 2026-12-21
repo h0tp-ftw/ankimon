@@ -1352,6 +1352,7 @@ class TestWindow(QWidget):
 
     def rate_display_item(self, item):
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
         item_widget = self.pokemon_display_item(item)
@@ -1371,6 +1372,7 @@ class TestWindow(QWidget):
             return
 
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
         item_widget = self.pokemon_display_item(item_name)
