@@ -152,7 +152,10 @@ def pc_box(qapp):
             "pokemon_tm_learnset_path": Path("/nonexistent/tm.json"),
             "addon_dir": Path("/nonexistent/addon"),
         },
-        "Ankimon.business": {"calculate_cp_from_dict": lambda *a, **k: 0},
+        "Ankimon.business": {
+            "calculate_cp_from_dict": lambda *a, **k: 0,
+            "normalize_stat_keys": lambda stats: stats,
+        },
         "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
         "Ankimon.localized_text": {"type_name": lambda name, fallback: fallback},
         "Ankimon.functions.pokedex_functions": {
@@ -166,6 +169,13 @@ def pc_box(qapp):
             "items_cost_index_for": lambda *a, **k: None,
             "normalize_item_identifier": lambda s: s,
             "search_pokedex": lambda *a, **k: [],
+            "is_valid_base_stats": lambda stats: isinstance(stats, dict)
+            and all(
+                isinstance(stats.get(k), (int, float))
+                and not isinstance(stats.get(k), bool)
+                and stats.get(k) >= 0
+                for k in ("hp", "atk", "def", "spa", "spd", "spe")
+            ),
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),

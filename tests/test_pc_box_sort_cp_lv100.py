@@ -1,11 +1,14 @@
 """Headless regression tests for sorting PC Box by projected CP at Level 100 (#1100)."""
 
 import ast
+import importlib
 import importlib.util
 import json
+import math
 import re
 import sqlite3
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -62,6 +65,60 @@ _CATERPIE_BASE_STATS = {
 _ALL_31_IV = {k: 31 for k in _MEWTWO_BASE_STATS}
 _ALL_10_IV = {k: 10 for k in _CATERPIE_BASE_STATS}
 _ALL_0_EV = {k: 0 for k in _MEWTWO_BASE_STATS}
+_MEWTWO_LONG_STATS = {
+    "hp": 106,
+    "attack": 110,
+    "defense": 90,
+    "special-attack": 154,
+    "special-defense": 90,
+    "speed": 130,
+}
+_MEWTWO_UNDERSCORE_STATS = {
+    "hp": 106,
+    "attack": 110,
+    "defense": 90,
+    "special_attack": 154,
+    "special_defense": 90,
+    "speed": 130,
+}
+_FAKE_POKEDEX_BASE_STATS = {
+    "mewtwo": dict(_MEWTWO_BASE_STATS),
+    "caterpie": dict(_CATERPIE_BASE_STATS),
+}
+_FAKE_POKEDEX_ID_INDEX = {
+    10: "caterpie",
+    150: "mewtwo",
+}
+
+
+def _stub_is_valid_base_stats(base_stats) -> bool:
+    if not isinstance(base_stats, dict):
+        return False
+    for key in ("hp", "atk", "def", "spa", "spd", "spe"):
+        value = base_stats.get(key)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            return False
+    return True
+
+
+def _stub_search_pokedex(name, variable):
+    if variable == "baseStats" and isinstance(name, str):
+        key = name.strip().lower()
+        if key in _FAKE_POKEDEX_BASE_STATS:
+            return dict(_FAKE_POKEDEX_BASE_STATS[key])
+    return []
+
+
+def _stub_search_pokedex_by_id(species_id):
+    try:
+        return _FAKE_POKEDEX_ID_INDEX.get(int(species_id), "Pokémon not found")
+    except (TypeError, ValueError):
+        return "Pokémon not found"
 
 
 def _make_module(name, **attrs):
@@ -77,7 +134,8 @@ def _load_pc_box_headless():
         sys.path.insert(0, str(_SRC))
 
     class _DummyBase:
-        pass
+        def showEvent(self, event):
+            pass
 
     class _AutoMockModule(types.ModuleType):
         def __getattr__(self, name):
@@ -152,10 +210,11 @@ def _load_pc_box_headless():
             "get_all_pokemon_moves": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
-            "search_pokedex_by_id": lambda i: "pikachu",
+            "search_pokedex_by_id": _stub_search_pokedex_by_id,
             "items_cost_index_for": lambda *a, **k: None,
             "normalize_item_identifier": lambda s: s,
-            "search_pokedex": lambda *a, **k: [],
+            "search_pokedex": _stub_search_pokedex,
+            "is_valid_base_stats": _stub_is_valid_base_stats,
         },
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
@@ -566,6 +625,279 @@ class TestPCBoxSortCPLv100(unittest.TestCase):
         cp_idx = found.index("cp")
         self.assertEqual(found[cp_idx + 1], "cp_lv100")
 
+    def test_ev_gain_invalidates_fetch_filtered_pokemon_cache_when_count_unchanged(self):
+        rows = [
+            {
+                "individual_id": "mewtwo-a",
+                "name": "mewtwo",
+                "level": 50,
+                "pokedex_id": 150,
+                "data": {
+                    "base_stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": {k: 15 for k in _MEWTWO_BASE_STATS},
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+            {
+                "individual_id": "mewtwo-b",
+                "name": "mewtwo",
+                "level": 50,
+                "pokedex_id": 150,
+                "data": {
+                    "base_stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": {k: 10 for k in _MEWTWO_BASE_STATS},
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+        ]
+        raw_conn = _make_memory_db(rows)
+        versioned = _VersionedConn(raw_conn, version=0)
+        try:
+            self.services_obj.db = versioned
+            pc = self._make_pc_stub("cp_lv100", desc=True)
+
+            first = pc.fetch_filtered_pokemon()
+            self.assertEqual(
+                [r["individual_id"] for r in first], ["mewtwo-a", "mewtwo-b"]
+            )
+
+            # Mutate EVs in place (COUNT(*) remains 2) and bump collection_version.
+            boosted_data = dict(rows[1]["data"])
+            boosted_data["ev"] = {k: 252 for k in _MEWTWO_BASE_STATS}
+            raw_conn.execute(
+                "UPDATE captured_pokemon SET data = ? WHERE individual_id = ?",
+                (json.dumps(boosted_data), "mewtwo-b"),
+            )
+            raw_conn.commit()
+            versioned.collection_version = 1
+
+            second = pc.fetch_filtered_pokemon()
+            self.assertEqual(
+                [r["individual_id"] for r in second], ["mewtwo-b", "mewtwo-a"]
+            )
+        finally:
+            raw_conn.close()
+            self.services_obj.db = self.conn
+
+    def test_ev_gain_invalidates_show_event_when_count_unchanged(self):
+        versioned = _VersionedConn(self.conn, version=0)
+        self.services_obj.db = versioned
+        pc = self._make_pc_stub("cp_lv100", desc=True)
+        pc.pokemon_grid = _FakeGrid(count=len(self.rows))
+        pc._last_collection_version = None
+        refreshed = []
+
+        def _fake_refresh():
+            refreshed.append(versioned.collection_version)
+            pc._pokemon_cache = None
+            pc.fetch_filtered_pokemon()
+
+        pc.refresh_pokemon_grid = _fake_refresh
+
+        # Prime cache at version 0.
+        pc.fetch_filtered_pokemon()
+
+        # Same count + same version -> no redundant rebuild.
+        pc.showEvent(mock.MagicMock())
+        self.assertEqual(refreshed, [])
+
+        # Same count + incremented collection_version -> must rebuild.
+        versioned.collection_version = 1
+        pc.showEvent(mock.MagicMock())
+        self.assertEqual(refreshed, [1])
+
+        # Subsequent showEvent at version 1 -> settled again.
+        pc.showEvent(mock.MagicMock())
+        self.assertEqual(refreshed, [1])
+
+    def test_legacy_mewtwo_rows_yield_12297_not_600(self):
+        cases = [
+            ("missing-both", "mewtwo", 150, {"iv": dict(_ALL_31_IV), "ev": dict(_ALL_0_EV)}),
+            (
+                "none-base-xp-stats",
+                "mewtwo",
+                150,
+                {
+                    "base_stats": None,
+                    "stats": {"xp": 0},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "empty-both",
+                "mewtwo",
+                150,
+                {
+                    "base_stats": {},
+                    "stats": {},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "xp-dict-both",
+                "mewtwo",
+                150,
+                {
+                    "base_stats": {"xp": 0},
+                    "stats": {"xp": 0},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "empty-base-valid-stats",
+                "mewtwo",
+                150,
+                {
+                    "base_stats": {},
+                    "stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "xp-base-valid-stats",
+                "mewtwo",
+                150,
+                {
+                    "base_stats": {"xp": 0},
+                    "stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "long-key-stats",
+                "mewtwo",
+                150,
+                {
+                    "stats": dict(_MEWTWO_LONG_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "underscore-key-stats",
+                "mewtwo",
+                150,
+                {
+                    "stats": dict(_MEWTWO_UNDERSCORE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "id-fallback",
+                "mewtwo-legacy",
+                150,
+                {
+                    "stats": {"xp": 0},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+        ]
+        rows = [
+            {
+                "individual_id": ind_id,
+                "name": name,
+                "level": 5,
+                "pokedex_id": pokedex_id,
+                "data": data,
+            }
+            for ind_id, name, pokedex_id, data in cases
+        ]
+        conn = _make_memory_db(rows)
+        try:
+            self.services_obj.db = conn
+            pc = self._make_pc_stub("cp_lv100", desc=True)
+            by_id = {r["individual_id"]: r for r in pc.fetch_filtered_pokemon()}
+            for ind_id, _name, _pid, _data in cases:
+                with self.subTest(case=ind_id):
+                    self.assertEqual(by_id[ind_id]["_sort_value"], 12297)
+        finally:
+            conn.close()
+            self.services_obj.db = self.conn
+
+    def test_business_calculate_cp_from_dict_legacy_shapes(self):
+        legacy_cases = [
+            (
+                "empty-base-valid-stats",
+                {
+                    "level": 100,
+                    "base_stats": {},
+                    "stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "none-base-valid-stats",
+                {
+                    "level": 100,
+                    "base_stats": None,
+                    "stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "invalid-base-valid-stats",
+                {
+                    "level": 100,
+                    "base_stats": {"xp": 0},
+                    "stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "long-key-base-stats",
+                {
+                    "level": 100,
+                    "base_stats": dict(_MEWTWO_LONG_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "long-key-stats",
+                {
+                    "level": 100,
+                    "stats": dict(_MEWTWO_LONG_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+            (
+                "underscore-key-stats",
+                {
+                    "level": 100,
+                    "stats": dict(_MEWTWO_UNDERSCORE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            ),
+        ]
+        for label, payload in legacy_cases:
+            with self.subTest(case=label):
+                self.assertEqual(self.business.calculate_cp_from_dict(payload), 12297)
+                self.assertEqual(
+                    _parse_cp_at_100_from_tooltip(
+                        self.business.cp_breakdown_tooltip(payload)
+                    ),
+                    12297,
+                )
+
+        # Preserve existing contracts: empty stats clamps to 10; corrupt non-dict raises.
+        self.assertEqual(
+            self.business.calculate_cp_from_dict({"stats": {}, "level": 1}), 10
+        )
+        with self.assertRaises(Exception):
+            self.business.calculate_cp_from_dict({"stats": "corrupt", "level": 50})
+
     def test_all_lang_files_have_cp_lv100_label_no_duplicates_and_match_en_keys(self):
         def _load_no_dupes(path: Path):
             seen = []
@@ -603,6 +935,244 @@ class TestPCBoxSortCPLv100(unittest.TestCase):
                 en_keys,
                 msg=f"Key set mismatch in {filename}",
             )
+
+
+class _VersionedConn:
+    """Thin proxy around sqlite3.Connection that exposes ``collection_version``."""
+
+    def __init__(self, conn, version: int = 0):
+        self._conn = conn
+        self.collection_version = version
+
+    def execute(self, *args, **kwargs):
+        return self._conn.execute(*args, **kwargs)
+
+    def commit(self):
+        return self._conn.commit()
+
+    def close(self):
+        return self._conn.close()
+
+
+class _FakeGrid:
+    def __init__(self, count: int):
+        self._count = count
+
+    def count(self) -> int:
+        return self._count
+
+
+def _load_database_manager_headless():
+    """Load Ankimon.pyobj.database_manager cleanly and restore sys.modules."""
+    if str(_SRC) not in sys.path:
+        sys.path.insert(0, str(_SRC))
+    tracked = (
+        "aqt",
+        "Ankimon",
+        "Ankimon.resources",
+        "Ankimon.pyobj",
+        "Ankimon.pyobj.database_manager",
+        "Ankimon.pyobj.legacy_migration",
+        "Ankimon.functions",
+        "Ankimon.functions.pokedex_functions",
+        "Ankimon.functions.hp_recovery",
+        "Ankimon.services",
+        "Ankimon.save_import",
+        "Ankimon.utils",
+    )
+    saved = {name: sys.modules.get(name) for name in tracked}
+    try:
+        sys.modules["aqt"] = None
+        for name in (
+            "Ankimon.resources",
+            "Ankimon.pyobj.database_manager",
+            "Ankimon.pyobj.legacy_migration",
+            "Ankimon.functions.pokedex_functions",
+            "Ankimon.functions.hp_recovery",
+            "Ankimon.services",
+            "Ankimon.save_import",
+            "Ankimon.utils",
+        ):
+            sys.modules.pop(name, None)
+        for pkg in ("Ankimon", "Ankimon.pyobj", "Ankimon.functions"):
+            mod = types.ModuleType(pkg)
+            mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
+            mod.__package__ = pkg
+            sys.modules[pkg] = mod
+        resources = importlib.import_module("Ankimon.resources")
+        db_mod = importlib.import_module("Ankimon.pyobj.database_manager")
+        return db_mod, resources
+    finally:
+        for name, val in saved.items():
+            if val is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = val
+
+
+class TestDBCollectionVersion(unittest.TestCase):
+    def setUp(self):
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmpdir.name)
+        self._saved_modules = {
+            name: mod
+            for name, mod in sys.modules.items()
+            if name == "aqt" or name == "Ankimon" or name.startswith("Ankimon.")
+        }
+        self.db_mod, self.resources = _load_database_manager_headless()
+        # Keep lightweight package markers during method calls that lazy-import siblings;
+        # tearDown restores sys.modules identically.
+        sys.modules["aqt"] = None
+        for pkg in ("Ankimon", "Ankimon.pyobj", "Ankimon.functions"):
+            mod = types.ModuleType(pkg)
+            mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
+            mod.__package__ = pkg
+            sys.modules[pkg] = mod
+        self._orig_user_path = self.db_mod.user_path
+        self.db_mod.user_path = self.tmp_path
+        self.db = self.db_mod.AnkimonDB(db_path=self.tmp_path / "main.db")
+
+    def tearDown(self):
+        try:
+            self.db.close()
+        finally:
+            self.db_mod.user_path = self._orig_user_path
+            for name in list(sys.modules):
+                if (
+                    name == "aqt" or name == "Ankimon" or name.startswith("Ankimon.")
+                ) and name not in self._saved_modules:
+                    sys.modules.pop(name, None)
+            for name, val in self._saved_modules.items():
+                sys.modules[name] = val
+            self._tmpdir.cleanup()
+
+    def _base_pokemon(self, ind_id="poke-1", name="mewtwo", species_id=150, **extra):
+        record = {
+            "individual_id": ind_id,
+            "name": name,
+            "id": species_id,
+            "level": 50,
+            "xp": 0,
+            "current_hp": 100,
+            "base_stats": dict(_MEWTWO_BASE_STATS),
+            "iv": dict(_ALL_31_IV),
+            "ev": dict(_ALL_0_EV),
+            "attacks": ["psychic"],
+        }
+        record.update(extra)
+        return record
+
+    def test_collection_version_increments_on_every_mutation_and_lifecycle_change(self):
+        v0 = self.db.collection_version
+        self.assertIsInstance(v0, int)
+
+        # save_pokemon insert & update
+        self.assertTrue(self.db.save_pokemon(self._base_pokemon("p1")))
+        v1 = self.db.collection_version
+        self.assertGreater(v1, v0)
+
+        updated = self._base_pokemon("p1", ev={k: 100 for k in _MEWTWO_BASE_STATS})
+        self.assertTrue(self.db.save_pokemon(updated))
+        v2 = self.db.collection_version
+        self.assertGreater(v2, v1)
+
+        # save_main_pokemon
+        self.assertTrue(self.db.save_main_pokemon(self._base_pokemon("p1")))
+        v3 = self.db.collection_version
+        self.assertGreater(v3, v2)
+
+        # _patch_pokemon declined does not bump; committed does bump
+        self.assertIsNone(self.db._patch_pokemon("p1", lambda _d: None))
+        self.assertEqual(self.db.collection_version, v3)
+
+        def _gain_ev(data):
+            data["ev"] = {k: 200 for k in _MEWTWO_BASE_STATS}
+            return data
+
+        self.assertIsNotNone(self.db._patch_pokemon("p1", _gain_ev))
+        v4 = self.db.collection_version
+        self.assertGreater(v4, v3)
+
+        # consume_item_and_save_main_pokemon rollback/miss does not bump; commit does
+        self.db.add_item("Protein", 1)
+        self.assertFalse(
+            self.db.consume_item_and_save_main_pokemon(
+                "Protein",
+                self._base_pokemon("p1"),
+                expected_pokemon_data={"individual_id": "wrong"},
+            )
+        )
+        self.assertEqual(self.db.collection_version, v4)
+
+        current_p1 = self.db.get_main_pokemon()
+        next_p1 = dict(current_p1)
+        next_p1["ev"] = dict(current_p1["ev"], atk=210)
+        self.assertTrue(
+            self.db.consume_item_and_save_main_pokemon(
+                "Protein",
+                next_p1,
+                expected_pokemon_data=current_p1,
+            )
+        )
+        v5 = self.db.collection_version
+        self.assertGreater(v5, v4)
+
+        # pokemon_reward_transaction
+        with self.db.pokemon_reward_transaction("p1") as rec:
+            rec["ev"]["spe"] = 252
+        v6 = self.db.collection_version
+        self.assertGreater(v6, v5)
+
+        # update_pokemon_attacks
+        current_p1 = self.db.get_pokemon("p1")
+        self.assertIsNotNone(
+            self.db.update_pokemon_attacks("p1", current_p1, ["psychic", "shadow-ball"])
+        )
+        v7 = self.db.collection_version
+        self.assertGreater(v7, v6)
+
+        # set_main_pokemon with second pokemon
+        self.assertTrue(self.db.save_pokemon(self._base_pokemon("p2", "caterpie", 10)))
+        v8 = self.db.collection_version
+        self.assertGreater(v8, v7)
+        self.assertTrue(self.db.set_main_pokemon("p2"))
+        v9 = self.db.collection_version
+        self.assertGreater(v9, v8)
+
+        # replace_pokemon
+        self.assertTrue(
+            self.db.replace_pokemon(self._base_pokemon("p2-replaced", "caterpie", 10), "p2")
+        )
+        v10 = self.db.collection_version
+        self.assertGreater(v10, v9)
+
+        # delete_pokemon
+        self.assertTrue(self.db.delete_pokemon("p2-replaced"))
+        v11 = self.db.collection_version
+        self.assertGreater(v11, v10)
+
+        # regenerate_pokemon_hp (wounded pokemon)
+        def _wound(data):
+            data["current_hp"] = 1
+            data["hp_regen_at"] = 0
+            return data
+
+        self.assertIsNotNone(self.db._patch_pokemon("p1", _wound))
+        v12 = self.db.collection_version
+        gained = self.db.regenerate_pokemon_hp("p1", now=10**9, heal=True)
+        self.assertTrue(gained)
+        v13 = self.db.collection_version
+        self.assertGreater(v13, v12)
+
+        # switch_database
+        self.assertTrue(self.db.switch_database("other.db"))
+        v14 = self.db.collection_version
+        self.assertGreater(v14, v13)
+
+        # close (_close_locked)
+        self.assertTrue(self.db.close())
+        v15 = self.db.collection_version
+        self.assertGreater(v15, v14)
 
 
 if __name__ == "__main__":

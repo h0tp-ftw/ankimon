@@ -706,6 +706,7 @@ class AnkimonDB:
         self._deferred_mirror_revlog_ids: Optional[list] = None
         self._connection_epoch = 0
         self._connection_epoch_gui = -1
+        self._collection_version = 0
         self._setup_database()
         self._normalize_captured_pokemon_hp_safely()
         self._reconcile_pokedex_history_safely()
@@ -828,6 +829,16 @@ class AnkimonDB:
                 result.pop("hp_regen_at", None)
         return result
 
+    @property
+    def collection_version(self) -> int:
+        """Monotonic counter incremented whenever captured_pokemon or DB lifecycle changes."""
+        with self._conn_lock:
+            return self._collection_version
+
+    def _bump_collection_version(self) -> None:
+        with self._conn_lock:
+            self._collection_version += 1
+
     def _normalize_captured_pokemon_hp_safely(self):
         """``_normalize_captured_pokemon_hp`` that can never stop the DB from opening.
 
@@ -870,6 +881,7 @@ class AnkimonDB:
                     updates,
                 )
                 conn.commit()
+                self._bump_collection_version()
                 self._log(
                     "info",
                     f"Normalized current HP for {len(updates)} captured Pokémon.",
@@ -1040,6 +1052,7 @@ class AnkimonDB:
             return False
 
         self._connection_epoch += 1
+        self._collection_version += 1
         self._connection = None
         self._all_connections.clear()
         if hasattr(self, "_local_conn"):
@@ -2162,6 +2175,7 @@ class AnkimonDB:
         ``services`` import is always available; ``services.reviewer`` is ``None``
         outside of a live Anki session.
         """
+        self._bump_collection_version()
         self._all_pokemon_ids_cache = None
         try:
             from ..services import services
@@ -2491,6 +2505,7 @@ class AnkimonDB:
         if not isinstance(individual_id, str) or not individual_id:
             return None
 
+        committed_data = None
         with self.lease_connection() as conn:
             raw = conn._conn
             if raw.in_transaction or conn._disable_commit:
@@ -2522,7 +2537,7 @@ class AnkimonDB:
                     )
                 raw.commit()
                 started = False
-                return data
+                committed_data = data
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return False
@@ -2531,6 +2546,8 @@ class AnkimonDB:
                 if started:
                     raw.rollback()
                 raw.execute(f"PRAGMA busy_timeout={int(timeout)}")
+        self._bump_collection_version()
+        return committed_data
 
     def regenerate_pokemon_hp(
         self, individual_id=None, *, now=None, heal=True
@@ -2553,6 +2570,7 @@ class AnkimonDB:
         if now is None:
             now = current_timestamp()
         gained: Dict[str, int] = {}
+        committed_updates = False
         with self.lease_connection() as conn:
             raw = conn._conn
             if raw.in_transaction or conn._disable_commit:
@@ -2608,7 +2626,7 @@ class AnkimonDB:
                         )
                 raw.commit()
                 started = False
-                return gained
+                committed_updates = bool(updates)
             except sqlite3.OperationalError as exc:
                 if "locked" in str(exc).lower() or "busy" in str(exc).lower():
                     return {}
@@ -2617,6 +2635,9 @@ class AnkimonDB:
                 if started:
                     raw.rollback()
                 raw.execute(f"PRAGMA busy_timeout={int(timeout)}")
+        if committed_updates:
+            self._bump_collection_version()
+        return gained
 
     def set_main_pokemon(self, individual_id: str) -> bool:
         """Sets a pokemon as the main pokemon by individual_id. Returns False if pokemon not found."""
@@ -2639,6 +2660,7 @@ class AnkimonDB:
             (individual_id,),
         )
         conn.commit()
+        self._bump_collection_version()
         return True
 
     # --- Item Operations ---
@@ -3063,6 +3085,7 @@ class AnkimonDB:
                         # Our lease defers the close until this operation exits.
                         conn.close()
                 raise
+        self._bump_collection_version()
         return True
 
     def _restore_item_units(self, cursor, item, count):

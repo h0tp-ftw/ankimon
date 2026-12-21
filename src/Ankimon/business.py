@@ -281,6 +281,74 @@ def format_compact_number(value) -> str:
     return f"{n:,}"  # unreachable for n >= 10,000, defensive fallback
 
 
+_LEGACY_STAT_KEYS = {
+    "attack": "atk",
+    "defense": "def",
+    "special-attack": "spa",
+    "special_attack": "spa",
+    "special-defense": "spd",
+    "special_defense": "spd",
+    "speed": "spe",
+}
+
+
+def normalize_stat_keys(stats):
+    """Return a copy of ``stats`` with legacy long stat keys mapped to short keys."""
+    if not isinstance(stats, dict):
+        return stats
+    normalized = {}
+    for key, value in stats.items():
+        short_key = _LEGACY_STAT_KEYS.get(key, key)
+        if short_key not in normalized or key == short_key:
+            normalized[short_key] = value
+    return normalized
+
+
+def _has_valid_base_stats(stats) -> bool:
+    if not isinstance(stats, dict):
+        return False
+    for key in ("hp", "atk", "def", "spa", "spd", "spe"):
+        value = stats.get(key)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            return False
+    return True
+
+
+def _resolve_base_stats(pokemon_dict: dict):
+    """Select base stats from ``base_stats`` or ``stats``, normalizing legacy keys.
+
+    Prefers valid ``base_stats`` over ``stats`` so level-scaled ``stats`` in
+    ``to_dict()`` payloads are never used as bases. Falls back to valid ``stats``
+    when ``base_stats`` is missing, ``None``, empty, or invalid (e.g. ``{"xp": 0}``),
+    while leaving non-dict malformed values untouched so repair callers still see
+    an error rather than silently clamping to minimum CP.
+    """
+    raw_base_stats = pokemon_dict.get("base_stats")
+    raw_stats = pokemon_dict.get("stats")
+
+    norm_base = normalize_stat_keys(raw_base_stats)
+    norm_stats = normalize_stat_keys(raw_stats)
+
+    if _has_valid_base_stats(norm_base):
+        return norm_base
+    if _has_valid_base_stats(norm_stats):
+        return norm_stats
+    if isinstance(norm_stats, dict) and norm_stats:
+        return norm_stats
+    if isinstance(norm_base, dict) and norm_base:
+        return norm_base
+    if raw_stats is not None:
+        return norm_stats
+    if raw_base_stats is not None:
+        return norm_base
+    return {}
+
+
 def cp_breakdown_tooltip(pokemon_dict: dict) -> str:
     """Human-readable CP breakdown for Qt tooltips.
 
@@ -289,7 +357,7 @@ def cp_breakdown_tooltip(pokemon_dict: dict) -> str:
     Accepts either the caught-Pokemon dict shape ("stats" = base_stats)
     or the to_dict shape ("base_stats" = bases).
     """
-    base_stats = pokemon_dict.get("base_stats") or pokemon_dict.get("stats") or {}
+    base_stats = _resolve_base_stats(pokemon_dict)
     iv = pokemon_dict.get("iv") or {}
     ev = pokemon_dict.get("ev") or {}
     level = int(pokemon_dict.get("level", 1) or 1)
@@ -311,11 +379,10 @@ def calculate_cp_from_dict(pokemon_dict):
     Handles both data formats:
     - Caught Pokemon: "stats" field contains base_stats
     - to_dict() Pokemon: "base_stats" field contains base_stats
+    Also falls back from missing/empty/invalid ``base_stats`` to ``stats``
+    and normalizes legacy long stat keys (e.g. ``special-attack`` -> ``spa``).
     """
-    if "base_stats" in pokemon_dict:
-        base_stats = pokemon_dict["base_stats"]
-    else:
-        base_stats = pokemon_dict.get("stats", {})
+    base_stats = _resolve_base_stats(pokemon_dict)
 
     # Coerce level the same way cp_breakdown_tooltip does: rows restored
     # from JSON can carry it as a string, and calculate_cpm's max(level, 1)
