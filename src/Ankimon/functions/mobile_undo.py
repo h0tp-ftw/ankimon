@@ -239,6 +239,10 @@ def undo(db, action_id):
             if permission != mobile_permission(db):
                 raise ValueError("The game synced during undo. Refresh and retry.")
         db._mobile_action = object()
+        if "captured_pokemon" in action["before"] and hasattr(
+            db, "_bump_collection_version"
+        ):
+            db._bump_collection_version()
 
     count = len(action["before"][_QUEUE])
     events.emit("mobile_action_undone", reviews=count, action=action["kind"])

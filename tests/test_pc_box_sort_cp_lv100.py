@@ -1,6 +1,7 @@
 """Headless regression tests for sorting PC Box by projected CP at Level 100 (#1100)."""
 
 import ast
+import contextlib
 import importlib
 import importlib.util
 import json
@@ -81,13 +82,23 @@ _MEWTWO_UNDERSCORE_STATS = {
     "special_defense": 90,
     "speed": 130,
 }
+_MEWTWO_MEGA_X_BASE_STATS = {
+    "hp": 106,
+    "atk": 190,
+    "def": 100,
+    "spa": 154,
+    "spd": 100,
+    "spe": 130,
+}
 _FAKE_POKEDEX_BASE_STATS = {
     "mewtwo": dict(_MEWTWO_BASE_STATS),
+    "mewtwomegax": dict(_MEWTWO_MEGA_X_BASE_STATS),
     "caterpie": dict(_CATERPIE_BASE_STATS),
 }
 _FAKE_POKEDEX_ID_INDEX = {
     10: "caterpie",
     150: "mewtwo",
+    10043: "mewtwomegax",
 }
 
 
@@ -111,6 +122,10 @@ def _stub_search_pokedex(name, variable):
         key = name.strip().lower()
         if key in _FAKE_POKEDEX_BASE_STATS:
             return dict(_FAKE_POKEDEX_BASE_STATS[key])
+        if "-" in key:
+            base = key.split("-", 1)[0]
+            if base in _FAKE_POKEDEX_BASE_STATS:
+                return dict(_FAKE_POKEDEX_BASE_STATS[base])
     return []
 
 
@@ -897,6 +912,133 @@ class TestPCBoxSortCPLv100(unittest.TestCase):
         )
         with self.assertRaises(Exception):
             self.business.calculate_cp_from_dict({"stats": "corrupt", "level": 50})
+        # Corrupt base_stats with empty stats must still raise rather than clamp to 10.
+        with self.assertRaises(Exception):
+            self.business.calculate_cp_from_dict(
+                {"base_stats": "corrupt", "stats": {}, "level": 50}
+            )
+        # Non-empty partial base_stats takes precedence over {"xp": 0} stats (matches pc_box.py).
+        partial_base = {
+            "hp": 106,
+            "atk": 110,
+            "def": 90,
+            "spa": 154,
+            "spd": 90,
+        }
+        partial_cp = self.business.calculate_cp_from_dict(
+            {"base_stats": partial_base, "stats": {"xp": 0}, "level": 100}
+        )
+        self.assertGreater(partial_cp, 10)
+
+    def test_form_id_takes_precedence_over_hyphen_stripped_name(self):
+        expected_mega_x = self.business.calculate_cp_from_dict(
+            {
+                "level": 100,
+                "base_stats": dict(_MEWTWO_MEGA_X_BASE_STATS),
+                "iv": dict(_ALL_31_IV),
+                "ev": dict(_ALL_0_EV),
+            }
+        )
+        self.assertNotEqual(expected_mega_x, 12297)
+        rows = [
+            {
+                "individual_id": "mega-hyphen",
+                "name": "mewtwo-legacy",
+                "level": 5,
+                "pokedex_id": 10043,
+                "data": {
+                    "stats": {"xp": 0},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+            {
+                "individual_id": "mega-base-name",
+                "name": "mewtwo",
+                "level": 5,
+                "pokedex_id": 10043,
+                "data": {
+                    "stats": {"xp": 0},
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            },
+        ]
+        conn = _make_memory_db(rows)
+        try:
+            self.services_obj.db = conn
+            pc = self._make_pc_stub("cp_lv100", desc=True)
+            by_id = {r["individual_id"]: r for r in pc.fetch_filtered_pokemon()}
+            self.assertEqual(by_id["mega-hyphen"]["_sort_value"], expected_mega_x)
+            self.assertEqual(by_id["mega-base-name"]["_sort_value"], expected_mega_x)
+        finally:
+            conn.close()
+            self.services_obj.db = self.conn
+
+    def test_db_instance_replacement_with_same_filename_invalidates_cache(self):
+        class _SameNameDB:
+            def __init__(self, conn, path_name="ankimon.db", version=0):
+                self._conn = conn
+                self.db_path = Path(path_name)
+                self.collection_version = version
+
+            def execute(self, *args, **kwargs):
+                return self._conn.execute(*args, **kwargs)
+
+        row_a = [
+            {
+                "individual_id": "mewtwo-only",
+                "name": "mewtwo",
+                "level": 50,
+                "pokedex_id": 150,
+                "data": {
+                    "base_stats": dict(_MEWTWO_BASE_STATS),
+                    "iv": dict(_ALL_31_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            }
+        ]
+        row_b = [
+            {
+                "individual_id": "caterpie-only",
+                "name": "caterpie",
+                "level": 50,
+                "pokedex_id": 10,
+                "data": {
+                    "base_stats": dict(_CATERPIE_BASE_STATS),
+                    "iv": dict(_ALL_10_IV),
+                    "ev": dict(_ALL_0_EV),
+                },
+            }
+        ]
+        conn_a = _make_memory_db(row_a)
+        conn_b = _make_memory_db(row_b)
+        db_a = _SameNameDB(conn_a, "ankimon.db", version=0)
+        db_b = _SameNameDB(conn_b, "ankimon.db", version=0)
+        try:
+            self.services_obj.db = db_a
+            pc = self._make_pc_stub("cp_lv100", desc=True)
+            pc.pokemon_grid = _FakeGrid(count=1)
+            refreshed = []
+
+            def _fake_refresh():
+                refreshed.append(self.services_obj.db)
+                pc._pokemon_cache = None
+                pc.fetch_filtered_pokemon()
+
+            pc.refresh_pokemon_grid = _fake_refresh
+            first = pc.fetch_filtered_pokemon()
+            self.assertEqual([r["individual_id"] for r in first], ["mewtwo-only"])
+
+            self.services_obj.db = db_b
+            pc.showEvent(mock.MagicMock())
+            self.assertEqual(len(refreshed), 1)
+            second = pc.fetch_filtered_pokemon()
+            self.assertEqual([r["individual_id"] for r in second], ["caterpie-only"])
+        finally:
+            conn_a.close()
+            conn_b.close()
+            self.services_obj.db = self.conn
 
     def test_all_lang_files_have_cp_lv100_label_no_duplicates_and_match_en_keys(self):
         def _load_no_dupes(path: Path):
@@ -1173,6 +1315,110 @@ class TestDBCollectionVersion(unittest.TestCase):
         self.assertTrue(self.db.close())
         v15 = self.db.collection_version
         self.assertGreater(v15, v14)
+
+    def test_collection_version_deferred_until_outer_commit_and_cleared_on_rollback(self):
+        self.assertTrue(self.db.save_pokemon(self._base_pokemon("p1")))
+        v0 = self.db.collection_version
+
+        conn = self.db._get_connection()
+        conn._disable_commit = True
+        try:
+            with conn:
+                with self.db.pokemon_reward_transaction("p1") as rec:
+                    rec["ev"]["atk"] = 252
+                # Still uncommitted inside outer transaction -> version must NOT bump yet.
+                self.assertEqual(self.db.collection_version, v0)
+                self.assertTrue(conn._dirty_collection_version)
+        finally:
+            conn._disable_commit = False
+
+        # Outer commit completed -> version must now have bumped.
+        v1 = self.db.collection_version
+        self.assertGreater(v1, v0)
+        self.assertFalse(conn._dirty_collection_version)
+
+        # Rollback path must clear dirty flag without bumping version.
+        conn._disable_commit = True
+        try:
+            with self.assertRaises(RuntimeError):
+                with conn:
+                    with self.db.pokemon_reward_transaction("p1") as rec:
+                        rec["ev"]["def"] = 252
+                    self.assertTrue(conn._dirty_collection_version)
+                    raise RuntimeError("abort outer tx")
+        finally:
+            conn._disable_commit = False
+        self.assertEqual(self.db.collection_version, v1)
+        self.assertFalse(conn._dirty_collection_version)
+
+    def test_mobile_undo_bumps_collection_version_even_if_refresh_fails(self):
+        self.assertTrue(self.db.save_pokemon(self._base_pokemon("p1")))
+        v_before = self.db.collection_version
+
+        mobile_undo_path = _SRC / "Ankimon" / "functions" / "mobile_undo.py"
+        fake_sync = _make_module(
+            "Ankimon.functions.mobile_sync",
+            mobile_permission=lambda _db: "ok",
+            mobile_sync_guard=lambda wait=False: contextlib.nullcontext(),
+            _publish_mobile_queue=lambda *a, **k: None,
+        )
+        fake_events = _make_module(
+            "Ankimon.events",
+            events=types.SimpleNamespace(emit=lambda *a, **k: None),
+        )
+        fake_services_mod = _make_module(
+            "Ankimon.services",
+            services=types.SimpleNamespace(db=None, logger=None),
+        )
+        saved = {
+            name: sys.modules.get(name)
+            for name in (
+                "Ankimon.functions.mobile_sync",
+                "Ankimon.events",
+                "Ankimon.services",
+                "Ankimon.functions.mobile_undo",
+                "Ankimon.save_sync",
+            )
+        }
+        try:
+            sys.modules["Ankimon.functions.mobile_sync"] = fake_sync
+            sys.modules["Ankimon.events"] = fake_events
+            sys.modules["Ankimon.services"] = fake_services_mod
+            importlib.import_module("Ankimon.save_sync")
+            spec = importlib.util.spec_from_file_location(
+                "Ankimon.functions.mobile_undo", mobile_undo_path
+            )
+            mobile_undo = importlib.util.module_from_spec(spec)
+            sys.modules["Ankimon.functions.mobile_undo"] = mobile_undo
+            spec.loader.exec_module(mobile_undo)
+
+            conn = self.db._get_connection()
+            conn.execute(
+                "INSERT INTO pending_mobile_battles "
+                "(id, revlog_id, card_id, ease, review_time, review_type, queued_at, resolved) "
+                "VALUES (1, 1001, 1, 3, 1000, 1, 1000, 0)"
+            )
+            conn.commit()
+            with conn:
+                with mobile_undo.record(conn, "bulk"):
+                    conn.execute(
+                        "UPDATE pending_mobile_battles SET resolved = 1 WHERE id = 1"
+                    )
+                    conn.execute("DELETE FROM captured_pokemon WHERE individual_id = 'p1'")
+            self.db.mobile_move_connection = lambda: contextlib.nullcontext(conn)
+            latest = mobile_undo.latest(self.db)
+            self.assertIsNotNone(latest)
+
+            # Even when services.db is NOT self.db, undo must bump collection_version.
+            undone = mobile_undo.undo(self.db, latest["id"])
+            self.assertEqual(undone, 1)
+            self.assertGreater(self.db.collection_version, v_before)
+        finally:
+            for name, val in saved.items():
+                if val is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = val
 
 
 if __name__ == "__main__":

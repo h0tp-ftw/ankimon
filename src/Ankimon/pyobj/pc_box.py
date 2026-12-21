@@ -793,6 +793,7 @@ class PokemonPC(QDialog):
         self._selected_individual_id = None
         self._total_pokemon_count = 0
         self._last_collection_version = None
+        self._last_db_id = None
 
         self._bff_id = None
         self._bff_dirty = True
@@ -1143,12 +1144,14 @@ class PokemonPC(QDialog):
         except Exception:
             current_count = 0
         current_version = getattr(services.db, "collection_version", None)
+        current_db_id = id(services.db) if services.db is not None else None
 
         grid_populated = self.pokemon_grid is not None and self.pokemon_grid.count() > 0
         if (
             grid_populated
             and current_count == self._total_pokemon_count
             and current_version == getattr(self, "_last_collection_version", None)
+            and current_db_id == getattr(self, "_last_db_id", None)
         ):
             return
 
@@ -2028,12 +2031,14 @@ class PokemonPC(QDialog):
         except Exception:
             pass
         current_version = getattr(services.db, "collection_version", None)
+        current_db_id = id(services.db) if services.db is not None else None
 
         # Build current filter state for cache check
         current_state = {
             "db": services.db.db_path.name
             if services.db and getattr(services.db, "db_path", None)
             else "",
+            "db_id": current_db_id,
             "db_version": current_version,
             "search": self.search_edit.text() if self.search_edit else "",
             "type": self.type_combo.currentText() if self.type_combo else "All types",
@@ -2278,15 +2283,7 @@ class PokemonPC(QDialog):
                         elif is_valid_base_stats(norm_stats):
                             resolved_base_stats = norm_stats
                         else:
-                            lookup_name = row["name"]
-                            if isinstance(lookup_name, str) and lookup_name.strip():
-                                candidate = search_pokedex(
-                                    lookup_name.strip().lower(), "baseStats"
-                                )
-                                norm_candidate = normalize_stat_keys(candidate)
-                                if is_valid_base_stats(norm_candidate):
-                                    resolved_base_stats = norm_candidate
-                            if resolved_base_stats is None and row["id"] is not None:
+                            if row["id"] is not None:
                                 species_name = search_pokedex_by_id(row["id"])
                                 if (
                                     isinstance(species_name, str)
@@ -2295,6 +2292,15 @@ class PokemonPC(QDialog):
                                 ):
                                     candidate = search_pokedex(
                                         species_name.lower(), "baseStats"
+                                    )
+                                    norm_candidate = normalize_stat_keys(candidate)
+                                    if is_valid_base_stats(norm_candidate):
+                                        resolved_base_stats = norm_candidate
+                            if resolved_base_stats is None:
+                                lookup_name = row["name"]
+                                if isinstance(lookup_name, str) and lookup_name.strip():
+                                    candidate = search_pokedex(
+                                        lookup_name.strip().lower(), "baseStats"
                                     )
                                     norm_candidate = normalize_stat_keys(candidate)
                                     if is_valid_base_stats(norm_candidate):
@@ -2323,6 +2329,7 @@ class PokemonPC(QDialog):
             self._pokemon_cache = results
             self._last_filter_state = current_state
             self._last_collection_version = current_version
+            self._last_db_id = current_db_id
 
             return results
         except Exception as e:

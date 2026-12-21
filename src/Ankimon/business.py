@@ -338,14 +338,18 @@ def _resolve_base_stats(pokemon_dict: dict):
         return norm_base
     if _has_valid_base_stats(norm_stats):
         return norm_stats
-    if isinstance(norm_stats, dict) and norm_stats:
-        return norm_stats
     if isinstance(norm_base, dict) and norm_base:
         return norm_base
-    if raw_stats is not None:
+    if isinstance(norm_stats, dict) and norm_stats:
+        return norm_stats
+    if raw_base_stats is not None and not isinstance(raw_base_stats, dict):
+        return norm_base
+    if raw_stats is not None and not isinstance(raw_stats, dict):
         return norm_stats
     if raw_base_stats is not None:
         return norm_base
+    if raw_stats is not None:
+        return norm_stats
     return {}
 
 

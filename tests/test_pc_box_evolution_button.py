@@ -173,6 +173,8 @@ def pc_box(qapp):
             and all(
                 isinstance(stats.get(k), (int, float))
                 and not isinstance(stats.get(k), bool)
+                and stats.get(k) == stats.get(k)
+                and stats.get(k) != float("inf")
                 and stats.get(k) >= 0
                 for k in ("hp", "atk", "def", "spa", "spd", "spe")
             ),
