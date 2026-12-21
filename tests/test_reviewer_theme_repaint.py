@@ -407,3 +407,49 @@ def test_same_species_with_another_gender_repaints_the_hud():
     mgr.enemy_pokemon.gender = "M"
     mgr.update_life_bar(reviewer, 0, 0)
     assert "Snorunt ♂" in _name_line(_last_hud_html(reviewer), "name-display")
+
+
+# ---------------------------------------------------------------------------
+# Player status badge (styled HUD)
+# ---------------------------------------------------------------------------
+
+
+def _status_manager(main_status):
+    mod, mgr, _, _ = _manager()
+    mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.main_pokemon.battle_status = main_status
+    mod.status_colors_html = {"psn": {}, "fighting": {}, "fainted": {}}
+    mod.create_status_html = lambda status, *a, **k: f"<b>BADGE:{status}</b>"
+    return mgr
+
+
+def test_player_status_badge_shows_above_its_name():
+    mgr = _status_manager("psn")
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    assert (
+        '<div id="main-details" class="Ankimon">'
+        '<div id="main-status-row" class="Ankimon"><b>BADGE:psn</b></div>'
+        '<div id="myname-display"'
+    ) in html
+
+
+@pytest.mark.parametrize("status", ["fighting", "", "not-a-status"])
+def test_player_status_badge_hidden_while_just_battling(status):
+    mgr = _status_manager(status)
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    html = _last_hud_html(reviewer)
+
+    assert "main-status-row" not in html
+    assert '<div id="myname-display"' in html
+
+
+def test_player_status_badge_respects_the_badge_toggle():
+    mgr = _status_manager("psn")
+    mgr.settings.values["gui.hud_status_badge"] = False
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "main-status-row" not in _last_hud_html(reviewer)
