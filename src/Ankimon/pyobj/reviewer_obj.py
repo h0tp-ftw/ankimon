@@ -947,19 +947,27 @@ class Reviewer_Manager:
                 left: 10px;
                 bottom: {main_details_bottom}px;
                 z-index: 9999;
-                display: flex;
-                flex-direction: column;
-                /* Mirror of #enemy-details: the badge hugs the inner (right)
-                   edge of the name pill, toward the middle of the HUD. */
-                align-items: flex-end;
-                gap: 8px;
                 width: max-content;
+            }}
+            /* The badge is out of flow, so the wrapper is sized by the name
+               pill alone and the pill never moves. Mirroring #enemy-details,
+               the badge hugs the pill's inner (right) edge; the row is at
+               least as wide as the pill and grows rightward, so a badge
+               wider than a short pill starts at the pill's left edge rather
+               than overflowing off the left of the screen. */
+            #ankimon-hud #main-status-row {{
+                position: absolute;
+                left: 0;
+                bottom: calc(100% + 8px);
+                min-width: 100%;
+                width: max-content;
+                display: flex;
+                justify-content: flex-end;
             }}
             #ankimon-hud #main-details #myname-display {{
                 position: static !important;
                 left: auto !important;
                 bottom: auto !important;
-                flex: 0 0 auto;
             }}
             #ankimon-hud #enemy-status-row #pokestatus-container,
             #ankimon-hud #main-status-row #pokestatus-container {{
