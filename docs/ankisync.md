@@ -2,8 +2,9 @@
 
 AnkiSync lets you continue one Ankimon game on several computers. It starts
 off. Use the same Anki sync account and collection, with media sync enabled,
-on every computer. Update Ankimon on each before pairing. Use **Export Save
-File…** first if you want a separate copy of either game.
+on every computer. **Update Ankimon on both computers before pairing.**
+Older versions can’t read six-word codes. Use **Export Save File…** first
+if you want a separate copy of either game.
 
 For hands-free transfers, enable Anki’s automatic sync on open and close
 on both computers. Ankimon leaves your Anki sync preferences alone.

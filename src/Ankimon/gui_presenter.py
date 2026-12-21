@@ -273,11 +273,13 @@ class QtPresenter:
                     Qt.ScrollBarPolicy.ScrollBarAlwaysOff
                 )
                 actions.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-                # Draw focus at the row edge. The native Windows focus rect
-                # otherwise paints a second highlight inside the padding.
+                # Keep horizontal padding on the list. Qt measures wrapping
+                # before applying item padding, which can hide the last line.
+                # Draw focus at the row edges to avoid a second Windows highlight.
                 actions.setStyleSheet(
-                    "QListWidget { outline: none; }"
-                    "QListWidget::item { padding: 6px; border: 1px solid transparent; }"
+                    "QListWidget { outline: none; padding: 0 6px; }"
+                    "QListWidget::item { padding: 6px 0; border: solid transparent;"
+                    " border-width: 1px 0; }"
                     "QListWidget::item:selected { background: palette(highlight);"
                     " color: palette(highlighted-text); }"
                     "QListWidget::item:focus { border-color: palette(text); }"
@@ -307,7 +309,8 @@ class QtPresenter:
                 actions.visualItemRect(actions.item(i)).height()
                 for i in range(min(6, actions.count()))
             )
-            actions.setFixedHeight(rows + 2 * actions.frameWidth())
+            margins = actions.contentsMargins()
+            actions.setFixedHeight(rows + margins.top() + margins.bottom())
             overflow = layout.totalHeightForWidth(width) + 48 - available.height()
             if overflow > 0:
                 actions.setFixedHeight(

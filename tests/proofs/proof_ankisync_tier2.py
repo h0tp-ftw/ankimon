@@ -32,9 +32,10 @@ def run_proof():
 
     presenter = QtPresenter()
     sample = (
-        "Trainer <b>Test</b>\nLv 10 · 105 XP · ¥455\n\n"
+        "This computer · based on 3438e9ef\nTrainer <b>Test</b> · Lv 10 · 105 XP · ¥455\n"
+        "eevee Lv 28 · 1 Pokémon · 3 badges · 4 items\n\n"
         "These saves have different histories. Choose one complete game. "
-        "If you're unsure, cancel and check both computers before playing again."
+        "Progress cannot be combined. If you’re unsure, cancel and check both computers before playing again."
     )
     errors = []
 
@@ -48,6 +49,7 @@ def run_proof():
                 assert dialog.findChild(SyncWarning).isVisible()
                 assert dialog.height() <= dialog.screen().availableGeometry().height()
             box = dialog.findChild(QDialogButtonBox)
+            assert box.geometry().bottom() < dialog.height()
             assert box.button(QDialogButtonBox.StandardButton.Cancel).isDefault()
             confirm = box.button(QDialogButtonBox.StandardButton.Ok)
             if len(choices) > 1:
@@ -55,6 +57,14 @@ def run_proof():
                 actions = dialog.findChild(QListWidget)
                 assert not actions.horizontalScrollBar().isVisible()
                 assert (actions.verticalScrollBar().maximum() > 0) == (len(choices) > 6)
+                if conflict:
+                    # Wrapped descriptions must fit the viewport even after
+                    # the vertical scroll bar takes part of the row width.
+                    item = actions.item(len(choices) - 2)
+                    actions.scrollToItem(item)
+                    assert (
+                        actions.viewport().rect().contains(actions.visualItemRect(item))
+                    )
                 actions.setCurrentRow(len(choices) - 1)
                 actions.scrollToItem(actions.currentItem())
                 assert (
@@ -148,7 +158,10 @@ def run_proof():
 
     # Simulate the available area of an 800px screen with 150% scaling.
     screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 533, 533))
-    details = "Use incoming\nTrainer details · 748 Pokémon · 40 badges · 1,097 items · 205 pending reviews"
+    details = (
+        "Use Rowan · Lv 95 · 857,900 XP · ¥578,299 · 00000002\n"
+        "typhlosion Lv 100 · 748 Pokémon · 40 badges · 1,097 items · 205 pending reviews"
+    )
     with (
         patch.object(QDialog, "exec", lambda dialog: native_exec(dialog)),
         patch.object(QDialog, "screen", return_value=screen),
@@ -166,6 +179,9 @@ def run_proof():
                 raise errors[0]
             assert result == expected
             driver.env.app.processEvents()
+        font = driver.env.app.font()
+        font.setPointSize(11)
+        driver.env.app.setFont(font)
         for choices, conflict in (
             (["Use this save"], False),
             (["Use incoming", "Publish local"], False),
@@ -175,7 +191,7 @@ def run_proof():
             for key in (Qt.Key.Key_Return, Qt.Key.Key_Escape, None):
                 QTimer.singleShot(10, act)
                 selected = presenter.choose_sync(
-                    "Test", sample, choices, conflict=conflict
+                    "Compare AnkiSync saves", sample, choices, conflict=conflict
                 )
                 if errors:
                     raise errors[0]
