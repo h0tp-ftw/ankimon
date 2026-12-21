@@ -1730,7 +1730,31 @@ def _install_fixed_damage_moves():
 
     from ..poke_engine import damage_calculator, find_state_instructions
 
+    _semi_invulnerable_volatiles = frozenset(
+        {"fly", "bounce", "dig", "dive", "phantomforce", "shadowforce", "skydrop"}
+    )
+
+    def _effective_ability(active, foe):
+        if (
+            getattr(foe, "hp", 0) > 0
+            and str(getattr(foe, "ability", "") or "").lower() == "neutralizinggas"
+            and str(getattr(active, "item", "") or "").lower() != "abilityshield"
+        ):
+            return None
+        return str(getattr(active, "ability", "") or "").lower()
+
+    def _is_semi_invulnerable(attacker, defender):
+        volatiles = getattr(defender, "volatile_status", None) or ()
+        if not any(v in _semi_invulnerable_volatiles for v in volatiles):
+            return False
+        return "noguard" not in (
+            _effective_ability(attacker, defender),
+            _effective_ability(defender, attacker),
+        )
+
     def _resolve_dragon_rage(attacker, defender, move_type="dragon"):
+        if _is_semi_invulnerable(attacker, defender):
+            return None
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
         resolved_type = str(move_type or "dragon").lower()
         if resolved_type == "dragon" and "fairy" in types:
@@ -1744,6 +1768,8 @@ def _install_fixed_damage_moves():
         return [40]
 
     def _resolve_sonic_boom(attacker, defender, move_type="normal"):
+        if _is_semi_invulnerable(attacker, defender):
+            return None
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
         resolved_type = str(move_type or "normal").lower()
         attacker_ability = str(getattr(attacker, "ability", "") or "").lower()

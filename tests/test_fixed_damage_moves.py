@@ -49,6 +49,7 @@ def _engine_pokemon(
     level=10,
     types=("normal",),
     ability="runaway",
+    item=None,
     hp=150,
     special_attack=20,
     special_defense=200,
@@ -61,7 +62,7 @@ def _engine_pokemon(
         hp=hp,
         maxhp=hp,
         ability=ability,
-        item=None,
+        item=item,
         attack=50,
         defense=50,
         special_attack=special_attack,
@@ -453,6 +454,95 @@ class TestFixedDamageMoves(unittest.TestCase):
                 state, constants.USER, "sonicboom", "splash"
             )
         )
+
+    def test_fixed_damage_moves_respect_semi_invulnerability_and_no_guard(self):
+        volatiles = (
+            "fly",
+            "bounce",
+            "dig",
+            "dive",
+            "phantomforce",
+            "shadowforce",
+            "skydrop",
+        )
+        for move, expected in (("dragonrage", 40), ("sonicboom", 20)):
+            for volatile in volatiles:
+                with self.subTest(move=move, volatile=volatile, mode="blocked"):
+                    attacker = _engine_pokemon("attacker", level=50, types=("fire",))
+                    defender = _engine_pokemon("defender", level=50, types=("normal",))
+                    defender.volatile_status.add(volatile)
+                    state = _state(attacker, defender)
+                    self.assertIsNone(
+                        damage_calculator.calculate_damage(
+                            state, constants.USER, move, "splash"
+                        )
+                    )
+                    self.assertEqual(_damage_values_against_opponent(state, move), set())
+
+            for noguard_side in ("attacker", "defender"):
+                with self.subTest(move=move, noguard_side=noguard_side):
+                    attacker = _engine_pokemon(
+                        "attacker",
+                        level=50,
+                        types=("fire",),
+                        ability="noguard" if noguard_side == "attacker" else "runaway",
+                    )
+                    defender = _engine_pokemon(
+                        "defender",
+                        level=50,
+                        types=("normal",),
+                        ability="noguard" if noguard_side == "defender" else "runaway",
+                    )
+                    defender.volatile_status.add("fly")
+                    state = _state(attacker, defender)
+                    self.assertEqual(
+                        damage_calculator.calculate_damage(
+                            state, constants.USER, move, "splash"
+                        ),
+                        [expected],
+                    )
+                    self.assertEqual(
+                        _damage_values_against_opponent(state, move), {expected}
+                    )
+
+            with self.subTest(move=move, mode="neutralizinggas_suppresses_noguard"):
+                attacker = _engine_pokemon(
+                    "machamp", level=50, types=("fighting",), ability="noguard"
+                )
+                defender = _engine_pokemon(
+                    "weezing", level=50, types=("poison",), ability="neutralizinggas"
+                )
+                defender.volatile_status.add("dig")
+                state = _state(attacker, defender)
+                self.assertIsNone(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, move, "splash"
+                    )
+                )
+                self.assertEqual(_damage_values_against_opponent(state, move), set())
+
+            with self.subTest(move=move, mode="abilityshield_preserves_noguard"):
+                attacker = _engine_pokemon(
+                    "machamp",
+                    level=50,
+                    types=("fighting",),
+                    ability="noguard",
+                    item="abilityshield",
+                )
+                defender = _engine_pokemon(
+                    "weezing", level=50, types=("poison",), ability="neutralizinggas"
+                )
+                defender.volatile_status.add("dig")
+                state = _state(attacker, defender)
+                self.assertEqual(
+                    damage_calculator.calculate_damage(
+                        state, constants.USER, move, "splash"
+                    ),
+                    [expected],
+                )
+                self.assertEqual(
+                    _damage_values_against_opponent(state, move), {expected}
+                )
 
     def test_bootstrap_survives_pathless_ankimon_and_fake_poke_engine_stubs(self):
         repo_root = Path(__file__).resolve().parent.parent
