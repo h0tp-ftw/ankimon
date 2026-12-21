@@ -32,6 +32,9 @@ def _load_hooks(name):
 def host(tmp_path, monkeypatch, anki_host):
     anki_host.gui_hooks = Mock()
     anki_host.utils = Mock()
+    anki_host.utils.tr.sync_media_complete.return_value = (
+        "Mediensynchronisation abgeschlossen."
+    )
     monkeypatch.setitem(sys.modules, "aqt.utils", anki_host.utils)
     from Ankimon.pyobj import backup_manager
 
@@ -77,11 +80,18 @@ def host(tmp_path, monkeypatch, anki_host):
         else:
             callback()
 
-    def media(running):
+    def media(running, *, result=None):
         mw.media_syncer.is_syncing = lambda: running
         for hook in hooks.media_sync_did_start_or_stop:
             hook(running)
         if not running:
+            # Anki records the terminal result after firing the stop hook.
+            if result is None:
+                result = anki_host.utils.tr.sync_media_complete()
+            if hasattr(mw.media_syncer, "start_monitoring"):
+                mw.media_syncer.last_progress = result
+            else:
+                mw.media_syncer.entries = lambda: [SimpleNamespace(entry=result)]
             while media_waiters:
                 media_waiters.pop(0)()
 
@@ -96,7 +106,11 @@ def host(tmp_path, monkeypatch, anki_host):
 
     mw = SimpleNamespace(
         pm=pm,
-        col=SimpleNamespace(get_config=config.get, set_config=config.__setitem__),
+        col=SimpleNamespace(
+            get_config=config.get,
+            set_config=config.__setitem__,
+            sync_status=Mock(return_value=SimpleNamespace(required=0, NO_CHANGES=0)),
+        ),
         on_sync_button_clicked=Mock(),
         media_syncer=SimpleNamespace(
             is_syncing=lambda: False,
@@ -267,6 +281,8 @@ def test_first_sync_rechecks_host_after_showing_code(host, interrupt):
 @pytest.mark.parametrize("media_first", [True, False])
 def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
     h = host
+    if media_first:
+        del h.mw.media_syncer.start_monitoring  # Anki 2.1.66 uses a log.
     first = make_peer(tmp_path / "sender", 250)
     first.account = h.session._capture().account
     preview = first.new_code()
@@ -314,6 +330,49 @@ def test_apply_code_waits_for_both_parts_of_sync(host, tmp_path, media_first):
     assert h.ui.choose_sync.call_args.args[0] == "Compare AnkiSync saves"
     assert h.session.pairing is None
     h.ui.warn.assert_not_called()
+
+
+@pytest.mark.parametrize("media_first", [True, False])
+@pytest.mark.parametrize("failure", ["aborted", "failed", "collection", "superseded"])
+def test_apply_code_rejects_cached_save_after_incomplete_sync(
+    host, tmp_path, media_first, failure
+):
+    h = host
+    if media_first:
+        del h.mw.media_syncer.start_monitoring
+    first = make_peer(tmp_path / "sender", 250, media=h.peer.media)
+    first.account = h.session._capture().account
+    h.ui.enter_sync_code.return_value = first.create()
+    h.ui.choose_sync.side_effect = [1, None]
+    h.finish_sync()  # A previous successful sync left valid media on disk.
+    h.session.menu()
+    h.media(True)
+    if failure == "collection":
+        # A declined full download still invokes sync_did_finish.
+        h.mw.col.sync_status.return_value.required = 2
+    if not media_first:
+        h.finish_collection()
+    h.media(False, result=None if failure == "collection" else failure)
+    if media_first:
+        h.finish_collection()
+    if failure == "superseded":
+        # A later transfer must not turn the failed attempt into a success.
+        h.media(True)
+        h.media(False)
+    h.drain()
+    assert not h.session.active() and h.session.pairing is None
+    assert h.ui.choose_sync.call_count == 1
+    h.ui.warn.assert_called_once()
+    assert "Try Apply code again" in h.ui.warn.call_args.args[0]
+
+    h.mw.col.sync_status.return_value.required = 0
+    h.ui.choose_sync.side_effect = [1, None]
+    h.session.menu()
+    h.finish_sync()
+    h.drain()
+    assert h.session.active() and h.session.pairing is None
+    assert h.ui.choose_sync.call_args.args[0] == "Compare AnkiSync saves"
+    h.ui.warn.assert_called_once()
 
 
 @pytest.mark.parametrize("joining", [True, False])

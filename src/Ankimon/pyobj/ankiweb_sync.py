@@ -72,6 +72,18 @@ def _publication_hook(mw, hooks, send):
     )
 
 
+def _media_completed(syncer):
+    # Anki fires the stop hook on failure too, then records the result in
+    # the user's language. Read it only after leaving that callback stack.
+    from aqt.utils import tr
+
+    result = getattr(syncer, "last_progress", None)
+    if result is None and hasattr(syncer, "entries"):  # Anki 2.1.66
+        entries = syncer.entries()
+        result = entries[-1].entry if entries else None
+    return result == tr.sync_media_complete()
+
+
 def _queue_publication(mw, work, done):
     # Anki 23.10+ queues these jobs in order on the collection executor.
     # 2.1.66 has a shared pool. Give only the outgoing snapshot a bounded
@@ -322,8 +334,9 @@ class SaveSync:
     def media_changed(self, running):
         self.mobile_wait = "Wait for Anki to finish syncing the game."
         self.scan_number += 1
-        if running and self._pending_join is not None:
-            self._join_media_started = True
+        if running:
+            # A later transfer can replace the logged result before we go idle.
+            self._join_media_started = self._pending_join is not None
         if running and not self.closing and self.mobile_ready:
             services.ui.refresh_mobile()
         elif not running:
@@ -609,13 +622,25 @@ class SaveSync:
         self._pending_join = None
 
         def join():
-            # Collection completion also fires on cancellation or failure.
-            # Never use a cached save if this sync did not start media.
-            if not self._join_media_started:
-                raise RuntimeError("Anki didn’t finish syncing. Try Apply code again.")
+            retry = "Anki didn’t finish syncing. Try Apply code again."
+            if not self._join_media_started or not _media_completed(
+                self.mw.media_syncer
+            ):
+                raise RuntimeError(retry)
+            col = self.mw.col
+            auth = self.mw.pm.sync_auth()
+
+            def join_if_synced(_):
+                # 2.1.66 can download media before a full collection download
+                # is declined. Both paths still fire sync_did_finish.
+                status = col.sync_status(auth)
+                if status.required != status.NO_CHANGES:
+                    raise RuntimeError(retry)
+                store.join(code)
+
             self._run(
                 store,
-                lambda _: store.join(code),
+                join_if_synced,
                 lambda _: self.scan(manual=True, joining=True),
                 manual=True,
                 pairing=True,

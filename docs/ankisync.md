@@ -25,6 +25,9 @@ Open **Ankimon → Saves & Backups → AnkiSync…** on both computers.
    Pokémon and badges. Select the incoming game, confirm, then fully quit
    and reopen Anki to load it.
 
+If the download fails or you cancel it, the second computer stays unpaired.
+Open **Join using a pairing code** again and retry with the same words.
+
 Closing the first window before clicking **Sync now** discards the unused
 code. Once paired, use **Show pairing code** to add another computer.
 Starting a separate link on each computer creates separate groups. Normal
