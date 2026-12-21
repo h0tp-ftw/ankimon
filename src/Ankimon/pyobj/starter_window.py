@@ -39,6 +39,7 @@ from ..utils import load_custom_font, close_anki, is_alive
 from ..resources import addon_dir, frontdefault
 from ..const import total_generations
 from .error_handler import show_warning_with_traceback
+from ..functions.gui_functions import set_window_icon
 
 class StarterWindow(QWidget):
     def __init__(
@@ -47,6 +48,7 @@ class StarterWindow(QWidget):
             settings_obj: Settings,
             ):
         super().__init__()
+        set_window_icon(self)
         self.init_ui()
         #self.update()
 

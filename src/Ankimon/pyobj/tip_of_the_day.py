@@ -6,11 +6,14 @@ from aqt import mw
 from aqt.qt import *
 
 from ..pyobj.settings import Settings
+from ..services import services
+from ..functions.gui_functions import set_window_icon
 
 
 class TipOfTheDayDialog(QDialog):
     def __init__(self, tip_text, tip_number, total_tips, parent=None):
         super().__init__(parent)
+        set_window_icon(self)
         self.setWindowTitle(f"Ankimon Tip #{tip_number + 1}/{total_tips}")
         self.setMinimumWidth(400)
 
@@ -66,7 +69,7 @@ def show_tip_of_the_day():
         return
 
     # Check if the addon has been rated
-    if mw.ankimon_db.get_user_data("rate_this") is not True:
+    if services.db.get_user_data("rate_this") is not True:
         return
 
     tips_path = Path(__file__).parent.parent / "addon_files" / "tips.json"

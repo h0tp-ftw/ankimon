@@ -195,7 +195,6 @@ class QtPresenter:
             QApplication,
             QDialogButtonBox,
             QHBoxLayout,
-            QIcon,
             QLabel,
             QListWidget,
             QPushButton,
@@ -203,12 +202,12 @@ class QtPresenter:
             QVBoxLayout,
         )
 
+        from .functions.gui_functions import set_window_icon
         from .pyobj.ankiweb_pairing import PairingWords
-        from .resources import icon_path
 
         dialog = QDialog(mw)
+        set_window_icon(dialog)
         dialog.setWindowTitle(title)
-        dialog.setWindowIcon(QIcon(str(icon_path)))
         available = dialog.screen().availableGeometry()
         width = min(740 if conflict else 570, available.width() - 32)
         dialog.setMinimumWidth(width)

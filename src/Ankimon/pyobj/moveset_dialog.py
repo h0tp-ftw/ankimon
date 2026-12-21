@@ -12,6 +12,7 @@ import re
 from ..functions.pokedex_functions import _load_moves_cache
 from ..move_names import format_move_description, normalize_move_id
 from ..utils import format_move_name
+from ..functions.gui_functions import set_window_icon
 
 MAX_MOVES = 4
 
@@ -102,6 +103,7 @@ class MovesetDialog(QDialog):
 
     def __init__(self, pokemon_name, attacks, new_attacks, parent=None):
         super().__init__(parent)
+        set_window_icon(self)
         self.pokemon_name = pokemon_name
         # Legacy/traded records can contain multiple spellings of one move.
         # Display each identity once while retaining the first original raw ID.

@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 from  ..resources import addon_dir, json_file_structure
 from aqt import mw
 from aqt.utils import showWarning
+from ..functions.gui_functions import set_window_icon
 
 def check_files_in_json(json_file=json_file_structure, root_directory=addon_dir):
     """
@@ -48,6 +49,7 @@ def check_files_in_json(json_file=json_file_structure, root_directory=addon_dir)
 class FileCheckerApp(QDialog):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("File Checker")
         self.setGeometry(100, 100, 600, 400)
         self.json_file = json_file_structure
