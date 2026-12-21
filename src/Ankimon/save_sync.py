@@ -535,7 +535,10 @@ class SyncStore:
         state = self._load()
         invitation = state.get("invitation")
         if invitation and self.pairing_seed is not None:
-            seed = self.pairing_seed(create=False)
+            try:
+                seed = self.pairing_seed(create=False)
+            except ValueError:
+                seed = None  # damaged setting: fall back to the standalone code
             if seed and hmac.compare_digest(
                 invitation_key(seed, invitation), state["code"]
             ):

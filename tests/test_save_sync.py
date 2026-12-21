@@ -113,6 +113,19 @@ def test_words_and_legacy_code_join_the_same_authenticated_save(tmp_path, monkey
         assert json.loads(peer.state.read_bytes())["code"] == raw
 
 
+def test_malformed_pairing_seed_falls_back_to_standalone_code(tmp_path, monkeypatch):
+    original = make_peer(tmp_path / "original", 42)
+    monkeypatch.setattr(save_sync.secrets, "token_hex", lambda size: "00" * size)
+    original.create()
+    raw = json.loads(original.state.read_bytes())["code"]
+
+    def damaged(*, create):
+        raise ValueError("Invalid AnkiSync pairing data.")
+
+    original.pairing_seed = damaged
+    assert original.pairing_code() == format_pairing_code(raw)
+
+
 @pytest.mark.parametrize(
     "entry, error",
     [
