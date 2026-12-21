@@ -123,13 +123,17 @@ def run(root, url):
             db.close()
         peers.append(peer)
     a, b, c = peers
-    # The second computer already syncs this collection. The third will
-    # arrive after setup, so exercise both incremental and full downloads.
+    # The second computer can sync on open while the words are being copied.
+    # Creating the pairing setting too early can lose it to that newer sync.
+    # The third computer arrives later and needs a full download.
     sync(a)
-    sync(b)
-    code = a.create()
+    code = a.new_code()
     assert len(code.split()) == 6
+    assert not a.state.exists() and a.pairing_seed(create=False) is None
+    sync(b)
+    assert a.create(invitation=code) == code
     sync(a)
+    assert a.pairing_code() == code
     sync(b)
     b.join(code)
     assert b.inspect().heads[0].cash == 100

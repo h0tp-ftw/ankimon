@@ -86,7 +86,7 @@ class JoinDialog(QDialog):
         self.switch.setAutoDefault(False)
         self.switch.clicked.connect(lambda: self._mode(self.legacy.isHidden()))
         self.join = buttons.addButton(QDialogButtonBox.StandardButton.Ok)
-        self.join.setText("Join")
+        self.join.setText("Apply code")
         buttons.addButton(QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -135,7 +135,10 @@ class JoinDialog(QDialog):
         return " ".join(entry.text().strip().lower() for entry in self.words.entries)
 
     def _check(self):
-        message = "Sync Anki and wait for media to finish before joining."
+        message = (
+            "Wait for the first computer to finish syncing, then click Apply code. "
+            "Anki will sync this computer automatically."
+        )
         code = self.code()
         complete = bool(code)
         if self.legacy.isHidden():

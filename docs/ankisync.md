@@ -11,30 +11,30 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
 
 ## Pair computers
 
-1. On the computer with the game you want to share, open
-   **Ankimon → Saves & Backups → AnkiSync…** and select
-   **Start with this computer’s save**. Use **Copy code** or write down the
-   six words in order. **Show pairing code** lets you see them again.
-2. Choose **Sync now**. Wait for media sync to finish, then quit Anki on
-   this computer. If you choose **Sync later**, run Anki’s **Sync** yourself
-   before switching computers.
-3. On the second computer, run **Sync** and wait for media to finish. Open
-   **AnkiSync… → Join using a pairing code**. Type one word in each numbered
-   box. Use **Tab** to move forward or **Shift+Tab** to go back. You can
-   also paste the whole code into any box. Choose **Join**. This never
-   publishes the second computer’s starter.
-4. Review the trainer, balance, Pokémon and badges. Choose the incoming game,
-   confirm and fully quit and reopen Anki. Switching profiles or reloading
-   the add-on will leave the change pending.
+Open **Ankimon → Saves & Backups → AnkiSync…** on both computers.
 
-Use **Join** for each additional computer. Starting a new game link on each
-computer creates separate groups. Normal and developer saves pair separately.
+1. **Copy the words.** On the first computer, choose **Start with this
+   computer’s save**. On the other computer, choose **Join using a pairing
+   code**. Enter one word per box, using **Tab** and **Shift+Tab** to move
+   between them. You can also use **Copy code** and paste all six words into
+   any box. Leave both windows open. Don’t sync or apply the code yet.
+2. **Click Sync now on the first computer.** Wait for media sync to finish,
+   then quit Anki there.
+3. **Click Apply code on the other computer.** Anki syncs this computer
+   automatically. When the comparison opens, check the trainer, balance,
+   Pokémon and badges. Select the incoming game, confirm, then fully quit
+   and reopen Anki to load it.
+
+Closing the first window before clicking **Sync now** discards the unused
+code. Once paired, use **Show pairing code** to add another computer.
+Starting a separate link on each computer creates separate groups. Normal
+and developer saves pair separately.
 
 ![Set up a new AnkiSync pairing or join an existing game](screenshots/ankisync/pair-computers.png)
 
-![The first computer shows a six-word example and offers Sync now or Sync later](screenshots/ankisync/pairing-example.png)
+![The first computer shows the three steps, six example words and Sync now](screenshots/ankisync/pairing-example.png)
 
-![The second computer has six matching numbered boxes](screenshots/ankisync/join-pairing-code.png)
+![The second computer has six numbered boxes and an Apply code button](screenshots/ankisync/join-pairing-code.png)
 
 Use the words from your own computer. The example above uses a public test
 code. Keep your own code out of screenshots and support requests.
@@ -211,9 +211,10 @@ overlaps that snapshot, AnkiSync skips it and asks for a fresh sync.
 A new invitation uses six words from the
 [BIP-39 English word list](https://github.com/trezor/python-mnemonic/blob/master/src/mnemonic/wordlist/english.txt).
 This six-word format is specific to Ankimon. It carries a random invitation
-ID and a short typo check. The first computer creates a separate 32-byte
+ID and a short typo check. Clicking **Sync now** creates a separate 32-byte
 random value in the synced collection setting `ankimon.pairing.v1` if it is
-absent. Joining only reads that setting. Both computers use HMAC-SHA256 to
+absent. **Apply code** waits for collection and media sync before reading
+that setting and checking the incoming save. Both computers use HMAC-SHA256 to
 derive the 128-bit pairing key from these two inputs. A paired computer keeps
 its key locally, so subsequent transfers need no collection setting lookup.
 The original 12-word and hexadecimal codes still represent standalone keys.

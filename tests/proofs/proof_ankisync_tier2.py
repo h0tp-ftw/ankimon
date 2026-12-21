@@ -16,6 +16,7 @@ def run_proof():
         QDialogButtonBox,
         QLabel,
         QListWidget,
+        QPushButton,
         QVBoxLayout,
         QWidget,
     )
@@ -93,16 +94,26 @@ def run_proof():
             assert all(entry.isReadOnly() for entry in grid.entries)
             box = dialog.findChild(QDialogButtonBox)
             standard = QDialogButtonBox.StandardButton
-            cancel = box.button(standard.Cancel if first else standard.Close)
-            assert cancel.isDefault()
-            if first:
-                assert cancel.text() == "Sync later"
-                assert box.button(standard.Ok).text() == "Sync now"
-            copy = next(b for b in box.buttons() if b.text() == "Copy code")
-            QTest.mouseClick(copy, Qt.MouseButton.LeftButton)
+            sync = box.button(standard.Ok)
+            assert box.buttons() == [sync]
+            assert sync.text() == "Sync now" and sync.isDefault()
+            copy = next(
+                b for b in dialog.findChildren(QPushButton) if b.text() == "Copy code"
+            )
+            if key == Qt.Key.Key_Return:
+                QTest.keyClick(sync, Qt.Key.Key_Tab)
+                assert copy.hasFocus()
+                QTest.keyClick(copy, Qt.Key.Key_Return)
+                QTest.keyClick(copy, Qt.Key.Key_Tab)
+                assert sync.hasFocus()
+            else:
+                QTest.mouseClick(copy, Qt.MouseButton.LeftButton)
             clipboard.return_value.setText.assert_called_once_with(code)
             assert dialog.isVisible()
-            QTest.keyClick(dialog, Qt.Key.Key_Return)
+            if key is None:
+                QTest.mouseClick(sync, Qt.MouseButton.LeftButton)
+            else:
+                QTest.keyClick(dialog, key)
             assert not dialog.isVisible()
         except Exception as exc:
             errors.append(exc)
@@ -113,6 +124,8 @@ def run_proof():
         try:
             fields = dialog.words.entries
             assert len(fields) == 6 and fields[0].hasFocus()
+            assert dialog.join.text() == "Apply code"
+            assert "first computer" in dialog.feedback.text()
             assert not dialog.join.isEnabled()
             if action == "type":
                 for index, word in enumerate(code.split()):
@@ -197,16 +210,15 @@ def run_proof():
                     raise errors[0]
                 assert selected == (len(choices) - 1 if key is None else None)
                 driver.env.app.processEvents()
-        for first in (True, False):
+        for key in (Qt.Key.Key_Escape, Qt.Key.Key_Return, None):
             with patch.object(QApplication, "clipboard") as clipboard:
                 QTimer.singleShot(10, copy_code)
-                options = ["Sync now"] if first else []
                 selected = presenter.choose_sync(
-                    "Pairing code", sample, options, pairing_code=code
+                    "Pair your computers", sample, ["Sync now"], pairing_code=code
                 )
                 if errors:
                     raise errors[0]
-                assert selected is None
+                assert selected == (None if key == Qt.Key.Key_Escape else 0)
 
     # Lay out the native warning alongside a real Qt card and answer row.
     mw = driver.aqt.mw

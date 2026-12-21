@@ -100,6 +100,8 @@ class SaveSync:
         self.paired_targets = set()
         self.out_of_sync_targets = set()
         self.pairing = None
+        self._pending_join = None
+        self._join_media_started = False
         self.mobile_ready = None
         self.mobile_compare = None
         self.mobile_wait = "Finish syncing in Anki before resolving mobile reviews."
@@ -320,6 +322,8 @@ class SaveSync:
     def media_changed(self, running):
         self.mobile_wait = "Wait for Anki to finish syncing the game."
         self.scan_number += 1
+        if running and self._pending_join is not None:
+            self._join_media_started = True
         if running and not self.closing and self.mobile_ready:
             services.ui.refresh_mobile()
         elif not running:
@@ -330,6 +334,8 @@ class SaveSync:
         # but don't show choices or mutate the ledger during shutdown.
         self.closing = True
         self.scan_number += 1
+        self._pending_join = None
+        self.pairing = None
         for target in tuple(self.out_of_sync_targets):
             self._set_out_of_sync(target, False)
 
@@ -418,6 +424,11 @@ class SaveSync:
     def menu(self):
         ui = services.ui
         try:
+            if self.pairing is not None:
+                ui.sync_notice(
+                    "AnkiSync is pairing this computer. Wait for it to finish."
+                )
+                return
             if self.active():
                 automatic = automatic_enabled(services.db.db_path)
                 index = ui.choose_sync(
@@ -445,7 +456,7 @@ class SaveSync:
                     self._run(
                         store,
                         lambda _: store.pairing_code(),
-                        self._show_code,
+                        lambda code: self._show_code(store, code),
                         manual=True,
                         read_only=True,
                         uses_collection=True,
@@ -497,65 +508,122 @@ class SaveSync:
                 ["Start with this computer’s save", "Join using a pairing code"],
             )
             if index == 0:
-                self._run(
-                    store,
-                    lambda _: store.create(),
-                    lambda code: self._first_sync(store, code),
-                    manual=True,
-                    pairing=True,
-                )
+                self._show_code(store, store.new_code(), create=True)
             elif index == 1:
                 code = ui.enter_sync_code()
                 if code:
-                    self._run(
-                        store,
-                        lambda _: store.join(code),
-                        lambda _: self.scan(manual=True, joining=True),
-                        manual=True,
-                        pairing=True,
-                    )
+                    self._sync_for_pairing(store, code)
         except Exception as exc:
             self._error(exc, True)
 
-    def _first_sync(self, store, code):
-        ui = services.ui
-        action = ui.choose_sync(
-            "Sync this computer first",
-            "Copy these six words and keep them private.\n\n"
-            "1. Choose Sync now. Wait for media sync to finish, then quit Anki.\n"
-            "2. On the other computer, sync Anki and wait for media to finish. "
-            "Open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code.",
+    def _show_code(self, store, code, *, create=False):
+        enter = (
+            "Choose Older code and enter the 12 words."
+            if len(code.split()) == 12
+            else "Copy the six words into the numbered boxes."
+        )
+        action = services.ui.choose_sync(
+            "Pair your computers",
+            "1. On the other computer, open AnkiSync → Join using a pairing code. "
+            f"{enter} Don’t sync or apply the code yet.\n\n"
+            "2. Click Sync now on this computer. Wait for media sync to finish, then quit Anki here.\n\n"
+            "3. On the other computer, click Apply code.",
             ["Sync now"],
             pairing_code=code,
         )
         if action != 0 or self.closing or self.mw.col is None:
             return
-        # The modal can run a nested event loop. Check the original profile
-        # again before invoking the same action as Anki's Sync button.
+        if create:
+            # The other desktop may sync on open while the words are copied.
+            # Only write the collection setting when the sender is ready.
+            self._check_pairing_profile(store)
+            self._run(
+                store,
+                lambda _: store.create(invitation=code),
+                lambda _: self._sync_for_pairing(store),
+                manual=True,
+                pairing=True,
+            )
+        else:
+            self._sync_for_pairing(store)
+
+    def _check_pairing_profile(self, store):
+        # A modal dialog or sync can run a nested event loop.
         store.guard(lambda: None)
         _check_profile(self.mw, self.mw.pm.profile)
         if _account(self.mw.pm.profile) != store.account:
             raise RuntimeError("Sync account changed. Please check again.")
-        if self.mw.media_syncer.is_syncing():
-            ui.warn(
-                "Anki is already syncing media. Wait for it to finish, then run Sync again before quitting Anki."
-            )
-            return
-        self.mw.on_sync_button_clicked()
 
-    def _show_code(self, code):
-        instructions = (
-            "Choose Older code and enter all 12 words."
-            if len(code.split()) == 12
-            else "Enter all six words in order."
-        )
-        services.ui.choose_sync(
-            "AnkiSync pairing code",
-            "Sync Anki on both computers and wait for media to finish. On the other one, open Ankimon → Saves & Backups → AnkiSync… → Join using a pairing code. "
-            f"{instructions} Keep this code private.\n\n"
-            "For automatic transfers, enable Anki’s sync on open and close on both computers.",
-            pairing_code=code,
-        )
+    def _after_media(self, store, action):
+        """Reserve the pairing while Anki finishes media, then leave its hook stack."""
+        self.pairing = store.target
+
+        def ready():
+            self.pairing = None
+            if self.closing or self.mw.col is None or services._save_sync is not self:
+                return
+            try:
+                self._check_pairing_profile(store)
+                if self.mw.media_syncer.is_syncing():
+                    raise RuntimeError("Wait for media sync to finish and try again.")
+                action()
+            except Exception as exc:
+                self._error(exc, True)
+
+        try:
+            self.mw.media_syncer.show_diag_until_finished(
+                lambda: call_when_anki_idle(ready, "AnkiSync pairing")
+            )
+        except Exception as exc:
+            self.pairing = None
+            self._defer_error(exc)
+
+    def _sync_for_pairing(self, store, code=None):
+        """Sync now sends the game. Apply code fetches it before attempting to join."""
+        if self.closing or self.mw.col is None:
+            return
+        self._check_pairing_profile(store)
+        if self.pairing is not None:
+            raise RuntimeError("A pairing is already in progress.")
+        if self.mw.media_syncer.is_syncing():
+            # A click during another transfer would only open the sync log.
+            self._after_media(store, lambda: self._sync_for_pairing(store, code))
+            return
+        if code:
+            # Hold mobile payouts until we know which game to use. Arm the
+            # request before Anki starts media synchronously on 2.1.66.
+            self.pairing = store.target
+            self._pending_join = (store, code)
+            self._join_media_started = False
+        try:
+            self.mw.on_sync_button_clicked()
+        except Exception:
+            self._pending_join = None
+            self.pairing = None
+            raise
+
+    def _collection_finished(self):
+        if self._pending_join is None:
+            return
+        store, code = self._pending_join
+        self._pending_join = None
+
+        def join():
+            # Collection completion also fires on cancellation or failure.
+            # Never use a cached save if this sync did not start media.
+            if not self._join_media_started:
+                raise RuntimeError("Anki didn’t finish syncing. Try Apply code again.")
+            self._run(
+                store,
+                lambda _: store.join(code),
+                lambda _: self.scan(manual=True, joining=True),
+                manual=True,
+                pairing=True,
+            )
+
+        # 2.1.66 can finish media before collection sync. Newer versions
+        # normally finish it afterwards. Anki calls back immediately if idle.
+        self._after_media(store, join)
 
     def _compare(self, store, view, manual, history, *, joining=False):
         number = self.scan_number
@@ -704,6 +772,7 @@ def register_save_sync(mw, hooks, manager):
     session = SaveSync(mw, manager)
     session.hooks = (
         (hooks.media_sync_did_start_or_stop, session.media_changed),
+        (hooks.sync_did_finish, session._collection_finished),
         _publication_hook(mw, hooks, session.before_sync),
         (hooks.profile_will_close, session.close),
     )

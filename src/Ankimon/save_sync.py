@@ -618,19 +618,26 @@ class SyncStore:
             seed = self.pairing_seed(create=create)
             if seed is None:
                 raise ValueError(
-                    "This collection has no AnkiSync pairing data yet. Sync the first "
-                    "computer, then sync this one and try again."
+                    "This collection has no AnkiSync pairing data yet. Wait for Sync now "
+                    "to finish on the first computer, then try Apply code again."
                 )
             state["invitation"] = code
             state["code"] = invitation_key(seed, code)
         self._key(state["code"])
         return state
 
-    def create(self):
+    @staticmethod
+    def new_code():
+        """Preview six words without pairing the game or changing Anki."""
+        return format_pairing_code(secrets.token_hex(8))
+
+    def create(self, *, invitation=None):
         """Start a new independent line. Joining never calls this."""
         self._check_unpaired()
-        code = secrets.token_hex(8)
-        display = format_pairing_code(code)
+        display = self.new_code() if invitation is None else invitation
+        code = parse_pairing_code(display)
+        if len(code) != 16:
+            raise ValueError("A new pairing requires six words.")
         snapshot = self._snapshot()
         state = self._new_pairing(code, create=True)
         self._send(state, *snapshot, [])

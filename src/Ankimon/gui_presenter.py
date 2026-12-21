@@ -190,16 +190,19 @@ class QtPresenter:
     def choose_sync(
         self, title, message, options=(), *, pairing_code=None, conflict=False
     ):
-        """Keep player names plain text and make Cancel the default."""
+        """Keep player names plain text and default save decisions to Cancel."""
         from aqt.qt import (
             QApplication,
             QDialogButtonBox,
+            QHBoxLayout,
             QIcon,
             QLabel,
             QListWidget,
+            QPushButton,
             Qt,
             QVBoxLayout,
         )
+
         from .pyobj.ankiweb_pairing import PairingWords
         from .resources import icon_path
 
@@ -223,7 +226,26 @@ class QtPresenter:
         font.setBold(True)
         font.setPointSizeF(body.pointSizeF() + 3)
         heading.setFont(font)
-        layout.addWidget(heading)
+        if pairing_code:
+            # Keep Copy by the heading. A flat button handles Return and
+            # Space while focused without activating the dialog's Sync now.
+            header = QHBoxLayout()
+            header.addWidget(heading, 1)
+            copy = QPushButton("Copy code")
+            copy.setFlat(True)
+            copy.setAutoDefault(True)
+            copy.setCursor(Qt.CursorShape.PointingHandCursor)
+            copy.setStyleSheet("color: palette(link); text-decoration: underline;")
+
+            def copy_code():
+                QApplication.clipboard().setText(pairing_code)
+                copy.setText("Copied")
+
+            copy.clicked.connect(copy_code)
+            header.addWidget(copy)
+            layout.addLayout(header)
+        else:
+            layout.addWidget(heading)
         label = QLabel()
         label.setFont(body)
         label.setTextFormat(Qt.TextFormat.PlainText)
@@ -247,16 +269,6 @@ class QtPresenter:
                 words.setFont(font)
                 words.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout.addWidget(words)
-            copy = buttons.addButton(
-                "Copy code", QDialogButtonBox.ButtonRole.ActionRole
-            )
-            copy.setAutoDefault(False)
-
-            def copy_code():
-                QApplication.clipboard().setText(pairing_code)
-                copy.setText("Copied")
-
-            copy.clicked.connect(copy_code)
         actions = None
         if options:
             proceed = buttons.addButton(standard.Ok)
@@ -292,13 +304,14 @@ class QtPresenter:
                     lambda: proceed.setEnabled(bool(actions.selectedItems()))
                 )
             buttons.accepted.connect(dialog.accept)
-        cancel = buttons.addButton(standard.Cancel if options else standard.Close)
         if pairing_code and options:
-            cancel.setText("Sync later")
+            default = proceed
+        else:
+            default = buttons.addButton(standard.Cancel if options else standard.Close)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
-        cancel.setDefault(True)
-        cancel.setFocus()
+        default.setDefault(True)
+        default.setFocus()
         if actions is not None:
             # Measure wrapped rows at the final width. On short screens keep
             # the warning and buttons in view and scroll only the save list.
