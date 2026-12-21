@@ -27,6 +27,7 @@ import os
 import sys
 import importlib
 import traceback
+import types
 import pytest
 from unittest.mock import MagicMock
 
@@ -90,7 +91,6 @@ PRE_STUB_MODULES = {
     "Ankimon.pyobj.backup_files",  # touches the filesystem
     "Ankimon.pyobj.migration_dialog",  # shows blocking Qt dialogs
     "Ankimon.functions.rate_addon_functions",  # reads rate_this.json on import
-    "Ankimon.poke_engine_hooks",  # C extension bridge
     "Ankimon.pyobj.tip_of_the_day",  # from aqt.qt import * at class level
 }
 
@@ -289,6 +289,51 @@ def test_ankimon_submodule_integrity(qapp):
         _prev_stubs[mod_name] = sys.modules.get(mod_name)
         sys.modules[mod_name] = MagicMock()
 
+    # battle_loop imports the ability child by its qualified module name; a plain
+    # MagicMock bridge cannot satisfy that package import.
+    bridge_module_names = (
+        "Ankimon.poke_engine_hooks",
+        "Ankimon.poke_engine_hooks.patches",
+        "Ankimon.poke_engine_hooks.patches.abilities",
+    )
+    _prev_bridge_stubs = {
+        mod_name: sys.modules.get(mod_name) for mod_name in bridge_module_names
+    }
+
+    bridge = types.ModuleType("Ankimon.poke_engine_hooks")
+    bridge.__package__ = bridge.__name__
+    bridge.__path__ = []
+    bridge.BattleItemMatch = type("BattleItemMatch", (), {})
+    for name in (
+        "COMPANION_SWITCH",
+        "battle_item_matchups",
+        "clear_active_pokemon_status",
+        "round_interrupts_status_rest",
+        "locked_in_moves",
+        "pending_two_turn_moves",
+        "sample_me_first_copy_source",
+        "simulate_battle_with_poke_engine",
+        "switch_out_ability",
+        "sync_active_pokemon_hp",
+        "sync_active_pokemon_item",
+        "sync_active_pokemon_stats",
+        "prepare_battle_state",
+        "is_engine_move",
+        "review_blocks_ohko",
+    ):
+        setattr(bridge, name, MagicMock())
+    patches = types.ModuleType("Ankimon.poke_engine_hooks.patches")
+    patches.__package__ = patches.__name__
+    patches.__path__ = []
+    abilities = types.ModuleType("Ankimon.poke_engine_hooks.patches.abilities")
+    abilities.__package__ = abilities.__name__
+    abilities.traps_player = MagicMock(return_value=False)
+    bridge.patches = patches
+    patches.abilities = abilities
+    sys.modules[bridge.__name__] = bridge
+    sys.modules[patches.__name__] = patches
+    sys.modules[abilities.__name__] = abilities
+
     errors = []
     checked = 0
 
@@ -317,6 +362,11 @@ def test_ankimon_submodule_integrity(qapp):
         for mod_name, _prev in _prev_stubs.items():
             if _prev is not None:
                 sys.modules[mod_name] = _prev
+        for mod_name, _prev in _prev_bridge_stubs.items():
+            if _prev is not None:
+                sys.modules[mod_name] = _prev
+            else:
+                sys.modules.pop(mod_name, None)
 
     if errors:
         divider = "\n" + "-" * 60 + "\n"

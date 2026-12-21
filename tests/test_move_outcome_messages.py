@@ -23,6 +23,8 @@ from unittest.mock import MagicMock
 import pytest
 
 _src = Path(__file__).parent.parent / "src"
+_HOOK_PACKAGE = "Ankimon._isolated_poke_engine_hooks"
+_HOOK_PATH = _src / "Ankimon" / "poke_engine_hooks"
 
 
 def _ensure_pkg(name):
@@ -50,31 +52,79 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
         del sys.modules[_name]
 
-from Ankimon.poke_engine import constants, instruction_generator
+from Ankimon.poke_engine import (
+    constants,
+    damage_calculator,
+    find_state_instructions,
+    instruction_generator,
+)
 from Ankimon.poke_engine.battle import Pokemon as StatePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.objects import TransposeInstruction
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
-from Ankimon.poke_engine_hooks import move_tracking as hook
+from Ankimon.poke_engine.special_effects.moves import modify_move
 
 def _load_hook():
-    """Return the module that owns move outcome markers."""
+    """Load outcome tracking without running the full patch registry."""
+    package = types.ModuleType(_HOOK_PACKAGE)
+    package.__path__ = [str(_HOOK_PATH)]
+    package.__package__ = _HOOK_PACKAGE
+    sys.modules[_HOOK_PACKAGE] = package
+    hook = importlib.import_module(f"{_HOOK_PACKAGE}.move_tracking")
+    moves = importlib.import_module(f"{_HOOK_PACKAGE}.patches.moves")
+    moves._install_ohko_reversal_flail_logic()
+    mechanics = importlib.import_module(f"{_HOOK_PACKAGE}.ankimon_mechanics")
+    mechanics._install_damage_mechanics()
     return hook
 
 
 @pytest.fixture(scope="module", autouse=True)
 def _installed():
-    """Install the patches for this module only, then put the engine back."""
+    """Install only outcome-related patches in isolation and restore engine state."""
     global hook
+    prefix = _HOOK_PACKAGE + "."
+    previous_modules = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == _HOOK_PACKAGE or name.startswith(prefix)
+    }
+    for name in previous_modules:
+        sys.modules.pop(name, None)
     previous_damage_fn = instruction_generator.get_instructions_from_damage
     previous_calc_type = ShowdownConfig.damage_calc_type
-    ShowdownConfig.damage_calc_type = "average"
-    hook = _load_hook()
-    yield hook
-    instruction_generator.get_instructions_from_damage = previous_damage_fn
-    ShowdownConfig.damage_calc_type = previous_calc_type
+    patched_attributes = (
+        (instruction_generator, "can_be_volatile_statused"),
+        (instruction_generator, "get_end_of_turn_instructions"),
+        (
+            instruction_generator,
+            "get_instructions_from_statuses_that_freeze_the_state",
+        ),
+        (damage_calculator, "_calculate_damage"),
+        (damage_calculator, "calculate_futuresight_damage"),
+        (find_state_instructions, "update_attacking_move"),
+        (find_state_instructions, "_calculate_damage"),
+    )
+    previous_attributes = [
+        (module, name, getattr(module, name)) for module, name in patched_attributes
+    ]
+    previous_move_lookup = dict(modify_move.move_lookup)
+    try:
+        ShowdownConfig.damage_calc_type = "average"
+        hook = _load_hook()
+        yield hook
+    finally:
+        instruction_generator.get_instructions_from_damage = previous_damage_fn
+        ShowdownConfig.damage_calc_type = previous_calc_type
+        for module, name, value in previous_attributes:
+            setattr(module, name, value)
+        modify_move.move_lookup.clear()
+        modify_move.move_lookup.update(previous_move_lookup)
+        for name in tuple(sys.modules):
+            if name == _HOOK_PACKAGE or name.startswith(prefix):
+                sys.modules.pop(name, None)
+        sys.modules.update(previous_modules)
 
 
 def _side(species, level=50):

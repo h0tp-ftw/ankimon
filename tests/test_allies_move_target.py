@@ -3,14 +3,14 @@
 Howl, Life Dew, Jungle Healing and Lunar Blessing carry Showdown's doubles target
 ``allies``. poke_engine's ``constants.MOVE_TARGET_SELF`` never listed it, so
 ``find_state_instructions`` resolved Howl's boost to the *defender* -- answering a
-card with Howl raised the WILD Pokemon's Attack. ``_patch_engine_constants`` in
-``poke_engine_hooks`` appends ``allies`` to that list at import.
+card with Howl raised the WILD Pokemon's Attack. The hook registry applies
+``_patch_engine_constants`` to add ``allies`` to that list.
 
-The patch runs inside a bare ``except Exception: pass``, so a regression here would
+The patch runs inside the compatibility-patch registry, so a regression here would
 be silent in production; these checks are what make it loud. Covered:
-  * the constant is patched by the mere act of importing the hooks module,
+  * the patch adds ``allies`` to the self-target constant,
   * Howl's boost instruction lands on ``user``, end to end through the engine,
-  * the append is idempotent (module reload must not duplicate the entry),
+  * the append is idempotent when the registry applies it again,
   * the three ``allies`` healing moves are untouched -- they key on ``heal_target``,
     not on this list, and already recovered the attacker.
 """
@@ -20,7 +20,11 @@ import sys
 import types
 from collections import defaultdict
 
+import pytest
+
 _src = __import__("pathlib").Path(__file__).parent.parent / "src"
+_HOOK_PACKAGE = "Ankimon._isolated_poke_engine_hooks"
+_HOOK_PATH = _src / "Ankimon" / "poke_engine_hooks"
 
 
 def _ensure_pkg(name):
@@ -55,10 +59,40 @@ from Ankimon.poke_engine.find_state_instructions import get_all_state_instructio
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
 def _load_hook():
-    """Load the module that owns form-aware engine lookups and target constants."""
-    return importlib.import_module("Ankimon.poke_engine_hooks.pokemon_conversion")
+    """Load conversion helpers without importing the patch-installing facade."""
+    package = types.ModuleType(_HOOK_PACKAGE)
+    package.__path__ = [str(_HOOK_PATH)]
+    package.__package__ = _HOOK_PACKAGE
+    sys.modules[_HOOK_PACKAGE] = package
+    return importlib.import_module(f"{_HOOK_PACKAGE}.pokemon_conversion")
 
-hook = _load_hook()
+hook = None
+
+
+@pytest.fixture(autouse=True)
+def _install_and_restore_move_target_patch():
+    global hook
+    prefix = _HOOK_PACKAGE + "."
+    previous_modules = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == _HOOK_PACKAGE or name.startswith(prefix)
+    }
+    for name in previous_modules:
+        sys.modules.pop(name, None)
+    previous_targets = list(constants.MOVE_TARGET_SELF)
+    previous_calc_type = ShowdownConfig.damage_calc_type
+    try:
+        hook = _load_hook()
+        hook._patch_engine_constants()
+        yield
+    finally:
+        constants.MOVE_TARGET_SELF[:] = previous_targets
+        ShowdownConfig.damage_calc_type = previous_calc_type
+        for name in tuple(sys.modules):
+            if name == _HOOK_PACKAGE or name.startswith(prefix):
+                sys.modules.pop(name, None)
+        sys.modules.update(previous_modules)
 
 
 def _state():
@@ -99,9 +133,7 @@ def _instructions(move):
     ]
 
 
-def test_allies_is_a_self_target_after_import():
-    # Importing the hooks module is the only thing that applies this; nothing else
-    # in the add-on touches MOVE_TARGET_SELF.
+def test_allies_is_a_self_target_after_patch_installation():
     assert callable(hook._patch_engine_constants)
     assert "allies" in constants.MOVE_TARGET_SELF
 
@@ -113,7 +145,7 @@ def test_howl_boosts_the_user_not_the_opponent():
 
 
 def test_patch_is_idempotent_across_reload():
-    _load_hook()
+    hook._patch_engine_constants()
     assert constants.MOVE_TARGET_SELF.count("allies") == 1
 
 
