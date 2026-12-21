@@ -3,7 +3,7 @@ Patch weather and status behavior in the battle engine.
 This module keeps field conditions (weather) and condition-based abilities working for Ankimon.
 """
 
-from ...poke_engine import constants
+from ...poke_engine import constants, instruction_generator
 
 
 def _leaf_guard_protects(weather, holder, opponent, *, opposing_move=False):

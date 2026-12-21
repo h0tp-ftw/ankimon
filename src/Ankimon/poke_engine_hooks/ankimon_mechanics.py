@@ -12,7 +12,9 @@ from typing import NamedTuple
 from ..poke_engine import constants, instruction_generator
 from ..poke_engine.damage_calculator import type_effectiveness_modifier
 from ..poke_engine.helpers import normalize_name
+from ..poke_engine.data import pokedex as _engine_pokedex
 from ..functions import ramping_moves
+from .pokemon_conversion import is_engine_move
 
 _ME_FIRST_BOOST_KEY = "_ankimon_mefirst_boost"
 ME_FIRST = "mefirst"
@@ -57,7 +59,7 @@ def _preview_combatant(pokemon):
 
 def _item_preview_moves(state, names):
     """Resolve damaging moves once, including type changes and ability blocks."""
-    from .smart_move_selection import SELF_KO_MOVES, _resolved_move
+    from ..functions.smart_move_selection import SELF_KO_MOVES, _resolved_move
     from ..poke_engine.damage_calculator import type_effectiveness_modifier
 
     forced = state.user.active.forced_move() or ramping_moves.rolling_move(
@@ -87,7 +89,7 @@ def _battle_item_attacks(state, moves, candidates, matches):
     from ..poke_engine.special_effects.items.modify_attack_being_used import (
         item_modify_attack_being_used,
     )
-    from .smart_move_selection import _resolved_move
+    from ..functions.smart_move_selection import _resolved_move
 
     player, foe = state.user.active, state.opponent.active
     held = player.item
@@ -166,7 +168,7 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
 def battle_item_matchups(main, enemy, items, *, live_state=None, reset=1):
     """Preview the current matchup on a private copy. Never roll or play a turn."""
     from ..poke_engine.find_state_instructions import user_moves_first
-    from .smart_move_selection import _build_state
+    from ..functions.smart_move_selection import _build_state
 
     if not items or not enemy or min(main.current_hp, enemy.hp) <= 0:
         return {}

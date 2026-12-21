@@ -9,6 +9,11 @@ from ...poke_engine import constants
 from ...poke_engine import instruction_generator
 from ..ankimon_mechanics import _ON_HIT_BOOSTS_KEY, _ON_HIT_ITEM_KEY
 
+_STAT_STAGE_ABILITIES = frozenset({"contrary"})
+_STAGE_MULTIPLIER_ABILITIES = {"simple": 2}
+_ITEM_DISABLING_ABILITIES = frozenset({"klutz"})
+_ON_HIT_ITEM_VERSION = 2
+
 
 def _effective_boost(active, stat, stages):
     """The stage change the engine's boost generator would actually emit.

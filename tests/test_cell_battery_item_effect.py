@@ -34,14 +34,12 @@ swallows the exception and merely logs, so a regression here would be silent in
 production. These checks are what make it loud.
 """
 
-import importlib.util
 import importlib
 import math
 import sys
 import types
 from collections import defaultdict
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -83,12 +81,6 @@ from Ankimon.poke_engine.special_effects.items import modify_attack_against
 from Ankimon.poke_engine_hooks.patches import damage as _damage_patch
 from Ankimon.poke_engine_hooks.patches import items as _items_patch
 
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import and
-# undone afterwards -- leaving MagicMocks under "Ankimon.*" changes what later test
-# modules see at COLLECTION time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
-
 hook = None
 
 
@@ -103,27 +95,6 @@ def _load_hook():
             _damage_patch._original_get_instructions_from_damage
         ),
     )
-
-    """Import the hooks module fresh from its file; importing installs the patches."""
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.poke_engine_hooks", _HOOK_PATH
-    )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
-
 
 @pytest.fixture(scope="module", autouse=True)
 def _installed():

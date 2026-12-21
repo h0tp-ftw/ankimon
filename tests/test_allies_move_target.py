@@ -15,11 +15,10 @@ be silent in production; these checks are what make it loud. Covered:
     not on this list, and already recovered the attacker.
 """
 
-import importlib.util
+import importlib
 import sys
 import types
 from collections import defaultdict
-from unittest.mock import MagicMock
 
 _src = __import__("pathlib").Path(__file__).parent.parent / "src"
 
@@ -49,60 +48,15 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
         del sys.modules[_name]
 
-from Ankimon.poke_engine import constants, instruction_generator
+from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.battle import Pokemon as StatePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "poke_engine_hooks.py"
-
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import.
-# Those stubs are UNDONE afterwards: this file sorts early in the tests/ directory, and
-# leaving MagicMocks under "Ankimon.*" changes what later modules see at COLLECTION
-# time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
-
-
 def _load_hook():
+    """Load the module that owns the engine's move-target constants patch."""
     return importlib.import_module("Ankimon.poke_engine_hooks.patches.forms")
-
-    """Import the hooks module fresh from its file; importing applies the patch.
-
-    Restores every ``sys.modules`` entry it stubbed, so importing this test module
-    leaves the module table as it found it. The objects the tests assert on (the
-    engine's ``constants`` list, the hook module itself) are held by reference and
-    stay valid regardless.
-
-    Also unwinds the unrelated F37 damage-multiplier monkeypatch that the same import
-    installs. That one is guarded by a "already wrapped" flag on the engine function,
-    so leaving it in place would make a later import of the hooks module skip the
-    wrap -- and skip defining ``_original_get_instructions_from_damage``, which
-    test_review_based_damage_multiplier asserts on. Only the MOVE_TARGET_SELF append
-    under test here is meant to survive this import.
-    """
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.poke_engine_hooks", _HOOK_PATH
-    )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    pristine_damage_fn = instruction_generator.get_instructions_from_damage
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        instruction_generator.get_instructions_from_damage = pristine_damage_fn
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
-
 
 hook = _load_hook()
 
