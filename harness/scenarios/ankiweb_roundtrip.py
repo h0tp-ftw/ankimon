@@ -72,11 +72,16 @@ def run(root, url):
             auth = col.sync_login("test", "temporary", url)
             auth.endpoint = url
             current = hasattr(col, "full_upload_or_download")
-            result = (
-                col.sync_collection(auth, False)
-                if current
-                else col.sync_collection(auth)
-            )
+            if current:
+                result = col.sync_collection(auth, False)
+            else:
+                # Match aqt.sync on 2.1.66. That version keeps a transaction
+                # open while studying and releases it around collection sync.
+                col.save(trx=False)
+                try:
+                    result = col.sync_collection(auth)
+                finally:
+                    col.db.begin()
             if result.required != result.NO_CHANGES:
                 col.close_for_full_sync()
                 if current:
