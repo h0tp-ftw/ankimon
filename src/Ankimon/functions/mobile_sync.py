@@ -1080,10 +1080,12 @@ def _mobile_transaction(db, *, kind=None, expected=None):
         utils.in_bulk_resolve = was_bulk
         # Deferred commits swallow per-helper commits inside `with conn:`, so a
         # reader thread can cache a pre-commit snapshot before this outer
-        # transaction commits (or rolls back). Always clear after exit.
-        clear_cache = getattr(db, "_clear_reviewer_ownership_cache", None)
-        if callable(clear_cache):
-            clear_cache()
+        # transaction commits (or rolls back). Clear once after exit if
+        # ConnectionWrapper.__exit__ did not already clear on commit.
+        if not getattr(conn, "_ownership_cache_cleared", False):
+            clear_cache = getattr(db, "_clear_reviewer_ownership_cache", None)
+            if callable(clear_cache):
+                clear_cache()
 
 
 def _balances(db):

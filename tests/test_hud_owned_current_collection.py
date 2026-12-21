@@ -794,6 +794,190 @@ class HudOwnedCurrentCollectionTests(unittest.TestCase):
         self.assertEqual(scans, [])
         self.assertFalse(self._has_owned_badge(reviewer.web))
 
+    def test_commit_then_cold_read_then_apply_does_not_drift_counts(self):
+        # Double-count scenario: save commits while cache is cold; reader populates
+        # post-commit {25: 1}; writer resumes _apply_owned_id_change.
+        self.db._clear_reviewer_ownership_cache()
+        orig_apply = self.db._apply_owned_id_change
+        triggered = {"done": False}
+
+        def intercept_apply(old_id, new_id, **kwargs):
+            if not triggered["done"]:
+                triggered["done"] = True
+                # Simulate another thread populating cold cache AFTER commit, BEFORE apply.
+                self.assertEqual(self.db.get_all_pokemon_ids(), {25})
+            return orig_apply(old_id, new_id, **kwargs)
+
+        with patch.object(self.db, "_apply_owned_id_change", side_effect=intercept_apply):
+            self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+
+        # Must NOT have double-counted 25 to 2: releasing the only copy removes 25.
+        self.assertTrue(self.db.delete_pokemon("pika-1"))
+        self.assertEqual(self.db.get_all_pokemon_ids(), set())
+
+        # Under-count scenario: 2 copies exist; delete commits while cache is cold;
+        # reader populates post-commit {25: 1}; writer resumes apply.
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-a", 25, "Pikachu")))
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-b", 25, "Pikachu")))
+        self.db._clear_reviewer_ownership_cache()
+        triggered["done"] = False
+        with patch.object(self.db, "_apply_owned_id_change", side_effect=intercept_apply):
+            self.assertTrue(self.db.delete_pokemon("pika-a"))
+        # Must NOT have dropped 25 while pika-b is still in SQLite.
+        self.assertEqual(self.db.get_all_pokemon_ids(), {25})
+
+    def test_save_replace_and_save_main_lock_before_reading_old_id(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("slot-1", 25, "Pikachu")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {25})
+
+        for label, fn in (
+            ("save_pokemon", lambda: self.db.save_pokemon(_make_pokemon("slot-1", 26, "Raichu"))),
+            ("replace_pokemon", lambda: self.db.replace_pokemon(_make_pokemon("slot-2", 27, "Sandshrew"), "slot-1")),
+            ("save_main_pokemon", lambda: self.db.save_main_pokemon(_make_pokemon("slot-2", 28, "Sandslash"))),
+        ):
+            with self.subTest(method=label):
+                conn = self.db._get_connection()
+                observed = []
+                orig_cursor = conn.cursor
+
+                def spy_cursor(*args, **kwargs):
+                    cur = orig_cursor(*args, **kwargs)
+                    orig_exec = cur.execute
+
+                    def spy_exec(sql, *ea, **ek):
+                        s = " ".join(str(sql).upper().split())
+                        if "BEGIN IMMEDIATE" in s or "WHERE 0" in s:
+                            observed.append("WRITE_LOCK")
+                        elif "SELECT" in s and "POKEDEX_ID" in s and "INDIVIDUAL_ID =" in s:
+                            observed.append("SELECT_OLD")
+                        return orig_exec(sql, *ea, **ek)
+
+                    cur.execute = spy_exec
+                    return cur
+
+                with patch.object(conn, "cursor", side_effect=spy_cursor):
+                    self.assertTrue(fn())
+                self.assertIn("SELECT_OLD", observed)
+                self.assertTrue(
+                    "WRITE_LOCK" in observed
+                    and observed.index("WRITE_LOCK") < observed.index("SELECT_OLD"),
+                    f"{label} read pokedex_id without acquiring write lock first: {observed}",
+                )
+
+    def test_raw_begin_without_disable_commit_bypasses_shared_cache(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("bulba-1", 1, "Bulbasaur")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
+
+        conn = self.db._get_connection()
+        conn.execute("BEGIN")
+        try:
+            conn.execute(
+                "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
+                ("pika-raw", self.db._obfuscate(_make_pokemon("pika-raw", 25, "Pikachu"))),
+            )
+            # Writer sees uncommitted row 25, without poisoning shared cache.
+            self.assertEqual(self.db.get_all_pokemon_ids(), {1, 25})
+            self.assertEqual(self.db._all_pokemon_ids_cache, frozenset({1}))
+        finally:
+            conn.rollback()
+        self.assertEqual(self.db.get_all_pokemon_ids(), {1})
+
+    def test_off_thread_ownership_change_marshals_full_notification_to_main_and_rechecks_state(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.reviewer_mod.mw.state = "review"
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        self.assertTrue(self._has_owned_badge(reviewer.web))
+
+        queued = []
+        fake_taskman = types.SimpleNamespace(run_on_main=lambda fn: queued.append(fn))
+        self.reviewer_mod.mw.taskman = fake_taskman
+        thread_seen = {}
+
+        def spy_invalidate():
+            thread_seen["invalidate_thread"] = threading.current_thread()
+            return orig_invalidate()
+
+        def spy_refresh():
+            thread_seen["refresh_thread"] = threading.current_thread()
+            return orig_refresh()
+
+        orig_invalidate = mgr.invalidate_hud_cache
+        orig_refresh = mgr.refresh_hud
+
+        with patch.object(
+            self.db_mod,
+            "_is_main_thread",
+            side_effect=lambda: threading.current_thread() is threading.main_thread(),
+        ), patch.object(mgr, "invalidate_hud_cache", side_effect=spy_invalidate), patch.object(
+            mgr, "refresh_hud", side_effect=spy_refresh
+        ):
+            errors = []
+
+            def worker():
+                try:
+                    self.db.delete_pokemon("pika-1")
+                except BaseException as exc:
+                    errors.append(exc)
+
+            t = threading.Thread(target=worker)
+            t.start()
+            t.join(timeout=5)
+            self.assertFalse(errors, errors)
+            # Worker thread must NOT have touched invalidate_hud_cache or refresh_hud off-thread.
+            self.assertNotIn("invalidate_thread", thread_seen)
+            self.assertNotIn("refresh_thread", thread_seen)
+            self.assertEqual(len(queued), 1)
+
+            # Leaving "review" BEFORE queued callback executes must skip refresh_hud.
+            self.reviewer_mod.mw.state = "deckBrowser"
+            queued[0]()
+            self.assertIs(thread_seen.get("invalidate_thread"), threading.main_thread())
+            self.assertNotIn("refresh_thread", thread_seen)
+
+    def test_full_clear_skips_refresh_when_enemy_ownership_unchanged_and_mobile_tx_clears_once(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.reviewer_mod.mw.state = "review"
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        self.assertTrue(self._has_owned_badge(reviewer.web))
+
+        # Unrelated full clear while Pikachu (25) stays owned must NOT refresh HUD.
+        with patch.object(mgr, "refresh_hud", wraps=mgr.refresh_hud) as refresh_spy:
+            self.db._clear_reviewer_ownership_cache()
+            refresh_spy.assert_not_called()
+
+        # Dirty _mobile_transaction exit clears once (not twice or three times).
+        with patch.object(
+            self.db, "_clear_reviewer_ownership_cache", wraps=self.db._clear_reviewer_ownership_cache
+        ) as clear_spy:
+            with self.mobile_sync_mod._mobile_transaction(self.db, kind="catch") as (
+                _conn,
+                capture,
+            ):
+                capture()
+                self.assertTrue(
+                    self.db.save_pokemon(_make_pokemon("charmander-1", 4, "Charmander"))
+                )
+            self.assertEqual(clear_spy.call_count, 1)
+
+    def test_cold_cache_delete_last_copy_repaints_active_hud(self):
+        mgr, reviewer = self._make_manager(enemy_id=25)
+        self.reviewer_mod.mw.state = "review"
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("pika-1", 25, "Pikachu")))
+        self.assertTrue(self._has_owned_badge(reviewer.web))
+        # Drop DB cache so delete_pokemon takes the cold-cache owns_pokemon_id branch.
+        self.db._reset_all_pokemon_ids_cache()
+        reviewer.web.evals.clear()
+        with patch.object(mgr, "refresh_hud", wraps=mgr.refresh_hud) as refresh_spy:
+            self.assertTrue(self.db.delete_pokemon("pika-1"))
+            refresh_spy.assert_called_once()
+        self.assertFalse(self._has_owned_badge(reviewer.web))
+
+    def test_bool_id_does_not_drift_owned_counts(self):
+        self.assertTrue(self.db.save_pokemon(_make_pokemon("bool-1", True, "Weird")))
+        self.assertEqual(self.db.get_all_pokemon_ids(), set())
+        self.assertTrue(self.db.delete_pokemon("bool-1"))
+        self.assertEqual(self.db.get_all_pokemon_ids(), set())
+
 
 if __name__ == "__main__":
     unittest.main()
