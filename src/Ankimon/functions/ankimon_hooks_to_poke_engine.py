@@ -866,6 +866,25 @@ def review_scaled_damage(damage, move, multiplier):
     return max(1, scaled) if damage > 0 else scaled
 
 
+def _review_damage_fallback(mutator, instructions):
+    """Scale opponent damage on turns the engine didn't already scale."""
+    multiplier = getattr(mutator, "review_based_damage_multiplier", None)
+    if multiplier is None or hasattr(mutator, "review_based_damage_multiplier_applied"):
+        return instructions
+    costs = getattr(mutator, "curse_costs", ())
+    result = []
+    for instr in instructions:
+        if (
+            instr[0] == constants.DAMAGE
+            and instr[1] == constants.OPPONENT
+            and not any(instr is cost for cost in costs)
+        ):
+            damage = review_scaled_damage(instr[2], {}, multiplier)
+            instr = (instr[0], instr[1], damage) + instr[3:]
+        result.append(instr)
+    return result
+
+
 def substitute_absorbs_hit(attacker, defender, move):
     """Match the pinned engine's Substitute check for a direct strike."""
     return (
@@ -1725,6 +1744,185 @@ def _install_leaf_guard_compat():
     find_state_instructions.update_attacking_move = update_attacking_move
 
 
+def _ability_after_gas(active, foe):
+    if (
+        foe.hp > 0
+        and foe.ability == "neutralizinggas"
+        and active.item != "abilityshield"
+    ):
+        return None
+    return active.ability
+
+
+def _curse_damage(mon, side, divisor):
+    return (constants.MUTATOR_DAMAGE, side, min(mon.hp, max(1, mon.maxhp // divisor)))
+
+
+def _curse_effects(mutator, attacker, defender, move):
+    user = mutator.get_side(attacker).active
+    target = mutator.get_side(defender).active
+    if move[constants.TARGET] == constants.SELF:
+        # The engine blocks *all* negative stages on these holders. Add back
+        # only Curse's self-drops left by Contrary and White Herb.
+        if (
+            user.ability in constants.IMMUNE_TO_STAT_LOWERING_ABILITIES
+            or user.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
+        ):
+            for stat, delta in move[constants.BOOSTS].items():
+                if delta < 0:
+                    current = user.get_boost_from_boost_string(stat)
+                    drop = max(delta, -constants.MAX_BOOSTS - current)
+                    if drop:
+                        yield (constants.MUTATOR_BOOST, attacker, stat, drop)
+        return
+
+    if (
+        not move[constants.ACCURACY]
+        or target.hp <= 0
+        or "curse" in target.volatile_status
+    ):
+        return
+    if target.volatile_status.intersection(
+        ("fly", "bounce", "dig", "dive", "phantomforce", "shadowforce", "skydrop")
+    ) and "noguard" not in (
+        _ability_after_gas(user, target),
+        _ability_after_gas(target, user),
+    ):
+        return
+    # Curse bypasses Substitute. Apply the status and pay only on success,
+    # even when paying the cost makes the user faint.
+    yield (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, "curse")
+    cost = _curse_damage(user, attacker, 2)
+    if attacker == constants.OPPONENT and hasattr(
+        mutator, "review_based_damage_multiplier"
+    ):
+        # Exempt the exact cost, not another hit of the same size.
+        if not hasattr(mutator, "curse_costs"):
+            mutator.curse_costs = []
+        mutator.curse_costs.append(cost)
+    yield cost
+
+
+def _install_curse_compat():
+    """Resolve both forms of Curse on the current turn's engine state."""
+    from functools import wraps
+
+    from ..poke_engine import find_state_instructions
+
+    update = find_state_instructions.update_attacking_move
+    if getattr(update, "_ankimon_curse_compat", False):
+        return
+
+    @wraps(update)
+    def patched_update_attacking_move(
+        attacking_side,
+        attacking_pokemon,
+        defending_pokemon,
+        attacking_move,
+        defending_move,
+        first_move,
+        weather,
+        terrain,
+    ):
+        # Rewrite Curse BEFORE calling the engine's update_attacking_move so
+        # ability/item hooks (Contrary, White Herb, Defiant, Competitive) see
+        # the real target and boosts rather than the raw moves.json entry.
+        is_curse = attacking_move and attacking_move.get(constants.ID) == "curse"
+        if is_curse:
+            attacking_move = dict(attacking_move)
+            attacking_move.pop(constants.VOLATILE_STATUS, None)
+            attacker_types = {
+                str(t).lower()
+                for t in (getattr(attacking_pokemon, "types", None) or ())
+            }
+            if "ghost" not in attacker_types:
+                attacking_move[constants.TARGET] = constants.SELF
+                attacking_move[constants.BOOSTS] = dict(
+                    attacking_move.get(constants.BOOSTS)
+                    or {constants.ATTACK: 1, constants.DEFENSE: 1, constants.SPEED: -1}
+                )
+            else:
+                attacking_move.pop(constants.BOOSTS, None)
+        move = update(
+            attacking_side,
+            attacking_pokemon,
+            defending_pokemon,
+            attacking_move,
+            defending_move,
+            first_move,
+            weather,
+            terrain,
+        )
+        if is_curse and move[constants.TARGET] == constants.SELF:
+            # Good as Gold and Prankster's Dark immunity only block opposing moves.
+            move[constants.ACCURACY] = True
+        return move
+
+    freeze = instruction_generator.get_instructions_from_statuses_that_freeze_the_state
+    end_turn = instruction_generator.get_end_of_turn_instructions
+
+    @wraps(freeze)
+    def resolve_curse(mutator, attacker, defender, move, opponent_move, instruction):
+        outcomes = freeze(mutator, attacker, defender, move, opponent_move, instruction)
+        if move.get(constants.ID) == "curse":
+            for outcome in outcomes:
+                if outcome.frozen:
+                    continue
+                mutator.apply(outcome.instructions)
+                try:
+                    effects = list(_curse_effects(mutator, attacker, defender, move))
+                finally:
+                    mutator.reverse(outcome.instructions)
+                outcome.instructions.extend(effects)
+        return outcomes
+
+    @wraps(end_turn)
+    def curse_end_turn(mutator, instruction, bot_move, opponent_move, bot_moves_first):
+        outcomes = end_turn(
+            mutator, instruction, bot_move, opponent_move, bot_moves_first
+        )
+        if (
+            bot_move.get(constants.ID) != "curse"
+            and opponent_move.get(constants.ID) != "curse"
+            and "curse" not in mutator.state.user.active.volatile_status
+            and "curse" not in mutator.state.opponent.active.volatile_status
+        ):
+            return outcomes
+        # Finalize the fallback in every branch before capping Curse against
+        # the HP left by poison, weather, etc. A scaled hit can change a KO.
+        for outcome in outcomes:
+            outcome.instructions = _review_damage_fallback(
+                mutator, outcome.instructions
+            )
+            damage = []
+            mutator.apply(outcome.instructions)
+            try:
+                user = mutator.state.user.active
+                foe = mutator.state.opponent.active
+                for side, mon, other in (
+                    (constants.USER, user, foe),
+                    (constants.OPPONENT, foe, user),
+                ):
+                    if (
+                        mon.hp > 0
+                        and "curse" in mon.volatile_status
+                        and _ability_after_gas(mon, other) != "magicguard"
+                    ):
+                        damage.append(_curse_damage(mon, side, 4))
+            finally:
+                mutator.reverse(outcome.instructions)
+            outcome.instructions.extend(damage)
+        mutator.curse_turn_resolved = True
+        return outcomes
+
+    patched_update_attacking_move._ankimon_curse_compat = True
+    find_state_instructions.update_attacking_move = patched_update_attacking_move
+    instruction_generator.get_instructions_from_statuses_that_freeze_the_state = (
+        resolve_curse
+    )
+    instruction_generator.get_end_of_turn_instructions = curse_end_turn
+
+
 def _install_ramping_moves():
     from ..poke_engine.special_effects.moves import modify_move
 
@@ -1767,6 +1965,7 @@ _apply_engine_patch(_install_form_tolerant_pokedex)
 _apply_engine_patch(_install_stancechange_compat)
 _apply_engine_patch(_install_leaf_guard_compat)
 _apply_engine_patch(_install_nihil_light)
+_apply_engine_patch(_install_curse_compat)
 _apply_engine_patch(_install_on_hit_boost_items)
 _apply_engine_patch(_install_ramping_moves)
 _apply_engine_patch(battle_abilities.install)
@@ -1871,7 +2070,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
+        player.volatile_status.discard("curse")
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
+        wild.volatile_status.discard("curse")
         if state is not None:
             wild.volatile_status.clear()
         state = _AnkimonEngineState(
@@ -2467,15 +2668,7 @@ def switch_out_ability(state, pokemon, reset):
     """Use the battler's current ability without changing its saved ability."""
     if not _continues_battle(state, pokemon, reset):
         return pokemon.ability
-    active = state.user.active
-    foe = state.opponent.active
-    if (
-        foe.hp > 0
-        and foe.ability == "neutralizinggas"
-        and active.item != "abilityshield"
-    ):
-        return None
-    return active.ability
+    return _ability_after_gas(state.user.active, state.opponent.active)
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):
@@ -2665,30 +2858,9 @@ def simulate_battle_with_poke_engine(
             and instr[0] != _MOVE_OUTCOME
         ]
 
-        if settings_obj and settings_obj.get("battle.review_based_damage"):
-            instrs = []
-            for instr in chosen_outcome.instructions:
-                if instr[0] == constants.DAMAGE and instr[1] == constants.OPPONENT:
-                    if hasattr(mutator, "review_based_damage_multiplier_applied"):
-                        # Engine-level wrapper already scaled this damage.
-                        instrs.append(instr)
-                    else:
-                        tracker_mult = (
-                            ankimon_tracker_obj.multiplier
-                            if ankimon_tracker_obj
-                            else 1.0
-                        )
-                        raw_dmg = instr[2]
-                        if raw_dmg > 0:
-                            mult_dmg = max(1, math.floor(raw_dmg * tracker_mult))
-                        else:
-                            mult_dmg = math.floor(raw_dmg * tracker_mult)
-                        modified_instr = (instr[0], instr[1], mult_dmg) + instr[3:]
-                        instrs.append(modified_instr)
-                else:
-                    instrs.append(instr)
-        else:
-            instrs = chosen_outcome.instructions
+        instrs = chosen_outcome.instructions
+        if not getattr(mutator, "curse_turn_resolved", False):
+            instrs = _review_damage_fallback(mutator, instrs)
 
         user_hp_before = int(state.user.active.hp)
         opponent_hp_before = int(state.opponent.active.hp)
