@@ -25,8 +25,8 @@ from harness.bootstrap import bootstrap
 _PROFILE = tempfile.TemporaryDirectory(prefix="ankimon_mega_abilities_")
 bootstrap(_PROFILE.name)
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
-from Ankimon.functions import battle_abilities
+from Ankimon import poke_engine_hooks as bridge
+from Ankimon.poke_engine_hooks.patches import abilities as battle_abilities
 from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.battle import Pokemon as BattlePokemon
 from Ankimon.poke_engine.config import ShowdownConfig

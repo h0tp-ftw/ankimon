@@ -4,7 +4,7 @@ Howl, Life Dew, Jungle Healing and Lunar Blessing carry Showdown's doubles targe
 ``allies``. poke_engine's ``constants.MOVE_TARGET_SELF`` never listed it, so
 ``find_state_instructions`` resolved Howl's boost to the *defender* -- answering a
 card with Howl raised the WILD Pokemon's Attack. ``_patch_engine_constants`` in
-``ankimon_hooks_to_poke_engine`` appends ``allies`` to that list at import.
+``poke_engine_hooks`` appends ``allies`` to that list at import.
 
 The patch runs inside a bare ``except Exception: pass``, so a regression here would
 be silent in production; these checks are what make it loud. Covered:
@@ -55,7 +55,7 @@ from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
+_HOOK_PATH = _src / "Ankimon" / "functions" / "poke_engine_hooks.py"
 
 # The module under test imports the services registry and the error dialog at module
 # scope but does not use them in these paths, so they get stubbed for the import.
@@ -84,7 +84,7 @@ def _load_hook():
     for name in _STUBBED:
         sys.modules[name] = MagicMock()
     spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+        "Ankimon.poke_engine_hooks", _HOOK_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     saved[spec.name] = sys.modules.get(spec.name)

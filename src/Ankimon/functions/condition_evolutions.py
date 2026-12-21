@@ -29,7 +29,7 @@ Scarlet/Violet rule (``misses_count``). Every game excludes a move that was
 prevented, so both rules do. Ankimon has no move styles, so "Agile Style" is
 not modelled. The engine reports each turn's facts in
 ``battle_info["user_move_used"]`` and ``["user_move_landed"]`` (see
-``ankimon_hooks_to_poke_engine``).
+``poke_engine_hooks``).
 """
 
 from typing import NamedTuple, Optional

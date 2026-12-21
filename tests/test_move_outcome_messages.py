@@ -3,7 +3,7 @@
 Each of these leaves the target's HP untouched, and before these messages the turn
 read as "X used Y!" with nothing after it, which players reported as attacks that
 should have done damage doing none. The damage wrapper in
-``ankimon_hooks_to_poke_engine`` tags the branch with why, keyed by the attacking
+``poke_engine_hooks`` tags the branch with why, keyed by the attacking
 side, and ``process_battle_data`` prints the game's own line for it.
 
 The lines are the official Scarlet/Violet text (common message bank), so every
@@ -57,7 +57,7 @@ from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.objects import TransposeInstruction
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
+_HOOK_PATH = _src / "Ankimon" / "functions" / "poke_engine_hooks.py"
 
 # The module under test imports the services registry and the error dialog at module
 # scope but does not use them in these paths, so they get stubbed for the import and
@@ -74,7 +74,7 @@ def _load_hook():
     for name in _STUBBED:
         sys.modules[name] = MagicMock()
     spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+        "Ankimon.poke_engine_hooks", _HOOK_PATH
     )
     mod = importlib.util.module_from_spec(spec)
     saved[spec.name] = sys.modules.get(spec.name)

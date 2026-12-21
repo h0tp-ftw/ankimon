@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 _SRC = Path(__file__).parent.parent / "src"
-_HOOK_PATH = _SRC / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
+_HOOK_PATH = _SRC / "Ankimon" / "functions" / "poke_engine_hooks.py"
 
 
 def _module(name, **attrs):
@@ -132,7 +132,7 @@ def hook_env(monkeypatch):
     )
 
     spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+        "Ankimon.poke_engine_hooks", _HOOK_PATH
     )
     hook = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, hook)

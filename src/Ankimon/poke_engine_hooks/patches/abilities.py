@@ -1,11 +1,8 @@
-"""Abilities the pinned poke-engine lacks or models too coarsely, chiefly the Mega
-and Primal ones (#1143, #1145, #1146).
+"""Add Mega and Primal ability behavior to the battle engine.
 
-The engine is a git submodule, so nothing here edits it: the bridge
-(ankimon_hooks_to_poke_engine) calls :func:`install` once at import, which
-registers these handlers in the engine's own ability lookups and wraps the two
-engine functions they need. The bridge's damage wrapper and switch-in code call
-the remaining helpers directly.
+This module registers ability effects in the engine and provides helpers used by
+damage and switch handling. Ankimon uses these handlers to cover abilities that
+the pinned engine does not model completely.
 
 The reference is Pokémon Showdown (``data/abilities.ts`` and ``sim/``). The
 abilities Legends: Z-A introduced (Aura Guard, Dragonize, Eelevate, Fire Mane,
@@ -25,10 +22,10 @@ is neither checked there nor listed as having no effect.
 
 import re
 
-from ..poke_engine import constants, damage_calculator, instruction_generator
-from ..poke_engine.config import ShowdownConfig
-from ..poke_engine.objects import Pokemon
-from ..poke_engine.special_effects.abilities import (
+from ...poke_engine import constants, damage_calculator, instruction_generator
+from ...poke_engine.config import ShowdownConfig
+from ...poke_engine.objects import Pokemon
+from ...poke_engine.special_effects.abilities import (
     end_of_turn,
     modify_attack_against,
     modify_attack_being_used,

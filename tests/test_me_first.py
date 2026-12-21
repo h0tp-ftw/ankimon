@@ -12,7 +12,7 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
 from Ankimon.functions import battle_functions
 from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon

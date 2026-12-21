@@ -48,5 +48,5 @@ Ankimon decouples the game core from Anki/Qt so it can be tested completely head
 
 ## 📦 5. Submodule & Packaging Invariants
 
-- **`poke_engine` Submodule**: Battle simulation lives in `src/Ankimon/poke_engine`. The engine has zero ankimon imports. All interactions must go through the bridge file `functions/ankimon_hooks_to_poke_engine.py`.
+- **`poke_engine` Submodule**: Battle simulation lives in `src/Ankimon/poke_engine`. The engine has zero ankimon imports. All interactions must go through the bridge file `functions/poke_engine_hooks.py`.
 - **Packaging Boundary**: The shipped `.ankiaddon` package consists **only** of `src/Ankimon/`. Tooling, tests, and harness scripts must remain in `harness/` or `tests/` and never inside `src/`.

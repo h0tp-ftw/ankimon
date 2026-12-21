@@ -999,7 +999,7 @@ def _bash_turns(monkeypatch, state, landed, *, win_on=None):
     """Script the engine: turn N lands per ``landed``; the enemy faints on ``win_on``."""
     import importlib
 
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     tracked = []
 
     def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
@@ -1429,7 +1429,7 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
         type=["Normal"], ability="thickfat",
     )
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     simulate = bridge.simulate_battle_with_poke_engine
     landed = []
 
@@ -1596,7 +1596,7 @@ def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
         "battle.cards_per_round": 1, "battle.automatic_battle": 2,
         "trainer.xp_share": target.individual_id, "trainer.xp_share_mode": mode,
     })
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     # Fix only encounter selection and battle outcome; exercise the production
     # history aggregation, share routing, friendship awards and SQLite writes.
     encounter = companion.to_dict()

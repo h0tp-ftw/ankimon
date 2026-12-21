@@ -501,7 +501,7 @@ class ItemWindow(QWidget):
         """Swap the active companion's held item without a second target picker."""
         from ..battle_loop import _state
         from ..events import events
-        from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_item
+        from ..poke_engine_hooks import sync_active_pokemon_item
         from ..functions.mobile_sync import mobile_sync_guard
         from ..functions.pokedex_functions import (
             load_items_cost_index,
@@ -1124,7 +1124,7 @@ class ItemWindow(QWidget):
         # Keep an ongoing encounter's engine state aligned with the committed heal.
         try:
             from ..battle_loop import _state
-            from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_hp
+            from ..poke_engine_hooks import sync_active_pokemon_hp
 
             sync_active_pokemon_hp(_state.new_state, self.main_pokemon)
         except Exception as exc:
@@ -1312,7 +1312,7 @@ class ItemWindow(QWidget):
         """Publish committed training without resetting an ongoing encounter."""
         try:
             from ..battle_loop import _state
-            from ..functions.ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_stats,
             )
 

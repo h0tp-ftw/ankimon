@@ -66,8 +66,8 @@ from Ankimon.poke_engine import constants, instruction_generator
 # Load the module under test fresh from its file; importing installs the
 # poke-engine damage-wrapper monkeypatch (idempotently).
 _spec = importlib.util.spec_from_file_location(
-    "Ankimon.functions.ankimon_hooks_to_poke_engine",
-    _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py",
+    "Ankimon.poke_engine_hooks",
+    _src / "Ankimon" / "functions" / "poke_engine_hooks.py",
 )
 hook = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = hook

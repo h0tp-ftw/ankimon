@@ -179,7 +179,7 @@ _RUNTIME_GLOBALS = {
         "trainer_card": "trainer_card",
         "translator": "translator",
     },
-    "Ankimon.functions.ankimon_hooks_to_poke_engine": {
+    "Ankimon.poke_engine_hooks.battle": {
         "ankimon_tracker_obj": "tracker",
         "settings_obj": "settings",
     },

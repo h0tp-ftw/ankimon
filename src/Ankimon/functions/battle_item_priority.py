@@ -3,8 +3,8 @@
 from typing import NamedTuple, Optional
 
 from ..services import services
-from .ankimon_hooks_to_poke_engine import BattleItemMatch, battle_item_matchups
-from .battle_abilities import traps_player
+from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
+from ..poke_engine_hooks.patches.abilities import traps_player
 
 
 class BattleItemChoice(NamedTuple):
