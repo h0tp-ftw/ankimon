@@ -296,9 +296,16 @@ def _last_hud_html(reviewer):
     for call in reversed(reviewer.web.eval.call_args_list):
         js = str(call.args[0])
         start = js.find("})(")
-        if start != -1:
+        if start == -1:
+            continue
+        try:
             html, _ = json.JSONDecoder().raw_decode(js, start + len("})("))
-            return html
+        except json.JSONDecodeError:
+            # Every repaint is preceded by a shortcut-key listener — an IIFE
+            # closed by ``})();`` with no payload. When the cache skips the
+            # repaint, that listener is the only call left behind.
+            continue
+        return html
     raise AssertionError("no HUD repaint reached the webview")
 
 
@@ -362,6 +369,33 @@ def test_xp_hud_shows_maxed_only_at_the_level_cap(
     html = _last_hud_html(reviewer)
 
     assert expected_values in html
+    assert css_builder.call_args.args[-1] is expected_capped
+
+
+@pytest.mark.parametrize(
+    ("remove_level_cap", "expected_values", "expected_capped"),
+    [(True, "XP: 25/100", False), (False, "All Maxed!", True)],
+)
+def test_toggling_remove_level_cap_repaints_a_level_100_hud(
+    remove_level_cap, expected_values, expected_capped
+):
+    """Nothing but the cap setting decides a level-100 Pokémon's XP readout,
+    so it has to reach the repaint cache key; otherwise the old readout and
+    bar stay on screen until HP or XP next happens to change."""
+    mod, mgr, _, _ = _manager()
+    mgr.main_pokemon.level = 100
+    mgr.main_pokemon.xp = 25
+    mgr.settings.values["gui.hud_xp_values"] = True
+    css_builder = MagicMock(return_value="")
+    mod.create_css_for_reviewer = css_builder
+
+    reviewer = MagicMock()
+    mgr.settings.values["misc.remove_level_cap"] = not remove_level_cap
+    mgr.update_life_bar(reviewer, 0, 0)
+    mgr.settings.values["misc.remove_level_cap"] = remove_level_cap
+    mgr.update_life_bar(reviewer, 0, 0)
+
+    assert expected_values in _last_hud_html(reviewer)
     assert css_builder.call_args.args[-1] is expected_capped
 
 

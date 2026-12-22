@@ -494,6 +494,14 @@ class Reviewer_Manager:
                 return tuple(sorted(stages.items()))
             return None
 
+        # A level-100 Pokémon's XP readout is derived from the cap setting, so
+        # toggling it has to invalidate the repaint cache or "All Maxed!" and
+        # the full bar outlive the setting until HP or XP next changes.
+        xp_at_level_cap = (
+            not self.settings.get("misc.remove_level_cap")
+            and self.main_pokemon.level >= 100
+        )
+
         current_state = (
             self.enemy_pokemon.id,
             enemy_hp,
@@ -537,6 +545,7 @@ class Reviewer_Manager:
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
             _anki_night_mode(),
+            xp_at_level_cap,
         )
         if self._last_state == current_state and card is not None:
             return  # No changes, skip update
@@ -585,10 +594,6 @@ class Reviewer_Manager:
         main_hp_true_percent = (main_hp / main_max_hp) * 100
         xp_values_enabled = bool(self.settings.get("gui.hud_xp_values", False))
         hud_styling_enabled = bool(self.settings.get("gui.hud_styling", True))
-        xp_at_level_cap = (
-            not self.settings.get("misc.remove_level_cap")
-            and self.main_pokemon.level >= 100
-        )
         xp_current = int(self.main_pokemon.xp or 0)
         experience_for_next_lvl = int(
             find_experience_for_level(

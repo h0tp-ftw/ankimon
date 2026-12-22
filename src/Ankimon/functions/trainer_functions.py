@@ -513,7 +513,10 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
                     else:
                         break
                 pokemon["level"] = current_level
-                pokemon["xp"] = 0 if exp < 0 else exp
+                # The loop folds current_xp into exp on its first pass only; an
+                # exact threshold hit runs it zero times, so the stored progress
+                # still has to be carried over here.
+                pokemon["xp"] = 0 if exp < 0 else exp + current_xp
                 if levels_gained > 0:
                     # Levelling up fully heals the Pokemon to its new max HP.
                     # _derived_max_hp, not _pokemon_max_hp: the latter falls back

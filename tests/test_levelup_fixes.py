@@ -477,6 +477,20 @@ def test_xp_share_without_cap_still_accumulates_past_100(monkeypatch):
     assert record["xp"] == 1500
 
 
+def test_xp_share_exact_threshold_keeps_stored_xp(monkeypatch):
+    """Landing exactly on the next level's total runs the level-up loop zero
+    times, and the write-back is then the reward alone — which threw away the
+    progress the Pokémon already had (level 50 medium-fast: 20 stored + 7631
+    gained must keep 7651, not 7631)."""
+    from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+    needed = int(find_experience_for_level("medium-fast", 50, False))
+    record = _reward_record(50, 20)
+    _grant(monkeypatch, record, needed - 20)
+    assert record["level"] == 50
+    assert record["xp"] == needed
+
+
 def test_defeat_at_cap_reports_no_xp(monkeypatch, no_levelup_moves):
     """No 'gained XP / needed for next level' message for a capped Pokémon."""
     from Ankimon.functions import encounter_functions as ef
