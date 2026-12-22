@@ -71,20 +71,20 @@
 [data-act="dark"] .lineup-row > svg, :is([data-act="blame"], [data-act="over"], [data-act="dark"]) .lineup-lamp > .beam { visibility: hidden; }
 [data-act="dark"] .suspect > b::before { opacity: 0; } [data-act="dark"] .suspect { transition: left 0.6s steps(12); }
 
-/* It was the disc. */
+/* It was the orb. */
 body:has(.culprit) #update-dialogue img { visibility: hidden; }
 .culprit img { width: 100%; height: 100%; }
-.culprit > b { bottom: 0; left: -37px; width: 74px; height: 64px; transform-origin: 50% 100%; animation: culprit-grow 0.24s 0.2s step-end backwards; }
+.culprit > b { bottom: 0; left: -32px; width: 64px; height: 64px; transform-origin: 50% 100%; animation: culprit-grow 0.24s 0.2s step-end backwards; }
 .culprit > .beam { top: auto; bottom: 0; animation: culprit-lit 0.2s step-end; }
-.culprit b > svg { --cell: 3px; left: 17px; top: 18px; }
+.culprit b > svg { --cell: 3px; left: 12px; top: 18px; }
 .culprit .pupils { margin: 3px 0 0 6px; } .caught .pupils { translate: 0 6px; }
-.culprit > .drop { bottom: 50px; left: 28px; }
+.culprit > .drop { bottom: 50px; left: 26px; }
 .culprit:not(.caught) > .drop, .turned b > svg, [data-act="over"] .culprit svg { visibility: hidden; }
 .turned > b { scale: -1 1; animation: culprit-turn 0.8s step-end; }
 .turned b > svg { animation: culprit-look 0.4s step-end; }
-[data-act="over"] > .culprit > b { scale: 0.58; animation: none; }
+[data-act="over"] > .culprit > b { scale: 0.67; animation: none; }
 @keyframes culprit-lit { 0% { visibility: hidden; } }
-@keyframes culprit-grow { 0% { transform: scale(0.58); } 50% { transform: scale(0.8); } }
+@keyframes culprit-grow { 0% { transform: scale(0.67); } 50% { transform: scale(0.8); } }
 @keyframes culprit-turn { 0% { scale: 0.8 1; } 25% { scale: 0.45 1; } 50% { scale: -0.45 1; } 75% { scale: -0.8 1; } }
 @keyframes culprit-look { 0%, 100% { visibility: visible; } }
 @media (max-width: 535px) { body:has(.culprit) .dialogue-text { padding-left: 90px; } }

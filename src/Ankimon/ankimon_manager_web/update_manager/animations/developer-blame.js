@@ -155,17 +155,17 @@
 		later(3000, close);
 	}
 
-	// The lamp goes along its rail to the disc in the dialogue box, which grows eyes.
+	// The lamp goes along its rail to the orb in the dialogue box, which grows eyes.
 	function blame() {
-		const [lamp, row, disc] = [part('.lineup-lamp'), part('.lineup-row'), box.querySelector('img')];
-		const [{ left, bottom }, at, top] = [box, disc, scene].map((element) => element.getBoundingClientRect());
-		// A narrow window has no room for the disc, so there it only comes for this.
+		const [lamp, row, orb] = [part('.lineup-lamp'), part('.lineup-row'), box.querySelector('img')];
+		const [{ left, bottom }, at, top] = [box, orb, scene].map((element) => element.getBoundingClientRect());
+		// A narrow window has no room for the orb, so there it only comes for this.
 		const middle = Math.round((at.width ? at.left + at.width / 2 : left + 50) - top.left);
-		const depth = Math.round((at.width ? at.bottom - 3 : bottom - 30) - top.bottom);
+		const depth = Math.round((at.width ? at.bottom : bottom - 30) - top.bottom);
 		scene.dataset.act = 'blame';
 		lamp.style.left = `${middle - row.offsetLeft + row.offsetWidth / 2}px`;
 		scene.insertAdjacentHTML('beforeend', `<i class="culprit" style="left: ${middle}px; top: calc(100% + ${depth}px)">
-			${beam(80, Math.round(top.height) + depth - lamp.offsetTop - 14)}<b><img src="${disc.src}" alt="">${draw('eyes')}${draw('pupils')}</b>${draw('drop')}</i>`);
+			${beam(80, Math.round(top.height) + depth - lamp.offsetTop - 14)}<b><img src="${orb.src}" alt="">${draw('eyes')}${draw('pupils')}</b>${draw('drop')}</i>`);
 	}
 
 	// Nobody has seen anything: they swap places in the dark, then rock and whistle.
