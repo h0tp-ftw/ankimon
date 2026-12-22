@@ -5,9 +5,14 @@
 (function () {
     'use strict';
 
-    // Sidebar categories. `types` lists the item categories that Python sends.
+    // The two lists. They head the sidebar, and the categories open under one.
+    const VIEWS = [
+        {id: 'in_shop', label: 'In Shop Today', short: 'Shop', icon: 'nugget'},
+        {id: 'owned', label: 'In Your Bag', short: 'Bag', icon: 'max-potion'},
+    ];
+
+    // Categories of both lists. `types` holds the item categories that Python sends.
     const CATEGORIES = [
-        {id: 'all', label: 'All items', icon: 'nugget'},
         {id: 'heal', label: 'Healing', icon: 'potion', types: ['heal']},
         {id: 'pokeball', label: 'Poké Balls', icon: 'poke-ball', types: ['pokeball']},
         {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
@@ -37,7 +42,7 @@
     const state = {
         data: null,
         view: 'in_shop',       // in_shop | owned
-        category: 'all',
+        category: 'all',       // all | an id from CATEGORIES
         search: '',
         list: '',              // the view, category and search on screen
         selected: null,        // item name
@@ -59,6 +64,8 @@
     const $ = (id) => document.getElementById(id);
     const money = (amount) => (amount || 0).toLocaleString() + '¥';
     const holders = (item) => item.equipped_instances || [];
+    const openCategory = () => CATEGORIES.find((c) => c.id === state.category);  // undefined for all
+    const openPlace = () => openCategory() || VIEWS.find((v) => v.id === state.view);
 
     function initChannel(callback) {
         if (typeof qt === 'undefined' || !qt.webChannelTransport) {
@@ -83,7 +90,7 @@
         // from the previous view would cover the requested one.
         if (data.initial_view) {
             document.querySelectorAll('dialog[open]').forEach((popUp) => popUp.close());
-            setView(data.initial_view);
+            state.view = data.initial_view;
         }
         preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
     };
@@ -103,18 +110,14 @@
 
     function matches(item, view, category) {
         if (view === 'in_shop' ? !item.in_shop : !isOwned(item)) return false;
-        const {types} = CATEGORIES.find((c) => c.id === category);
+        const types = CATEGORIES.find((c) => c.id === category)?.types;
         if (types && !types.includes(item.category)) return false;
         return [item.ui_name, item.name, item.move_type, item.move_type_label, item.category]
             .filter(Boolean).join(' ').toLowerCase().includes(state.search.toLowerCase());
     }
 
-    function setView(view) {
-        state.view = view;
-    }
-
-    function setCategory(category) {
-        state.category = category;
+    function openList(view, category) {
+        Object.assign(state, {view, category});
         render();
     }
 
@@ -135,15 +138,17 @@
         $('reroll-btn').disabled = cash < rerollCost;
         $('reroll-cost').textContent = cash < rerollCost ? money(rerollCost - cash) + ' short' : money(rerollCost);
 
-        for (const tab of document.querySelectorAll('#views button')) {
-            tab.setAttribute('aria-current', String(tab.dataset.filter === state.view));
+        for (const row of document.querySelectorAll('#categories .px-nav')) {
+            const {view = state.view, category = 'all'} = row.dataset;
+            const isOpen = view === state.view;
+            row.setAttribute('aria-current', String(isOpen && category === state.category));
+            row.querySelector('.count').textContent = items.filter((item) => matches(item, view, category)).length;
+            if (!row.dataset.view) continue;
+            row.setAttribute('aria-expanded', String(isOpen));
+            if (isOpen && row.nextElementSibling !== $('category-list')) row.after($('category-list'));
         }
-        for (const jump of document.querySelectorAll('.px-nav')) {
-            jump.setAttribute('aria-current', String(jump.dataset.category === state.category));
-            jump.querySelector('.count').textContent = items.filter((item) => matches(item, state.view, jump.dataset.category)).length;
-        }
-        $('category-title').textContent = CATEGORIES.find((c) => c.id === state.category).label;
-        $('category-select').value = state.category;
+        $('category-title').textContent = openPlace().label;
+        $('category-select').value = state.view + ' ' + state.category;
 
         const focused = document.activeElement;
         const visible = items.filter((item) => matches(item, state.view, state.category));
@@ -194,7 +199,7 @@
         if (focused.isConnected && !focused.disabled && focused.getClientRects().length) {
             focused.focus({preventScroll: true});
         } else if (!focusOn(state.tiles.get(item?.name))) {
-            focusTab();
+            focusCategory();
         }
     }
 
@@ -276,9 +281,8 @@
 
     function explain(item) {
         const inShop = state.view === 'in_shop';
-        const {icon} = CATEGORIES.find((c) => c.id === state.category);
         $('item-panel').classList.toggle('empty', !item);
-        setSprite($('det-sprite'), item ? item.image_url || '' : ITEM_SPRITES + icon + '.png');
+        setSprite($('det-sprite'), item ? item.image_url || '' : ITEM_SPRITES + openPlace().icon + '.png');
         $('det-name').textContent = item ? item.ui_name || item.name : '';
         $('det-kind').textContent = item ? kind(item) : '';
         $('det-description').textContent = item ? item.description : 'Pick an item to see what it does.';
@@ -401,8 +405,7 @@
     }
 
     function reroll() {
-        setView('in_shop');  // Show the new stock, also from the bag.
-        render();
+        openList('in_shop', state.category);  // Show the new stock, also from the bag.
         request('reroll');
     }
 
@@ -544,14 +547,13 @@
 
     const currentTile = () => document.querySelector('#items-grid .item-tile.current');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
-    const focusTab = () => focusOn(document.querySelector('#views button[aria-current="true"]'));
-    const focusCategory = () => focusOn(document.querySelector('.px-nav[aria-current="true"]'));
+    const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
     const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
 
-    // Categories are on the left, tabs are above, tiles are in the middle and the
-    // selected item's actions are on the right, or below in a narrow window.
-    // Returns true if the key did something.
+    // The lists and categories are on the left, search is above, tiles are in the
+    // middle and the selected item's actions are on the right, or below in a narrow
+    // window. Returns true if the key did something.
     function onPageKey(key, target) {
         const search = $('shop-search');
         if (key === '/' && target !== search) {
@@ -582,25 +584,19 @@
         const vertical = key === 'ArrowUp' || key === 'ArrowDown';
         const step = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
         if (target.matches('.px-nav')) {
-            if (!vertical) return step > 0 && focusTab();
-            const index = CATEGORIES.findIndex((c) => c.id === state.category) + step;
-            if (index === CATEGORIES.length && !$('reroll-btn').disabled) return focusOn($('reroll-btn'));
-            setCategory(CATEGORIES[(index + CATEGORIES.length) % CATEGORIES.length].id);
-            return focusCategory();
+            if (!vertical) return step > 0 && focusTile();
+            const rows = Array.from(document.querySelectorAll('#categories .px-nav'));
+            const next = rows[rows.indexOf(target) + step];
+            if (!next) return step > 0 && !$('reroll-btn').disabled && focusOn($('reroll-btn'));
+            openList(next.dataset.view || state.view, next.dataset.category || 'all');
+            return focusOn(next);
         }
         if (target.id === 'reroll-btn') {
             return key === 'ArrowUp' ? focusCategory() : key === 'ArrowRight' && focusTile();
         }
-        if (target.matches('#views button')) {
-            if (vertical) return step > 0 && focusTile();
-            const tab = step > 0 ? target.nextElementSibling : target.previousElementSibling;
-            if (!tab) return step < 0 && focusCategory();
-            tab.click();
-            return focusOn(tab);
-        }
         if (target.matches('.item-tile')) {
             return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
-                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusTab() : focusCategory());
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusOn(search) : focusCategory());
         }
         if ($('det-actions').contains(target)) {
             return focusOn(neighbor(target, actionButtons(), key)) || (step < 0 && focusTile());
@@ -642,31 +638,49 @@
     }
 
     // ---------- Wiring ----------
-    function buildCategories() {
-        for (const {id, label, icon} of CATEGORIES) {
-            const jump = element('button', 'px-nav');
-            jump.dataset.category = id;
-            const image = element('img', 'icon-item-sprite');
-            image.alt = '';
-            image.src = ITEM_SPRITES + icon + '.png';
-            jump.append(image, label, element('span', 'count'));
-            // All items heads the list. While a category is open, its arrow shows
-            // that it leads back.
-            if (id === 'all') jump.prepend(element('span', 'px-arrow previous'));
-            jump.addEventListener('click', () => setCategory(id));
-            $('categories').append(jump);
-            $('category-select').add(new Option(label, id));
+    function navRow(className, {label, icon}, open) {
+        const row = element('button', 'px-nav ' + className);
+        const image = element('img', 'icon-item-sprite');
+        image.alt = '';
+        image.src = ITEM_SPRITES + icon + '.png';
+        row.append(image, label, element('span', 'count'));
+        // Opening a list moves the rows, so the second click of a double click
+        // would land on another one.
+        row.addEventListener('click', (e) => e.detail < 2 && open());
+        return row;
+    }
+
+    function buildSidebar() {
+        const select = $('category-select');
+        for (const view of VIEWS) {
+            const row = navRow('view', view, () => {
+                // The other list opens at the same category. The open list leads
+                // back to everything in it, which its arrow shows.
+                openList(view.id, view.id === state.view ? 'all' : state.category);
+            });
+            row.dataset.view = view.id;
+            row.prepend(element('span', 'px-arrow previous'));
+            $('categories').append(row);
+
+            // A narrow window has one menu for both lists in place of the sidebar.
+            const group = element('optgroup');
+            group.label = view.label;
+            group.append(new Option(view.label, view.id + ' all'),
+                ...CATEGORIES.map(({id, label}) => new Option(`${view.short}: ${label}`, view.id + ' ' + id)));
+            select.append(group);
         }
-        $('category-select').addEventListener('change', (e) => setCategory(e.target.value));
+        const list = element('div');
+        list.id = 'category-list';
+        for (const category of CATEGORIES) {
+            const row = navRow('', category, () => openList(state.view, category.id));
+            row.dataset.category = category.id;
+            list.append(row);
+        }
+        $('categories').append(list);
+        select.addEventListener('change', () => openList(...select.value.split(' ')));
     }
 
     function bindUI() {
-        for (const tab of document.querySelectorAll('#views button')) {
-            tab.addEventListener('click', () => {
-                setView(tab.dataset.filter);
-                render();
-            });
-        }
         $('shop-search').addEventListener('input', (e) => setSearch(e.target.value));
         $('clear-search').addEventListener('click', () => {
             setSearch('');
@@ -718,7 +732,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        buildCategories();
+        buildSidebar();
         bindUI();
         // The page has one channel, so it hands its NavBridge to the shared
         // screen menu. See nav-switcher.js.

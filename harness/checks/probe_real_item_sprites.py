@@ -109,10 +109,10 @@ def _run(directory):
 
     try:
         assert _wait_until(lambda: js(
-            "Boolean(document.querySelector('#views button[data-filter=\"owned\"]'))"
+            "Boolean(document.querySelector('.view[data-view=\"owned\"]'))"
             " && !!window.bridge"
         )), "Items WebChannel did not connect"
-        click('#views button[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         for name, url in expected.items():
             card = f'[data-item-name="{name}"]'
             selector = card + " img"

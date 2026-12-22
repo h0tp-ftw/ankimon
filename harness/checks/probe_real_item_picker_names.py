@@ -116,11 +116,11 @@ def _run(directory):
     try:
         assert _wait_until(
             lambda: js(
-                "Boolean(document.querySelector('#views button[data-filter=\"owned\"]'))"
+                "Boolean(document.querySelector('.view[data-view=\"owned\"]'))"
                 " && !!window.bridge"
             )
         ), "The Items screen never connected to its real WebChannel"
-        click('#views button[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         assert _wait_until(
             lambda: js(
                 "Boolean(document.querySelector('[data-item-name=\"leftovers\"]'))"

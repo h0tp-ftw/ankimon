@@ -43,8 +43,8 @@ In **Training → XP and rewards**, compare
 
 ![Today's shop with an item selected](screenshots/items/shop.png)
 
-Two buttons switch between today's shop and the bag. Both use the same categories,
-search and tiles.
+Today's shop and the bag head the sidebar. Both use the same categories, search
+and tiles.
 
 - The panel on the right shows the selected item and its actions, as in the
   Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
@@ -54,8 +54,9 @@ search and tiles.
   in fragments beside it.
 - Show what an action leaves before the player takes it. When it can't be done,
   turn the button off and say what is missing: "You need 2,140¥ more."
-- **All items** is the parent of the categories. While a category is open, its
-  arrow shows that it leads back.
+- The categories open under the list that you are in. The other list opens at the
+  same category. While a category is open, the arrow on its list leads back to
+  everything. A narrow window has one menu for all of it.
 - Descriptions use the newest game's text. The oldest writes names in capitals,
   such as POKéMON. In English, a healing item says only what it restores here.
 - An action never moves the selection to another item, and Enter on a tile only

@@ -151,6 +151,13 @@ def _run(directory):
     def wait(script):
         assert _wait_until(lambda: js(script), 8), script
 
+    def place():
+        """The open list and category."""
+        return js(
+            "[document.querySelector('.view[aria-expanded=\"true\"]').dataset.view,"
+            " document.querySelector('#categories [aria-current=\"true\"]').dataset.category || 'all']"
+        )
+
     def settle():
         """Give a second, unwanted action time to reach Python."""
         QTest.qWait(200)
@@ -199,8 +206,8 @@ def _run(directory):
         assert (cash(), owned("thunder-stone")) == (10000 - price, 2)
 
         # Keyboard: Enter on a tile goes to Buy, and Enter there buys one.
-        js("document.querySelector('#views button').focus()")
-        press(Qt.Key.Key_Down)
+        js("document.querySelector('.view').focus()")
+        press(Qt.Key.Key_Right)
         assert js("document.activeElement.matches('.item-tile')")
         js(f"document.querySelector({json.dumps(tile('swordsdance'))}).focus()")
         press(Qt.Key.Key_Return)
@@ -291,7 +298,25 @@ def _run(directory):
         assert cash() == 700
 
         # Nobody can use the stone: say so, and keep it.
-        click('#views button[data-filter="owned"]')
+        # The other list opens at the same category. A second click on the open
+        # list leads back to everything.
+        click('[data-category="heal"]')
+        assert place() == ["in_shop", "heal"]
+        click('.view[data-view="owned"]')
+        assert place() == ["owned", "heal"] and text("#category-title") == "Healing"
+        assert js("document.querySelectorAll('#items-grid .item-tile').length") == 4
+        QTest.qWait(600)  # Longer than a double click
+        click('.view[data-view="owned"]')
+        assert place() == ["owned", "all"] and text("#category-title") == "In Your Bag"
+        # Arrow keys walk through both lists in the order on the screen.
+        press(Qt.Key.Key_Down)
+        assert place() == ["owned", "heal"], place()
+        press(Qt.Key.Key_Up)
+        press(Qt.Key.Key_Up)
+        assert place() == ["in_shop", "all"], place()
+        press(Qt.Key.Key_Up)  # Nothing is above the first list.
+        assert place() == ["in_shop", "all"], place()
+        click('.view[data-view="owned"]')
         click(tile("dawn-stone"))
         click("#use-btn")
         wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")
@@ -363,7 +388,6 @@ def _run(directory):
         db.set_user_data("todays_shop", stock)
         window.handle_set_skip_reroll_confirm(False)
         window.update_ui_data()
-        click('#views button[data-filter="in_shop"]')
 
         def inside(selector):
             return js(
@@ -371,6 +395,26 @@ def _run(directory):
                 " return b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth"
                 " && b.bottom <= innerHeight; })()"
             )
+
+        def open_list(view, category="all"):
+            """Use the sidebar, or the menu that replaces it in a narrow window."""
+            if js("innerWidth") <= 760:
+                assert inside("#category-select")
+                js(
+                    "(() => { const s = document.querySelector('#category-select');"
+                    f" s.value = '{view} {category}'; s.dispatchEvent(new Event('change')); }})()"
+                )
+            else:
+                if place() != [view, "all"]:
+                    click(f'.view[data-view="{view}"]')
+                if place() != [view, "all"]:
+                    QTest.qWait(600)  # Longer than a double click
+                    click(f'.view[data-view="{view}"]')
+                if category != "all":
+                    click(f'[data-category="{category}"]')
+            assert place() == [view, category], place()
+
+        open_list("in_shop")
         for show in (True, False):
             window._apply_sprite_visibility(show)
             for width, height in SIZES:
@@ -395,12 +439,13 @@ def _run(directory):
                 wait("document.querySelector('.tile-name').textContent !== 'Riesenbambussprossen'")
                 screenshot(f"{width}{'' if show else '-no-sprites'}")
 
-                # The same item stays in view when the other tab lists it further down.
+                # The same item stays in view when the other list has it further down.
                 click(tile("thunder-stone"))
-                click('#views button[data-filter="owned"]')
+                open_list("owned")
                 assert text("#det-name") == "Thunder Stone"
                 assert js(LAYOUT)["current"], (width, height, show)
-                press(Qt.Key.Key_Down)  # From the tab to the tile, then to its action
+                js("document.querySelector('#shop-search').focus()")
+                press(Qt.Key.Key_Down)  # From search to the tile, then to its action
                 press(Qt.Key.Key_Return)
                 assert js("document.activeElement.id") == "use-btn"
                 press(Qt.Key.Key_Return)
@@ -413,7 +458,7 @@ def _run(directory):
                 press(Qt.Key.Key_Return)
                 assert closed() and owned("thunder-stone") == 3
 
-                click('#views button[data-filter="in_shop"]')
+                open_list("in_shop")
                 click("#reroll-btn")
                 assert inside("#confirm-ok") and inside("#confirm-cancel"), (width, height)
                 press(Qt.Key.Key_Left)
@@ -421,19 +466,10 @@ def _run(directory):
                 press(Qt.Key.Key_Return)
                 assert closed() and db.get_user_data("todays_shop") == stock
 
-                # A narrow window has a menu in place of the sidebar.
-                category = "#category-select" if width <= 760 else '[data-category="fossil"]'
-                assert inside(category), (width, height)
-                if width <= 760:
-                    js(
-                        "(() => { const s = document.querySelector('#category-select');"
-                        " s.value = 'fossil'; s.dispatchEvent(new Event('change')); })()"
-                    )
-                else:
-                    click(category)
+                open_list("in_shop", "fossil")
                 names = "[...document.querySelectorAll('#items-grid .tile-name')].map(e => e.textContent)"
                 assert js(names) == ["Plume Fossil"], js(names)
-                js("document.querySelector('[data-category=\"all\"]').click()")
+                open_list("in_shop")
 
         assert not [event for event in driver.drain_events() if event["type"] == "error"]
         print(

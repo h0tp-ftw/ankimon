@@ -81,7 +81,7 @@
                 </div>
             </div>
 
-            <nav id="categories" class="sidebar-nav px-scroll" aria-label="Item categories"></nav>
+            <nav id="categories" class="sidebar-nav px-scroll" aria-label="Shop, bag and their categories"></nav>
             <div class="sidebar-actions">
                 <p class="wallet"><span>Wallet</span> <output id="currency-value">0¥</output></p>
                 <button id="reroll-btn" class="px-button with-figure" disabled><span>Reroll stock</span> <span id="reroll-cost"></span></button>
@@ -90,8 +90,8 @@
 
         <main class="main-content">
             <header class="top-bar">
-                <h2 id="category-title" class="page-title">All items</h2>
-                <select id="category-select" class="page-select" aria-label="Item category"></select>
+                <h2 id="category-title" class="page-title"></h2>
+                <select id="category-select" class="page-select" aria-label="Shop or bag, and category"></select>
                 <div class="search-container px-field">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
@@ -101,11 +101,6 @@
                     <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
                 </div>
             </header>
-            <nav id="views" class="page-tabs" aria-label="Shop or bag">
-                <button class="px-button" data-filter="in_shop" aria-current="true">In Shop Today</button>
-                <button class="px-button" data-filter="owned" aria-current="false">In Your Bag</button>
-            </nav>
-
             <div class="content-scroll px-scroll">
                 <div id="items-grid" class="page-content">
                     <section>

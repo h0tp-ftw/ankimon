@@ -6,9 +6,6 @@
 :is(.content-scroll, .picker-list).px-scroll { scrollbar-gutter: stable; }
 #items-grid { position: relative; left: 6px; width: min(calc(100% + 12px - 2 * var(--gutter)), 940px); }
 
-/* Shop or bag: two equal buttons */
-#views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow: visible; }
-
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
 .wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -18,13 +15,14 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .count { font-size: 0.85rem; font-weight: 450; color: var(--text-muted); }
 .sidebar-nav .count { margin-left: auto; }
 
-/* All items is the parent of the categories. Its arrow leads back to it. */
-.sidebar-nav [data-category="all"] { min-height: 46px; margin-bottom: 8px; font-size: 1.06rem; font-weight: 650; color: var(--text-bright); }
-.sidebar-nav [data-category="all"][aria-current="true"] { color: var(--value); }
-.sidebar-nav .px-nav:not([data-category="all"]) { width: calc(100% - 16px); margin-left: 16px; }
+/* Shop and bag are the parents. The categories open under one of them. While a
+   category is open, the parent's picture turns into an arrow that leads back. */
+.sidebar-nav .view { min-height: 46px; margin-bottom: 6px; font-size: 1.06rem; font-weight: 650; color: var(--text-bright); }
+.sidebar-nav .view[aria-current="true"] { color: var(--value); }
 .sidebar-nav .px-arrow { flex: none; width: 21px; }
-.sidebar-nav [aria-current="true"] .px-arrow, .sidebar-nav [aria-current="false"] .px-arrow + img { display: none; }
-#items-grid { padding-top: 16px; }
+.view:not([aria-expanded="true"][aria-current="false"]) .px-arrow, .view[aria-expanded="true"][aria-current="false"] img { display: none; }
+#category-list { margin: 0 0 8px 16px; }
+#items-grid { padding-top: 4px; }
 
 /* Tiles: a picture and a name over a figure and a note */
 #items-grid section + section:not(.hidden) { margin-top: 22px; }
@@ -137,11 +135,12 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 @media (max-height: 625px) {
     #item-panel { gap: 14px; }
     #det-sprite { width: 60px; height: 60px; margin: 0 auto 12px; }
-    #items-grid { padding-top: 12px; }
 }
 
 @media (max-width: 1160px) {
-    .sidebar-nav .px-nav:not([data-category="all"]) { width: calc(100% - 8px); margin-left: 8px; padding-inline: 8px; gap: 8px; }
+    .sidebar-nav .view { padding-inline: 8px; gap: 8px; font-size: 0.95rem; }
+    #category-list { margin-left: 8px; }
+    #category-list .px-nav { padding-inline: 8px; gap: 8px; }
 }
 
 @media (max-width: 950px) {
