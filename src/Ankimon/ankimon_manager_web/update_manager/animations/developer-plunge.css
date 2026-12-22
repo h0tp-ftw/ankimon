@@ -1,0 +1,13 @@
+/* Developer: Sobble on the springboard, all on one canvas. A pixel of it is two of the
+   page, as in the pictures. */
+.plunge {
+	position: absolute;
+	z-index: -2;  /* Behind the panels, so that Sobble can hide there */
+	image-rendering: pixelated;
+	pointer-events: none;
+}
+.plunge.over { position: fixed; z-index: 1400; }  /* The leap goes higher than the panels. */
+.plunge-ripple { position: absolute; width: 0; height: 0; }
+.plunge-stage > .pair-arrow { visibility: hidden; }
+/* Tab has reached the panel that is under water: it comes back, in front of the scene. */
+.plunge-stage:has(.side:not(.offer) :focus-visible) > .side { translate: none !important; clip-path: none !important; }

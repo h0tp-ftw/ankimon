@@ -1,0 +1,47 @@
+/* Pre-release: the station board, which pre-release-board.js draws. */
+.top-bar { position: relative; }
+/* The 24px are part of SLACK in the script. */
+.station-board { z-index: 4; top: -24px; left: 0; pointer-events: none; }
+.station-board canvas { display: block; image-rendering: pixelated; }
+/* It pushes the page down (PUSH in the script), so that only the title is behind it.
+   What the keyboard reaches there comes to the front. */
+.board-out > :is(.section-tabs, .content-scroll), .board-line { translate: 0 56px; }
+.top-bar > :focus-visible { position: relative; z-index: 5; background-color: var(--bg-dark); }
+
+/* The line, right through the window between the panels and the dialogue box */
+.board-line { z-index: 3; inset: 0; overflow: hidden; pointer-events: none; }
+.board-line * { position: absolute; image-rendering: pixelated; }
+.board-line > * { top: calc(var(--rail) + 2px); }
+.board-line > i {
+	--rails: linear-gradient(var(--type-steel) 2px, var(--line) 0 4px, transparent 0);
+	width: 100%;
+	height: 8px;
+	background: var(--rails), repeating-linear-gradient(90deg, var(--type-dark) 0 10px, transparent 0 22px);
+}
+.board-line > svg { width: 18px; height: 18px; margin-top: -17px; }
+.board-line > svg path + path { fill: black; opacity: 0.35; }
+
+/* Three Orthworm in a row, the first with a headlight. They bring the dark of their
+   tunnel and the wind with them. Whoever has no pictures sees three wagons. */
+.board-train { width: calc(180 * var(--dot)); }
+.board-train::before, .board-train::after { content: ""; position: absolute; inset: calc(-50 * var(--dot)) -196px -8px; opacity: 0.7; }
+.board-train::before { background: linear-gradient(black 0 0) 50%/calc(100% - 140px) 100% no-repeat, repeating-linear-gradient(90deg, black 0 8px, transparent 0 20px); }
+.board-train::after {
+	--wind: linear-gradient(var(--type-steel) 0 0) no-repeat;
+	background: var(--wind) 48% 8%/18% 3px, var(--wind) 82% 18%/14% 3px, var(--wind) 97% 38%/16% 3px, var(--wind) 68% 4%/6% 3px, var(--wind) 93% 60%/9% 3px, var(--wind) 98% 82%/14% 3px;
+}
+.board-train > * { z-index: 1; animation: board-crawl 0.24s steps(1) infinite; }
+.board-train b { bottom: 0; width: calc(65 * var(--dot)); height: calc(45 * var(--dot)); }
+.board-train b:nth-of-type(2) { left: calc(57 * var(--dot)); animation-delay: -0.12s; }
+.board-train b:nth-of-type(3) { left: calc(114 * var(--dot)); }
+.board-train img { top: calc(-25 * var(--dot)); left: calc(-15 * var(--dot)); width: calc(96 * var(--dot)); }
+.board-train svg { top: calc(-61 * var(--dot)); left: calc(-78 * var(--dot)); width: calc(86 * var(--dot)); fill: var(--type-electric); }
+.board-train.plain b {
+	--windows: repeating-linear-gradient(90deg, transparent 0 calc(3 * var(--dot)), var(--type-electric) 0 calc(11 * var(--dot)));
+	background: var(--windows) 0 40%/92% 30% no-repeat, linear-gradient(transparent 12%, var(--type-fire) 0 75%, var(--type-steel) 0 80%, var(--type-dark) 0);
+}
+@keyframes board-crawl { 50% { translate: 0 calc(-2 * var(--dot)); } }
+
+.board-guest { left: 100%; width: 82px; margin-top: -82px; }
+.board-guest img { top: -58px; left: -50px; width: 192px; }
+.board-guest.home img { left: -60px; scale: -1 1; }

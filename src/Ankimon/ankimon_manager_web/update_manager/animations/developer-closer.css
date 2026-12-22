@@ -1,0 +1,43 @@
+/* Developer: the Peerwit stands behind the panels and the dialogue box, so that all of
+   their words stay readable, and in front of the rest of the page. */
+.peerwit { position: fixed; z-index: 1; pointer-events: none; --look: 0px, 0px; }
+.peerwit svg { display: block; overflow: hidden; shape-rendering: crispEdges; }
+#update-dialogue { position: relative; z-index: 1; }
+.pair { z-index: 2; }
+body:not(:has(.custom-select-menu:not(.hidden))) .peerwit.small { z-index: 3; }
+/* What the player points at or reaches with Tab comes out in front of it. */
+.group :is(.px-row:is(:hover, :has(:focus-visible)) > *, .token-editor:focus-within) { position: relative; z-index: 1; background: var(--bg-dark); }
+.pair:is(:hover, :focus-within) { z-index: 4; }
+
+.peerwit .B { fill: var(--type-ghost); }
+.peerwit .L { fill: var(--type-flying); }
+.peerwit .I { fill: var(--type-ice); }
+.peerwit .N { fill: var(--type-fire); }
+.peerwit .P { fill: var(--type-psychic); }
+.peerwit .R { fill: var(--type-fighting); }
+.peerwit .G { fill: var(--type-grass); }
+.peerwit .W { fill: white; }
+.peerwit .glint { fill: white; opacity: 0.4; }
+.peerwit .word { fill: var(--type-water); }
+.peerwit .bar { transform-box: fill-box; transform: scaleX(var(--full)); }
+.peerwit .pupil { transform: translate(var(--look)); }
+
+/* It blinks now and then, one eye after the other. */
+.peerwit :is(.half, .shut, .tiny-lids) { visibility: hidden; animation: peerwit-blink 5s 1s step-end infinite; }
+.peerwit .half { animation-name: peerwit-half; }
+.peerwit g + g > .lid { animation-delay: 1.35s; }
+@keyframes peerwit-blink { 0%, 64%, 100% { visibility: hidden; } 60% { visibility: visible; } }
+@keyframes peerwit-half { 0%, 68%, 100% { visibility: hidden; } 56% { visibility: visible; } }
+
+/* Nothing new to read: it sleeps standing. */
+.peerwit[data-phase="same"] .tiny-lids { visibility: visible; animation: none; }
+
+/* The ending: both eyes blink once, slowly. Later it nods once, slowly, and that is all. */
+.peerwit[data-beat="0"] .half { animation: peerwit-half 0.7s step-end; }
+.peerwit[data-beat="0"] .shut { animation: peerwit-blink 0.7s step-end; }
+.peerwit[data-beat="3"] .tiny-lids { animation: peerwit-shut 1.4s step-end; }
+.peerwit[data-beat="3"] .head { animation: peerwit-nod 1.4s step-end; }
+@keyframes peerwit-nod { 0%, 85%, 100% { translate: 0; } 30%, 70% { translate: 0 1px; } 42% { translate: 0 2px; } }
+@keyframes peerwit-shut { 0%, 78%, 100% { visibility: hidden; } 36% { visibility: visible; } }
+
+@media (prefers-reduced-motion: reduce) { .peerwit * { animation: none !important; } }

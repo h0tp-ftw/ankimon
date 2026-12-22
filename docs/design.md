@@ -162,6 +162,8 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 take turns: one that has never played comes first, then the one whose last turn is
 the longest ago. The save keeps count in the `update_animations` table, which lists
 every animation, how often it has played and when. It stays on that computer.
+Two of them: [Electrode on a fuse](screenshots/update-manager/electrode.png) and
+[settling a merge conflict](screenshots/update-manager/merge-conflict.png).
 
 To add one, put `<section>-<name>.js` and `.css` in
 `ankimon_manager_web/update_manager/animations/` and the name in `_ANIMATIONS` in

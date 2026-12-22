@@ -1,0 +1,4 @@
+/* Pre-release: the Installed panel sheds its skin. It is drawn on a canvas over the panel, with
+   30px around it, and what floats away has one of its own that reaches the top of the window. */
+.molt, .molt-sky { position: absolute; z-index: 1; top: -30px; left: -30px; pointer-events: none; }
+.molt-sky { position: fixed; z-index: 1000; top: 0; }

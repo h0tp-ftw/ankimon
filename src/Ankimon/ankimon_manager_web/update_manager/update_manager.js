@@ -195,11 +195,13 @@
 	}
 
 	// ---------- Animations ----------
-	// Three sections have several animations each, which take turns. Python keeps
+	// All views but Stable have several animations each, which take turns. Python keeps
 	// the table of the ones that have played and names the next one. Its two files
 	// are loaded when its section opens: window.updateAnimations[name](state) is
 	// called for every change and tidies up when another view is open.
-	const ANIMATED = { experimental: 'experimental', sprites: 'sprites', source: 'developer', current: 'developer' };
+	const ANIMATED = {
+		experimental: 'experimental', 'pre-release': 'pre-release', sprites: 'sprites', source: 'developer', current: 'developer',
+	};
 	const animationFiles = new Map();
 	let animation = null;  // The one on the page: { name, section, play, sheet, played }
 	let animatedState = '';

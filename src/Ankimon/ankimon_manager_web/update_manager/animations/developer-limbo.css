@@ -1,0 +1,27 @@
+/* Developer: the stage of the limbo. Its floor is under the last row and its lights hang
+   under the dialogue box. A pixel of it is three of the page, or two when there is less room. */
+.group:has(> .limbo) { position: relative; }
+.limbo {
+	--pixel: 3px;
+	position: absolute;
+	right: 116px;   /* The rows keep their words. */
+	bottom: -14px;
+	left: 160px;
+	width: calc(100% - 276px);
+	height: calc(48 * var(--pixel));
+	object-fit: contain;
+	object-position: bottom;
+	image-rendering: pixelated;
+	pointer-events: none;
+}
+/* The token's field needs the whole width. */
+.group:has(> details[open]) > .limbo { visibility: hidden; }
+
+@media (max-width: 950px) { .limbo { --pixel: 2px; } }
+
+/* The rows are out of sight here: the show borrows the lower half of the Installed panel. */
+@media (max-width: 535px) {
+	.limbo { right: 14px; bottom: 6px; left: 14px; width: calc(100% - 28px); display: none; }
+	.limbo-live { display: block; }
+	.side:has(> .limbo-live) .source-details { visibility: hidden; }
+}
