@@ -186,7 +186,6 @@ window.initializeAnkidex = async function (data) {
     await loadFlavorData();
     await loadAbilityData();
     drawHiddenWord();
-    drawPlaceholder();
     renderTypeMenu();
     byId("sort-menu").innerHTML = optionsHtml("sort", Object.entries(SORTS));
     setupEventListeners();
@@ -635,7 +634,7 @@ function syncControls() {
 
   mark(".dex-link", (el) => el.dataset.dex === dex);
   mark("#status-tabs .px-button", (el) => el.dataset.filter === ui.activeFilter);
-  mark("#det-tabs .px-button", (el) => el.dataset.tab === ui.tabs[ui.mode]);
+  mark("#det-tabs .px-button", (el) => el.dataset.tab === getOpenTab());
   press(".view-button[data-view]", (el) => el.dataset.view === ui.viewMode);
   press(".type-choice", (el) => ui.selectedTypes.has(el.dataset.type));
 
@@ -742,6 +741,7 @@ function applyFiltersAndRender(forceAll = false) {
   if (needsRender) renderGrid();
   if (state.ui.mode === "discovery") {
     if (state.mapDirty) renderDiscoveryMap();
+    else fitMap();
     showProgress(
       "Map completion",
       state.mapProgress.caught,
@@ -827,11 +827,10 @@ function selectPokemon(id) {
   }
   const changed = state.ui.selectedPokemonId !== id;
   state.ui.selectedPokemonId = id;
+  showDetails(true);
   markSelected();
 
   const visState = getVisibilityState(id);
-  byId("detail-placeholder").classList.add("hidden");
-  byId("detail-content").classList.remove("hidden");
   byId("det-id").textContent = displayNumber(p);
   byId("det-name").innerHTML = nameHtml(p, id);
   byId("det-types").innerHTML = visState >= 1 ? typesHtml(p) : "";
@@ -852,23 +851,59 @@ function selectPokemon(id) {
   if (changed) document.querySelector(".detail-body").scrollTop = 0;
 }
 
-// Who's that Pokémon? A different one each time the panel is empty.
-function drawPlaceholder() {
-  const species = state.allPokemon.filter((p) => p.actual_id === p.species_id);
-  if (!species.length) return;
-  const id = species[Math.floor(Math.random() * species.length)].actual_id;
-  const sprite = byId("placeholder-sprite");
-  sprite.dataset.sprite = id;
-  sprite.dataset.species = id;
-  sprite.src = `../user_files/sprites/front_default/${id}.png`;
+// The panel takes its space from the list, so the list is laid out again. The
+// Pokémon that the player is on stays at the same height.
+function showDetails(isOpen) {
+  if (document.body.classList.contains("details-open") === isOpen) return;
+  const grid = byId("pokemon-grid");
+  const anchor = getAnchor(isOpen);
+  const top = anchor && anchor.getBoundingClientRect().top;
+  document.body.classList.toggle("details-open", isOpen);
+  restingPointer = lastPointer;
+  if (anchor) grid.scrollTop += anchor.getBoundingClientRect().top - top;
+  if (state.ui.mode !== "discovery") return;
+  fitMap();
+  const node = findTile(state.ui.selectedPokemonId);
+  if (isOpen && node) node.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// The chosen tile, the one with the focus, or else one that is on the screen. The
+// player may have moved on since choosing, so closing starts with the focus.
+function getAnchor(isOpening) {
+  const edges = byId("pokemon-grid").getBoundingClientRect();
+  if (state.ui.mode === "discovery" || !edges.height) return null;
+  const isIn = (el) => {
+    if (!el || !el.matches(".dex-tile")) return false;
+    const box = el.getBoundingClientRect();
+    return box.bottom > edges.top && box.top < edges.bottom;
+  };
+  const middle = document.elementFromPoint(edges.left + 60, edges.top + edges.height / 2);
+  const tiles = [document.activeElement, findTile(state.ui.selectedPokemonId)];
+  if (isOpening) tiles.reverse();
+  return [...tiles, middle && middle.closest(".dex-tile")].find(isIn);
+}
+
+function findTile(id) {
+  const tile = state.ui.mode === "discovery" ? ".discovery-node" : ".dex-tile";
+  return document.querySelector(`${tile}[data-id="${id}"]`);
 }
 
 function closeDetails() {
-  drawPlaceholder();
+  showDetails(false);
   state.ui.selectedPokemonId = null;
   markSelected();
-  byId("detail-content").classList.add("hidden");
-  byId("detail-placeholder").classList.remove("hidden");
+}
+
+// Close them with the X or Escape. The focus goes back to the Pokémon, or to one on
+// the screen if the player has scrolled away. Nothing scrolls.
+function leaveDetails() {
+  const id = state.ui.selectedPokemonId;
+  const isInside = byId("detail-panel").contains(document.activeElement);
+  const anchor = getAnchor(false);
+  closeDetails();
+  showHelp(null);
+  const tile = anchor || findTile(id) || getStart();
+  if (isInside && tile) tile.focus({ preventScroll: true });
 }
 
 function markSelected() {
@@ -887,11 +922,21 @@ function markSelected() {
   highlightChain(state.ui.selectedPokemonId);
 }
 
-function showTab() {
+// A caught Pokémon is in full color, which says all that its Catch tab would. The
+// player's choice comes back with the next one that isn't caught.
+function getOpenTab() {
   const tab = state.ui.tabs[state.ui.mode];
+  return tab === "catch" && isOwned(state.ui.selectedPokemonId) ? "about" : tab;
+}
+
+function showTab() {
+  const tab = getOpenTab();
   document
     .querySelectorAll("[data-panel]")
     .forEach((el) => el.classList.toggle("hidden", el.dataset.panel !== tab));
+  document
+    .querySelector('[data-tab="catch"]')
+    .classList.toggle("hidden", isOwned(state.ui.selectedPokemonId));
   syncControls();
 }
 
@@ -966,13 +1011,18 @@ function renderStats(p, visState) {
   const total = Object.values(stats).reduce((sum, value) => sum + value, 0);
   const body = document.querySelector(".detail-body");
   const width = body.clientWidth - 16;
-  const height = Math.max(190, Math.min(width * 0.92, body.clientHeight - 24));
-  byId("det-stats").innerHTML =
-    `<div class="chart-total">Total<b>${known ? total : hiddenHtml(p.actual_id, 3)}</b></div>` +
-    statChartHtml(stats, known, width, Math.floor(height));
+  const height = Math.max(184, Math.min(width * 0.92, body.clientHeight - 32));
+  const totalHtml = `Total<b>${known ? total : hiddenHtml(p.actual_id, 3)}</b>`;
+  byId("det-stats").innerHTML = statChartHtml(
+    stats,
+    known,
+    width,
+    Math.floor(height),
+    totalHtml,
+  );
 }
 
-function statChartHtml(stats, known, width, height) {
+function statChartHtml(stats, known, width, height, totalHtml) {
   const [cx, cy] = [Math.round(width / 2), Math.round(height / 2)];
   const radius = Math.floor(Math.min(cy - 22, (cx - 58) / 0.866));
   // Few stats pass 150. A higher one makes the whole chart fit it.
@@ -1006,7 +1056,8 @@ function statChartHtml(stats, known, width, height) {
     return `<text x="${side}" y="${y + (known ? -3 : 4)}" text-anchor="${anchor}">${STATS[key]}${below}</text>`;
   }).join("");
   const shape = known ? `<polygon class="shape" points="${hexagon(share)}"/>${points}` : "";
-  return `<svg class="stat-chart" width="${width}" height="${height}" role="img" aria-label="Chart of the base stats">${rings}${spokes}${shape}${labels}</svg>`;
+  // The total is on the same line as the label at the top.
+  return `<div class="chart-total" style="--line-y: ${cy - radius - 8}px">${totalHtml}</div><svg class="stat-chart" width="${width}" height="${height}" role="img" aria-label="Chart of the base stats">${rings}${spokes}${shape}${labels}</svg>`;
 }
 
 function renderEvolution(p) {
@@ -1792,12 +1843,19 @@ function sparkHtml(riders, speed, start, attributes) {
 const mapState = {
   isDragging: false,
   lineElements: [], // Cache for performance
+  width: 0, // Of the page when the map was drawn
 };
+
+function fitMap() {
+  if (byId("map-canvas-area").clientWidth !== mapState.width) renderDiscoveryMap();
+}
 
 function renderDiscoveryMap() {
   const canvas = byId("map-canvas-area");
   if (!canvas.clientWidth) return; // Hidden, so it stays dirty.
   state.mapDirty = false;
+  mapState.width = canvas.clientWidth;
+  const focused = document.activeElement.closest(".discovery-node");
 
   // Four columns fill the width, and a narrow window scrolls.
   const gap = Math.max(
@@ -1851,6 +1909,7 @@ function renderDiscoveryMap() {
     ).length,
   };
   markSelected();
+  if (focused) focusOn(findTile(focused.dataset.id));
 }
 
 function highlightChain(id) {
@@ -2072,6 +2131,11 @@ function showHelp(element) {
 
 const FOCUSABLE = "button, input";
 
+// When the list is laid out again, another Pokémon can end up under a mouse that
+// didn't move. The player isn't pointing at that one.
+let lastPointer = null;
+let restingPointer = null;
+
 function focusOn(element) {
   if (!element) return false;
   element.focus({ preventScroll: true });
@@ -2105,19 +2169,20 @@ function closestInDirection(from, candidates, dx, dy, mustLineUp) {
   return best;
 }
 
+// Where the keyboard starts
+function getStart() {
+  return state.ui.mode === "discovery"
+    ? document.querySelector(".discovery-node[aria-current]") ||
+        document.querySelector(".discovery-node")
+    : document.querySelector('.dex-tile[tabindex="0"]');
+}
+
 // The arrow keys work like a D-pad, first inside a part of the page and then
 // into the next part.
 function moveFocus(dx, dy) {
   const from = document.activeElement;
   const zone = from && from.closest("[data-zone]");
-  if (!zone || from === zone) {
-    const start =
-      state.ui.mode === "discovery"
-        ? document.querySelector(".discovery-node[aria-current]") ||
-          document.querySelector(".discovery-node")
-        : document.querySelector('.dex-tile[tabindex="0"]');
-    return focusOn(start);
-  }
+  if (!zone || from === zone) return focusOn(getStart());
 
   // An open dropdown keeps the cursor until the player picks or leaves.
   const menu = from.closest(".picker-menu");
@@ -2160,18 +2225,7 @@ function onKeyDown(e) {
       openMenu(null);
       picker.querySelector("[aria-haspopup]").focus();
     } else if (state.ui.searchQuery && target === search) setSearch("");
-    else if (state.ui.selectedPokemonId) {
-      const id = state.ui.selectedPokemonId;
-      const inDetails = target.closest("#detail-panel");
-      closeDetails();
-      showHelp(null);
-      if (inDetails)
-        focusOn(
-          document.querySelector(
-            `.${state.ui.mode} :is(.dex-tile, .discovery-node)[data-id="${id}"]`,
-          ),
-        );
-    }
+    else if (state.ui.selectedPokemonId) leaveDetails();
     return;
   }
   if (
@@ -2265,10 +2319,7 @@ function setupEventListeners() {
     if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
     showHelp(e.currentTarget);
   });
-  byId("close-detail").addEventListener("click", () => {
-    closeDetails();
-    showHelp(null);
-  });
+  byId("close-detail").addEventListener("click", leaveDetails);
 
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKeyDown);
@@ -2277,7 +2328,7 @@ function setupEventListeners() {
   // The dialogue box follows the pointer and the keyboard. Between two parts its
   // words wait a moment, so that they don't blink. Links go dark right away.
   let pointed = null;
-  document.addEventListener("pointerover", (e) => {
+  const follow = (e) => {
     if (mapState.isDragging || e.pointerType === "touch") return;
     const choice = e.target.closest(".px-menu button");
     if (choice) choice.focus({ preventScroll: true });
@@ -2291,7 +2342,18 @@ function setupEventListeners() {
       showHelp.timer = setTimeout(() => showHelp(null), 100);
       highlightChain(state.ui.selectedPokemonId);
     }
+  };
+  const isResting = ({ clientX: x, clientY: y }) =>
+    restingPointer &&
+    Math.hypot(x - restingPointer.x, y - restingPointer.y) < 1;
+  document.addEventListener("pointerover", (e) => isResting(e) || follow(e));
+  document.addEventListener("pointermove", (e) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+    if (!restingPointer || isResting(e)) return;
+    restingPointer = null;
+    follow(e);
   });
+  document.addEventListener("wheel", () => (restingPointer = null), { passive: true });
   document.documentElement.addEventListener("pointerleave", () => {
     pointed = null;
     showHelp(null);

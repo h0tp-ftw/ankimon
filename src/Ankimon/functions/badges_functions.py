@@ -8,18 +8,18 @@ from ..services import services
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
 # Earned by the rare sightings in the Ankidex.
-RAINBOW_BADGE = 46
+VISITOR_BADGE = 46
 HO_OH_BADGE = 48
 DITTO_BADGE = 64
 # Easter eggs. The Profile leaves these out until the player earns them.
 SECRET_BADGES = frozenset(
-    {SETTINGS_TOUR_BADGE, RAINBOW_BADGE, HO_OH_BADGE, DITTO_BADGE}
+    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE}
 )
 # The badges for each sighting in ankidex/sightings.js
 SIGHTING_BADGES = {
-    "mew": (RAINBOW_BADGE,),
-    "rapidash": (RAINBOW_BADGE,),
-    "hooh": (RAINBOW_BADGE, HO_OH_BADGE),
+    "mew": (VISITOR_BADGE,),
+    "rapidash": (VISITOR_BADGE,),
+    "hooh": (VISITOR_BADGE, HO_OH_BADGE),
     "ditto": (DITTO_BADGE,),
 }
 

@@ -40,11 +40,36 @@ eval(js.slice(js.indexOf('const SIGHTINGS'), js.indexOf('function rollForSightin
     }
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_a_sighting_can_happen_while_sprites_are_hidden():
+    script = r"""
+const js = require('fs').readFileSync(process.argv[1], 'utf8');
+const document = { body: { classList: { contains: () => true } } };
+const state = { sighting: null };
+const tile = { matches: () => true };
+Math.random = () => 0;
+eval(js.slice(js.indexOf('const SIGHTINGS'), js.indexOf('const SCENES')) + `
+  function playSighting(kind) { console.log(kind); }
+  rollForSighting(tile);`);
+"""
+    result = subprocess.run(
+        ["node", "-e", script, str(SIGHTINGS_JS)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "hooh"
+
+
 def test_every_sighting_has_secret_badges_with_names():
     from Ankimon.functions import badges_functions as badges
 
     kinds = re.findall(r"kind: \"(\w+)\"", SIGHTINGS_JS.read_text(encoding="utf-8"))
     assert set(kinds) == set(badges.SIGHTING_BADGES)
+    scenes = SIGHTINGS_JS.read_text(encoding="utf-8").split("const SCENES = {")[1]
+    assert set(kinds) == set(
+        re.findall(r"^  (\w+): {$", scenes.split("\n};")[0], re.MULTILINE)
+    )
     names = json.loads((ADDON / "addon_files/badges.json").read_text(encoding="utf-8"))
     for earned in badges.SIGHTING_BADGES.values():
         assert set(earned) <= badges.SECRET_BADGES

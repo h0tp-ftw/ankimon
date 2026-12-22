@@ -74,6 +74,10 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - The dialogue box shows the entry and the sprite of the Pokémon under the
   pointer. For one the player hasn't caught, it shows a silhouette and says what
   to do next. Rotom explains the controls, because it lives in the Pokédex.
+- The details open when the player chooses a Pokémon, and the X or Escape closes
+  them. There is no empty panel, so the list and the map get the whole width. When
+  the list is laid out again, the Pokémon that the player is on stays at the same
+  height.
 - The ball on a progress bar marks how far it has come. It changes in 14 even
   steps, from a Poké Ball to the Master Ball when the player has caught them all.
   `BALLS` in `ankidex.js` has the order.
@@ -90,10 +94,14 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
   Their length doesn't hint at the real word.
 - The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
   same order.
-- The **Catch** tab replaces the Chain Briefing. It opens first on the Discovery
+- The **Catch** tab replaces the Chain Briefing. A caught Pokémon doesn't have one,
+  because its full-color sprite says enough. It opens first on the Discovery
   Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
 - Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
-  odds and the animations are in `sightings.js`. None play while sprites are hidden.
+  odds and the animations are in `sightings.js`. They play even while sprites are
+  hidden, and then only the visiting Pokémon shows. Each one has its own idea: Ho-Oh
+  draws a rainbow, Ditto takes the place of the others, Mew makes the tiles float, and
+  Rapidash leads a herd through the page. Every tile ends up where it was.
 - On the map, a link is dashed until the player catches the Pokémon it comes
   from. Then sparks run along it in the color of that Pokémon's type. Sparks that
   meet file in one behind the other and go on as one, with a stripe for each. It

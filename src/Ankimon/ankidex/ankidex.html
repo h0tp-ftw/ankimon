@@ -7,7 +7,7 @@
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.3">
-    <link rel="stylesheet" href="ankidex.css?v=20261223">
+    <link rel="stylesheet" href="ankidex.css?v=20261223.2">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222.3">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -162,52 +162,46 @@
                 </section>
 
                 <section id="detail-panel" class="detail-panel" aria-label="Pokémon details" data-zone>
-                    <div id="detail-placeholder">
-                        <span class="picture unseen"><img id="placeholder-sprite" src="data:," alt=""></span>
-                        <p>Choose a Pokémon to see its stats, evolutions and how to catch it.</p>
-                    </div>
-                    <div id="detail-content" class="hidden">
-                        <header class="detail-header">
-                            <div>
-                                <span id="det-id"></span>
-                                <h3 id="det-name"></h3>
-                                <div id="det-types" class="types"></div>
+                    <header class="detail-header">
+                        <div>
+                            <span id="det-id"></span>
+                            <h3 id="det-name"></h3>
+                            <div id="det-types" class="types"></div>
+                        </div>
+                        <button id="close-detail" class="view-button px-notch" aria-label="Close" data-help="Close these details."><svg><use href="#icon-close"/></svg></button>
+                    </header>
+                    <div id="det-picture" class="picture"><img id="det-sprite" src="data:," alt=""></div>
+                    <nav id="det-tabs" class="choices" aria-label="Details">
+                        <button class="px-button" data-tab="about">About</button>
+                        <button class="px-button" data-tab="stats">Stats</button>
+                        <button class="px-button" data-tab="evolution">Evolution</button>
+                        <button class="px-button" data-tab="catch">Catch</button>
+                    </nav>
+                    <div class="detail-body">
+                        <div data-panel="about">
+                            <dl id="det-facts" class="facts"></dl>
+                            <h4 class="px-heading">Abilities</h4>
+                            <div id="det-abilities"></div>
+                        </div>
+                        <div data-panel="stats">
+                            <div id="det-stats"></div>
+                        </div>
+                        <div data-panel="evolution">
+                            <div id="det-evo"></div>
+                            <div id="det-forms-section">
+                                <h4 class="px-heading">Forms</h4>
+                                <div id="det-forms" class="mini-tiles"></div>
                             </div>
-                            <button id="close-detail" class="view-button px-notch" aria-label="Close" data-help="Close these details."><svg><use href="#icon-close"/></svg></button>
-                        </header>
-                        <div id="det-picture" class="picture"><img id="det-sprite" src="data:," alt=""></div>
-                        <nav id="det-tabs" class="choices" aria-label="Details">
-                            <button class="px-button" data-tab="about">About</button>
-                            <button class="px-button" data-tab="stats">Stats</button>
-                            <button class="px-button" data-tab="evolution">Evolution</button>
-                            <button class="px-button" data-tab="catch">Catch</button>
-                        </nav>
-                        <div class="detail-body">
-                            <div data-panel="about">
-                                <dl id="det-facts" class="facts"></dl>
-                                <h4 class="px-heading">Abilities</h4>
-                                <div id="det-abilities"></div>
+                        </div>
+                        <div data-panel="catch">
+                            <dl id="catch-facts" class="facts"></dl>
+                            <div id="catch-requirements">
+                                <h4 class="px-heading">Capture Requirements<span id="requirement-count"></span></h4>
+                                <div id="requirement-list" class="mini-tiles"></div>
                             </div>
-                            <div data-panel="stats">
-                                <div id="det-stats"></div>
-                            </div>
-                            <div data-panel="evolution">
-                                <div id="det-evo"></div>
-                                <div id="det-forms-section">
-                                    <h4 class="px-heading">Forms</h4>
-                                    <div id="det-forms" class="mini-tiles"></div>
-                                </div>
-                            </div>
-                            <div data-panel="catch">
-                                <dl id="catch-facts" class="facts"></dl>
-                                <div id="catch-requirements">
-                                    <h4 class="px-heading">Capture Requirements<span id="requirement-count"></span></h4>
-                                    <div id="requirement-list" class="mini-tiles"></div>
-                                </div>
-                                <div id="catch-unlocks">
-                                    <h4 class="px-heading">Needed for</h4>
-                                    <div id="unlock-list" class="mini-tiles"></div>
-                                </div>
+                            <div id="catch-unlocks">
+                                <h4 class="px-heading">Needed for</h4>
+                                <div id="unlock-list" class="mini-tiles"></div>
                             </div>
                         </div>
                     </div>
@@ -224,8 +218,8 @@
         </main>
     </div>
 
-    <script src="ankidex.js?v=20261223"></script>
-    <script src="sightings.js?v=20261222.3"></script>
+    <script src="ankidex.js?v=20261223.2"></script>
+    <script src="sightings.js?v=20261223.2"></script>
     <!-- The Ankidex needs little from its QWebChannel, so let the shared switcher build
          the single channel and wire the dropdown from it. -->
     <script src="../ankimon_items_web/nav-switcher.js?v=20261222"></script>

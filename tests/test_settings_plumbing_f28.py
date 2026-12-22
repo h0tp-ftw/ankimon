@@ -677,7 +677,11 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
 
     assert "body.ankimon-sprites-hidden #detail-placeholder" in shop_css
     # The Ankidex keeps its words and closes up the space of every hidden picture.
-    assert ".ankimon-sprites-hidden :is(.picture, .progress img) { display: none" in ankidex_css
+    # Only the visitor of a rare sighting still shows.
+    assert (
+        ".ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none"
+        in ankidex_css
+    )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
     assert "#state-empty .empty-content > h2" in mobile_css

@@ -262,13 +262,16 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
                        100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
 }
 
+/* Across the whole page, a row would be too long to follow. */
+@media (min-width: 1000px) { .list:not(.details-open) .dex-tiles { grid-template-columns: 1fr 1fr; column-gap: 34px; } }
+
 .empty-state { display: grid; flex: 1; place-content: center; justify-items: center; gap: 16px; color: var(--text-bright); }
 
-/* Details of the chosen Pokémon */
+/* Details of the chosen Pokémon. Without one, the list has all the space. */
 .detail-panel { display: flex; flex-shrink: 0; flex-direction: column; width: var(--detail-width); }
-#detail-placeholder { display: grid; flex: 1; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; line-height: 1.5; color: var(--text-muted); }
-#detail-placeholder img { display: block; width: 192px; height: 192px; margin: -24px 0 -22px; object-fit: contain; }
-#detail-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+body:not(.details-open) .detail-panel { display: none; }
+@media (prefers-reduced-motion: no-preference) { .detail-panel { animation: detail-panel 140ms steps(4); } }
+@keyframes detail-panel { from { transform: translateX(28px); opacity: 0; } }
 
 .detail-header { display: flex; justify-content: space-between; gap: 12px; }
 #det-id { font-size: 0.88rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
@@ -298,7 +301,8 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
 .stat-chart rect { fill: var(--text-bright); }
 .stat-chart text { font-size: 0.84rem; fill: var(--text-main); }
 .stat-chart .value { font-weight: 650; font-variant-numeric: tabular-nums; fill: var(--value); }
-.chart-total { position: absolute; font-size: 0.84rem; color: var(--text-bright); }
+#det-stats { padding-top: 8px; }
+.chart-total { position: absolute; margin-top: calc(var(--line-y) - 15px); font-size: 0.84rem; line-height: 20px; color: var(--text-bright); }
 .chart-total b { margin-left: 7px; font-weight: 650; color: var(--value); }
 
 .evo-node { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 4px 8px; text-align: left; }
@@ -390,13 +394,23 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
 .sighting { position: fixed; z-index: 60; top: 0; left: 0; pointer-events: none; image-rendering: pixelated; }
 
 /* Without sprites, close up the space they leave. */
-.ankimon-sprites-hidden :is(.picture, .progress img) { display: none !important; }
+.ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none !important; }
 .ankimon-sprites-hidden #dex-dialogue { padding-left: 14px; }
 .ankimon-sprites-hidden:not(.list) .dex-tile { grid-template: "number mark" 18px "name name" auto "types types" 24px / 1fr auto; }
 .ankimon-sprites-hidden.list .dex-tile { grid-template: "number name mark types" 40px / 48px minmax(0, auto) 1fr auto; }
 .ankimon-sprites-hidden.list .dex-tile.current::before { top: 13px; }
 .ankimon-sprites-hidden .discovery-node .name { inset: 50% 5px auto; }
 .ankimon-sprites-hidden #det-tabs { margin-top: 16px; }
+
+/* The Pokémon of a rare sighting shows up anyway. On a tile it takes the place of
+   the words, so that nothing moves. */
+.ankimon-sprites-hidden .visitor img { visibility: visible !important; }
+.ankimon-sprites-hidden .dex-tile .visitor { position: absolute; inset: 16px 0 0; width: auto; height: auto; margin: 0; }
+.ankimon-sprites-hidden .dex-tile .visitor img { object-fit: none; }
+.ankimon-sprites-hidden .dex-tile .visitor ~ :is(.name, .types) { visibility: hidden; }
+.ankimon-sprites-hidden.list .dex-tile .visitor { inset: 0 auto 0 54px; width: 96px; }
+.ankimon-sprites-hidden .discovery-node .visitor + .name { inset: auto 5px 7px; }
+.ankimon-sprites-hidden .detail-panel .visitor { display: none !important; }
 
 /* All of the sidebar fits without scrolling. */
 @media (max-height: 860px) {
@@ -475,7 +489,6 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
     #type-menu { width: min(432px, calc(100vw - 2 * var(--gutter))); }
     .workspace { position: relative; }
     .detail-panel { position: absolute; inset: 0 -8px; z-index: 10; width: auto; padding: 0 8px; background: var(--bg-dark); }
-    .detail-panel:has(#detail-content.hidden) { display: none; }
     #dex-dialogue { margin-block: 5px 14px; }
 }
 
@@ -488,4 +501,5 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
     #dialogue-picture { width: 72px; }
     .list .dex-tile { grid-template-columns: 48px 40px minmax(0, auto) 1fr auto; gap: 0 8px; }
     .ankimon-sprites-hidden.list .dex-tile { grid-template-columns: 40px minmax(0, auto) 1fr auto; }
+    .ankimon-sprites-hidden.list .dex-tile .visitor { left: 42px; }
 }

@@ -663,6 +663,28 @@ def _check_ankidex(window, settings):
     assert _wait_until(
         lambda: run("document.querySelectorAll('.dex-tile').length > 1000")
     )
+    # The details take their space from the list and give it back. The chosen Pokémon
+    # keeps its height, and the focus goes back to it.
+    panel = run(
+        """
+        (() => {
+            const grid = document.getElementById('pokemon-grid');
+            const tile = document.querySelector('.dex-tile[data-id="31"]');
+            tile.scrollIntoView({ block: 'center' });
+            const look = () => [grid.clientWidth, Math.round(tile.getBoundingClientRect().top)];
+            const before = look();
+            tile.click();
+            const open = look();
+            document.getElementById('close-detail').focus();
+            document.getElementById('close-detail').click();
+            return { before, open, after: look(), focus: document.activeElement.dataset.id };
+        })()
+        """
+    )
+    assert panel["open"][0] < panel["before"][0], panel
+    assert abs(panel["open"][1] - panel["before"][1]) <= 2, panel
+    assert panel["after"] == panel["before"] and panel["focus"] == "31", panel
+
     details = run(
         """
         document.querySelector('.dex-tile[data-id="3"]').click();
@@ -678,6 +700,26 @@ def _check_ankidex(window, settings):
     )
     assert details["number"] == "#0003" and details["needs"] == "2", details
     assert details["dialogue"], details
+
+    # Once it's caught, its full-color sprite says enough.
+    tabs = run(
+        """
+        (() => {
+            const look = () => [
+                document.querySelector('[data-tab="catch"]').offsetWidth > 0,
+                document.querySelector('#det-tabs [aria-current]').dataset.tab,
+            ];
+            const before = look();
+            state.collection.owned.add(3);
+            selectPokemon(3);
+            const caught = look();
+            state.collection.owned.delete(3);
+            selectPokemon(3);
+            return [before, caught, look()];
+        })()
+        """
+    )
+    assert tabs == [[True, "catch"], [False, "about"], [True, "catch"]], tabs
     assert (details["status"], details["lock"]) == ("Locked", "Locked"), details
 
     # The map lights up the whole chain of the chosen Pokémon.
