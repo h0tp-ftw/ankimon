@@ -11,10 +11,10 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
+  Team, in `src/Ankimon/ankimon_profile_web/team.html`.
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to this system when you next change how that screen looks.
 
 ## Start a screen
 
@@ -30,7 +30,8 @@ repo, paste `pixel-ui.css` into the page so that it looks the same.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading.
+   lines. Group them with space and a small heading. Only a table shades its
+   rows, so that the eye can follow them across.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
@@ -89,6 +90,7 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
@@ -96,6 +98,8 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
+| `px-type` | A Pokémon type | Set `data-type` to the English name in lower case |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |

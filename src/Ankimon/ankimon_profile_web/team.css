@@ -1,0 +1,214 @@
+/* Layout of the Team page. Colors and shared parts are in ../web/pixel-ui.css. */
+:root {
+    --heading-height: 68px;
+    --gutter: clamp(22px, 3vw, 48px);               /* The cursor hangs in it. */
+    --edge: max(var(--gutter), calc(50% - 510px));  /* The page is 1020px at most. */
+}
+
+body { margin: 0; overflow: hidden; background: var(--bg-dark); color: var(--text-main); user-select: none; }
+input { user-select: text; }
+.hidden { display: none !important; }
+::-webkit-scrollbar { display: none; }  /* Qt does not know scrollbar-width yet. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#page, main { display: flex; flex-direction: column; }
+#page { height: 100vh; }
+main { flex: 1; min-height: 0; }
+
+/* Header */
+.top-bar { display: flex; align-items: center; gap: 28px; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
+.nav-switcher { flex: none; margin-left: -10px; }
+.nav-trigger .app-logo { width: 29px; height: 29px; }
+.nav-trigger h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: 0.35px; color: var(--text-bright); }
+.nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
+.nav-trigger:focus-visible { --line: var(--cursor); }
+.nav-trigger .nav-chevron { margin-left: 6px; }
+.nav-trigger[aria-expanded="true"] .nav-chevron { transform: rotate(225deg); }
+.nav-menu { right: auto; width: min(280px, 85vw); max-height: calc(100vh - 76px); padding: 0; scrollbar-width: none; }
+.nav-menu-item:is(:hover, :focus-visible, .active) { background: var(--selection); }
+.tabs { display: flex; gap: 28px; align-self: stretch; }
+.tabs .px-tab { padding-block: 0; }
+.save-actions { display: flex; gap: 8px; margin-left: auto; }
+#save-btn { min-width: 116px; }
+
+.panel { flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--edge) 24px; scrollbar-width: none; }
+
+/* Party: the tiles in slot order, as two columns */
+#party { display: flex; flex-direction: column; }
+.team-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(104px, 1fr);
+    gap: 12px;
+    flex: 1 0 auto;
+}
+/* Everything in a tile is on its middle line. */
+.slot { --step: 4px; --line: var(--line-soft, #232e3b); --plate: var(--bg-card); display: flex; align-items: center; gap: 24px; position: relative; isolation: isolate; padding: 6px 22px 6px 20px; text-align: left; }
+.slot.px-tile { background: var(--line); box-shadow: none; }
+.slot::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate); clip-path: inherit; }  /* So that the line follows the larger steps. */
+.slot:is(.current, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--selection-line); }
+.slot:focus-visible { --line: var(--cursor); }
+.slot-number { flex: none; width: 14px; text-align: center; font-weight: 700; color: var(--text-muted); }
+.sprite, .item { object-fit: scale-down; image-rendering: pixelated; }
+.slot .sprite, .plus { flex: none; width: 96px; height: 96px; }
+.slot .sprite { object-fit: contain; }
+.slot-text { flex: 1; min-width: 0; }
+.slot .px-name { min-height: 26px; font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+.shiny { margin-left: 6px; font-size: 0.85em; }
+.numbers { display: flex; gap: 14px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.numbers b { font-weight: 600; color: var(--text-bright); }
+.types { display: flex; flex-wrap: wrap; gap: 4px; }
+.slot .types { margin-top: 7px; }
+.states { display: grid; gap: 6px; flex: none; width: 76px; text-align: center; }
+.plus { background: linear-gradient(currentColor 0 0) center/4px 26px no-repeat, linear-gradient(currentColor 0 0) center/26px 4px no-repeat; color: var(--text-muted); }
+
+/* Under the tiles. Each label is centered over its control. */
+.strip { display: flex; justify-content: space-between; gap: 12px; flex: none; padding-top: 24px; }
+.fact { display: grid; grid-template-rows: 20px 40px; row-gap: 5px; place-items: center; }
+.fact[data-part] { cursor: pointer; }
+.fact:hover { --line: var(--line-hover); }
+.fact .px-name { min-height: 0; line-height: 20px; }
+.fact .px-stepper { width: 126px; margin-inline: -11px; }
+.fact .px-switch { display: flex; align-items: center; gap: 10px; height: 100%; font-weight: 600; }
+.fact .px-switch[aria-checked="true"] { color: var(--value); }
+.fact :is(.dropdown, .px-field, .px-button) { height: 40px; }
+.dropdown { position: relative; width: 116px; }
+.dropdown select { appearance: none; padding-right: 30px; }
+#xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
+#xp-share .sprite { flex: none; width: 48px; height: 48px; }
+#xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
+#xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nav-trigger .nav-chevron, #xp-share::after, .dropdown::after { flex: none; width: 7px; height: 7px; font-size: 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:is(#xp-share, .dropdown)::after { content: ""; margin-top: -4px; }
+.dropdown::after { position: absolute; top: 50%; right: 13px; margin-top: -6px; color: var(--text-bright); pointer-events: none; }
+.totals { display: contents; }
+.totals dt { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+.totals dd { margin: 0; font-size: 1.06rem; font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
+
+/* In ORAS mode there is no holder to choose. */
+.fact.read-only { cursor: default; }
+.read-only .px-heading { color: var(--text-muted); }
+.read-only #xp-share { width: auto; padding: 0; background: none; box-shadow: none; cursor: default; }
+.read-only #xp-share::after, .read-only:not(:has(:focus-visible)) .px-name::before { content: none; }
+
+/* Matchups: one row for each type */
+.matchups { table-layout: fixed; height: 100%; max-height: 640px; font-weight: 600; font-variant-numeric: normal; color: var(--text-bright); }
+.matchups .number { width: 24%; text-align: center; }
+.matchups :is(th, td) { padding-block: 0; }
+.matchups th { height: 34px; }
+.matchups td { height: 24px; }
+.matchups .px-type { display: inline-block; width: 82px; text-align: center; }
+.none { font-weight: 400; color: var(--text-muted); }
+
+.menu { position: fixed; z-index: 600; max-height: min(420px, 100vh - 16px); overflow-y: auto; scrollbar-width: none; }
+.menu .px-nav { min-height: 34px; padding: 5px 26px 5px 20px; white-space: nowrap; }
+
+/* The tile keeps the room of the picture, so that the names stay in line. */
+.ankimon-sprites-hidden :is(.item, #xp-share .sprite, .pick .sprite) { display: none; }
+.ankimon-sprites-hidden #xp-share { padding-left: 13px; }
+.ankimon-sprites-hidden .slot .sprite { width: 0; }
+
+/* It explains a control and never takes the mouse. */
+.tip { position: fixed; z-index: 700; width: max-content; max-width: min(320px, 100vw - 16px); font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
+
+/* Two choices, so the whole control is one button that takes the other. */
+.choice { display: grid; place-items: center; }
+#xp-share-mode.current { --arrow: var(--cursor); }
+
+/* Pop-ups */
+.scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
+.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(640px, 94vh); }
+.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; padding-inline: 12px; }
+.picker-head { justify-content: space-between; }
+.scrim h3 { font-size: 1.15rem; font-weight: 600; color: var(--text-bright); }
+.picker-tools { padding-block: 10px; }
+.picker-tools #picker-search { flex: 1; }
+.picker-tools .dropdown { width: 150px; }
+.picker-tools .px-stepper { width: 190px; flex: none; }
+.picker-body { flex: 1; min-height: 0; overflow-y: auto; padding-inline: 4px; scrollbar-width: none; }
+.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.pick { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; min-height: 158px; padding: 8px 6px 10px; }
+.pick b { font-weight: 600; color: var(--text-bright); }
+.pick .sprite { width: 72px; height: 72px; }
+.pick .item { width: 40px; height: 40px; margin: 16px; }
+.pick .numbers { gap: 10px; font-size: 0.84rem; }
+.pick .types { justify-content: center; }
+.pick .px-tag { position: absolute; top: 7px; right: 7px; }
+.pick.chosen { background: var(--tile-on, #22405f); }
+.pick[aria-disabled="true"] { cursor: default; }
+.pick[aria-disabled="true"] > :not(.px-tag) { opacity: 0.45; }
+.note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
+.picker-empty { padding: 48px 12px; text-align: center; }
+.picker-empty .px-button { margin-top: 14px; }
+.picker-foot { justify-content: space-between; min-height: 40px; padding-top: 6px; color: var(--text-bright); }
+#picker-count { flex: none; font-size: 0.88rem; color: var(--text-muted); }
+#picker-count b { font-weight: 600; color: var(--text-bright); }
+.unsaved { width: min(92vw, 440px); padding-top: 8px; }
+.unsaved p { margin-block: 6px 16px; }
+.unsaved > * { margin-inline: 12px; }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; padding-bottom: 8px; }
+
+.toast {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    z-index: 900;
+    max-width: 90vw;
+    padding: 12px 22px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    background: var(--bg-card);
+    box-shadow: inset 0 0 0 2px var(--accent-blue);
+    color: var(--text-bright);
+    transform: translateX(-50%);
+    visibility: hidden;
+}
+.toast.visible { visibility: visible; }
+.toast.error { box-shadow: inset 0 0 0 2px var(--danger); }
+
+/* Room for sprites at twice their size */
+@media (min-width: 1400px) and (min-height: 860px) {
+    :root { --edge: max(var(--gutter), calc(50% - 640px)); }
+    .slot .sprite, .plus { width: 192px; height: 192px; }
+    .slot .px-name { font-size: 1.5rem; }
+}
+
+@media (max-width: 950px) {
+    .top-bar { gap: 20px; }
+    .tabs { gap: 22px; }
+    .nav-trigger { padding-inline: 6px; gap: 8px; }
+    .nav-switcher { margin-left: -6px; }
+    .nav-trigger h1 { font-size: 1.13rem; }
+    .slot { gap: 14px; padding-inline: 12px; }  /* The longest species names fit on two lines. */
+    .slot .px-name { font-size: 1.06rem; }
+    .numbers { gap: 10px; font-size: 0.94rem; }
+    .fact .px-stepper { width: 116px; }
+    .dropdown { width: 100px; }
+    #xp-share { width: 186px; }
+}
+
+@media (max-height: 625px) {
+    :root { --heading-height: 56px; }
+    .panel { padding-block: 10px 14px; }
+    .team-grid { gap: 8px 12px; }
+    .strip { padding-top: 14px; }
+}
+
+/* One column of small tiles. The tabs get their own line. */
+@media (max-width: 760px) {
+    :root { --heading-height: 55px; }
+    .top-bar { flex-wrap: wrap; row-gap: 0; }
+    .nav-switcher, .save-actions { display: flex; align-items: center; height: 55px; }
+    .tabs { order: 1; width: 100%; height: 34px; }
+    .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
+    .slot .px-name { font-size: 1rem; }
+    .strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 0; padding-top: 20px; }
+    .strip > .fact { grid-column: span 3; }
+    .totals .fact { grid-column: span 2; }
+    .matchups { height: auto; }
+    .matchups td { height: 30px; }
+    .picker-tools { flex-wrap: wrap; }
+    .picker-tools #picker-search { flex: 1 0 100%; }
+    .picker-tools .dropdown { flex: 1; }
+    .picker-foot { min-height: 46px; }  /* Room for two lines */
+}

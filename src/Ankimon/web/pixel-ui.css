@@ -43,6 +43,29 @@
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
+    /* Pokémon types. The label brings its own background, so these and the two
+       text colors on them are the same in both themes. */
+    --type-normal: #9099a1;
+    --type-fire: #ff9d55;
+    --type-water: #4d90d5;
+    --type-electric: #f3d23b;
+    --type-grass: #63bc5a;
+    --type-ice: #74cec0;
+    --type-fighting: #ce4069;
+    --type-poison: #ab6ac8;
+    --type-ground: #d97845;
+    --type-flying: #8fa9de;
+    --type-psychic: #fa7179;
+    --type-bug: #90c12c;
+    --type-rock: #c7b78b;
+    --type-ghost: #5269ad;
+    --type-dragon: #0c6ac8;
+    --type-dark: #5a5366;
+    --type-steel: #5a8ea1;
+    --type-fairy: #ec8fe6;
+    --type-ink: #0b0f14;
+    --type-paper: #ffffff;
+
     /* Pictures. Both snap to whole pixels. */
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
@@ -100,6 +123,8 @@
     --key-used-shade: #a9c8ec;
     --key-hot: #bcd7f7;
     --scrim: rgba(31, 35, 40, 0.5);
+    --band: #eaeef2;
+    --table-head: #d9e1ea;
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d9485f' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23323c47' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%232f7ad1' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%230757ba' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23c98a3a' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
@@ -132,8 +157,8 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
-.px-stepper > *, .px-switch::before {
+.px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
+.px-key, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -190,6 +215,51 @@
     background: var(--badge);
     box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
 }
+
+/* Tag: the state of a Pokémon or item, such as "In battle". `on` is the one
+   state that matters most on the screen. */
+.px-tag {
+    padding: 2px 8px 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--value);
+    background: var(--selection);
+    box-shadow: inset 0 0 0 2px var(--selection-line);
+}
+.px-tag.on { color: var(--on-accent, #081422); background: var(--accent-blue); box-shadow: none; }
+
+/* Type: a Pokémon type. data-type is the English name in lower case, whatever
+   the language of the label. */
+.px-type {
+    padding: 2px 8px 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--type-ink);
+    background: var(--type, var(--type-normal));
+}
+.px-type:is([data-type="fighting"], [data-type="ghost"], [data-type="dragon"], [data-type="dark"]) { color: var(--type-paper); }
+.px-type[data-type="normal"] { --type: var(--type-normal); }
+.px-type[data-type="fire"] { --type: var(--type-fire); }
+.px-type[data-type="water"] { --type: var(--type-water); }
+.px-type[data-type="electric"] { --type: var(--type-electric); }
+.px-type[data-type="grass"] { --type: var(--type-grass); }
+.px-type[data-type="ice"] { --type: var(--type-ice); }
+.px-type[data-type="fighting"] { --type: var(--type-fighting); }
+.px-type[data-type="poison"] { --type: var(--type-poison); }
+.px-type[data-type="ground"] { --type: var(--type-ground); }
+.px-type[data-type="flying"] { --type: var(--type-flying); }
+.px-type[data-type="psychic"] { --type: var(--type-psychic); }
+.px-type[data-type="bug"] { --type: var(--type-bug); }
+.px-type[data-type="rock"] { --type: var(--type-rock); }
+.px-type[data-type="ghost"] { --type: var(--type-ghost); }
+.px-type[data-type="dragon"] { --type: var(--type-dragon); }
+.px-type[data-type="dark"] { --type: var(--type-dark); }
+.px-type[data-type="steel"] { --type: var(--type-steel); }
+.px-type[data-type="fairy"] { --type: var(--type-fairy); }
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
    off is hollow, so that the two differ without color. */
@@ -293,6 +363,28 @@
     background: var(--edited);
 }
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
+
+/* Table: records to compare across columns. Only a table shades its rows. Put
+   `number` on number cells and their headings. */
+.px-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.94rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    text-align: left;
+}
+.px-table th {
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--line);
+    background: var(--table-head, #1b2532);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+.px-table td { padding: 9px 10px; }
+.px-table tbody tr:nth-child(even) { background: var(--band, #131a23); }
+.px-table .number { text-align: right; }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
 .current .px-name::before, .px-nav:focus-visible::before {

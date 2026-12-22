@@ -80,6 +80,19 @@
     </section>
 
     <section>
+        <h2>Tables</h2>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed.</p>
+        <table class="px-table">
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">Date</th></tr></thead>
+            <tbody>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">22 Dec</td></tr>
+                <tr><td>Caught</td><td>Pikachu</td><td>Dratini</td><td class="number">–</td><td class="number">22 Dec</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">21 Dec</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
         <h2>Dialogue box</h2>
         <div class="px-box px-dialogue" role="status">
             <img src="../../src/Ankimon/addon_files/pokeball.png" alt="">
@@ -106,6 +119,16 @@
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
+    </section>
+
+    <section>
+        <h2>Tags and types</h2>
+        <p>A tag names a state. A type label looks the same in both themes.</p>
+        <div class="line">
+            <span class="px-tag on">In battle</span>
+            <span class="px-tag">XP Share</span>
+        </div>
+        <div class="line" id="types" style="margin-top: 14px; gap: 6px"></div>
     </section>
 
     <section>
@@ -152,6 +175,9 @@
     const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
+    const types = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy'];
+    document.getElementById('types').innerHTML = types.map(name =>
+        `<span class="px-type" data-type="${name.toLowerCase()}">${name}</span>`).join('');
     const flip = toggle => {
         const on = toggle.getAttribute('aria-checked') !== 'true';
         toggle.setAttribute('aria-checked', on);

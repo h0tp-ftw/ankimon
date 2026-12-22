@@ -1,0 +1,187 @@
+"""Tier-2 WebEngine probe: edit and save a team in the real Team screen.
+
+Opens Team in the real web shell with a seeded save, then uses the page's own
+controls to switch, add and remove Pokémon, choose who gets XP Share and change
+the rotation. It checks that nothing is stored before Save Team, that the stored
+team is right after it, and that reopening the window shows the saved team.
+
+Run (Tier-2 environment; xvfb-run on Linux):
+    python -m harness.checks.probe_real_team_page
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sys
+
+# WebEngine must be configured and imported before QApplication is constructed.
+os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+os.environ.setdefault(
+    "QTWEBENGINE_CHROMIUM_FLAGS",
+    "--no-sandbox --disable-gpu --disable-dev-shm-usage",
+)
+
+from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+
+from harness.checks.probe_real_webengine import _run_javascript, _wait_until
+from harness.fixtures import build_pokemon
+from harness.real_env import start_real_session
+
+TEAM = [("pikachu", 33), ("eevee", 26), ("charizard", 38)]
+BOX = [("snorlax", 39), ("lapras", 32)]
+
+
+def main() -> int:
+    session = start_real_session(first_run=True, webengine=True, require_webengine=True)
+    from Ankimon.singletons import get_items_window
+
+    db, settings = session.services.db, session.services.settings
+    ids = {}
+    for species, level in TEAM + BOX:
+        pokemon = build_pokemon({"species": species, "level": level})
+        db.save_pokemon(pokemon.to_dict())
+        ids[species] = str(pokemon.individual_id)
+    db.set_main_pokemon(ids["eevee"])
+    db.save_team([{"individual_id": ids[species]} for species, _ in TEAM])
+    settings.set("trainer.xp_share", None)
+    settings.set("controls.team_cycle_count", 2)
+
+    def stored():
+        by_id = {value: name for name, value in ids.items()}
+        team = [by_id[str(row["individual_id"])] for row in db.get_team()]
+        return team, by_id.get(str(settings.get("trainer.xp_share")))
+
+    window = get_items_window()
+    window.show()
+    window.load_screen("team")
+    assert _wait_until(lambda: "team" in window.ready_screens), "Team did not load"
+    page = window.webview_team.page()
+
+    def js(script):
+        return _run_javascript(page, f"(() => {{ {script} }})()")
+
+    def text(selector):
+        return js(
+            f"return document.querySelector({json.dumps(selector)})?.textContent.trim()"
+        )
+
+    def click(selector, containing=""):
+        clicked = js(
+            f"const found = [...document.querySelectorAll({json.dumps(selector)})]"
+            f".find((element) => element.textContent.includes({json.dumps(containing)}));"
+            "found?.click(); return Boolean(found);"
+        )
+        assert clicked, f"nothing to click: {selector} {containing}"
+
+    def command(slot, name):
+        click(f"#slot-{slot}")
+        click("#menu button", name)
+
+    def pick(name):
+        rows = "return document.querySelectorAll('#roster .pick').length"
+        assert _wait_until(lambda: js(rows) >= 5), "the roster did not load"
+        click("#roster .pick", name)
+
+    def tags(slot):
+        return js(
+            f"return [...document.querySelectorAll('#slot-{slot} .px-tag')]"
+            ".map((tag) => tag.textContent)"
+        )
+
+    assert _wait_until(lambda: text("#team-count") == "3 / 6"), text("#team-count")
+    assert [tags(0), tags(1), tags(2)] == [["Rotation"], ["In battle", "Rotation"], []]
+
+    # Switch a slot, fill an empty one and give XP Share to a team member.
+    command(0, "Switch")
+    pick("Snorlax")
+    click("#slot-4")
+    pick("Lapras")
+    command(1, "Give XP Share")
+    assert _wait_until(lambda: text("#save-btn") == "Save Team (3)"), text("#save-btn")
+    assert "XP Share" in tags(1)
+    assert stored() == (["pikachu", "eevee", "charizard"], None), (
+        "stored before Save Team"
+    )
+
+    # The holder can also be a Pokémon outside the team.
+    click("#xp-share")
+    pick("Pikachu")
+    assert "XP Share" not in tags(1) and "Pikachu" in text("#xp-share")
+
+    # The rotation is saved at once and does not need Save Team. Its list is the
+    # page's own, so a click must open that one.
+    js(
+        "document.getElementById('rotation').dispatchEvent("
+        "new MouseEvent('mousedown', { bubbles: true, cancelable: true }));"
+    )
+    click("#menu button", "First 4")
+    assert _wait_until(lambda: settings.get("controls.team_cycle_count") == 4)
+
+    click("#save-btn")
+    assert _wait_until(lambda: text("#save-status") == "All saved"), text(
+        "#save-status"
+    )
+    assert stored() == (["snorlax", "eevee", "charizard", "lapras"], "pikachu"), (
+        stored()
+    )
+
+    # Leaving with an unsaved change asks first, and Discard drops the change.
+    command(1, "Remove")
+    js("window.navBeforeLeave(() => { window.left = true; });")
+    assert js("return !document.getElementById('unsaved').classList.contains('hidden')")
+    click("#unsaved [data-act=leave-discard]")
+    assert js("return window.left") is True and text("#save-status") == "All saved"
+
+    # Reopening the window shows what was saved, without the gap in slot 4.
+    window.close()
+    window.show()
+    window.load_screen("team")
+    assert _wait_until(lambda: text("#team-count") == "4 / 6"), text("#team-count")
+    names = [text(f"#slot-{slot} .px-name") for slot in range(6)]
+    assert names == [
+        "Snorlax",
+        "Eevee",
+        "Charizard",
+        "Lapras",
+        "Add Pokémon",
+        "Add Pokémon",
+    ], names
+    assert "Pikachu" in text("#xp-share")
+
+    # A refresh while a menu and the picker are open closes both.
+    click("#slot-1")
+    window.push_screen_data()
+    assert _wait_until(
+        lambda: js("return document.getElementById('menu').matches('.hidden')")
+    )
+    command(1, "Switch")
+    window.push_screen_data()
+    assert _wait_until(
+        lambda: js("return document.getElementById('picker').matches('.hidden')")
+    )
+
+    # ORAS gives XP to the whole team. It is the same setting as in Settings, and
+    # the bridge refuses anything else.
+    click("#xp-share-mode")
+    assert _wait_until(lambda: settings.get("trainer.xp_share_mode") == "oras")
+    assert text("#xp-share") == "Whole team"
+    assert all("XP Share" in tags(slot) for slot in range(4))
+    window.team_bridge.saveXpShareMode("everyone")
+    assert settings.get("trainer.xp_share_mode") == "oras"
+    assert str(settings.get("trainer.xp_share")) == ids["pikachu"], (
+        "the holder was lost"
+    )
+
+    print(
+        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen)"
+    )
+    window.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
