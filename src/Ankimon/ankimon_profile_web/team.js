@@ -293,7 +293,7 @@
         tip('xp-share', state.wholeTeamXp
             ? 'Set XP Share to Classic to choose one holder.'
             : `${holder?.l ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
-        $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('rare-candy')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
+        $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('max-revive')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
         $('rotation').value = String(state.rotation);
         tip('rotation', state.rotation > 1
             ? `Press ${state.rotationKey} while reviewing to send out the next of your first ${state.rotation} Pokémon.`
@@ -485,7 +485,7 @@
 
         const nobody = state.picker.xpShare ? `
             <button class="pick px-tile${state.xpShare ? '' : ' chosen'}" data-act="choose" data-id="" data-pick="Nobody gets XP Share. The Pokémon in battle keeps all of the XP.">
-                ${itemIcon('rare-candy')}<b>Nobody</b>${state.xpShare ? '' : '<span class="px-tag">Now</span>'}
+                ${itemIcon('max-revive')}<b>Nobody</b>${state.xpShare ? '' : '<span class="px-tag">Now</span>'}
             </button>` : '';
         $('roster').innerHTML = nobody + found.slice(0, PICKER_LIMIT).map((m) => {
             const refused = refusal(m);
