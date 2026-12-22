@@ -7,7 +7,10 @@ the real Settings page, saves, and checks that:
 * a screen opened later starts in the saved theme;
 * Match Anki follows Anki's ``theme_did_change`` hook in both directions;
 * saving from the native settings window reaches the open web shell;
-* reopening the window applies a choice that changed while it was hidden.
+* reopening the window applies a choice that changed while it was hidden;
+* the native title bar is painted in the same theme each time, also after a close
+  and after Qt resets it. On X11 the window's own properties are read back;
+* message boxes opened from the window keep Anki's colors.
 
 Run (Tier-2 environment; xvfb-run on Linux):
     python -m harness.checks.probe_real_web_theme
@@ -18,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import subprocess
 import sys
 
 # WebEngine must be configured and imported before QApplication is constructed.
@@ -55,14 +59,43 @@ STATE = """
 """
 
 
+def _x11_theme(window):
+    """The theme that the window managers read from the real window."""
+    text = subprocess.run(
+        ["xprop", "-id", str(int(window.winId()))]
+        + ["_KDE_NET_WM_COLOR_SCHEME", "_GTK_THEME_VARIANT"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    scheme, variant = (line.split(" = ")[1].strip('"') for line in text.splitlines())
+    scheme = pathlib.Path(scheme)
+    assert scheme.is_file(), scheme
+    assert scheme.name == f"title-bar-{variant}.colors", text
+    return variant
+
+
 def main() -> int:
     session = start_real_session(first_run=True, webengine=True, require_webengine=True)
     from aqt.theme import theme_manager
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QGuiApplication
+    from PyQt6.QtWidgets import QApplication, QMessageBox
 
+    from Ankimon.ankimon_items_web import shop_obj
     from Ankimon.singletons import get_items_window, get_settings_window
 
     settings = session.services.settings
+    painted = []
+    paint = shop_obj.paint_title_bar
+
+    def record(target, theme):
+        painted.append(theme)
+        paint(target, theme)
+
+    shop_obj.paint_title_bar = record
     window = get_items_window()
+    assert not painted, "the title bar was painted before the window existed"
     window.show()
 
     def open_screen(screen):
@@ -74,6 +107,9 @@ def main() -> int:
             page = window._views[screen].page()
             state = _run_javascript(page, STATE)
             assert state == EXPECTED[theme], (screen, theme, state)
+        assert painted[-1:] == [theme], f"title bar painted: {painted}"
+        if QGuiApplication.platformName() == "xcb":
+            assert _x11_theme(window) == theme
         background = window._views["items"].page().backgroundColor().name()
         assert background in window.styleSheet(), (background, window.styleSheet())
 
@@ -135,6 +171,41 @@ def main() -> int:
     settings.set(KEY, "light")
     window.show()
     check("light", screens)
+
+    # Closing drops the native window, and the next one starts with a plain bar.
+    # Windows also resets the bar when Anki's palette changes.
+    for reset in (
+        lambda: (window.close(), window.show()),
+        lambda: QApplication.sendEvent(
+            window, QEvent(QEvent.Type.ApplicationPaletteChange)
+        ),
+    ):
+        painted.clear()
+        reset()
+        check("light", ["items"])
+
+    # KDE's Qt plugin clears the color in the same event, sometimes after us.
+    painted.clear()
+    if QGuiApplication.platformName() == "xcb":
+        subprocess.run(
+            ["xprop", "-id", str(int(window.winId()))]
+            + ["-remove", "_KDE_NET_WM_COLOR_SCHEME"],
+            check=True,
+        )
+    assert _wait_until(lambda: painted), "the title bar was not painted again"
+    check("light", ["items"])
+
+    # A message box is a QDialog too. The page color must not reach it, because
+    # its text keeps Anki's color.
+    def corner(parent):
+        box = QMessageBox(parent)
+        box.setText("Ankimon")
+        return box.grab().toImage().pixelColor(2, 2).name()
+
+    for theme in ("dark", "light"):
+        settings.set(KEY, theme)
+        window.apply_theme()
+        assert corner(window) == corner(None), theme
 
     print(f"probe_real_web_theme: OK ({len(screens)} screens in both themes)")
     window.close()
