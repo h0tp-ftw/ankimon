@@ -33,6 +33,9 @@
     // whenever the picker UI is actually built; saveTeam sends '' until then.
     let teamBridge = null;
 
+    // Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
+    const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
+
     function spriteUrl(stub, mode = state.spriteMode) {
         if (!stub) return FALLBACK;
         let base = stub.sprite;
@@ -42,15 +45,16 @@
             if (!id) return FALLBACK;
             if (mode === 'animated') {
                 return isShiny
-                    ? `../user_files/sprites/front_default_gif/shiny/${id}.gif`
-                    : `../user_files/sprites/front_default_gif/${id}.gif`;
+                    ? `../user_files/sprites/front_default_gif/shiny/${GIF_NAMES[id] || id}.gif`
+                    : `../user_files/sprites/front_default_gif/${GIF_NAMES[id] || id}.gif`;
             }
             return isShiny
                 ? `../user_files/sprites/front_default/shiny/${id}.png`
                 : `../user_files/sprites/front_default/${id}.png`;
         }
         if (mode === 'animated') {
-            return base.replace('/front_default/', '/front_default_gif/').replace('.png', '.gif');
+            return base.replace('/front_default/', '/front_default_gif/')
+                .replace(/(\d+)\.png/, (_, id) => `${GIF_NAMES[id] || id}.gif`);
         }
         return base;
     }

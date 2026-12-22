@@ -914,9 +914,12 @@ function getDisplayId(p) {
   return isBase ? p.species_id : p.actual_id;
 }
 
+// Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
+const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
+
 function getSpritePath(id, mode = state.ui.spriteMode) {
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${id}.gif`;
+    return `../user_files/sprites/front_default_gif/${GIF_NAMES[id] || id}.gif`;
   return `../user_files/sprites/front_default/${id}.png`;
 }
 

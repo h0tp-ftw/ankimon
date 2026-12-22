@@ -14,6 +14,14 @@ from .spinda import (
 
 SUBSTITUTE_PATH = f"{pkmnimgfolder}/front_default/substitute.png"
 
+# Animations the sprite pack does not name after our ids. 925.gif is the Family of
+# Three, but 925 is our Family of Four. ankidex.js and team.js have this list too.
+_GIF_NAMES = {
+    925: "925-four",
+    10257: "925",
+    10255: "982-threesegment",
+}
+
 # Cache both hits and misses so fallback variants do not hit the disk on every
 # repaint. Bound it because unknown IDs can arrive throughout a long Anki session.
 _SPRITE_CACHE_MAXSIZE = 4096
@@ -66,6 +74,8 @@ def _path_format(back: bool, id: int, gif: bool, shiny: bool, female: bool):
     side = "back" if back else "front"
     base_path = f"{side}_default_gif" if gif else f"{side}_default"
     sprite_type = "gif" if gif else "png"
+    if gif:
+        id = _GIF_NAMES.get(id, id)
 
     if shiny and female:
         return f"{pkmnimgfolder}/{base_path}/shiny/female/{id}.{sprite_type}"
