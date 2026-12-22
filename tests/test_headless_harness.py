@@ -498,3 +498,40 @@ def test_toxel_evolves_by_nature_on_level_up():
     assert result["adamant"] == [849]
     assert result["xp_share_modest"] == [10184]
 
+
+def test_constant_decides_evolution_on_both_paths():
+    """The level-up prompt and "Evolve now" offer an individual the same form."""
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Pikachu', 'level': 50}})\n"
+        "from Ankimon.functions.pokedex_functions import check_evolution_for_pokemon\n"
+        "from Ankimon.functions.friendship_evolution import evolution_readiness\n"
+        "db = d.services.db\n"
+        "base = db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "class _Window:\n"
+        "    def ask_pokemon_evo(self, *args):\n"
+        "        pass\n"
+        "chance = random.Random(0)\n"
+        "offers = {}\n"
+        "for species in (265, 206, 924):\n"
+        "    pairs = set()\n"
+        "    for _ in range(600):\n"
+        "        record = {**base, 'id': species, 'level': 50, 'everstone': False,\n"
+        "                  'attacks': ['hyperdrill'], 'gender': chance.choice('MF'),\n"
+        "                  'nature': chance.choice(['Hardy', 'Lonely']),\n"
+        "                  'iv': {s: chance.randrange(32) for s in base['iv']}}\n"
+        "        db.save_pokemon(record)\n"
+        "        prompt = check_evolution_for_pokemon(\n"
+        "            record['individual_id'], species, 50, _Window(),\n"
+        "            current_attacks=record['attacks'], gender=record['gender'])\n"
+        "        pairs.add((prompt, evolution_readiness(record)['evo_id']))\n"
+        "    offers[species] = sorted(pairs)\n"
+        "print(%r + json.dumps(offers))" % _MARKER
+    )
+    assert result == {
+        "265": [[266, 266], [268, 268]],
+        "206": [[982, 982], [10255, 10255]],
+        "924": [[925, 925], [10257, 10257]],
+    }
+

@@ -1,8 +1,8 @@
 """A 32-bit value that is fixed for each Pokémon, like the games' encryption constant.
 
 The games decide with it what differs between individuals but must never change
-for one of them: where a Spinda's spots go (``spinda.py``), and also how some
-species evolve (Wurmple, Dunsparce, Tandemaus), which Ankimon does not do yet.
+for one of them: where a Spinda's spots go (``spinda.py``), and also what a
+Wurmple, Dunsparce or Tandemaus evolves into (``evolution_by_constant``).
 
 It is calculated, not saved, so Pokémon caught before this existed have one too.
 Nothing may therefore rewrite a caught Pokémon's IVs, gender or nature. If Bottle
@@ -54,6 +54,35 @@ def encryption_constant(pokemon):
     value |= (str(get("gender")).strip().upper() == "F") << 30
     value |= (nature & 1) << 31
     return _mix(value)
+
+
+# The species whose evolution the constant decides, with the games' own rules.
+# Ids are ``actual_id`` in pokedex.json, where the common Maushold is 925.
+_EVOLUTIONS = {
+    # Wurmple: Silcoon or Cascoon, half each.
+    265: lambda constant: 266 if (constant >> 16) % 10 < 5 else 268,
+    # Dunsparce: 1 in 100 becomes a Three-Segment Dudunsparce.
+    206: lambda constant: 10255 if constant % 100 == 0 else 982,
+    # Tandemaus: 1 in 100 becomes a Family of Three.
+    924: lambda constant: 10257 if constant % 100 == 0 else 925,
+}
+# For a Pokémon without IVs, and so without a constant.
+_DEFAULT_EVOLUTIONS = {265: 266, 206: 982, 924: 925}
+
+
+def constant_decides_evolution(species_id):
+    """Whether the constant decides what this species evolves into."""
+    return species_id in _EVOLUTIONS
+
+
+def evolution_by_constant(species_id, pokemon):
+    """The id this individual evolves into, or None if its species has no such split."""
+    if species_id not in _EVOLUTIONS:
+        return None
+    constant = encryption_constant(pokemon)
+    if constant is None:
+        return _DEFAULT_EVOLUTIONS[species_id]
+    return _EVOLUTIONS[species_id](constant)
 
 
 def _mix(value):

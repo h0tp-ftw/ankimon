@@ -152,6 +152,9 @@ def PokemonCollectionDetailsSplit(
             # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
             "nature": nature,
+            # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
+            # evolves into.
+            "iv": iv,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 

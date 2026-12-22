@@ -4,7 +4,11 @@ import random
 from types import SimpleNamespace
 
 from Ankimon.functions.encounter_data import ALL_NATURES
-from Ankimon.functions.encryption_constant import _STATS, encryption_constant
+from Ankimon.functions.encryption_constant import (
+    _STATS,
+    encryption_constant,
+    evolution_by_constant,
+)
 
 IVS = {"hp": 19, "atk": 16, "def": 21, "spa": 17, "spd": 3, "spe": 29}
 MINE = {"iv": IVS, "gender": "F", "nature": "Hardy"}
@@ -74,3 +78,25 @@ def test_every_value_belongs_to_some_pokemon():
     values += [chance.getrandbits(32) for _ in range(20000)]
     for constant in values:
         assert encryption_constant(_pokemon_with(constant)) == constant
+
+
+def test_the_constant_decides_some_evolutions():
+    def evolves(species, constant):
+        return evolution_by_constant(species, _pokemon_with(constant))
+
+    # Wurmple looks at the upper half only, the other two at the whole number.
+    assert [evolves(265, digit << 16 | 0xFFFF) for digit in range(10)] == (
+        [266] * 5 + [268] * 5
+    )
+    for constant, dunsparce, tandemaus in (
+        (0, 10255, 10257),
+        (4294967200, 10255, 10257),
+        (1, 982, 925),
+        (99, 982, 925),
+        (4294967201, 982, 925),
+    ):
+        assert evolves(206, constant) == dunsparce
+        assert evolves(924, constant) == tandemaus
+    # Other species have no such split, and no IVs means the common form.
+    assert evolves(848, 0) is None
+    assert [evolution_by_constant(i, {}) for i in (265, 206, 924)] == [266, 982, 925]
