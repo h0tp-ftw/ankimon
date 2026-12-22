@@ -120,7 +120,7 @@ def _paint_windows(hwnd, theme):
     set_value(_CAPTION_COLOR, color)  # Refused by Windows 10, which is harmless
 
 
-class _AtomRequest(ctypes.Structure):
+class _Request(ctypes.Structure):
     _fields_ = [("sequence", ctypes.c_uint)]
 
 
@@ -148,9 +148,8 @@ def _paint_x11(window, theme):
     xcb.xcb_connect.restype = pointer
     xcb.xcb_connect.argtypes = [ctypes.c_char_p, pointer]
     xcb.xcb_connection_has_error.argtypes = [pointer]
-    xcb.xcb_flush.argtypes = [pointer]
     xcb.xcb_disconnect.argtypes = [pointer]
-    xcb.xcb_intern_atom.restype = _AtomRequest
+    xcb.xcb_intern_atom.restype = _Request
     xcb.xcb_intern_atom.argtypes = [
         pointer,
         ctypes.c_uint8,
@@ -158,9 +157,11 @@ def _paint_x11(window, theme):
         ctypes.c_char_p,
     ]
     xcb.xcb_intern_atom_reply.restype = ctypes.POINTER(_AtomReply)
-    xcb.xcb_intern_atom_reply.argtypes = [pointer, _AtomRequest, pointer]
-    xcb.xcb_change_property.restype = _AtomRequest
-    xcb.xcb_change_property.argtypes = [
+    xcb.xcb_intern_atom_reply.argtypes = [pointer, _Request, pointer]
+    xcb.xcb_request_check.restype = pointer
+    xcb.xcb_request_check.argtypes = [pointer, _Request]
+    xcb.xcb_change_property_checked.restype = _Request
+    xcb.xcb_change_property_checked.argtypes = [
         pointer,
         ctypes.c_uint8,
         ctypes.c_uint32,
@@ -189,9 +190,11 @@ def _paint_x11(window, theme):
             (b"_KDE_NET_WM_COLOR_SCHEME", _XA_STRING, os.fsencode(scheme)),
             (b"_GTK_THEME_VARIANT", atom(b"UTF8_STRING"), theme.encode()),
         ):
-            xcb.xcb_change_property(
+            request = xcb.xcb_change_property_checked(
                 connection, 0, window, atom(name), kind, 8, len(value), value
             )
-        xcb.xcb_flush(connection)
+            # Wait for the answer. The X server drops requests that it has not
+            # read when a client disconnects.
+            free(xcb.xcb_request_check(connection, request))
     finally:
         xcb.xcb_disconnect(connection)

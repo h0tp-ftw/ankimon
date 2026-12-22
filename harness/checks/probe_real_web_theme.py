@@ -68,7 +68,9 @@ def _x11_theme(window):
         text=True,
         check=True,
     ).stdout
-    scheme, variant = (line.split(" = ")[1].strip('"') for line in text.splitlines())
+    values = [line.partition(" = ")[2].strip('"') for line in text.splitlines()]
+    assert len(values) == 2 and all(values), text
+    scheme, variant = values
     scheme = pathlib.Path(scheme)
     assert scheme.is_file(), scheme
     assert scheme.name == f"title-bar-{variant}.colors", text
