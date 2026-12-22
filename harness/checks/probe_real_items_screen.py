@@ -378,10 +378,21 @@ def _run(directory):
                 assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [width, height])
                 js("document.querySelector('.item-tile').click()")
                 js(f"document.querySelector({json.dumps(tile('swordsdance'))}).click()")
+                # Some translated names are one long word.
+                js(
+                    "for (const name of document.querySelectorAll('#items-grid .tile-name'))"
+                    " if (!name.closest('.current')) name.textContent = 'Riesenbambussprossen';"
+                )
                 QTest.qWait(60)
+                assert js(
+                    "(() => { const l = document.querySelector('.content-scroll');"
+                    " return l.scrollWidth <= l.clientWidth; })()"
+                ), (width, height, show, "the list scrolls sideways")
                 layout = js(LAYOUT)
                 fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
                 assert layout == fits, (width, height, show, layout)
+                window.update_ui_data()  # Puts the names back
+                wait("document.querySelector('.tile-name').textContent !== 'Riesenbambussprossen'")
                 screenshot(f"{width}{'' if show else '-no-sprites'}")
 
                 # The same item stays in view when the other tab lists it further down.

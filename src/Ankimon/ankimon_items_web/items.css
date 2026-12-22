@@ -53,6 +53,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 .item-tile > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
 .tile-name { grid-column: 2 / 4; align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
 .current .tile-name { font-weight: 600; }
+.item-tile span, #det-name { min-width: 0; overflow-wrap: anywhere; }  /* Long German names */
 .tile-figure { font-weight: 600; color: var(--value); }
 .item-tile.short img { opacity: 0.45; }
 .item-tile.short :is(.tile-name, .tile-figure) { font-weight: 400; color: var(--text-muted); }
@@ -87,9 +88,11 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #det-balance.short { color: var(--danger); }
 :is(#det-balance, #det-note):empty { display: none; }
 
-.with-figure { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.with-figure span:first-child { flex: none; }
-.with-figure span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The label can wrap, but its number stays whole. Only a holder's name gives way. */
+.with-figure { display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.25; text-align: left; }
+.with-figure span:last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#take-btn span:first-child { flex: none; }
+#take-btn span:last-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 
 .button-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
@@ -137,8 +140,11 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
     #items-grid { padding-top: 12px; }
 }
 
-@media (max-width: 950px) {
+@media (max-width: 1160px) {
     .sidebar-nav .px-nav:not([data-category="all"]) { width: calc(100% - 8px); margin-left: 8px; padding-inline: 8px; gap: 8px; }
+}
+
+@media (max-width: 950px) {
     .item-tiles { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); }
 }
 

@@ -173,6 +173,7 @@
 .px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
 /* Two or three views side by side. The open one looks like the open section. */
 .px-button[aria-current="true"] { --line: var(--selection-line); background: var(--nav-current, #14283f); font-weight: 600; color: var(--value); }
+.px-button[aria-current="true"]:focus-visible { --line: var(--cursor); }
 .px-button:disabled {
     cursor: default;
     background: var(--disabled, #131922);
