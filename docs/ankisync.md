@@ -13,38 +13,38 @@ on both computers. Ankimon leaves your Anki sync preferences alone.
 
 Open **Ankimon → Saves & Backups → AnkiSync…** on both computers.
 
-1. **Copy the words.** On the first computer, choose **Start with this
-   computer’s save**. On the other computer, choose **Join using a pairing
-   code**. Enter one word per box, using **Tab** and **Shift+Tab** to move
-   between them. You can also use **Copy code** and paste all six words into
-   any box. Leave both windows open. Don’t sync or apply the code yet.
+1. **Copy the words.** On the first computer, choose **Share this game**.
+   On the other computer, choose **Join a shared game** and type one word per
+   box. **Space** or **Tab** moves to the next box. You can also use **Copy
+   words** and paste all six into any box. Leave both windows open. Don’t
+   sync or apply the code yet.
 2. **Click Sync now on the first computer.** Wait for media sync to finish,
    then quit Anki there.
 3. **Click Apply code on the other computer.** Anki syncs this computer
    automatically. When the comparison opens, check the trainer, balance,
-   Pokémon and badges. Select the incoming game, confirm, then fully quit
-   and reopen Anki to load it.
+   Pokémon and badges. Pick the game from your other computer, confirm, then
+   fully quit and reopen Anki to load it.
 
 If the download fails or you cancel it, the second computer stays unpaired.
-Open **Join using a pairing code** again and retry with the same words.
+Choose **Join a shared game** again and retry with the same words.
 
 Closing the first window before clicking **Sync now** discards the unused
-code. Once paired, use **Show pairing code** to add another computer.
+words. Once paired, use **Pairing words** to add another computer.
 Starting a separate link on each computer creates separate groups. Normal
 and developer saves pair separately.
 
 ![Set up a new AnkiSync pairing or join an existing game](screenshots/ankisync/pair-computers.png)
 
-![The first computer shows the three steps, six example words and Sync now](screenshots/ankisync/pairing-example.png)
+![The first computer shows six example words, and the cable shows the steps on both computers](screenshots/ankisync/pairing-example.png)
 
-![The second computer has six numbered boxes and an Apply code button](screenshots/ankisync/join-pairing-code.png)
+![The second computer with all six words typed and Apply code ready](screenshots/ankisync/join-pairing-code.png)
 
 Use the words from your own computer. The example above uses a public test
 code. Keep your own code out of screenshots and support requests.
 
 For a 12-word or 32-character code, choose **Older code**. You can also
 paste either format directly into a numbered box. Existing pairings keep
-working. If you restored an older Anki collection, **Show pairing code** may
+working. If you restored an older Anki collection, **Pairing words** may
 give you 12 words so you can still join the original game.
 
 ## Switch computers
@@ -64,7 +64,7 @@ folder cannot confirm delivery.
 On Anki 2.1.66, media starts before collection sync. Ankimon gives the
 outgoing save up to half a second to finish before media starts. If a slow
 save misses that window, run **Sync** on the sending computer again. For
-large saves on this version, use **Compare or publish saves** before syncing.
+large saves on this version, use **Compare saves** before syncing.
 
 **If the download finishes while the game is open**, restart Anki to load
 it. The game you’re playing stays live. Playing further on this computer can
@@ -73,13 +73,14 @@ create a conflict. AnkiSync checks again on startup before applying anything.
 ![An update downloaded after the game opened](screenshots/ankisync/downloaded.png)
 
 **OUT OF SYNC** appears above the grading buttons when another save needs
-attention. Hover over the red bar to [see the warning](screenshots/ankisync/out-of-sync-tooltip.png).
+attention. Point at the banner to [read why](screenshots/ankisync/out-of-sync-tooltip.png),
+or click it to compare the saves.
 Quit and reopen Anki before playing again. If you played on both computers
-or use manual receiving, open **AnkiSync… → Compare or publish saves** and
+or turned automatic receiving off, open **AnkiSync… → Compare saves** and
 choose which game to keep. Closing the comparison leaves the warning in
 place. Choosing the other save takes effect when you restart Anki.
 
-![The red OUT OF SYNC warning between the HP bars and the grading buttons](screenshots/ankisync/out-of-sync.png)
+![The OUT OF SYNC banner between the battle and the grading buttons, with two computers whose cable has come apart](screenshots/ankisync/out-of-sync.png)
 
 ## Mobile reviews on either computer
 
@@ -139,26 +140,25 @@ turn pending.
 
 ## Manual receiving and conflicts
 
-Use **AnkiSync… → Switch to manual receiving** to review every incoming save
-on this computer. Sending still follows Anki’s sync. Choose **Turn on automatic
-receiving** to switch back. You can open **Compare or publish saves** in
-either mode to inspect the games or publish your local progress.
+Turn off **AnkiSync… → Automatic receiving** to review every incoming save on
+this computer. Sending still follows Anki’s sync. **Compare saves** works
+either way. Use it to inspect the games or share your progress.
 
 ![The paired menu includes manual comparison and a receiving preference](screenshots/ankisync/receiving-mode.png)
 
 Confirm the game to use or cancel to leave both copies alone. Run Sync after
-publishing or resolving a conflict. If you chose another save, quit and restart
+sharing your progress or resolving a conflict. If you chose another save, quit and restart
 Anki before that sync.
 
 ![Compare the local game with a continuation from another desktop](screenshots/ankisync/continue-game.png)
 
 **If you played offline on both computers**, you choose one complete game.
-The choices may have identical stats. Use the short revision IDs and inspect
+The choices may have identical stats. Use the short save IDs and inspect
 each game on its original computer if unsure. Choosing one preserves earlier
-shared versions under **Browse earlier revisions**. Combining XP, purchases,
+shared versions under **Earlier saves**. Combining XP, purchases,
 trades or rewards could spend the same item or credit the same review twice.
 
-![The two offline games have different levels, balances and badges](screenshots/ankisync/offline-conflict.png)
+![Merge Conflict shows both games side by side and marks every difference](screenshots/ankisync/offline-conflict.png)
 
 ## Recovery and privacy
 
@@ -177,12 +177,12 @@ trades or rewards could spend the same item or credit the same review twice.
   installations and retry. Keep each computer’s game until you have verified
   the other copy. Manual export and import work independently of pairing.
 - Each revision is a compressed snapshot. Every device syncing media receives
-  it. To reduce storage, use **Browse earlier revisions → Move older versions
-  out of synced media…** on the computer where you want to keep the archive.
+  it. To reduce storage, use **Earlier saves → Move older saves off sync…** on
+  the computer where you want to keep the archive.
   This removes older shared copies from other devices as they sync. The current
   version and two recent predecessors stay in media. Keep your pairing code
   to read the local archive in the profile’s `ankimon-sync-history` folder.
-- **Disconnect this save** stops future participation on this computer.
+- **Disconnect** stops future participation on this computer.
   Keep your code first. Existing files remain in media and can continue
   syncing. Anki can send those files to another account if you change accounts
   in the same profile. Use separate Anki profiles for separate accounts.
@@ -275,11 +275,12 @@ python -m pytest tests/test_save_sync.py tests/test_ankiweb_sync.py \
   tests/test_mobile_handoff.py tests/test_mobile_auto_resolve.py
 ```
 
-In the [Tier 2 environment](../harness/README.md), check native selection
-and cancellation, replay, bulk resolution, Undo and concurrent move choices.
+In the [Tier 2 environment](../harness/README.md) with WebEngine, check the
+pop-up and the out-of-sync banner, replay, bulk resolution, Undo and concurrent
+move choices.
 
 ```sh
-python tests/proofs/proof_ankisync_tier2.py
+python -m harness.checks.probe_real_ankisync
 python -m harness.checks.probe_real_mobile_replay
 python tests/proofs/proof_pr_961_tier2.py
 ```

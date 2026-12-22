@@ -22,11 +22,30 @@ from .pyobj.moveset_dialog import MovesetDialog
 from .pyobj.error_handler import show_warning_with_traceback
 
 
+def _save_for_page(save):
+    """Replace the active Pokémon of a save summary with what the page shows."""
+    from .ankimon_profile_web.profile_data import _local_species_name
+    from .functions.sprite_functions import get_relative_sprite_path
+
+    main = save["main"]
+    if not main:
+        return {**save, "main": "", "main_level": 0, "main_sprite": ""}
+    return {
+        **save,
+        "main": _local_species_name(main["name"], main["id"]),
+        "main_level": main["level"],
+        "main_sprite": get_relative_sprite_path(
+            main["id"], main["shiny"], main["gender"], main["name"]
+        ),
+    }
+
+
 class QtPresenter:
     """Shows real Qt dialogs for the UI-port interactions."""
 
     def __init__(self):
         self._battle_items = None
+        self._sync_window = None
 
     def show_battle_items(self) -> None:
         """Open one picker without blocking the reviewer's WebEngine callback."""
@@ -177,167 +196,58 @@ class QtPresenter:
             window.refresh_live_screen()
 
     def enter_sync_code(self):
-        from .pyobj.ankiweb_pairing import JoinDialog
-
-        dialog = JoinDialog(mw)
-        try:
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                return dialog.code()
-            return None
-        finally:
-            dialog.deleteLater()
-
-    def choose_sync(
-        self, title, message, options=(), *, pairing_code=None, conflict=False
-    ):
-        """Keep player names plain text and default save decisions to Cancel."""
-        from aqt.qt import (
-            QApplication,
-            QDialogButtonBox,
-            QHBoxLayout,
-            QLabel,
-            QListWidget,
-            QPushButton,
-            Qt,
-            QVBoxLayout,
+        return self._ask_sync(
+            {
+                "step": "join",
+                "title": "Enter the six words",
+                "message": "Wait until the first computer has finished syncing. "
+                "Apply code then syncs this one.",
+                "options": ["Apply code"],
+            }
         )
 
-        from .functions.gui_functions import set_window_icon
-        from .pyobj.ankiweb_pairing import PairingWords
+    def choose_sync(self, title, message, options=(), *, step="ask", **details):
+        """Show one step of the AnkiSync pop-up. Closing it means Cancel."""
+        for key in ("local", "save"):
+            if details.get(key):
+                details[key] = _save_for_page(details[key])
+        if "saves" in details:
+            details["saves"] = [_save_for_page(save) for save in details["saves"]]
+        return self._ask_sync(
+            {
+                "step": step,
+                "title": title,
+                "message": message,
+                "options": list(options),
+                **details,
+            }
+        )
 
-        dialog = QDialog(mw)
-        set_window_icon(dialog)
-        dialog.setWindowTitle(title)
-        available = dialog.screen().availableGeometry()
-        width = min(740 if conflict else 570, available.width() - 32)
-        dialog.setMinimumWidth(width)
-        layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(14)
-        body = dialog.font()
-        if conflict:
-            from .pyobj.reviewer_messages import SyncWarning
+    def _ask_sync(self, step):
+        from .pyobj.ankisync_window import AnkiSyncWindow
 
-            layout.addWidget(SyncWarning())
-            body.setPointSizeF(body.pointSizeF() + 2)
-        heading = QLabel(title)
-        font = heading.font()
-        font.setBold(True)
-        font.setPointSizeF(body.pointSizeF() + 3)
-        heading.setFont(font)
-        if pairing_code:
-            # Keep Copy by the heading. A flat button handles Return and
-            # Space while focused without activating the dialog's Sync now.
-            header = QHBoxLayout()
-            header.addWidget(heading, 1)
-            copy = QPushButton("Copy code")
-            copy.setFlat(True)
-            copy.setAutoDefault(True)
-            copy.setCursor(Qt.CursorShape.PointingHandCursor)
-            copy.setStyleSheet("color: palette(link); text-decoration: underline;")
-
-            def copy_code():
-                QApplication.clipboard().setText(pairing_code)
-                copy.setText("Copied")
-
-            copy.clicked.connect(copy_code)
-            header.addWidget(copy)
-            layout.addLayout(header)
-        else:
-            layout.addWidget(heading)
-        label = QLabel()
-        label.setFont(body)
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        label.setText(message)
-        layout.addWidget(label)
-        buttons = QDialogButtonBox()
-        standard = QDialogButtonBox.StandardButton
-        if pairing_code:
-            if len(pairing_code.split()) == 6:
-                words = PairingWords(pairing_code)
-            else:
-                words = QLabel(pairing_code)
-                words.setTextFormat(Qt.TextFormat.PlainText)
-                words.setTextInteractionFlags(
-                    Qt.TextInteractionFlag.TextSelectableByMouse
-                    | Qt.TextInteractionFlag.TextSelectableByKeyboard
-                )
-                words.setFont(font)
-                words.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(words)
-        actions = None
-        if options:
-            proceed = buttons.addButton(standard.Ok)
-            proceed.setAutoDefault(False)
-            if len(options) == 1:
-                proceed.setText(options[0])
-            else:
-                actions = QListWidget()
-                actions.setFont(body)
-                actions.addItems(list(options))
-                actions.setWordWrap(True)
-                actions.setResizeMode(QListWidget.ResizeMode.Adjust)
-                actions.setHorizontalScrollBarPolicy(
-                    Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-                )
-                actions.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-                # Keep horizontal padding on the list. Qt measures wrapping
-                # before applying item padding, which can hide the last line.
-                # Draw focus at the row edges to avoid a second Windows highlight.
-                actions.setStyleSheet(
-                    "QListWidget { outline: none; padding: 0 6px; }"
-                    "QListWidget::item { padding: 6px 0; border: solid transparent;"
-                    " border-width: 1px 0; }"
-                    "QListWidget::item:selected { background: palette(highlight);"
-                    " color: palette(highlighted-text); }"
-                    "QListWidget::item:focus { border-color: palette(text); }"
-                )
-                layout.addWidget(actions)
-                proceed.setText("Continue")
-                proceed.setEnabled(False)
-                # Qt can give row zero focus on show without a selection.
-                actions.itemSelectionChanged.connect(
-                    lambda: proceed.setEnabled(bool(actions.selectedItems()))
-                )
-            buttons.accepted.connect(dialog.accept)
-        if pairing_code and options:
-            default = proceed
-        else:
-            default = buttons.addButton(standard.Cancel if options else standard.Close)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        default.setDefault(True)
-        default.setFocus()
-        if actions is not None:
-            # Measure wrapped rows at the final width. On short screens keep
-            # the warning and buttons in view and scroll only the save list.
-            dialog.resize(width, layout.totalHeightForWidth(width))
-            layout.activate()
-            actions.doItemsLayout()
-            rows = sum(
-                actions.visualItemRect(actions.item(i)).height()
-                for i in range(min(6, actions.count()))
-            )
-            margins = actions.contentsMargins()
-            actions.setFixedHeight(rows + margins.top() + margins.bottom())
-            overflow = layout.totalHeightForWidth(width) + 48 - available.height()
-            if overflow > 0:
-                actions.setFixedHeight(
-                    max(actions.minimumSizeHint().height(), actions.height() - overflow)
-                )
-        dialog.resize(width, layout.totalHeightForWidth(width))
+        # Steps that follow each other share one window. It is taken out while
+        # it waits, so that a nested question gets a window of its own.
+        window, self._sync_window = self._sync_window, None
+        if window is None:
+            window = AnkiSyncWindow(mw)
         try:
-            if dialog.exec() == QDialog.DialogCode.Accepted and options:
-                if len(options) == 1:
-                    return 0
-                selected = actions.selectedItems()
-                return actions.row(selected[0]) if selected else None
-            return None
+            return window.ask(step)
         finally:
-            dialog.deleteLater()
+            self._retire_sync_window()
+            self._sync_window = window
+            # The next step of a flow is asked before the event loop runs again.
+            QTimer.singleShot(0, self._retire_sync_window)
+
+    def _retire_sync_window(self):
+        window, self._sync_window = self._sync_window, None
+        if window is not None:
+            window.deleteLater()
+
+    def sync_error(self, message, detail=""):
+        self.choose_sync(
+            "AnkiSync paused", message, step="notice", tone="danger", detail=detail
+        )
 
     def sync_notice(self, message):
         from html import escape

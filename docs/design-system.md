@@ -11,9 +11,10 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and the
+  AnkiSync pop-up, in `src/Ankimon/ankisync_web/ankisync.html`.
 
-Settings is the first screen on this system. Move another screen to it when you
+Settings was the first screen on this system. Move another screen to it when you
 next change how that screen looks.
 
 ## Start a screen

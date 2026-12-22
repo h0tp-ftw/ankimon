@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AnkiSync</title>
+    <link rel="stylesheet" href="../web/pixel-ui.css">
+    <link rel="stylesheet" href="ankisync.css">
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+</head>
+<body class="pixel-ui">
+    <header>
+        <h1 id="title"></h1>
+        <button id="extra" class="px-button" data-nav hidden></button>
+    </header>
+    <!-- The two computers and the cable between them. In a comparison, the saves hang below them. -->
+    <section id="link" class="link" aria-label="Link between your computers"></section>
+    <main id="content"></main>
+    <footer>
+        <div class="px-box px-dialogue" role="status" id="dialogue">
+            <img id="help-icon" src="../user_files/sprites/items/up-grade.png" alt="">
+            <div><p id="help"></p><p id="detail"></p></div>
+        </div>
+        <div id="buttons">
+            <button id="main" class="px-button primary" data-nav hidden></button>
+            <button id="cancel" class="px-button" data-nav></button>
+        </div>
+    </footer>
+    <script src="ankisync.js"></script>
+</body>
+</html>

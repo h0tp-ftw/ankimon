@@ -38,6 +38,25 @@ In **Training → XP and rewards**, compare
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
 
+## AnkiSync
+
+The [AnkiSync](ankisync.md) pop-up is one web page, `ankisync_web/`, in a small
+window of its own (`pyobj/ankisync_window.py`). Python sends it one step at a
+time through `services.ui.choose_sync` and waits for one answer. The page only
+shows what it gets. Closing it always means Cancel.
+
+- The cable between the two computers says where the player is. While pairing it
+  carries the five stops of the trip. Elsewhere it shows how the two games stand.
+- Nothing is chosen in advance. An answer in the first half second is ignored,
+  so a double click can't confirm the next question.
+- The OUT OF SYNC banner in the reviewer (`pyobj/sync_warning.py`) is a Qt widget,
+  because it must show with the HUD turned off. It is drawn from small pixel
+  pictures in that file. It moves for three seconds, never takes the keyboard
+  from the card, and drops its tape and computers when the window is narrow.
+
+`python -m harness.checks.probe_real_ankisync` answers every step in a real
+browser and checks the banner. Add a folder name to save pictures.
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in

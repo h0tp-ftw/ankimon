@@ -129,8 +129,8 @@ def test_malformed_pairing_seed_falls_back_to_standalone_code(tmp_path, monkeypa
 @pytest.mark.parametrize(
     "entry, error",
     [
-        ("abandon-abandon-about", "6 pairing words"),
-        ("abandon " * 5, "6 pairing words"),
+        ("abandon-abandon-about", "all six words"),
+        ("abandon " * 5, "all six words"),
         ("apple river typo orange cloud october", "word 3"),
         ("abandon " * 5 + "typo", "word 6"),
         ("abandon " * 6, "spelling and order"),

@@ -139,21 +139,22 @@ class Reviewer_Manager:
             self._clear_sync_warning()
             return
         if self._sync_warning is None:
-            from .reviewer_messages import SyncWarning
+            from .sync_warning import SyncWarning
 
             # Reserve a row below the HUD so the warning never covers card
             # content, HP bars or grading buttons, even on a narrow window.
             layout = mw.mainLayout
             index = layout.indexOf(mw.bottomWeb)
             if index >= 0:
-                self._sync_warning = SyncWarning(layout.parentWidget())
+                self._sync_warning = SyncWarning(
+                    layout.parentWidget(), lambda: sync.scan(manual=True)
+                )
                 layout.insertWidget(index, self._sync_warning)
                 self._sync_warning.show()
 
     def _clear_sync_warning(self):
         if self._sync_warning is not None:
-            self._sync_warning.hide()
-            self._sync_warning.deleteLater()
+            self._sync_warning.remove()
             self._sync_warning = None
 
     def reviewer_reset_life_bar_inject(self):

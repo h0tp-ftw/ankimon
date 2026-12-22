@@ -1,0 +1,442 @@
+/* Layout of the AnkiSync pop-up. Colors and shared parts are in ../web/pixel-ui.css. */
+:root { --gutter: 36px; }
+html, body { height: 100%; }
+html { background: var(--bg-dark); }
+body {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    margin: 0;
+    padding: 0 max(var(--gutter), (100vw - 940px) / 2);
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--text-main);
+    background: var(--bg-dark);
+    user-select: none;
+    -webkit-user-select: none;
+}
+[hidden] { display: none !important; }
+.ankimon-sprites-hidden img { display: none; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 70px; }
+h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.6px; color: var(--text-bright); }
+#extra { flex: none; }
+
+/* Two computers with a cable between them. The cable carries numbered stops, or Anki. */
+.link {
+    --screen: 72px;
+    --screen-high: 58px;
+    --cable-y: 29px;
+    --dot: 6px;  /* One art pixel of the arrows */
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--screen) minmax(0, 1fr) auto minmax(0, 1fr) var(--screen);
+    align-content: start;
+    margin-bottom: 16px;
+}
+.plain .link-note { display: none; }
+.link-end { grid-column: 1; grid-row: 1 / -1; position: relative; z-index: 1; pointer-events: none; }
+.link-end.there { display: grid; grid-column: 5; justify-items: end; align-content: start; justify-self: end; text-align: right; }
+.link-screen {
+    --step: 4px;
+    display: grid;
+    place-items: center;
+    width: var(--screen);
+    height: var(--screen-high);
+    overflow: hidden;
+    font-size: 1.15rem;
+    color: var(--text-bright);
+    background: var(--bg-darker);
+    box-shadow: inset 0 0 0 4px var(--line);
+}
+.link-screen img { width: 24px; height: 24px; object-fit: contain; }
+.link-screen img.pokemon { width: 48px; height: 48px; image-rendering: pixelated; }
+.link-screen span { display: none; font-size: 0.88rem; font-weight: 600; }
+.ankimon-sprites-hidden .link-screen span { display: block; }
+.link-stand {
+    display: block;
+    width: var(--screen);
+    height: 10px;
+    background: linear-gradient(var(--line) 0 0) center top/22% 6px no-repeat, linear-gradient(var(--line) 0 0) center bottom/50% 4px no-repeat;
+}
+.link-name { margin-top: 6px; font-size: 0.94rem; font-weight: 500; line-height: 1.3; white-space: nowrap; color: var(--text-bright); }
+.link-note { min-height: 1.35em; font-size: 0.8rem; line-height: 1.35; white-space: nowrap; color: var(--text-muted); }
+.link-end.now { --line: var(--accent-blue); }
+.now .link-screen { background: var(--selection); }
+/* A lit computer is the one to use, or the one whose game was chosen. */
+:not([data-step="compare"]) > .trip .now .link-note { font-weight: 600; color: var(--value); }
+.link-end.empty { --line: var(--line-soft, #2a3543); }
+
+/* The cord, with a plug at each end */
+.link-cable {
+    --cable: var(--line);
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: relative;
+    z-index: 1;
+    min-height: calc(var(--cable-y) * 2);
+    margin-inline: var(--screen);
+    pointer-events: none;
+}
+.link-cable::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--cable-y) - 3px) 0 auto;
+    height: 6px;
+    background: linear-gradient(var(--cable) 0 0) 0 0/var(--done, 0%) 100% no-repeat, linear-gradient(var(--line) 0 0);
+}
+.link-cable::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--cable-y) - 8px) 0 auto;
+    height: 16px;
+    background: linear-gradient(var(--line-hover) 0 0) left/10px 100% no-repeat, linear-gradient(var(--line-hover) 0 0) right/10px 100% no-repeat;
+}
+
+/* Stops of the pairing trip */
+.link-stops { position: absolute; inset: 0; display: flex; margin: 0; padding: 0 14px; list-style: none; }
+.link-stops li {
+    flex: 1 1 0;
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    padding-top: calc(var(--cable-y) - 13px);
+    font-size: 0.8rem;
+    line-height: 1.3;
+    text-align: center;
+    color: var(--text-muted);
+}
+.link-stops b {
+    --mark: var(--line);
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin-bottom: 6px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    line-height: 1;
+    background: var(--bg-dark);
+    box-shadow: inset 0 0 0 2px var(--mark);
+}
+.link-stops :is(span, small) { font-size: inherit; white-space: nowrap; }
+.link-stops .done b { --mark: var(--accent-blue); }
+.link-stops .done b::before { content: ""; width: 5px; height: 9px; margin-top: -3px; border: solid var(--value); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.link-stops [aria-current] { font-weight: 600; color: var(--value); }
+.link-stops [aria-current] span { color: var(--text-bright); }
+.link-stops [aria-current] b { background: var(--accent-blue); box-shadow: none; color: var(--on-accent, #081422); }
+.trip-line { --cable: var(--accent-blue); }
+
+/* Outside pairing: Anki in the middle, and which way the game goes */
+.link-cable:not(.trip-line) { display: flex; align-items: center; justify-content: space-evenly; height: calc(var(--cable-y) * 2); min-height: 0; }
+.link-plate {
+    position: relative;
+    z-index: 1;
+    padding: 9px 14px 10px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--text-bright);
+    background: var(--bg-card);
+    box-shadow: inset 0 0 0 2px var(--line);
+}
+/* The cursor's shape in blue. The arrows point where the game goes. */
+.link-arrows { position: relative; z-index: 1; display: flex; gap: calc(var(--dot) * 2); visibility: hidden; }
+.link-arrows i {
+    width: calc(var(--dot) * 3);
+    height: calc(var(--dot) * 6);
+    background: var(--accent-blue);
+    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%, 100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
+}
+:is(.out, .in) .link-arrows, .load .link-arrows:first-child { visibility: visible; }
+:is(.in, .load) .link-arrows { transform: scaleX(-1); }
+/* A pulse runs along the cable. Each arrow lights up and jumps one art pixel ahead. */
+.link-arrows i { animation: link-send 1.2s steps(1) infinite; }
+.link-arrows i:nth-child(2) { animation-delay: 0.2s; }
+.link-arrows i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes link-send { 0%, 100% { opacity: 1; transform: translateX(var(--dot)); } 25% { opacity: 1; transform: none; } 50% { opacity: 0.35; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .link-arrows i { animation: none; } }
+
+.link-cable.loose.loose::before { background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 0 18px); }
+.link-cable.unplug::before { background: linear-gradient(var(--line) 0 0) right/65% 100% no-repeat, linear-gradient(var(--danger) 0 0) left/12% 100% no-repeat; }
+.link-cable.cut { --line: var(--danger); --line-hover: var(--danger); }
+.link-cable.cut::before { background: linear-gradient(var(--danger) 0 0) left/22% 100% no-repeat, linear-gradient(var(--danger) 0 0) right/22% 100% no-repeat; }
+.cut .link-plate {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 18px 12px;
+    font-size: 1.15rem;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: var(--bg-dark);
+    background: var(--danger);
+    box-shadow: none;
+}
+.cut .link-plate::before {
+    content: "!";
+    width: 22px;
+    font-size: 1.05rem;
+    line-height: 22px;
+    text-align: center;
+    letter-spacing: 0;
+    color: var(--danger);
+    background: var(--bg-dark);
+}
+/* Two games that split are the alarm: both computers turn red. An error is quieter. */
+.link.cut:not(.calm) .link-end { --line: var(--danger); }
+.link.link .link-end.now { --line: var(--accent-blue); }
+.calm .link-plate { color: var(--danger); background: var(--bg-card); box-shadow: inset 0 0 0 2px var(--danger); }
+.calm .link-plate::before { color: var(--bg-dark); background: var(--danger); }
+
+/* Pairing has little else to show, so its computers are larger. */
+:is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --screen: 96px; --screen-high: 76px; --cable-y: 38px; margin-bottom: 20px; }
+:is([data-step="setup"], [data-step="code"], [data-step="join"]) .link-screen img { width: 32px; height: 32px; }
+
+/* One line above a list of saves, so that the list gets the space */
+.link.list { --screen: 48px; --screen-high: 38px; --cable-y: 19px; --dot: 4px; grid-template-columns: auto minmax(0, 1fr) auto; margin-bottom: 10px; }
+.list .link-end { display: grid; grid-template-columns: auto var(--screen); gap: 0 14px; align-items: center; justify-items: start; }
+.list .link-end.there { grid-column: 3; grid-template-columns: var(--screen) auto; }
+.list .there .link-label { grid-area: 1 / 2; }
+.list .here .link-label { grid-area: 1 / 1; }
+.list .here :is(.link-screen, .link-stand) { grid-column: 2; }
+.list .link-screen { --step: 3px; box-shadow: inset 0 0 0 3px var(--line); }
+.list .link-screen img { width: 18px; height: 18px; }
+.list .link-screen img.pokemon { width: 40px; height: 40px; }
+.list .link-screen span { font-size: 0.8rem; }
+.list .link-stand { height: 8px; background-size: 22% 5px, 50% 3px; }
+.list .link-name { margin: 0; }
+.list .link-note { min-height: 0; }
+.list .link-cable { grid-column: 2; margin-inline: 0; }
+.list.cut .link-plate { padding: 7px 16px 8px; }
+
+/* Saves below the two computers. Each half is one large tile. */
+.link.save {
+    --screen: 132px;
+    --screen-high: 104px;
+    --cable-y: 24px;
+    grid-template-rows: repeat(10, auto);
+    margin: -12px -26px 4px;
+    padding: 12px 26px;
+    overflow: auto;  /* Only a very small window needs it. */
+    scrollbar-width: thin;
+}
+[data-size="save"] { grid-template-rows: auto minmax(0, max-content) minmax(0, 1fr) auto; }
+.save .link-screen img { width: 40px; height: 40px; }
+.save .link-screen img.pokemon { width: 96px; height: 96px; }
+.save .link-cable { margin-bottom: 14px; }
+.save .trip-line { min-height: 82px; margin-bottom: 8px; }
+.fact { display: contents; }
+.trip-line ~ .fact { --fact: 3px; }
+[data-step="ready"] .fact { --fact: 1px; }
+.fact > span { position: relative; z-index: 1; padding-block: var(--fact, 4px); font-size: 0.94rem; line-height: 22px; pointer-events: none; }
+.mine, .theirs { display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; }
+.mine { grid-column: 2; text-align: right; }
+.theirs { grid-column: 4; flex-direction: row-reverse; }
+.fact b { font-weight: 600; color: var(--text-bright); overflow-wrap: anywhere; }
+.fact small { font-size: 0.8rem; font-weight: 600; white-space: nowrap; color: var(--value); }
+.fact-name { grid-column: 3; min-width: 142px; text-align: center; color: var(--text-main); }
+.same b, .same .fact-name { font-weight: 400; color: var(--text-muted); }
+.single .fact-name { grid-column: 2; min-width: 0; padding-right: 14px; text-align: right; color: var(--text-muted); }
+.single .mine { grid-column: 3 / 5; justify-content: flex-start; padding-left: 14px; }
+.single .theirs { display: none; }
+
+.save-pick { display: flex; align-items: flex-end; grid-column: 1 / 3; grid-row: 1 / -1; }
+.save-pick.there { justify-content: flex-end; grid-column: 4 / 6; }
+.save-pick:focus-visible { outline: none; }  /* The cursor already shows it. */
+.save-pick .px-name { position: sticky; bottom: 0; z-index: 2; width: var(--screen); }  /* In view even if the facts scroll */
+/* One of several: a button that stays lit, in the colors of the current section */
+.pick { display: grid; place-items: center; width: 100%; padding: 0; white-space: nowrap; }
+:is(.save-pick, .px-row):hover .pick { --line: var(--line-hover); color: var(--text-active, white); }
+.picked.picked .pick { font-weight: 600; color: var(--value); background: var(--nav-current, #14283f); box-shadow: inset 0 0 0 2px var(--selection-line); }
+/* What was not picked steps back. */
+[data-pick="here"] .theirs b, [data-pick="there"] .mine b, [data-pick] .save-row:not(.picked) :is(b, .px-name) { color: var(--text-muted); }
+/* Nothing else to show, so the picture takes the space. */
+.link.scene { --screen: 208px; --screen-high: 162px; --cable-y: 81px; --dot: 8px; align-content: center; margin: 0; }
+[data-size="scene"] { grid-template-rows: auto minmax(0, 1fr) 0 auto; }
+.scene .link-screen { --step: 6px; box-shadow: inset 0 0 0 6px var(--line); }
+.scene .link-screen img { width: 72px; height: 72px; }
+.ankimon-sprites-hidden .scene .link-screen::before { content: "Ankimon"; font-size: 1rem; font-weight: 600; color: var(--text-muted); }
+.scene .link-stand { height: 18px; background-size: 22% 10px, 50% 8px; }
+.scene .link-name { margin-top: 10px; font-size: 1.06rem; }
+
+/* Several saves: a menu of rows with a column for each fact */
+.saves { padding-bottom: 6px; }
+.picks { --end: 92px; }
+.few .save-row { min-height: 72px; }
+.save-head, .save-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 92px 58px 58px 58px 58px var(--end, 26px); gap: 0 8px; align-items: center; }
+.save-head { position: sticky; top: 0; z-index: 2; padding: 4px 0; font-size: 0.8rem; line-height: 1.2; text-align: right; color: var(--text-muted); background: var(--bg-dark); }
+.save-row { position: relative; min-height: 58px; padding: 5px 0; scroll-margin: 40px 0 44px; }
+.save-row.fixed { cursor: default; }
+.save-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.save-who img { width: 48px; height: 48px; margin-left: -4px; image-rendering: pixelated; }
+.save-who > div { min-width: 0; }
+.save-who .px-name { position: static; min-height: 0; }
+.save-row.current .px-name::before { top: calc(50% - 7px); }
+.save-who p { font-size: 0.8rem; color: var(--text-muted); }
+.save-row > span:not(.pick) { font-size: 0.94rem; line-height: 1.25; text-align: right; color: var(--text-muted); }
+.save-row b { display: block; font-weight: 450; }
+.save-row:nth-child(2) > span:not(.pick) { color: var(--text-main); }
+.save-row small { display: block; min-height: 1.25em; font-size: 0.78rem; }
+.save-row .differs b { font-weight: 650; color: var(--text-bright); }
+.save-row .differs small { color: var(--value); }
+.save-row > :is(i, .pick) { justify-self: end; }
+.save-row > .pick { width: 78px; min-height: 36px; font-size: 0.88rem; line-height: 1; text-align: center; }
+.save-row > .px-arrow { margin-right: 3px; }
+
+/* Content of each step */
+main.more { -webkit-mask-image: linear-gradient(to top, transparent, black 44px); }
+main { grid-row: 3; min-height: 0; margin: 0 -26px; padding: 0 26px; overflow: auto; scrollbar-width: thin; }
+main .px-row { cursor: pointer; }
+.opens { display: flex; align-items: center; gap: 14px; font-size: 0.94rem; font-weight: 600; color: var(--value); }
+.opens .px-arrow { margin-right: 3px; }
+.px-row > .px-switch { width: auto; font-size: 0.94rem; }
+.path { margin-top: 2px; font-size: 0.88rem; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+main > .px-heading { margin: 4px 0 8px; }
+.words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 0; padding: 0; list-style: none; counter-reset: word; }
+.words li { position: relative; counter-increment: word; }
+.words li::before { content: counter(word); position: absolute; z-index: 1; left: 14px; line-height: 52px; font-size: 0.88rem; font-weight: 600; color: var(--text-muted); }
+.words li.px-notch { height: 52px; padding-left: 42px; line-height: 50px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
+.words b { font-size: 1.25rem; font-weight: 600; color: var(--text-bright); user-select: text; -webkit-user-select: text; }
+.words .px-field { height: 52px; padding-left: 42px; font-size: 1.25rem; font-weight: 600; }
+.words.many { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
+.words.many li { height: 36px; line-height: 34px; }
+.words.many li::before { line-height: 36px; }
+.words.many b { font-size: 1.06rem; }
+.older { position: relative; display: grid; gap: 8px; }
+.older textarea { display: block; width: 100%; height: 74px; margin: 0; padding: 10px 14px; resize: none; font: inherit; font-size: 1.06rem; font-weight: 500; line-height: 1.45; color: var(--text-bright); }
+.wrong::after { content: "Check this"; position: absolute; right: 14px; line-height: 52px; font-size: 0.8rem; font-weight: 600; color: var(--danger); }
+.older.wrong::after { bottom: 10px; line-height: 1.4; }
+
+footer { grid-row: 4; display: flex; align-items: stretch; gap: 14px; padding: 14px 0 22px; }
+#dialogue { flex: 1; min-width: 0; min-height: 106px; gap: 16px; padding-inline: 8px; font-size: 1rem; }
+#dialogue #detail { font-size: 0.88rem; }
+[data-step="setup"] #dialogue { min-height: 164px; }
+[data-step="setup"] #help { min-height: 2.8em; }  /* The box keeps its height from row to row. */
+[data-step="setup"] #detail { margin-top: 6px; }
+[data-step="join"] #dialogue { min-height: 148px; }
+[data-step="history"] #dialogue { min-height: 0; }
+/* Two computers, one numbered list. The numbers are the stops on the cable. */
+.stop { display: block; position: relative; padding-left: 22px; }
+.stop + .stop, #help:has(.stop) + #detail { margin-top: 5px; }
+.stop::before { content: attr(data-stop); position: absolute; left: 0; font-weight: 700; color: var(--value); }
+#buttons { display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; width: 154px; }
+#buttons button { min-height: 49px; padding-block: 0; font-size: 0.94rem; line-height: 1.2; }
+#main.danger { color: var(--danger); background: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--danger); }
+#main.danger:hover { color: var(--bg-dark); background: var(--danger); }
+#main.danger:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
+
+/* Narrow: small computers, facts across the full width, and the buttons below the dialogue */
+@media (max-width: 720px) {
+    :root { --gutter: 18px; }
+    header { min-height: 56px; gap: 10px; }
+    h1 { font-size: 1.3rem; letter-spacing: -0.3px; }
+    #extra { min-height: 34px; padding-block: 5px; font-size: 0.81rem; }
+
+    .link, :is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --screen: 60px; --screen-high: 48px; --cable-y: 24px; --dot: 4px; margin-bottom: 10px; }
+    :is([data-step="setup"], [data-step="code"], [data-step="join"]) .link-screen img { width: 24px; height: 24px; }
+    .link-screen { box-shadow: inset 0 0 0 3px var(--line); }
+    .link-name { font-size: 0.88rem; }
+    .link-stops { padding: 0 10px; }
+    /* Only the stop to do now keeps its words. */
+    .link-stops li { position: static; }
+    .link-stops :is(span, small) { display: none; }
+    .link-stops [aria-current] span, .link-stops [aria-current] small { position: absolute; left: 0; right: 0; top: calc(var(--cable-y) + 20px); display: block; font-size: 0.88rem; }
+    .link-stops [aria-current] small { margin-top: 1.3em; }
+
+    .link.list { --screen: 44px; --screen-high: 34px; --cable-y: 17px; margin-bottom: 6px; }
+    .list .link-end { column-gap: 8px; }
+    .list .link-label { width: min-content; font-size: 0.8rem; }
+    .list .link-name { font-size: inherit; line-height: 1.25; white-space: normal; }
+    .list .link-note, .list.cut .link-label { display: none; }  /* The rows below say it. */
+    .list.cut .link-end { grid-template-columns: var(--screen); }
+    .list.cut .link-end > * { grid-column: 1; }
+
+    .link.save { --screen: clamp(60px, 20vw, 84px); --screen-high: clamp(48px, 15.7vw, 66px); --cable-y: 24px; --dot: 4px; grid-template-columns: minmax(0, 1fr) 0 auto 0 minmax(0, 1fr); grid-template-rows: auto repeat(9, auto) 42px; margin: -8px -18px 0; padding: 8px 18px; }
+    .single.link.save { grid-template-rows: auto; }
+    .save .link-end { grid-row: 1; margin-bottom: 6px; }
+    .save .link-screen img.pokemon { width: 72px; height: 72px; }
+    .save .link-cable { margin-bottom: 0; }
+    .save .trip-line { min-height: 0; margin-bottom: 0; }
+    .mine { grid-column: 1; }
+    .theirs { grid-column: 5; }
+    .save .fact { --fact: 2px; }
+    [data-step="ready"] .save .fact { --fact: 0px; }
+    .fact > span { font-size: 0.88rem; line-height: 19px; }
+    .trainer b { font-size: 0.8rem; }
+    .mine, .theirs { gap: 6px; }
+    .save-pick .px-name { width: 124px; }
+    .fact-name { min-width: 104px; }
+    .single .fact-name { grid-column: 1; }
+    .single .mine { grid-column: 3 / 6; }
+    .cut .link-plate { gap: 7px; padding: 8px 10px 9px; font-size: 0.88rem; letter-spacing: 0; }
+    .cut .link-plate::before { width: 17px; font-size: 0.88rem; line-height: 17px; }
+    .link-arrows { gap: var(--dot); }
+
+    .link.scene { --screen: 116px; --screen-high: 90px; --cable-y: 45px; }
+    .scene .link-screen { --step: 4px; box-shadow: inset 0 0 0 4px var(--line); }
+    .scene .link-screen img { width: 48px; height: 48px; }
+    .scene .link-name { font-size: 0.94rem; }
+
+    main { margin: 0 -18px; padding: 0 18px; }
+    .current .px-name::before { left: -13px; width: 7px; height: 11px; }
+    .px-row { min-height: 44px; gap: 10px; }
+    .words { gap: 8px; }
+    .words li::before { left: 9px; font-size: 0.8rem; }
+    .words li.px-notch, .words .px-field { height: 46px; line-height: 44px; }
+    .words li::before, .words .wrong::after { line-height: 46px; }
+    .words li.px-notch, .words .px-field { padding-left: 25px; padding-right: 4px; font-size: 1rem; }
+    .words b { font-size: 1rem; }
+    .words .wrong::after { content: "!"; right: 9px; font-size: 1rem; }
+    .words.many { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .words.many li { height: 30px; line-height: 28px; }
+    .words.many li::before { line-height: 30px; }
+    .words.many li.px-notch { padding-left: 29px; }
+
+    .save-head { display: none; }
+    .save-row, .few .save-row { grid-template-columns: minmax(0, 24fr) minmax(0, 32fr) minmax(0, 24fr) var(--end, 26px); gap: 1px 10px; min-height: 0; padding: 5px 0 7px; }
+    .picks { --end: 34px; }
+    .save-row > .pick.pick { grid-column: 4; grid-row: 1; width: 66px; min-height: 32px; font-size: 0.81rem; }
+    .picks .save-who { padding-right: 34px; }
+    .save-who { grid-column: 1 / 4; gap: 8px; }
+    .save-who img { width: 40px; height: 40px; }
+    .save-row.current .px-name::before { top: 20px; }
+    .save-row > i { grid-column: 4; grid-row: 1; }
+    .save-row > span:nth-child(3n + 2) { grid-column: 1; }
+    .save-row > span:nth-child(3n + 4) { grid-column: 3 / 5; }
+    .save-row > span:not(.pick) { display: flex; flex-wrap: wrap; align-items: baseline; align-self: baseline; gap: 0 4px; font-size: 0.8rem; text-align: left; }
+    .save-row > span:not(.pick)::before { content: attr(data-name); }
+
+    footer { flex-direction: column; gap: 8px; padding: 10px 0 14px; }
+    [data-step] #dialogue { flex: none; min-height: 96px; gap: 12px; padding: 0 4px; font-size: 0.94rem; }
+    [data-step="setup"]:not(.ankimon-sprites-hidden) #help { min-height: 4.2em; }
+    [data-step="join"] #dialogue { min-height: 156px; }
+    [data-step="history"] #dialogue { min-height: 0; }
+    .px-dialogue img { width: 34px; height: 34px; }
+    #buttons { flex-direction: row-reverse; justify-content: flex-start; width: 100%; }
+    #buttons button { flex: 1; min-height: 42px; }
+}
+
+@media (min-width: 721px) and (max-width: 800px) {
+    .picks :is(.save-head, .save-row) { grid-template-columns: minmax(0, 1fr) 68px 72px 46px 48px 46px 52px 78px; }
+}
+/* Short windows: everything a little closer. In a very short one, the text comes before the picture. */
+@media (min-width: 721px) and (max-height: 575px) {
+    header { min-height: 64px; }
+    :is([data-step="setup"], [data-step="code"], [data-step="join"]) .link { --screen: 72px; --screen-high: 58px; --cable-y: 29px; margin-bottom: 12px; }
+    .words:not(.many) :is(li.px-notch, .px-field) { height: 44px; line-height: 42px; }
+    .words:not(.many) li::before, .words .wrong::after { line-height: 44px; }
+    .words.many li { height: 32px; line-height: 30px; }
+    .words.many li::before { line-height: 32px; }
+    .fact { --fact: 2px; }
+    .trip-line ~ .fact, [data-step="ready"] .fact { --fact: 0px; }
+    .save-row { min-height: 54px; }
+    .few .save-row { min-height: 62px; }
+}
+@media (max-height: 480px) {
+    [data-size="trip"] .link { display: none; }
+    [data-step] #dialogue { min-height: 0; max-height: 34vh; overflow: auto; scrollbar-width: thin; }
+    [data-step] #help { min-height: 0; }
+}

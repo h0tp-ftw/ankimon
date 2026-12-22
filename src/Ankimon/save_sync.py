@@ -152,7 +152,7 @@ class Revision:
     xp: int
     items: int
     caught: int
-    main: str
+    main: dict  # name, level, id, shiny and gender, or empty
     badges: int
     # Only this prefix of history is a straight line of gameplay. A manual
     # resolution or rollback also supersedes saves it did NOT continue.
@@ -163,13 +163,20 @@ class Revision:
     def continues(self, base):
         return base in self.history[: self.depth]
 
-    def describe(self, *, local=False):
-        return (
-            f"{self.trainer} · Lv {self.level} · {self.xp:,} XP · ¥{self.cash:,}"
-            + ("" if local else f" · {self.id[:8]}")
-            + f"\n{self.main} · {self.caught} Pokémon · {self.badges} badges · {self.items:,} items"
-            + (f" · {self.pending:,} pending reviews" if self.pending else "")
-        )
+    def card(self):
+        """What a player needs to recognize this save, as plain data."""
+        return {
+            "id": self.id[:8],
+            "trainer": self.trainer,
+            "level": self.level,
+            "xp": self.xp,
+            "cash": self.cash,
+            "main": dict(self.main),
+            "caught": self.caught,
+            "badges": self.badges,
+            "items": self.items,
+            "pending": self.pending,
+        }
 
 
 def _summary(game, revision="", history=(), depth=0):
@@ -186,8 +193,15 @@ def _summary(game, revision="", history=(), depth=0):
         if not uid or str(mon["individual_id"]) != uid or main not in (0, 1):
             raise ValueError("Invalid Pokémon in save.")
         if main:
-            name = " ".join(mon["name"].split())
-            active.append(f"{name} Lv {int(mon['level'])}")
+            active.append(
+                {
+                    "name": " ".join(mon["name"].split()),
+                    "level": int(mon["level"]),
+                    "id": mon.get("id"),
+                    "shiny": bool(mon.get("shiny")),
+                    "gender": mon.get("gender") or "N",
+                }
+            )
     if len(active) > 1 or (revision and not active):
         raise ValueError("Expected one active Pokémon in the shared save.")
     badges = sum(v in (1, "true", "True") for _, v in game["badges"])
@@ -202,7 +216,7 @@ def _summary(game, revision="", history=(), depth=0):
         xp=int(cfg.get("trainer.xp", 0)),
         items=sum(int(item[2] or 0) for item in game["items"]),
         caught=len(team),
-        main=active[0] if active else "No active Pokémon",
+        main=active[0] if active else {},
         badges=badges,
         watermark=int(dict(game["metadata"]).get("mobile_revlog_watermark", 0)),
         pending=sum(not row[7] for row in game["pending_mobile_battles"]),

@@ -14,6 +14,14 @@ from pathlib import Path
 _COLLECTION_SEED = "ankimon.pairing.v1"
 
 
+class PairingCodeError(ValueError):
+    """``word`` is the 1-based position of a word that isn't listed, or 0."""
+
+    def __init__(self, message, word=0):
+        super().__init__(message)
+        self.word = word
+
+
 @lru_cache(maxsize=1)
 def _words():
     path = Path(__file__).with_name("data_files") / "bip39-english.txt"
@@ -51,8 +59,8 @@ def parse_pairing_code(text):
 
     phrase = text.replace("-", " ").split()
     if len(phrase) not in (6, 12):
-        raise ValueError(
-            "Enter all 6 pairing words, an older 12-word code or the original 32-character code."
+        raise PairingCodeError(
+            "Enter all six words, or an older code of 12 words or 32 characters."
         )
     words = _words()
     bits = 0
@@ -60,15 +68,27 @@ def parse_pairing_code(text):
         try:
             index = words.index(word)
         except ValueError:
-            raise ValueError(f"Check word {position} of the pairing code.") from None
+            raise PairingCodeError(
+                f"Check word {position}. It isn’t on the word list.", position
+            ) from None
         bits = (bits << 11) | index
     size = len(phrase) // 3
     raw = (bits >> size).to_bytes(4 * size, "big")
     if bits & ((1 << size) - 1) != _checksum(raw):
-        raise ValueError(
-            f"Check the spelling and order of the {len(phrase)} pairing words."
+        raise PairingCodeError(
+            f"Check the spelling and order of the {len(phrase)} words."
         )
     return raw.hex()
+
+
+def check_pairing_code(text):
+    """Tell the join page if a typed code is complete, or what to look at."""
+    try:
+        parse_pairing_code(text)
+    except (ValueError, OSError) as error:
+        word = getattr(error, "word", 0)
+        return {"ok": False, "word": word, "message": str(error)}
+    return {"ok": True, "word": 0, "message": ""}
 
 
 def collection_seed(col, *, create):

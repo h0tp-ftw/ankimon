@@ -98,6 +98,59 @@ def _queue_publication(mw, work, done):
             ) from None
 
 
+def _comparison(view, joining):
+    """Why the player has to choose: a reason, a title, the question and a detail."""
+    if not view.heads:
+        return (
+            "missing",
+            "No shared save here yet",
+            "Finish media sync on both computers, then compare again.",
+            "You can also share this computer’s game now.",
+        )
+    # The second computer has no shared ancestor on its first join. A single
+    # incoming game is expected, but multiple tips still conflict.
+    if joining and len(view.heads) == 1 and not view.base:
+        return (
+            "first",
+            "Choose a game to continue",
+            "Pick the game from your other computer to continue it here.",
+            "If you keep this computer’s game, it becomes the shared one.",
+        )
+    if view.conflict:
+        several = len(view.heads) > 1
+        return (
+            "conflict",
+            "Merge Conflict",
+            f"You played on {'several' if several else 'both'} computers, and "
+            "progress can’t be combined. Pick one complete game.",
+            f"Not sure? Cancel, then check the other computer{'s' if several else ''} "
+            "before you play again.",
+        )
+    if view.overlap:
+        waiting = f"{view.overlap} phone reviews wait"
+        if view.overlap == 1:
+            waiting = "1 phone review waits"
+        return (
+            "overlap",
+            "Phone reviews need a choice",
+            f"{waiting} here, but your other computer already checked that period.",
+            "Its game drops them from the queue. This computer’s game keeps them.",
+        )
+    if view.incoming:
+        return (
+            "incoming",
+            "A newer save arrived",
+            "Your other computer continued this game.",
+            "Use it to carry on from there.",
+        )
+    return (
+        "unpublished",
+        "Share your progress",
+        "This computer has progress that you haven’t shared yet.",
+        "Keep this game to share it, or go back to the last shared save.",
+    )
+
+
 class SaveSync:
     """One profile lifetime. The backup context also checks save generation."""
 
@@ -227,12 +280,14 @@ class SaveSync:
             services.ui.sync_notice(f"AnkiSync skipped this check. {error}")
             return
         if isinstance(error, ImportStagedError):
-            text = "The save is pending despite a cleanup error. Restart Anki or use Cancel Pending Save Import."
+            text = "The save is pending, but Ankimon couldn’t clean up after it."
+            detail = "Restart Anki, or use Cancel Pending Save Import."
         else:
-            text = f"AnkiSync paused. {error}\n\nRetry from Ankimon → Saves & Backups → AnkiSync…"
+            text = str(error)
+            detail = "To retry, open Ankimon → Saves & Backups → AnkiSync…"
         if manual or text not in self.seen:
             self.seen.add(text)
-            services.ui.warn(text)
+            services.ui.sync_error(text, detail)
 
     def _run(
         self,
@@ -369,7 +424,7 @@ class SaveSync:
                 try:
                     if self.mw.media_syncer.is_syncing():
                         if manual:
-                            services.ui.warn(
+                            services.ui.sync_error(
                                 "Wait for Anki to finish syncing media, then try again."
                             )
                         return
@@ -443,82 +498,27 @@ class SaveSync:
                 )
                 return
             if self.active():
-                automatic = automatic_enabled(services.db.db_path)
-                index = ui.choose_sync(
-                    "AnkiSync",
-                    (
-                        "Automatic receiving is on. When Anki starts, it loads progress from your other computer if this game is unchanged."
-                        if automatic
-                        else "Manual receiving is on. You choose when to apply incoming saves."
-                    )
-                    + " Wait for media sync before comparing computers.",
-                    [
-                        "Compare or publish saves",
-                        "Browse earlier revisions",
-                        "Show pairing code",
-                        "Switch to manual receiving"
-                        if automatic
-                        else "Turn on automatic receiving",
-                        "Disconnect this save",
-                    ],
-                )
-                if index in (0, 1):
-                    self.scan(manual=True, history=index == 1)
-                elif index == 2:
-                    store = self._capture()
-                    self._run(
-                        store,
-                        lambda _: store.pairing_code(),
-                        lambda code: self._show_code(store, code),
-                        manual=True,
-                        read_only=True,
-                        uses_collection=True,
-                    )
-                elif index == 3:
-                    store = self._capture()
-                    self._run(
-                        store,
-                        lambda _: store.set_automatic(not automatic),
-                        lambda _: ui.sync_notice(
-                            "AnkiSync will ask before applying incoming saves."
-                            if automatic
-                            else "AnkiSync will check for a continuation when Anki starts."
-                        ),
-                        manual=True,
-                    )
-                elif index == 4:
-                    store = self._capture(disconnect=True)
-                    if (
-                        ui.choose_sync(
-                            "Disconnect AnkiSync?",
-                            "Keep your local game and media files. Save your pairing code first if you plan to reconnect.",
-                            ["Disconnect"],
-                        )
-                        == 0
-                    ):
-
-                        def disconnected(_):
-                            self._set_out_of_sync(services.db.db_path, False)
-                            ui.notify("info", "AnkiSync disconnected.")
-
-                        self._run(
-                            store,
-                            lambda _: store.disconnect(),
-                            disconnected,
-                            manual=True,
-                            pairing=True,
-                        )
+                self._paired_menu()
                 return
 
             store = self._capture()
             game = "developer save" if store.target.name == "ankimonDEV.db" else "game"
             index = ui.choose_sync(
                 "Set up AnkiSync",
-                f"Share this {game} through your Anki account. Any device syncing media can read your progress, trainer and Pokémon names, battle history and review IDs. Credentials and device settings stay here.\n\n"
-                "Anki syncs a random pairing value in the collection settings. Keep your code private.\n\n"
-                "Anki sends changes when it syncs. After setup, incoming progress loads at startup if this game is unchanged. You can switch to manual receiving here.\n\n"
-                "Resolve mobile reviews on either computer. Finish syncing before switching computers.",
-                ["Start with this computer’s save", "Join using a pairing code"],
+                "Play one Ankimon game on all your computers. "
+                "Anki’s own sync carries it between them.",
+                [f"Share this {game}", "Join a shared game"],
+                step="setup",
+                help=[
+                    "Get six words to type on your other computer. "
+                    "This game becomes the shared one.",
+                    "Type the six words from your other computer. "
+                    "You compare both games before anything changes.",
+                ],
+                note="Any device that syncs media on your Anki account can read your "
+                "progress, trainer and Pokémon names, battle history and review IDs. "
+                "Passwords and device settings stay here. Pairing adds one random "
+                "value to your collection settings.",
             )
             if index == 0:
                 self._show_code(store, store.new_code(), create=True)
@@ -529,20 +529,99 @@ class SaveSync:
         except Exception as exc:
             self._error(exc, True)
 
+    def _paired_menu(self):
+        ui = services.ui
+        automatic = automatic_enabled(services.db.db_path)
+        index = ui.choose_sync(
+            "AnkiSync",
+            "This game is shared. Let Anki finish syncing before you switch computers.",
+            [
+                "Compare saves",
+                "Earlier saves",
+                "Pairing words",
+                "Automatic receiving",
+                "Disconnect",
+            ],
+            step="menu",
+            automatic=automatic,
+            help=[
+                "See this game next to the shared one, or share your progress.",
+                "Go back to a save you shared before.",
+                "Show the words to add another computer.",
+                "Anki loads newer progress when it starts, if this game is unchanged.",
+                "Stop sharing on this computer. Your game and the shared files stay.",
+            ],
+            help_off="You choose when to load a save from your other computer.",
+        )
+        if index in (0, 1):
+            self.scan(manual=True, history=index == 1)
+        elif index == 2:
+            store = self._capture()
+            self._run(
+                store,
+                lambda _: store.pairing_code(),
+                lambda code: self._show_code(store, code),
+                manual=True,
+                read_only=True,
+                uses_collection=True,
+            )
+        elif index == 3:
+            store = self._capture()
+            self._run(
+                store,
+                lambda _: store.set_automatic(not automatic),
+                lambda _: ui.sync_notice(
+                    "AnkiSync will ask before applying incoming saves."
+                    if automatic
+                    else "AnkiSync will check for a newer save when Anki starts."
+                ),
+                manual=True,
+            )
+        elif index == 4:
+            store = self._capture(disconnect=True)
+            if (
+                ui.choose_sync(
+                    "Disconnect this game?",
+                    "This computer stops sharing. Your game and the shared files stay.",
+                    ["Disconnect"],
+                    detail="Save your pairing words first if you plan to reconnect.",
+                    tone="danger",
+                )
+                == 0
+            ):
+
+                def disconnected(_):
+                    self._set_out_of_sync(services.db.db_path, False)
+                    ui.sync_notice("AnkiSync is disconnected on this computer.")
+
+                self._run(
+                    store,
+                    lambda _: store.disconnect(),
+                    disconnected,
+                    manual=True,
+                    pairing=True,
+                )
+
     def _show_code(self, store, code, *, create=False):
+        words = code.split()
         enter = (
-            "Choose Older code and enter the 12 words."
-            if len(code.split()) == 12
-            else "Copy the six words into the numbered boxes."
+            "Choose Older code and type these 12 words, but don’t apply them yet."
+            if len(words) == 12
+            else "Type these words there, but don’t apply them yet."
         )
         action = services.ui.choose_sync(
             "Pair your computers",
-            "1. On the other computer, open AnkiSync → Join using a pairing code. "
-            f"{enter} Don’t sync or apply the code yet.\n\n"
-            "2. Click Sync now on this computer. Wait for media sync to finish, then quit Anki here.\n\n"
-            "3. On the other computer, click Apply code.",
+            "Keep these words private.",
             ["Sync now"],
-            pairing_code=code,
+            step="code",
+            words=words,
+            steps=[
+                "On the other computer, open AnkiSync and choose Join a shared game. "
+                + enter,
+                "Click Sync now here. Wait for media to finish, then quit Anki on "
+                "this computer.",
+                "On the other computer, click Apply code.",
+            ],
         )
         if action != 0 or self.closing or self.mw.col is None:
             return
@@ -662,95 +741,108 @@ class SaveSync:
             if history
             else [r for r in view.heads if view.changed or r.id != view.base]
         )
+        # The page restates this save, so that the two games can be told apart.
+        local = dict(view.local.card(), base=view.base[:8])
         if history and not choices:
-            ui.notify("info", "No earlier AnkiSync revisions are available here.")
+            ui.sync_notice("No earlier saves are available on this computer.")
             return
-        title = "Earlier AnkiSync revisions" if history else "Compare AnkiSync saves"
-        text = "This computer" + (f" · based on {view.base[:8]}" if view.base else "")
-        text += "\n" + view.local.describe(local=True)
-        # The second computer has no shared ancestor on its first join. A
-        # single incoming game is expected, but multiple tips still conflict.
-        first_choice = joining and len(view.heads) == 1 and not view.base
-        if not view.heads:
-            text += "\n\nNo paired revision found. Finish media sync on both computers before republishing."
-        elif history:
-            text += "\n\nChoose an earlier save to restore after restarting Anki."
-        elif first_choice:
-            text += "\n\nSelect the save from your other computer to continue that game here. Publishing this computer’s save instead will make it the shared game."
-        elif view.conflict:
-            text += "\n\nThese saves have different histories. Choose one complete game. Progress cannot be combined. If you’re unsure, cancel and check both computers before playing again."
-        elif view.overlap:
-            text += (
-                f"\n\nUnverified local reviews: {view.overlap}. The other computer already checked this period. "
-                "Using its save removes these reviews from this queue. Continue here to keep them."
-            )
-        elif view.incoming:
-            text += "\n\nAnother computer continued this save."
-        elif not history and not view.changed:
+        if view.heads and not view.incoming and not view.changed and not history:
             ui.choose_sync(
-                title,
-                text
-                + "\n\nYour game matches the latest save in this media folder. Run Anki Sync to send or receive updates.",
+                "Your game is up to date",
+                "It matches the latest shared save on this computer.",
+                step="notice",
+                detail="Run Sync in Anki to send or receive updates.",
+                save=dict(local, local=True),
             )
             return
-        elif not history:
-            text += "\n\nThere are unpublished changes on this computer."
-        actions = ["Use " + r.describe() for r in choices]
-        if (
+
+        # Moving saves off sync is only offered when nothing waits for a choice.
+        archive = (
             history
             and len(view.heads) == 1
             and not view.incoming
             and len(view.heads[0].history) > 2
-        ):
-            actions.append("Move older versions out of synced media…")
+        )
+        options = ["Use this game"] * len(choices)
+        if archive:
+            options.append("Move older saves off sync…")
         elif not history:
-            actions.append("Continue with this computer and publish its save")
+            options.append("Keep this computer’s game")
+        if history:
+            reason = ""
+            title, text, detail = (
+                "Earlier saves",
+                "Pick a save to go back to.",
+                "It loads when you restart Anki.",
+            )
+        else:
+            reason, title, text, detail = _comparison(view, joining)
+        pairing = reason == "first"
         index = ui.choose_sync(
             title,
             text,
-            actions,
-            conflict=view.conflict and not history and not first_choice,
+            options,
+            step="history" if history else "compare",
+            reason=reason,
+            detail=detail,
+            local=local,
+            saves=[r.card() for r in choices],
+            archive=archive,
         )
         if index is None:
             return
         if history and index == len(choices):
             if (
                 ui.choose_sync(
-                    "Archive older revisions?",
-                    "Keep the current revision and two recent predecessors in media. "
-                    "Moving older versions removes them from other devices at the next sync. "
-                    "You can still browse the copies here with your pairing code.\n\n"
-                    + str(store.archive),
-                    ["Archive on this computer"],
+                    "Move older saves off sync?",
+                    "The current save and the two before it stay shared. Older ones move "
+                    "to this computer and leave your other devices at the next sync.",
+                    ["Move to this computer"],
+                    detail="You can still open them here under Earlier saves while "
+                    "this game is paired.",
+                    path=str(store.archive),
                 )
                 == 0
             ):
                 self._run(
                     store,
                     lambda _: store.archive_old(view),
-                    lambda n: ui.notify("info", f"Archived {n} earlier revisions."),
+                    lambda n: ui.sync_notice(f"Moved {n} older saves off sync."),
                     manual=True,
                 )
             return
         choice = choices[index] if index < len(choices) else None
         if choice:
-            confirm = (
-                "After restarting Anki you’ll continue with\n"
-                + choice.describe()
-                + "\n\nAnkimon will keep your current game in Pre-import Recovery Saves. "
-                "You can still use Cancel Pending Save Import before restarting."
+            confirmed = ui.choose_sync(
+                "Continue with this game?",
+                "It loads when you restart Anki. Your current game goes to "
+                "Pre-import Recovery Saves.",
+                ["Use this game"],
+                step="confirm",
+                detail="Until you restart, Cancel Pending Save Import calls it off.",
+                save=choice.card(),
+                pairing=pairing,
             )
         else:
-            confirm = "Continue with the local game on this account? The other versions will remain in Earlier revisions."
-        if ui.choose_sync("Confirm AnkiSync choice", confirm, ["Use this save"]) != 0:
+            confirmed = ui.choose_sync(
+                "Keep this computer’s game?",
+                "It becomes the shared game for all your computers.",
+                ["Keep this game"],
+                step="confirm",
+                detail="The other saves stay under Earlier saves.",
+                save=dict(local, local=True),
+            )
+        if confirmed != 0:
             return
 
         def completed(result):
             if not choice:
                 self._published(True)
-                ui.notify(
-                    "info",
-                    "Save ready in media. Run Anki Sync and wait for media to finish.",
+                ui.choose_sync(
+                    "Ready to sync",
+                    "Run Sync in Anki, and wait for media to finish before you "
+                    "switch computers.",
+                    step="notice",
                 )
                 if self.scan_number == number:
                     self.scan()
@@ -759,10 +851,15 @@ class SaveSync:
             services.ui.refresh_mobile()
             if (
                 ui.choose_sync(
-                    "AnkiSync ready",
-                    "Quit and restart Anki to apply the save. Further changes will block installation. To discard this request use Cancel Pending Save Import.\n\nRecovery copy on restart\n"
-                    + str(result["recovery_path"]),
+                    "Restart Anki to finish",
+                    "Quit and reopen Anki to load the game. If you play here first, "
+                    "it won’t load.",
                     ["Quit Anki now"],
+                    step="ready",
+                    detail="To call it off, use Cancel Pending Save Import.",
+                    save=choice.card(),
+                    path=str(result["recovery_path"]),
+                    pairing=pairing,
                 )
                 == 0
             ):
@@ -771,8 +868,9 @@ class SaveSync:
                 try:
                     close_anki(raise_on_error=True)
                 except Exception:
-                    ui.warn(
-                        "The save is still pending. Quit and restart Anki, or use Cancel Pending Save Import."
+                    ui.sync_error(
+                        "Anki couldn’t quit, and the save is still pending.",
+                        "Quit and reopen Anki yourself, or use Cancel Pending Save Import.",
                     )
 
         self._run(

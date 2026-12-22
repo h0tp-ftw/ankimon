@@ -155,11 +155,14 @@ class HeadlessPresenter:
         )
         return chosen
 
-    def choose_sync(
-        self, title, message, options=(), *, pairing_code=None, conflict=False
-    ):
-        """Cancel unless a presenter explicitly selects an action."""
-        events.emit("dialog", dialog="save_sync", title=title)
+    def choose_sync(self, title, message, options=(), *, step="ask", **details):
+        """Ask one AnkiSync question. Returns an index into ``options`` or None.
+
+        ``step`` names the layout and ``details`` holds the plain data it shows,
+        such as the saves to compare. None means Cancel, which is the answer
+        unless a presenter explicitly selects an action.
+        """
+        events.emit("dialog", dialog="save_sync", title=title, step=step)
         return None
 
     def refresh_mobile(self):
@@ -170,6 +173,9 @@ class HeadlessPresenter:
 
     def sync_notice(self, message):
         self.notify("info", message)
+
+    def sync_error(self, message, detail=""):
+        self.notify("warning", message)
 
     # --- notifications (no return) ----------------------------------------
 

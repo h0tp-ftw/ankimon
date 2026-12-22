@@ -36,6 +36,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
   ankimon_profile_web/    # Profile web-shell screen
   ankimon_mobile_web/     # Mobile companion web view (battle replay / history)
+  ankisync_web/           # AnkiSync pop-up: pairing, comparing and choosing saves
   ankidex/                # Ankidex (Pokedex) web UI
   achievements/           # Achievement system
   encounter_simulator/    # Encounter-rate simulation web tool (dev/tuning)
