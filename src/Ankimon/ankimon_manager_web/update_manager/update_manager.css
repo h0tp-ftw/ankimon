@@ -1447,7 +1447,6 @@ progress::-moz-progress-bar {
 @media (max-width: 960px) {
 	:root {
 		--update-gutter: 18px;
-		--sidebar-width: 212px;
 	}
 
 	.sidebar-nav {
@@ -1492,6 +1491,7 @@ progress::-moz-progress-bar {
 @media (max-width: 680px) {
 	:root {
 		--update-gutter: 14px;
+		--heading-height: 50px;
 	}
 
 	.app-container {

@@ -59,11 +59,12 @@
 }
 .nav-menu.hidden { display: none; }
 .nav-menu-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.nav-menu-item { gap: 10px; min-height: 38px; padding: 4px 10px 4px 18px; }
+.nav-menu-item { gap: 10px; min-height: 38px; padding: 4px 10px 4px 20px; }
+.nav-menu-item.current::before { width: 9px; height: 14px; }
 .nav-menu-item img { width: 30px; height: 30px; }
 .nav-menu-item:hover:not([aria-current]) { background: none; }
 .nav-menu-item .px-alert { margin-left: auto; }
-#nav-menu-help { flex: none; padding: 10px 8px 2px 18px; font-size: 0.88rem; line-height: 1.35; color: var(--text-detail, #afc4dc); }
+#nav-menu-help { flex: none; padding: 10px 8px 2px 20px; font-size: 0.88rem; line-height: 1.35; color: var(--text-detail, #afc4dc); }
 
 .icon-item-sprite { image-rendering: pixelated; object-fit: contain; }
 body.ankimon-sprites-hidden .nav-trigger .app-logo, body.ankimon-sprites-hidden .nav-menu-item img { display: none; }

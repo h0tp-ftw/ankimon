@@ -149,7 +149,8 @@ def main() -> int:
                 js("""
                 (() => {
                     const style = getComputedStyle(document.querySelector('#nav-trigger h1'));
-                    return [style.fontFamily, style.fontSize, style.fontWeight].join();
+                    return [style.fontFamily, style.fontSize, style.fontWeight,
+                        document.querySelector('#nav-trigger h1').offsetHeight].join();
                 })()
                 """)
             )
