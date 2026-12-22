@@ -17,7 +17,7 @@
         {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
     ];
 
-    // What kind of item this is, beside its name in the dialogue box.
+    // What kind of item this is, under its name in the panel.
     const KINDS = {
         tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
         evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training',
@@ -101,12 +101,12 @@
         return item.owned_quantity > 0 || holders(item).length > 0;
     }
 
-    function matches(item, view, category, search = state.search) {
+    function matches(item, view, category) {
         if (view === 'in_shop' ? !item.in_shop : !isOwned(item)) return false;
         const {types} = CATEGORIES.find((c) => c.id === category);
         if (types && !types.includes(item.category)) return false;
         return [item.ui_name, item.name, item.move_type, item.move_type_label, item.category]
-            .filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase());
+            .filter(Boolean).join(' ').toLowerCase().includes(state.search.toLowerCase());
     }
 
     function setView(view) {
@@ -129,21 +129,18 @@
     function render() {
         if (!state.data) return;
         const items = state.data.items || [];
-        const count = (view, category, search) => items.filter((item) => matches(item, view, category, search)).length;
 
         const {cash, reroll_cost: rerollCost} = state.data;
         $('currency-value').textContent = money(cash);
         $('reroll-btn').disabled = cash < rerollCost;
         $('reroll-cost').textContent = cash < rerollCost ? money(rerollCost - cash) + ' short' : money(rerollCost);
 
-        $('count-in-shop').textContent = count('in_shop', 'all', '');
-        $('count-owned').textContent = count('owned', 'all', '');
         for (const tab of document.querySelectorAll('.px-tab')) {
             tab.setAttribute('aria-current', String(tab.dataset.filter === state.view));
         }
         for (const jump of document.querySelectorAll('.px-nav')) {
             jump.setAttribute('aria-current', String(jump.dataset.category === state.category));
-            jump.querySelector('.count').textContent = count(state.view, jump.dataset.category);
+            jump.querySelector('.count').textContent = items.filter((item) => matches(item, state.view, jump.dataset.category)).length;
         }
         $('category-title').textContent = CATEGORIES.find((c) => c.id === state.category).label;
         $('category-select').value = state.category;
@@ -226,7 +223,7 @@
         const image = element('img');
         image.alt = '';
         image.decoding = 'sync';
-        tile.append(image, element('span', 'tile-name'), element('span', 'tile-figure'), element('span', 'tile-note'));
+        tile.append(image, element('span', 'tile-name px-cursor'), element('span', 'tile-figure'), element('span', 'tile-note'));
         return tile;
     }
 
@@ -256,7 +253,7 @@
         return tile;
     }
 
-    // ---------- Dialogue box ----------
+    // ---------- Panel ----------
     // TMs and the Shiny Charm can only be bought once.
     function isComplete(item) {
         return item.owned_quantity > 0 && (item.is_tm || isCharm(item));
@@ -274,69 +271,70 @@
         if (state.selected === name) return;
         state.selected = name;
         render();
-        showSelected();  // A longer description makes the dialogue box taller.
+        showSelected();  // In a narrow window a longer description makes the panel taller.
     }
 
     function explain(item) {
         const inShop = state.view === 'in_shop';
         const {icon} = CATEGORIES.find((c) => c.id === state.category);
-        $('item-side').classList.toggle('hidden', !item);
+        $('item-panel').classList.toggle('empty', !item);
         setSprite($('det-sprite'), item ? item.image_url || '' : ITEM_SPRITES + icon + '.png');
-        $('det-name').textContent = item ? item.ui_name || item.name : inShop ? 'Welcome to the shop' : 'Your bag';
-        $('det-category').textContent = (item && KINDS[item.category]) || '';
-        $('det-description').textContent = item
-            ? item.description || 'No description available.'
-            : 'Pick an item to see what it does.';
-        $('det-detail').textContent = item ? detail(item) : '';
+        $('det-name').textContent = item ? item.ui_name || item.name : '';
+        $('det-kind').textContent = item ? kind(item) : '';
+        $('det-description').textContent = item ? item.description : 'Pick an item to see what it does.';
+        paintStats(item);
+        $('det-actions').classList.toggle('hidden', !item);
         if (!item) return;
 
         const owned = item.owned_quantity;
         const {cash} = state.data;
         const complete = isComplete(item);
-        const held = holders(item);
         const short = isShort(item);
-        paintFigures($('det-figures'), [
-            item.in_shop && ['Price', money(item.price)],
-            ['In your bag', owned.toLocaleString()],
-            held.length > 0 && ['Held by', held.length === 1 ? held[0].name : held.length + ' Pokémon'],
-            short && ['Short by', money(item.price - cash), 'short'],
-            item.in_shop && !complete && !short && ['Wallet after', money(cash - item.price)],
-        ]);
+        $('buy-box').classList.toggle('hidden', !item.in_shop);
+        paintButton($('buy-btn'), complete ? 'Already owned' : 'Buy', complete ? '' : money(item.price), !complete && !short);
+        $('det-balance').textContent = complete ? '' : short
+            ? `You need ${money(item.price - cash)} more.` : `You will have ${money(cash - item.price)} left.`;
+        $('det-balance').classList.toggle('short', short);
 
-        const buy = $('buy-btn');
-        buy.classList.toggle('hidden', !item.in_shop);
-        buy.classList.toggle('primary', inShop);
-        buy.disabled = complete || short;
-        buy.textContent = complete ? 'Already owned' : 'Buy';
-
-        const use = $('use-btn');
-        use.classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
-        use.classList.toggle('primary', !inShop);
-        use.disabled = Boolean(item.use_disabled);
-        use.textContent = item.use_disabled ? item.unavailable_label
+        $('use-btn').classList.toggle('hidden', !owned || item.is_tm || isCharm(item));
+        paintButton($('use-btn'), item.use_disabled ? item.unavailable_label
             : item.name.toLowerCase() === 'fresh-start-mochi' ? 'Reset EVs'
-            : USE_LABELS[item.category] || 'Give to a Pokémon';
+            : USE_LABELS[item.category] || 'Give to a Pokémon', '×' + owned, !item.use_disabled);
 
+        const held = holders(item);
         $('take-btn').classList.toggle('hidden', !held.length);
+        paintButton($('take-btn'), 'Take back', held.length === 1 ? held[0].name : '×' + held.length, true);
+
+        $('det-note').textContent = inShop || !owned ? '' : item.is_tm ? 'Teach it to a Pokémon in the Pokémon PC.'
+            : isCharm(item) ? 'It works on its own in your bag.' : '';
+
+        // The main action comes first: buying in the shop, using in the bag.
+        const main = inShop ? $('buy-box') : $('use-btn');
+        if (main !== $('det-actions').firstElementChild) $('det-actions').prepend(main);
+        $('buy-btn').classList.toggle('primary', inShop);
+        $('use-btn').classList.toggle('primary', !inShop);
     }
 
-    function detail(item) {
-        if (item.owned_quantity && isCharm(item)) return 'It works on its own while it is in your bag.';
-        if (!item.is_tm) return '';
-        const facts = [
-            item.move_type_label || item.move_type,
-            item.move_damage_class,
-            item.move_power && 'Power\u00a0' + item.move_power,
-            item.move_accuracy && 'Accuracy\u00a0' + item.move_accuracy,
-            item.move_pp && 'PP\u00a0' + item.move_pp,
-        ].filter(Boolean).join(' · ');
-        return facts + (item.owned_quantity ? '. Teach it with Learn from TMs in the Pokémon PC.' : '');
+    function kind(item) {
+        return item.is_tm ? `${item.move_type_label || item.move_type} TM` : KINDS[item.category] || '';
     }
 
-    // Rows of [name, value, class]. Skips the empty ones.
-    function paintFigures(list, rows) {
-        list.replaceChildren(...rows.filter(Boolean).map(([name, value, className = '']) => {
-            const row = element('div', className);
+    // A button with its number on the right: a price, a quantity or a holder.
+    function paintButton(button, label, figure, enabled) {
+        button.children[0].textContent = label;
+        button.children[1].textContent = figure;
+        button.disabled = !enabled;
+    }
+
+    function paintStats(item) {
+        const stats = item && item.is_tm ? [
+            ['Class', item.move_damage_class],
+            ['Power', item.move_power],
+            ['Accuracy', item.move_accuracy],
+            ['PP', item.move_pp],
+        ].filter(([, value]) => value) : [];
+        $('det-stats').replaceChildren(...stats.map(([name, value]) => {
+            const row = element('div');
             row.append(element('dt', '', name), element('dd', '', value));
             return row;
         }));
@@ -387,7 +385,8 @@
             reroll();
             return;
         }
-        paintFigures($('confirm-figures'), [['Cost', money(cost)], ['Wallet after', money(cash - cost)]]);
+        $('confirm-cost').textContent = money(cost);
+        $('confirm-balance').textContent = money(cash - cost);
         $('confirm-skip').setAttribute('aria-pressed', 'false');
         $('confirm-modal').showModal();
         $('confirm-ok').focus();
@@ -550,8 +549,9 @@
     const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
 
-    // Categories are on the left, tabs are above, tiles are in the middle and
-    // the selected item's actions are below. Returns true if the key did something.
+    // Categories are on the left, tabs are above, tiles are in the middle and the
+    // selected item's actions are on the right, or below in a narrow window.
+    // Returns true if the key did something.
     function onPageKey(key, target) {
         const search = $('shop-search');
         if (key === '/' && target !== search) {
@@ -600,11 +600,10 @@
         }
         if (target.matches('.item-tile')) {
             return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
-                || (vertical ? (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : focusTab())
-                    : step < 0 && focusCategory());
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusTab() : focusCategory());
         }
         if ($('det-actions').contains(target)) {
-            return focusOn(neighbor(target, actionButtons(), key)) || (key === 'ArrowUp' && focusTile());
+            return focusOn(neighbor(target, actionButtons(), key)) || (step < 0 && focusTile());
         }
         return target === document.body && focusTile();
     }

@@ -1,5 +1,6 @@
 /* Page layout for the web shell's pixel UI screens: the sidebar with the screen
- * menu, the title and search, tabs, a scrolling list and the dialogue box.
+ * menu, the title and search, tabs, a scrolling list, and the dialogue box under
+ * it or the panel beside it.
  *
  * Load it after ../web/pixel-ui.css, which has the colors and parts, and before
  * the page's own stylesheet. Settings and Items use it. */
@@ -134,7 +135,17 @@ input { user-select: text; -webkit-user-select: text; }
     margin-block: 12px 26px;
 }
 
-.ankimon-sprites-hidden :is(.page-help, .sidebar-nav) img { display: none; }
+.page-panel {
+    flex: none;
+    width: clamp(236px, 25.5vw, 300px);
+    padding: 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    background: var(--bg-side);
+    border-left: 1px solid var(--line-soft, #26303b);
+}
+
+.ankimon-sprites-hidden :is(.page-help, .page-panel, .sidebar-nav) img { display: none; }
 
 .shop-toast { box-shadow: inset 0 0 0 2px var(--accent-green); }
 .shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
@@ -169,6 +180,7 @@ input { user-select: text; -webkit-user-select: text; }
     .sidebar-actions button { padding-inline: 9px; }
     .page-tabs { gap: 22px; }
     .page-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
+    .page-panel { padding: 18px 16px; }
     .page-help p + p:not(:empty) { font-size: 0.88rem; }
 }
 
@@ -197,6 +209,7 @@ input { user-select: text; -webkit-user-select: text; }
     .sidebar-actions button { min-height: 34px; }
     .search-container { max-width: 200px; }
     .page-help { margin-block: 5px 14px; }
+    .page-panel { width: 100%; max-height: 45vh; padding: 14px var(--gutter); border-width: 1px 0 0; }
 }
 
 @media (max-width: 535px) {

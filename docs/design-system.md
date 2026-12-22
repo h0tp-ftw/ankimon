@@ -37,6 +37,7 @@ two. It lays out what the screens share:
 | `page-title`, `page-select` | The open section. The select replaces the sidebar in a narrow window |
 | `page-tabs`, `page-content` | Tabs, and the list that scrolls under them |
 | `page-help` | The dialogue box under the list |
+| `page-panel` | The panel on the right. It moves under the list in a narrow window |
 
 ## Rules
 
@@ -48,8 +49,10 @@ two. It lays out what the screens share:
    inside the part.
 4. **Line things up.** Names start under the page title. Controls end at the
    same right edge. The cursor hangs in the left margin.
-5. **Explain in the dialogue box.** Don't put descriptions under each row, and
-   don't add text that appears and moves the page.
+5. **Explain in one place.** Rows use the dialogue box. A grid of things, such as
+   Items, can use a panel on the right with a large picture and the actions.
+   Don't put descriptions under each row, and don't add text that appears and
+   moves the page.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
 7. **Fill only small things with blue.** Tiles, the current section and used
@@ -107,7 +110,8 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
-| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Add `current` to the one that the dialogue box explains |
+| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Add `current` to the selected one |
+| `px-cursor` | The gold cursor in a tile | Put it on the tile's name, 10px or more from the picture |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |

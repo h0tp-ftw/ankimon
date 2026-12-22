@@ -2,21 +2,21 @@
  * and the layout that screens share is in pixel-shell.css. */
 
 /* Wallet and reroll */
-.sidebar-actions { flex-direction: column; gap: 10px; }
-.wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-inline: 12px; }
+.sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
+.wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .wallet output { font-size: 1.2rem; font-weight: 650; color: var(--text-bright); }
-#reroll-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tabular-nums; }
+output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 
 .count { font-size: 0.85rem; font-weight: 450; color: var(--text-muted); }
 .sidebar-nav .count { margin-left: auto; }
+#items-grid { padding-top: 16px; }
 
 /* Tiles: a picture and a name over a figure and a note */
 #items-grid section + section:not(.hidden) { margin-top: 18px; }
-#items-grid .px-heading { margin-block: 4px 6px; }
+#items-grid .px-heading { margin-bottom: 6px; }
 .item-tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(174px, 1fr));
     gap: 4px;
     margin-inline: -8px;
 }
@@ -24,7 +24,7 @@ output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tab
     display: grid;
     grid-template: auto auto / 48px auto minmax(0, 1fr);
     align-content: center;
-    gap: 1px 12px;
+    gap: 1px 14px;
     min-height: 66px;
     padding: 8px;
     font-size: 0.88rem;
@@ -35,33 +35,49 @@ output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tab
 }
 .item-tile img { grid-row: 1 / 3; align-self: center; width: 48px; height: 48px; object-fit: scale-down; }
 /* TM discs are 30px pixel art. Twice that size keeps them sharp. */
-:is(.item-tile, #item-help) > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
+.item-tile > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
 .tile-name { grid-column: 2 / 4; align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
 .tile-figure { font-weight: 600; color: var(--value); }
 .item-tile.short img { opacity: 0.45; }
 .item-tile.short :is(.tile-name, .tile-figure) { font-weight: 400; color: var(--text-muted); }
-.ankimon-sprites-hidden .item-tile { grid-template-columns: auto minmax(0, 1fr); min-height: 54px; }
-.ankimon-sprites-hidden .item-tile img { display: none; }
+/* Without a picture the cursor needs its own room. Names stay under the title. */
+.ankimon-sprites-hidden .item-tiles { margin-left: -13px; }
+.ankimon-sprites-hidden .item-tile { grid-template-columns: auto minmax(0, 1fr); min-height: 54px; padding-left: 13px; }
+.ankimon-sprites-hidden :is(.item-tile img, #det-sprite) { display: none; }
 .ankimon-sprites-hidden .tile-name { grid-column: 1 / 3; }
 
 #empty-state, #picker-empty { padding-block: 24px; color: var(--text-muted); }
 
-/* The dialogue box keeps its height when another item is selected. */
-#item-help { min-height: 156px; }
-#item-help > img { width: 64px; height: 64px; object-fit: scale-down; }
-.item-text { flex: 1; min-width: 0; font-size: 1rem; }
-.item-text h3 { margin-bottom: 2px; font-size: 1.12rem; font-weight: 650; }
-.item-text small { margin-left: 6px; font-size: 0.82rem; font-weight: 450; color: var(--text-detail, #afc4dc); }
-#item-side { display: grid; gap: 10px; flex: none; min-width: 200px; max-width: 48%; }
+/* Panel: the item, then its actions. Three lines of room for the description
+   keep the buttons in one place for most items. */
+#item-panel { display: flex; flex-direction: column; gap: 18px; }
+#item-text { font-size: 1rem; line-height: 1.5; }
+#det-sprite { display: block; width: 90px; height: 90px; margin: 8px auto 20px; object-fit: contain; image-rendering: auto; }
+#det-sprite[src*="Bag_TM"] { image-rendering: pixelated; }
+#det-name { font-size: 1.3rem; line-height: 1.25; font-weight: 700; color: var(--text-bright); }
+#det-kind { font-size: 0.94rem; color: var(--value); }
+#det-description { margin-top: 12px; }
+#item-panel.empty { justify-content: center; text-align: center; color: var(--text-muted); }
+#item-panel.empty :is(#det-name, #det-kind, #det-stats) { display: none; }
+#item-panel.empty #det-description { margin: 0; }
 
-.figures { display: grid; gap: 1px 14px; font-size: 0.94rem; }
-.figures div { display: flex; justify-content: space-between; gap: 20px; }
-.figures dt { color: var(--text-detail, #afc4dc); }
-.figures dd { font-weight: 600; text-align: right; color: var(--text-bright); }
-.figures .short dd { color: var(--danger); }
+#det-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#det-stats:empty { display: none; }
+#det-stats dt { font-size: 0.82rem; color: var(--text-muted); }
+#det-stats dd { font-size: 1.06rem; font-weight: 600; color: var(--text-bright); }
 
-.button-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.button-row .primary { order: 1; min-width: 84px; }  /* The main action is always on the right. */
+#det-actions { display: grid; gap: 10px; }
+#det-actions button { width: 100%; }
+#det-balance, #det-note { font-size: 0.88rem; color: var(--text-muted); }
+#det-balance { margin-top: 6px; }
+#det-balance.short { color: var(--danger); }
+:is(#det-balance, #det-note):empty { display: none; }
+
+.with-figure { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.with-figure span:first-child { flex: none; }
+.with-figure span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.button-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
 /* Pop-ups. The dialog itself is the shade behind the box. */
 .pop-up {
@@ -77,8 +93,8 @@ output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tab
 .pop-up[open] { display: flex; align-items: center; justify-content: center; }
 .pop-up .px-box { display: flex; flex-direction: column; width: min(100%, 400px); max-height: 100%; padding: 4px 12px 8px; }
 .pop-up h3 { font-size: 1.12rem; color: var(--text-bright); }
-#confirm-modal .figures { margin-block: 14px 8px; }
-#confirm-skip { display: flex; align-items: center; gap: 11px; min-height: 36px; margin: 0 -8px 14px; padding: 5px 8px; }
+#confirm-modal b { font-weight: 600; color: var(--text-bright); }
+#confirm-skip { display: flex; align-items: center; gap: 11px; min-height: 36px; margin: 10px -8px 14px; padding: 5px 8px; }
 
 #picker-modal .px-box { width: min(100%, 760px); }
 #picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
@@ -96,36 +112,41 @@ output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tab
 #picker-modal .button-row { padding-top: 12px; }
 #picker-count { flex: 1; font-size: 0.88rem; color: var(--text-muted); }
 
+@media (min-width: 761px) {
+    #item-panel:not(.empty) #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
+}
+
 @media (max-height: 625px) {
-    #item-help { min-height: 148px; }
-    .item-tile { min-height: 60px; }
+    #item-panel { gap: 14px; }
+    #det-sprite { width: 60px; height: 60px; margin: 0 auto 12px; }
+    #items-grid { padding-top: 12px; }
 }
 
 @media (max-width: 950px) {
-    #item-help > img { width: 48px; height: 48px; }
-    #item-side { min-width: 180px; }
-    .wallet { padding-inline: 9px; }
+    .item-tiles { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); }
 }
 
+/* The panel moves under the list, with the picture beside the text. */
 @media (max-width: 760px) {
     .sidebar-actions { flex-direction: row; align-items: center; }
-    .wallet { padding: 0; }
     .wallet span { display: none; }
     .wallet output { font-size: 1.06rem; }
     .shop-toast { top: calc(var(--heading-height) + 6px); }  /* Below the wallet */
+    #item-panel { min-height: 178px; gap: 12px; }
+    #item-text { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-content: start; font-size: 0.94rem; line-height: 1.4; }
+    #item-text > :not(img) { grid-column: 2; }
+    #det-sprite { grid-row: 1 / 4; width: 45px; height: 45px; margin: 2px 0 0; }
+    #det-name { font-size: 1.12rem; }
+    #det-description { margin-top: 5px; }
+    #item-panel.empty #item-text { display: flex; align-items: center; justify-content: center; gap: 14px; }
+    .ankimon-sprites-hidden #item-text { display: block; }
+    #det-stats { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+    #det-actions { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; }
 }
 
-/* The figures become one line and the buttons get the full width. */
-@media (max-width: 600px) {
-    .item-tiles { grid-template-columns: repeat(auto-fill, minmax(166px, 1fr)); }
-    .item-tile { column-gap: 9px; grid-template-columns: 40px auto minmax(0, 1fr); }
+@media (max-width: 535px) {
+    .item-tiles { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); }
+    .item-tile { column-gap: 11px; grid-template-columns: 40px auto minmax(0, 1fr); }
     .item-tile img { width: 40px; height: 40px; }
-    #item-help { flex-wrap: wrap; align-content: flex-start; min-height: 196px; max-height: 45vh; gap: 8px 12px; }
-    #item-help > img { width: 40px; height: 40px; }
-    .item-text { flex-basis: 60%; font-size: 0.94rem; }
-    #item-side { flex-basis: 100%; max-width: none; }
-    #item-side .figures { grid-auto-flow: column; justify-content: space-between; }
-    #item-side .figures div { display: block; min-width: 0; }
-    #item-side .figures dd { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-    #item-side .button-row button { flex: 1; }
+    .item-tile > img[src*="Bag_TM"] { margin: -10px; }
 }

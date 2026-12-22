@@ -45,10 +45,14 @@ In **Training → XP and rewards**, compare
 
 Today's shop and the bag are two tabs over the same categories, search and tiles.
 
-- One tile is selected. The dialogue box explains it and holds its actions, with
-  the main one on the right: **Buy** in the shop, and the item's use in the bag.
-- Show what an action costs before the player takes it. When it can't be done,
-  turn the button off and show what is missing, such as **Short by 2,140¥**.
+- The panel on the right shows the selected item and its actions, as in the
+  Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
+  the bag. In a narrow window the panel moves under the list.
+- Put a number on the button it belongs to: the price on **Buy**, how many you
+  have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
+  in fragments beside it.
+- Show what an action leaves before the player takes it. When it can't be done,
+  turn the button off and say what is missing: "You need 2,140¥ more."
 - An action never moves the selection to another item, and Enter on a tile only
   goes to the main action. Pressing it again after the last purchase you can
   afford doesn't use the item. Holding Enter acts once.

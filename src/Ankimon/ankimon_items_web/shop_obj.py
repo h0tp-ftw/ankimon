@@ -2823,10 +2823,7 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(f"Bag_TM_{move_type.lower()}_SV_Sprite"))
             ).toString()
             short_desc = _move_desc(name, move.get("shortDesc") or "")
-            entry["description"] = (
-                f"Teaches a compatible Pokémon the move {ui_name}."
-                + (f" {short_desc}" if short_desc else "")
-            )
+            entry["description"] = short_desc or f"Teaches a Pokémon {ui_name}."
             entry["move_type"] = move_type
             entry["move_type_label"] = _type_name(move_type, move_type)
             entry["move_power"] = self._coerce_int(move.get("basePower"))

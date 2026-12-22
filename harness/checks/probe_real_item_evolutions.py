@@ -353,7 +353,7 @@ def _run(directory, fixtures):
         click(selector)
         assert js("document.querySelector('#use-btn').disabled")
         assert (
-            js("document.querySelector('#use-btn').textContent")
+            js("document.querySelector('#use-btn span').textContent")
             == "Unavailable"
         )
         assert (

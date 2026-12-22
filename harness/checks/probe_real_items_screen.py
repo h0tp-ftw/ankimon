@@ -28,14 +28,16 @@ BAG = (
 LAYOUT = """
     (() => {
         const box = selector => document.querySelector(selector).getBoundingClientRect();
-        const help = box('#item-help'), list = box('.content-scroll'), buy = box('#buy-btn');
+        const panel = box('#item-panel'), list = box('.content-scroll'), buy = box('#buy-btn');
+        const beside = innerWidth > 760;
         const overlaps = [...document.querySelectorAll('.item-tile')].some(tile => (
             tile.scrollWidth > tile.clientWidth + 1
         ));
         return {
             sideways: document.documentElement.scrollWidth > innerWidth,
-            help: help.bottom <= innerHeight && help.right <= innerWidth && help.top >= list.bottom,
-            buy: buy.bottom <= help.bottom && buy.right <= help.right,
+            panel: panel.bottom <= innerHeight && panel.right <= innerWidth
+                && (beside ? panel.left >= list.right : panel.top >= list.bottom),
+            buy: buy.bottom <= panel.bottom && buy.right <= panel.right,
             tiles: list.height > 120 && !overlaps,
             current: box('.item-tile.current').bottom <= list.bottom + 1
                 && box('.item-tile.current').top >= list.top - 1,
@@ -169,22 +171,22 @@ def _run(directory):
     try:
         wait("!!window.bridge && !!document.querySelector('.item-tile')")
         view.focusProxy().setFocus()
-        assert text("#det-name") == "Welcome to the shop"
+        assert text("#det-description") == "Pick an item to see what it does."
         assert text(tile("swordsdance") + " .tile-name") == "Swords Dance"
 
         # Buying: the promised balance is what the wallet holds afterwards.
         price = prices["thunder-stone"]
         click(tile("thunder-stone"))
-        figures = "[...document.querySelectorAll('#det-figures div')].map(row => row.textContent)"
-        assert js(figures) == [
-            f"Price{price:,}¥", "In your bag0", f"Wallet after{5000 - price:,}¥",
-        ], js(figures)
+        assert text("#buy-btn") == f"Buy {price:,}¥"
+        assert text("#det-balance") == f"You will have {5000 - price:,}¥ left."
+        assert not js("document.querySelector('#use-btn').getClientRects().length")
         screenshot("shop")
         click("#buy-btn")
         wait(f"document.querySelector('#currency-value').textContent === '{5000 - price:,}¥'")
         settle()
         assert (cash(), owned("thunder-stone")) == (5000 - price, 1)
         assert text(tile("thunder-stone") + " .tile-note") == "Own 1"
+        assert text("#use-btn") == "Evolve a Pokémon ×1"
         # Two clicks before Python answers still buy one.
         driver.services.settings.set("trainer.cash", 10000)
         window.update_ui_data()
@@ -204,7 +206,7 @@ def _run(directory):
         before = cash()
         press(Qt.Key.Key_Return)
         assert _wait_until(lambda: owned("swordsdance") == 1)
-        wait("document.querySelector('#buy-btn').textContent === 'Already owned'")
+        wait("document.querySelector('#buy-btn').textContent.trim() === 'Already owned'")
         assert js("document.querySelector('#buy-btn').disabled")
         assert js("document.activeElement.dataset.itemName") == "swordsdance"
         settle()
@@ -237,7 +239,7 @@ def _run(directory):
         assert text("#reroll-cost") == "60¥ short"
         click(tile("plume-fossil"))
         assert js("document.querySelector('#buy-btn').disabled")
-        assert js(figures)[-1] == f"Short by{prices['plume-fossil'] - 40:,}¥"
+        assert text("#det-balance") == f"You need {prices['plume-fossil'] - 40:,}¥ more."
 
         # Rerolling: every way out keeps the money and the stock.
         driver.services.settings.set("trainer.cash", 1000)
@@ -261,6 +263,7 @@ def _run(directory):
         for leave in (cancel_button, enter_on_cancel, shade, lambda: press(Qt.Key.Key_Escape)):
             click("#reroll-btn")
             assert js("document.querySelector('#confirm-modal').open")
+            assert text("#confirm-ok") == "Reroll 100¥" and text("#confirm-balance") == "900¥"
             leave()
             assert closed()
             settle()
@@ -314,13 +317,14 @@ def _run(directory):
                 wait(f"!document.querySelector('#use-btn').classList.contains('hidden') === {json.dumps(left > 0)}")
 
             # Taking back: two holders open the picker, one acts at once.
-            assert js(figures) == ["In your bag0", "Held by2 Pokémon"], js(figures)
+            assert text("#take-btn") == "Take back ×2"
             click("#take-btn")
             wait("document.querySelectorAll('#picker-grid .item-tile').length === 2")
             click(f'[data-id="{snorlax}"]')
             assert _wait_until(lambda: owned("leftovers") == 1)
             assert not db.get_pokemon(snorlax).get("held_item")
-            wait(f"{figures}.join() === 'In your bag1,Held bySparky'")
+            wait("document.querySelector('#take-btn').textContent === 'Take back Sparky'")
+            assert text("#use-btn") == "Give to a Pokémon ×1"
             click("#take-btn")
             assert _wait_until(lambda: owned("leftovers") == 2)
             settle()
@@ -351,7 +355,7 @@ def _run(directory):
         press(Qt.Key.Key_Escape)
         wait("document.querySelectorAll('#items-grid .item-tile').length > 1")
 
-        # Every size keeps the selected tile, its figures and Buy in view, and the
+        # Every size keeps the selected tile, its panel and Buy in view, and the
         # mouse and keyboard reach the same things.
         db.set_user_data("todays_shop", stock)
         window.handle_set_skip_reroll_confirm(False)
@@ -373,7 +377,7 @@ def _run(directory):
                 js(f"document.querySelector({json.dumps(tile('swordsdance'))}).click()")
                 QTest.qWait(60)
                 layout = js(LAYOUT)
-                fits = {"sideways": False, "help": True, "buy": True, "tiles": True, "current": True}
+                fits = {"sideways": False, "panel": True, "buy": True, "tiles": True, "current": True}
                 assert layout == fits, (width, height, show, layout)
                 screenshot(f"{width}{'' if show else '-no-sprites'}")
 

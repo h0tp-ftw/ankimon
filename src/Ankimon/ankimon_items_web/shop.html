@@ -84,7 +84,7 @@
             <nav id="categories" class="sidebar-nav" aria-label="Item categories"></nav>
             <div class="sidebar-actions">
                 <p class="wallet"><span>Wallet</span> <output id="currency-value">0¥</output></p>
-                <button id="reroll-btn" class="px-button" disabled><span>Reroll stock</span> <span id="reroll-cost"></span></button>
+                <button id="reroll-btn" class="px-button with-figure" disabled><span>Reroll stock</span> <span id="reroll-cost"></span></button>
             </div>
         </aside>
 
@@ -102,8 +102,8 @@
                 </div>
             </header>
             <nav class="page-tabs" aria-label="Shop or bag">
-                <button class="px-tab" data-filter="in_shop" aria-current="true">In Shop Today <span id="count-in-shop" class="count"></span></button>
-                <button class="px-tab" data-filter="owned" aria-current="false">In Your Bag <span id="count-owned" class="count"></span></button>
+                <button class="px-tab" data-filter="in_shop" aria-current="true">In Shop Today</button>
+                <button class="px-tab" data-filter="owned" aria-current="false">In Your Bag</button>
             </nav>
 
             <div class="content-scroll">
@@ -119,25 +119,27 @@
                     <p id="empty-state" class="hidden" role="status"></p>
                 </div>
             </div>
-
-            <!-- Explains the selected item and holds its actions -->
-            <div id="item-help" class="page-help px-box px-dialogue">
-                <img id="det-sprite" alt="">
-                <div class="item-text" role="status" aria-atomic="true">
-                    <h3><span id="det-name"></span> <small id="det-category"></small></h3>
-                    <p id="det-description"></p>
-                    <p id="det-detail"></p>
-                </div>
-                <div id="item-side" class="hidden">
-                    <dl id="det-figures" class="figures"></dl>
-                    <div id="det-actions" class="button-row">
-                        <button id="take-btn" class="px-button">Take back</button>
-                        <button id="use-btn" class="px-button"></button>
-                        <button id="buy-btn" class="px-button"></button>
-                    </div>
-                </div>
-            </div>
         </main>
+
+        <!-- The selected item and what you can do with it -->
+        <aside id="item-panel" class="page-panel" aria-label="Selected item">
+            <div id="item-text" role="status" aria-atomic="true">
+                <img id="det-sprite" alt="">
+                <h3 id="det-name"></h3>
+                <p id="det-kind"></p>
+                <p id="det-description"></p>
+            </div>
+            <dl id="det-stats"></dl>
+            <div id="det-actions">
+                <div id="buy-box">
+                    <button id="buy-btn" class="px-button with-figure"><span></span> <span></span></button>
+                    <p id="det-balance"></p>
+                </div>
+                <button id="use-btn" class="px-button with-figure"><span></span> <span></span></button>
+                <button id="take-btn" class="px-button with-figure"><span>Take back</span> <span></span></button>
+                <p id="det-note"></p>
+            </div>
+        </aside>
     </div>
 
     <div id="toast" class="shop-toast px-notch" role="status"></div>
@@ -145,12 +147,11 @@
     <dialog id="confirm-modal" class="pop-up" aria-labelledby="confirm-title">
         <div class="px-box">
             <h3 id="confirm-title">Reroll today's stock?</h3>
-            <p>The shop gets new items and TMs.</p>
-            <dl id="confirm-figures" class="figures"></dl>
+            <p>The shop gets new items and TMs. You will have <b id="confirm-balance"></b> left.</p>
             <button id="confirm-skip" class="px-tile px-switch" aria-pressed="false">Don't ask again today</button>
             <div class="button-row">
                 <button id="confirm-cancel" class="px-button">Cancel</button>
-                <button id="confirm-ok" class="px-button primary">Reroll</button>
+                <button id="confirm-ok" class="px-button primary with-figure"><span>Reroll</span> <span id="confirm-cost"></span></button>
             </div>
         </div>
     </dialog>

@@ -295,7 +295,7 @@
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-nav:focus-visible::before {
+.current .px-name::before, .px-nav:focus-visible::before, .px-tile:is(.current, :focus-visible) .px-cursor::before {
     content: "";
     position: absolute;
     left: -20px;
@@ -331,6 +331,7 @@
 }
 .px-nav:focus-visible { outline: none; color: var(--text-active, white); }
 .px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
+.px-tile .px-cursor.px-cursor::before { left: -10px; top: calc(0.65em - 5px); width: 7px; height: 11px; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }
@@ -338,13 +339,14 @@
 .px-tab:focus-visible { outline: none; color: var(--text-active, white); box-shadow: inset 0 -3px 0 var(--cursor); }
 
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight.
-   Add `current` to the one that the dialogue box explains. */
+   Add `current` to the selected one. */
 .px-tile:is(:hover, :focus-visible, .current) { background: var(--selection); }
-.px-tile:is(:focus-visible, .current) { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
-/* One cursor: the frame turns blue while the keyboard is in the navigation or a field. */
-.pixel-ui:has(.px-nav:focus-visible, .px-tab:focus-visible, .px-field:focus-within) .px-tile.current:not(:focus-visible) {
-    box-shadow: inset 0 0 0 2px var(--selection-line);
-}
+.px-tile:focus-visible { outline: none; }
+.px-tile:focus-visible:not(:has(.px-cursor)) { box-shadow: inset 0 0 0 2px var(--cursor); }
+/* A tile with a name can show the pixel cursor beside it instead of a frame. The
+   cursor leaves the selected tile while the keyboard is in the navigation or a field. */
+.px-cursor { position: relative; }
+.pixel-ui:has(.px-nav:focus-visible, .px-tab:focus-visible, .px-field:focus-within) .px-tile.current:not(:focus-visible) .px-cursor::before { display: none; }
 
 /* Keycap. `used` has something on it, `taken` can't be changed. */
 .px-key { background: var(--key, #1a2431); box-shadow: inset 0 0 0 2px var(--key-line, #33445a), inset 0 -7px var(--key-shade, #111a25); }
