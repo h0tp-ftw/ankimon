@@ -1,5 +1,8 @@
 # Ankimon UI design
 
+Start with the [pixel UI design system](design-system.md). Every new interface
+uses it. This page covers the window icon and the details of single screens.
+
 ## Window icon
 
 Use the shared Poké Ball for Ankimon dialogs and top-level windows. Qt takes
@@ -24,18 +27,8 @@ manage its lifetime and focus.
 
 ## Settings
 
-Sections and their titled blocks live in `GROUPS` in `settings_schema.py`. Keep
-the name and current value on one row, and explain only the current choice in
-the dialogue box below the list. Keep costs such as **Half XP** in a badge
-beside the setting so players can see them before they make a change.
-
-Use a switch for on/off settings and arrows for named choices such as Classic
-and ORAS. A click anywhere on a row works its control. A page opens with no
-cursor. The cursor then follows the mouse or the keyboard.
-
-Frames, badges and switches have stepped pixel corners. Leave rows without
-boxes or dividing lines. Names line up with the page title, and controls with
-the search box.
+Settings is the reference for the pixel UI. Its sections and titled blocks live
+in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.

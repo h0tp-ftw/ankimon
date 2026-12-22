@@ -336,7 +336,7 @@
         for (const group of groups) {
             const title = group.label;
             const pages = pagesFor(group);
-            const jump = button('group-jump', title, () => openPage(group.label));
+            const jump = button('group-jump px-nav', title, () => openPage(group.label));
             jump.dataset.group = group.label;
             const icon = document.createElement('img');
             icon.alt = '';
@@ -347,7 +347,7 @@
             select.add(new Option(title, group.label));
             for (const page of pages) {
                 if (pages.length > 1) {
-                    const tab = button('section-tab', page.label, () => openPage(group.label, page.label));
+                    const tab = button('section-tab px-tab', page.label, () => openPage(group.label, page.label));
                     tab.dataset.group = group.label;
                     tab.dataset.page = page.label;
                     tabs.appendChild(tab);
@@ -361,7 +361,7 @@
                 section.appendChild(heading);
                 for (const setting of page.settings || []) {
                     if (setting.heading) {
-                        node('h4', 'row-heading', section).textContent = setting.heading;
+                        node('h4', 'row-heading px-heading', section).textContent = setting.heading;
                         continue;
                     }
                     state.settings.set(setting.key, setting);
@@ -385,18 +385,18 @@
 
     function buildSettingRow(setting) {
         const row = document.createElement('div');
-        row.className = 'setting-row';
+        row.className = 'setting-row px-row';
         row.dataset.key = setting.key;
         row.classList.toggle('wide', ['chips', 'wishlist', 'keys'].includes(setting.type));
         if (setting.options?.some(o => (o.menu_label || o.label).length > 10)) row.classList.add('long-choice');
         const info = document.createElement('div');
         info.className = 'setting-info';
-        const label = button('setting-label', menuLabel(setting), () => selectRow(row));
+        const label = button('setting-label px-name', menuLabel(setting), () => selectRow(row));
         label.setAttribute('aria-controls', 'setting-help');
         info.appendChild(label);
         if (WARNINGS[setting.key]) {
             const warning = document.createElement('span');
-            warning.className = 'setting-warning';
+            warning.className = 'setting-warning px-badge';
             warning.textContent = WARNINGS[setting.key];
             info.appendChild(warning);
         }
@@ -461,7 +461,7 @@
         const input = document.createElement('input');
         const savedPlaceholder = setting.secret_placeholder || '';
         input.type = 'password';
-        input.className = 'setting-input';
+        input.className = 'setting-input px-field';
         input.value = currentValue(setting) ?? '';
         input.placeholder = setting.secret_configured
             ? 'API key saved — type to replace it'
@@ -513,7 +513,7 @@
             list.replaceChildren();
             ids().forEach((id, index) => {
                 const name = names[id] || '#' + id;
-                const tile = pokemonTile('wishlist-item', id, name);
+                const tile = pokemonTile('wishlist-item px-tile', id, name);
                 tile.title = `Remove ${name} (#${id})`;
                 tile.setAttribute('aria-label', tile.title);
                 tile.addEventListener('click', () => {
@@ -522,7 +522,7 @@
                 });
                 list.append(tile);
             });
-            const add = button('wishlist-item wishlist-add', 'Add', () => {
+            const add = button('wishlist-item wishlist-add px-tile', 'Add', () => {
                 openWishlistPicker(ids, toggle, () => list.lastElementChild.focus());
             });
             add.setAttribute('aria-label', 'Add Pokémon to the wishlist');
@@ -536,13 +536,13 @@
     // Shows the player's caught Pokémon until they search for another one.
     function openWishlistPicker(ids, toggle, onClose) {
         const backdrop = node('div', 'wishlist-modal-backdrop', document.body);
-        const content = node('div', 'wishlist-modal-content', backdrop);
+        const content = node('div', 'wishlist-modal-content px-box', backdrop);
         content.setAttribute('role', 'dialog');
         content.setAttribute('aria-label', 'Catch wishlist');
         const header = node('div', 'wishlist-modal-header', content);
         node('h3', 'wishlist-modal-title', header).textContent = 'Catch wishlist';
         const body = node('div', 'wishlist-modal-body', content);
-        const input = node('input', 'setting-input', body);
+        const input = node('input', 'setting-input px-field', body);
         input.type = 'text';
         input.placeholder = 'Search any Pokémon';
         input.setAttribute('aria-label', input.placeholder);
@@ -556,7 +556,7 @@
         function show(pokemon, text) {
             caption.textContent = text;
             grid.replaceChildren(...pokemon.map(({id, name}) => {
-                const card = pokemonTile('wishlist-suggestion-card', id, name);
+                const card = pokemonTile('wishlist-suggestion-card px-tile', id, name);
                 card.title = `${name} (#${id})`;
                 const paint = () => {
                     const listed = ids().includes(id);
@@ -621,7 +621,7 @@
         (setting.chips || []).forEach((chip) => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'setting-chip';
+            btn.className = 'setting-chip px-switch px-tile';
             btn.dataset.key = chip.key;
             const eventOnly = EVENT_ONLY_CHIP_KEYS.includes(chip.key);
             if (eventOnly) btn.classList.add('event-exclusive');
@@ -672,12 +672,12 @@
     function buildHudPicker(setting) {
         const chips = new Map(Array.from(buildChipGroup(setting).children, chip => [chip.dataset.key, chip]));
         const wrap = node('div', 'hud-picker');
-        const picture = node('div', 'hud-picture', wrap);
+        const picture = node('div', 'hud-picture px-notch', wrap);
         picture.setAttribute('aria-hidden', 'true');
         const switches = node('div', 'setting-chips hud-switches', wrap);
         for (const [label, parts] of Object.entries(HUD_GROUPS)) {
             const group = node('div', 'hud-group', switches);
-            node('h4', '', group).textContent = label;
+            node('h4', 'px-heading', group).textContent = label;
             for (const [key, places] of Object.entries(parts)) {
                 if (chips.has(key)) group.append(chips.get(key));
                 for (const [left, top, width, height] of places) {
@@ -776,7 +776,7 @@
         }
 
         for (const name of KEY_ROW) {
-            const cap = node('div', 'keycap', board);
+            const cap = node('div', 'keycap px-key', board);
             cap.dataset.cap = name;
             cap.classList.toggle('taken', name in TAKEN_KEYS);
             node('b', '', cap).textContent = name;
@@ -840,7 +840,7 @@
                 const cap = caps[keyOf(action)];
                 if (cap && holder(keyOf(action)) === action) cap.append(token);
                 else {
-                    const custom = node('div', '', other);
+                    const custom = node('div', 'px-key used', other);
                     node('b', '', custom).textContent = keyOf(action) || 'No key';
                     custom.append(token);
                 }
@@ -897,7 +897,7 @@
                     if (Math.hypot(x, y) < 5) return;
                     disarm();
                     ghost = token.cloneNode(true);
-                    ghost.classList.add('ghost');
+                    ghost.classList.add('ghost', 'px-key', 'used');
                     ghost.style.width = width + 'px';
                     document.body.append(ghost);
                     token.classList.add('lifted');
@@ -980,10 +980,10 @@
 
     function stepper(setting, control, step) {
         const wrap = document.createElement('div');
-        wrap.className = 'setting-stepper';
+        wrap.className = 'setting-stepper px-stepper';
         for (const direction of [-1, 1]) {
             const action = direction < 0 ? 'Previous' : 'Next';
-            const arrow = button('step-' + action.toLowerCase(), '', () => step(direction));
+            const arrow = button(`step-${action.toLowerCase()} px-arrow ${action.toLowerCase()}`, '', () => step(direction));
             arrow.setAttribute('aria-label', action + ' value for ' + menuLabel(setting));
             // The value itself is a single tab stop. Left/right do the same
             // work as the two pointer targets.
@@ -995,7 +995,7 @@
     }
 
     function buildToggle(setting) {
-        const toggle = button('setting-toggle', '', () => {
+        const toggle = button('setting-toggle px-switch', '', () => {
             const nextValue = !getSettingValue(setting.key);
             setEdit(setting.key, nextValue);
             if (setting.key === 'gui.show_sprites_across_ankimon') {
@@ -1108,7 +1108,10 @@
             setEdit(setting.key, value);
             afterChoice(setting);
         });
-        if (options.length > 4) return select;
+        if (options.length > 4) {
+            select.classList.add('px-field');
+            return select;
+        }
         return stepper(setting, select, direction => {
             const index = select.selectedIndex;
             const start = index >= options.length && direction > 0 ? -1 : index;
@@ -1122,6 +1125,7 @@
         wrap.className = 'volume-control';
         const slider = document.createElement('input');
         slider.type = 'range';
+        slider.className = 'px-slider';
         slider.min = 0;
         slider.max = 100;
         slider.value = Math.round(currentValue(setting) * 100);
@@ -1145,7 +1149,7 @@
         const cards = setting.key === 'battle.cards_per_round';
         const decimal = setting.type === 'float' || setting.key === 'evolution.timezone_offset';
         input.type = 'text';  // Also accepts ranges such as 1-3.
-        input.className = 'setting-input numeric';
+        input.className = 'setting-input px-field numeric';
         input.value = currentValue(setting);
         input.addEventListener('input', () => {
             const text = input.value.trim();
@@ -1164,7 +1168,7 @@
     function buildTextInput(setting) {
         const input = document.createElement('input');
         input.type = 'text';
-        input.className = 'setting-input';
+        input.className = 'setting-input px-field';
         input.value = currentValue(setting) ?? '';
         input.addEventListener('input', () => {
             setEdit(setting.key, input.value);
@@ -1456,7 +1460,7 @@
         backdrop.className = 'wishlist-modal-backdrop';
 
         const content = document.createElement('div');
-        content.className = 'wishlist-modal-content';
+        content.className = 'wishlist-modal-content px-box';
         content.style.maxWidth = '420px';
 
         const header = document.createElement('div');
@@ -1489,13 +1493,13 @@
 
         const stayBtn = document.createElement('button');
         stayBtn.type = 'button';
-        stayBtn.className = 'settings-discard-btn';
+        stayBtn.className = 'px-button';
         stayBtn.textContent = 'Stay';
         stayBtn.addEventListener('click', close);
 
         const discardBtn = document.createElement('button');
         discardBtn.type = 'button';
-        discardBtn.className = 'settings-discard-btn';
+        discardBtn.className = 'px-button';
         discardBtn.textContent = 'Discard & Leave';
         discardBtn.addEventListener('click', () => {
             state.edits = {};
@@ -1508,7 +1512,7 @@
 
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button';
-        saveBtn.className = 'settings-discard-btn';
+        saveBtn.className = 'px-button';
         saveBtn.style.color = 'var(--accent-green)';
         saveBtn.style.borderColor = 'var(--accent-green)';
         saveBtn.textContent = 'Save & Leave';

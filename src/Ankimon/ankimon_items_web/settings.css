@@ -1,49 +1,12 @@
-/* The Settings page shares the shell palette, screen switcher and toast. */
-/* Qt can block remote fonts on local pages. Use the shell's Outfit offline. */
-@font-face {
-    font-family: Outfit;
-    src: url("fonts/outfit-latin.woff2") format("woff2");
-    font-weight: 100 900;
-    font-display: swap;
-}
-
+/* Layout of the Settings page. Colors and shared parts are in ../web/pixel-ui.css. */
 :root {
-    color-scheme: dark;
-    font-synthesis: none;
-    -webkit-font-smoothing: antialiased;
     --sidebar-width: clamp(210px, 20.5vw, 248px);
     --heading-height: 86px;
     --gutter: clamp(24px, 3vw, 48px);
     --page-width: min(calc(100% - 2 * var(--gutter)), 940px);
-    --line: #3b495c;
-    --text-muted: #a1aec0;
-    --text-bright: #f1f5fb;
-    --selection: #162a41;
-    --value: #77baff;
-    --cursor: #ffce63;
-    --border: var(--border-main);
-    --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
-    --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
 }
 
-body { font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-
-button, select, input {
-    min-width: 0;
-    color: inherit;
-    font: inherit;
-    border: none;
-    border-radius: 6px;
-    background: none;
-}
-
-button, select { cursor: pointer; }
 input { user-select: text; -webkit-user-select: text; }
-
-:focus-visible {
-    outline: 2px solid var(--accent-blue);
-    outline-offset: 2px;
-}
 
 .sr-only {
     position: absolute;
@@ -53,49 +16,10 @@ input { user-select: text; -webkit-user-select: text; }
     clip-path: inset(50%);
 }
 
-/* Pixel frames. Small controls lose one step from each corner and draw their
-   line inside, so it can change color. The dialogue box and pop-ups use a
-   larger frame with two steps. */
-.setting-input, .setting-control > select, .search-container, .search-container kbd,
-#save-btn, .settings-discard-btn, .wishlist-item, .wishlist-suggestion-card, .shop-toast, .nav-trigger, .nav-menu-item, .group-jump,
-.setting-stepper > *, .setting-chip, .setting-warning, .setting-toggle::before, .setting-chip::before,
-.hud-picture, .keycap, .key-other div, .key-token.ghost {
-    --step: 2px;
-    border: 0;
-    border-radius: 0;
-    clip-path: polygon(
-        0 var(--step), var(--step) var(--step), var(--step) 0,
-        calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step),
-        100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%,
-        var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))
-    );
-}
-
-.setting-input, .setting-control > select, .search-container, .search-container kbd,
-.settings-discard-btn {
-    background-color: var(--bg-darker);
-    box-shadow: inset 0 0 0 2px var(--line);
-}
-
-:is(.setting-input, .setting-control > select, .search-container, .settings-discard-btn):hover { --line: #7d9ab9; }
-:is(.setting-input, .setting-control > select, .settings-discard-btn, #save-btn):focus-visible, .search-container:focus-within {
-    --line: var(--cursor);
-    outline: none;
-}
-.setting-input[aria-invalid="true"] { --line: #ff8e8e; }
-
-#setting-help, .wishlist-modal-content, .sidebar .nav-menu {
-    border: 12px solid transparent;
-    border-image: var(--frame) 12 fill;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-}
-
 /* Sections and pending edits */
 .sidebar {
     padding: 0 16px;
-    background: #090d12;
+    background: var(--bg-side);
     border-color: #26303b;
 }
 
@@ -127,31 +51,7 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 #group-jumps { padding: 5px 0; scrollbar-width: thin; }
-.group-jump {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    text-align: left;
-    font-weight: 450;
-    font-size: 0.94rem;
-    line-height: 22px;
-    min-height: 43px;
-    padding: 10px 14px;
-    margin-bottom: 3px;
-    color: #bbc6d4;
-}
-
-.group-jump img { width: 21px; height: 21px; object-fit: contain; }
-.group-jump:hover { background: var(--bg-card); color: var(--text-bright); }
-.group-jump[aria-current="true"] {
-    color: var(--value);
-    background: #14283f;
-    font-weight: 600;
-    box-shadow: inset 0 0 0 2px #2d527b;
-}
-.group-jump:focus-visible { outline: none; color: white; }
+.group-jump { margin-bottom: 3px; }
 
 .settings-actions {
     display: flex;
@@ -159,31 +59,7 @@ input { user-select: text; -webkit-user-select: text; }
     padding: 18px 2px 22px;
 }
 
-#save-btn, .settings-discard-btn {
-    min-height: 38px;
-    padding: 8px 12px;
-    font-size: 0.88rem;
-    font-weight: 550;
-}
-
-#save-btn {
-    flex: 1;
-    background: var(--accent-blue);
-    color: #081422;
-    box-shadow: inset 0 -3px #2f6fb5, inset 0 2px #a9d2ff;
-}
-
-#save-btn:hover:not(:disabled) { background: #7ab8ff; }
-#save-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
-#save-btn:disabled {
-    cursor: default;
-    background: #131922;
-    color: #8c9bad;
-    box-shadow: inset 0 0 0 2px #2a3543;
-}
-
-.settings-discard-btn { color: var(--text-main); }
-.settings-discard-btn:hover { color: white; }
+#save-btn { flex: 1; }
 .sidebar .nav-menu { padding: 0; }
 .sidebar .nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
 .nav-trigger:focus-visible { --line: var(--cursor); }
@@ -249,24 +125,6 @@ input { user-select: text; -webkit-user-select: text; }
     scrollbar-width: none;
 }
 
-.section-tab {
-    white-space: nowrap;
-    padding: 5px 0 14px;
-    font-size: 0.94rem;
-    font-weight: 500;
-    line-height: 20px;
-    border-radius: 0;
-    color: var(--text-muted);
-}
-
-.section-tab:hover { color: var(--text-bright); }
-.section-tab[aria-current="true"] {
-    color: var(--value);
-    font-weight: 600;
-    box-shadow: inset 0 -3px 0 var(--accent-blue);
-}
-.section-tab:focus-visible { outline: none; color: white; box-shadow: inset 0 -3px 0 var(--cursor); }
-
 .content-scroll {
     padding: 0;
     overscroll-behavior: contain;
@@ -282,22 +140,11 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 /* Menu rows, in titled blocks */
-.row-heading { margin: 16px 0 3px; font-size: 0.85rem; font-weight: 600; color: var(--value); }
+.row-heading { margin: 16px 0 3px; }
 .settings-group h3 + .row-heading { margin-top: 8px; }
 .searching .row-heading { display: none; }
 
-.setting-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    min-height: clamp(49px, 6.8vh, 60px);
-    padding: 7px 0;
-    scroll-margin-block: 6px;
-}
-
-/* The cursor marks the row. Its value brightens under the mouse or keyboard. */
-.setting-row:hover, .setting-row:has(:focus-visible) { --value: #b6daff; --arrow: #b6daff; }
+.setting-row { scroll-margin-block: 6px; }
 .setting-row:has(.setting-toggle, .step-next) { cursor: pointer; }
 .setting-row:has(> .setting-control > .setting-input) { cursor: text; }
 
@@ -309,65 +156,12 @@ input { user-select: text; -webkit-user-select: text; }
     min-width: 0;
 }
 
-.setting-label {
-    display: flex;
-    align-items: center;
-    position: relative;
-    color: var(--text-bright);
-    font-weight: 500;
-    text-align: left;
-    line-height: 1.3;
-    min-height: 32px;
-}
-
-/* The row already shows the cursor. */
-.setting-label:focus-visible { outline: none; }
-
-.current .setting-label { font-weight: 600; color: white; }
-/* The pixel cursor marks the current setting, or the section under the keyboard.
-   It hangs in the gutter so that names line up with the page title. */
-.current .setting-label::before, .group-jump:focus-visible::before {
-    content: "";
-    position: absolute;
-    left: -20px;
-    width: 9px;
-    height: 14px;
-    background: var(--cursor);
-    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
-                       100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
-}
-
-.group-jump:focus-visible::before { left: 4px; width: 7px; height: 11px; }
-
-/* A pixel pencil marks a setting with an unsaved edit. */
-.dirty .setting-label::after {
-    content: "";
-    flex: none;
-    width: 16px;
-    height: 16px;
-    margin-left: 9px;
-    background: var(--edited);
-}
-
 .setting-key {
     width: 100%;
     font-size: 0.75rem;
     font-family: 'JetBrains Mono', monospace;
     overflow-wrap: anywhere;
     color: var(--text-muted);
-}
-
-/* A chunky plate with stepped corners, like the pixel cursor */
-.setting-warning {
-    --step: 3px;
-    padding: 3px 11px 5px;
-    font-size: 0.8rem;
-    font-weight: 700;
-    line-height: 1.35;
-    white-space: nowrap;
-    color: #2b1c04;
-    background: #f0bd5b;
-    box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
 }
 
 /* Every control ends at the same right edge. */
@@ -387,13 +181,6 @@ input { user-select: text; -webkit-user-select: text; }
     }
 }
 
-.setting-input, .setting-control > select {
-    padding: 7px 11px;
-    width: 100%;
-    height: 35px;
-    color: var(--text-bright);
-}
-
 .setting-input.numeric {
     width: 82px;
     text-align: center;
@@ -401,103 +188,17 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .volume-control { display: flex; align-items: center; gap: 12px; width: 100%; }
-.volume-control input {
-    flex: 1;
-    height: 20px;
-    appearance: none;
-    background: linear-gradient(to right, var(--accent-blue) var(--level), var(--line) 0) center/100% 6px no-repeat;
-}
-.volume-control input::-webkit-slider-thumb { appearance: none; width: 10px; height: 20px; background: var(--text-bright); }
-.volume-control input:focus-visible { outline: none; }
-.volume-control input:focus-visible::-webkit-slider-thumb { background: var(--cursor); }
+.volume-control input { flex: 1; }
 .volume-control output { width: 45px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.setting-stepper {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
-    align-items: center;
-    width: 100%;
-    margin-right: -11px;  /* Puts the arrow, not its padding, on the edge. */
-    font-weight: 600;
-    color: var(--value);
-}
-
-.setting-stepper > *, .setting-toggle { height: 34px; }
-.setting-stepper > *:hover { background-color: #26374b; color: white; }
-
-/* On/off settings are switches. Arrows mean there are named choices.
-   On is a solid track. Off is hollow, so the two differ without color. */
-.setting-toggle {
-    display: flex;
-    flex-direction: row-reverse;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    font-weight: 600;
-    color: var(--value);
-}
-
-.setting-toggle::before, .setting-chip::before {
-    content: "";
-    flex: none;
-    box-sizing: border-box;
-    width: 34px;
-    height: 18px;
-    background: linear-gradient(#081422 0 0) 20px 4px/10px 10px no-repeat var(--accent-blue);
-}
-
-.setting-toggle[aria-checked="false"] { color: #9aa7b8; }
-:is(.setting-toggle[aria-checked="false"], .setting-chip:not(.active))::before {
-    background: linear-gradient(#7f8da1 0 0) 5px 5px/8px 8px no-repeat;
-    box-shadow: inset 0 0 0 2px #7f8da1;
-}
-.setting-toggle:hover::before { box-shadow: inset 0 0 0 2px white; }
-
-.setting-stepper select {
-    pointer-events: none;  /* A click moves to the next choice, like the row. */
-    appearance: none;
-    text-align: center;
-    text-align-last: center;
-    width: 100%;
-}
-
-select option { background: var(--bg-card); color: var(--text-bright); }
-.step-previous, .step-next {
-    display: grid;
-    place-items: center;
-    color: var(--arrow, #8797ad);
-}
-
-.step-previous::before, .step-next::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border: solid currentColor;
-    border-width: 0 2px 2px 0;
-    transform: rotate(135deg);
-}
-
-.step-next::before { transform: rotate(-45deg); }
-
 #setting-help {
-    display: flex;
-    align-items: safe center;
     flex-shrink: 0;
-    gap: 22px;
     min-height: 98px;
     max-height: 35vh;
     overflow: auto;
     margin-block: 12px 26px;
-    padding: 5px 14px;
-    color: var(--text-bright);
-    font-size: 1.06rem;
-    line-height: 1.4;
-    font-weight: 450;
-    overflow-wrap: anywhere;
 }
 
-#setting-help img { width: 43px; height: 43px; flex-shrink: 0; object-fit: contain; }
-#help-detail:not(:empty) { margin-top: 3px; color: #afc4dc; font-size: 0.94rem; font-weight: 400; }
 .ankimon-sprites-hidden :is(#setting-help, .group-jump) img { display: none; }
 
 .setting-row.wide {
@@ -524,15 +225,13 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     gap: 11px;
     min-height: 36px;
     padding: 5px 8px;
-    color: #9aa7b8;
     font-size: 0.94rem;
     font-weight: 500;
     text-align: left;
 }
 
 .setting-chip.active { color: var(--text-bright); }
-.setting-chip:hover, .setting-chip:focus-visible { background: var(--selection); color: white; }
-.setting-chip:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+.setting-chip.setting-chip:is(:hover, :focus-visible) { color: white; }
 
 /* Number row for the battle actions */
 .key-row { width: 100%; }
@@ -541,8 +240,6 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     position: relative;
     height: 92px;
     padding: 5px 7px;
-    background: #1a2431;
-    box-shadow: inset 0 0 0 2px #33445a, inset 0 -7px #111a25;
 }
 .key-row b { font-size: 0.95rem; font-weight: 600; color: var(--text-bright); }
 .keycap small {
@@ -553,15 +250,9 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     color: #93a2b6;
 }
 .keycap:is(.used, .over) small { display: none; }
-.keycap.taken { background: #11171f; box-shadow: inset 0 0 0 2px #232e3b; }
 .keycap.taken b { color: #7e8b9c; }
 .keycap.pressed { background: #2f537c; }
 
-/* A key with an action lights up. */
-.keycap.used, .key-other div, .key-token.ghost {
-    background: #1a3554;
-    box-shadow: inset 0 0 0 2px #3f78b5, inset 0 -7px #11263d;
-}
 .keycap.used:has(.key-token:hover) { background: #21436a; }
 .key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px #11263d; }
 
@@ -588,10 +279,10 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 .keyboard.dragging .taken { opacity: 0.35; }
 .keyboard.dragging .keycap:not(.taken) { background: #22364d; }
 .keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
-.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px #ff8e8e; }
+.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px var(--danger); }
 .keyboard .keycap.refused {
     background: #3a1a20;
-    box-shadow: inset 0 0 0 3px #ff8e8e;
+    box-shadow: inset 0 0 0 3px var(--danger);
     animation: key-shake 0.32s steps(2, jump-none);
 }
 @keyframes key-shake {
@@ -626,7 +317,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 .hud-picture.plain { background-image: url("hud-preview-plain.png"); }
 .hud-picture.plain i { display: none; }
 .hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
-.hud-group h4 { margin: 4px 0 1px; font-size: 0.85rem; font-weight: 600; color: var(--value); }
+.hud-group h4 { margin: 4px 0 1px; }
 .hud-group .setting-chip { width: 100%; min-height: 32px; margin-left: -8px; padding-block: 3px; }
 
 .setting-chip.unavailable, .setting-chip.unavailable:hover {
@@ -724,8 +415,6 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     color: var(--text-bright);
 }
 .wishlist-item { width: 92px; min-height: 84px; }
-.wishlist-item:hover, .wishlist-item:focus-visible { background: var(--selection); }
-.wishlist-item:focus-visible, .wishlist-suggestion-card:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
 :is(.wishlist-item, .wishlist-suggestion-card) span {
     max-width: 100%;
     overflow: hidden;
@@ -935,7 +624,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     #section-tabs { gap: 16px; }
     .section-tab { font-size: 0.85rem; padding-bottom: 11px; }
     .setting-row { gap: 8px; }
-    .current .setting-label::before { left: -11px; width: 7px; height: 11px; }
+    .current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
     .setting-control { width: 135px; font-size: 0.88rem; }
     .setting-stepper { grid-template-columns: 26px minmax(0, 1fr) 26px; margin-right: -6px; }
     .setting-row.long-choice { flex-direction: column; align-items: stretch; }

@@ -1,0 +1,300 @@
+/* Ankimon's pixel UI: the colors and parts that every Ankimon screen shares.
+ *
+ * Guide:    docs/design-system.md
+ * Examples: docs/design-system/index.html (open it in a browser)
+ *
+ * To use it, link this file before the page's own stylesheet and put the
+ * `pixel-ui` class on <body>. The page's stylesheet should only do layout.
+ */
+
+/* Qt can block remote fonts on local pages, so the font ships with the add-on. */
+@font-face {
+    font-family: Outfit;
+    src: url("fonts/outfit-latin.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+:root {
+    /* Surfaces, from the page up */
+    --bg-dark: #0d1117;
+    --bg-darker: #080a0c;     /* Inside fields */
+    --bg-side: #090d12;       /* Sidebar */
+    --bg-card: #161b22;
+    --selection: #162a41;     /* Under the mouse or selected, in small lists only */
+    --selection-line: #2d527b;
+
+    /* Text */
+    --text-bright: #f1f5fb;
+    --text-main: #c9d1d9;
+    --text-muted: #a1aec0;
+    --text-off: #9aa7b8;      /* A switch or choice that is off */
+
+    /* Meaning */
+    --value: #77baff;         /* Current values, headings and links */
+    --accent-blue: #58a6ff;   /* On, selected, primary action */
+    --cursor: #ffce63;        /* Where the player is: cursor and keyboard focus */
+    --badge: #f0bd5b;         /* A cost to know before changing something */
+    --danger: #ff8e8e;
+    --line: #3b495c;          /* Frame of a field or button */
+    --line-hover: #7d9ab9;    /* Also the color of the large frame */
+
+    /* Pictures. Both snap to whole pixels. */
+    --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
+    --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
+}
+
+.pixel-ui {
+    color-scheme: dark;
+    font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+}
+
+:where(.pixel-ui, .pixel-ui *) { box-sizing: border-box; }
+:where(.pixel-ui) :is(h1, h2, h3, h4, p) { margin: 0; }
+:where(.pixel-ui) :is(button, select, input) {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    border: none;
+    border-radius: 0;
+    background: none;
+}
+
+:where(.pixel-ui) :is(button, select) { cursor: pointer; }
+:where(.pixel-ui) select option { background: var(--bg-card); color: var(--text-bright); }
+:where(.pixel-ui) :focus-visible { outline: 2px solid var(--cursor); outline-offset: 2px; }
+
+/* Stepped corners. Small parts lose one step from each corner and draw their
+   line inside with box-shadow, so that the line can change color. */
+.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
+.px-stepper > *, .px-switch::before {
+    --step: 2px;
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(
+        0 var(--step), var(--step) var(--step), var(--step) 0,
+        calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step),
+        100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%,
+        var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))
+    );
+}
+
+/* Large frame: the dialogue box, pop-ups and menus. The class is doubled to win
+   over the older stylesheets that some screens load after this one. */
+.px-box.px-box {
+    border: 12px solid transparent;
+    border-image: var(--frame) 12 fill;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+
+/* Fields and buttons */
+.px-field, .px-button { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
+:is(.px-field, .px-button):hover { --line: var(--line-hover); }
+:is(.px-field, .px-button):focus-visible, .px-field:focus-within { --line: var(--cursor); outline: none; }
+.px-field[aria-invalid="true"] { --line: var(--danger); }
+:is(input, select).px-field { width: 100%; height: 35px; padding: 7px 11px; color: var(--text-bright); }
+
+.px-button { min-height: 38px; padding: 8px 12px; font-size: 0.88rem; font-weight: 550; color: var(--text-main); }
+.px-button:hover { color: white; }
+.px-button.primary {
+    background: var(--accent-blue);
+    color: #081422;
+    box-shadow: inset 0 -3px #2f6fb5, inset 0 2px #a9d2ff;
+}
+.px-button.primary:hover { background: #7ab8ff; }
+.px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
+.px-button:disabled {
+    cursor: default;
+    background: #131922;
+    color: #8c9bad;
+    box-shadow: inset 0 0 0 2px #2a3543;
+}
+
+/* Badge: a short cost such as "Half XP" beside a name */
+.px-badge {
+    --step: 3px;
+    padding: 3px 11px 5px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: #2b1c04;
+    background: var(--badge);
+    box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
+}
+
+/* Switch: any button with aria-checked or aria-pressed. On is a solid track and
+   off is hollow, so that the two differ without color. */
+.px-switch::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    width: 34px;
+    height: 18px;
+    background: linear-gradient(#081422 0 0) 20px 4px/10px 10px no-repeat var(--accent-blue);
+}
+.px-switch:is([aria-checked="false"], [aria-pressed="false"]) { color: var(--text-off); }
+.px-switch:is([aria-checked="false"], [aria-pressed="false"])::before {
+    background: linear-gradient(#7f8da1 0 0) 5px 5px/8px 8px no-repeat;
+    box-shadow: inset 0 0 0 2px #7f8da1;
+}
+/* In a row, the word On or Off comes first and the switch sits on the edge. */
+.px-switch:where(.px-row :not(.px-tile)) {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 34px;
+    font-weight: 600;
+    color: var(--value);
+}
+.px-switch:where(.px-row :not(.px-tile)):hover::before { box-shadow: inset 0 0 0 2px white; }
+/* A tile draws its own focus line. */
+.px-switch:not(.px-tile):focus-visible { outline: none; }
+.px-switch:not(.px-tile):focus-visible::before { box-shadow: inset 0 0 0 2px var(--cursor); }
+
+/* Named choices between two arrows */
+.px-stepper {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    align-items: center;
+    font-weight: 600;
+    color: var(--value);
+}
+.px-stepper > * { height: 34px; }
+:where(.px-row) .px-stepper { width: 100%; margin-right: -11px; }  /* Puts the arrow, not its padding, on the edge. */
+.px-stepper > *:hover { background-color: #26374b; color: white; }
+.px-stepper select {
+    appearance: none;
+    pointer-events: none;  /* A click moves to the next choice, like the row. */
+    width: 100%;
+    text-align: center;
+    text-align-last: center;
+}
+.px-arrow { display: grid; place-items: center; color: var(--arrow, #8797ad); }
+.px-arrow::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+}
+.px-arrow.previous::before { transform: rotate(135deg); }
+
+/* Slider. Set --level to the current percentage. */
+.px-slider {
+    height: 20px;
+    appearance: none;
+    background: linear-gradient(to right, var(--accent-blue) var(--level), var(--line) 0) center/100% 6px no-repeat;
+}
+.px-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 20px; background: var(--text-bright); }
+.px-slider:focus-visible { outline: none; }
+.px-slider:focus-visible::-webkit-slider-thumb { background: var(--cursor); }
+
+/* Row: a name on the left and its control on the right. It has no box or line.
+   Add `current` for the cursor and `dirty` for an unsaved edit. */
+.px-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    min-height: clamp(49px, 6.8vh, 60px);
+    padding: 7px 0;
+}
+.px-row:hover, .px-row:has(:focus-visible) { --value: #b6daff; --arrow: #b6daff; }
+.px-name {
+    display: flex;
+    align-items: center;
+    position: relative;
+    min-height: 32px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: left;
+    color: var(--text-bright);
+}
+.px-name:focus-visible { outline: none; }  /* The cursor already shows it. */
+.current .px-name { font-weight: 600; color: white; }
+.dirty .px-name::after {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-left: 9px;
+    background: var(--edited);
+}
+.px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
+
+/* The pixel cursor. It hangs in the gutter so that names line up with titles. */
+.current .px-name::before, .px-nav:focus-visible::before {
+    content: "";
+    position: absolute;
+    left: -20px;
+    width: 9px;
+    height: 14px;
+    background: var(--cursor);
+    clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
+                       100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
+}
+
+/* Navigation: sections in a sidebar, and tabs above a page */
+.px-nav {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 43px;
+    padding: 10px 14px;
+    font-size: 0.94rem;
+    font-weight: 450;
+    line-height: 22px;
+    text-align: left;
+    color: #bbc6d4;
+}
+.px-nav img { width: 21px; height: 21px; object-fit: contain; }
+.px-nav:hover { background: var(--bg-card); color: var(--text-bright); }
+.px-nav[aria-current="true"] {
+    background: #14283f;
+    box-shadow: inset 0 0 0 2px var(--selection-line);
+    font-weight: 600;
+    color: var(--value);
+}
+.px-nav:focus-visible { outline: none; color: white; }
+.px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
+
+.px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
+.px-tab:hover { color: var(--text-bright); }
+.px-tab[aria-current="true"] { font-weight: 600; color: var(--value); box-shadow: inset 0 -3px 0 var(--accent-blue); }
+.px-tab:focus-visible { outline: none; color: white; box-shadow: inset 0 -3px 0 var(--cursor); }
+
+/* Tile: one item in a small list or grid. Only tiles get a filled highlight. */
+.px-tile:hover, .px-tile:focus-visible { background: var(--selection); }
+.px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+
+/* Keycap. `used` has something on it, `taken` can't be changed. */
+.px-key { background: #1a2431; box-shadow: inset 0 0 0 2px #33445a, inset 0 -7px #111a25; }
+.px-key.used { background: #1a3554; box-shadow: inset 0 0 0 2px #3f78b5, inset 0 -7px #11263d; }
+.px-key.taken { background: #11171f; box-shadow: inset 0 0 0 2px #232e3b; }
+
+/* Dialogue box: an icon, one sentence and an optional detail */
+.px-dialogue {
+    display: flex;
+    align-items: safe center;
+    gap: 22px;
+    padding: 5px 14px;
+    font-size: 1.06rem;
+    font-weight: 450;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    color: var(--text-bright);
+}
+.px-dialogue img { width: 43px; height: 43px; flex-shrink: 0; object-fit: contain; }
+.px-dialogue p + p:not(:empty) { margin-top: 3px; font-size: 0.94rem; font-weight: 400; color: #afc4dc; }
