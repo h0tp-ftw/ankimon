@@ -53,6 +53,11 @@ Today's shop and the bag are two tabs over the same categories, search and tiles
   in fragments beside it.
 - Show what an action leaves before the player takes it. When it can't be done,
   turn the button off and say what is missing: "You need 2,140¥ more."
+- **All items** is the parent of the categories. While a category is open, its
+  arrow shows that it leads back.
+- Descriptions use the newest game's text. The oldest writes names in capitals,
+  such as POKéMON. In English, a healing item says only what it restores here.
+- The lists scroll without a bar.
 - An action never moves the selection to another item, and Enter on a tile only
   goes to the main action. Pressing it again after the last purchase you can
   afford doesn't use the item. Holding Enter acts once.

@@ -180,6 +180,8 @@ def _run(directory):
         assert text("#buy-btn") == f"Buy {price:,}¥"
         assert text("#det-balance") == f"You will have {5000 - price:,}¥ left."
         assert not js("document.querySelector('#use-btn').getClientRects().length")
+        shown = text("#det-description")
+        assert "Pokémon" in shown and "POK" not in shown, shown
         screenshot("shop")
         click("#buy-btn")
         wait(f"document.querySelector('#currency-value').textContent === '{5000 - price:,}¥'")
@@ -335,6 +337,7 @@ def _run(directory):
         db.save_main_pokemon(main.to_dict())
         with patch.object(get_item_window().logger, "log_and_showinfo"):
             click(tile("potion"))
+            assert text("#det-description") == "Restores 25% of max HP (at least 20 HP)."
             click("#use-btn")
             assert _wait_until(lambda: owned("potion") == 1)
             settle()

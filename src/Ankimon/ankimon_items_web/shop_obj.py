@@ -2793,6 +2793,7 @@ class AnkimonItemsWeb(QDialog):
         equipped_instances=None,
     ):
         from ..localized_text import (
+            current_lang_code as _lang_code,
             item_name as _item_name,
             item_description as _item_desc,
             move_description as _move_desc,
@@ -2851,9 +2852,12 @@ class AnkimonItemsWeb(QDialog):
                 self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
             # The flavor text quotes the classic flat amount; healing items
-            # scale with max HP here.
+            # scale with max HP here. The summary is in English, so other
+            # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            if heal_summary:
+            if heal_summary and _lang_code() == "en":
+                entry["description"] = heal_summary
+            elif heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
         return entry
@@ -2936,8 +2940,9 @@ class AnkimonItemsWeb(QDialog):
                         key = (int(row["item_id"]), int(row["language_id"]))
                     except (KeyError, ValueError):
                         continue
-                    # First occurrence wins (legacy get_item_description does the same).
-                    index.setdefault(key, row.get("flavor_text"))
+                    # Rows go from the oldest game to the newest. Keep the newest
+                    # text: the oldest writes names in capitals, such as POKéMON.
+                    index[key] = row.get("flavor_text")
         except OSError:
             pass
         self._descriptions_cache = index

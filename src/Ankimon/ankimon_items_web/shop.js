@@ -650,6 +650,9 @@
             image.alt = '';
             image.src = ITEM_SPRITES + icon + '.png';
             jump.append(image, label, element('span', 'count'));
+            // All items heads the list. While a category is open, its arrow shows
+            // that it leads back.
+            if (id === 'all') jump.prepend(element('span', 'px-arrow previous'));
             jump.addEventListener('click', () => setCategory(id));
             $('categories').append(jump);
             $('category-select').add(new Option(label, id));
