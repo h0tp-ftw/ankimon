@@ -9,6 +9,8 @@ checks that:
   place and stays in view;
 * Escape, Tab, a click on the dimmed page and the current place close the menu
   and give the focus back to the title;
+* only a click, Enter or Space opens the menu. Pointing at the title and the
+  arrow keys don't;
 * the page's own shortcuts wait while the menu is open;
 * the pending review mark shows on every screen and can go away again;
 * leaving Settings asks about unsaved edits, leaving Ankidex saves its
@@ -268,6 +270,18 @@ def main() -> int:
         """), (screen, "the page is not covered")
         click(SIZES[0][0] - 20, SIZES[0][1] - 20)
         expect("a click on the dimmed page closes", open=False, focus="title")
+
+        # The title has the focus now. Only a click may open the menu again.
+        for key in (Qt.Key.Key_Down, Qt.Key.Key_Up):
+            js("document.getElementById('nav-trigger').focus()")
+            press(key)
+            QTest.qWait(30)
+            assert not js(STATE)["open"], (screen, "an arrow key opened the menu")
+        for x in (300, 200, 120, 60):
+            move_mouse(QPoint(x, 34))
+        QTest.qWait(100)
+        assert js("document.getElementById('nav-trigger').matches(':hover')"), screen
+        assert not js(STATE)["open"], (screen, "pointing at the title opened the menu")
         open_menu()
         if screen != "history":
             js("window.sameVisit = true")

@@ -72,22 +72,20 @@
     }
 
     function onKeyDown(event) {
-        if (!isOpen()) {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            open();
-        } else {
-            const index = items.indexOf(document.activeElement);
-            // Left and right visit every place, up and down stay in the column.
-            const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
-            const next = {
-                ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns,
-                Home: 0, End: -1,
-            }[event.key];
-            if (next !== undefined) {
-                moveTo(items[(next + items.length) % items.length]);
-            } else if (event.key === 'Escape' || event.key === 'Tab') {
-                close();
-            }
+        // Only a click opens the menu, or Enter and Space, which click the title. The
+        // title keeps the focus after closing, so the arrow keys belong to the page.
+        if (!isOpen()) return;
+        const index = items.indexOf(document.activeElement);
+        // Left and right visit every place, up and down stay in the column.
+        const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
+        const next = {
+            ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns,
+            Home: 0, End: -1,
+        }[event.key];
+        if (next !== undefined) {
+            moveTo(items[(next + items.length) % items.length]);
+        } else if (event.key === 'Escape' || event.key === 'Tab') {
+            close();
         }
         // The page's own shortcuts wait until the menu closes. Tab, Enter and
         // Space still do what the browser does with them.
@@ -132,8 +130,8 @@
                 if (screen === here) return;
                 const slot = 'open' + screen.replace(/(?:^|_)(\w)/g, (_, letter) => letter.toUpperCase());
                 const navigate = () => {
-                    // The shell keeps this page. On the way back, the arrow
-                    // keys should work the page and not open this menu.
+                    // The shell keeps this page. On the way back, Enter should
+                    // work the page and not open this menu.
                     trigger.blur();
                     if (typeof nav[slot] === 'function') nav[slot]();
                 };
