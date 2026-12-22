@@ -76,16 +76,17 @@
     // Public API used by Python to render/update HUD content
     window.__ankimonHud = {
       // The Qt overlay floats above the HP row. Only lift it over the
-      // sprites and status badge if the log is wide enough to cover them.
+      // sprites and status badges if the log is wide enough to cover them.
+      // The badges sit outside their wrapper's box, so measure them too.
       battleLogInset: (logWidth) => {
         if (!host.isConnected || !innerHeight) return 0;
         const left = (innerWidth - logWidth) / 2;
         let top = innerHeight;
-        for (const el of hudRoot.querySelectorAll("#ankimon-hud > *")) {
+        for (const el of hudRoot.querySelectorAll("#ankimon-hud > *, #pokestatus")) {
           const rect = el.getBoundingClientRect();
           if (!rect.width || !rect.height) continue;
           if (el.id.startsWith("xp") && rect.top < innerHeight / 2) continue;
-          if (el.matches("#PokeImage, #MyPokeImage, #enemy-details") &&
+          if (el.matches("#PokeImage, #MyPokeImage, #enemy-details, #pokestatus") &&
               (rect.right <= left || rect.left >= innerWidth - left)) continue;
           top = Math.min(top, rect.top);
         }
