@@ -158,7 +158,7 @@ each game on its original computer if unsure. Choosing one preserves earlier
 shared versions under **Earlier saves**. Combining XP, purchases,
 trades or rewards could spend the same item or credit the same review twice.
 
-![Merge Conflict shows both games side by side and marks every difference](screenshots/ankisync/offline-conflict.png)
+![Merge Conflict shows both games side by side and marks every difference](screenshots/ankisync/merge-conflict.gif)
 
 ## Recovery and privacy
 

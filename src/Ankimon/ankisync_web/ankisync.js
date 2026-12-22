@@ -79,9 +79,9 @@
         overlap: { icon: 'cell-battery', there: 'Other computer', plate: 'Phone reviews' },
         incoming: { icon: 'up-grade', there: 'Other computer', flow: 'in' },
         unpublished: { icon: 'repeat-ball', there: 'Last shared save', flow: 'out' },
-        missing: { icon: 'scope-lens', there: 'No shared save', state: 'loose' },
+        missing: { icon: 'wide-lens', there: 'No shared save', state: 'loose' },
     };
-    const MENU_ICONS = ['scope-lens', 'timer-ball', 'destiny-knot', 'magnet', 'eject-button'];
+    const MENU_ICONS = ['wide-lens', 'timer-ball', 'destiny-knot', 'magnet', 'eject-button'];
 
     // Everything a player compares. `count` gives the difference between two saves.
     const facts = save => [
@@ -102,13 +102,31 @@
 
     /* ---- The two computers and their cable ---- */
 
+    const svg = (tag, attributes) => {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+        return node;
+    };
+
+    // Electricity: a jagged line in two shapes that take turns, so that it crackles on its way.
+    // The numbers are its distance from the cable, as in the reviewer's banner.
+    const JAG = [0, -2, -4, -1, 2, 4, 1, -1, -3, 0, 3, 5, 2, 0, -3, -5, -2, 1];
+    const bolt = () => {
+        const art = svg('svg', { viewBox: '0 0 24 13', 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
+        for (const phase of [0, 7]) {
+            let before = 6;
+            const d = Array.from({ length: 24 }, (_, x) => {
+                const y = 6 + JAG[(x + phase) % JAG.length], top = Math.min(y, before), high = Math.abs(y - before) + 2;
+                before = y;
+                return `M${x} ${top}h1v${high}h-1z`;
+            }).join('');
+            art.append(svg('path', { d }));
+        }
+        return art;
+    };
+
     // A computer in art pixels, 34 wide. `extra` makes it taller, so that a Pokémon fits on its screen.
     const drawing = (extra, glyph) => {
-        const svg = (tag, attributes) => {
-            const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-            for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-            return node;
-        };
         const art = svg('svg', { viewBox: `0 0 34 ${29 + extra}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
         for (const [ink, d] of [
             ['frame', `M2 0h30v1h1v1h1v${21 + extra}h-1v1h-1v1H20v2h5v2H9v-2h5v-2H2v-1H1v-1H0V2h1V1h1z`],
@@ -147,6 +165,12 @@
         if (state) cord.classList.add(state);
         if (flow) cord.classList.add('flow', flow);
         const arrows = () => el('div', 'link-arrows', el('i'), el('i'), el('i'));
+        if (state === 'cut') {
+            // Each half of the cable ends at the message.
+            const half = side => el('div', `link-half ${side}`, bolt());
+            cord.append(half('left'), el('strong', 'link-plate px-notch', plate), half('right'));
+            return cord;
+        }
         // A Poké Ball stands for the game on the cable. Without pictures, the word does.
         const middle = plate ? el('strong', 'link-plate px-notch', plate) : el('strong', 'link-ball', picture('../addon_files/pokeball.png'), el('span', 'link-plate px-notch', 'Anki'));
         cord.append(...(flow ? [arrows(), middle, arrows()] : [middle]));

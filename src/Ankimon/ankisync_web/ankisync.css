@@ -185,15 +185,46 @@ h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.
 .link-arrows i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes link-send { 0%, 100% { opacity: 1; transform: translateX(var(--dot)); } 25% { opacity: 1; transform: none; } 50% { opacity: 0.35; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-    .link-arrows i { animation: none; }
+    .link-arrows i, .link.cut:not(.calm) .link-plate { animation: none; }
     .link-cable:not(.trip-line)::after { content: none; }
+    .link-half svg { display: none; }
 }
 
 .trip-line.loose::before { background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 0 18px); }
 .link-cable.loose:not(.trip-line) { --ink: var(--line); }
-/* Pulled apart: a gap on both sides of the message, or only at this computer. */
+/* Pulled apart: each half ends just before the message. Electricity shoots down both and hits it. */
 .link-cable.cut { --ink: var(--danger); }
-.link-cable.cut:not(.trip-line)::before { -webkit-mask: linear-gradient(90deg, black 24%, transparent 0 76%, black 0); }
+.link-cable.cut:not(.trip-line)::before { content: none; }
+.link-half {
+    flex: 1;
+    align-self: stretch;
+    position: relative;
+    overflow: hidden;
+    margin-right: 12px;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 4px, transparent 4px 10px) 0 50%/100% 4px no-repeat;
+}
+.link-half.right { margin: 0 0 0 12px; transform: scaleX(-1); }
+.link-half svg {
+    --long: 60px;
+    position: absolute;
+    left: calc(var(--long) * -1);
+    top: calc(50% - var(--long) * 13 / 48);
+    width: var(--long);
+    fill: var(--cursor);
+    animation: link-zap 2.8s steps(1) infinite;
+}
+.link-half path { animation: link-crackle 0.14s steps(1) infinite; }
+.link-half path + path { animation-delay: -0.07s; }
+.link.cut:not(.calm) .link-plate { animation: link-hit 2.8s steps(1) infinite; }
+@keyframes link-crackle { 0% { visibility: visible; } 50% { visibility: hidden; } }
+/* It leaves the computer, runs down the line and flickers at the end. Then it rests. */
+@keyframes link-zap {
+    0% { left: -45px; } 3% { left: calc(12% - 45px); } 6% { left: calc(26% - 45px); } 9% { left: calc(42% - 45px); }
+    12% { left: calc(58% - 45px); } 15% { left: calc(76% - 45px); } 18% { left: calc(90% - 45px); } 21% { left: calc(100% - 45px); }
+    33% { left: calc(100% - 30px); } 36% { left: calc(100% - 15px); } 39%, 100% { left: 100%; }
+}
+@keyframes link-hit { 0%, 27%, 36%, 100% { box-shadow: none; } 21%, 30% { box-shadow: inset 0 0 0 3px var(--cursor); } }
+.calm .link-half svg { display: none; }
 .link-cable.unplug:not(.trip-line)::before { -webkit-mask: linear-gradient(90deg, black 14%, transparent 0 32%, black 0); }
 .cut .link-plate {
     display: flex;
@@ -275,7 +306,9 @@ h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.
 
 .save-pick { display: flex; align-items: flex-end; grid-column: 1 / 3; grid-row: 1 / -1; }
 .save-pick.there { justify-content: flex-end; grid-column: 4 / 6; }
-.save-pick:focus-visible { outline: none; }  /* The cursor already shows it. */
+.save-pick:focus-visible { outline: none; }  /* Its button gets the gold line instead of the cursor. */
+.save-pick.current .px-name::before { content: none; }
+.save-pick.save-pick.current .pick { --line: var(--cursor); box-shadow: inset 0 0 0 2px var(--cursor); }
 .save-pick .px-name { position: sticky; bottom: 0; z-index: 2; width: var(--screen); }  /* In view even if the facts scroll */
 /* One of several: a button that stays lit, in the colors of the current section */
 .pick { display: grid; place-items: center; width: 100%; padding: 0; white-space: nowrap; }
@@ -404,6 +437,9 @@ footer { grid-row: 4; display: flex; flex-direction: column; gap: 12px; padding:
     .cut .link-plate { gap: 7px; padding: 8px 10px 9px; font-size: 0.88rem; letter-spacing: 0; }
     .cut .link-plate::before { width: 17px; font-size: 0.88rem; line-height: 17px; }
     .link-arrows { gap: var(--dot); }
+    .link-half { margin-right: 6px; }
+    .link-half.right { margin-left: 6px; }
+    .link-half svg { --long: 36px; }
 
     .link.scene { --u: 3px; --cable-y: 37px; }
     .link-cable.link-cable:not(.trip-line) { margin-inline: calc(var(--screen) + 8px); }

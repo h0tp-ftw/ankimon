@@ -46,7 +46,9 @@ time through `services.ui.choose_sync` and waits for one answer. The page only
 shows what it gets. Closing it always means Cancel.
 
 - The cable between the two computers says where the player is. While pairing it
-  carries the five stops of the trip. Elsewhere it shows how the two games stand.
+  carries the five stops of the trip. Elsewhere it shows how the two games stand:
+  arrows where a save is going, yellow dots while linked, and electricity that
+  hits the OUT OF SYNC sign in a conflict.
 - Nothing is chosen in advance. An answer in the first half second is ignored,
   so a double click can't confirm the next question.
 - The OUT OF SYNC banner in the reviewer (`pyobj/sync_warning.py`) is a Qt widget,
