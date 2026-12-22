@@ -12,6 +12,7 @@
 
     const FALLBACK = '../user_files/sprites/front_default/0.png';
     const PICKER_LIMIT = 200;
+    const TIP_DELAY = 1000;  // Long enough not to open while the mouse is passing
 
     const state = {
         team: [],              // One Pokémon or null for each slot
@@ -218,7 +219,7 @@
         clearTimeout(tipTimer);
         tipped = part;
         $('tip').classList.add('hidden');
-        if (part) tipTimer = setTimeout(openTip, 350);
+        if (part) tipTimer = setTimeout(openTip, TIP_DELAY);
     }
 
     // Above the part, or below it when there is no room.
