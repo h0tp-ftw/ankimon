@@ -126,7 +126,8 @@ const Menu = (() => {
         if (!from || (dialog && !dialog.contains(from))) {
             const menu = dialog || byId('commands');
             return place(choices.find(stop => menu?.contains(stop))
-                || choices.find(stop => stop.closest('.content-scroll')) || choices[0]);
+                || choices.find(stop => stop.closest('.content-scroll'))
+                || choices.find(stop => stop.closest('main')) || choices[0]);
         }
         // Left and right change a setting: a switch moves with the key.
         const row = arrow[0] && from.closest('.px-row');

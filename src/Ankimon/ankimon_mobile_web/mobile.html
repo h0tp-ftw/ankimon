@@ -86,21 +86,20 @@
             <header class="top-bar">
                 <h2 id="page-title" class="page-title">Mobile &amp; Web Reviews</h2>
                 <span id="replay-battle-counter"></span>
+                <button id="undo-mobile" class="px-button" type="button" data-help="" data-icon="quick-claw" hidden>Undo</button>
                 <button id="sync-btn" class="px-button" onclick="refreshStatus()"
                         data-help="Sync with AnkiWeb and look for new reviews." data-icon="up-grade">Sync &amp; Refresh</button>
             </header>
 
             <div class="content-scroll">
                 <div id="app">
-                    <!-- What was last applied, or why rewards are paused -->
+                    <!-- Why rewards are paused, or that the shared game is ready -->
                     <section id="mobile-handoff" class="px-notch" role="status" hidden>
-                        <h3 id="handoff-heading"></h3>
                         <div>
                             <strong id="handoff-title"></strong>
                             <p id="handoff-detail"></p>
                         </div>
                         <button id="compare-mobile" class="px-button" type="button" hidden>Compare saves</button>
-                        <button id="undo-mobile" class="px-button" type="button" data-help="" data-icon="quick-claw" hidden>Undo</button>
                     </section>
 
                     <section id="state-empty" class="state-container">
@@ -109,6 +108,7 @@
                             <path fill="var(--bg-dark)" d="M5 1h6v1h2v1h1v2h1v2h-4V6h-1V5H6v1H5v1H1V5h1V3h1V2h2zM1 9h4v1h1v1h4v-1h1V9h4v2h-1v2h-1v1h-2v1H5v-1H3v-1H2v-2H1zM7 6h2v1h1v2H9v1H7V9H6V7h1z"/>
                         </svg>
                         <h3>No reviews waiting</h3>
+                        <p id="last-action" class="note"></p>
                     </section>
 
                     <section id="state-pending" class="state-container">

@@ -40,10 +40,10 @@ In **Training → XP and rewards**, compare
 
 ## Mobile & Web Reviews
 
-The page keeps three things apart: **Already applied** is the last action, with
-Undo. **Waiting** is the queue. **If you auto-resolve now** is an estimate, under
-the two settings that change it.
-The [battle menu](design-system.md#battle-menu) holds the choices, and turns into
+**Waiting** is the queue. **If you auto-resolve now** is an estimate, under the
+two settings that change it. **Undo** for the last action is in the title row, and
+a panel appears only when rewards are paused or a shared game is ready. The
+[battle menu](design-system.md#battle-menu) holds the choices, and turns into
 Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of

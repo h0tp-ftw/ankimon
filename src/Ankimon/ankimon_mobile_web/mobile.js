@@ -152,53 +152,53 @@ function refreshStatus() {
     });
 }
 
-// The panel above the queue: what the last action applied, or why rewards wait.
+// The panel above the queue says why rewards wait, or that the shared game is
+// ready. Undo is in the title row, for the last action only.
 function renderHandoff(status) {
-    const panel = byId('mobile-handoff');
-    const undo = byId('undo-mobile');
     const compare = byId('compare-mobile');
-    const action = status.undo;
-    panel.hidden = !(status.hold || status.paired || action);
+    byId('mobile-handoff').hidden = !(status.hold || status.paired);
     document.body.classList.toggle('on-hold', Boolean(status.hold));
     compare.hidden = !status.compare;
     compare.onclick = () => mobileBridge.compareMobileSaves();
     document.querySelectorAll('.actions-box button').forEach(btn => {
         btn.disabled = Boolean(status.hold);
     });
-    undo.hidden = !action || Boolean(status.hold);
-    if (panel.hidden) return;
+    byId('handoff-title').textContent = status.error ? 'Reviews couldn’t be loaded'
+        : status.hold ? 'Mobile rewards paused' : 'Shared game ready';
+    byId('handoff-detail').textContent = status.hold
+        || 'Resolve reviews on either computer. Let sync finish before switching.';
+    renderUndo(status);
+}
 
-    let heading = 'AnkiSync';
-    let title = 'Shared game ready';
-    let detail = 'Resolve reviews on either computer. Let sync finish before switching.';
-    if (status.hold) {
-        heading = status.error ? 'Not loaded' : 'Paused';
-        title = status.error ? 'Reviews couldn’t be loaded' : 'Mobile rewards paused';
-        detail = status.hold;
-    } else if (action) {
-        const dismissed = action.kind === 'dismiss';
-        heading = dismissed ? 'Dismissed' : 'Already applied';
-        title = `${dismissed ? 'Dismissed' : 'Resolved'} ${count(action.reviews, 'mobile review')}`;
-        detail = dismissed ? 'No rewards were given.' : 'The rewards are in your game.';
-        undo.dataset.help = dismissed ? 'Put these reviews back in the queue.'
-            : 'Take these rewards back and put the reviews in the queue again.|This works while the rewards are unchanged.';
-        if (status.paired) detail += ' Sync before switching computers.';
-        let asking = false;
-        undo.onclick = () => {
-            if (asking) return;
-            asking = true;
-            _replayReport = '';
-            mobileBridge.undoMobileAction(action.id, result => {
-                asking = false;
-                Menu.forget();
-                if (result.error) Menu.alert('Undo didn’t go through', result.error);
-                if (!result.cancelled) loadStatus();
-            });
-        };
+function renderUndo(status) {
+    const undo = byId('undo-mobile');
+    const action = status.undo;
+    undo.hidden = !action || Boolean(status.hold);
+    byId('last-action').textContent = '';
+    if (undo.hidden) return;
+
+    const reviews = count(action.reviews, 'review');
+    const sync = status.paired ? ' Sync before switching computers.' : '';
+    if (action.kind === 'dismiss') {
+        byId('last-action').textContent = `You dismissed ${reviews} without rewards.`;
+        undo.dataset.help = `Put the ${reviews} you dismissed back in the queue.|${sync.trim()}`;
+    } else {
+        byId('last-action').textContent = `You resolved ${reviews}. The rewards are in your game.`;
+        undo.dataset.help = `Take back the rewards of the last ${reviews} and queue them again.`
+            + `|This works while the rewards are unchanged.${sync}`;
     }
-    byId('handoff-heading').textContent = heading;
-    byId('handoff-title').textContent = title;
-    byId('handoff-detail').textContent = detail;
+    let asking = false;
+    undo.onclick = () => {
+        if (asking) return;
+        asking = true;
+        _replayReport = '';
+        mobileBridge.undoMobileAction(action.id, result => {
+            asking = false;
+            Menu.forget();
+            if (result.error) Menu.alert('Undo didn’t go through', result.error);
+            if (!result.cancelled) loadStatus();
+        });
+    };
 }
 
 // The shell calls this when the screen opens, perhaps on another profile.

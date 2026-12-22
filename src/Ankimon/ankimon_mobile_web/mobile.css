@@ -18,7 +18,9 @@
 
 #app { width: var(--page-width); margin-inline: auto; padding: 12px 0; }
 .top-bar .page-title { flex: 1; }
-.top-bar .px-button { flex: none; min-width: 118px; }
+.top-bar .px-button { flex: none; }
+#sync-btn { min-width: 118px; }
+#undo-mobile[hidden] { display: none; }
 .state-container { display: none; }
 .state-container.active { display: block; }
 .px-section { margin-bottom: 8px; }
@@ -34,30 +36,21 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 .content-scroll, .caught-list { scrollbar-width: none; }
 :is(.content-scroll, .caught-list)::-webkit-scrollbar { display: none; }
 
-/* What was applied last, or why rewards are paused: a label and its panel */
+/* Why rewards are paused, or that the shared game is ready */
 #mobile-handoff:not([hidden]) {
     --step: 3px;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    margin-bottom: 30px;
-    background: var(--band, #131a23);
-}
-#mobile-handoff h3 {
-    align-self: stretch;
     display: flex;
     align-items: center;
-    padding: 0 20px;
-    background: var(--table-head, #1b2532);
-    font-size: 0.94rem;
-    font-weight: 700;
-    color: var(--text-bright);
+    gap: 14px;
+    margin-bottom: 30px;
+    padding: 12px 14px 12px 20px;
+    background: var(--band, #131a23);
 }
-#mobile-handoff div { padding: 12px 20px; }
-#mobile-handoff .px-button { margin-right: 14px; }
+#mobile-handoff div { flex: 1; min-width: 0; }
+#mobile-handoff .px-button { flex: none; }
 #mobile-handoff strong { font-weight: 600; color: var(--text-bright); }
 #mobile-handoff p { font-size: 0.94rem; line-height: 1.45; color: var(--text-muted); }
-.in-replay :is(#mobile-handoff, #sync-btn), body:not(.in-replay) #replay-battle-counter,
+.in-replay :is(#mobile-handoff, #sync-btn, #undo-mobile), body:not(.in-replay) #replay-battle-counter,
 .on-hold #estimates { display: none; }
 
 /* Nothing waiting, or no battles yet */
@@ -65,7 +58,7 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     display: grid;
     place-content: center;
     justify-items: center;
-    gap: 22px;
+    gap: 14px;
     min-height: 44vh;
     color: var(--text-muted);
 }
@@ -237,17 +230,23 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 /* Pop-ups */
 .modal-overlay { width: 100vw; max-width: none; height: 100vh; max-height: none; padding: 14px; border: 0; background: var(--scrim, rgba(1, 4, 9, 0.72)); color: var(--text-main); }
 .modal-overlay[open] { display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; }
-.modal { display: flex; flex-direction: column; gap: 10px; width: min(460px, 100%); max-height: 100%; padding: 6px 12px 8px; line-height: 1.5; }
-.modal h3 { font-size: 1.15rem; font-weight: 600; color: var(--text-bright); }
+.modal { display: flex; flex-direction: column; width: min(520px, 100%); max-height: 100%; padding: 14px 20px 16px; line-height: 1.55; }
+.modal h3 { margin-bottom: 10px; font-size: 1.25rem; font-weight: 700; line-height: 1.3; color: var(--text-bright); }
 .modal p { white-space: pre-line; overflow-wrap: anywhere; }
-.modal .px-row { min-height: 34px; padding: 2px 0; }
-.modal .px-section { margin: 4px 0 0; }
-.modal .px-table { font-size: 0.88rem; }
+.modal .note { margin-top: 12px; font-size: 0.92rem; }
+.modal h3 + .note { margin-top: 0; }
+.modal .px-meter { margin: 6px 0 10px; }
+.modal .px-row { min-height: 36px; padding: 3px 0; }
+.modal p + .summary-rows { margin-top: 10px; }
+/* The table under this title draws the line. */
+.modal .px-section { margin: 20px 0 10px; padding: 0; }
+.modal .px-section::after { display: none; }
+.modal .px-table { font-size: 0.9rem; }
 .modal .px-table tbody tr:nth-child(even) { background: var(--bg-dark); }
-.modal .px-table :is(th, td) { padding-block: 5px; }
-.modal .caught-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; scrollbar-width: thin; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
-.modal-foot .px-button { min-width: 92px; }
+.modal .caught-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; }
+.modal .note + .caught-list { margin-top: 16px; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.modal-foot .px-button { min-width: 108px; min-height: 42px; padding-inline: 18px; }
 
 /* Battle History. The shading hangs out by a cell's padding, so that the first
    column lines up with the title. */
@@ -268,9 +267,11 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 
 @media (max-height: 755px) {
     #app { padding-block: 8px; }
-    #mobile-handoff:not([hidden]) { margin-bottom: 24px; }
-    .pending-layout .px-row { min-height: 37px; padding-block: 2px; }
-    .grades { margin: 10px 0 20px; }
+    #mobile-handoff:not([hidden]) { margin-bottom: 22px; }
+    #mobile-handoff[hidden] ~ #state-pending { padding-top: 6px; }
+    /* Room for the panel, when there is one */
+    #mobile-handoff:not([hidden]) ~ #state-pending .px-row { min-height: 37px; padding-block: 2px; }
+    #mobile-handoff:not([hidden]) ~ #state-pending .grades { margin: 10px 0 20px; }
     .battle-menu { margin-block: 6px 17px; }
     .command .px-name { min-height: 30px; }
     #commands > div { min-height: 90px; }
@@ -281,16 +282,17 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .command .px-name { min-height: 27px; }
     #commands > div { min-height: 81px; }
     #app { padding-block: 5px; }
-    #mobile-handoff:not([hidden]) { margin-bottom: 10px; }
-    #mobile-handoff div { padding-block: 5px; }
+    #mobile-handoff:not([hidden]) { margin-bottom: 10px; padding-block: 5px; }
     .px-section { margin-bottom: 4px; padding-bottom: 12px; }
     #battle-settings { margin-bottom: 8px; }
-    .pending-layout .px-row { min-height: 29px; padding-block: 0; }
+    .pending-layout .px-row { min-height: 34px; padding-block: 1px; }
+    #mobile-handoff:not([hidden]) ~ #state-pending .px-row { min-height: 29px; padding-block: 0; }
     #battle-settings .px-stepper > * { height: 28px; }
     #battle-settings .px-switch { height: 28px; }
     #show-catches { min-height: 26px; padding-block: 2px; }
     .pending-layout .px-name { min-height: 28px; }
-    .grades { margin: 6px 0 10px; }
+    .grades { margin: 8px 0 16px; }
+    #mobile-handoff:not([hidden]) ~ #state-pending .grades { margin: 6px 0 10px; }
     .grades div { padding-block: 5px 6px; }
     .team-grid { row-gap: 2px; }
     .team-card { grid-template-rows: 58px auto auto; padding-block: 5px 7px; }
@@ -350,9 +352,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .replay-member-sprite { width: 34px; height: 34px; }
     /* The dialogue box still gives the Trainer XP. */
     #history-table .trainer-xp { display: none; }
-    #mobile-handoff:not([hidden]) { grid-template-columns: minmax(0, 1fr) auto; }
-    #mobile-handoff h3 { grid-column: 1 / 3; padding: 6px 14px; }
-    #mobile-handoff div { padding: 9px 14px; }
+    .top-bar { gap: 8px; }
+    .modal { padding: 8px 8px 6px; }
     #history-table :is(th, td) { padding-inline: 4px; }
     #history-table { width: calc(100% + 8px); margin-inline: -4px; }
     .current .outcome-badge.px-name.px-name::before { left: -13px; }
