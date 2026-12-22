@@ -12,7 +12,6 @@ import binascii
 import re
 import unicodedata
 from datetime import date
-from functools import lru_cache
 from pathlib import Path
 
 PNG_PREFIX = "data:image/png;base64,"
@@ -34,8 +33,7 @@ def _picture_file(url, addon_dir, user_path):
     return None
 
 
-@lru_cache(maxsize=128)
-def _data_url(path, _modified):
+def _data_url(path):
     """A picture file as a data URL, or "" if it can't be read."""
     from PyQt6.QtCore import QBuffer, QIODevice, Qt
     from PyQt6.QtGui import QImage
@@ -69,7 +67,7 @@ def card_images(data, addon_dir, user_path):
     for url in dict.fromkeys(filter(None, urls)):
         path = _picture_file(url, addon_dir, user_path)
         if path and path.is_file():
-            images[url] = _data_url(str(path), path.stat().st_mtime_ns)
+            images[url] = _data_url(str(path))
     return {url: image for url, image in images.items() if image}
 
 
