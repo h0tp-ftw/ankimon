@@ -8,6 +8,7 @@ stop Ankimon; a failure to install the shared damage wrapper does.
 
 from ..services import services
 
+from . import ability_rules
 from .ankimon_mechanics import _install_damage_mechanics
 from .patches.conditions import _install_curse_compat, _install_leaf_guard_compat
 from .pokemon_conversion import _patch_engine_constants, _install_form_tolerant_pokedex
@@ -41,6 +42,11 @@ def _apply_engine_patch(patch):
 
 def install_engine_patches():
     """Install all Ankimon-specific additions to the battle engine."""
+    # First: the damage wrapper below resolves every strike through them, its
+    # own second strike of Parental Bond and the one Endure reduces included.
+    for patch in ability_rules.installers:
+        _apply_engine_patch(patch)
+
     for patch in (
         _install_ohko_reversal_flail_logic,
         _install_two_turn_release,

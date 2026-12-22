@@ -13,7 +13,6 @@ from ...poke_engine.helpers import normalize_name
 from ...poke_engine.special_effects.moves import modify_move
 from ..ankimon_mechanics import review_scaled_damage
 from ...functions import ramping_moves
-from .items import _ability_suppressed
 from ..move_tracking import (
     _ACTED,
     _MOVE_MARKERS,
@@ -138,7 +137,9 @@ def _resolve_endure_at_one_hp(
         added = outcome.instructions[start:]
         if added and added[0][:2] == (constants.MUTATOR_DAMAGE, defender):
             end = start + 1
-            if len(added) > 1 and added[1][0] == constants.MUTATOR_BOOST:
+            # The engine raises the attacker's best stat for a Beast Boost knockout;
+            # a drop in that slot is a reaction to the hit (ability_rules.on_hit).
+            if len(added) > 1 and added[1][:1] == (constants.MUTATOR_BOOST,) and added[1][3] > 0:
                 end += 1
             del outcome.instructions[start:end]
     return results
@@ -191,9 +192,11 @@ def review_blocks_ohko(grade):
 def _fissure_target(attacker, defender):
     """Apply grounding to the target seen by Fissure's type and ability checks."""
     volatile = defender.volatile_status
+    from ..ability_rules.suppression import effective_ability
+
     grounded = bool(volatile.intersection(("smackdown", "ingrain"))) or (
         defender.item == "ironball"
-        and (defender.ability != "klutz" or attacker.ability == "neutralizinggas")
+        and effective_ability(defender, attacker, move_user=attacker) != "klutz"
     )
     if not grounded and not (
         constants.ROOST in volatile and "flying" in defender.types
@@ -389,6 +392,7 @@ def _install_ohko_reversal_flail_logic():
     from ...business import _load_type_chart
     from ...poke_engine import damage_calculator, find_state_instructions
     from ...poke_engine.special_effects.moves import modify_move
+    from ..ability_rules.suppression import effective_ability, switched_off
 
     modify_move.move_lookup.update(reversal=_reversal_power, flail=_reversal_power)
     native_calculate = damage_calculator._calculate_damage
@@ -406,8 +410,8 @@ def _install_ohko_reversal_flail_logic():
         if (
             constants.VOLATILE_ENDURE in defender.volatile_status
             and not substitute_absorbs_hit(attacker, defender, move)
-            # The pinned engine already leaves a full-health Sturdy defender
-            # on 1 HP. Capping its input too would leave it on 2.
+            # A full-health Sturdy holder gets the same cap where the move
+            # resolves (ability_rules.sturdy).
             and (ohko or defender.ability != "sturdy" or defender.hp != defender.maxhp)
         ):
             move = {**move, "_ankimon_endure_damage": max(0, defender.hp - 1)}
@@ -423,7 +427,8 @@ def _install_ohko_reversal_flail_logic():
             or immune_type in defender.types
             or (
                 defender.ability == "sturdy"
-                and not _ability_suppressed(attacker, defender)
+                # Its survival with 1 HP is not bypassed; its immunity to an OHKO is.
+                and not switched_off(defender, attacker, move_user=attacker)
             )
         ):
             return {**move, "_ankimon_ohko_failed": True}
@@ -494,8 +499,10 @@ def _install_ohko_reversal_flail_logic():
         ):
             return [0]
         # No Guard can reach a target even during Phantom Force or Shadow Force.
-        abilities = (attacker.ability, defender.ability)
-        no_guard = "noguard" in abilities and "neutralizinggas" not in abilities
+        no_guard = any(
+            effective_ability(pokemon, other) == "noguard"
+            for pokemon, other in ((attacker, defender), (defender, attacker))
+        )
         hidden = defender.volatile_status.intersection(
             ("fly", "bounce", "dive", "phantomforce", "shadowforce", "skydrop")
         )
