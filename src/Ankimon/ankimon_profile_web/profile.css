@@ -129,7 +129,7 @@ body {
 /* Tiles hang into the margin, so that pictures line up with the headings. */
 .mons, .badges { display: grid; }
 .mons { margin-inline: -6px; }
-.badges { margin-left: -6px; }
+.badges { margin-inline: -6px; padding-right: 6px; }
 /* A column grows for a long name, so that no name breaks inside a word. */
 .mons { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
 .badges { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -143,7 +143,9 @@ body {
     cursor: default;
 }
 .mon { gap: 6px; min-height: 58px; padding: 2px 6px; }
-.badge { gap: 8px; min-height: 42px; padding: 3px 0 3px 6px; font-size: 0.82rem; }
+/* The highlight reaches a little into the next column, so that the text keeps its
+   width and still has space on the right. */
+.badge { gap: 8px; width: calc(100% + 6px); min-height: 42px; padding: 3px 6px; font-size: 0.82rem; }
 [data-part="team"] .mon { cursor: pointer; }
 .label { min-width: 0; }
 .label b { display: block; font-weight: 600; overflow-wrap: break-word; color: var(--text-bright); }
