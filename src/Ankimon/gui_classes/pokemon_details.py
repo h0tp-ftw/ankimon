@@ -180,7 +180,13 @@ def PokemonCollectionDetailsSplit(
         sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
-            "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
+            "front",
+            "gif" if gif_in_collection else "png",
+            id,
+            shiny,
+            gender,
+            name,
+            iv,
         )
 
         if not show_sprites:

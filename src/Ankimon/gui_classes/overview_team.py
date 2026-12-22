@@ -317,6 +317,8 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
             pokemon.get("shiny", False),
             gender,
             pokemon.get("name"),
+            pokemon.get("iv"),
+            wait=True,
         )
         sprite_src = _cached_sprite_base64(sprite_path)
 

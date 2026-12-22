@@ -1564,6 +1564,7 @@ class PokemonPC(QDialog):
                         is_shiny,
                         pokemon["gender"],
                         pokemon.get("name"),
+                        pokemon.get("iv"),
                     )
                 else:
                     # TEXT MODE: Show species name and level

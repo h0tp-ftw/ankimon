@@ -1,0 +1,383 @@
+"""Build ``addon_files/spinda_spot_map.png`` from Spinda's animated sprites.
+
+DEV-ONLY: needed again only if the 327.gif sprites are replaced. Needs numpy, scipy
+and Pillow, and the downloaded sprites:
+
+    python3 harness/build_spinda_spot_map.py [sprites_dir] [--output map.png]
+
+The map says which point of the *static* sprite's head each pixel of the
+animation shows, so ``functions/spinda.py`` can put the same spots on both:
+
+1. The head is an ellipsoid. Its position and rotation in every frame are found
+   by matching a face texture, itself averaged over all frames, and the outline.
+2. A least-cost seam along the chin cuts the head from the body.
+3. The ears bend, so they get no model. The spot that the animation already has
+   on each ear shows where the ear's centre is and how foreshortened it is.
+
+The output has one cell per frame, 10 in a row: red and green are twice the x
+and y on the static sprite, blue is the part * 80 (1 head, 2 left ear, 3 right
+ear) or 0 for "never paint". It can be touched up in an image editor.
+"""
+
+import argparse
+import pathlib
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import (
+    binary_closing,
+    binary_dilation,
+    gaussian_filter,
+    gaussian_filter1d,
+    label,
+    map_coordinates,
+)
+from scipy.optimize import least_squares
+
+ADDON = pathlib.Path(__file__).resolve().parents[1] / "src" / "Ankimon"
+OUTPUT = ADDON / "addon_files" / "spinda_spot_map.png"
+
+COLUMNS = 10
+CLEAR, DARK, FUR, SPOT = range(4)
+HEAD, LEFT, RIGHT = 1, 2, 3
+AXES = np.array([17.0, 15.0, 15.0])  # The head's half width, height and depth.
+KEY_FRAME = 45  # Looks straight at the camera, head tilted.
+KEY_POSE = (27.5, 34, 0, 0, 0.4)  # x, y, pitch, yaw, roll
+
+# On the static sprite: the point between the eyes, pixels per radian around
+# it, each ear's spot centre, and the direction from there to the ear's root.
+FACE, FACE_SCALE = (43.8, 45.5), 11
+FACE_LON, FACE_LAT = 0.02, 0.24
+EAR_CENTER = {LEFT: (35, 27), RIGHT: (59, 29)}
+EAR_AXIS = {LEFT: (0.32, 0.95), RIGHT: (-0.45, 0.9)}
+
+
+def load(path):
+    image, frames = Image.open(path), []
+    for index in range(image.n_frames):
+        image.seek(index)
+        frames.append(np.array(image.convert("RGBA")))
+    return np.stack(frames)
+
+
+def classify(frames):
+    rgb = frames[..., :3].astype(int)
+    high, low = rgb.max(-1), rgb.min(-1)
+    kinds = np.full(high.shape, FUR)
+    kinds[(high - low) / np.maximum(high, 1) > 0.4] = SPOT
+    kinds[high < 112] = DARK
+    kinds[frames[..., 3] < 128] = CLEAR
+    return kinds
+
+
+def rotation(pitch, yaw, roll):
+    cx, sx, cy, sy = np.cos(pitch), np.sin(pitch), np.cos(yaw), np.sin(yaw)
+    cz, sz = np.cos(roll), np.sin(roll)
+    return (
+        np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+        @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+        @ np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    )
+
+
+class HeadTracker:
+    """Fits (x, y, pitch, yaw, roll) of the head in every frame."""
+
+    def __init__(self, kinds):
+        def blur(sigma, kind):
+            return np.stack(
+                [gaussian_filter((k == kind).astype(float), sigma) for k in kinds]
+            )
+
+        self.count = len(kinds)
+        self.spot, self.dark = blur(0.9, SPOT), blur(0.9, DARK)
+        self.edge = blur(0.7, DARK)
+        angles = np.linspace(-1.25, 1.25, 48)
+        lon, lat = np.meshgrid(angles, angles)
+        self.points = np.stack(
+            [np.sin(lon) * np.cos(lat), np.sin(lat), np.cos(lon) * np.cos(lat)], -1
+        ).reshape(-1, 3)
+        turn = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+        self.circle = np.stack([np.cos(turn), np.sin(turn)])
+
+    @staticmethod
+    def sample(image, x, y):
+        return map_coordinates(image, [y, x], order=1, mode="constant")
+
+    def look(self, index, pose):
+        turned = rotation(*pose[2:5]).T
+        place = (self.points * AXES) @ turned
+        normal = (self.points / AXES) @ turned
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        x, y = place[:, 0] + pose[0], place[:, 1] + pose[1]
+        return (
+            self.sample(self.spot[index], x, y),
+            self.sample(self.dark[index], x, y),
+            np.clip((normal[:, 2] - 0.2) / 0.3, 0, 1),
+        )
+
+    def outline(self, pose):
+        turned = rotation(*pose[2:5])
+        shape = ((turned * AXES**2) @ turned.T)[:2, :2]
+        return np.linalg.cholesky(shape) @ self.circle + np.array(pose[:2])[:, None]
+
+    def fit(self, index, start, texture, expected, stiffness):
+        def residuals(pose):
+            spot, dark, weight = self.look(index, pose)
+            weight = np.sqrt(weight * texture[2] / 40)
+            edge = self.sample(self.edge[index], *self.outline(pose))
+            return np.concatenate(
+                [
+                    1.3 * weight * (spot - texture[0]),
+                    weight * (dark - texture[1]),
+                    0.32 * (1 - np.clip(edge * 1.6, 0, 1)),
+                    (pose - expected) * stiffness,
+                ]
+            )
+
+        return least_squares(
+            residuals,
+            start,
+            loss="soft_l1",
+            f_scale=0.25,
+            diff_step=1e-3,
+            x_scale=[1, 1, 0.06, 0.06, 0.06],
+            max_nfev=40,
+        ).x
+
+    def texture(self, poses, indexes):
+        """The weighted median over frames, as an ear may cover the face."""
+        looks = [self.look(i, poses[i]) for i in indexes]
+        weights = np.stack([look[2] for look in looks])
+        total = weights.sum(0) + 1e-6
+
+        def median(channel):
+            values = np.stack([look[channel] for look in looks])
+            order = np.argsort(values, 0)
+            running = np.cumsum(np.take_along_axis(weights, order, 0), 0)
+            middle = (running >= total / 2).argmax(0)[None]
+            return np.take_along_axis(values, np.take_along_axis(order, middle, 0), 0)[
+                0
+            ]
+
+        return median(0), median(1), np.minimum(total, 1)
+
+    def track(self):
+        loose = np.array([0.05, 0.05, 0.5, 0.5, 0.5])
+        smooth = np.array([0.06, 0.06, 1, 1, 1])
+        poses = np.zeros((self.count, 5))
+        poses[KEY_FRAME] = KEY_POSE
+        for _ in range(2):
+            texture = self.texture(poses, [KEY_FRAME])
+            pose = poses[KEY_FRAME]
+            poses[KEY_FRAME] = self.fit(KEY_FRAME, pose, texture, pose, loose)
+        for step in (1, -1):
+            done, index = [KEY_FRAME], KEY_FRAME
+            while 0 <= index + step < self.count:
+                texture = self.texture(poses, done[-14:] + [KEY_FRAME])
+                guess = poses[index].copy()
+                if index != KEY_FRAME:
+                    guess += 0.6 * (poses[index] - poses[index - step])
+                index += step
+                poses[index] = self.fit(index, guess, texture, guess, loose)
+                done.append(index)
+        for _ in range(4):
+            texture = self.texture(poses, range(self.count))
+            between = (np.roll(poses, 1, 0) + np.roll(poses, -1, 0)) / 2
+            poses = np.stack(
+                [
+                    self.fit(i, poses[i], texture, between[i], smooth)
+                    for i in range(self.count)
+                ]
+            )
+        return poses
+
+
+def unproject(pose, xx, yy):
+    """Per pixel: the head outline's quadratic form, and the unit head point."""
+    screen = rotation(*pose[2:5]) * AXES
+    toward = np.linalg.svd(screen[:2])[2][2]
+    if screen[2] @ toward < 0:
+        toward = -toward
+    flat = np.stack([xx - pose[0], yy - pose[1]], -1) @ np.linalg.pinv(screen[:2]).T
+    form = (flat**2).sum(-1)
+    point = flat + np.sqrt(np.clip(1 - form, 0, None))[..., None] * toward
+    return form, point / np.maximum(np.linalg.norm(point, axis=-1, keepdims=True), 1e-9)
+
+
+def chin_seam(kinds, brightness, form, pose):
+    """The row of the chin in every column: a dark grey line or the outline."""
+    height, width = kinds.shape
+    inside = form < 1
+    columns = np.where(inside.any(0))[0]
+    cost = np.ones((height, len(columns)))
+    for at, x in enumerate(columns):
+        dark = kinds[:, x] == DARK
+        cost[dark, at] = np.where(brightness[dark, x] > 45, 0, 0.6)  # Else the mouth.
+        bottom = np.where(inside[:, x])[0].max()
+        rows = slice(max(0, bottom - 1), bottom + 2)
+        cost[rows, at] = np.minimum(cost[rows, at], 0.45)
+        cost[bottom + 2 :, at] = 3
+        cost[: int(pose[1] + 3), at] = 9
+    came_from = np.zeros(cost.shape, int)
+    for at in range(1, len(columns)):
+        for y in range(height):
+            low, high = max(0, y - 3), min(height, y + 4)
+            options = cost[low:high, at - 1] + 0.18 * abs(np.arange(low, high) - y)
+            came_from[y, at] = low + options.argmin()
+            cost[y, at] += options.min()
+    seam, y = np.zeros(width, int), cost[:, -1].argmin()
+    for at in range(len(columns) - 1, -1, -1):
+        seam[columns[at]] = y
+        y = came_from[y, at]
+    seam[: columns[0]], seam[columns[-1] :] = seam[columns[0]], seam[columns[-1]]
+    return seam
+
+
+def segment(kinds, brightness, form, pose, xx, yy):
+    """Which part every pixel belongs to, 0 for the body and background."""
+    parts = np.zeros(kinds.shape, int)
+    opaque, dx, dy = kinds > CLEAR, xx - pose[0], yy - pose[1]
+    above = yy < chin_seam(kinds, brightness, form, pose)[None, :]
+    parts[opaque & above & (form < 1)] = HEAD
+    # The cheeks bulge out of the ellipsoid.
+    cheek = ((dx > 0) & (dy < 14)) | ((dy < 11) & (kinds != SPOT)) | (dy < 7)
+    near = (form < 1.15) | ((dy > 4) & (form < 1.4))
+    parts[opaque & above & (form >= 1) & near & cheek] = HEAD
+
+    pieces, count = label(opaque & (form >= 1.4), np.ones((3, 3)))
+    for number in range(1, count + 1):
+        piece = pieces == number
+        if (
+            piece.sum() < 20
+            or yy[piece].max() > 62  # The body.
+            or dy[piece].mean() > 6
+            or form[piece].max() < 2
+        ):
+            continue
+        left = np.cos(pose[4]) * dx[piece].mean() + np.sin(pose[4]) * dy[piece].mean()
+        ear = LEFT if left < 0 else RIGHT
+        parts[piece] = ear
+        grown = binary_dilation(piece, np.ones((3, 3)), 3)
+        parts[grown & opaque & (form >= 1) & (form < 1.4) & (dy < 3)] = ear
+    return parts
+
+
+def ear_shape(ear, parts, kinds, form, pose, xx, yy):
+    """The ear spot's centre and covariance, and the way to the ear's root."""
+    region = parts == ear
+    spot = region & (kinds == SPOT)
+    if spot.sum() < 8:
+        return np.full(7, np.nan)
+    # Close the spiral drawn over it.
+    spot = binary_closing(np.pad(spot, 4), np.ones((5, 5)))[4:-4, 4:-4]
+    spot &= region | (form < 1)
+    x, y = xx[spot].mean(), yy[spot].mean()
+    dx, dy = xx[spot] - x, yy[spot] - y
+    side = -0.62 if ear == LEFT else 0.62
+    root = pose[:2] + (rotation(*pose[2:5]) @ (np.array([side, -0.78, 0]) * AXES))[:2]
+    way = root - (xx[region].mean(), yy[region].mean())
+    return np.array([x, y, (dx * dx).mean(), (dx * dy).mean(), (dy * dy).mean(), *way])
+
+
+def smooth_shapes(shapes):
+    """Fill the frames where an ear hides its spot, and remove jitter."""
+    shapes, at = shapes.copy(), np.arange(len(shapes))
+    bad = np.isnan(shapes[:, 0])
+    for column in shapes.T:
+        column[bad] = np.interp(at[bad], at[~bad], column[~bad], period=len(at))
+    shapes[:, 5:] /= np.linalg.norm(shapes[:, 5:], axis=1, keepdims=True)
+    for columns, sigma in ((slice(0, 2), 0.6), (slice(2, 5), 1.2), (slice(5, 7), 2)):
+        shapes[:, columns] = gaussian_filter1d(
+            shapes[:, columns], sigma, axis=0, mode="wrap"
+        )
+    shapes[:, 5:] /= np.linalg.norm(shapes[:, 5:], axis=1, keepdims=True)
+    return shapes
+
+
+def head_coordinates(point):
+    """Azimuthal equidistant, so that a spot keeps its size around the head."""
+    lon, lat = FACE_LON, FACE_LAT
+    front = np.array(
+        [np.sin(lon) * np.cos(lat), np.sin(lat), np.cos(lon) * np.cos(lat)]
+    )
+    across = np.array([np.cos(lon), 0, -np.sin(lon)])
+    x, y = point @ across, point @ np.cross(front, across)
+    scale = (
+        FACE_SCALE * np.arccos(np.clip(point @ front, -1, 1)) / (np.hypot(x, y) + 1e-9)
+    )
+    return FACE[0] + x * scale, FACE[1] + y * scale
+
+
+def ear_coordinates(ear, shape, xx, yy):
+    along = shape[5:7]
+    across = np.array([along[1], -along[0]])
+    spread = np.array([[shape[2], shape[3]], [shape[3], shape[4]]])
+    dx, dy = xx - shape[0], yy - shape[1]
+    # A disk's radius is two standard deviations, the static spot's 4 pixels.
+    v = 2 * (dx * along[0] + dy * along[1]) / np.sqrt(max(along @ spread @ along, 0.8))
+    u = (
+        2
+        * (dx * across[0] + dy * across[1])
+        / np.sqrt(max(across @ spread @ across, 0.8))
+    )
+    ax, ay = EAR_AXIS[ear]
+    return EAR_CENTER[ear][0] + v * ax + u * ay, EAR_CENTER[ear][1] + v * ay - u * ax
+
+
+def build(sprites):
+    folder = pathlib.Path(sprites) / "front_default_gif"
+    normal, shiny = load(folder / "327.gif"), load(folder / "shiny" / "327.gif")
+    # The shiny animation is the normal one from its second frame on, so only
+    # its last frame is new.
+    frames = np.concatenate([normal, shiny[-1:]])
+    kinds, brightness = classify(frames), frames[..., :3].max(-1).astype(int)
+    count, height, width = kinds.shape
+    yy, xx = np.mgrid[:height, :width].astype(float)
+
+    poses = HeadTracker(kinds).track()
+    views = [unproject(pose, xx, yy) for pose in poses]
+    parts = [
+        segment(kinds[i], brightness[i], views[i][0], poses[i], xx, yy)
+        for i in range(count)
+    ]
+    ears = {
+        ear: smooth_shapes(
+            np.stack(
+                [
+                    ear_shape(ear, parts[i], kinds[i], views[i][0], poses[i], xx, yy)
+                    for i in range(count)
+                ]
+            )
+        )
+        for ear in (LEFT, RIGHT)
+    }
+
+    cells = np.zeros((count, height, width, 3), np.uint8)
+    for i in range(count):
+        x, y = head_coordinates(views[i][1])
+        for ear in (LEFT, RIGHT):
+            here = parts[i] == ear
+            ear_x, ear_y = ear_coordinates(ear, ears[ear][i], xx, yy)
+            x, y = np.where(here, ear_x, x), np.where(here, ear_y, y)
+        values = np.stack(
+            [
+                np.clip(np.round(x * 2), 1, 255),
+                np.clip(np.round(y * 2), 1, 255),
+                parts[i] * 80,
+            ],
+            -1,
+        )
+        cells[i][parts[i] > 0] = values[parts[i] > 0]
+    rows = count // COLUMNS
+    sheet = cells.reshape(rows, COLUMNS, height, width, 3).transpose(0, 2, 1, 3, 4)
+    return sheet.reshape(rows * height, COLUMNS * width, 3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("sprites", nargs="?", default=ADDON / "user_files" / "sprites")
+    parser.add_argument("--output", default=OUTPUT)
+    options = parser.parse_args()
+    Image.fromarray(build(options.sprites)).save(options.output, optimize=True)
+    print(f"Wrote {options.output}")

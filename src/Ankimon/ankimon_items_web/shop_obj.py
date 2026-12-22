@@ -620,6 +620,8 @@ class MobileBridge(QObject):
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
                     main_sprite_format,
+                    main_pokemon.iv,
+                    wait=True,
                 )
             # Trigger async estimates calculation if there are pending reviews
             estimates_loading = False
@@ -1212,7 +1214,13 @@ class MobileBridge(QObject):
                             pkmn_type = [pkmn_type]
 
                         sprite_path = get_relative_sprite_path(
-                            pkmn_id, shiny, gender, pkmn.name, sprite_format
+                            pkmn_id,
+                            shiny,
+                            gender,
+                            pkmn.name,
+                            sprite_format,
+                            pkmn.iv,
+                            wait=True,
                         )
                         is_inactive = ind_id in inactive
 

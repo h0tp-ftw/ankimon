@@ -4,6 +4,13 @@ from threading import Lock
 
 from ..services import services
 from ..resources import pkmnimgfolder
+from .spinda import (
+    SPINDA_ID,
+    SPOT_MAP_PATH,
+    is_painted,
+    personality_from_ivs,
+    write_spotted_sprite,
+)
 
 SUBSTITUTE_PATH = f"{pkmnimgfolder}/front_default/substitute.png"
 
@@ -140,7 +147,84 @@ def _try_back(back: bool, id: int, gif: bool, shiny: bool, female: bool):
             return path
 
 
+def remember_painted(target, path):
+    """Cache what to show for a painted sprite: itself, or a plain fallback."""
+    with _PATH_VALIDITY_CACHE_LOCK:
+        _PATH_VALIDITY_CACHE[target] = path
+
+
+def forget_painted(target):
+    """Paint this sprite again when it is next needed, as its file is gone."""
+    with _PATH_VALIDITY_CACHE_LOCK:
+        _PATH_VALIDITY_CACHE.pop(target, None)
+
+
+def _spotted_spinda_path(path, ivs, wait=False):
+    """The sprite with this individual's spots in place of the plain ``path``.
+
+    Returns ``path`` itself for anything but Spinda's front sprites, and when
+    the spots cannot be painted (no Qt, read-only folder). An animation takes
+    too long to paint here, so ``path`` also stands in until that is done,
+    unless the caller asks to ``wait``.
+    """
+    for kind, folder in (("png", "front_default"), ("gif", "front_default_gif")):
+        plain = f"{pkmnimgfolder}/{folder}/{SPINDA_ID}.{kind}"
+        shiny = path == f"{pkmnimgfolder}/{folder}/shiny/{SPINDA_ID}.{kind}"
+        if shiny or path == plain:
+            break
+    else:
+        return path
+    personality = personality_from_ivs(ivs)
+    if personality is None:
+        return path
+
+    folder = path.rpartition("/")[0]
+    target = f"{folder}/spinda/{personality:08x}.{kind}"
+    with _PATH_VALIDITY_CACHE_LOCK:
+        cached_path = _PATH_VALIDITY_CACHE.get(target)
+    if cached_path:
+        return cached_path
+    if kind == "gif":
+        if is_painted(target, path, SPOT_MAP_PATH):
+            remember_painted(target, target)
+            return target
+        from .spinda_sprites import request_gif
+
+        request_gif(path, target, personality, shiny, wait)
+        # Painted by now on a worker thread, or with ``wait``.
+        with _PATH_VALIDITY_CACHE_LOCK:
+            return _PATH_VALIDITY_CACHE.get(target) or path
+    if write_spotted_sprite(path, target, personality, shiny):
+        remember_painted(target, target)
+        return target
+    services.logger.log("warning", f"Could not paint Spinda's spots: {target}")
+    # Do not try again on every repaint.
+    remember_painted(target, path)
+    return path
+
+
 def get_sprite_path(
+    side: str,
+    sprite_type: str,
+    id: int,
+    shiny: bool,
+    gender: str,
+    pokemon_name: str = None,
+    ivs: dict = None,
+    wait: bool = False,
+):
+    """Return the path to the sprite of the Pokémon with robust fallbacks.
+
+    Pass ``ivs`` whenever the sprite stands for one individual rather than its
+    species: they decide where a Spinda's spots go. Pass ``wait`` in a view that
+    is not drawn again once a Spinda's animation is painted; it takes about a
+    tenth of a second, once. See ``_resolve_sprite_path`` for the rest.
+    """
+    path = _resolve_sprite_path(side, sprite_type, id, shiny, gender, pokemon_name)
+    return _spotted_spinda_path(path, ivs, wait) if ivs else path
+
+
+def _resolve_sprite_path(
     side: str,
     sprite_type: str,
     id: int,
@@ -253,6 +337,8 @@ def get_relative_sprite_path(
     gender: str = "N",
     pokemon_name: str = None,
     sprite_type: str = "png",
+    ivs: dict = None,
+    wait: bool = False,
 ) -> str:
     """Return a sprite path relative to the web root (../user_files/sprites/...)."""
     try:
@@ -264,6 +350,8 @@ def get_relative_sprite_path(
                 bool(shiny),
                 gender,
                 pokemon_name,
+                ivs,
+                wait,
             )
         )
         norm = abs_path.replace("\\", "/")
