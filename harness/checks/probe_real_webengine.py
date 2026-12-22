@@ -713,6 +713,20 @@ def _check_ankidex(window, settings):
     )
     assert dragged == [], dragged
 
+    # `current` is where the pointer was last. Only the chosen tile keeps a fill.
+    fill = run(
+        """
+        (() => {
+            const tile = document.querySelector('.dex-tile:not([aria-current])');
+            tile.classList.add('current');
+            const color = getComputedStyle(tile).backgroundColor;
+            tile.classList.remove('current');
+            return color;
+        })()
+        """
+    )
+    assert fill == "rgba(0, 0, 0, 0)", fill
+
     # A fossil says so, and which item brings it back.
     fossil = run(
         """

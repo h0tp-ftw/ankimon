@@ -487,10 +487,9 @@
 .px-tab:focus-visible { outline: none; color: var(--text-active, white); box-shadow: inset 0 -3px 0 var(--cursor); }
 
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight.
-   Add `current` to the selected one. */
-.px-tile:is(:hover, :focus-visible, .current) { background: var(--selection); }
+   Mark the selected one with aria-current. */
+.px-tile:is(:hover, :focus-visible, [aria-current="true"]) { background: var(--selection); }
 .px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
-.px-tile.current:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-blue); }  /* Only for the keyboard */
 
 /* Keycap. `used` has something on it, `taken` can't be changed. */
 .px-key { background: var(--key, #1a2431); box-shadow: inset 0 0 0 2px var(--key-line, #33445a), inset 0 -7px var(--key-shade, #111a25); }

@@ -131,7 +131,7 @@ the example page to compare them.
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it |
-| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Add `current` to the selected one |
+| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the selected one with `aria-current="true"` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |

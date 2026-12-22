@@ -177,7 +177,7 @@
         const item = visible.find((entry) => entry.name === state.selected);
         const entry = state.tiles.get(item?.name) || document.querySelector('.item-tile');
         for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
-            tile.classList.toggle('current', tile.dataset.itemName === item?.name);
+            tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
         explain(item, visible);
@@ -572,7 +572,7 @@
             .sort((a, b) => a.ahead - b.ahead || a.aside - b.aside)[0]?.target;
     }
 
-    const currentTile = () => document.querySelector('#items-grid .item-tile.current');
+    const currentTile = () => document.querySelector('#items-grid .item-tile[aria-current="true"]');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
     const focusCategory = () => focusOn(document.querySelector('#categories [aria-current="true"]')) || focusOn($('category-select'));
     const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));

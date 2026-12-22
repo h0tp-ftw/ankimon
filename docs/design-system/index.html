@@ -131,7 +131,7 @@
         </div>
         <p style="margin: 14px 0">The selected one keeps its fill.</p>
         <div class="tiles" id="pick">
-            <button class="px-tile current">Fire Stone</button>
+            <button class="px-tile" aria-current="true">Fire Stone</button>
             <button class="px-tile">Moon Stone</button>
             <button class="px-tile">Leaf Stone</button>
         </div>
@@ -246,8 +246,8 @@
     document.getElementById('pick').addEventListener('click', event => {
         const tile = event.target.closest('.px-tile');
         if (!tile) return;
-        document.querySelector('#pick .current').classList.remove('current');
-        tile.classList.add('current');
+        document.querySelector('#pick [aria-current]').removeAttribute('aria-current');
+        tile.setAttribute('aria-current', 'true');
     });
     const places = document.getElementById('places');
     const place = event => {

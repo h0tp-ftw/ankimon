@@ -41,8 +41,8 @@ LAYOUT = """
                 && (beside ? panel.left >= list.right : panel.top >= list.bottom),
             buy: buy.bottom <= panel.bottom && buy.right <= panel.right,
             tiles: list.height > 120 && !overlaps,
-            current: box('.item-tile.current').bottom <= list.bottom + 1
-                && box('.item-tile.current').top >= list.top - 1,
+            current: box('.item-tile[aria-current="true"]').bottom <= list.bottom + 1
+                && box('.item-tile[aria-current="true"]').top >= list.top - 1,
         };
     })()
 """
@@ -444,7 +444,7 @@ def _run(directory):
                 # Some translated names are one long word.
                 js(
                     "for (const name of document.querySelectorAll('#items-grid .tile-name'))"
-                    " if (!name.closest('.current')) name.textContent = 'Riesenbambussprossen';"
+                    " if (!name.closest('[aria-current=\"true\"]')) name.textContent = 'Riesenbambussprossen';"
                 )
                 QTest.qWait(60)
                 assert js(
