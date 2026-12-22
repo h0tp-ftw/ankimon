@@ -11,8 +11,9 @@ animation shows, so ``functions/spinda.py`` can put the same spots on both:
 1. The head is an ellipsoid. Its position and rotation in every frame are found
    by matching a face texture, itself averaged over all frames, and the outline.
 2. A least-cost seam along the chin cuts the head from the body.
-3. The ears bend, so they get no model. The spot that the animation already has
-   on each ear shows where the ear's centre is and how foreshortened it is.
+3. The ears are ellipsoids too, tracked the same way by the spot and the spiral
+   on them, their silhouette, and the place on the head where they grow. The
+   spot alone is not enough: it is often half hidden behind the ear's edge.
 
 The output has one cell per frame, 10 in a row: red and green are twice the x
 and y on the static sprite, blue is the part * 80 (1 head, 2 left ear, 3 right
@@ -20,12 +21,12 @@ ear) or 0 for "never paint". It can be touched up in an image editor.
 """
 
 import argparse
+import multiprocessing
 import pathlib
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import (
-    binary_closing,
     binary_dilation,
     gaussian_filter,
     gaussian_filter1d,
@@ -44,12 +45,23 @@ AXES = np.array([17.0, 15.0, 15.0])  # The head's half width, height and depth.
 KEY_FRAME = 45  # Looks straight at the camera, head tilted.
 KEY_POSE = (27.5, 34, 0, 0, 0.4)  # x, y, pitch, yaw, roll
 
+# The same for the ears. Their y axis points to the root, z out of the spiral.
+EAR_AXES = np.array([7.5, 11.0, 6.5])
+EAR_KEY_FRAME = {LEFT: 38, RIGHT: 39}
+EAR_KEY_POSE = {LEFT: (15, 11, 0, 0, -0.49), RIGHT: (49, 24, 0, 0, 1.19)}
+EAR_ROOT = {LEFT: (-0.6, -0.8, 0), RIGHT: (0.6, -0.8, 0)}  # On the unit head.
+
 # On the static sprite: the point between the eyes, pixels per radian around
 # it, each ear's spot centre, and the direction from there to the ear's root.
 FACE, FACE_SCALE = (43.8, 45.5), 11
 FACE_LON, FACE_LAT = 0.02, 0.24
 EAR_CENTER = {LEFT: (35, 27), RIGHT: (59, 29)}
 EAR_AXIS = {LEFT: (0.32, 0.95), RIGHT: (-0.45, 0.9)}
+
+# Where the animation's spot is on each ear, as longitude and latitude, and the
+# static sprite's pixels per radian across and along the ear.
+EAR_SPOT = {LEFT: (0.65, 0.07), RIGHT: (-0.18, 0.16)}
+EAR_SCALE = {LEFT: (5.4, 7.5), RIGHT: (5.1, 7.7)}
 
 
 def load(path):
@@ -83,6 +95,10 @@ def rotation(pitch, yaw, roll):
 class HeadTracker:
     """Fits (x, y, pitch, yaw, roll) of the head in every frame."""
 
+    axes, key_frame, key_pose = AXES, KEY_FRAME, KEY_POSE
+    smooth = np.array([0.06, 0.06, 1, 1, 1])  # Pull towards the frames around.
+    blur = 0  # Frames to blur the first guess over.
+
     def __init__(self, kinds):
         def blur(sigma, kind):
             return np.stack(
@@ -106,8 +122,8 @@ class HeadTracker:
 
     def look(self, index, pose):
         turned = rotation(*pose[2:5]).T
-        place = (self.points * AXES) @ turned
-        normal = (self.points / AXES) @ turned
+        place = (self.points * self.axes) @ turned
+        normal = (self.points / self.axes) @ turned
         normal /= np.linalg.norm(normal, axis=1, keepdims=True)
         x, y = place[:, 0] + pose[0], place[:, 1] + pose[1]
         return (
@@ -118,19 +134,23 @@ class HeadTracker:
 
     def outline(self, pose):
         turned = rotation(*pose[2:5])
-        shape = ((turned * AXES**2) @ turned.T)[:2, :2]
+        shape = ((turned * self.axes**2) @ turned.T)[:2, :2]
         return np.linalg.cholesky(shape) @ self.circle + np.array(pose[:2])[:, None]
+
+    def shape_residuals(self, index, pose):
+        """How badly the outline fits, whatever is drawn inside it."""
+        edge = self.sample(self.edge[index], *self.outline(pose))
+        return 0.32 * (1 - np.clip(edge * 1.6, 0, 1))
 
     def fit(self, index, start, texture, expected, stiffness):
         def residuals(pose):
             spot, dark, weight = self.look(index, pose)
             weight = np.sqrt(weight * texture[2] / 40)
-            edge = self.sample(self.edge[index], *self.outline(pose))
             return np.concatenate(
                 [
                     1.3 * weight * (spot - texture[0]),
                     weight * (dark - texture[1]),
-                    0.32 * (1 - np.clip(edge * 1.6, 0, 1)),
+                    self.shape_residuals(index, pose),
                     (pose - expected) * stiffness,
                 ]
             )
@@ -164,38 +184,94 @@ class HeadTracker:
 
     def track(self):
         loose = np.array([0.05, 0.05, 0.5, 0.5, 0.5])
-        smooth = np.array([0.06, 0.06, 1, 1, 1])
+        key = self.key_frame
         poses = np.zeros((self.count, 5))
-        poses[KEY_FRAME] = KEY_POSE
+        poses[key] = self.key_pose
         for _ in range(2):
-            texture = self.texture(poses, [KEY_FRAME])
-            pose = poses[KEY_FRAME]
-            poses[KEY_FRAME] = self.fit(KEY_FRAME, pose, texture, pose, loose)
+            texture = self.texture(poses, [key])
+            pose = poses[key]
+            poses[key] = self.fit(key, pose, texture, pose, loose)
         for step in (1, -1):
-            done, index = [KEY_FRAME], KEY_FRAME
+            done, index = [key], key
             while 0 <= index + step < self.count:
-                texture = self.texture(poses, done[-14:] + [KEY_FRAME])
+                texture = self.texture(poses, done[-14:] + [key])
                 guess = poses[index].copy()
-                if index != KEY_FRAME:
+                if index != key:
                     guess += 0.6 * (poses[index] - poses[index - step])
                 index += step
                 poses[index] = self.fit(index, guess, texture, guess, loose)
                 done.append(index)
+        if self.blur:
+            poses = gaussian_filter1d(poses, self.blur, axis=0, mode="wrap")
         for _ in range(4):
             texture = self.texture(poses, range(self.count))
             between = (np.roll(poses, 1, 0) + np.roll(poses, -1, 0)) / 2
             poses = np.stack(
                 [
-                    self.fit(i, poses[i], texture, between[i], smooth)
+                    self.fit(i, poses[i], texture, between[i], self.smooth)
                     for i in range(self.count)
                 ]
             )
         return poses
 
 
-def unproject(pose, xx, yy):
-    """Per pixel: the head outline's quadratic form, and the unit head point."""
-    screen = rotation(*pose[2:5]) * AXES
+class EarTracker(HeadTracker):
+    """The same for an ear, which is always behind the head."""
+
+    axes = EAR_AXES
+    # Tilting forwards and backwards look much alike: do not flip between them.
+    smooth = np.array([0.25, 0.25, 5, 5, 5])
+    blur = 2
+
+    def __init__(self, ear, kinds, heads):
+        super().__init__(kinds)
+        self.key_frame, self.key_pose = EAR_KEY_FRAME[ear], EAR_KEY_POSE[ear]
+        height, width = kinds.shape[1:]
+        yy, xx = np.mgrid[:height, :width].astype(float)
+        forms = np.stack([unproject(pose, xx, yy)[0] for pose in heads])
+        self.unhidden = np.clip((forms - 0.95) / 0.3, 0.05, 1)
+        self.roots = np.stack(
+            [
+                pose[:2] + (rotation(*pose[2:5]) @ (EAR_ROOT[ear] * AXES))[:2]
+                for pose in heads
+            ]
+        )
+        # The pixels where only this ear or the background can be.
+        self.around = []
+        for pose, form, kind in zip(heads, forms, kinds):
+            dx, dy = xx - pose[0], yy - pose[1]
+            side = np.cos(pose[4]) * dx + np.sin(pose[4]) * dy
+            side = side < 2 if ear == LEFT else side > -2
+            here = side & (form > 1.15) & (dy < 6)
+            opaque = gaussian_filter((kind > CLEAR).astype(float), 0.5)
+            self.around.append((np.stack([xx[here], yy[here]], -1), opaque[here]))
+
+    def look(self, index, pose):
+        spot, dark, weight = super().look(index, pose)
+        x, y = ((self.points * self.axes) @ rotation(*pose[2:5]).T)[:, :2].T
+        hidden = self.sample(self.unhidden[index], x + pose[0], y + pose[1])
+        return spot, dark, weight * hidden
+
+    def shape_residuals(self, index, pose):
+        turned = rotation(*pose[2:5])
+        shape = ((turned * self.axes**2) @ turned.T)[:2, :2]
+        pixels, opaque = self.around[index]
+        offset = pixels - pose[:2]
+        radius = np.sqrt(((offset @ np.linalg.inv(shape)) * offset).sum(1))
+        covered = 1 / (1 + np.exp(np.clip(14 * (radius - 1), -50, 50)))
+        root = pose[:2] + 0.9 * self.axes[1] * turned[:2, 1]
+        return np.concatenate(
+            [0.25 * (covered - opaque), 0.06 * (root - self.roots[index])]
+        )
+
+
+def track_ear(arguments):
+    return EarTracker(*arguments).track()
+
+
+def unproject(pose, xx, yy, axes=AXES):
+    """Per pixel: the outline's quadratic form, and the point on the unit sphere."""
+    screen = rotation(*pose[2:5]) * axes
     toward = np.linalg.svd(screen[:2])[2][2]
     if screen[2] @ toward < 0:
         toward = -toward
@@ -234,7 +310,7 @@ def chin_seam(kinds, brightness, form, pose):
     return seam
 
 
-def segment(kinds, brightness, form, pose, xx, yy):
+def segment(kinds, brightness, form, pose, ear_forms, xx, yy):
     """Which part every pixel belongs to, 0 for the body and background."""
     parts = np.zeros(kinds.shape, int)
     opaque, dx, dy = kinds > CLEAR, xx - pose[0], yy - pose[1]
@@ -260,67 +336,34 @@ def segment(kinds, brightness, form, pose, xx, yy):
         parts[piece] = ear
         grown = binary_dilation(piece, np.ones((3, 3)), 3)
         parts[grown & opaque & (form >= 1) & (form < 1.4) & (dy < 3)] = ear
+    # An ear that hangs beside the face is not a piece of its own.
+    for ear, ear_form in ear_forms.items():
+        parts[opaque & (form >= 1) & (parts == 0) & (ear_form < 1.25)] = ear
     return parts
 
 
-def ear_shape(ear, parts, kinds, form, pose, xx, yy):
-    """The ear spot's centre and covariance, and the way to the ear's root."""
-    region = parts == ear
-    spot = region & (kinds == SPOT)
-    if spot.sum() < 8:
-        return np.full(7, np.nan)
-    # Close the spiral drawn over it.
-    spot = binary_closing(np.pad(spot, 4), np.ones((5, 5)))[4:-4, 4:-4]
-    spot &= region | (form < 1)
-    x, y = xx[spot].mean(), yy[spot].mean()
-    dx, dy = xx[spot] - x, yy[spot] - y
-    side = -0.62 if ear == LEFT else 0.62
-    root = pose[:2] + (rotation(*pose[2:5]) @ (np.array([side, -0.78, 0]) * AXES))[:2]
-    way = root - (xx[region].mean(), yy[region].mean())
-    return np.array([x, y, (dx * dx).mean(), (dx * dy).mean(), (dy * dy).mean(), *way])
+def flatten(point, lon, lat):
+    """Azimuthal equidistant, so that a spot keeps its size all around.
 
-
-def smooth_shapes(shapes):
-    """Fill the frames where an ear hides its spot, and remove jitter."""
-    shapes, at = shapes.copy(), np.arange(len(shapes))
-    bad = np.isnan(shapes[:, 0])
-    for column in shapes.T:
-        column[bad] = np.interp(at[bad], at[~bad], column[~bad], period=len(at))
-    shapes[:, 5:] /= np.linalg.norm(shapes[:, 5:], axis=1, keepdims=True)
-    for columns, sigma in ((slice(0, 2), 0.6), (slice(2, 5), 1.2), (slice(5, 7), 2)):
-        shapes[:, columns] = gaussian_filter1d(
-            shapes[:, columns], sigma, axis=0, mode="wrap"
-        )
-    shapes[:, 5:] /= np.linalg.norm(shapes[:, 5:], axis=1, keepdims=True)
-    return shapes
-
-
-def head_coordinates(point):
-    """Azimuthal equidistant, so that a spot keeps its size around the head."""
-    lon, lat = FACE_LON, FACE_LAT
+    Radians right and down from the point at the given longitude and latitude.
+    """
     front = np.array(
         [np.sin(lon) * np.cos(lat), np.sin(lat), np.cos(lon) * np.cos(lat)]
     )
     across = np.array([np.cos(lon), 0, -np.sin(lon)])
     x, y = point @ across, point @ np.cross(front, across)
-    scale = (
-        FACE_SCALE * np.arccos(np.clip(point @ front, -1, 1)) / (np.hypot(x, y) + 1e-9)
-    )
-    return FACE[0] + x * scale, FACE[1] + y * scale
+    scale = np.arccos(np.clip(point @ front, -1, 1)) / (np.hypot(x, y) + 1e-9)
+    return x * scale, y * scale
 
 
-def ear_coordinates(ear, shape, xx, yy):
-    along = shape[5:7]
-    across = np.array([along[1], -along[0]])
-    spread = np.array([[shape[2], shape[3]], [shape[3], shape[4]]])
-    dx, dy = xx - shape[0], yy - shape[1]
-    # A disk's radius is two standard deviations, the static spot's 4 pixels.
-    v = 2 * (dx * along[0] + dy * along[1]) / np.sqrt(max(along @ spread @ along, 0.8))
-    u = (
-        2
-        * (dx * across[0] + dy * across[1])
-        / np.sqrt(max(across @ spread @ across, 0.8))
-    )
+def head_coordinates(point):
+    x, y = flatten(point, FACE_LON, FACE_LAT)
+    return FACE[0] + FACE_SCALE * x, FACE[1] + FACE_SCALE * y
+
+
+def ear_coordinates(ear, point):
+    u, v = flatten(point, *EAR_SPOT[ear])
+    u, v = u * EAR_SCALE[ear][0], v * EAR_SCALE[ear][1]
     ax, ay = EAR_AXIS[ear]
     return EAR_CENTER[ear][0] + v * ax + u * ay, EAR_CENTER[ear][1] + v * ay - u * ax
 
@@ -337,28 +380,26 @@ def build(sprites):
 
     poses = HeadTracker(kinds).track()
     views = [unproject(pose, xx, yy) for pose in poses]
-    parts = [
-        segment(kinds[i], brightness[i], views[i][0], poses[i], xx, yy)
-        for i in range(count)
-    ]
-    ears = {
-        ear: smooth_shapes(
-            np.stack(
-                [
-                    ear_shape(ear, parts[i], kinds[i], views[i][0], poses[i], xx, yy)
-                    for i in range(count)
-                ]
-            )
-        )
-        for ear in (LEFT, RIGHT)
+    ears = (LEFT, RIGHT)
+    with multiprocessing.Pool(len(ears)) as pool:
+        tracks = pool.map(track_ear, [(ear, kinds, poses) for ear in ears])
+    ear_views = {
+        ear: [unproject(pose, xx, yy, EAR_AXES) for pose in track]
+        for ear, track in zip(ears, tracks)
     }
+    parts = []
+    for i in range(count):
+        forms = {ear: ear_views[ear][i][0] for ear in ears}
+        parts.append(
+            segment(kinds[i], brightness[i], views[i][0], poses[i], forms, xx, yy)
+        )
 
     cells = np.zeros((count, height, width, 3), np.uint8)
     for i in range(count):
         x, y = head_coordinates(views[i][1])
-        for ear in (LEFT, RIGHT):
+        for ear in ears:
             here = parts[i] == ear
-            ear_x, ear_y = ear_coordinates(ear, ears[ear][i], xx, yy)
+            ear_x, ear_y = ear_coordinates(ear, ear_views[ear][i][1])
             x, y = np.where(here, ear_x, x), np.where(here, ear_y, y)
         values = np.stack(
             [
