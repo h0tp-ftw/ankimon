@@ -19,6 +19,7 @@ from .patches.abilities import (
     clear_abandoned_strong_weather,
 )
 from .patches.items import _apply_entry_item
+from .patches.conditions import _ability_after_gas
 
 COMPANION_SWITCH = 2
 
@@ -243,7 +244,9 @@ def prepare_battle_state(main_pokemon, enemy_pokemon, state, reset, entry_change
     else:
         # Mobile sync reuses a companion for its next fight without the old state.
         player.volatile_status.discard(ramping_moves.DEFENSE_CURL)
+        player.volatile_status.discard("curse")
         wild = reset_stat_boosts(enemy_pokemon.to_poke_engine_Pokemon())
+        wild.volatile_status.discard("curse")
         if state is not None:
             wild.volatile_status.clear()
         state = _AnkimonEngineState(
@@ -463,15 +466,7 @@ def switch_out_ability(state, pokemon, reset):
     """Use the battler's current ability without changing its saved ability."""
     if not _continues_battle(state, pokemon, reset):
         return pokemon.ability
-    active = state.user.active
-    foe = state.opponent.active
-    if (
-        foe.hp > 0
-        and foe.ability == "neutralizinggas"
-        and active.item != "abilityshield"
-    ):
-        return None
-    return active.ability
+    return _ability_after_gas(state.user.active, state.opponent.active)
 
 
 def pending_two_turn_moves(state, main_pokemon, mutator_full_reset):

@@ -8,7 +8,7 @@ ability patches are active. A failed patch is reported but does not stop Ankimon
 from ..services import services
 
 from .ankimon_mechanics import _install_damage_mechanics
-from .patches.conditions import _install_leaf_guard_compat
+from .patches.conditions import _install_curse_compat, _install_leaf_guard_compat
 from .pokemon_conversion import _patch_engine_constants, _install_form_tolerant_pokedex
 from .patches.items import _install_on_hit_boost_items
 from .patches.moves import (
@@ -48,6 +48,7 @@ def install_engine_patches():
         _install_stancechange_compat,
         _install_leaf_guard_compat,
         _install_nihil_light,
+        _install_curse_compat,
         _install_on_hit_boost_items,
         _install_ramping_moves,
         install_ability_patches,

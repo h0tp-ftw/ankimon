@@ -4,7 +4,6 @@ This module chooses and resolves a turn, then publishes the result back to Ankim
 """
 
 import copy
-import math
 import random
 from typing import Union
 
@@ -23,6 +22,7 @@ from .patches.moves import (
 )
 from .battle_state import prepare_battle_state
 from .battle_state import diff_states
+from .ankimon_mechanics import _review_damage_fallback
 from .patches.conditions import _track_paradox_field_changes
 from .move_tracking import (
     _ACTED,
@@ -204,30 +204,9 @@ def simulate_battle_with_poke_engine(
             and instr[0] != _MOVE_OUTCOME
         ]
 
-        if settings_obj and settings_obj.get("battle.review_based_damage"):
-            instrs = []
-            for instr in chosen_outcome.instructions:
-                if instr[0] == constants.DAMAGE and instr[1] == constants.OPPONENT:
-                    if hasattr(mutator, "review_based_damage_multiplier_applied"):
-                        # Engine-level wrapper already scaled this damage.
-                        instrs.append(instr)
-                    else:
-                        tracker_mult = (
-                            ankimon_tracker_obj.multiplier
-                            if ankimon_tracker_obj
-                            else 1.0
-                        )
-                        raw_dmg = instr[2]
-                        if raw_dmg > 0:
-                            mult_dmg = max(1, math.floor(raw_dmg * tracker_mult))
-                        else:
-                            mult_dmg = math.floor(raw_dmg * tracker_mult)
-                        modified_instr = (instr[0], instr[1], mult_dmg) + instr[3:]
-                        instrs.append(modified_instr)
-                else:
-                    instrs.append(instr)
-        else:
-            instrs = chosen_outcome.instructions
+        instrs = chosen_outcome.instructions
+        if not getattr(mutator, "curse_turn_resolved", False):
+            instrs = _review_damage_fallback(mutator, instrs)
 
         user_hp_before = int(state.user.active.hp)
         opponent_hp_before = int(state.opponent.active.hp)

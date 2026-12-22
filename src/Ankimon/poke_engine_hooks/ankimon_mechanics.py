@@ -205,6 +205,25 @@ def review_scaled_damage(damage, multiplier):
     return max(1, scaled) if damage > 0 else scaled
 
 
+def _review_damage_fallback(mutator, instructions):
+    """Scale opponent damage on turns the engine didn't already scale."""
+    multiplier = getattr(mutator, "review_based_damage_multiplier", None)
+    if multiplier is None or hasattr(mutator, "review_based_damage_multiplier_applied"):
+        return instructions
+    costs = getattr(mutator, "curse_costs", ())
+    result = []
+    for instr in instructions:
+        if (
+            instr[0] == constants.DAMAGE
+            and instr[1] == constants.OPPONENT
+            and not any(instr is cost for cost in costs)
+        ):
+            damage = review_scaled_damage(instr[2], multiplier)
+            instr = (instr[0], instr[1], damage) + instr[3:]
+        result.append(instr)
+    return result
+
+
 _DAMAGE_WRAPPER_VERSION = 11
 
 
