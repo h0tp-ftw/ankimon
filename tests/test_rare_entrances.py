@@ -17,6 +17,14 @@ def _real_tiers(monkeypatch):
     monkeypatch.setattr(rare, "has_tier", sys.modules["Ankimon.utils"].has_tier)
 
 
+# The ways to blow the page apart that belong to one kind
+OWN = {
+    "Legendary": ["meteor", "quake", "vortex", "clockwork"],
+    "Shiny": ["cards", "coins", "foil", "mirrorball", "dice"],
+    "Mythical": ["origami", "book", "bubbles", "orrery", "ripple"],
+}
+
+
 class _Settings(dict):
     def set(self, key, value):
         self[key] = value
@@ -116,39 +124,36 @@ def test_the_rays_never_flash_fast_enough_to_be_unsafe():
 def test_each_entrance_takes_the_next_way_to_blow_the_page_apart():
     folder = Path(rare.__file__).parents[1] / "ankimon_mobile_web"
     code = (folder / "wreck.js").read_text(encoding="utf-8")
-    assert "const WAYS = [Glass, Shockwave, Pixels];" in code
+    assert "const ways = {all: [Glass, Shockwave, Pixels]," in code
     page = (folder / "mobile.html").read_text(encoding="utf-8")
-    order = ["wreck-glass", "wreck-shock", "wreck-pixels", "wreck", "rare", "mobile"]
-    places = [page.index(f'<script src="{name}.js') for name in order]
+    order = ["tools", "3d", "glass", "shock", "pixels", "", *(k.lower() for k in OWN)]
+    scripts = [f"wreck-{name}" if name else "wreck" for name in order]
+    places = [page.index(f'<script src="{s}.js') for s in [*scripts, "rare", "mobile"]]
     assert places == sorted(places)
-    for name in order[:3]:
-        assert "return {charge, blast, clear};" in (folder / f"{name}.js").read_text(
-            encoding="utf-8"
-        )
+    assert {f"{s}.js" for s in scripts} == {p.name for p in folder.glob("wreck*.js")}
 
 
-@pytest.mark.parametrize(
-    "wild,blast",
-    [
-        (_wild("Legendary"), "less"),
-        (_wild("Normal", shiny=True), "less"),
-        (_wild("Legendary", shiny=True), "max"),
-        (_wild("Paradox, Legendary", shiny=True), "max"),
-        (_wild("Mythical", id=719), "max"),
-        (_wild("Mega", id=10075), "max"),
-    ],
-)
-def test_diancie_and_shiny_legendaries_hit_hardest(wild, blast):
+@pytest.mark.parametrize("kind", OWN)
+def test_a_kind_adds_its_own_ways(kind):
+    assert kind in rare.ENTRANCES
+    folder = Path(rare.__file__).parents[1] / "ankimon_mobile_web"
+    code = (folder / f"wreck-{kind.lower()}.js").read_text(encoding="utf-8")
+    assert f"Wreck.ways.{kind}.push(" in code
+    names = re.findall(r"\b(?:add|act)\('([a-z]+)'", code)
+    assert names == OWN[kind]
+
+
+def test_the_effects_follow_the_hidden_menu():
     settings = _Settings()
-    assert rare.entrance_effects(wild, settings) == {
-        "blast": blast,
+    assert rare.entrance_effects(settings) == {
+        "blast": "max",
         "turn": 0,
         "more_lines": False,
     }
     rare.set_effect(settings, "destructive", False)
     rare.set_effect(settings, "more_lines", True)
     rare.entrance_played(settings)
-    assert rare.entrance_effects(wild, settings) == {
+    assert rare.entrance_effects(settings) == {
         "blast": "",
         "turn": 1,
         "more_lines": True,

@@ -1703,7 +1703,7 @@ def _run_mobile_battles_impl(
             "enemy_entrance": entrance_for(
                 current_enemy_pokemon, trainer_card, settings_obj
             ),
-            "entrance_effects": entrance_effects(current_enemy_pokemon, settings_obj),
+            "entrance_effects": entrance_effects(settings_obj),
             "enemy_sprite": get_relative_sprite_path(
                 current_enemy_pokemon.id,
                 current_enemy_pokemon.shiny,

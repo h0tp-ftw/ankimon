@@ -67,11 +67,12 @@ Catch, Defeat and Pause & Save during a replay.
   opens (`entrances.js`), where each kind can be turned off. Diancie, listed as
   `???`, has its own entrance and a secret badge.
 - The burst blows the page around the scene apart, and it slowly repairs itself.
-  Diancie and shiny Legendaries wreck all of it, other rare Pokémon only a part
-  (`entrance_effects`). Each entrance takes the next way: glass, shock wave,
-  pixels, and around again (`wreck.js`, with one `wreck-*.js` for each). Pause &
-  Save is back when the battle starts, and Escape makes the page whole at once.
-  The hidden menu turns this off, or adds more lines of light.
+  Each entrance takes the next way (`wreck.js`): glass,
+  shock wave and pixels for all, then the ways of its own kind, and around again.
+  Legendary has four of its own, Shiny and Mythical five each. They share a small
+  3D stage, and `wreck-3d.js` explains how to add one.
+- Pause & Save is back when the battle starts, and Escape makes the page whole at
+  once. The hidden menu turns the blast off, or adds more lines of light.
 - Light and dark may pass any point at most three times a second, or an entrance
   could trigger a seizure. Keep this in mind when you change a speed in `rare.js`.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.
@@ -79,7 +80,7 @@ Catch, Defeat and Pause & Save during a replay.
 | State | Reference |
 | --- | --- |
 | Reviews waiting | [Dark](screenshots/mobile-reviews/pending.png) · [Light](screenshots/mobile-reviews/pending-light.png) · [Without sprites](screenshots/mobile-reviews/pending-no-sprites.png) · [840 × 590](screenshots/mobile-reviews/pending-840.png) · [420 × 640](screenshots/mobile-reviews/pending-420.png) |
-| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [Diancie breaks the page](screenshots/mobile-reviews/blast.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
+| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [Diancie breaks the page](screenshots/mobile-reviews/blast.png) · [Legendary](screenshots/mobile-reviews/blast-legendary.png) · [Shiny](screenshots/mobile-reviews/blast-shiny.png) · [Mythical](screenshots/mobile-reviews/blast-mythical.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
 | Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
 | Battle History | [List](screenshots/mobile-reviews/history.png) |
 

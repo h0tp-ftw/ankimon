@@ -247,7 +247,7 @@ const RareEntrance = (() => {
         scene.classList.add('rare-charge');
         const hit = () => {
             const {left, top} = scene.getBoundingClientRect();
-            return {power: blast, turn, jewels: show.jewels, light: (LIGHT[pokemon.kind] || LIGHT.Legendary), x: left + show.field.cx * PIXEL, y: top + show.field.cy * PIXEL};
+            return {power: blast, turn, kind: pokemon.kind, jewels: show.jewels, light: (LIGHT[pokemon.kind] || LIGHT.Legendary), x: left + show.field.cx * PIXEL, y: top + show.field.cy * PIXEL};
         };
         // The entrance goes on even if the page cannot be blown apart.
         const wreck = (part, ...how) => {

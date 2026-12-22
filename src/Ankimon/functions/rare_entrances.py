@@ -80,20 +80,15 @@ def _effect(settings, name):
     return saved if isinstance(saved, bool) else EFFECTS[name]
 
 
-def entrance_effects(pokemon, settings):
-    """How hard the entrance hits the page ("", "less" or "max"), and its lines.
+def entrance_effects(settings):
+    """How hard the entrance hits the page, and how much light it draws.
 
-    ``turn`` counts the entrances so far. The page uses it to take the ways of
-    blowing itself apart in turn.
+    ``blast`` is "max", or "" when the player turned it off. The page also knows
+    "less", which leaves the far part of it standing. ``turn`` counts the
+    entrances so far, and the page takes its ways of breaking apart in turn.
     """
-    blast = ""
-    if _effect(settings, "destructive"):
-        best = pokemon.id in DIANCIE_IDS or (
-            pokemon.shiny and has_tier(pokemon.tier, "Legendary")
-        )
-        blast = "max" if best else "less"
     return {
-        "blast": blast,
+        "blast": "max" if _effect(settings, "destructive") else "",
         "turn": _count(settings.get(SEEN)) if settings else 0,
         "more_lines": _effect(settings, "more_lines"),
     }
