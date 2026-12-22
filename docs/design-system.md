@@ -53,8 +53,8 @@ box. The frame then folds for small windows by itself.
 7. **Fill only small things with blue.** Tiles, the current section and used
    keys get a filled highlight. Full-width rows get the cursor alone.
 8. **Make read-only look read-only.** Blue text is something the player can
-   change or press. Write results, counts and estimates in `--text-bright`, and
-   don't put the mouse cursor's gold arrow on them.
+   change or press. Write results, counts and estimates in `--text-bright`. The
+   gold cursor still stops on them, because the dialogue box explains them.
 9. **Fit the page.** Nothing should scroll for a few pixels. Move a long list
    behind a button before you squeeze the rows, and hide the scroll bar.
 

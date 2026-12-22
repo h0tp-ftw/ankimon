@@ -50,14 +50,13 @@ const Menu = (() => {
         byId('narration-detail').textContent = detail;
     }
 
-    // The cursor stays where it is until the player reaches something else. The
-    // mouse skips read-only rows, which would look like something to press.
-    function point(target, byMouse) {
+    // The cursor marks what the dialogue box explains, read-only rows included. It
+    // stays where it is until the player reaches something else.
+    function point(target) {
         const row = target.closest('.px-row, .command');
         const button = row?.querySelector('.px-name');
-        const readOnly = button?.tagName === 'SPAN';
-        const lit = button && !button.disabled && !(readOnly && byMouse) ? row : null;
-        if (lit || (target.closest(STOPS) && !readOnly)) {
+        const lit = button && !button.disabled ? row : null;
+        if (lit || target.closest(STOPS)) {
             const previous = document.querySelector('.current');
             if (previous !== lit) previous?.classList.remove('current');
             lit?.classList.add('current');
@@ -177,12 +176,12 @@ const Menu = (() => {
     document.addEventListener('pointerdown', () => { usingKeys = false; });
     document.addEventListener('pointermove', event => {
         if (event.pointerType !== 'mouse' || event.buttons) return;
-        point(event.target, true);
+        point(event.target);
         // Enter must work the item under the cursor, so the focus goes with it.
         const row = event.target.closest('.px-row, .command');
-        const stop = row?.querySelector('button.px-name') || event.target.closest('button');
+        const stop = event.target.closest(STOPS) || row?.querySelector('.px-name');
         const active = document.activeElement;
-        if (stop && stop !== active && !stop.disabled && stop.matches(STOPS) && active.matches(STOPS)) stop.focus({preventScroll: true});
+        if (stop && stop !== active && !stop.disabled && active.matches(STOPS)) stop.focus({preventScroll: true});
     });
 
     // --- Pop-ups ---
