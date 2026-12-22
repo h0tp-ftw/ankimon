@@ -122,6 +122,83 @@ def _seed_valid_active_pokemon(session):
     return individual_id
 
 
+def _check_status_badges(session, view):
+    """The badges sit outside their wrappers' boxes, so nothing in the page
+    layout keeps the battle log off them or a long player name on screen."""
+    page = view.page()
+    settings = session.services.settings
+    reviewer = session.services.reviewer
+    main_pokemon, enemy_pokemon = reviewer.main_pokemon, reviewer.enemy_pokemon
+    calls = []
+    session.aqt.mw.reviewer.web.eval = lambda script, *a, **kw: calls.append(script)
+    main_pokemon.battle_status = enemy_pokemon.battle_status = "tox"
+    boosted = {"atk": 1, "def": 1, "spa": 1, "spd": 1}
+    cases = 0
+    for width, mode, sprites, stages in itertools.product(
+        (400, 900), (1, 2), (True, False), ({}, boosted)
+    ):
+        case = (width, mode, sprites, bool(stages))
+        view.resize(width, 500)
+        assert _wait_until(
+            lambda: _run_javascript(page, "window.innerWidth") == width
+        ), (case, "viewport did not resize")
+        settings.set("gui.show_mainpkmn_in_reviewer", mode)
+        settings.set("gui.hud_player_sprite", sprites)
+        settings.set("gui.hud_enemy_sprite", sprites)
+        main_pokemon.stat_stages = dict(stages)
+        calls.clear()
+        reviewer.invalidate_hud_cache()
+        reviewer.refresh_hud()
+        for script in calls:
+            _run_javascript(page, script)
+        result = _run_javascript(
+            page,
+            """
+            (() => {
+                const rect = selector => {
+                    const r = window.testHudRoot.querySelector(selector)
+                        .getBoundingClientRect();
+                    return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+                };
+                const insets = {};
+                for (let w = 200; w <= innerWidth; w += 50)
+                    insets[w] = window.__ankimonHud.battleLogInset(w);
+                return {
+                    width: innerWidth, height: innerHeight, insets,
+                    pill: rect('#myname-display'),
+                    player: rect('#main-status-row #pokestatus'),
+                    enemy: rect('#enemy-status-row #pokestatus'),
+                };
+            })()
+            """,
+        )
+        for name in ("pill", "player"):
+            assert 0 <= result[name]["left"] < result[name]["right"] <= width, (
+                case,
+                name,
+                result,
+            )
+        assert result["player"]["bottom"] <= result["pill"]["top"], (case, result)
+        for log_width, inset in result["insets"].items():
+            log_left = (width - int(log_width)) / 2
+            for name in ("player", "enemy"):
+                badge = result[name]
+                if badge["right"] <= log_left or badge["left"] >= width - log_left:
+                    continue
+                assert result["height"] - inset <= badge["top"] + 0.5, (
+                    case,
+                    log_width,
+                    name,
+                    "battle log covers the badge",
+                    result,
+                )
+        cases += 1
+    main_pokemon.battle_status = enemy_pokemon.battle_status = "fighting"
+    main_pokemon.stat_stages = {}
+    assert not page.errors, page.errors
+    return cases
+
+
 def _check_bottom_actions(session, view):
     """Anki keeps one bottom document while the HUD and encounter change."""
     from types import SimpleNamespace
@@ -492,12 +569,14 @@ def main():
 
     if len(sys.argv) > 1:
         assert view.grab().save(sys.argv[1]), "could not save screenshot"
+    badge_cases = _check_status_badges(session, view)
     _run_javascript(page, "window.__ankimonHud.clear()")
     assert _run_javascript(page, "window.__ankimonHud.battleLogInset(220)") == 0
     _check_bottom_actions(session, view)
     print(
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling-off reproduction "
-        f"and recovery, {cases} HUD viewport/layout/theme/XP cases, live battle buttons"
+        f"and recovery, {cases} HUD viewport/layout/theme/XP cases, "
+        f"{badge_cases} status badge cases, live battle buttons"
     )
     view.close()
     return 0

@@ -436,8 +436,18 @@ def test_player_status_badge_shows_above_its_name():
     ) in html
 
 
-@pytest.mark.parametrize("status", ["fighting", "", "not-a-status"])
-def test_player_status_badge_hidden_while_just_battling(status):
+def test_player_status_badge_shows_fainted_at_zero_hp():
+    mgr = _status_manager("psn")
+    mgr.main_pokemon.hp = 0
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    assert "<b>BADGE:fainted</b>" in _last_hud_html(reviewer)
+
+
+# "fainted" outlives the faint: the Pokémon is healed at once, but its status is
+# only reset by the next round. FakePokemon has 10 HP, so it must not show.
+@pytest.mark.parametrize("status", ["fighting", "", "not-a-status", "fainted"])
+def test_player_status_badge_hidden_without_a_condition(status):
     mgr = _status_manager(status)
     reviewer = MagicMock()
     mgr.update_life_bar(reviewer, 0, 0)

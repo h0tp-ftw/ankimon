@@ -844,7 +844,9 @@ class Reviewer_Manager:
 
             # Styled mode shows the player's status as a badge above its name,
             # mirroring the enemy. "fighting" (Battling) is the resting state,
-            # so it is left out rather than shown on every review.
+            # so it is left out rather than shown on every review. A faint heals
+            # the Pokémon at once but leaves "fainted" set until the next round,
+            # so that badge follows HP, not the status.
             main_status_html = ""
             if hud_styling_enabled and self.settings.get("gui.hud_status_badge"):
                 main_status = (
@@ -852,7 +854,9 @@ class Reviewer_Manager:
                     if main_hp <= 0
                     else str(self.main_pokemon.battle_status or "").lower()
                 )
-                if main_status != "fighting" and main_status in status_colors_html:
+                if main_status in status_colors_html and (
+                    main_hp <= 0 or main_status not in ("fighting", "fainted")
+                ):
                     main_status_html = create_status_html(
                         main_status, self.settings, False, addon_package
                     )
@@ -948,6 +952,7 @@ class Reviewer_Manager:
                 width: max-content;
                 display: flex;
                 justify-content: flex-start;
+                pointer-events: none;
             }}
             /* Skip the captured icon (22px + 8px gap) so the badge lines up
                with the name pill, not the icon. */
@@ -960,6 +965,9 @@ class Reviewer_Manager:
                 bottom: {main_details_bottom}px;
                 z-index: 9999;
                 width: max-content;
+                /* Let a long pill wrap in a narrow window, as it does without
+                   the wrapper, so the badge stays on screen. */
+                max-width: calc(100vw - 20px);
             }}
             /* The badge is out of flow, so the wrapper is sized by the name
                pill alone and the pill never moves. Mirroring #enemy-details,
@@ -975,6 +983,7 @@ class Reviewer_Manager:
                 width: max-content;
                 display: flex;
                 justify-content: flex-end;
+                pointer-events: none;
             }}
             #ankimon-hud #main-details #myname-display {{
                 position: static !important;
