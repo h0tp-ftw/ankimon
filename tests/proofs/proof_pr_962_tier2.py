@@ -41,7 +41,7 @@ def run_proof():
                 )
 
             from Ankimon import battle_loop
-            from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+            from Ankimon import poke_engine_hooks as bridge
             from Ankimon.singletons import get_item_window
             from harness.fixtures import build_pokemon
 

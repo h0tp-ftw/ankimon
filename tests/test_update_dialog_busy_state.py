@@ -24,6 +24,8 @@ def _load_update_dialog():
         "Ankimon.pyobj.update_dialog",
         "Ankimon.pyobj.update_manager",
         "Ankimon.resources",
+        "Ankimon.functions",
+        "Ankimon.functions.gui_functions",
     )
     saved = {name: sys.modules.get(name) for name in module_names}
     try:
@@ -108,6 +110,14 @@ def _load_update_dialog():
         resources.addon_ver = "test"
         resources.IS_EXPERIMENTAL_BUILD = False
         sys.modules["Ankimon.resources"] = resources
+
+        # The real gui_functions needs resource paths this stub lacks.
+        functions = types.ModuleType("Ankimon.functions")
+        functions.__path__ = [str(_SRC / "Ankimon" / "functions")]
+        sys.modules["Ankimon.functions"] = functions
+        gui_functions = types.ModuleType("Ankimon.functions.gui_functions")
+        gui_functions.set_window_icon = lambda window: None
+        sys.modules["Ankimon.functions.gui_functions"] = gui_functions
 
         spec = importlib.util.spec_from_file_location(
             "Ankimon.pyobj.update_dialog",
@@ -503,7 +513,13 @@ def test_update_worker_failure_restores_controls():
         update_dialog.QMessageBox = original_message_box
 
 
-def test_sprite_workflows_share_busy_lifecycle(tmp_path):
+def test_sprite_workflows_share_busy_lifecycle(tmp_path, monkeypatch):
+    # The worker's cache cleanup also uses the real Pokédex paths.
+    from Ankimon import resources
+
+    monkeypatch.setattr(
+        resources, "user_path_sprites", tmp_path / "ankimon-test-sprites"
+    )
     original_query_op = update_dialog.QueryOp
     original_mw = update_dialog.mw
     saved_modules = {
@@ -512,7 +528,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
             "Ankimon",
             "Ankimon.pyobj",
             "Ankimon.pyobj.sprite_updater",
-            "Ankimon.resources",
         )
     }
     update_dialog.QueryOp = _FakeQueryOp
@@ -533,10 +548,6 @@ def test_sprite_workflows_share_busy_lifecycle(tmp_path):
         sprite_updater.calculate_sprite_diff = lambda *args, **kwargs: None
         sprite_updater.SpriteUpdateDiffThread = _FakeSpriteThread
         sys.modules[sprite_updater.__name__] = sprite_updater
-
-        resources = types.ModuleType("Ankimon.resources")
-        resources.user_path_sprites = str(tmp_path / "ankimon-test-sprites")
-        sys.modules[resources.__name__] = resources
 
         check_dialog, check_buttons = _make_dialog()
         update_dialog.UpdateDialog._check_sprites(check_dialog)

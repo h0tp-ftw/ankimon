@@ -30,7 +30,7 @@ from .utils import (
     is_alive,
     random_item,
 )
-from .functions.ankimon_hooks_to_poke_engine import (
+from .poke_engine_hooks import (
     COMPANION_SWITCH,
     clear_active_pokemon_status,
     round_interrupts_status_rest,
@@ -41,7 +41,7 @@ from .functions.ankimon_hooks_to_poke_engine import (
     switch_out_ability,
     sync_active_pokemon_hp,
 )
-from .functions.battle_abilities import traps_player
+from .poke_engine_hooks.patches.abilities import traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,

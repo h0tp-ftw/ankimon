@@ -49,7 +49,7 @@ class Enemy:
     level = 40
     ability = "thick-fat"
     type = ["Normal"]
-    base_stats = {"hp": 160}
+    base_stats = {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30}
     attacks = ["body-slam"]
     iv = {"hp": 31}
     ev = {"hp": 0}
@@ -95,6 +95,69 @@ def test_nothing_saved_for_missing_db_or_enemy():
         {"attacks": ["body-slam", "not-a-real-move"]},
         {"current_hp": -1},
         {"current_hp": "77"},
+        # Defeat pays trainer XP before using the enemy's XP and EV rewards.
+        {"base_experience": "51"},
+        {"base_experience": None},
+        {"base_experience": True},
+        {"base_experience": -1},
+        {"base_experience": -0.5},
+        {"base_experience": float("inf")},
+        {"base_experience": float("nan")},
+        {"base_experience": 1e308},  # finite, but overflows at level 40
+        {"base_experience": 10**400},
+        {"ev_yield": "null"},
+        {"ev_yield": []},
+        {"ev_yield": None},
+        {"ev_yield": {"speed": -1}},
+        {"ev_yield": {"atk": "2"}},
+        {"ev_yield": {"special-defense": False}},
+        {"ev_yield": {"hp": []}},
+        # Each of these restored, then failed every battle turn (found by
+        # harness/checks/probe_saved_encounter_fuzz.py).
+        {"type": None},
+        {"type": "Normal"},
+        {"type": []},
+        {"type": ["Normal", -7.5]},
+        {"type": ["not-a-type"]},
+        {"ability": 5},
+        {"ability": ["thick-fat"]},
+        {"base_stats": {}},
+        {"base_stats": {"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110}},
+        {
+            "base_stats": {
+                "hp": 160,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": {},
+                "spe": 30,
+            }
+        },
+        {
+            "base_stats": {
+                "hp": 0,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": 110,
+                "spe": 30,
+            }
+        },
+        {
+            "base_stats": {
+                "hp": True,
+                "atk": 110,
+                "def": 65,
+                "spa": 65,
+                "spd": 110,
+                "spe": 30,
+            }
+        },
+        # A negative HP EV or IV restored with a negative max HP.
+        {"ev": {"hp": -(10**9), "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"iv": {"hp": -1, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"ev": {"hp": "0", "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}},
+        {"ev": [0, 0, 0, 0, 0, 0]},
     ],
 )
 def test_malformed_saves_are_ignored(change):
@@ -103,12 +166,64 @@ def test_malformed_saves_are_ignored(change):
     assert load_current_encounter(db) is None
 
 
+def test_legacy_encounter_has_its_own_reward_defaults():
+    # update_stats only replaces supplied fields. A legacy save must not
+    # inherit rewards from the placeholder or the previous wild encounter.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = encounter_to_dict(Enemy())
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 0
+    assert loaded["ev_yield"] == {}
+
+
+def test_fractional_experience_keeps_a_resumable_encounter():
+    enemy = Enemy()
+    enemy.base_experience = 4.5
+    db = FakeDB()
+    assert save_current_encounter(db, enemy)
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 4.5
+    assert loaded["current_hp"] == 77
+
+
+@pytest.mark.parametrize("reward", [{}, {"atk": 1, "spd": 2}, {"special-attack": 2}])
+def test_saved_rewards_accept_both_stat_spellings(reward):
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {
+        **encounter_to_dict(Enemy()),
+        "base_experience": 51,
+        "ev_yield": reward,
+    }
+    loaded = load_current_encounter(db)
+    assert loaded["base_experience"] == 51
+    assert loaded["ev_yield"] == reward
+
+
 @pytest.mark.parametrize("attacks", [["body-slam", "Body Slam", "bodyslam"], []])
 def test_moves_the_engine_accepts_are_kept(attacks):
     # No moves is fine too: the battle loop falls back to Splash.
     db = FakeDB()
     db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), "attacks": attacks}
     assert load_current_encounter(db)["attacks"] == attacks
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"type": ["Water", "Flying"]},
+        {"type": ["fairy"]},
+        {"ability": None},
+        {"ability": "Not A Real Ability"},
+    ],
+)
+def test_types_and_abilities_the_engine_accepts_are_kept(change):
+    # Unknown abilities are harmless to the engine; only the type is looked up.
+    db = FakeDB()
+    db.user_data[ENCOUNTER_KEY] = {**encounter_to_dict(Enemy()), **change}
+    loaded = load_current_encounter(db)
+    assert loaded is not None
+    for key, value in change.items():
+        assert loaded[key] == value
 
 
 def test_non_dict_save_is_ignored():

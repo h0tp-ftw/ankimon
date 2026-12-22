@@ -10,7 +10,7 @@ The addon runs inside Anki's Python/Qt environment. `aqt` is Anki's module, `mw`
 
 ```
 src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
-  __init__.py             # Entry point (~175 lines) — imports, wiring, hook registration
+  __init__.py             # Entry point — imports, wiring, hook registration
   battle_loop.py          # Core battle loop (on_review_card), BattleState dataclass
   card_hooks.py           # Card timer + answer quality tracking hooks
   changelog.py            # GitHub changelog fetch + update notification
@@ -102,21 +102,20 @@ core modules' top-level imports (guard or lazy-import) so they stay headless-imp
 For new windows and reviewer controls, see [Ankimon UI design](docs/design.md)
 for the Poké Ball window icon, keyboard behavior, and screenshots from Anki.
 
-Several screens now render as QWebEngine web views hosted by a shared shell:
+Several screens render as QWebEngine web views inside one shared window:
 
-- **Web shell** — `webshell/host.py` `WebShellHost` (a `QDialog`) is a reusable frame:
-  a nav dropdown over a `QStackedWidget`. It was extracted from exp's monolithic
-  `AnkimonItemsWeb`, which hard-wired every screen into one class. Screens (Items/Shop/
-  Bag, Settings, Profile, Team, Ankidex, Mobile) call `host.mount(screen_id, view,
-  bridges=...)` to appear; each web view gets its own `QWebChannel` exposing the shared
-  `LiveUpdateBridge` (registered as `live`) plus any screen-specific bridge objects.
-  Push a stat change to every mounted screen with `host.notify_stats_changed(payload)`.
-  `menu_buttons._open_shell_at("ankidex"|"mobile"|"profile"|"settings"|"team")` opens the
-  shell at a screen. Nothing in the boot path imports QtWebEngine — only the leaf that
-  opens the shell does.
+- **Web shell** — `ankimon_items_web/shop_obj.py` `AnkimonItemsWeb` (a `QDialog`) holds
+  every web screen (Items/Shop/Bag, Ankidex, Settings, Profile, Team, Mobile, History,
+  Backup, Update) in a `QStackedWidget` behind one nav dropdown; the screen ids are its
+  `SCREEN_*` constants. The menu opens it at a screen through `_open_shell_at(screen)`,
+  a callback inside `menu_buttons.create_menu_actions`. Screens that react to gameplay are listed in its `_live_refreshers` (see
+  `ankimon_items_web/LIVE_UPDATES.md`). `singletons.get_items_window()` imports it lazily,
+  so QtWebEngine loads only when the shell first opens. `webshell/host.py` `WebShellHost`
+  is an unused generic frame, exercised only by `tests/test_scaffolding_smoke.py`; don't
+  build on it without consolidating the two first.
 - **Ankidex** (`ankidex/`) — the web Pokedex (successor to the older "Pokedex V2"). Keep
-  terminology consistent with the UI: **Capture Requirements** (not "Prerequisites"),
-  **Registry Progress** (not "Completion Status"), **Unseen Species** (not "Locked").
+  terminology consistent with the UI: **Capture Requirements** (not "Prerequisites") and
+  **Registry Progress** (not "Completion Status").
 - **Mobile sync** (`ankimon_mobile_web/` + `pyobj/ankimon_sync.py`) — syncs Pokemon data
   across devices via Anki's media sync and replays mobile-recorded battles on desktop.
 - **Encounter overhaul** (`functions/encounter_functions.py`) — the EP / Mastery-Index
@@ -151,7 +150,7 @@ python -m pytest tests/
 python -m pytest tests/test_addon_integrity.py 
 ```
 
-All tests should pass. The integrity test dynamically imports every module to catch ImportError/AttributeError at load time.
+All tests should pass. The integrity test imports every module in `src/Ankimon` to catch ImportError/AttributeError at load time.
 
 ## Running Anki for Manual Testing
 
@@ -237,8 +236,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 **Harness rules (important):**
 - It MUST stay outside `src/`. **Never move harness/test tooling into `src/Ankimon`** —
   that directory is the shipped add-on.
-- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse. (`src/`
-  only *mentions* the harness in explanatory comments.)
+- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse.
 - `.tier2/` is gitignored (large, machine-specific); recreate with `setup_tier2.sh` /
   `fetch_sprites.py`.
 - Tier 2 prerequisites: PyQt6 + native Qt libs (the setup script handles both without
@@ -253,7 +251,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Never modify user data files (anything gitignored).
 - The `__init__.py` is a thin orchestrator — add new logic to the appropriate extracted module, not to init.
 - `singletons.py` / `core.py` instantiate objects — don't add game logic there.
-- Imports from `poke_engine/` should only happen via `functions/ankimon_hooks_to_poke_engine.py` (the bridge file). The engine itself has zero ankimon imports.
+- Imports from `poke_engine/` should stay within `src/Ankimon/poke_engine_hooks/`, which owns the Ankimon integration. The engine itself has zero ankimon imports.
 - Keep core modules aqt-free: read db/logger/settings/state from `services`, route dialogs/popups through `services.ui`, and guard or lazy-import any `aqt`/`PyQt6` so the modules stay headless-importable.
 - You can validate most logic changes WITHOUT launching Anki via the headless harness (see "Headless agent harness") — much faster than the Anki smoke test.
 
@@ -268,24 +266,19 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - `aqt` and `anki` modules are only available inside Anki runtime. Tests must mock them.
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
-- `poke_engine/` contains the battle simulation engine. Only `functions/ankimon_hooks_to_poke_engine.py` bridges it to ankimon — the engine itself has zero ankimon imports.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.
-- The `user_files/` directory is for runtime data. Never commit files there.
-- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`), never `json.load(open(...))` mid-review.
+- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`).
 - Background `QueryOp` workers must never touch Qt widgets — return plain data and do all UI work in the main-thread success callback.
 - Mega/Gmax/alternate-form IDs ≥ 10000 must be resolved to a base species via `check_id_ok()` for gen-toggle and dex checks.
-- Encounter prerequisite chains must form a strict DAG — a cycle recurses infinitely and hangs Anki.
+- Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`.
+- Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.
-- Web views: avoid `backdrop-filter: blur()` — it causes Windows DWM compositor flicker under QWebEngine.
 
-### Test Integrity Ignore List
+### Checked rules
 
-The integrity test skips these modules (they require full Anki runtime):
-- `Ankimon.singletons` (StopIteration from mock Qt widgets)
-- `Ankimon.pyobj.tip_of_the_day` (uses `from aqt.qt import *` at class level)
-- `Ankimon.poke_engine.tests.*` / `Ankimon.poke_engine.setup` (upstream test files)
-
-If you add a new module that crashes during import without Anki, add it to `ignore_modules` in `test_addon_integrity.py` AND explain why.
+Many rules are checked by `tests/test_static_rules.py`, `tests/test_addon_integrity.py`
+and the harness probes, and are not repeated here. Run `python3 harness/check.py` and
+`pytest tests/`; a failing check explains its rule.
 
 ## External Repos
 

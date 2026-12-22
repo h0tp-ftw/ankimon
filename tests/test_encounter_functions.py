@@ -317,8 +317,9 @@ def test_handle_enemy_faint_auto_catch_regional_disabled(monkeypatch):
         ef.kill_pokemon = orig_kill
 
 
-def test_auto_battle_override_toggle_returns_none_when_cleared():
+def test_auto_battle_override_toggle_returns_none_when_cleared(monkeypatch):
     """Toggling an active override off is a valid nullable state transition."""
+    monkeypatch.setattr(ef, "tooltip", mock.Mock())
     original_override = ef.get_auto_battle_override()
     try:
         ef.clear_auto_battle_override()

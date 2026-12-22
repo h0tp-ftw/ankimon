@@ -73,7 +73,7 @@ def _hit_count(move_dict):
 def _build_state(main_pokemon, enemy_pokemon, live_state, mutator_full_reset):
     """Reuse the ongoing battle state when it belongs to this exact matchup
     (so stat boosts etc. count), otherwise build a fresh one."""
-    from .ankimon_hooks_to_poke_engine import prepare_battle_state
+    from ..poke_engine_hooks import prepare_battle_state
 
     # Scoring candidates must never spend an item or apply an entry effect
     # on the live battle. An unbound preview cannot identify the current team.
@@ -135,12 +135,12 @@ def score_moves(
     tiebreaks=None,
 ):
     """Score direct HP damage. Optionally record shield breaks and raw damage for ties."""
-    from .ankimon_hooks_to_poke_engine import (
+    from ..poke_engine_hooks import (
         move_hit_probability,
         review_blocks_ohko,
-        review_scaled_damage,
         substitute_absorbs_hit,
     )
+    from ..poke_engine_hooks.patches.moves import _scale_review_damage
 
     attacks = list(getattr(main_pokemon, "attacks", None) or [])
     if not attacks:
@@ -201,7 +201,7 @@ def score_moves(
         # Bullet Seed, Population Bomb etc. as a single hit, so the damage
         # calculator's one-hit number is what actually lands.
         attacker, defender = turn_state.user.active, turn_state.opponent.active
-        scaled_damage = review_scaled_damage(damage, resolved, review_multiplier)
+        scaled_damage = _scale_review_damage(damage, resolved, review_multiplier)
         hp_damage = min(scaled_damage, defender.hp)
         break_chance = 0.0
         if substitute_absorbs_hit(attacker, defender, resolved):
@@ -275,7 +275,7 @@ def choose_best_move(
         best, (hp_damage, break_chance, _) = max(ranked, key=lambda entry: entry[1])
         if hp_damage > 0 or break_chance > 0:
             return best
-    from .ankimon_hooks_to_poke_engine import review_blocks_ohko
+    from ..poke_engine_hooks import review_blocks_ohko
 
     if review_blocks_ohko(review_grade) and any(
         (get_move(normalize_name(name)) or {}).get("ohko")

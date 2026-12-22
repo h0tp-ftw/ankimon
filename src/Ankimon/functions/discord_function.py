@@ -469,8 +469,10 @@ def check_conflicting_discord_addons():
 
             except Exception as e:
                 # Log but don't fail on individual addon checks
-                if hasattr(mw, "logger") and mw.logger:
-                    mw.logger.log("debug", f"Error checking addon {addon_id}: {e}")
+                from ..services import services
+
+                if services.logger is not None:
+                    services.logger.log("debug", f"Error checking addon {addon_id}: {e}")
                 continue
 
         return found_conflicts

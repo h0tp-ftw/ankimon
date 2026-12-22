@@ -18,7 +18,7 @@ class EndureDamage(unittest.TestCase):
             first_encounter=False,
         )
         driver.set_enemy(species="Vigoroth", level=100)
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
         from Ankimon.poke_engine.config import ShowdownConfig
 
         self.bridge = bridge

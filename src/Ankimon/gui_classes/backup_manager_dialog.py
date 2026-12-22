@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..pyobj.backup_manager import BackupManager
 from ..resources import addon_dir
+from ..functions.gui_functions import set_window_icon
 
 class BackupItemWidget(QWidget):
     """Custom widget for displaying a single backup's information."""
@@ -62,6 +63,7 @@ class BackupItemWidget(QWidget):
 class BackupManagerDialog(QDialog):
     def __init__(self, backup_manager: BackupManager, parent=None):
         super().__init__(parent)
+        set_window_icon(self)
         self.backup_manager = backup_manager
         self.setWindowTitle("Ankimon Backup Manager")
         self.setMinimumSize(650, 500)

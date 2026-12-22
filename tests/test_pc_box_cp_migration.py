@@ -168,6 +168,7 @@ def pc_box():
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
         },
     }
 

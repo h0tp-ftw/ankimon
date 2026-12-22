@@ -290,7 +290,7 @@ def flee_menu_function():
         return
     name = enemy.display_name or enemy.name
     if not tracker.flee_requested:
-        from .functions.battle_abilities import traps_player
+        from .poke_engine_hooks.patches.abilities import traps_player
         from .localized_text import ability_name
 
         if traps_player(enemy, services.main_pokemon):

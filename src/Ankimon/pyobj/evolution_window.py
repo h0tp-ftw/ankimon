@@ -58,6 +58,7 @@ from ..resources import (
     addon_dir,
     evolve_image_path,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 def _load_evolution_sprite(
@@ -101,6 +102,7 @@ class EvoWindow(QWidget):
         achievements: dict,
     ):
         super().__init__()
+        set_window_icon(self)
         self._display_request = None
         self._evolution_movies = []
         self._evolution_canvas = None

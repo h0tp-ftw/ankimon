@@ -11,7 +11,7 @@ from ..move_names import format_move_name
 FAINTED = "fainted"
 FIGHTING = "fighting"
 
-# battle_info["move_outcomes"] (see ankimon_hooks_to_poke_engine.MOVE_MISSED and
+# battle_info["move_outcomes"] (see poke_engine_hooks.MOVE_MISSED and
 # friends) to the game's own line for it. The line names the TARGET, which is the
 # wild Pokemon when the player attacked, so each has a plain and a "wild" form,
 # exactly as the games word them.
@@ -290,7 +290,7 @@ def _process_battle_effects(
         try:
             if translator:
                 result = translator.translate(key, **kwargs)
-                if result and result.strip():
+                if result and result.strip() and result != key:
                     return result
         except (KeyError, AttributeError, Exception) as e:
             print(f"Translation error for key '{key}': {e}")
@@ -337,6 +337,23 @@ def _process_battle_effects(
             new_volatiles = after - before if before else after
             for volatile in new_volatiles:
                 newly_applied_volatiles.add((target, normalize_status_name(volatile)))
+
+    def _translate_persistent_volatile(volatile_status: str, pokemon_name: str):
+        if not translator:
+            return None
+        norm_volatile = normalize_status_name(volatile_status)
+        volatile_key = f"volatile_{norm_volatile}_still"
+        try:
+            result = translator.translate(
+                volatile_key,
+                pokemon_name=pokemon_name,
+                status_name=volatile_status.replace("_", " ").title(),
+            )
+            if result and result.strip() and result != volatile_key:
+                return result
+        except (KeyError, AttributeError, Exception) as e:
+            print(f"Translation error for key '{volatile_key}': {e}")
+        return None
 
     def check_persistent_effects():
         """Check for ongoing effects, but skip fainted Pokemon and newly applied statuses."""
@@ -405,13 +422,11 @@ def _process_battle_effects(
             for volatile_status in main_pokemon.volatile_status:
                 norm_volatile = normalize_status_name(volatile_status)
                 if ("user", norm_volatile) not in newly_applied_volatiles:
-                    volatile_key = f"volatile_{norm_volatile}_still"
-                    volatile_message = safe_translate(
-                        volatile_key,
-                        pokemon_name=main_pokemon.display_name,
-                        status_name=volatile_status.replace("_", " ").title(),
+                    volatile_message = _translate_persistent_volatile(
+                        volatile_status, main_pokemon.display_name
                     )
-                    persistent_messages.append(volatile_message)
+                    if volatile_message:
+                        persistent_messages.append(volatile_message)
 
         # Volatile for enemy Pokemon
         if (
@@ -423,13 +438,11 @@ def _process_battle_effects(
             for volatile_status in enemy_pokemon.volatile_status:
                 norm_volatile = normalize_status_name(volatile_status)
                 if ("opponent", norm_volatile) not in newly_applied_volatiles:
-                    volatile_key = f"volatile_{norm_volatile}_still"
-                    volatile_message = safe_translate(
-                        volatile_key,
-                        pokemon_name=enemy_pokemon.display_name,
-                        status_name=volatile_status.replace("_", " ").title(),
+                    volatile_message = _translate_persistent_volatile(
+                        volatile_status, enemy_pokemon.display_name
                     )
-                    persistent_messages.append(volatile_message)
+                    if volatile_message:
+                        persistent_messages.append(volatile_message)
 
         return persistent_messages
 
