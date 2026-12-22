@@ -1342,6 +1342,7 @@ def _create_iv_ev_bar(color: QColor, filled_width: int, max_width: int) -> QPixm
 
 def attack_details_window(attacks):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     layout = QVBoxLayout()
     # HTML content
@@ -1379,6 +1380,7 @@ def remember_attack_details_window(
     individual_id, attack_set, all_attacks, logger, refresh_callback=None
 ):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
@@ -1442,6 +1444,7 @@ def forget_attack_details_window(
         None
     """
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
