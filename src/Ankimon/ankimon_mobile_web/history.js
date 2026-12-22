@@ -1,111 +1,13 @@
-function showConfirm(message, onConfirm, onCancel = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Confirmation';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.textContent = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-    foot.style.gap = '10px';
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'btn btn-secondary';
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onCancel) onCancel();
-    };
-
-    const confirmBtn = document.createElement('button');
-    confirmBtn.className = 'btn btn-primary';
-    confirmBtn.textContent = 'Confirm';
-    confirmBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        onConfirm();
-    };
-
-    foot.appendChild(cancelBtn);
-    foot.appendChild(confirmBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
-function showAlert(message, onOk = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Notification';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.textContent = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-
-    const okBtn = document.createElement('button');
-    okBtn.className = 'btn btn-primary';
-    okBtn.textContent = 'OK';
-    okBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onOk) onOk();
-    };
-
-    foot.appendChild(okBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
+// A class, a label and what happened, as {us} and {them}.
 const OUTCOME_META = Object.freeze({
-    caught: ['badge-caught', 'CAUGHT'],
-    defeated: ['badge-defeated', 'DEFEATED'],
-    lost: ['badge-lost', 'LOST'],
-    escaped: ['badge-escaped', 'ESCAPED'],
+    caught: ['badge-caught', 'Caught', 'You caught the wild {them} with {us}.'],
+    defeated: ['badge-defeated', 'Defeated', '{us} defeated the wild {them}.'],
+    lost: ['badge-lost', 'Lost', '{us} fainted, so the wild {them} won.'],
+    escaped: ['badge-escaped', 'Escaped', 'The wild {them} got away from {us}.'],
 });
 
 let mobileBridge = null;
 let nav = null;
-
 
 new QWebChannel(qt.webChannelTransport, function(channel) {
     mobileBridge = channel.objects.mobile;
@@ -135,16 +37,22 @@ function loadHistory() {
 }
 
 window.initializeHistory = function(historyList) {
-    const loadingEl = document.getElementById('loading');
-    if (loadingEl) {
-        loadingEl.style.display = 'none';
-    }
     renderHistory(historyList);
+    describeHistory(historyList);
 };
 
-window.liveRefreshHistory = function(historyList) {
-    renderHistory(historyList);
-};
+window.liveRefreshHistory = window.initializeHistory;
+
+function describeHistory(historyList) {
+    const count = Array.isArray(historyList) ? historyList.length : 0;
+    document.getElementById('clear-history').disabled = count === 0;
+    if (count === 0) {
+        Menu.say('Battles from your mobile and web reviews are listed here.', 'Resolve some reviews to start the list.', 'timer-ball');
+    } else {
+        Menu.say(`${count === 1 ? 'This battle is' : `These ${count} battles are`} finished.`,
+            'Every reward here is already in your game.', 'timer-ball');
+    }
+}
 
 function finiteNumber(value, fallback) {
     if (typeof value !== 'number' && typeof value !== 'string') return fallback;
@@ -192,36 +100,28 @@ function renderHistory(historyList) {
             ? String(entry.outcome)
             : '';
         const outcomeMeta = outcome ? OUTCOME_META[outcome] : null;
-        const item = document.createElement('div');
-        item.className = 'history-item' + (outcome ? ` outcome-${outcome}` : '');
+        const companion = (entry.companion_shiny ? '✨ ' : '') + (entry.companion_name || 'Companion');
+        const enemy = (entry.enemy_shiny ? '✨ ' : '') + (entry.enemy_name || '???');
+        const item = makeElement('div', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
+        const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
+        item.dataset.help = [
+            // One pass, so a name that contains a placeholder is left alone.
+            story.replace(/\{us\}|\{them\}/g, name => (name === '{us}' ? companion : enemy)).replaceAll('|', '/'),
+            formatDate(entry.timestamp),
+        ].join('|');
 
-        const main = makeElement('div', 'history-item-main');
-        const left = makeElement('div', 'history-item-left');
-        if (outcomeMeta) {
-            left.appendChild(makeElement(
-                'span',
-                `outcome-badge ${outcomeMeta[0]}`,
-                outcomeMeta[1]
-            ));
-        }
+        item.appendChild(makeElement(
+            'span', `outcome-badge ${outcomeMeta ? outcomeMeta[0] : ''}`.trim(), outcomeMeta ? outcomeMeta[1] : '–'
+        ));
 
-        const details = makeElement('span', 'history-item-details');
-        appendText(details, 'Your ');
-        details.appendChild(makeElement(
-            'strong', '',
-            (entry.companion_shiny ? '✨ ' : '') + (entry.companion_name || 'Companion')
-        ));
-        appendText(details, ` (Lv.${finiteNumber(entry.companion_level, 5)}) vs wild `);
-        details.appendChild(makeElement(
-            'strong',
-            '',
-            (entry.enemy_shiny ? '✨ ' : '') + (entry.enemy_name || '???')
-        ));
-        appendText(details, ` (Lv.${finiteNumber(entry.enemy_level, 5)})`);
-        left.appendChild(details);
-        main.appendChild(left);
-        main.appendChild(makeElement('span', 'history-item-time', formatTime(entry.timestamp)));
-        item.appendChild(main);
+        const details = makeElement('span', 'history-item-details px-name');
+        details.tabIndex = -1;
+        details.appendChild(makeElement('strong', '', companion));
+        details.appendChild(makeElement('small', '', ` Lv.${finiteNumber(entry.companion_level, 5)}`));
+        appendText(details, ' vs. ');
+        details.appendChild(makeElement('strong', '', enemy));
+        details.appendChild(makeElement('small', '', ` Lv.${finiteNumber(entry.enemy_level, 5)}`));
+        item.appendChild(details);
 
         const rewardValues = [
             [entry.xp_gained, 'reward-xp', ' XP'],
@@ -236,10 +136,12 @@ function renderHistory(historyList) {
             rewards.appendChild(makeElement(
                 'span',
                 `reward-val ${rewardClass}`,
-                `+${value}${suffix}`
+                `+${value.toLocaleString()}${suffix}`
             ));
         });
-        if (rewards.childNodes.length) item.appendChild(rewards);
+        if (!rewards.childNodes.length) appendText(rewards, 'No rewards');
+        item.appendChild(rewards);
+        item.appendChild(makeElement('span', 'history-item-time', formatTime(entry.timestamp)));
 
         listEl.appendChild(item);
     });
@@ -247,15 +149,27 @@ function renderHistory(historyList) {
 
 function clearHistory() {
     if (!mobileBridge || typeof mobileBridge.clearMobileHistory !== 'function') return;
-    showConfirm("Are you sure you want to clear your mobile battle history?", function() {
-        mobileBridge.clearMobileHistory(function(success) {
-            if (success) {
-                loadHistory();
-            } else {
-                showAlert("Failed to clear mobile history.");
-            }
-        });
+    Menu.confirm({
+        title: 'Clear battle history?',
+        text: 'This empties the list. You keep every reward and every Pokémon.',
+        note: 'You won’t be able to undo a battle that is in this list.',
+        action: 'Clear History',
+        onConfirm() {
+            mobileBridge.clearMobileHistory(function(success) {
+                if (success) {
+                    loadHistory();
+                } else {
+                    Menu.alert('History not cleared', 'Nothing was removed. If mobile rewards are paused, sync first and try again.');
+                }
+            });
+        },
     });
+}
+
+function formatDate(timestamp) {
+    const date = new Date(Number(timestamp));
+    if (!(Number(timestamp) > 0) || isNaN(date)) return '';
+    return date.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
 }
 
 function formatTime(timestamp) {

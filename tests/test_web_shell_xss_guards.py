@@ -159,6 +159,7 @@ class FakeNode {
         this.children = [];
         this._text = String(text);
         this.classList = new FakeClassList();
+        this.dataset = {};
     }
     set textContent(value) {
         this._text = String(value);
@@ -238,9 +239,9 @@ process.stdout.write(JSON.stringify({
     )
     assert all("outcomePwned" not in node["className"] for node in rendered["nodes"])
     classes = {node["className"] for node in rendered["nodes"]}
-    assert "history-item outcome-caught" in classes
+    assert "history-item px-row outcome-caught" in classes
     assert "outcome-badge badge-caught" in classes
-    assert "CAUGHT" in rendered["text"]
+    assert "Caught" in rendered["text"]
     assert "<img src=x onerror=globalThis.namePwned=1>" in rendered["text"]
     assert "<svg onload=globalThis.enemyPwned=1>" in rendered["text"]
     assert rendered["text"].count("Lv.5") == 2

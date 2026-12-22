@@ -11,21 +11,28 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **Frame:** [`src/Ankimon/web/pixel-shell.css`](../src/Ankimon/web/pixel-shell.css)
+  lays out the sidebar, title row, scrolling page and dialogue box of every
+  screen in the web shell.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
+  Mobile & Web Reviews with Battle History, in `src/Ankimon/ankimon_mobile_web/`.
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to this system when you next change how that screen looks.
 
 ## Start a screen
 
 ```html
 <link rel="stylesheet" href="../web/pixel-ui.css">
+<link rel="stylesheet" href="../web/pixel-shell.css">  <!-- web shell screens -->
 <link rel="stylesheet" href="my-screen.css">  <!-- layout only -->
 <body class="pixel-ui">
 ```
 
 If the page also needs `shop.css`, load that first. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
+
+In the web shell, put `page-title` on the title and `page-help` on the dialogue
+box. The frame then folds for small windows by itself.
 
 ## Rules
 
@@ -59,6 +66,7 @@ none of these has the right meaning.
 | `--cursor` | The cursor and keyboard focus |
 | `--badge` | A cost the player should know first |
 | `--danger` | Invalid input or a refused action |
+| `--hp`, `--hp-half` | Health bar, then below half. Under a fifth it uses `--danger` |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 
 ### Light mode
@@ -93,6 +101,7 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
+| `px-meter` | Progress, or health with `hp` | Set `--level` to the percentage and write the number beside it |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
@@ -108,6 +117,14 @@ For icons, use the item sprites that players already have in
 `user_files/sprites/items`. Pick one whose visible part is centered. Dark parts
 disappear on the background, as the Amulet Coin's cord does. Everything must
 still make sense when the player hides sprites.
+
+## Battle menu
+
+When a screen asks the player to choose what happens next, put a second
+`px-box` beside the dialogue box and list the commands in it, as Mobile & Web
+Reviews does. The dialogue box asks the question. Each command is a `px-name` in
+an element that gets `current`, so it takes the gold cursor. Keep a command in
+the same place while it is on screen.
 
 ## Keyboard and access
 

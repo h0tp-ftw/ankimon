@@ -38,6 +38,26 @@ In **Training → XP and rewards**, compare
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
 
+## Mobile & Web Reviews
+
+The page keeps three things apart: **Already applied** is the last action, with
+Undo. **Waiting** is the queue. **Estimated rewards** are marked "Not added yet".
+The [battle menu](design-system.md#battle-menu) holds the choices, and turns into
+Catch, Defeat and Pause & Save during a replay.
+
+- Show the review counts that Python sends. One battle can use several rounds of
+  reviews, so the page can't work out how many are left.
+- `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
+  pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+- Battle text is translated in `MOBILE_I18N` in `mobile.js`.
+
+| State | Reference |
+| --- | --- |
+| Reviews waiting | [Dark](screenshots/mobile-reviews/pending.png) · [Light](screenshots/mobile-reviews/pending-light.png) · [Without sprites](screenshots/mobile-reviews/pending-no-sprites.png) · [840 × 590](screenshots/mobile-reviews/pending-840.png) · [420 × 640](screenshots/mobile-reviews/pending-420.png) |
+| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
+| Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
+| Battle History | [List](screenshots/mobile-reviews/history.png) |
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in

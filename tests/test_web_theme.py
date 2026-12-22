@@ -1,7 +1,7 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings loads both.
+those of the screens that have not moved to it. Screens on the pixel UI load both.
 """
 
 import importlib.util
@@ -22,6 +22,7 @@ PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
 SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
 THEME = SRC / "ankimon_items_web" / "theme.css"
 PIXEL = SRC / "web" / "pixel-ui.css"
+SHELL = SRC / "web" / "pixel-shell.css"
 # Fills behind white text: type badges and the Update Manager's danger button.
 SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
 
@@ -112,11 +113,15 @@ def test_both_light_palettes_agree():
 def test_fallback_variables_exist():
     """`var(--name, <dark value>)` with a mistyped name stays dark in light mode."""
     unknown = []
-    for path in [PIXEL, *(p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*")))]:
+    for path in [
+        PIXEL,
+        SHELL,
+        *(p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*"))),
+    ]:
         if path.suffix not in (".css", ".html", ".js"):
             continue
-        defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith("settings."):
+        defined = set(PIXEL_LIGHT if path in (PIXEL, SHELL) else LIGHT)
+        if path.name.startswith(("settings.", "mobile.", "history.", "menu.")):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -139,8 +144,10 @@ def test_fallback_variables_exist():
             SRC / "ankimon_items_web" / "settings.css",
             {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
         ),
+        (SHELL, set()),
+        (SRC / "ankimon_mobile_web" / "mobile.css", set()),
     ],
-    ids=["pixel-ui.css", "settings.css"],
+    ids=["pixel-ui.css", "settings.css", "pixel-shell.css", "mobile.css"],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""
@@ -193,6 +200,6 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
-    # The cursor and a switch that is off are shapes, not text.
-    for name in ("cursor", "switch-off"):
+    # The cursor, a switch that is off and health bars are shapes, not text.
+    for name in ("cursor", "switch-off", "hp", "hp-half"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

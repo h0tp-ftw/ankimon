@@ -7,6 +7,8 @@ Catch. It checks the replay-commit protocol end to end:
 * the click commits the battle once (a second click while saving does not),
   with its XP and its Psyshield Bash uses (Stantler -> Wyrdeer), and the page
   shows the result and the Next button;
+* the reviews left on the page match the queue after every battle, and after
+  pausing and resuming, although one battle can use several rounds of reviews;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
 * a battle resolved behind the page's back is refused as stale: nothing is
@@ -184,13 +186,16 @@ def main() -> int:
             """Click OK on every notification the page raised; their text."""
             return js(
                 """(() => {
-                    const alerts = Array.from(document.querySelectorAll('.modal-overlay'))
-                        .filter(overlay => overlay.textContent.includes('Notification'));
+                    const alerts = Array.from(document.querySelectorAll('dialog[data-kind="alert"]'));
                     const text = alerts.map(overlay => overlay.textContent).join(' | ');
                     alerts.forEach(overlay => overlay.querySelector('.modal-foot button').click());
                     return text;
                 })()"""
             )
+
+        def reviews_left():
+            label = js("document.getElementById('replay-battle-counter').textContent")
+            return int("".join(filter(str.isdigit, label)))
 
         def next_battle():
             if db.get_pending_mobile_count() == 0:
@@ -221,6 +226,7 @@ def main() -> int:
                 after,
             )
             assert after["history"] == before["history"] + 1
+            assert reviews_left() == after["pending"], (reviews_left(), after)
             # The live main shows the committed count once the commit lands.
             assert services.main_pokemon.evo_condition == after["uses"], (
                 services.main_pokemon.evo_condition
@@ -245,6 +251,19 @@ def main() -> int:
         counted = check_committed(before, outcome)
         print(
             f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history"
+        )
+
+        # A pause saves nothing more, and the next replay starts from the queue.
+        paused = saved()
+        if not paused["pending"]:
+            queue(4)
+            paused = saved()
+        js("pauseReplay(); true")
+        start_replay()
+        assert saved() == paused, (paused, saved())
+        assert reviews_left() == paused["pending"], (reviews_left(), paused)
+        print(
+            f"PASS: a resumed replay starts from the {paused['pending']} reviews left"
         )
 
         # 2. A real worker thread: the reply arrives first, the result later.

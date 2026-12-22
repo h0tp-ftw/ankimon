@@ -27,8 +27,9 @@
     </style>
     <link rel="stylesheet" href="shop.css?v=20261222">
     <link rel="stylesheet" href="theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.2">
-    <link rel="stylesheet" href="settings.css?v=20261222.2">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.3">
+    <link rel="stylesheet" href="../web/pixel-shell.css?v=20261222">
+    <link rel="stylesheet" href="settings.css?v=20261222.3">
     <link rel="stylesheet" href="nav-switcher.css?v=20261222">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -109,7 +110,7 @@
 
         <main class="main-content">
             <header class="top-bar">
-                <h2 id="section-title"></h2>
+                <h2 id="section-title" class="page-title"></h2>
                 <select id="section-select" aria-label="Settings section"></select>
                 <div class="search-container px-field">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -133,7 +134,7 @@
                 <div id="settings-empty" class="shop-empty hidden" role="status">No settings match your search.</div>
             </div>
 
-            <div id="setting-help" class="px-box px-dialogue hidden" role="status" aria-atomic="true">
+            <div id="setting-help" class="page-help px-box px-dialogue hidden" role="status" aria-atomic="true">
                 <img class="icon-item-sprite" alt="">
                 <div>
                     <p id="help-text"></p>

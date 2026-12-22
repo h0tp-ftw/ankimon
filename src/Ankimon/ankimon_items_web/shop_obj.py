@@ -492,7 +492,11 @@ class MobileBridge(QObject):
             # Read settings for cards_per_round
             from ..functions import mobile_sync, mobile_undo
 
-            handoff = {"undo": mobile_undo.latest(db)}
+            # The page ends a replay that was left open on another save.
+            handoff = {
+                "undo": mobile_undo.latest(db),
+                "save": str(hash(db.identity_token())),
+            }
             try:
                 permission = mobile_sync.mobile_permission(db)
                 handoff["paired"] = permission.scan is not None

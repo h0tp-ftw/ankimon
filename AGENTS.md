@@ -31,7 +31,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
   gui_classes/            # More UI classes (pokemon details, team view, etc.)
   classes/                # Additional domain classes
-  web/                    # Shared web assets; pixel-ui.css is the UI design system
+  web/                    # Shared web assets; pixel-ui.css is the UI design system, pixel-shell.css its frame
   webshell/               # Reusable web-shell host (WebShellHost) + live-update bridge
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
   ankimon_profile_web/    # Profile web-shell screen
@@ -107,7 +107,8 @@ throwaway ones. Read [`docs/design-system.md`](docs/design-system.md) before you
 markup or styles, and open `docs/design-system/index.html` to see every part.
 
 - Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
-  its `px-*` parts and color variables. A page's own stylesheet does layout only.
+  its `px-*` parts and color variables. A page's own stylesheet does layout only. Screens
+  in the web shell also link `pixel-shell.css` for the sidebar, title row and dialogue box.
 - Rows have no boxes or dividing lines. The gold pixel cursor marks the current row, and
   the dialogue box explains it.
 - Corners are stepped, never rounded (`border-radius: 0`). Lines are 2px and drawn inside.
