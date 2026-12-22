@@ -46,7 +46,11 @@ def test_update_state_read_write(tmp_path):
     """Test saving and reading the update state to update_state.json."""
     state_file = tmp_path / "update_state.json"
 
-    with patch.object(update_manager, "get_update_state_path", return_value=state_file):
+    with (
+        patch.object(update_manager, "get_update_state_path", return_value=state_file),
+        # Without a date to save, it asks GitHub for one.
+        patch.object(update_manager, "_api_get", return_value=None),
+    ):
         # When file doesn't exist, read_update_state should return None
         assert update_manager.read_update_state() is None
 
@@ -235,7 +239,8 @@ def test_check_branch_update_bg_op(
     assert res_sha == "remote_sha_456"
     assert res_commits == [{"sha": "7890123", "message": "Commit message"}]
     mock_fetch_sha.assert_called_once_with("BRRRR_Experimental")
-    mock_fetch_commits.assert_called_once_with("BRRRR_Experimental", "local_sha_123")
+    # Two commits have one fixed answer. A branch name would be asked for again.
+    mock_fetch_commits.assert_called_once_with("remote_sha_456", "local_sha_123")
 
 
 @patch("Ankimon.changelog.run_query")
@@ -313,7 +318,7 @@ def test_check_branch_update_null_commit_sha(
 
     assert res_sha == "remote_sha_456"
     assert res_commits == []
-    mock_fetch_commits.assert_called_once_with("BRRRR_Experimental", None)
+    mock_fetch_commits.assert_called_once_with("remote_sha_456", None)
 
 
 @patch("Ankimon.pyobj.update_manager._api_get")
@@ -387,6 +392,18 @@ def test_schedule_branch_update_check_uses_profile_open_hook(mock_check):
         registered[0]()
         mock_check.assert_not_called()
         sprite_check.assert_called_once_with(parent=changelog.mw, silent=True)
+
+        # "Allow Background Checks" is off: neither check may contact GitHub.
+        sprite_check.reset_mock()
+        registered.clear()
+        with patch.object(
+            changelog.gui_hooks.profile_did_open,
+            "append",
+            side_effect=registered.append,
+        ):
+            changelog.schedule_branch_update_check(True, False)
+        registered[0]()
+        sprite_check.assert_not_called()
 
 
 # --- check_for_update: channel dispatch (F: user-selectable update channel) ---
