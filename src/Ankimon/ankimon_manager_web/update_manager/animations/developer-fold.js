@@ -1,5 +1,5 @@
-/* Developer: the To install panel is a sheet of origami paper, pink underneath like the
-   Dubious Disc. Kartana, itself made of paper, folds it into a crane. Every fold is a real one:
+/* Developer: the To install panel is a sheet of origami paper, purple underneath like
+   the Toxic Orb. Kartana, itself made of paper, folds it into a crane. Every fold is a real one:
    what is beyond the crease is mirrored over it. An install makes 16 of the 17 folds. */
 (() => {
 	const FOLDS = 16;
@@ -110,7 +110,7 @@
 		};
 		for (let n = 0; n < 80; n += 1) {
 			const [i, j] = [floor(n / 2) % 8, floor(n / 16)];
-			shape([n % 2 ? point(i + 1, j + 1) : point(i, j), point(i + 1, j), point(i, j + 1)], open < 1 && ink(hash(n + 5) > 0.05 + open * 0.85 ? 'type-fairy' : 'bg-card'),
+			shape([n % 2 ? point(i + 1, j + 1) : point(i, j), point(i + 1, j), point(i, j + 1)], open < 1 && ink(hash(n + 5) > 0.05 + open * 0.85 ? 'type-poison' : 'bg-card'),
 				(hash(n) - 0.6) * strength * (open < 1 ? 0.7 - open * 0.4 : 0.2), 0);
 		}
 	}
@@ -136,7 +136,7 @@
 		const place = (points) => points.map(([px, py]) => [x + 72 + px * c - py * n + sway * (py * c + 37) / 37, y - 23 + px * n + py * c]);
 		shape(place(box(-29, -37, 58, half ? 37 : 74)), 'white', 0, 0.6);
 		[box(-29, -37, 29, 37), box(0, 0, 29, 37)].slice(0, half ? 1 : 2).forEach((part) => shape(place(part), null, -0.08, 0.2));
-		s.plan.states[FOLDS + 1].forEach(({ points, tone }) => shape(place(points.map((p) => [p[0] * 19 / s.plan.d, p[1] * 19 / s.plan.d - 5])), ink('type-fairy'), tone, 0.6));
+		s.plan.states[FOLDS + 1].forEach(({ points, tone }) => shape(place(points.map((p) => [p[0] * 19 / s.plan.d, p[1] * 19 / s.plan.d - 5])), ink('type-poison'), tone, 0.6));
 		if (!half) [14, 20, 6].forEach((to, i) => line(place([[-22, 20 + i * 5], [to, 20 + i * 5]]), 'black', 0.6));
 	}
 	// Its time is up when the install is complete.
@@ -185,7 +185,7 @@
 		const layers = !part ? states[k] : steps[k] ? fold(states[k], steps[k], cos(PI * part)) : [{ points: opened, back: true, tone: 0 }];
 		// Until the paper leaves its place, the bottom layer is the panel itself: what is left of it.
 		s.offer.style.clipPath = folds > 7 ? 'inset(50%)' : `path("${rows(layers[0].points).map(([x, y, w2]) => `M${x * CELL} ${y * CELL}h${w2 * CELL}v${CELL}h${-w2 * CELL}z`).join('')}")`;
-		layers.slice(folds > 7 ? 0 : 1).forEach((layer) => shape(layer.points.map((p) => add(p, by)), ink(layer.part || layer.back ? 'type-fairy' : 'bg-card'), layer.tone));
+		layers.slice(folds > 7 ? 0 : 1).forEach((layer) => shape(layer.points.map((p) => add(p, by)), ink(layer.part || layer.back ? 'type-poison' : 'bg-card'), layer.tone));
 		if (!part && steps[k]) ruler(steps[k], by, drop);
 		if (folds > 2) cursor(layers, by);  // The third fold takes the row with it.
 	}
@@ -202,7 +202,7 @@
 			const [x, y, w, h] = s.phase === 'done' ? s.own : [0, 0, s.plan.w, s.plan.h];
 			const [back, right, corner, left] = box(x + w - 9, y + h - 9, 9, 9);
 			shape([left, right, corner], ink('bg-dark'), 0, 0);
-			shape([left, right, back], ink('type-fairy'));
+			shape([left, right, back], ink('type-poison'));
 		},
 
 		work(t) {
@@ -245,7 +245,7 @@
 			if (t > 42) crumple(open, [x + w / 2, y + h / 2], 9 * zoom, s.own, 0, strength);
 			if (t > 49) creases(FOLDS, s.own, strength);
 			const roll = (t - 49) * s.plan.h / 8;  // The next sheet rolls down.
-			if (t > 49 && t < 58) [[6, 0, 0.45], [3, -0.2, 0]].forEach(([size, tone, edge]) => shape(box(-1, roll - size, s.plan.w + 2, size), ink('type-fairy'), tone, edge));
+			if (t > 49 && t < 58) [[6, 0, 0.45], [3, -0.2, 0]].forEach(([size, tone, edge]) => shape(box(-1, roll - size, s.plan.w + 2, size), ink('type-poison'), tone, edge));
 			return t > 70;
 		},
 
