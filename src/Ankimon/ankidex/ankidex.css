@@ -196,10 +196,10 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .dex-tile .marks .fossil { color: var(--text-muted); }
 .dex-tile .marks .locked { color: var(--text-hint, #7e8b9c); }
 
-/* The full-color sprite already says that it's caught, and the chains that it's
-   locked. Without sprites, a ball or a lock says it instead. Screen readers get the
+/* The picture already says it: in full color it's caught, and there are chains or rock
+   around the others. Without sprites, a mark says it instead. Screen readers get the
    word either way. */
-body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked) { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
+body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked, .marks .fossil) { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
 .dex-tile .picture { grid-area: picture; height: 96px; }
 .dex-tile .name { position: relative; z-index: 1; grid-area: name;  /* In front of a tall sprite */ font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; color: var(--text-bright); }
 .dex-tile .types { grid-area: types; justify-content: center; align-self: end; }

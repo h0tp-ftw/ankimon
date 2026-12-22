@@ -89,7 +89,7 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
   catch others first, it only comes from events, or it isn't in the game yet. Without
   sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
   turned off in Settings. The list doesn't, because the player can turn it on.
-- A fossil is pressed into rock. Its **Catch** tab shows the item that brings it back
+- A fossil is pressed into rock, or has a small shell without sprites. Its **Catch** tab shows the item that brings it back
   and how many the player has. Opening one plays a different animation every day, in the
   order of `FOSSIL_SCENES` in `seals.js`. A new day goes on from the last one that the
   player saw, so days away skip nothing.
