@@ -1,5 +1,6 @@
 """Rotation of the rolling startup backups in user_files/backups (#1124)."""
 
+import errno
 import importlib.util
 import os
 import stat
@@ -13,6 +14,7 @@ import pytest
 from Ankimon import save_import
 
 _SOURCE = Path(__file__).parent.parent / "src/Ankimon/pyobj/backup_files.py"
+_REAL_IS_LOCK_ERROR = save_import._is_file_lock_error
 
 
 @pytest.fixture
@@ -38,11 +40,12 @@ def backups(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(save_import, "_FILE_LOCK_RETRY_DELAYS", (0, 0))
     # Retries are Windows-only; let the simulated refusals below use them anywhere.
-    monkeypatch.setattr(
-        save_import,
-        "_is_file_lock_error",
-        lambda error: isinstance(error, PermissionError),
-    )
+    for target in (save_import, module):
+        monkeypatch.setattr(
+            target,
+            "_is_file_lock_error",
+            lambda error: isinstance(error, PermissionError),
+        )
 
     def add(*numbers):
         for number in numbers:
@@ -146,10 +149,54 @@ def test_file_open_in_another_program_does_not_break_startup(backups):
     assert backups.contents() == ROTATED
 
 
-def test_other_errors_are_still_reported(backups, monkeypatch):
-    def broken(folder_path):
-        raise RuntimeError("disk full")
+def test_failed_copy_is_reported_and_leaves_no_partial_backup(backups, monkeypatch):
+    backups.add(1, 2, 3)
 
-    monkeypatch.setattr(backups.module, "create_backup_folder", broken)
-    with pytest.raises(RuntimeError, match="disk full"):
+    def disk_full(source, destination):
+        (Path(destination) / Path(source).name).write_text("half")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backups.module.shutil, "copy", disk_full)
+        with pytest.raises(OSError, match="No space left"):
+            backups.module.run_backup()
+    assert backups.contents() == {"backup_2": "old 1", "backup_3": "old 2"}
+
+    # No half-made backup_1 claims to be recent, so the next startup tries again.
+    backups.module.run_backup()
+    assert backups.contents() == ROTATED
+
+
+def test_leftover_partial_backup_is_replaced(backups):
+    backups.add(1)
+    partial = backups.root / "backup_1.partial"
+    partial.mkdir()
+    (partial / "stale.db").write_text("cut off by a crash")
+    backups.module.run_backup()
+    assert backups.contents() == {"backup_1": "current", "backup_2": "old 1"}
+    assert not (backups.root / "backup_1" / "stale.db").exists()
+
+
+def test_rotation_errors_other_than_locks_are_reported(backups, monkeypatch):
+    backups.add(1, 2, 3)
+
+    def broken(path, **kwargs):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(backups.module.shutil, "rmtree", broken)
+    with pytest.raises(OSError, match="Input/output error"):
+        backups.module.run_backup()
+    assert backups.logged == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows locks are logged instead")
+def test_permission_problem_outside_windows_is_reported(backups, monkeypatch):
+    backups.add(1, 2, 3)
+    monkeypatch.setattr(backups.module, "_is_file_lock_error", _REAL_IS_LOCK_ERROR)
+
+    def refuse(path, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(backups.module.shutil, "rmtree", refuse)
+    with pytest.raises(PermissionError):
         backups.module.run_backup()
