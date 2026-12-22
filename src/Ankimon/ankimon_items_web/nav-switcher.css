@@ -33,7 +33,7 @@
                        6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
 }
 .nav-trigger[aria-expanded="true"] .nav-chevron { transform: scaleY(-1); }
-.nav-trigger[aria-expanded="true"] .px-alert { display: none; }  /* The place shows it now. */
+.nav-trigger[aria-expanded="true"] .px-alert { visibility: hidden; }  /* The place shows it now. */
 
 /* Page content goes up to z-index 100, and toasts and modals start at 500. The
    menu starts left of the window, so that the light on the current place comes
@@ -50,7 +50,7 @@
     padding-left: 48px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
+    scrollbar-width: thin;
 }
 .nav-menu.hidden { display: none; }
 .nav-menu-item.nav-menu-item { flex: 0 1 50px; min-height: 36px; font-size: 1.06rem; font-weight: 500; }

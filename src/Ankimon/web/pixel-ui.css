@@ -313,8 +313,9 @@
 }
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
-/* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-name:focus-visible::before, .px-nav:is(:focus-visible, .current)::before {
+/* The pixel cursor. It hangs in the gutter so that names line up with titles. In a
+   row only `current` shows it, or the focus would leave a second one behind. */
+.current .px-name::before, .px-name:not(.px-row *):focus-visible::before, .px-nav:is(:focus-visible, .current)::before {
     content: "";
     position: absolute;
     left: -20px;

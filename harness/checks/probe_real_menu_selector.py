@@ -231,7 +231,12 @@ def main() -> int:
         window.resize(*SIZES[0])
         wait(lambda: js("innerWidth") == SIZES[0][0], "resize back")
 
-        # A click on the faded page closes, and so does the current place.
+        # A click on the faded page closes, and so does the current place. The fade
+        # covers the page, so the click can't press anything on it.
+        assert js("""
+            document.elementFromPoint(innerWidth - 20, innerHeight - 20)
+                === document.getElementById('nav-menu')
+        """), (screen, "the fade does not cover the page")
         click(SIZES[0][0] - 20, SIZES[0][1] - 20)
         expect("a click on the faded page closes", open=False, focus="title")
         open_menu()
@@ -311,6 +316,27 @@ def main() -> int:
     press(Qt.Key.Key_Down)
     wait(lambda: js("Boolean(document.querySelector('.setting-row.current'))"), "rows")
     assert not js(STATE)["open"]
+
+    # The rows of Settings keep one cursor when the mouse takes over from the keys.
+    js("document.querySelector('.setting-row.current .px-name').focus()")
+    press(Qt.Key.Key_Down)
+    point = QPoint(
+        *js("""
+        (() => {
+            const rows = [...document.querySelectorAll('.setting-row:not(.current)')]
+                .filter(row => row.getClientRects().length);
+            const box = rows.at(-1).getBoundingClientRect();
+            return [Math.round(box.left + 300), Math.round(box.top + box.height / 2)];
+        })()
+        """)
+    )
+    QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
+    QTest.qWait(100)
+    cursors = js("""
+        [...document.querySelectorAll('#settings-content .px-name')]
+            .filter(name => getComputedStyle(name, '::before').content !== 'none').length
+    """)
+    assert cursors == 1, f"Settings shows {cursors} cursors"
 
     # Leaving Backup Manager cancels its confirmation.
     open_screen("backup_manager")
