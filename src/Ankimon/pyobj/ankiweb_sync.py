@@ -505,21 +505,18 @@ class SaveSync:
             game = "developer save" if store.target.name == "ankimonDEV.db" else "game"
             index = ui.choose_sync(
                 "Set up AnkiSync",
-                "Play one Ankimon game on all your computers. "
-                "Anki’s own sync carries it between them.",
+                "Play one Ankimon game on all your computers.",
                 [f"Share this {game}", "Join a shared game"],
                 step="setup",
                 help=[
-                    "Get six words to type on your other computer. "
                     "This game becomes the shared one.",
-                    "Type the six words from your other computer. "
                     "You compare both games before anything changes.",
                 ],
-                note="Once paired, Anki loads newer progress when it starts. You can "
-                "turn that off here later. Any device that syncs media on your Anki "
-                "account can read your progress, trainer and Pokémon names, battle "
-                "history and review IDs. Passwords and device settings stay here. "
-                "Pairing adds one random value to your collection settings.",
+                notes=[
+                    "Newer progress loads when Anki starts. You can turn this off.",
+                    "Devices that sync your media can read your game and review IDs.",
+                    "Passwords and device settings stay here.",
+                ],
             )
             if index == 0:
                 self._show_code(store, store.new_code(), create=True)

@@ -28,7 +28,14 @@
         img.onerror = () => img.remove();
         return img;
     };
-    const pokemon = save => picture(save.main_sprite || '../addon_files/pokeball.png', save.main_sprite ? 'pokemon' : '');
+    // Sprites have uneven empty edges. main_box is the visible part (x, y, width and height, from
+    // 0 to 1), so that the Pokémon itself is centered and a very large one still fits.
+    const pokemon = save => {
+        const img = picture(save.main_sprite || '../addon_files/pokeball.png', save.main_sprite ? 'pokemon' : '');
+        const [x, y, w, h] = save.main_box || [0, 0, 1, 1];
+        if (save.main_box) img.style.transform = `scale(${Math.min(1, 0.84 / h, 1 / w)}) translate(${(0.5 - x - w / 2) * 100}%, ${(0.5 - y - h / 2) * 100}%)`;
+        return img;
+    };
     const mainText = save => save.main ? `${save.main} Lv ${save.main_level}` : 'None';
     const number = value => Number(value || 0).toLocaleString('en-US');
     const money = value => '¥' + number(value);
@@ -95,18 +102,36 @@
 
     /* ---- The two computers and their cable ---- */
 
-    const computer = (side, { name, note, save, screen, now, empty }) => {
-        const view = el('div', 'link-screen px-notch');
-        if (save) view.append(pokemon(save), el('span', '', save.main ? `Lv ${save.main_level}` : ''));
-        else if (screen) view.append(el('b', '', screen));
-        else if (!empty) view.append(picture('../addon_files/pokeball.png'));
-        const end = el('div', `link-end ${side}`, view, el('i', 'link-stand'), el('div', 'link-label', el('p', 'link-name', name), el('p', 'link-note', note || '')));
+    // A computer in art pixels, 34 wide. `extra` makes it taller, so that a Pokémon fits on its screen.
+    const drawing = (extra, glyph) => {
+        const svg = (tag, attributes) => {
+            const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+            for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+            return node;
+        };
+        const art = svg('svg', { viewBox: `0 0 34 ${29 + extra}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
+        for (const [ink, d] of [
+            ['frame', `M2 0h30v1h1v1h1v${21 + extra}h-1v1h-1v1H20v2h5v2H9v-2h5v-2H2v-1H1v-1H0V2h1V1h1z`],
+            ['case', `M2 1h30v1h1v${21 + extra}h-1v1H2v-1H1V2h1zM15 ${25 + extra}h4v2h-4z`],
+            ['bezel', `M3 3h28v${18 + extra}H3z`],
+            ['face', `M4 4h26v${16 + extra}H4z`],
+            ['light', `M28 ${22 + extra}h2v1h-2z`],
+            ['light', { on: 'M7 7h2v2H7zM11 7h13v2H11zM11 11h9v2h-9zM11 15h11v2H11z', off: `M12 ${11 + extra / 2 | 0}h10v2H12z` }[glyph] || ''],
+        ]) art.append(svg('path', { class: `ink-${ink}`, d }));
+        return art;
+    };
+
+    const computer = (side, { name, note, save, screen, now, empty }, size) => {
+        const view = el('div', 'link-screen', drawing(size === 'save' ? 5 : 0, save || screen ? '' : empty ? 'off' : 'on'));
+        if (save) view.append(el('div', 'link-face', pokemon(save), el('span', '', save.main ? `Lv ${save.main_level}` : '')));
+        else if (screen) view.append(el('div', 'link-face', el('b', '', screen)));
+        const end = el('div', `link-end ${side}`, view, el('div', 'link-label', el('p', 'link-name', name), el('p', 'link-note', note || '')));
         end.classList.toggle('now', !!now);
         end.classList.toggle('empty', !!empty);
         return end;
     };
 
-    const cable = ({ stops, at, state = '', flow = '', plate = 'Anki' }) => {
+    const cable = ({ stops, at, state = '', flow = '', plate = '' }) => {
         const cord = el('div', 'link-cable');
         if (stops) {
             cord.classList.add('trip-line');
@@ -122,7 +147,9 @@
         if (state) cord.classList.add(state);
         if (flow) cord.classList.add('flow', flow);
         const arrows = () => el('div', 'link-arrows', el('i'), el('i'), el('i'));
-        cord.append(arrows(), el('strong', 'link-plate px-notch', plate), arrows());
+        // A Poké Ball stands for the game on the cable. Without pictures, the word does.
+        const middle = plate ? el('strong', 'link-plate px-notch', plate) : el('strong', 'link-ball', picture('../addon_files/pokeball.png'), el('span', 'link-plate px-notch', 'Anki'));
+        cord.append(...(flow ? [arrows(), middle, arrows()] : [middle]));
         return cord;
     };
 
@@ -139,7 +166,7 @@
             }
         }
         link.className = `link ${size} ${line.state || ''}`;
-        link.replaceChildren(cable(line), computer('here', { name: 'This computer', ...here }), computer('there', { name: 'Other computer', ...there }));
+        link.replaceChildren(cable(line), computer('here', { name: 'This computer', ...here }, size), computer('there', { name: 'Other computer', ...there }, size));
         link.classList.toggle('plain', !here.note && !there.note);
         document.body.dataset.size = size;
     };
@@ -258,13 +285,14 @@
     const screens = {
         setup() {
             const preview = [SHARE, JOIN];
-            // The privacy note stays below every sentence, so it can't be missed before a choice.
-            rest = () => { drawLink('trip', {}, {}, { state: 'loose' }); say(step.message, step.note, { icon: 'up-grade' }); };
+            // The privacy notes stay below every sentence, so they can't be missed before a choice.
+            const notes = () => step.notes.map(text => el('span', 'point', text));
+            rest = () => { drawLink('trip', {}, {}, { state: 'loose' }); say(step.message, notes(), { icon: 'up-grade' }); };
             content.append(...step.options.map((name, index) => {
                 const line = row(index, name, opens(['Get six words', 'Type six words'][index]));
                 // Show the trip that this choice starts. Nothing is lit, because nothing has begun.
                 line.explain = () => {
-                    say(step.help[index], step.note, { icon: ['destiny-knot', 'up-grade'][index] });
+                    say(step.help[index], notes(), { icon: ['destiny-knot', 'up-grade'][index] });
                     drawLink('trip', {}, {}, { stops: preview[index], at: -1 });
                 };
                 return line;
@@ -335,7 +363,7 @@
         },
 
         menu() {
-            drawLink('trip', {}, {}, { flow: step.automatic ? 'load' : '', plate: 'Anki' });
+            drawLink('trip', {}, {}, { flow: step.automatic ? 'load' : '' });
             content.append(...step.options.map((name, index) => {
                 let control = opens(), help = step.help[index];
                 if (index === 3) {
@@ -371,7 +399,7 @@
         notice() {
             const danger = step.tone === 'danger';
             if (step.save) oneSave(step.save, -1);
-            else drawLink('scene', {}, {}, { state: danger ? 'cut' : '', plate: danger ? 'Stopped' : 'Anki' });
+            else drawLink('scene', {}, {}, { state: danger ? 'cut' : '', plate: danger ? 'Stopped' : '' });
             if (danger) link.classList.add('calm');
             say(step.message, step.detail, { icon: danger ? 'red-card' : 'up-grade' });
         },

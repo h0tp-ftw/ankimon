@@ -22,21 +22,41 @@ from .pyobj.moveset_dialog import MovesetDialog
 from .pyobj.error_handler import show_warning_with_traceback
 
 
+def _visible_box(path):
+    """The part of a sprite that isn't empty, as x, y, width, height from 0 to 1."""
+    from aqt.qt import QBitmap, QImage, QRegion
+
+    image = QImage(str(path))
+    box = QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect()
+    if image.isNull() or box.isEmpty():
+        return None
+    width, height = image.width(), image.height()
+    return [
+        box.x() / width,
+        box.y() / height,
+        box.width() / width,
+        box.height() / height,
+    ]
+
+
 def _save_for_page(save):
     """Replace the active Pokémon of a save summary with what the page shows."""
     from .ankimon_profile_web.profile_data import _local_species_name
     from .functions.sprite_functions import get_relative_sprite_path
+    from .resources import user_path
 
     main = save["main"]
     if not main:
         return {**save, "main": "", "main_level": 0, "main_sprite": ""}
+    sprite = get_relative_sprite_path(
+        main["id"], main["shiny"], main["gender"], main["name"]
+    )
     return {
         **save,
         "main": _local_species_name(main["name"], main["id"]),
         "main_level": main["level"],
-        "main_sprite": get_relative_sprite_path(
-            main["id"], main["shiny"], main["gender"], main["name"]
-        ),
+        "main_sprite": sprite,
+        "main_box": _visible_box(user_path / sprite.split("user_files/", 1)[1]),
     }
 
 

@@ -231,11 +231,11 @@ def main(folder=None):
             ["Share this game", "Join a shared game"],
             step="setup",
             help=["Get six words.", "Type six words."],
-            note="Any device can read your progress.",
+            notes=["Newer progress loads.", "Devices can read your game."],
         )
 
     def share(popup):
-        assert popup.has("Any device can read your progress."), "No privacy note"
+        assert popup.has("Devices can read your game."), "No privacy note"
         popup.click("Join a shared game")
 
     assert during(share, setup) == 1
@@ -447,13 +447,23 @@ def banner(session, folder):
         warning.leaveEvent(None)
         assert not warning.text.isVisible()
 
+    # Electricity runs along the cables, rests, and stops with the banner.
+    window.resize(850, 320)
+    app.processEvents()
+    seen = set()
+    assert _wait_until(lambda: seen.add(warning._frame) or len(seen) > 6), seen
+    looks = []
+    for warning._frame in (6, 20):  # On its way, and at rest.
+        looks.append(warning.grab().toImage())
+    assert looks[0] != looks[1], "The electricity isn't drawn"
+
     QTest.mouseClick(warning, Qt.MouseButton.LeftButton)
     sync.scan.assert_called_once_with(manual=True)
     assert warning.focusPolicy() == Qt.FocusPolicy.NoFocus
     assert window.focusWidget() is card, "The banner took the keyboard"
 
     reviewer.reviewer_reset_life_bar_inject()
-    assert warning.isHidden()
+    assert warning.isHidden() and not warning._clock.isActive()
     reviewer.refresh_sync_warning()
     sync.out_of_sync_targets.clear()
     reviewer.refresh_sync_warning()

@@ -51,8 +51,11 @@ shows what it gets. Closing it always means Cancel.
   so a double click can't confirm the next question.
 - The OUT OF SYNC banner in the reviewer (`pyobj/sync_warning.py`) is a Qt widget,
   because it must show with the HUD turned off. It is drawn from small pixel
-  pictures in that file. It moves for three seconds, never takes the keyboard
-  from the card, and drops its tape and computers when the window is narrow.
+  pictures in that file. Electricity runs along the cables every few seconds,
+  unless motion is turned off in Anki. The banner never takes the keyboard from
+  the card, and drops its computers when the window is very narrow.
+
+![Electricity runs along both cables into the gap](screenshots/ankisync/out-of-sync.gif)
 
 `python -m harness.checks.probe_real_ankisync` answers every step in a real
 browser and checks the banner. Add a folder name to save pictures.

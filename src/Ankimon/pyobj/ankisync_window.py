@@ -21,7 +21,7 @@ from ..services import services
 from ..sync_code import check_pairing_code
 
 PAGE = addon_dir / "ankisync_web" / "ankisync.html"
-SIZE = (840, 590)
+SIZE = (840, 640)
 COMPACT = (560, 300)  # A question without the picture of the two computers
 
 
