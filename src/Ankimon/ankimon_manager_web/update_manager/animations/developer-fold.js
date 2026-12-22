@@ -292,13 +292,14 @@
 		const [owned, offer] = [...main.querySelectorAll('.pair .side')].filter((side) => side.offsetWidth);
 		const [frame, own, panel, button] = [main, owned, offer, main.querySelector('#github-link')].map((element) => element.getBoundingClientRect());
 		const [left, top, w, h] = [round(panel.left), round(panel.top), round(panel.width / CELL), round(panel.height / CELL)];
-		const key = [left, w, h, frame.width, offer.getAttribute('aria-labelledby')].join();
+		const down = top - round(frame.top) + scroller.scrollTop;  // The header gets lower in a low window.
+		const key = [left, down, w, h, frame.width, offer.getAttribute('aria-labelledby')].join();
 		if (s.key === key) return false;
 		if (s.offer) s.offer.style.clipPath = '';  // The page can still show the other view's panel at first.
 		const size = own.bottom <= top ? 1 : 2;
 		const margin = max(0, w * CELL / size - 145) / 2;
 		Object.assign(s, {
-			key, offer, size, width: frame.width, plan: plan(w, h), origin: [left - round(frame.left), top - round(frame.top) + scroller.scrollTop],
+			key, offer, size, width: frame.width, plan: plan(w, h), origin: [left - round(frame.left), down],
 			own: [own.left - left, own.top - top, own.width, own.height].map((v) => round(v / CELL)),
 			desk: [round((margin + 25) * size / CELL), round(h / 2)], floor: [margin + 43, h * CELL / size],
 			perch: size === 1 ? [w * CELL - max(106, h + 45), 2] : [(button.left - left) / 2 - 105, 9], wall: size === 1 ? [w - 40, -14] : [(own.right - left) / 4, 24],
@@ -330,7 +331,7 @@
 		if (!s.plain) s.picture.src = '../../user_files/sprites/front_default/798.png';
 		s.watchers = [new MutationObserver(tick), new ResizeObserver(resize), new MutationObserver(() => draw())];
 		s.watchers[0].observe(popup, { attributeFilter: ['class'] });
-		s.watchers[1].observe(main.querySelector('.pair'));
+		[main, main.querySelector('.pair')].forEach((part) => s.watchers[1].observe(part));
 		s.watchers[2].observe(main.querySelector('#source-type-row'), { attributeFilter: ['class'] });  // The cursor
 		scroller.addEventListener('scroll', measure, { passive: true });
 	}

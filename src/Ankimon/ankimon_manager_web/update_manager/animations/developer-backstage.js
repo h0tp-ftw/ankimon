@@ -203,7 +203,7 @@
 				yield;
 			}
 		}
-		pose('high');
+		if (set.crew) pose('high');  // Nobody came if every nail was in already.
 	}
 
 	function* finish() {
@@ -258,7 +258,7 @@
 	function look() {
 		if (!set?.ending || !popup.classList.contains('hidden')) return;
 		seen.disconnect();
-		if (set.back) run(set.ending(), 46); else settle();
+		if (set.back && set.ending !== settle) run(set.ending(), 46); else settle();
 	}
 
 	// How it stays: with a sign up, or with Timburr looking over the lower edge if there is room

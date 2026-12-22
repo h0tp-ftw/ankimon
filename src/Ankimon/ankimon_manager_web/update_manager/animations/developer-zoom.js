@@ -199,7 +199,7 @@
 		if (!ending) [6, W - 14].forEach((x) => [6, H - 14].forEach((y) => [[8, -0.35], [4, 0]].forEach(([size, shade]) => rect(page, x, y, size, size, 'type-steel', shade))));
 		// A tab that the player points at shows through, and so does the focus.
 		aside = false;
-		if (!real && navigator.userActivation?.hasBeenActive !== false) app.querySelectorAll(':is(.px-nav, .px-tab):hover, :focus-visible').forEach((control) => {
+		if (!real && navigator.userActivation?.hasBeenActive !== false) app.querySelectorAll(':is(.px-nav, .px-tab, #section-select):hover, :focus-visible').forEach((control) => {
 			const at = control.getBoundingClientRect();
 			aside ||= at.bottom > H - 125;
 			pen.clearRect(...pixels({ x: at.x, y: at.y, s: 1 }, -8, -6, at.width + 16, at.height + 12));
