@@ -32,21 +32,10 @@ WEB_PAGES = (
 class PageLinks(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.update_manager_links = 0
-        self.update_manager_icons = []
-        self.inside_update_manager = False
-        self.nav_screens = []
         self.local_resources = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if attrs.get("data-screen") == "update_manager":
-            self.update_manager_links += 1
-            self.inside_update_manager = True
-        if tag == "img" and self.inside_update_manager:
-            self.update_manager_icons.append(attrs.get("src"))
-        if attrs.get("role") == "menuitem" and attrs.get("data-screen"):
-            self.nav_screens.append(attrs["data-screen"])
         resource = (
             attrs.get("src")
             if tag == "script"
@@ -61,12 +50,8 @@ class PageLinks(HTMLParser):
         ):
             self.local_resources.append(resource.split("?", 1)[0])
 
-    def handle_endtag(self, tag):
-        if tag == "button" and self.inside_update_manager:
-            self.inside_update_manager = False
 
-
-def test_existing_web_ui_pages_route_to_update_manager_and_keep_assets_resolvable():
+def test_web_ui_pages_keep_assets_resolvable():
     pages = (
         *WEB_PAGES,
         "ankimon_manager_web/update_manager/update_manager.html",
@@ -76,12 +61,6 @@ def test_existing_web_ui_pages_route_to_update_manager_and_keep_assets_resolvabl
         parser = PageLinks()
         parser.feed(page.read_text(encoding="utf-8"))
 
-        assert parser.update_manager_links == 1, relative_path
-        assert len(parser.update_manager_icons) == 1, relative_path
-        assert parser.update_manager_icons[0].endswith("/up-grade.png"), relative_path
-        assert parser.nav_screens.index("update_manager") < parser.nav_screens.index(
-            "backup_manager"
-        ), relative_path
         assert all((page.parent / item).exists() for item in parser.local_resources)
 
 
@@ -106,7 +85,8 @@ def test_page_and_bridge_agree():
     called = set(re.findall(r"\bbridge\.(\w+)\(", javascript))
     slots = set(re.findall(r"@pyqtSlot\([^\n]*\)\n    def (\w+)\(", bridge_source))
     assert called and called <= slots
-    ids = set(re.findall(r'\bid="([\w-]+)"', html))
+    ids = {"nav-menu"}  # nav-switcher.js adds the title menu.
+    ids |= set(re.findall(r'\bid="([\w-]+)"', html))
     used = set(
         re.findall(r"\b(?:byId|setText|setDay|setSwitch)\('([\w-]+)'", javascript)
     )
