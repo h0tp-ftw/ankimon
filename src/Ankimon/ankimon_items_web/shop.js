@@ -47,6 +47,7 @@
         list: '',              // the view, category and search on screen
         selected: null,        // item name
         busy: false,           // an action is waiting for Python
+        loading: false,        // pictures are on their way
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
         pictures: new Set(),   // image URLs that loaded
         greeter: {place: '', url: ''},  // the picture in the empty panel, and the list it is from
@@ -94,7 +95,11 @@
             document.querySelectorAll('dialog[open]').forEach((popUp) => popUp.close());
             state.view = data.initial_view;
         }
-        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), render);
+        state.loading = true;
+        preloadImages((data.items || []).map((item) => item.image_url).filter(Boolean), () => {
+            state.loading = false;
+            render();
+        });
     };
 
     function preloadImages(urls, callback) {
@@ -291,6 +296,8 @@
         if ($('item-panel').classList.contains('empty') && greeter.place === place) return greeter.url;
         const items = visible.filter((item) => !item.is_tm);  // TM discs all look alike.
         const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url) && url !== greeter.url);
+        // Stay blank for a moment rather than flash the icon of the list.
+        if (!urls.length && state.loading) return '';
         greeter.place = place;
         greeter.url = urls[Math.floor(Math.random() * urls.length)] || ITEM_SPRITES + openPlace().icon + '.png';
         return greeter.url;
@@ -298,7 +305,8 @@
 
     function explain(item, visible) {
         const inShop = state.view === 'in_shop';
-        setSprite($('det-sprite'), item ? item.image_url || '' : greeting(visible));
+        const picture = item ? item.image_url || '' : greeting(visible);
+        if (item || picture) setSprite($('det-sprite'), picture);
         $('item-panel').classList.toggle('empty', !item);
         $('det-name').textContent = item ? item.ui_name || item.name : '';
         $('det-kind').textContent = item ? kind(item) : '';
@@ -743,7 +751,11 @@
             searchTimer = setTimeout(renderPicker, 80);
         });
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) state.greeter.place = '';  // A new item when the screen opens again
+            // Change the item while nobody looks, so that a new one is there next time.
+            if (document.hidden) {
+                state.greeter.place = '';
+                render();
+            }
             if (!document.hidden && $('picker-modal').open && state.picker.refreshOnShow) loadPickerChoices();
         });
         document.addEventListener('keydown', onKeyDown);
