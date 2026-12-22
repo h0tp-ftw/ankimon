@@ -295,11 +295,13 @@
         const place = state.view + state.category;
         if ($('item-panel').classList.contains('empty') && greeter.place === place) return greeter.url;
         const items = visible.filter((item) => !item.is_tm);  // TM discs all look alike.
-        const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url) && url !== greeter.url);
+        const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url));
         // Stay blank for a moment rather than flash the icon of the list.
         if (!urls.length && state.loading) return '';
+        const others = urls.filter((url) => url !== greeter.url);
+        const choices = others.length ? others : urls;  // A list can have a single item.
         greeter.place = place;
-        greeter.url = urls[Math.floor(Math.random() * urls.length)] || ITEM_SPRITES + openPlace().icon + '.png';
+        greeter.url = choices[Math.floor(Math.random() * choices.length)] || ITEM_SPRITES + openPlace().icon + '.png';
         return greeter.url;
     }
 

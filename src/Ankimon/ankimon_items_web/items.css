@@ -3,8 +3,8 @@
 
 
 /* Everything scrolls without a bar. Older Qt versions need the second rule. */
-:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list) { scrollbar-width: none; }
-:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list)::-webkit-scrollbar { display: none; }
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list, .nav-menu) { scrollbar-width: none; }
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list, .sidebar .nav-menu)::-webkit-scrollbar { display: none; }
 
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
