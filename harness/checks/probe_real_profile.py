@@ -115,7 +115,10 @@ def _check_new_profile(profile):
     profile.wait_for_text("[data-stat=rate]", "—")
     profile.wait_for_text("[data-part=team-count]", "0 of 6")
     profile.wait_for_text("#badge-summary", "0 of 20 earned")
-    assert profile.js("document.querySelectorAll('[data-part=unearned] .badge').length") == 20
+    assert (
+        profile.js("document.querySelectorAll('[data-part=unearned] .badge').length")
+        == 20
+    )
 
 
 def _check_name(profile, settings):
