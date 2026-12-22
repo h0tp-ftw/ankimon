@@ -106,7 +106,7 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
-| `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. Never use it for an error or a cost |
+| `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-menu` | Menu panel over the dimmed page | Holds `px-nav` places. Move `current` with the mouse and the arrow keys |

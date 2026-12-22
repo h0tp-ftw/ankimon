@@ -82,6 +82,7 @@
     --cursor: #b87500;        /* A deeper gold, so that it shows on white */
     --badge: #f0bd5b;
     --reward: #9a6b00;
+    --reward-bright: #d99400;
     --danger: #b91c28;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
@@ -201,16 +202,28 @@
 }
 
 /* Alert: a pixel sparkle on something good that is waiting, such as battles to
-   collect. It is not for errors and costs. */
-.px-alert {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    background: var(--reward);
-    clip-path: polygon(6px 0, 8px 0, 8px 4px, 10px 4px, 10px 6px, 14px 6px, 14px 8px, 10px 8px, 10px 10px, 8px 10px,
-                       8px 14px, 6px 14px, 6px 10px, 4px 10px, 4px 8px, 0 8px, 0 6px, 4px 6px, 4px 4px, 6px 4px);
-}
+   collect. It is not for errors and costs. Every few seconds it twinkles, frame by
+   frame like a sprite, and a small spark pops up beside it. */
+.px-alert { --star: polygon(6px 0, 8px 0, 8px 4px, 10px 4px, 10px 6px, 14px 6px, 14px 8px, 10px 8px, 10px 10px, 8px 10px, 8px 14px, 6px 14px, 6px 10px, 4px 10px, 4px 8px, 0 8px, 0 6px, 4px 6px, 4px 4px, 6px 4px); position: relative; flex: none; width: 14px; height: 14px; }
 .px-alert[hidden] { display: none; }
+.px-alert::before, .px-alert::after { content: ""; position: absolute; width: 14px; height: 14px; background: var(--reward); clip-path: var(--star); }
+.px-alert::after { top: -7px; left: 8px; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+    .px-alert::before { animation: alert-twinkle 2.6s step-end infinite; }
+    .px-alert::after { animation: alert-spark 2.6s step-end infinite; }
+}
+@keyframes alert-twinkle {
+    0%, 100% { clip-path: var(--star); }
+    62%, 72% { clip-path: polygon(6px 2px, 8px 2px, 8px 6px, 12px 6px, 12px 8px, 8px 8px, 8px 12px, 6px 12px, 6px 8px, 2px 8px, 2px 6px, 6px 6px); }
+    66% { clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
+    77% { clip-path: var(--star); background: var(--reward-bright, #fffceb); }
+    86% { clip-path: var(--star); background: var(--reward); }
+}
+@keyframes alert-spark {
+    0%, 91%, 100% { visibility: hidden; }
+    77%, 87% { visibility: visible; clip-path: polygon(6px 6px, 8px 6px, 8px 8px, 6px 8px); }
+    81% { visibility: visible; clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
+}
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
    off is hollow, so that the two differ without color. */

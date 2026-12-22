@@ -47,6 +47,12 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
         assert not remote, f"{name} loads {remote}"
 
 
+def test_shared_parts_hold_still_for_players_who_reduce_motion():
+    allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
+    moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)
+    assert "animation:" not in moving and "transition:" not in moving
+
+
 def test_agents_guide_points_to_the_design_system():
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "docs/design-system.md" in agents and "pixel-ui.css" in agents
