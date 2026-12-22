@@ -153,7 +153,10 @@ def hook_env(monkeypatch):
         _tracks_move_outcomes=lambda *a, **k: False,
     )
     patch_modules = {
-        "conditions": {"_install_leaf_guard_compat": lambda: None},
+        "conditions": {
+            "_install_curse_compat": lambda: None,
+            "_install_leaf_guard_compat": lambda: None,
+        },
         "items": {
             "_install_on_hit_boost_items": lambda: None,
             "_ability_suppressed": lambda *a, **k: False,
