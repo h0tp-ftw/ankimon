@@ -193,7 +193,8 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["highest_level"] == 60
 
 
-def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
+@pytest.mark.parametrize("secret", [21, 46, 48, 64])
+def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret):
     """The Profile must not give away an easter egg, even as a locked badge."""
     badges = _load_module(
         "Ankimon.functions.badges_functions",
@@ -202,7 +203,7 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
     )
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
-    secret = badges.SETTINGS_TOUR_BADGE
+    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 4
 
     def grid():
         card = types.SimpleNamespace(badges=badges.get_achieved_badges())

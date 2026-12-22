@@ -12,8 +12,9 @@
         @keyframes sk { 0%,100% { opacity: .35 } 50% { opacity: .6 } }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="profile.css?v=20261222">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.8">
+    <link rel="stylesheet" href="profile.css?v=20261222.3">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.6">
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -21,64 +22,11 @@
     <div class="app-container">
         <aside class="sidebar">
             <div class="sidebar-header">
-                <div id="nav-switcher" class="nav-switcher">
-                    <button id="nav-trigger" class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="profile">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
                         <img src="../user_files/sprites/items/water-gem.png" class="app-logo icon-item-sprite" alt="">
-                        <h1>PROFILE</h1>
-                        <span class="nav-chevron">▾</span>
+                        <h1>Profile</h1>
                     </button>
-                    <div id="nav-menu" class="nav-menu hidden" role="menu">
-                        <button class="nav-menu-item" role="menuitem" data-screen="items">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Items</span>
-                                <span class="nav-menu-desc">Your inventory and today's Mart</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="ankidex">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Ankidex</span>
-                                <span class="nav-menu-desc">Browse caught Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="team">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Team</span>
-                                <span class="nav-menu-desc">Your active 6 Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item active" role="menuitem" data-screen="profile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Profile</span>
-                                <span class="nav-menu-desc">Card, badges &amp; avatar</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="settings">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Settings</span>
-                                <span class="nav-menu-desc">Configure Ankimon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="mobile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Mobile &amp; Web Reviews</span>
-                                <span class="nav-menu-desc">Pending mobile/web battles</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="update_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="backup_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
-                        </button>
-                    </div>
                 </div>
             </div>
             <div class="sidebar-body">
@@ -163,7 +111,7 @@
 
     <div id="toast" class="toast"></div>
 
-    <script src="../ankimon_items_web/nav-switcher.js?v=20260633"></script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261223.7"></script>
     <script src="profile.js?v=20260632"></script>
 </body>
 </html>

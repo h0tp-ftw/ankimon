@@ -419,6 +419,7 @@ class SettingsWindow(QMainWindow):
             "Styling": {
                 "settings": [
                     "Team Overview in Deck Overview",
+                    "Color Map Links by Type",
                     "Animate Time",
                     "Show GIFs Across Ankimon",
                     "Show Sprites Across Ankimon",
