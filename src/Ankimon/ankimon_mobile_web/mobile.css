@@ -233,6 +233,7 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     animation: unroll 0.24s steps(6), slam 0.3s steps(5);
 }
 .rare-banner[hidden] { display: none; }
+.ankimon-sprites-hidden .rare-banner { font-size: clamp(1.5rem, 5vw, 1.9rem); }
 @keyframes rise { from { translate: 0 34px; scale: 0.5; opacity: 0; } 30% { opacity: 1; } 80% { translate: 0 0; scale: 1; } 86%, 94% { translate: -4px 0; } 90%, 98% { translate: 4px 0; } }
 @keyframes reveal { from { scale: 1.5; filter: brightness(3); } }
 @keyframes quake { 0%, 100% { transform: none; } 20%, 60% { transform: translate(-6px, 4px); } 40%, 80% { transform: translate(6px, -4px); } }
@@ -287,7 +288,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .command .px-name:disabled { cursor: default; color: var(--text-disabled, #8c9bad); }
 .command:has(> .hidden) { display: none; }
 /* In a replay the menu has two rows, and Pause & Save always has the second. */
-#commands .replay-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; min-height: 0; }
+#commands .replay-controls { --line-height: 32px; display: grid; grid-template: repeat(2, var(--line-height)) / auto minmax(0, 1fr); align-content: center; min-height: 0; }
+.replay-controls .px-name { white-space: nowrap; }
 #replay-choice-controls:not(.hidden) { display: contents; }
 .replay-controls > .command:not(.pause) { grid-area: 1 / 1 / 2 / 3; }
 .replay-controls > .pause { grid-area: 2 / 1 / 3 / 3; }
@@ -318,8 +320,10 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .secret { align-items: center; text-align: center; }
 .secret .modal-foot { align-self: stretch; justify-content: center; }
 .secret-art { display: flex; align-items: center; gap: 26px; margin: 6px 0 16px; }
+.ankimon-sprites-hidden .secret-art { display: none; }
 .secret-art img { height: 104px; image-rendering: pixelated; object-fit: contain; }
 #secret-badge { height: 72px; }
+#secret-badge[hidden] { display: none; }
 #secret-text { max-width: 34ch; font-size: 1.08rem; font-weight: 500; color: var(--text-bright); }
 .modal .note + .caught-list { margin-top: 16px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
@@ -343,6 +347,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .current .outcome-badge.px-name::before { left: -21px; }
 
 @media (max-height: 755px) {
+    .battle-scene { min-height: 186px; }
     #app { padding-block: 8px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 22px; }
     #mobile-handoff[hidden] ~ #state-pending { padding-top: 6px; }
@@ -351,6 +356,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #mobile-handoff:not([hidden]) ~ #state-pending .grades { margin: 8px 0 13px; }
     .battle-menu { margin-block: 6px 17px; }
     .command .px-name { min-height: 30px; }
+    #commands .replay-controls { --line-height: 30px; }
     #commands > div { min-height: 90px; }
 }
 
@@ -359,6 +365,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #entrance-list :is(.px-name, .px-switch) { min-height: 28px; height: 28px; }
     .battle-menu { margin-block: 5px 12px; }
     .command .px-name { min-height: 27px; }
+    #commands .replay-controls { --line-height: 29px; }
     #commands > div { min-height: 81px; }
     #app { padding-block: 5px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 10px; padding-block: 5px; }
@@ -392,6 +399,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .replay-member-name { max-width: 100%; font-size: 0.85rem; }
     #commands:not([hidden]) { width: 178px; }
     .in-replay #commands:not([hidden]) { width: 196px; }
+    /* Room for a sentence on two lines and its detail, so the scene never moves. */
+    .in-replay .battle-menu .page-help { min-height: 98px; }
     .px-table { font-size: 0.88rem; }
     .px-table th { font-size: 0.8rem; }
     #history-table :is(th, td) { padding-inline: 6px; }
@@ -418,9 +427,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .actions-box .px-name { white-space: nowrap; }
     .command .px-name { min-height: 34px; }
     /* Pause & Save keeps the last column whatever is beside it. */
-    #commands .replay-controls { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+    #commands .replay-controls { grid-template: auto / repeat(2, minmax(0, 1fr)) auto; }
     .replay-controls > .pause { grid-area: 1 / 3; }
-    .replay-controls .px-name { white-space: nowrap; }
 }
 
 @media (max-width: 535px) {
@@ -444,7 +452,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 @media (max-width: 400px) { #history-table .when { white-space: normal; } }
 
 @media (prefers-reduced-motion: reduce) {
-    .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img { animation: none; transition: none; }
+    .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img, .rare-burst #replay-enemy-sprite { animation: none; transition: none; }
     .attack-dash .sprite-stage { transform: none; }
     .catch-flash { display: none; }
     .pokeball-icon * { animation: none; }

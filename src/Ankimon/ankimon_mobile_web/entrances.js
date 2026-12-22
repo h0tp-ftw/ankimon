@@ -13,21 +13,26 @@ function showDiscovery() {
     if (!_discovery) return false;
     const found = _discovery;
     _discovery = null;
+    const secret = found.diancie ? revealDiancie : () => {};
     if (found.menu) {
         byId('entrances-btn').hidden = false;
-        openEntrances('You found a hidden menu! Choose which Pokémon make an entrance.');
+        openEntrances('You found a hidden menu! Choose which Pokémon make an entrance.', secret);
+    } else {
+        secret();
     }
-    if (found.diancie) revealDiancie();
     return true;
 }
 
-function openEntrances(text = 'Choose which Pokémon make an entrance in a replay.') {
+function forgetDiscovery() {
+    _discovery = null;
+}
+
+function openEntrances(text = 'Choose which Pokémon make an entrance in a replay.', then = () => {}) {
     byId('entrances-text').textContent = text;
     mobileBridge.getEntrances(({choices, found}) => {
-        const rows = choices.map(choice => entranceRow(choice, found));
-        rows[0].firstElementChild.autofocus = true;
-        byId('entrance-list').replaceChildren(...rows);
+        byId('entrance-list').replaceChildren(...choices.map(choice => entranceRow(choice, found)));
         Menu.show(byId('entrances-modal'), () => byId('entrances-modal').close());
+        then();
     });
 }
 
@@ -68,6 +73,10 @@ function entranceRow({kind, on, until}, found) {
 function revealDiancie() {
     mobileBridge.findDiancie(() => {});
     setSprite(byId('secret-sprite'), '../user_files/sprites/front_default_gif/719.gif');
-    byId('secret-badge').onerror = event => { event.target.hidden = true; };
+    // Sprites are downloaded separately, so the badge may not be there yet.
+    const badge = byId('secret-badge');
+    badge.hidden = false;
+    badge.onerror = () => { badge.hidden = true; };
+    badge.src = '../user_files/sprites/badges/60.png';
     Menu.show(byId('secret-modal'), () => byId('secret-modal').close());
 }

@@ -481,6 +481,20 @@ def main() -> int:
                 "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
             )
 
+            # A Diancie as the third entrance finds both at once. The message is the
+            # pop-up in sight, so it has to be the one that takes the click.
+            js("noteDiscovery({menu: true, diancie: true}); showDiscovery(); true")
+            assert _wait_until(lambda: js(opened.format("secret")))
+            assert js(opened.format("entrances"))
+            assert js(
+                "(() => { const b = document.querySelector('#secret-modal .px-button'),"
+                " r = b.getBoundingClientRect(); return b.contains(document"
+                ".elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"
+            ), "the Diancie message cannot be clicked"
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
             # Turned off, the next Legendary simply appears.
             if db.get_pending_mobile_count() == 0:
                 queue(4)

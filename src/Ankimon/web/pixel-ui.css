@@ -343,7 +343,7 @@
 /* Bar: the line under a section title, drawn from its data. Each <i> is a part:
    --part is its share and --fill its color, and `off` makes it hollow. The
    numbers must also be on the page, so hide the bar from screen readers. */
-.px-bar { display: flex; gap: 4px; height: 8px; }
+.px-bar { flex-shrink: 0; display: flex; gap: 4px; height: 8px; }
 .px-bar i { flex: var(--part, 1) 1 0; min-width: 6px; background: var(--fill, var(--accent-blue)); transition: flex-grow 0.24s steps(6); }
 .px-bar i.off { background: none; box-shadow: inset 0 0 0 2px var(--line); }
 @media (prefers-reduced-motion: reduce) { .px-bar i { transition: none; } }

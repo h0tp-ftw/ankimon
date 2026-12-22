@@ -564,6 +564,8 @@ class MobileBridge(QObject):
             from ..functions.encounter_functions import auto_catch_uses_collection
 
             auto_battle = mobile_sync.mobile_auto_battle(settings_obj)
+            caught = mobile_sync.mobile_rare_catches(settings_obj)
+            rare_kinds = [k.title() for k in mobile_sync.RARE_KINDS if k in caught]
             catch_new_scope = (
                 "collection"
                 if auto_battle == 3 and auto_catch_uses_collection(settings_obj)
@@ -673,7 +675,8 @@ class MobileBridge(QObject):
                 "estimates_loading": estimates_loading,
                 "auto_battle": auto_battle or 3,
                 "catch_new_scope": catch_new_scope,
-                "catch_rare": bool(mobile_sync.mobile_rare_catches(settings_obj)),
+                "catch_rare": bool(rare_kinds),
+                "rare_kinds": rare_kinds,
                 "main_pokemon_name": main_pokemon_name,
                 "main_pokemon_level": main_pokemon_level,
                 "main_pokemon_sprite": main_pokemon_sprite,

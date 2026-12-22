@@ -9,6 +9,8 @@ const RareEntrance = (() => {
     const PIXEL = 4;
     const CHARGE = 1000;   // Milliseconds of gathering light, then of celebration
     const PARTY = 1700;
+    // Safety: light and dark may pass a point at most 3 times a second, or the rays
+    // could trigger a seizure. Keep RAYS times the turns a second well under that.
     const RAYS = 13;
     const NIGHT = [8, 11, 18];
     // Dark, middle and bright light for each tier. The scene goes dark in both themes.
@@ -87,7 +89,7 @@ const RareEntrance = (() => {
             : 1.15 + Math.max(1 - burst / 170, 0) * 1.7 - settled * 0.82;
         // The dark falls and lifts in steps, by leaving out more and more pixels.
         const night = burst < 0 ? Math.min(time / 260, 1) : 1 - settled;
-        const spin = time * (burst < 0 ? 0.0003 + gather * 0.0006 : 0.00035);
+        const spin = time * 0.00014;
         const wave = burst * 0.16;
         // On a light page the glow that stays is pale, or it would look like dirt.
         const pale = settled === 1 && document.documentElement.dataset.theme === 'light';
@@ -97,7 +99,7 @@ const RareEntrance = (() => {
             const x = i % w;
             const grain = DITHER[((i / w | 0) % 4) * 4 + x % 4];
             // Rays turn. Jewels send out bands of pink and ice in the shape of a diamond.
-            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -420 : 520) + 100 : 0;
+            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -640 : 760) + 100 : 0;
             const ray = jewels ? band % 1 < 0.55 : (turn[i] * RAYS + spin * RAYS) % 1 < 0.5;
             const hues = jewels && !pale && Math.floor(band) % 2 ? ICE : tones;
             const fade = Math.max(1 - far[i] / (reach * (burst < 0 ? 0.35 + gather * 0.65 : 1)), 0);
@@ -171,6 +173,7 @@ const RareEntrance = (() => {
     function stop() {
         if (!show) return;
         cancelAnimationFrame(show.frame);
+        show.resized.disconnect();
         show.timers.forEach(clearTimeout);
         show.scene.classList.remove('rare-charge', 'rare-burst');
         byId('rare-banner').hidden = true;
@@ -183,6 +186,13 @@ const RareEntrance = (() => {
         const canvas = byId('rare-light');
         const now = performance.now();
         show = {canvas, scene: canvas.parentElement, field: measure(canvas), timers: [], frame: 0, last: 0, start: now - skipped, ...look(pokemon)};
+        // Keep the pixels square, and the light behind the Pokémon, in any window.
+        show.resized = new ResizeObserver(() => {
+            if (!show) return;
+            show.field = measure(canvas);
+            if (calm()) draw(CHARGE + PARTY);
+        });
+        show.resized.observe(canvas.parentElement);
         byId('rare-banner').textContent = show.label;
         byId('rare-banner').style.setProperty('--rare', show.bright);
         if (calm()) draw(CHARGE + PARTY);
@@ -212,6 +222,7 @@ const RareEntrance = (() => {
         };
         show.finish = end;
         if (still) {
+            scene.classList.add('rare-burst');
             byId('rare-banner').hidden = false;
             reveal();
             show.timers.push(setTimeout(end, 1200));

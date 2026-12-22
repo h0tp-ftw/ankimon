@@ -66,6 +66,8 @@ Catch, Defeat and Pause & Save during a replay.
   are in `ENTRANCES` in `rare_entrances.py`. After three entrances a hidden menu
   opens (`entrances.js`), where each kind can be turned off. Diancie, listed as
   `???`, has its own entrance and a secret badge.
+- Light and dark may pass any point at most three times a second, or an entrance
+  could trigger a seizure. Keep this in mind when you change a speed in `rare.js`.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.
 
 | State | Reference |

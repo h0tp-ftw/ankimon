@@ -192,7 +192,11 @@ const Menu = (() => {
             event.preventDefault();
             onDismiss?.();
         };
-        if (!dialog.open) dialog.showModal();
+        if (dialog.open) return;
+        // The newest pop-up is on top. Keep the page in the same order, because the
+        // stylesheet hides every pop-up that has a later one after it.
+        document.body.append(dialog);
+        dialog.showModal();
     }
 
     // Returns a function that closes the pop-up without an answer.

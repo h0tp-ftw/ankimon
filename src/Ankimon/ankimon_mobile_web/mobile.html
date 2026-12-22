@@ -284,12 +284,12 @@
     </dialog>
 
     <!-- Found after a few rare entrances in a replay -->
-    <dialog id="entrances-modal" class="modal-overlay" aria-labelledby="entrances-title">
+    <dialog id="entrances-modal" class="modal-overlay" aria-labelledby="entrances-title" aria-describedby="entrances-text">
         <div class="px-box modal">
             <h3 id="entrances-title">Rare entrances</h3>
             <p id="entrances-text"></p>
             <div id="entrance-list" class="scroll-list"></div>
-            <div class="modal-foot"><button class="px-button primary" onclick="byId('entrances-modal').close()">Done</button></div>
+            <div class="modal-foot"><button class="px-button primary" onclick="byId('entrances-modal').close()" autofocus>Done</button></div>
         </div>
     </dialog>
 
@@ -297,7 +297,7 @@
         <div class="px-box modal secret">
             <div class="secret-art">
                 <img id="secret-sprite" alt="">
-                <img id="secret-badge" alt="Badge" src="../user_files/sprites/badges/60.png">
+                <img id="secret-badge" alt="Badge" hidden>
             </div>
             <p id="secret-text">You have found the Diancie, a badge has been given to you, join our discord to figure out why this is here</p>
             <div class="modal-foot">

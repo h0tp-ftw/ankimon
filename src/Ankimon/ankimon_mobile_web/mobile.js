@@ -263,6 +263,7 @@ function render(status) {
         _currentReplayResult = null;
         _replaySave = '';
         _replayReport = '';
+        forgetDiscovery();
         clearReplayTimeouts();
         applyMobileBattleI18n();
     }
@@ -316,7 +317,7 @@ function fillPending(data) {
 
 const AUTO_BATTLE_HELP = {
     1: 'Catch every wild Pokémon. Catching gives no Pokémon XP.',
-    2: 'Defeat every wild Pokémon for XP, unless it is shiny, rare or on your wishlist.',
+    2: 'Defeat wild Pokémon for XP. Shiny, wishlist and always-caught ones are still caught.',
 };
 const THIS_PAGE_ONLY = 'Only for mobile and web reviews. Your battle settings stay as they are.';
 
@@ -333,7 +334,9 @@ function renderBattleSettings(data) {
     byId('auto-battle-row').dataset.help = onHold ? paused
         : `${AUTO_BATTLE_HELP[data.auto_battle] || `Catch Pokémon ${missing} and defeat the rest for XP.`}|${THIS_PAGE_ONLY}`;
     byId('catch-rare-row').dataset.help = onHold ? paused
-        : `${data.catch_rare ? 'Legendary and other rare Pokémon are always caught.' : 'Rare Pokémon follow Auto-Battle like any other.'}|${THIS_PAGE_ONLY}`;
+        : data.catch_rare
+            ? `Always caught: ${(data.rare_kinds || []).join(', ')}.|Pick the tiers in Settings. This switch is only for mobile and web reviews.`
+            : `Rare Pokémon follow Auto-Battle like any other.|${THIS_PAGE_ONLY}`;
 }
 
 function saveBattleSetting(name, value, save) {
@@ -390,7 +393,7 @@ function renderBar(id, parts) {
 function renderEstimates(estimates) {
     const ready = estimates && !estimates.error;
     const partial = ready && estimates.is_truncated;
-    byId('estimates-note').textContent = partial ? 'Partly a guess' : ready ? '' : estimates ? 'Unavailable' : 'Calculating…';
+    byId('estimates-note').textContent = partial ? 'Rough guess' : ready ? '' : estimates ? 'Unavailable' : 'Calculating…';
     byId('estimates-heading').dataset.help = 'The blue part of the line is what you should catch, out of every wild Pokémon you meet.|'
         + (partial ? `Only the first ${estimates.simulated_reviews} reviews were tested. The rest is a guess.` : 'Results may differ.');
     const show = (id, text) => { byId(id).textContent = ready ? text : estimates ? '–' : '…'; };
@@ -1067,11 +1070,12 @@ function animateResolution(outcome, xp_gained, remaining) {
         nextBtn.disabled = false;
         Menu.follow(nextBtn);
         // Let the result sink in before showing what this battle uncovered.
-        setTimeout(showDiscovery, 900);
+        _replayTimeouts.push(setTimeout(showDiscovery, 900));
     }
 }
 
 function nextReplayBattle() {
+    clearReplayTimeouts();
     if (showDiscovery()) return;
     loadNextBattle();
 }

@@ -1,10 +1,20 @@
 """Which wild Pokémon make an entrance in a mobile replay, and the hidden menu."""
 
+import re
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from Ankimon.functions import rare_entrances as rare
+
+
+@pytest.fixture(autouse=True)
+def _real_tiers(monkeypatch):
+    # Some test files leave a fake utils behind while tests are collected.
+    # conftest.py puts the real one back before each test.
+    monkeypatch.setattr(rare, "has_tier", sys.modules["Ankimon.utils"].has_tier)
 
 
 class _Settings(dict):
@@ -87,3 +97,12 @@ def test_menu_rows_end_with_diancie_and_say_what_is_outgrown():
     assert by_kind["Mythical"]["on"] is False
     assert (by_kind["Ultra"]["until"], by_kind["Gmax"]["until"]) == (20, 30)
     assert by_kind["Paradox"]["until"] is None
+
+
+def test_the_rays_never_flash_fast_enough_to_be_unsafe():
+    """More than three flashes a second can trigger a photosensitive seizure."""
+    page = Path(rare.__file__).parents[1] / "ankimon_mobile_web" / "rare.js"
+    code = page.read_text(encoding="utf-8")
+    rays = int(re.search(r"const RAYS = (\d+);", code)[1])
+    turns_per_ms = float(re.search(r"const spin = time \* ([\d.]+);", code)[1])
+    assert rays * turns_per_ms * 1000 < 3
