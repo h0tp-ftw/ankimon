@@ -41,7 +41,8 @@ ISOLATED_PACKAGES = frozenset({"Ankimon", "anki", "aqt", "Anki", "PyQt6"})
 # pytest holds on to these, so replacing them would leave two copies in use.
 _SHARED = frozenset({"conftest", "module_isolation", "__main__"})
 
-_ENV_IGNORED = "PYTEST_"
+# pytest changes this one itself, before and after each phase of a test.
+_ENV_IGNORED = "PYTEST_CURRENT_TEST"
 
 
 def install_package_stubs():
@@ -156,7 +157,7 @@ class _Snapshot:
 
 
 def _environ():
-    return {k: v for k, v in os.environ.items() if not k.startswith(_ENV_IGNORED)}
+    return {k: v for k, v in os.environ.items() if k != _ENV_IGNORED}
 
 
 def _restore_environ(wanted):
@@ -215,15 +216,8 @@ class ModuleWorlds:
         )
         self._active = None
 
-    def enter(self, key):
-        """Bring back ``key``'s state, starting from the baseline the first time."""
-        if self._active == key:
-            return
-        self._leave()
-        world = self._worlds.get(key)
-        fresh = world is None
-        if fresh:
-            world = self._baseline
+    def _show(self, world):
+        """Make ``world`` the state the process sees."""
         for name, module in list(sys.modules.items()):
             if self._is_isolated(name, module):
                 del sys.modules[name]
@@ -232,6 +226,15 @@ class ModuleWorlds:
         _restore_environ(world.environ)
         sys.path[:] = world.path
         sys.meta_path[:] = world.meta_path
+
+    def enter(self, key):
+        """Bring back ``key``'s state, starting from the baseline the first time."""
+        if self._active == key:
+            return
+        self._leave()
+        world = self._worlds.get(key)
+        fresh = world is None
+        self._show(self._baseline if fresh else world)
         self._active = key
         if fresh:
             for name in STUB_PACKAGES:
@@ -252,6 +255,7 @@ class ModuleWorlds:
         """
         self._leave()
         self._worlds.pop(key, None)
+        self._show(self._baseline)
         vars(test_module).clear()
 
 
@@ -266,7 +270,7 @@ class TestTimers:
     __test__ = False
 
     def __init__(self):
-        self._test = 0
+        self._waiting = {}
         self._qt = sys.modules.get("PyQt6.QtCore")
         self._sip = sys.modules.get("PyQt6.sip")
         self._widgets = sys.modules.get("PyQt6.QtWidgets")
@@ -276,24 +280,26 @@ class TestTimers:
 
     def _confined_single_shot(self, msec, *args):
         *timer_type, slot = args
-        started_by = self._test
+        key = object()
         fire = getattr(slot, "emit", slot)
         receiver = getattr(slot, "__self__", None)
         sip = self._sip
 
         def run():
-            if self._test != started_by:
+            fire, receiver = self._waiting.pop(key, (None, None))
+            if fire is None:
                 return
             # Qt itself skips a method whose object has been deleted.
             if isinstance(receiver, sip.simplewrapper) and sip.isdeleted(receiver):
                 return
             fire()
 
+        self._waiting[key] = fire, receiver
         self._single_shot(msec, *timer_type, run)
 
     def next_test(self):
-        """Make every timer queued so far do nothing."""
-        self._test += 1
+        """Make every timer queued so far do nothing, and let go of its callback."""
+        self._waiting.clear()
 
     def stop_windows(self):
         """Stop the repeating timers of windows a finished file left open."""
@@ -309,13 +315,10 @@ def preserve_state():
     """Undo what the block does to modules, shared services and the process.
 
     Modules the block imported are forgotten and ones it replaced are put back,
-    both in ``sys.modules`` and as attributes of the add-on's packages.
+    both in ``sys.modules`` and as attributes of the add-on's packages. Ordinary
+    libraries it imported for the first time stay loaded.
     """
-    modules = {
-        n: m
-        for n, m in sys.modules.items()
-        if n.partition(".")[0] in ISOLATED_PACKAGES or _is_stand_in(n, m)
-    }
+    modules = dict(sys.modules)
     packages = [(sys.modules[n], dict(vars(sys.modules[n]))) for n in STUB_PACKAGES]
     registry = getattr(sys.modules.get("Ankimon.services"), "services", None)
     services = dict(vars(registry)) if hasattr(registry, "__dict__") else None

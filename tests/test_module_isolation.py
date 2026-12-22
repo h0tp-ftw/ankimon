@@ -1,6 +1,8 @@
 """The suite's own guarantee: files and tests cannot see each other's state."""
 
+import json
 import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -62,8 +64,6 @@ def test_each_file_imports_its_own_copy_of_the_addon(worlds):
 
 
 def test_a_removed_or_replaced_library_comes_back(worlds):
-    import json
-
     worlds.enter("a")
     sys.modules["json"] = MagicMock()
     del sys.modules["types"]
@@ -100,7 +100,13 @@ def test_a_test_cannot_leave_state_for_the_next_one(tmp_path):
         sys.modules["Ankimon.pyobj"].leftover = True
         services.db = "leftover"
         os.environ["ANKIMON_ISOLATION_PROBE"] = "1"
+        os.environ["PYTEST_ISOLATION_PROBE"] = "1"
+        sys.modules["json"] = MagicMock()
+        del sys.modules["types"]
         os.chdir(tmp_path)
+    assert sys.modules["json"] is json
+    assert sys.modules["types"] is types
+    assert "PYTEST_ISOLATION_PROBE" not in os.environ
     assert sys.modules.get("aqt") is before
     assert "Ankimon.pyobj.not_real" not in sys.modules
     assert not hasattr(sys.modules["Ankimon.pyobj"], "leftover")
@@ -137,7 +143,9 @@ def test_a_finished_file_is_let_go(worlds):
     sys.modules["aqt"] = MagicMock()
     test_module = types.ModuleType("test_a")
     test_module.data = object()
+    sys.modules["test_a"] = test_module
     worlds.finish("a", test_module)
+    assert "test_a" not in sys.modules
     assert not hasattr(test_module, "data")
     worlds.enter("a")
     assert "aqt" not in sys.modules or not isinstance(sys.modules["aqt"], MagicMock)
@@ -157,3 +165,46 @@ def test_a_timer_does_not_fire_in_a_later_test(request):
     conftest._timers.next_test()
     QTest.qWait(20)
     assert fired == ["same test"]
+
+
+def _run_python(tmp_path, code):
+    environ = {**os.environ, "TMPDIR": str(tmp_path)}
+    environ.pop("PYTEST_DEBUG_TEMPROOT", None)
+    return subprocess.run(
+        [sys.executable, "-c", code, str(Path(__file__).parent)],
+        cwd=tmp_path,
+        env=environ,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_a_file_cannot_import_the_real_game_at_its_top(tmp_path):
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import conftest
+conftest.pytest_sessionstart.__globals__["_temp_root"] = "."
+conftest.pytest_sessionstart(None)
+conftest._worlds.enter("a")
+import Ankimon.singletons
+"""
+    result = _run_python(tmp_path, code)
+    assert "tests must stub Ankimon.singletons" in result.stderr
+
+
+def test_the_temp_folder_is_put_back_after_each_run(tmp_path):
+    """Including when one process runs pytest twice."""
+    code = """
+import os, pytest, sys, tempfile
+before = tempfile.gettempdir()
+for _ in range(2):
+    file = os.path.join(sys.argv[1], "test_anki_fakes.py")
+    assert pytest.main(["-q", "-p", "no:cacheprovider", file]) == 0
+    assert tempfile.gettempdir() == before == os.environ["TMPDIR"]
+    tempfile.mkdtemp()
+"""
+    result = _run_python(tmp_path, code)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not list(tmp_path.glob("ankimon_tests_*"))

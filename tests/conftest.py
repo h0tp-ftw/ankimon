@@ -20,13 +20,8 @@ _src = Path(__file__).parent.parent / "src"
 
 install_package_stubs()
 
-# Everything a test leaves in the temp folder goes in here, child processes
-# included, and is deleted at the end. pytest's own tmp_path stays where it was,
-# so a failed test's files can still be inspected.
-os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
-_temp_root = tempfile.mkdtemp(prefix="ankimon_tests_")
-os.environ["TMPDIR"] = tempfile.tempdir = _temp_root
-
+_temp_root = None
+_temp_before = None
 _worlds = None
 _timers = None
 _tests_left = {}
@@ -59,6 +54,16 @@ def save_transfer_host(anki_host, monkeypatch):
 
 
 def pytest_configure(config):
+    # Everything a test leaves in the temp folder goes in here, child processes
+    # included, and is deleted at the end. pytest's own tmp_path stays where it
+    # was, so a failed test's files can still be inspected.
+    global _temp_root, _temp_before
+    names = ("TMPDIR", "PYTEST_DEBUG_TEMPROOT")
+    _temp_before = (tempfile.tempdir, {name: os.environ.get(name) for name in names})
+    os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
+    _temp_root = tempfile.mkdtemp(prefix="ankimon_tests_")
+    os.environ["TMPDIR"] = tempfile.tempdir = _temp_root
+
     # The Tier-2 wrapper boots the whole add-on under real Qt, which the
     # harness.yml tier2 job also does. Registering the marker lets a fast run
     # deselect it with -m "not tier2" instead of paying for a second boot.
@@ -70,6 +75,10 @@ def pytest_configure(config):
 def pytest_sessionstart(session):
     # After every plugin has loaded: pytest-qt imports part of PyQt6 itself.
     global _worlds, _timers
+    _tests_left.clear()
+    # Before the worlds are made, so that it also covers imports at the top of a file.
+    if _NoRealSingletons not in sys.meta_path:
+        sys.meta_path.insert(0, _NoRealSingletons)
     _worlds = module_isolation.ModuleWorlds(_temp_root)
     _timers = module_isolation.TestTimers()
 
@@ -82,6 +91,12 @@ def pytest_collection_finish(session):
 
 
 def pytest_unconfigure(config):
+    tempfile.tempdir, environ = _temp_before
+    for name, value in environ.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
     shutil.rmtree(_temp_root, ignore_errors=True)
 
 
@@ -171,7 +186,6 @@ def restore_package_stubs():
         _load_real("Ankimon.utils", "utils.py")
 
     with preserve_state():
-        sys.meta_path.insert(0, _NoRealSingletons)
         yield
 
 
