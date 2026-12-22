@@ -14,6 +14,7 @@ from PyQt6.QtWebChannel import QWebChannel
 
 from ..ankimon_items_web import web_theme
 from ..ankimon_items_web.shop_obj import SafeWebEnginePage
+from ..ankimon_items_web.title_bar import paint_title_bar
 from ..functions.gui_functions import set_window_icon
 from ..resources import addon_dir
 from ..services import services
@@ -67,7 +68,7 @@ class AnkiSyncWindow(QDialog):
         self._ready = False
         self._size = None
 
-        theme = web_theme.resolve_theme(
+        self._theme = theme = web_theme.resolve_theme(
             services.settings.get("gui.web_theme", web_theme.MATCH_ANKI),
             theme_manager.night_mode,
         )
@@ -108,6 +109,11 @@ class AnkiSyncWindow(QDialog):
         self.exec()
         self.step = {}
         return self._answer
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Every step shows the window again, which can bring a plain bar back.
+        paint_title_bar(self, self._theme)
 
     def _fit(self, size):
         """Resize for another kind of step, but keep a size that the player set."""
