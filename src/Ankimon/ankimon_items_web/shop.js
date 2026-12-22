@@ -48,6 +48,8 @@
         selected: null,        // item name
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
+        pictures: new Set(),   // image URLs that loaded
+        greeter: {place: '', url: ''},  // the picture in the empty panel, and the list it is from
         picker: {
             item: null,
             taking: false,         // taking the item back instead of giving it
@@ -98,7 +100,8 @@
     function preloadImages(urls, callback) {
         Promise.all(urls.map((url) => new Promise((done) => {
             const image = new Image();
-            image.onload = image.onerror = done;
+            image.onload = () => done(state.pictures.add(url));
+            image.onerror = done;
             image.src = url;
         }))).then(callback);
     }
@@ -172,7 +175,7 @@
             tile.classList.toggle('current', tile.dataset.itemName === item?.name);
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
         }
-        explain(item);
+        explain(item, visible);
         const list = [state.view, state.category, state.search].join();
         if (list !== state.list) {
             state.list = list;
@@ -280,10 +283,23 @@
         showSelected();  // In a narrow window a longer description makes the panel taller.
     }
 
-    function explain(item) {
+    // The empty panel shows a random item from the open list. It changes each time
+    // the panel empties or another list opens, but not while the player searches.
+    function greeting(visible) {
+        const {greeter} = state;
+        const place = state.view + state.category;
+        if ($('item-panel').classList.contains('empty') && greeter.place === place) return greeter.url;
+        const items = visible.filter((item) => !item.is_tm);  // TM discs all look alike.
+        const urls = (items.length ? items : visible).map((item) => item.image_url).filter((url) => state.pictures.has(url) && url !== greeter.url);
+        greeter.place = place;
+        greeter.url = urls[Math.floor(Math.random() * urls.length)] || ITEM_SPRITES + openPlace().icon + '.png';
+        return greeter.url;
+    }
+
+    function explain(item, visible) {
         const inShop = state.view === 'in_shop';
+        setSprite($('det-sprite'), item ? item.image_url || '' : greeting(visible));
         $('item-panel').classList.toggle('empty', !item);
-        setSprite($('det-sprite'), item ? item.image_url || '' : ITEM_SPRITES + openPlace().icon + '.png');
         $('det-name').textContent = item ? item.ui_name || item.name : '';
         $('det-kind').textContent = item ? kind(item) : '';
         $('det-description').textContent = item ? item.description : 'Pick an item to see what it does.';
@@ -727,6 +743,7 @@
             searchTimer = setTimeout(renderPicker, 80);
         });
         document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) state.greeter.place = '';  // A new item when the screen opens again
             if (!document.hidden && $('picker-modal').open && state.picker.refreshOnShow) loadPickerChoices();
         });
         document.addEventListener('keydown', onKeyDown);

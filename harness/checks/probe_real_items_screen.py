@@ -24,6 +24,8 @@ BAG = (
     "calcium", "fire-stone", "full-restore", "great-ball", "hyper-potion", "iron",
     "leaf-stone", "poke-ball", "protein", "super-potion", "ultra-ball", "water-stone",
 )
+# Their pictures ship with the add-on, so they also load without downloaded sprites.
+BUNDLED = ("health-mochi", "linking-cord", "resist-mochi")
 # Everything must stay inside the window, and the tiles must keep some room.
 LAYOUT = """
     (() => {
@@ -99,7 +101,7 @@ def _run(directory):
     db.save_main_pokemon(main.to_dict())
     for name, quantity in (("leftovers", 2), ("dawn-stone", 1), ("potion", 2)):
         db.add_item(name, quantity)
-    for name in BAG:
+    for name in BAG + BUNDLED:
         db.add_item(name, 1)
 
     window = get_items_window()
@@ -317,6 +319,20 @@ def _run(directory):
         press(Qt.Key.Key_Up)  # Nothing is above the first list.
         assert place() == ["in_shop", "all"], place()
         click('.view[data-view="owned"]')
+
+        # The empty panel shows an item from the open list, a new one each time.
+        greeters = []
+        for _ in range(4):
+            click(tile("potion"))
+            assert js("document.querySelector('#det-name').textContent") == "Potion"
+            press(Qt.Key.Key_Escape)
+            assert js("document.querySelector('#item-panel').classList.contains('empty')")
+            greeters.append(js("document.querySelector('#det-sprite').src"))
+            js("document.querySelector('#shop-search').dispatchEvent(new Event('input'))")
+            assert js("document.querySelector('#det-sprite').src") == greeters[-1]
+        listed = js("[...document.querySelectorAll('#items-grid img')].map(image => image.src)")
+        assert set(greeters) <= set(listed), greeters
+        assert all(a != b for a, b in zip(greeters, greeters[1:])), greeters
         click(tile("dawn-stone"))
         click("#use-btn")
         wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")

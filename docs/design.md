@@ -49,6 +49,7 @@ and tiles.
 - The panel on the right shows the selected item and its actions, as in the
   Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
   the bag. In a narrow window the panel moves under the list.
+- With nothing selected, the panel shows a random item from the open list.
 - Put a number on the button it belongs to: the price on **Buy**, how many you
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
   in fragments beside it.
