@@ -38,7 +38,8 @@ news.
 
 New sprites come with every new version you install, so most of the time there is
 nothing to do. They also come out between versions. Ankimon looks for them when you
-open your profile, and marks them with a sparkle instead of a pop-up.
+open your profile, and marks them with a sparkle instead of a pop-up. A picture that
+you replaced with your own stays when new sprites come with a version.
 
 **Sprites** shows how many pictures are new, changed or removed. Choose **Install
 update** to get them now. They have no version numbers, so the page compares the

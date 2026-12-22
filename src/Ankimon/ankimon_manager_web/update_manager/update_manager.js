@@ -134,7 +134,10 @@
 		all('[data-developer-view]').forEach((button) => button.setAttribute('aria-current', String(button.dataset.developerView === selectedDeveloperView)));
 		setText('section-title', SECTIONS[section]);
 		byId('section-select').value = section;
-		markSection('releases', waiting.version, 'A new version is waiting');
+		// A newer commit on a side branch is installed under Developer.
+		const isSideBranch = updateData?.channel === 'main' && Boolean(installedExternalSource());
+		markSection('releases', waiting.version && !isSideBranch, 'A new version is waiting');
+		markSection('developer', waiting.version && isSideBranch, 'A new version is waiting');
 		markSection('sprites', waiting.sprites, 'New sprites are waiting');
 		if (updateData) {
 			setVisible(byId('developer-subtabs'), updateData.show_branch_views);
@@ -1604,7 +1607,7 @@
 	// Python looks for updates by itself. New sprites it found need no second check.
 	window.onWaitingUpdates = (data) => {
 		waiting = data;
-		if (data.sprites && !spriteCheck.counts) showSprites(data.sprites);
+		if (data.sprites && ['', 'up_to_date'].includes(spriteCheck.status)) showSprites(data.sprites);
 		renderPage();
 	};
 
@@ -1677,7 +1680,8 @@
 	window.onUpdateFinished = (data) => {
 		const status = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
 		if (data.sprites) spritesAreNew();
-		const missing = data.sprites === false ? ' The new sprites did not download. You can try them again under Sprites.' : '';
+		else if (data.success && data.sprites === null) spriteCheck = { status: '' };
+		const missing = data.sprites === false ? ' The sprites could not be updated. You can try again under Sprites.' : '';
 		finishOperation(data.success, data.message || 'The update failed.', (status || 'Restart Anki to use the new version.') + missing);
 		// Where the install began the dialogue box says it, and a pop-up would
 		// cover the end of the animation. Anywhere else only a pop-up can tell.
@@ -1685,7 +1689,7 @@
 		if (data.success) {
 			showModal(
 				'Update complete',
-				'Restart Anki to use the new version.',
+				`Restart Anki to use the new version.${missing}`,
 				'Close',
 				null,
 				{ showCancel: false },

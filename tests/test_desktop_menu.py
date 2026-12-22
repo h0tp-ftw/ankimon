@@ -1,5 +1,6 @@
 """Exercise the shipped Qt menu in a clean process, outside pytest's Anki mocks."""
 
+import inspect
 import json
 import os
 from pathlib import Path
@@ -127,6 +128,7 @@ def _exercise_menu(profile, ready):
 
     # Check for Updates is in the Help menu, so that is marked too.
     update = groups["Help"]["Check for Updates"]
+    assert update.data() == "Check for Updates", "marked while the menu was built"
     menu_buttons.update_update_badge(2)
     assert _entries(menu)["(2) Help"].menu().actions().count(update) == 1
     assert update.text() == "(2) Check for Updates"
@@ -135,6 +137,17 @@ def _exercise_menu(profile, ready):
 
     _check_help_and_links(groups)
     _check_web_destinations(root, groups, singletons)
+
+    # The check for updates can answer before the menu is there.
+    from Ankimon import update_notice
+
+    parts = {
+        name: Mock()
+        for name in inspect.signature(menu_buttons.create_menu_actions).parameters
+    }
+    with patch.dict(update_notice._waiting, {"version": True}):
+        menu_buttons.create_menu_actions(**parts | {"database_complete": False})
+    assert "(1) Help" in _entries(mw.pokemenu)
 
 
 def _check_help_and_links(groups):

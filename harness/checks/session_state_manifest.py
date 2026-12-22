@@ -57,6 +57,7 @@ STATE = {
     # Cleared when a profile opens.
     "Ankimon.functions.mobile_sync:_desktop_session_revlog_ids": (PROFILE, "clear_desktop_session"),
     "Ankimon.functions.mobile_sync:_desktop_session_card_ids": (PROFILE, "clear_desktop_session"),
+    "Ankimon.update_notice:_waiting": (PROFILE, "clear_waiting"),
     # --- Kept across a profile switch, keyed so it cannot leak ---
     "Ankimon.functions.condition_evolutions:_unsaved": (KEYED, "(save file, individual_id)"),
     "Ankimon.functions.encounter_functions:_unsaved_defeat_rewards": (KEYED, "(save file, individual_id)"),
@@ -96,6 +97,7 @@ STATE = {
     "Ankimon.hook_registry:catch_pokemon_hooks": (PROCESS, "integrations register once per process"),
     "Ankimon.hook_registry:defeat_pokemon_hooks": (PROCESS, "integrations register once per process"),
     "Ankimon.menu_buttons:_mobile_battles_action": (PROCESS, _QT),
+    "Ankimon.menu_buttons:_update_actions": (PROCESS, _QT),
     "Ankimon.singletons:_WINDOW_CACHE": (PROCESS, _QT),
     "Ankimon.singletons:_items_web_window": (PROCESS, _QT),
     "Ankimon.singletons:_ankidex_window": (PROCESS, _QT),

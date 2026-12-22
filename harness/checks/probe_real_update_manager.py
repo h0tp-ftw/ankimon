@@ -92,6 +92,7 @@ def main():
     }
     sprites = {
         "status": "update_available",
+        "new": True,
         "added": ["front_default/10272.png", "items/metal-alloy.png"],
         "modified": ["front_default/25.png"],
         "deleted": [],
@@ -549,7 +550,7 @@ def main():
         # They come with any version, and the box says so.
         click('[data-tab="developer"]')
         assert "New sprites come with it." in text("#update-detail")
-        update_notice.clear()
+        update_notice.clear_waiting()
         wait("document.querySelector('[data-tab=sprites] .px-alert').hidden")
         assert marks() == []
         assert "New sprites" not in text("#update-detail")

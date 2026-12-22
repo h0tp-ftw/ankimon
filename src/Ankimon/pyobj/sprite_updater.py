@@ -207,14 +207,14 @@ def update_sprites_with_version(progress, status) -> Optional[bool]:
     """
     try:
         dest_dir = Path(user_path_sprites)
-        if not get_local_sprites_manifest(dest_dir):
-            return None
         status("Checking for new sprites")
-        found = calculate_sprite_diff(dest_dir)
+        found = calculate_sprite_diff(dest_dir, keep_custom=True)
         if found["status"] == "up_to_date":
             return None
         if found["status"] != "update_available":
             return False
+        if not found["new"]:
+            return None
         success, _message = apply_sprite_changes(
             found["added"],
             found["modified"],
@@ -318,8 +318,13 @@ def calculate_sprite_diff(
     silent: bool = False,
     ignore_snooze: bool = False,
     progress_callback=None,
+    keep_custom: bool = False,
 ) -> dict:
-    """Calculates local file Git SHA-1 hashes and diffs them against the remote repository tree."""
+    """Calculates local file Git SHA-1 hashes and diffs them against the remote repository tree.
+
+    ``keep_custom`` leaves out pictures that the player replaced with their own. For
+    an update that they don't choose file by file (update_sprites_with_version).
+    """
 
     def report_progress(percent, message):
         if progress_callback:
@@ -409,6 +414,9 @@ def calculate_sprite_diff(
             for path, remote_file_sha in remote_files.items()
             if path in local_files and local_files[path] != remote_file_sha
         )
+        # A newer set for sprites the player has. Otherwise the check found files to
+        # repair, or a player who never downloaded any.
+        is_new = bool(local_files) and local_sha != remote_sha
 
         # Delete only files proven to belong to the previously installed revision.
         # Unknown local files are user data and must not be inferred as obsolete.
@@ -428,6 +436,14 @@ def calculate_sprite_diff(
             if path not in remote_files and path in local_files
         )
 
+        if keep_custom and previous_remote_files:
+            # What differs from the set it came with is the player's own picture.
+            modified = [
+                path
+                for path in modified
+                if local_files[path] == previous_remote_files.get(path)
+            ]
+
         if not added and not modified and not deleted:
             report_progress(100, "Sprites are already up to date.")
             return {
@@ -439,6 +455,7 @@ def calculate_sprite_diff(
         report_progress(100, "Sprite update check complete.")
         return {
             "status": "update_available",
+            "new": is_new,
             "added": added,
             "modified": modified,
             "deleted": deleted,
@@ -475,7 +492,7 @@ def check_for_new_sprites() -> None:
             or generation != getattr(services, "_background_generation", 0)
         ):
             return
-        if found["status"] == "update_available":
+        if found["status"] == "update_available" and found["new"]:
             update_notice.set_waiting("sprites", found)
         elif found["status"] == "error":
             failed(found.get("error"))

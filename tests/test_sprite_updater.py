@@ -1,5 +1,6 @@
 import requests
 import json
+import time
 import hashlib
 import sys
 import types
@@ -359,8 +360,10 @@ def marks(monkeypatch):
 def test_new_sprites_are_marked_and_open_nothing(marks):
     su.check_for_new_sprites()
     _check, done, failed = marks.queries.pop()
-    found = {"status": "update_available", "added": ["a.png"]}
-    for quiet in ({"status": "up_to_date"}, {"status": "snoozed"}):
+    found = {"status": "update_available", "new": True, "added": ["a.png"]}
+    # Files to repair, or the first download, are the player's own choice.
+    repair = {**found, "new": False}
+    for quiet in ({"status": "up_to_date"}, {"status": "snoozed"}, repair):
         done(quiet)
     done({"status": "error", "error": "offline"})
     failed(RuntimeError("offline"))
@@ -374,8 +377,18 @@ def test_new_sprites_are_marked_and_open_nothing(marks):
 def test_a_check_from_another_profile_marks_nothing(marks):
     su.check_for_new_sprites()
     marks.window.col = object()
-    marks.queries.pop()[1]({"status": "update_available", "added": ["a.png"]})
+    marks.queries.pop()[1]({"status": "update_available", "new": True})
     assert marks.marks == []
+
+
+def test_the_startup_check_respects_the_pause(marks, monkeypatch, tmp_path):
+    monkeypatch.setattr(su, "user_path_sprites", str(tmp_path / "sprites"))
+    state = {"snooze_until": time.time() + 999}
+    (tmp_path / "sprites_update_state.json").write_text(json.dumps(state))
+    asked = mock.Mock(side_effect=AssertionError("a pause needs no request"))
+    monkeypatch.setattr(su, "get_sprite_metadata", asked)
+    su.check_for_new_sprites()
+    assert marks.queries.pop()[0]()["status"] == "snoozed"
 
 
 @pytest.fixture
@@ -386,7 +399,13 @@ def with_version(monkeypatch, tmp_path):
     (tmp_path / "sprites").mkdir()
     (tmp_path / "sprites" / "1.png").write_bytes(b"old")
     run = types.SimpleNamespace(found=None, applied=[], percents=[], messages=[])
-    monkeypatch.setattr(su, "calculate_sprite_diff", lambda *_a, **_k: run.found)
+
+    def compare(folder, **options):
+        # Nobody looks at the list of files, so the player's own ones stay.
+        assert options == {"keep_custom": True}
+        return run.found
+
+    monkeypatch.setattr(su, "calculate_sprite_diff", compare)
 
     def apply(added, modified, deleted, sha, dest, progress, status):
         run.applied.append((added, modified, deleted, sha))
@@ -405,6 +424,7 @@ def with_version(monkeypatch, tmp_path):
 
 NEW = {
     "status": "update_available",
+    "new": True,
     "added": ["a"],
     "modified": ["b"],
     "deleted": ["c"],
@@ -439,8 +459,59 @@ def test_a_version_is_never_held_up_by_its_sprites(with_version, found, outcome)
     assert with_version.applied == []
 
 
-def test_a_player_without_sprites_does_not_get_them_all(with_version):
-    with_version.found = NEW
-    (with_version.folder / "1.png").unlink()
+def test_only_a_newer_set_comes_with_a_version(with_version):
+    with_version.found = {**NEW, "new": False}
     assert with_version.start() is None
     assert with_version.applied == []
+
+
+@pytest.fixture
+def github(monkeypatch, tmp_path):
+    """Two revisions of the sprites on GitHub, and a folder with the older one."""
+    sets = {
+        "old": {"same.png": b"1", "changed.png": b"1", "own.png": b"1"},
+        "new": {
+            "same.png": b"1",
+            "changed.png": b"2",
+            "own.png": b"2",
+            "add.png": b"2",
+        },
+    }
+
+    def blob(data):
+        return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+
+    monkeypatch.setattr(
+        su,
+        "_fetch_remote_files",
+        lambda sha: {path: blob(data) for path, data in sets[sha].items()},
+    )
+    monkeypatch.setattr(
+        su, "get_sprite_metadata", lambda *_a, **_k: MockResponse({"sha": "new"})
+    )
+    folder = tmp_path / "sprites"
+    folder.mkdir()
+    for path, data in sets["old"].items():
+        (folder / path).write_bytes(data)
+    (folder / "own.png").write_bytes(b"drawn by the player")
+    state = tmp_path / "sprites_update_state.json"
+    state.write_text(json.dumps({"commit_sha": "old"}))
+    return types.SimpleNamespace(folder=folder, state=state)
+
+
+def test_a_version_keeps_pictures_the_player_replaced(github):
+    chosen = su.calculate_sprite_diff(github.folder)
+    assert chosen["new"] and chosen["modified"] == ["changed.png", "own.png"]
+    along = su.calculate_sprite_diff(github.folder, keep_custom=True)
+    assert along["modified"] == ["changed.png"] and along["added"] == ["add.png"]
+
+
+def test_what_counts_as_a_new_set(github):
+    github.state.write_text(json.dumps({"commit_sha": "new"}))
+    repair = su.calculate_sprite_diff(github.folder, ignore_snooze=True)
+    assert repair["status"] == "update_available" and not repair["new"]
+    for path in github.folder.iterdir():
+        path.unlink()
+    github.state.unlink()
+    first = su.calculate_sprite_diff(github.folder)
+    assert len(first["added"]) == 4 and not first["new"]

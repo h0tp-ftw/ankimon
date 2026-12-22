@@ -48,6 +48,7 @@ from .update_manager import (
     resume_sounds_after_update,
 )
 
+from .. import update_notice
 from ..resources import addon_ver, IS_EXPERIMENTAL_BUILD
 from ..services import services
 
@@ -1906,6 +1907,7 @@ class BranchUpdatePromptDialog(QDialog):
 
             one_week_later = time.time() + 604800
             set_update_skip_until(one_week_later)
+            update_notice.set_waiting("version", False)
 
         QMessageBox.information(
             self,
@@ -2031,7 +2033,6 @@ class BranchUpdateProgressDialog(QDialog):
 
     def start_update(self):
         # Loaded before the install replaces the files they come from.
-        from .. import update_notice
         from .sprite_updater import refresh_sprites, update_sprites_with_version
         from .update_manager import (
             _download_branch_zip,
@@ -2098,6 +2099,10 @@ class BranchUpdateProgressDialog(QDialog):
             )
             sprites = None
             if result[0]:
+                # Main thread, which is where meta.json has to be written — see the
+                # matching note on the release/tag path. Not after the sprites: they
+                # can take long, and Anki may close before they are done.
+                mw.taskman.run_on_main(lambda: installed(result[2]))
                 start = BranchUpdateProgressDialog.INSTALL_PROGRESS_MAX
                 sprites = update_sprites_with_version(
                     lambda percent: mw.taskman.run_on_main(
@@ -2109,24 +2114,22 @@ class BranchUpdateProgressDialog(QDialog):
                 )
             return *result, sprites
 
+        def installed(pending_mod):
+            if pending_mod:
+                stamp_addon_mod(pending_mod)
+            update_notice.set_waiting("version", False)
+
         def on_done(result):
             resume_sounds_after_update()
             try:
-                success, msg, pending_mod, sprites = result
+                success, msg, _pending_mod, sprites = result
             except Exception as exc:
                 on_failed(exc)
                 return
             if sprites is not None:
                 refresh_sprites()
-            if success:
-                update_notice.set_waiting("version", False)
-                if sprites is not False:
-                    update_notice.set_waiting("sprites", None)
-            # Main thread (QueryOp guarantees it), which is where meta.json has
-            # to be written — see the matching note on the release/tag path.
-            if success and pending_mod:
-                stamp_addon_mod(pending_mod)
-
+            if success and sprites is not False:
+                update_notice.set_waiting("sprites", None)
             self._update_succeeded = bool(success)
             self.btn_close.setText("Close Anki" if success else "Close")
             self.btn_close.setEnabled(True)
@@ -2136,8 +2139,8 @@ class BranchUpdateProgressDialog(QDialog):
                     "Update applied successfully! Close Anki, then reopen it "
                     "for the changes to take effect."
                     + (
-                        " The new sprites did not download. You can try them "
-                        "again in the Update Manager."
+                        " The sprites could not be updated. You can try again in "
+                        "the Update Manager."
                         if sprites is False
                         else ""
                     )
@@ -2423,6 +2426,7 @@ def show_release_update_prompt(channel: str, release: dict):
             from .update_manager import set_update_skip_until
 
             set_update_skip_until(time.time() + 604800)
+            update_notice.set_waiting("version", False)
 
     def on_update():
         dialog.accept()

@@ -27,10 +27,11 @@ def set_waiting(kind: str, found) -> None:
     _show()
 
 
-def clear() -> None:
+def clear_waiting() -> None:
     """Another profile can follow another channel, so it starts without any."""
-    if _waiting:
-        _waiting.clear()
+    had_any = bool(_waiting)
+    _waiting.clear()
+    if had_any:
         _show()
 
 

@@ -168,12 +168,16 @@ class UpdateManagerBridge(QObject):
                 f"Could not deliver Update Manager event {callback}: {error}"
             )
 
+    @staticmethod
+    def _run_on_main(callback):
+        if mw is not None and getattr(mw, "taskman", None):
+            mw.taskman.run_on_main(callback)
+        else:
+            callback()
+
     def _send_from_worker(self, callback, payload):
         try:
-            if mw is not None and getattr(mw, "taskman", None):
-                mw.taskman.run_on_main(lambda: self._send(callback, payload))
-            else:
-                self._send(callback, payload)
+            self._run_on_main(lambda: self._send(callback, payload))
         except Exception as error:
             self._log_error(f"Could not queue Update Manager event {callback}: {error}")
 
@@ -542,6 +546,9 @@ class UpdateManagerBridge(QObject):
             self._git_clone = data["git_clone"]
             self._active_branch = data["active_branch"]
             self._installed_pr = data.get("installed_pr")
+            channel = updater.get_update_channel(
+                installed_version=version if version != "unknown" else None
+            )
             self._send(
                 "onUpdateData",
                 {
@@ -551,9 +558,7 @@ class UpdateManagerBridge(QObject):
                     "experimental_build": (
                         updater.channel_of_tag(version) == updater.CHANNEL_EXPERIMENTAL
                     ),
-                    "channel": updater.get_update_channel(
-                        installed_version=version if version != "unknown" else None
-                    ),
+                    "channel": channel,
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
                     "animations": {
@@ -562,7 +567,8 @@ class UpdateManagerBridge(QObject):
                     },
                 },
             )
-            if not (data["releases_error"] or data["branch_error"]):
+            followed = "branch" if channel == updater.CHANNEL_MAIN else "releases"
+            if not data[f"{followed}_error"]:
                 self._loaded = (version, data["releases"], data["remote_sha"])
                 self._mark_version()
             self.show_waiting_updates()
@@ -605,8 +611,9 @@ class UpdateManagerBridge(QObject):
             )
 
     def _mark_sprites(self):
-        paused = self._sprite_state()["paused"]
-        update_notice.set_waiting("sprites", None if paused else self._sprite_diff)
+        found = self._sprite_diff
+        hidden = not found or not found.get("new") or self._sprite_state()["paused"]
+        update_notice.set_waiting("sprites", None if hidden else found)
 
     def show_waiting_updates(self):
         """Tell the page what waits. New sprites can be installed right away then."""
@@ -854,7 +861,10 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return False
-        self._mark_version()
+        if snoozed:
+            update_notice.set_waiting("version", False)
+        else:
+            self._mark_version()
         return True
 
     @pyqtSlot(bool, result=bool)
@@ -1132,6 +1142,7 @@ class UpdateManagerBridge(QObject):
             result = install()
             sprites = None
             if result[0]:
+                self._run_on_main(lambda: installed(result[3]))
                 sprites = update_sprites_with_version(
                     lambda percent: send_percent(
                         100 * _VERSION_SHARE + percent * (1 - _VERSION_SHARE)
@@ -1142,25 +1153,31 @@ class UpdateManagerBridge(QObject):
                 )
             return *result, sprites
 
-        def done(result):
+        def installed(pending_mod):
+            # The sprites can take long, and Anki may close before they are done.
             updater.resume_sounds_after_update()
-            success, message, messages, pending_mod, sprites = result
+            if pending_mod:
+                updater.stamp_addon_mod(pending_mod)
+            self._loaded = None
+            update_notice.set_waiting("version", False)
+            if not self._git_clone and (
+                source["source_type"],
+                source["source_name"],
+            ) == ("branch", "main"):
+                steps = self._read_pre_release_steps()
+                self._save_pre_release_steps(
+                    {**steps, "installs": steps["installs"] + 1}
+                )
+
+        def done(result):
+            success, message, messages, _pending_mod, sprites = result
+            if not success:
+                updater.resume_sounds_after_update()
             if sprites is not None:
                 refresh_sprites()
             if success and sprites is not False:
                 self._sprite_diff = None
                 self._mark_sprites()
-            if success and pending_mod:
-                updater.stamp_addon_mod(pending_mod)
-            if (
-                success
-                and not self._git_clone
-                and (source["source_type"], source["source_name"]) == ("branch", "main")
-            ):
-                steps = self._read_pre_release_steps()
-                self._save_pre_release_steps(
-                    {**steps, "installs": steps["installs"] + 1}
-                )
             self._send(
                 "onUpdateFinished",
                 {

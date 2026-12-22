@@ -168,7 +168,7 @@ def main() -> int:
                 "A new version is waiting",
             ],
         )
-        update_notice.clear()
+        update_notice.clear_waiting()
         expect("the mark goes away", marks=["2 battles are waiting"] * 2)
         for size in SIZES:
             window.resize(*size)

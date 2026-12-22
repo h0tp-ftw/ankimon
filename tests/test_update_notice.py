@@ -42,7 +42,7 @@ def test_the_mark_says_what_waits(shown):
 def test_nothing_is_drawn_again_without_a_change(shown):
     update_notice.set_waiting("version", False)
     update_notice.set_waiting("sprites", None)
-    update_notice.clear()
+    update_notice.clear_waiting()
     assert shown == []
     update_notice.set_waiting("sprites", DIFF)
     update_notice.set_waiting("sprites", dict(DIFF))
@@ -51,7 +51,7 @@ def test_nothing_is_drawn_again_without_a_change(shown):
 
 def test_another_profile_starts_without_marks(shown):
     update_notice.set_waiting("version", True)
-    update_notice.clear()
+    update_notice.clear_waiting()
     assert update_notice.waiting() == {} and shown[-1] == (0, "")
 
 
