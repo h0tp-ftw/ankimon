@@ -49,10 +49,21 @@ def profile_env(tmp_path, monkeypatch):
 
     # --- aqt / anki stand-ins (never actually exercised here) ---
     for name in [
-        "aqt", "aqt.qt", "aqt.utils", "aqt.gui_hooks", "aqt.operations",
-        "aqt.reviewer", "aqt.webview", "aqt.main",
-        "anki", "anki.hooks", "anki.collection", "anki.models",
-        "anki.notes", "anki.template", "anki.buildinfo",
+        "aqt",
+        "aqt.qt",
+        "aqt.utils",
+        "aqt.gui_hooks",
+        "aqt.operations",
+        "aqt.reviewer",
+        "aqt.webview",
+        "aqt.main",
+        "anki",
+        "anki.hooks",
+        "anki.collection",
+        "anki.models",
+        "anki.notes",
+        "anki.template",
+        "anki.buildinfo",
     ]:
         monkeypatch.setitem(sys.modules, name, MagicMock())
 
@@ -69,7 +80,9 @@ def profile_env(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "Ankimon.singletons", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.utils", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj", MagicMock())
-    monkeypatch.setitem(sys.modules, "Ankimon.functions", types.ModuleType("Ankimon.functions"))
+    monkeypatch.setitem(
+        sys.modules, "Ankimon.functions", types.ModuleType("Ankimon.functions")
+    )
     monkeypatch.setitem(
         sys.modules,
         "Ankimon.ankimon_profile_web",
@@ -78,14 +91,18 @@ def profile_env(tmp_path, monkeypatch):
 
     # Service seam stand-in: the test injects the real temp DB onto services.db.
     services_mod = types.ModuleType("Ankimon.services")
-    services_mod.services = types.SimpleNamespace(db=None, main_pokemon=None, settings=None)
+    services_mod.services = types.SimpleNamespace(
+        db=None, main_pokemon=None, settings=None
+    )
     monkeypatch.setitem(sys.modules, "Ankimon.services", services_mod)
 
     # pokedex_functions imports these sibling modules at top level; the test
     # path never calls into them, so lightweight mocks satisfy the imports.
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj.error_handler", MagicMock())
     monkeypatch.setitem(sys.modules, "Ankimon.pyobj.pokemon_obj", MagicMock())
-    monkeypatch.setitem(sys.modules, "Ankimon.functions.learnset_retrieval", MagicMock())
+    monkeypatch.setitem(
+        sys.modules, "Ankimon.functions.learnset_retrieval", MagicMock()
+    )
 
     # --- load the real modules under test against the stand-ins ---
     db_mod = _load_module(
@@ -144,7 +161,11 @@ def test_profile_pokedex_completion(profile_env):
     # Miniature in-memory Pokédex caches (bypass the JSON file load).
     pf._pokedex_cache = {
         "charizard": {"species_id": 6, "actual_id": 3, "name": "Charizard"},
-        "charizardmega": {"species_id": 6, "actual_id": 10091, "name": "Charizard-Mega-X"},
+        "charizardmega": {
+            "species_id": 6,
+            "actual_id": 10091,
+            "name": "Charizard-Mega-X",
+        },
         "bulbasaur": {"species_id": 1, "actual_id": 1, "name": "Bulbasaur"},
         "vulpix": {"species_id": 37, "actual_id": 37, "name": "Vulpix"},
         "vulpixalola": {"species_id": 37, "actual_id": 10100, "name": "Vulpix-Alola"},
@@ -162,16 +183,56 @@ def test_profile_pokedex_completion(profile_env):
     # Currently-owned box Pokémon spanning a base species, its Mega, and a
     # regional form of a different species. The Mega must dedupe onto the base
     # species, so the dex count treats 4 owned Pokémon as 3 species.
-    db.save_pokemon({"individual_id": "c1", "id": 3, "name": "Charizard", "level": 50, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "c1",
+            "id": 3,
+            "name": "Charizard",
+            "level": 50,
+            "shiny": False,
+        }
+    )
     # Mega Charizard X (species_id 6) -> deduplicated onto base Charizard.
-    db.save_pokemon({"individual_id": "c2", "id": 10091, "name": "Charizard-Mega-X", "level": 60, "shiny": False})
-    db.save_pokemon({"individual_id": "b1", "id": 1, "name": "Bulbasaur", "level": 15, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "c2",
+            "id": 10091,
+            "name": "Charizard-Mega-X",
+            "level": 60,
+            "shiny": False,
+        }
+    )
+    db.save_pokemon(
+        {
+            "individual_id": "b1",
+            "id": 1,
+            "name": "Bulbasaur",
+            "level": 15,
+            "shiny": False,
+        }
+    )
     # Alolan Vulpix (species_id 37) — regional form of Vulpix.
-    db.save_pokemon({"individual_id": "v1", "id": 10100, "name": "Vulpix-Alola", "level": 20, "shiny": False})
+    db.save_pokemon(
+        {
+            "individual_id": "v1",
+            "id": 10100,
+            "name": "Vulpix-Alola",
+            "level": 20,
+            "shiny": False,
+        }
+    )
 
     # Oddish (species_id 43) is in history (released/no longer owned).
     # This should be included in the unique Pokedex count (dex_seen), but not in the currently owned box count (caught).
-    db.add_to_history({"individual_id": "odd1", "id": 43, "name": "Oddish", "level": 12, "shiny": False})
+    db.add_to_history(
+        {
+            "individual_id": "odd1",
+            "id": 43,
+            "name": "Oddish",
+            "level": 12,
+            "shiny": False,
+        }
+    )
 
     trainer_card = MagicMock()
     trainer_card.highest_pokemon_level.return_value = 60

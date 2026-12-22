@@ -101,6 +101,7 @@ def _cached_sprite_base64(path: str) -> str:
     _SPRITE_URI_CACHE[path] = (mtime, uri)
     return uri
 
+
 # ---------------------------------------------------------------------------
 # CSS (injected once per grid)
 # ---------------------------------------------------------------------------
@@ -266,6 +267,7 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
 
             lang = 9
             from ..services import services
+
             if services.settings is not None:
                 lang = int(services.settings.get("misc.language", 9))
 
@@ -275,6 +277,7 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
                 localized = english
 
             if nickname:
+
                 def norm(s):
                     return "".join(c for c in str(s).lower() if c.isalnum())
 
@@ -304,9 +307,7 @@ def _build_card_html(pokemon: dict[str, Any], id_prefix: str) -> str:
         else True
     )
     gif_in_collection = (
-        settings.get("gui.gif_in_collection", True)
-        if settings is not None
-        else True
+        settings.get("gui.gif_in_collection", True) if settings is not None else True
     )
     sprite_src = ""
     if show_sprites:

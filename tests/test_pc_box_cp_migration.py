@@ -32,10 +32,26 @@ _SRC = Path(__file__).parent.parent / "src"
 # Every key the quick-check treats as required. A row holding all of these
 # used to short-circuit the migration regardless of how stale its CP was.
 _DEFAULT_KEYS = (
-    "nickname", "gender", "ability", "type", "attacks", "base_experience",
-    "growth_rate", "everstone", "shiny", "captured_date", "individual_id",
-    "mega", "special_form", "xp", "friendship", "pokemon_defeated", "tier",
-    "is_favorite", "held_item", "cp",
+    "nickname",
+    "gender",
+    "ability",
+    "type",
+    "attacks",
+    "base_experience",
+    "growth_rate",
+    "everstone",
+    "shiny",
+    "captured_date",
+    "individual_id",
+    "mega",
+    "special_form",
+    "xp",
+    "friendship",
+    "pokemon_defeated",
+    "tier",
+    "is_favorite",
+    "held_item",
+    "cp",
 )
 
 # A Pokemon with real base stats so CP is a meaningful number rather than the
@@ -127,9 +143,7 @@ def pc_box():
             "evolution_readiness": lambda *a, **k: {"ready": False, "method": None},
         },
         "Ankimon.functions.sprite_functions": {"get_sprite_path": lambda *a, **k: ""},
-        "Ankimon.functions.tm_learnset": {
-            "get_tm_learnset": lambda *a, **k: []
-        },
+        "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
         "Ankimon.utils": {
             "load_custom_font": lambda *a, **k: mock.MagicMock(),
             "get_tier_by_id": lambda *a, **k: "Normal",
@@ -172,7 +186,12 @@ def pc_box():
         },
     }
 
-    parent_pkgs = ("Ankimon", "Ankimon.functions", "Ankimon.pyobj", "Ankimon.gui_classes")
+    parent_pkgs = (
+        "Ankimon",
+        "Ankimon.functions",
+        "Ankimon.pyobj",
+        "Ankimon.gui_classes",
+    )
     to_install = {
         "aqt": _make_module("aqt", mw=mock.MagicMock(), gui_hooks=mock.MagicMock()),
         "aqt.qt": _AqtQt("aqt.qt"),
@@ -330,9 +349,9 @@ def test_placeholder_prompt_is_hidden_when_sprites_are_disabled(pc_box):
     QDialog.__init__(window)
     window.theme_vars = {}
     window.settings = types.SimpleNamespace(
-        get=lambda key, default=None: False
-        if key == "gui.show_sprites_across_ankimon"
-        else default
+        get=lambda key, default=None: (
+            False if key == "gui.show_sprites_across_ankimon" else default
+        )
     )
     window._total_pokemon_count = 0
 
