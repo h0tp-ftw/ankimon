@@ -162,6 +162,7 @@ input, pre { user-select: text; -webkit-user-select: text; }
 .source-details span + span { color: var(--text-muted); }
 
 .pair-arrow {
+	--nudge: 9px 0;
 	place-self: center;
 	width: 27px;
 	height: 27px;
@@ -170,6 +171,15 @@ input, pre { user-select: text; -webkit-user-select: text; }
 		77.8% 33.3%, 88.9% 33.3%, 88.9% 44.4%, 100% 44.4%, 100% 55.6%, 88.9% 55.6%, 88.9% 66.7%, 77.8% 66.7%,
 		77.8% 77.8%, 66.7% 77.8%, 66.7% 88.9%, 55.6% 88.9%, 55.6% 100%, 44.4% 100%, 44.4% 66.7%, 0 66.7%);
 }
+/* While an install runs, a light goes through the arrow and it nudges ahead.
+   Both move a whole pixel of the picture at a time. */
+.pair-arrow.moving {
+	background: linear-gradient(90deg, var(--value) 40%, var(--text-bright) 0 60%, var(--value) 0) 100% 0/300% 100%;
+	animation: arrow-light 1.2s steps(9) infinite, arrow-nudge 0.75s steps(3) infinite alternate;
+}
+@keyframes arrow-light { to { background-position: 0 0; } }
+@keyframes arrow-nudge { to { translate: var(--nudge); } }
+@media (prefers-reduced-motion: reduce) { .pair-arrow.moving { animation: none; } }
 .pair-arrow.same { clip-path: polygon(0 22.2%, 100% 22.2%, 100% 44.4%, 0 44.4%, 0 55.6%, 100% 55.6%, 100% 77.8%, 0 77.8%); }
 
 /* A row inside a panel has its cursor in the panel's edge. */
@@ -249,8 +259,11 @@ input, pre { user-select: text; -webkit-user-select: text; }
 
 /* The question, or how the work is going. Two lines of text, the button and the
    progress bar all have the same height, so the rows below stay put. */
-#update-dialogue { gap: 16px; min-height: 90px; margin-top: 16px; padding-inline: 8px; }
+#update-dialogue { gap: 16px; min-height: 94px; margin-top: 16px; padding-inline: 8px; }
 .dialogue-text { flex: 1; min-width: 0; }
+.dialogue-text, #dialogue-room { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.dialogue-text > :not(#update-progress), #dialogue-room > div { grid-area: 1 / 1; }
+#dialogue-room { visibility: hidden; }
 .is-error { color: var(--danger); }
 /* What it is doing stands beside what it is for, so the bar never moves. */
 .working [role="status"] { display: flex; align-items: baseline; gap: 14px; }
@@ -258,6 +271,7 @@ input, pre { user-select: text; -webkit-user-select: text; }
 #update-progress { display: flex; align-items: center; gap: 14px; height: 21px; margin-top: 3px; }
 #update-progress output { flex: none; width: 2.6em; font-size: 0.94rem; font-variant-numeric: tabular-nums; }
 .dialogue-actions { flex: none; }
+.dialogue-actions .px-button { min-width: 124px; min-height: 48px; padding: 10px 22px 12px; font-size: 1.06rem; font-weight: 600; }
 .dialogue-actions:not(:has(> :not(.hidden))) { display: none; }
 
 /* Rows */
@@ -339,14 +353,14 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	.nav-trigger h1 { font-size: 0.95rem; }
 	.section-tabs { gap: 22px; }
 	.pair { grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); gap: 12px; }
-	.pair-arrow { width: 18px; height: 18px; }
+	.pair-arrow { --nudge: 6px 0; width: 18px; height: 18px; }
 	.side { padding-inline: 14px; }
 	.side .px-stepper { width: 150px; }
 	.side .current .px-name::before { left: -12px; }
 	.side-foot, .source-details { font-size: 0.88rem; }
 	.source-details { column-gap: 12px; }
 	#update-dialogue { margin-top: 12px; font-size: 1rem; }
-	#update-detail:not(:empty) { font-size: 0.88rem; }
+	.dialogue-text p + p:not(:empty) { font-size: 0.88rem; }
 }
 
 /* Fold the sidebar into a section selector, as in Settings. */
@@ -377,7 +391,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	.px-tab img { width: 16px; height: 16px; margin-right: 6px; }
 	.px-tab { font-size: 0.85rem; padding-bottom: 11px; }
 	.pair { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-	.pair-arrow:not(.same) { transform: rotate(90deg); }
+	.pair-arrow:not(.same) { --nudge: 0 3px; transform: rotate(90deg); }
 	.side { gap: 3px; padding: 10px 14px; }
 	/* What is installed fits on two lines. */
 	.side:not(.offer) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; }
@@ -387,7 +401,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 	.side-name, .custom-select-trigger { font-size: 1.2rem; line-height: 34px; }
 	.custom-select-trigger { height: 34px; }
 	#update-dialogue { flex-wrap: wrap; align-content: center; gap: 8px 12px; min-height: 76px; padding: 2px 4px; font-size: 0.94rem; }
-	#update-dialogue.roomy { min-height: 116px; }  /* The button has a line of its own. */
+	#update-dialogue.roomy { min-height: 130px; }  /* The button has a line of its own. */
 	#update-dialogue img { display: none; }
 	.dialogue-text { flex-basis: 100%; }
 	.dialogue-actions { margin-left: auto; min-height: 38px; }

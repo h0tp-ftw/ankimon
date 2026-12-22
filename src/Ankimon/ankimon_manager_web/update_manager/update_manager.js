@@ -26,7 +26,9 @@
 	// This view's box has held a button, so it keeps the room for one.
 	let roomy = false;
 	// The box's button had the focus before it was switched off or replaced.
+	// Until there is a button again, the focus waits on the tab or section.
 	let actionHadFocus = false;
+	let waitingFocus = null;
 	const busyOperations = new Set();
 	let channelSaving = false;
 	let branchCanUpdate = false;
@@ -35,6 +37,7 @@
 	let spriteCheck = { status: '' };
 	let newestSpriteDate = '';
 	let toastTimer = null;
+	let resetTimer = null;
 	let modalArmTimer = null;
 	// The open modal's opener and key handler, so a modal shown over another
 	// one can take them over instead of stacking a second handler.
@@ -152,12 +155,14 @@
 		return access.limit && time > new Date() ? resetClock.format(time) : '';
 	}
 
-	function askForToken() {
-		const anonymous = access.state === 'anonymous';
+	// A token raises the limit. Whoever has one already, or has waited long
+	// enough, can only try again.
+	function askForToken(retry = { action: 'retry-btn' }) {
 		const time = resetTime();
-		ask(RATE_LIMIT_MESSAGE, `${time ? `Try again after ${time}` : 'Try again later'}${anonymous ? ', or add a GitHub token for a higher limit' : ''}.`, {
-			action: 'token-offer-btn', label: anonymous ? 'Add GitHub token' : 'View GitHub limit',
-		});
+		if (time && access.state === 'anonymous') {
+			ask(RATE_LIMIT_MESSAGE, `Try again after ${time}, or add a GitHub token for a higher limit.`, { action: 'token-offer-btn' });
+		} else if (time || !access.limit) ask(RATE_LIMIT_MESSAGE, time ? `Try again after ${time}.` : 'Try again later.', retry);
+		else ask('GitHub is counting from zero again', 'You can check again now.', retry);
 	}
 
 	// For a check that failed: what GitHub or the connection did, and Try again.
@@ -170,6 +175,25 @@
 		return view === 'source' && developerLoading ? 'Loading pull requests and branches' : '';
 	}
 
+	// The question with each row's help lies unseen behind the text, so the box is
+	// always as high as the longest one and no row moves away from the mouse.
+	function keepRoomForHelp(question, showBar) {
+		byId('dialogue-room').replaceChildren(...(showBar || !updateData ? []
+			: Object.keys(ROW_HELP).filter((id) => isShown(byId(id)))).map((id) => {
+			const room = document.createElement('div');
+			[question, ROW_HELP[id]()].forEach((text) => {
+				room.append(Object.assign(document.createElement('p'), { textContent: text }));
+			});
+			return room;
+		}));
+	}
+
+	// The box keeps its height while something runs and shows how it ended.
+	function holdHeight(hold) {
+		const box = byId('update-dialogue');
+		box.style.minHeight = hold ? `${box.offsetHeight}px` : '';
+	}
+
 	// An operation in progress shows everywhere and says what it is for. Its
 	// result shows only where it began.
 	function renderDialogue() {
@@ -178,7 +202,7 @@
 		const running = Boolean(operation && !operation.result);
 		const task = running || operation?.view === view ? operation
 			: loading ? { text: loading, percent: null } : null;
-		const asked = loadError ? {
+		const asked = loadError && !(updateData && ['sprites', 'source'].includes(view)) ? {
 			text: 'Could not check for updates', detail: loadError, action: 'retry-btn', error: true,
 		} : question;
 		const { text, detail, error = false } = task || asked;
@@ -191,6 +215,7 @@
 		setText('update-question', text);
 		byId('update-question').classList.toggle('is-error', error || failed);
 		setText('update-detail', (!showBar && ROW_HELP[currentRow?.id]?.()) || detail || '');
+		keepRoomForHelp(text, showBar);
 		byId('update-detail').title = showBar ? detail || '' : '';
 		setVisible(byId('update-progress'), showBar);
 		if (showBar) {
@@ -207,6 +232,7 @@
 			if (shown && asked.label) button.textContent = asked.label;
 		});
 		byId('pair-arrow').classList.toggle('same', Boolean(asked.same));
+		byId('pair-arrow').classList.toggle('moving', Boolean(running && operation.installing && operation.view === view));
 		const icon = byId('update-dialogue').querySelector('img');
 		const about = running ? operation.view : view;
 		const source = icon.src.replace(/[^/]+$/, `${VIEW_ICONS[about]}.png`);
@@ -214,20 +240,27 @@
 		const actions = document.querySelector('.dialogue-actions');
 		actionHadFocus ||= actions.contains(document.activeElement);
 		updateButtonStates();
-		// Hand the focus to the button that took its place. If the work left
-		// nothing to press, go back to the tab or section.
+		// Hand the focus to the button that took its place.
 		const next = actions.querySelector('button:not(.hidden, :disabled)');
-		if (actionHadFocus && !modalSession
-			&& (document.activeElement === document.body || actions.contains(document.activeElement))) {
-			if (next) next.focus();
-			else if (!showBar) focusTab() || focusSection();
+		const active = document.activeElement;
+		if (actionHadFocus && !modalSession && (active === document.body || active === waitingFocus || actions.contains(active))) {
+			if (next) {
+				if (active !== next) next.focus();
+			} else if (active !== waitingFocus) {
+				focusTab() || focusSection();
+				actionHadFocus = true;
+				waitingFocus = document.activeElement;
+			}
 		}
 	}
 
 	// `text` says what the work is for and `detail` what it is doing. Python
 	// ends some of its text with dots; none are shown.
 	function setOperation(changes) {
-		if (!operation || operation.result) operation = { view: currentView(), percent: null };
+		if (!operation || operation.result) {
+			operation = { view: currentView(), percent: null };
+			holdHeight(true);
+		}
 		Object.assign(operation, changes);
 		['text', 'detail'].forEach((key) => {
 			operation[key] = String(operation[key] || '').replace(/\s*(?:\.{3}|…)$/, '');
@@ -251,7 +284,7 @@
 		// What is being installed stays in the pair until that is done.
 		const locked = Boolean(operation && !operation.result && operation.view === currentView());
 		byId('release-select').querySelector('.custom-select-trigger').disabled = locked || !selectedRelease;
-		byId('source-target-trigger').disabled = locked || !selectedTarget;
+		byId('source-target-trigger').disabled = locked || !developerData || !selectedTarget;
 		all('#source-type-row .px-stepper > *').forEach((control) => { control.disabled = locked; });
 		tokenInput.readOnly = busyOperations.has('github-token');  // Disabling it would drop the focus.
 		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
@@ -267,23 +300,21 @@
 			const { channel, state } = updateData;
 			const branch = state?.source_type === 'branch' && state.source_name;
 			if (channel !== 'main') {
-				return `You’ll hear about new ${CHANNEL_LABELS[channel]} releases.${branch === 'main' ? '' : ' To follow Pre-release, install the main branch first.'}`;
+				return selectedReleaseView === 'pre-release' && branch !== 'main' ? 'To hear about Pre-release, install it first.'
+					: `You’ll hear about new ${CHANNEL_LABELS[channel]} releases.`;
 			}
-			if (!branch && state?.source_type) return 'Pre-release messages start again when you install the main branch.';
-			return branch && branch !== 'main' ? `You’ll hear about new changes on ${branch}.` : 'You’ll hear about every change on the main branch.';
+			if (!branch && state?.source_type) return 'Messages start again when you install Pre-release.';
+			return branch && branch !== 'main' ? `You’ll hear about new changes on ${branch}.` : 'You’ll hear about every new change.';
 		},
 		'branch-snooze-row': () => Number(updateData.skip_until) > Date.now() / 1000
 			? `No update messages until ${DAY_FORMAT.format(updateData.skip_until * 1000)}.`
-			: 'Hides update messages for seven days. You can still update here.',
+			: 'Hides update messages for a week.',
 		'sprites-snooze-row': () => updateData?.sprite_snoozed
-			? 'No sprite messages this week.' : 'Hides messages about new sprites for seven days.',
+			? 'No sprite messages this week.' : 'Hides sprite messages for a week.',
 		'source-type-row': () => SOURCES[selectedSourceType].help,
-		'token-row': () => {
-			const time = resetTime();
-			return `${accessPanel.open ? 'Use a fine-grained token with public read access.' : 'A token lets Ankimon check GitHub more often.'}${
-				time ? ` ${requestCount(access.remaining)} of ${requestCount(access.limit)} checks left until ${time}.` : ''}`;
-		},
-		'warning-row': () => 'What pull requests and side branches can do to your save.',
+		'token-row': () => accessPanel.open ? 'Use a fine-grained token with public read access.'
+			: `A token raises GitHub’s limit.${resetTime() ? ` ${requestCount(access.remaining)} of ${requestCount(access.limit)} checks left.` : ''}`,
+		'warning-row': () => 'What untested code can do to your save.',
 		'git-row': () => gitHelp,
 	};
 
@@ -485,6 +516,8 @@
 		};
 		const previous = access.state;
 		access = status;
+		clearTimeout(resetTimer);
+		if (resetTime()) resetTimer = setTimeout(renderPage, status.reset * 1000 - Date.now() + 1000);
 		setText('github-token-state', labels[state]);
 		const configured = state !== 'anonymous';
 		setVisible(byId('github-token-remove'), configured);
@@ -853,11 +886,7 @@
 		const latest = list.find((release) => release.latest) || list[0];
 		const release = list.find((entry) => entry.name === selectedRelease) || latest;
 		selectedRelease = release?.name || '';
-		// Read out as "Stable 2.03". The picker shows the number.
-		const number = document.createElement('span');
-		number.className = 'sr-only';
-		number.textContent = release ? ` ${release.name}` : ' releases';
-		byId('latest-release-title').replaceChildren(channel, number);
+		setText('latest-release-title', channel);
 		setVisible(byId('release-badge'), Boolean(release?.older));
 		setText('release-date', formatSourceDate(release?.published_at, DAY_FORMAT));
 		setVisible(byId('release-notes'), Boolean(release));
@@ -1003,7 +1032,7 @@
 		setVisible(byId('recent-changes'), commits.length > 0);
 
 		const update = { action: 'branch-update-btn', label: switchingToMain ? 'Switch to pre-release' : 'Update now' };
-		if (error === 'rate_limited' || historyError === 'rate_limited') askForToken();
+		if (error === 'rate_limited' || (historyError === 'rate_limited' && !branchCanUpdate)) askForToken();
 		else if (!remoteSha && error === 'not_found') {
 			ask(`Could not find ${inPreRelease ? 'the main branch' : label} on GitHub`, inPreRelease ? '' : 'It may have been renamed or deleted.', { error: true });
 		} else if (!remoteSha) askToRetry('Could not check for updates', error);
@@ -1013,7 +1042,7 @@
 			ask('You’re up to date', data.source_type === 'release' && !inPreRelease ? `${label} hasn’t changed since it came out.`
 				: `You have the newest change in ${inPreRelease ? 'the main branch' : label}.`, { same: true });
 		} else if (switchingToMain) ask('Want to try the newest changes early?', HIGH_RISK_UPDATE_MESSAGE, update);
-		else ask(`${changes || 'An update'} ${commits.length > 1 ? 'are' : 'is'} ready. Update now?`, highRisk ? HIGH_RISK_UPDATE_MESSAGE : SAVE_IS_KEPT, update);
+		else ask(`${changes || 'An update'} ${changes && commits.length > 1 ? 'are' : 'is'} ready. Update now?`, highRisk ? HIGH_RISK_UPDATE_MESSAGE : SAVE_IS_KEPT, update);
 	}
 
 	function renderGit(data) {
@@ -1027,7 +1056,7 @@
 		gitPullAllowed = Boolean(data.git_clone && branch && branch !== 'HEAD' && !dirty && data.remote_sha && !apart);
 		gitHelp = data.active_branch === 'detached' ? 'This checkout is detached. Choose a branch before updating.'
 			: dirty ? 'Commit or stash your local changes before updating.'
-			: apart || 'Moves your branch to the newest commit. Restart Anki afterwards.';
+			: apart || 'Moves your branch to the newest commit.';
 	}
 
 	// ---------- Developer ----------
@@ -1142,9 +1171,10 @@
 		const valueFor = (entry) => type === 'pr' ? String(entry.number) : entry.name;
 		// A pull request found by number is listed first but never becomes
 		// the default pick; the first loaded one stays that.
-		const selected = entries.find((entry) => valueFor(entry) === selectedTarget)
-			|| (type === 'pr' && developerData?.prs?.[0]) || entries[0];
-		selectedTarget = selected ? valueFor(selected) : '';
+		// While the lists reload, the choice is kept.
+		const selected = developerData && (entries.find((entry) => valueFor(entry) === selectedTarget)
+			|| (type === 'pr' && developerData.prs?.[0]) || entries[0]);
+		if (developerData) selectedTarget = selected ? valueFor(selected) : '';
 		const error = developerData?.errors?.[type];
 		sourceTypeSelect.value = type;
 		setText('source-target-value', !developerData ? developerLoadError ? 'Not available' : 'Loading'
@@ -1221,7 +1251,7 @@
 		setText('sprites-installed-date', formatSourceDate(updateData.sprites_updated_at * 1000 || '', DAY_FORMAT) || 'Unknown date');
 		setText('sprites-newest-date', formatSourceDate(newestSpriteDate, DAY_FORMAT) ||
 			(status === 'up_to_date' ? 'Same as yours' : 'Not checked yet'));
-		if (status === 'rate_limited') askForToken();
+		if (status === 'rate_limited') askForToken({ action: 'sprites-check-btn', label: 'Try again' });
 		else if (status === 'error') ask('Could not check for new sprites', error, { action: 'sprites-check-btn', label: 'Try again', error: true });
 		else if (status === 'up_to_date') ask('Your sprites are up to date', 'You have the newest pictures.', { same: true });
 		else if (status === 'update_available') {
@@ -1233,6 +1263,7 @@
 	function switchView() {
 		closeDropdowns();
 		forgetResult();
+		holdHeight(false);
 		roomy = false;
 		selectRow(null);
 		document.querySelector('.content-scroll').scrollTop = 0;
@@ -1272,7 +1303,7 @@
 
 	// ---------- Installing ----------
 	function startInstall(sourceType, sourceName, text) {
-		setOperation({ text, detail: 'Preparing', release: sourceType === 'release' ? sourceName : '' });
+		setOperation({ text, detail: 'Preparing', installing: true, release: sourceType === 'release' ? sourceName : '' });
 		byId('update-dialogue').scrollIntoView({ block: 'nearest' });
 		bridge.installUpdate(sourceType, sourceName, (result) => {
 			if (result && result.success === false) finishOperation(false, result.message || 'Update could not be started.');
@@ -1505,7 +1536,7 @@
 			spriteCheck = { status: '' };
 			setOperation({ view: 'sprites', text: 'Checking for sprite updates', percent: 0 });
 		}
-		if (data.busy && data.kind === 'sprites-install') setOperation({ view: 'sprites', text: 'Updating sprites', percent: 0 });
+		if (data.busy && data.kind === 'sprites-install') setOperation({ view: 'sprites', text: 'Updating sprites', percent: 0, installing: true });
 		renderDialogue();
 	};
 
@@ -1655,8 +1686,13 @@
 	const content = document.querySelector('.update-content');
 	document.addEventListener('focusin', (event) => {
 		actionHadFocus = Boolean(event.target.closest('.dialogue-actions'));
+		waitingFocus = null;
 		if (!modalSession) selectRow(rowOf(event.target));
 	});
+	// A click elsewhere lets go of the button, so nothing pulls the page back.
+	document.addEventListener('pointerdown', (event) => {
+		if (!event.target.closest('.dialogue-actions')) actionHadFocus = false;
+	}, true);
 	content.addEventListener('pointermove', (event) => {
 		if (event.pointerType !== 'mouse' || event.buttons) return;
 		const row = rowOf(event.target);
@@ -1708,7 +1744,10 @@
 		});
 	});
 	document.addEventListener('click', () => closeDropdowns());
-	window.addEventListener('resize', syncDropdownScrollSpace);
+	window.addEventListener('resize', () => {
+		holdHeight(false);
+		syncDropdownScrollSpace();
+	});
 
 	wireStepper(channelSelect, saveChannel);
 	wireStepper(sourceTypeSelect, () => {

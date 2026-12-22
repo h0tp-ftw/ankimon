@@ -106,7 +106,9 @@ def test_page_and_bridge_agree():
     slots = set(re.findall(r"@pyqtSlot\([^\n]*\)\n    def (\w+)\(", bridge_source))
     assert called and called <= slots
     ids = set(re.findall(r'\bid="([\w-]+)"', html))
-    used = set(re.findall(r"byId\('([\w-]+)'\)", javascript))
+    used = set(
+        re.findall(r"\b(?:byId|setText|setDay|setSwitch)\('([\w-]+)'", javascript)
+    )
     assert used and used <= ids
     revisions = re.findall(r'update_manager\.(?:js|css)\?v=([\d.]+)"', html)
     assert len(revisions) == 2 and revisions[0] == revisions[1]

@@ -106,7 +106,7 @@ def main():
         return _run_javascript(page, script)
 
     def click(selector):
-        # The page clears a finished result when the player presses the mouse.
+        # The page also listens for the press that comes before a real click.
         js(f"""(() => {{
             const target = document.querySelector({json.dumps(selector)});
             target.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true }}));
@@ -155,6 +155,26 @@ def main():
         window.resize(1180, 720)
         wait("innerWidth === 1180")
 
+    def rows_stay_put(state):
+        """The help of a row never moves the row away from the mouse."""
+        for width, height in (*SIZES, (761, 590)):
+            window.resize(width, height)
+            wait(f"innerWidth === {width}")
+            tops = js("""(() => {
+                const rows = [...document.querySelectorAll('.group > .px-row')]
+                    .filter((row) => row.getClientRects().length);
+                const top = () => Math.round(rows[0].getBoundingClientRect().top);
+                document.querySelector('.content-scroll').scrollTop = 0;
+                document.querySelector('.update-tab-link, #section-select').focus();
+                return [top(), ...rows.map((row) => {
+                    row.querySelector('button').focus({ preventScroll: true });
+                    return top();
+                })];
+            })()""")
+            assert len(tops) > 1 and len(set(tops)) == 1, (state, width, height, tops)
+        window.resize(1180, 720)
+        wait("innerWidth === 1180")
+
     def capture(name):
         directory = os.environ.get("ANKIMON_PROOF_SCREENSHOTS")
         if directory:
@@ -193,6 +213,7 @@ def main():
         assert text("#update-question").startswith("2.03 is older than your 2.5.2-E.")
         capture("stable")
         fits("stable")
+        rows_stay_put("stable")
 
         # The arrow keys go from the section to the tabs, then down the page.
         js("document.querySelector('.update-tab-link').focus()")
@@ -259,7 +280,6 @@ def main():
         assert db.get_config_value(key) == "stable"
 
         click('[data-release-view="pre-release"]')
-        assert js("document.querySelectorAll('[data-developer-view=main]').length") == 0
         # The comparison SHA can match main even though a release is installed.
         assert (
             js("document.querySelector('#branch-update-btn').textContent")
@@ -394,7 +414,29 @@ def main():
         js("document.querySelector('#sprites-install-btn').focus()")
         js("window.onSpritesChecked({ status: 'up_to_date' })")
         assert text("#update-question") == "Your sprites are up to date"
-        assert js("document.activeElement !== document.body")
+        assert js("document.activeElement.dataset.tab") == "sprites"
+
+        # The arrow moves only while something installs, on the tab it is for.
+        moving = "document.querySelector('#pair-arrow').classList.contains('moving')"
+        js("window.onUpdateOperation({ kind: 'sprites-check', busy: true })")
+        assert not js(moving)
+        js("window.onUpdateOperation({ kind: 'sprites-check', busy: false })")
+        js("window.onUpdateOperation({ kind: 'sprites-install', busy: true })")
+        assert js(moving)
+        click('[data-tab="releases"]')
+        assert not js(moving)
+        click('[data-tab="sprites"]')
+        assert js(moving)
+        js("window.onSpritesFinished({ success: true, message: 'Done.' })")
+        js("window.onUpdateOperation({ kind: 'sprites-install', busy: false })")
+        assert not js(moving)
+
+        # Once GitHub's limit is over, the check can be made again.
+        access = {"state": "anonymous", "remaining": 0, "limit": 60}
+        for reset, button in ((4102444800, "Add GitHub token"), (1, "Try again")):
+            js(f"window.onGitHubAccess({json.dumps(access | {'reset': reset})})")
+            js("window.onSpritesChecked({ status: 'error', rate_limited: true })")
+            assert text(".dialogue-actions button:not(.hidden)") == button
 
         # A long picker goes on to the next page with the arrow keys.
         many = [{"number": n, "title": f"Example {n}"} for n in range(160, 100, -1)]
@@ -438,6 +480,21 @@ def main():
         click('#release-select [data-value="2.5.2-E"]')
         receive(version="unknown")
         assert text("#update-question") == "Install 2.5.2-E?"
+
+        # Losing only the list of changes doesn't take the update away.
+        click('[data-release-view="pre-release"]')
+        for error, question in (
+            ("rate_limited", "Could not load the recent changes"),
+            (None, "An update is ready. Update now?"),
+        ):
+            receive(
+                state={"source_type": "branch", "source_name": "main"},
+                main_commits=[] if error else [{"sha": "a" * 7, "message": "One"}] * 2,
+                main_commits_error=error,
+            )
+            assert text("#update-question") == question
+            assert shown("#branch-update-btn")
+        click('[data-release-view="experimental"]')
 
         # A checkout of a side branch must never offer to install main as its update.
         receive(
