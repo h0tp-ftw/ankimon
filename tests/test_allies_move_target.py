@@ -23,8 +23,6 @@ from collections import defaultdict
 import pytest
 
 _src = __import__("pathlib").Path(__file__).parent.parent / "src"
-_HOOK_PACKAGE = "Ankimon._isolated_poke_engine_hooks"
-_HOOK_PATH = _src / "Ankimon" / "poke_engine_hooks"
 
 
 def _ensure_pkg(name):
@@ -58,41 +56,29 @@ from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
-def _load_hook():
-    """Load conversion helpers without importing the patch-installing facade."""
-    package = types.ModuleType(_HOOK_PACKAGE)
-    package.__path__ = [str(_HOOK_PATH)]
-    package.__package__ = _HOOK_PACKAGE
-    sys.modules[_HOOK_PACKAGE] = package
-    return importlib.import_module(f"{_HOOK_PACKAGE}.pokemon_conversion")
 
-hook = None
+def _load_registry():
+    """Import the patch registry as production does; importing applies the patches."""
+    return importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
 
 
 @pytest.fixture(autouse=True)
 def _install_and_restore_move_target_patch():
-    global hook
-    prefix = _HOOK_PACKAGE + "."
-    previous_modules = {
-        name: module
-        for name, module in sys.modules.items()
-        if name == _HOOK_PACKAGE or name.startswith(prefix)
-    }
-    for name in previous_modules:
-        sys.modules.pop(name, None)
+    """Let the registry itself add ``allies`` to an engine list that lacks it.
+
+    Calling ``_patch_engine_constants`` from here would keep these tests green after
+    the registry stopped applying it, which is the silent failure they guard against.
+    """
+    registry = _load_registry()
     previous_targets = list(constants.MOVE_TARGET_SELF)
     previous_calc_type = ShowdownConfig.damage_calc_type
+    constants.MOVE_TARGET_SELF[:] = [t for t in previous_targets if t != "allies"]
     try:
-        hook = _load_hook()
-        hook._patch_engine_constants()
+        importlib.reload(registry)
         yield
     finally:
         constants.MOVE_TARGET_SELF[:] = previous_targets
         ShowdownConfig.damage_calc_type = previous_calc_type
-        for name in tuple(sys.modules):
-            if name == _HOOK_PACKAGE or name.startswith(prefix):
-                sys.modules.pop(name, None)
-        sys.modules.update(previous_modules)
 
 
 def _state():
@@ -134,7 +120,6 @@ def _instructions(move):
 
 
 def test_allies_is_a_self_target_after_patch_installation():
-    assert callable(hook._patch_engine_constants)
     assert "allies" in constants.MOVE_TARGET_SELF
 
 
@@ -145,7 +130,7 @@ def test_howl_boosts_the_user_not_the_opponent():
 
 
 def test_patch_is_idempotent_across_reload():
-    hook._patch_engine_constants()
+    importlib.reload(_load_registry())
     assert constants.MOVE_TARGET_SELF.count("allies") == 1
 
 

@@ -249,7 +249,12 @@ def _pristine_damage_fn(fn, version):
     return original
 
 
-_original_get_instructions_from_damage = None
+# Resolved at import, not only by the installer: an already installed wrapper reads
+# this global on every call, so an in-place reload must never leave it empty.
+_original_get_instructions_from_damage = _pristine_damage_fn(
+    instruction_generator.get_instructions_from_damage,
+    _damage_wrapper_version(instruction_generator.get_instructions_from_damage),
+)
 
 
 def _install_damage_mechanics():

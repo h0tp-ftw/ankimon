@@ -2,7 +2,8 @@
 Install Ankimon compatibility patches in the battle engine.
 
 This is the one place that decides which move, item, condition, Pokémon, and
-ability patches are active. A failed patch is reported but does not stop Ankimon.
+ability patches are active. A failed compatibility patch is reported but does not
+stop Ankimon; a failure to install the shared damage wrapper does.
 """
 
 from ..services import services
@@ -52,9 +53,13 @@ def install_engine_patches():
         _install_on_hit_boost_items,
         _install_ramping_moves,
         install_ability_patches,
-        _install_damage_mechanics,
     ):
         _apply_engine_patch(patch)
+
+    # Not a compatibility patch: Endure, OHKO moves, hit markers and on-hit effects
+    # all run inside this wrapper, so let a failure surface instead of playing on
+    # with wrong battle results.
+    _install_damage_mechanics()
 
 
 install_engine_patches()

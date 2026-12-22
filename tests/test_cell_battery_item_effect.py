@@ -29,9 +29,10 @@ spent at all, and both are checked against the engine's suppression rules -- a
 mold-breaker attacker turns Simple's doubling off, Neutralizing Gas hands a Klutz
 holder its battery back, and Mold Breaker does NOT turn Klutz off.
 
-Both the registration and the wrapper run inside ``_apply_engine_patch``, which
-swallows the exception and merely logs, so a regression here would be silent in
-production. These checks are what make it loud.
+The registration runs inside ``_apply_engine_patch``, which swallows the exception and
+merely logs, so a regression here would be silent in production. These checks are what
+make it loud, so they install through the patch registry and never call an installer
+directly.
 """
 
 import importlib
@@ -79,22 +80,17 @@ from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 from Ankimon.poke_engine.special_effects.items import modify_attack_against
 
 _mechanics = None
-_items_patch = None
 
 
 def _load_hook():
-    global _mechanics, _items_patch
-    importlib.import_module("Ankimon.poke_engine_hooks")
-    _mechanics = importlib.import_module(
-        "Ankimon.poke_engine_hooks.ankimon_mechanics"
+    """Reload the effect's modules, then the registry that installs them on import."""
+    global _mechanics
+    registry = importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
+    _mechanics = importlib.reload(
+        importlib.import_module("Ankimon.poke_engine_hooks.ankimon_mechanics")
     )
-    _mechanics = importlib.reload(_mechanics)
-    _mechanics._install_damage_mechanics()
-    _items_patch = importlib.import_module(
-        "Ankimon.poke_engine_hooks.patches.items"
-    )
-    _items_patch = importlib.reload(_items_patch)
-    _items_patch._install_on_hit_boost_items()
+    importlib.reload(importlib.import_module("Ankimon.poke_engine_hooks.patches.items"))
+    importlib.reload(registry)
     return _mechanics
 
 
@@ -115,11 +111,14 @@ def _installed():
     damage roll rather than the engine default of every roll, and leaving that set
     would quietly change what every test module collected after this one computes.
     """
+    # Imported before anything is captured, so teardown restores the patched engine
+    # that later modules sharing this cached package expect.
+    importlib.import_module("Ankimon.poke_engine_hooks")
     previous_damage_fn = instruction_generator.get_instructions_from_damage
     previous_calc_type = ShowdownConfig.damage_calc_type
     lookup = modify_attack_against.item_lookup
     had_cellbattery = "cellbattery" in lookup
-    previous_cellbattery = lookup.get("cellbattery")
+    previous_cellbattery = lookup.pop("cellbattery", None)
     ShowdownConfig.damage_calc_type = "average"
     _load_hook()
     yield
@@ -256,7 +255,6 @@ _SPENT = (constants.MUTATOR_CHANGE_ITEM, constants.USER, None, "cellbattery")
 
 
 def test_cellbattery_is_registered_by_importing_the_hooks():
-    assert callable(_items_patch._install_on_hit_boost_items)
     assert "cellbattery" in modify_attack_against.item_lookup
 
 

@@ -171,13 +171,25 @@ def test_monkeypatch_is_idempotent_on_reload():
     fn_before = instruction_generator.get_instructions_from_damage
     original_before = hook._original_get_instructions_from_damage
 
-    importlib.reload(hook)._install_damage_mechanics()
+    importlib.reload(hook)
 
     # Reload must not re-wrap: the installed function and the captured pristine
     # original are unchanged, so damage can never be scaled twice.
     assert instruction_generator.get_instructions_from_damage is fn_before
     assert hook._original_get_instructions_from_damage is original_before
     assert getattr(original_before, "_ankimon_review_wrapped", False) is False
+
+
+def test_a_failed_damage_wrapper_install_is_not_swallowed(monkeypatch):
+    """Without the wrapper every battle is wrong, so the import has to fail."""
+    registry = importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
+
+    def broken_install():
+        raise RuntimeError("engine layout changed")
+
+    monkeypatch.setattr(registry, "_install_damage_mechanics", broken_install)
+    with pytest.raises(RuntimeError, match="engine layout changed"):
+        registry.install_engine_patches()
 
 
 def test_normalize_name_fix_matters_for_reset_trigger():
