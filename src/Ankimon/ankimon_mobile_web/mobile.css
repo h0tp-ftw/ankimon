@@ -23,9 +23,7 @@
 #undo-mobile[hidden] { display: none; }
 .state-container { display: none; }
 .state-container.active { display: block; }
-.px-section { margin-bottom: 8px; }
-#estimates .px-section { --rule-at: -370px; }
-.pending-layout > :last-child .px-section { --rule-at: -700px; }
+.px-bar { margin: 7px 0 12px; }
 #pending-count { font-size: 1.1rem; font-weight: 700; color: var(--text-bright); }
 .note { font-size: 0.88rem; line-height: 1.45; }
 /* Read-only, so not in the blue of things that can be changed. */
@@ -77,8 +75,9 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 #show-catches { min-height: 30px; padding: 4px 12px; font-size: 0.85rem; }
 #show-catches[hidden] { display: none; }
 .pending-layout .px-name { flex: none; }
-.grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 32px; text-align: center; }
+.grades { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 14px 0 32px; text-align: center; }
 .grades div { padding: 9px 4px 11px; background: var(--band, #131a23); --step: 4px; }
+.grades div[hidden] { display: none; }
 .grades dt { font-size: 0.85rem; color: var(--text-muted); }
 .grades dd { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 
@@ -160,19 +159,19 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
-    gap: 6px 10px;
-    width: min(54%, 320px);
-    padding: 12px 16px;
+    gap: 0 16px;
+    width: min(56%, 340px);
+    padding: 16px 22px 18px;
     background: var(--bg-card);
     box-shadow: inset 0 0 0 2px var(--line);
 }
 .battle-plate strong { font-weight: 600; color: var(--text-bright); }
 .battle-plate > span { font-size: 0.88rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-#replay-enemy-tier { grid-column: 1 / 3; margin-top: -4px; color: var(--value); font-weight: 600; }
+#replay-enemy-tier { grid-column: 1 / 3; margin-top: 2px; color: var(--value); font-weight: 600; }
 #replay-enemy-tier:empty { display: none; }
 #replay-enemy-level, #replay-player-level { text-align: right; }
-.battle-plate .px-meter { align-self: center; }
-.battle-plate .hp-text { min-width: 4.4em; text-align: right; color: var(--text-bright); }
+.battle-plate .px-meter, .battle-plate .hp-text { align-self: center; margin-top: 12px; }
+.battle-plate .hp-text { min-width: 4.2em; text-align: right; color: var(--text-bright); }
 /* Without sprites the two plates fill the scene. */
 .ankimon-sprites-hidden .sprite-stage { display: none; }
 .ankimon-sprites-hidden .battle-plate { width: 100%; }
@@ -225,7 +224,11 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .command .px-name { width: 100%; min-height: 32px; font-size: 1rem; }
 .command .px-name:disabled { cursor: default; color: var(--text-disabled, #8c9bad); }
 .command:has(> .hidden) { display: none; }
-.pause { margin-top: auto; }
+/* In a replay the menu has two rows, and Pause & Save always has the second. */
+#commands .replay-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; min-height: 0; }
+#replay-choice-controls:not(.hidden) { display: contents; }
+.replay-controls > .command:not(.pause) { grid-area: 1 / 1 / 2 / 3; }
+.replay-controls > .pause { grid-area: 2 / 1 / 3 / 3; }
 
 /* Pop-ups */
 .modal-overlay { width: 100vw; max-width: none; height: 100vh; max-height: none; padding: 14px; border: 0; background: var(--scrim, rgba(1, 4, 9, 0.72)); color: var(--text-main); }
@@ -238,9 +241,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .modal .px-meter { margin: 6px 0 10px; }
 .modal .px-row { min-height: 36px; padding: 3px 0; }
 .modal p + .summary-rows { margin-top: 10px; }
-/* The table under this title draws the line. */
-.modal .px-section { margin: 20px 0 10px; padding: 0; }
-.modal .px-section::after { display: none; }
+.modal .px-section { margin: 20px 0 10px; }
 .modal .px-table { font-size: 0.9rem; }
 .modal .px-table tbody tr:nth-child(even) { background: var(--bg-dark); }
 .modal .caught-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; }
@@ -271,7 +272,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #mobile-handoff[hidden] ~ #state-pending { padding-top: 6px; }
     /* Room for the panel, when there is one */
     #mobile-handoff:not([hidden]) ~ #state-pending .px-row { min-height: 37px; padding-block: 2px; }
-    #mobile-handoff:not([hidden]) ~ #state-pending .grades { margin: 10px 0 20px; }
+    #mobile-handoff:not([hidden]) ~ #state-pending .grades { margin: 8px 0 13px; }
     .battle-menu { margin-block: 6px 17px; }
     .command .px-name { min-height: 30px; }
     #commands > div { min-height: 90px; }
@@ -283,7 +284,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #commands > div { min-height: 81px; }
     #app { padding-block: 5px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 10px; padding-block: 5px; }
-    .px-section { margin-bottom: 4px; padding-bottom: 12px; }
+    .px-bar { margin: 4px 0 7px; }
     #battle-settings { margin-bottom: 8px; }
     .pending-layout .px-row { min-height: 34px; padding-block: 1px; }
     #mobile-handoff:not([hidden]) ~ #state-pending .px-row { min-height: 29px; padding-block: 0; }
@@ -297,6 +298,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .team-grid { row-gap: 2px; }
     .team-card { grid-template-rows: 58px auto auto; padding-block: 5px 7px; }
     .team-sprite { height: 54px; }
+    .battle-plate { padding: 11px 16px 13px; }
+    .battle-plate .px-meter, .battle-plate .hp-text { margin-top: 8px; }
     .battle-scene { min-height: 160px; margin-bottom: 8px; }
     .replay-member-card { padding-block: 4px; }
 }
@@ -310,6 +313,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .replay-member-sprite { grid-row: auto; }
     .replay-member-name { max-width: 100%; font-size: 0.85rem; }
     #commands:not([hidden]) { width: 178px; }
+    .in-replay #commands:not([hidden]) { width: 196px; }
     .px-table { font-size: 0.88rem; }
     .px-table th { font-size: 0.8rem; }
     #history-table :is(th, td) { padding-inline: 6px; }
@@ -336,10 +340,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .actions-box .px-name { white-space: nowrap; }
     .command .px-name { min-height: 34px; }
     /* Pause & Save keeps the last column whatever is beside it. */
-    #commands .replay-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
-    #replay-choice-controls:not(.hidden) { display: contents; }
-    .replay-controls > .command:not(.pause) { grid-area: 1 / 1 / 2 / 3; }
-    .replay-controls > .pause { grid-area: 1 / 3; margin: 0; }
+    #commands .replay-controls { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+    .replay-controls > .pause { grid-area: 1 / 3; }
     .replay-controls .px-name { white-space: nowrap; }
 }
 
@@ -348,7 +350,9 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .team-card { grid-template: "sprite sprite" 60px "name name" auto "line switch" auto / 1fr auto; justify-items: start; }
     #commands .command { padding-left: 15px; }
     .command .px-name { font-size: 0.94rem; }
-    .battle-plate { padding: 9px 11px; width: 60%; }
+    .battle-plate { padding: 10px 13px 12px; width: 62%; }
+    .battle-plate .px-meter, .battle-plate .hp-text { margin-top: 7px; }
+    .replay-member-line { font-size: 0.72rem; white-space: nowrap; }
     .replay-member-sprite { width: 34px; height: 34px; }
     /* The dialogue box still gives the Trainer XP. */
     #history-table .trainer-xp { display: none; }

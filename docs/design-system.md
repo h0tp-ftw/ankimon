@@ -38,7 +38,8 @@ box. The frame then folds for small windows by itself.
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
    lines. Group them with space and a heading. Only a table shades its rows, so
-   that the eye can follow them across.
+   that the eye can follow them across. A line under a title must show its data,
+   such as the grades or the team, so no two lines look the same.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
@@ -104,7 +105,8 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
-| `px-section` | Title with a cracked pixel line, over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge. Give each title on a page its own `--rule-at`, so that no two lines look the same |
+| `px-section` | Title over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge |
+| `px-bar` | Line under a section title, drawn from its data | One `<i>` for each part, with `--part` for its share, `--fill` for its color and `off` for hollow. Write the numbers on the page too, and set `aria-hidden` |
 | `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |

@@ -48,6 +48,9 @@ Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
+- The line under a title is a `px-bar` of its data: the grades, catches out
+  of all encounters, and one part for each team member.
+- Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
 - Everything fits at 1180 × 720 without scrolling. Likely catches open in a
   pop-up from **View**, however long the list is.
 - Auto-Battle and Always catch rare on this page are saved apart from the ones in

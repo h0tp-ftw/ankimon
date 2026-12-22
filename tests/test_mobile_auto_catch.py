@@ -1,5 +1,9 @@
 """Catch if uncollected must agree in mobile estimates and Resolve All (#1106)."""
 
+import sqlite3
+import time
+from types import SimpleNamespace
+
 import pytest
 
 from test_mobile_sync import (
@@ -155,3 +159,29 @@ def test_auto_resolve_uses_the_choice_made_on_the_page(
     result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
     assert preview["catches_count"] == result["catches"] == catches
     assert settings.get("battle.automatic_battle") == 2
+
+
+@pytest.mark.parametrize(
+    "log,counts,unused",
+    [
+        # (days ago, grade) in Anki's review log, then the queue.
+        ([(1, 1), (2, 3)], {"1": 3, "3": 9}, [2, 4]),
+        ([(1, 3), (5, 2)], {"3": 9}, [4]),
+        ([(1, 3), (29, 4)], {"3": 9}, [2]),
+        ([(1, 3), (31, 4), (40, 2)], {"3": 9}, [2, 4]),  # Not used lately.
+        ([(1, 3)], {"2": 1, "3": 9, "4": 0}, [4]),  # Waiting reviews always show.
+        ([], {"3": 9}, []),  # Nothing to judge by.
+        ([(1, 0)], {"3": 9}, []),  # A manual reschedule is not a grade.
+    ],
+)
+def test_grades_the_player_leaves_out(friendship_companion, log, counts, unused):
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE revlog (id INTEGER PRIMARY KEY, ease INTEGER)")
+    now = time.time()
+    conn.executemany(
+        "INSERT INTO revlog VALUES (?, ?)",
+        [(int((now - days * 86400) * 1000) + i, g) for i, (days, g) in enumerate(log)],
+    )
+    db = SimpleNamespace(list=lambda sql, *a: [r[0] for r in conn.execute(sql, a)])
+    col = SimpleNamespace(db=db)
+    assert friendship_companion.sync.unused_grades(col, counts) == unused

@@ -445,6 +445,16 @@ def _mobile_review_day():
     return capture_mobile_review_day(services.db, services.tracker)
 
 
+def _unused_grades(counts):
+    from ..functions.mobile_sync import unused_grades
+
+    try:
+        return unused_grades(mw.col, counts)
+    except Exception:
+        # Show every grade if Anki's review log can't be read.
+        return []
+
+
 class MobileBridge(QObject):
     """Mobile reviews screen — data and actions."""
 
@@ -653,6 +663,7 @@ class MobileBridge(QObject):
                 "battle_count": battle_count,
                 "cap": 10000,
                 "ease_breakdown": ease_breakdown,
+                "unused_grades": _unused_grades(ease_breakdown),
                 "estimates": estimates,
                 "estimates_loading": estimates_loading,
                 "auto_battle": auto_battle or 3,

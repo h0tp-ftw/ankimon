@@ -115,6 +115,7 @@
                         <div class="pending-layout">
                             <div>
                                 <h3 class="px-section" data-help="Reviews from your phone or AnkiWeb that haven't been battled yet." data-icon="quick-ball">Waiting <span id="pending-count"></span></h3>
+                                <div id="grade-bar" class="px-bar" aria-hidden="true"></div>
                                 <dl class="grades">
                                     <div class="px-notch"><dt>Again</dt><dd id="ease-again">0</dd></div>
                                     <div class="px-notch"><dt>Hard</dt><dd id="ease-hard">0</dd></div>
@@ -124,6 +125,7 @@
 
                                 <div id="estimates">
                                     <h3 id="estimates-heading" class="px-section" data-help="" data-icon="max-elixir">If you auto-resolve now <span id="estimates-note"></span></h3>
+                                    <div id="estimate-bar" class="px-bar" aria-hidden="true"></div>
                                     <div id="battle-settings">
                                         <div id="auto-battle-row" class="px-row" data-help="" data-icon="metronome">
                                             <button class="px-name" type="button">Auto-Battle</button>
@@ -165,6 +167,7 @@
 
                             <div>
                                 <h3 class="px-section">Battle team</h3>
+                                <div id="team-bar" class="px-bar" aria-hidden="true"></div>
                                 <div id="team-grid" class="team-grid"></div>
                             </div>
                         </div>
@@ -196,6 +199,7 @@
                             </div>
                         </div>
                         <h3 id="attacker-heading" class="px-section">Choose an attacker</h3>
+                        <div id="attacker-bar" class="px-bar" aria-hidden="true"></div>
                         <div id="replay-team-selector" class="replay-team-selector" role="group" aria-labelledby="attacker-heading"></div>
                     </section>
                 </div>

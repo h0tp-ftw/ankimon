@@ -303,10 +303,7 @@ function showState(name, data) {
 
 function fillPending(data) {
     byId('pending-count').textContent = count(data.pending_count, 'review');
-    const grades = data.ease_breakdown || {};
-    ['again', 'hard', 'good', 'easy'].forEach((name, i) => {
-        byId(`ease-${name}`).textContent = Number(grades[i + 1] || 0).toLocaleString();
-    });
+    renderGrades(data.ease_breakdown || {}, data.unused_grades || []);
     renderBattleSettings(data);
     renderEstimates(data.estimates_loading ? null : data.estimates || {});
     renderTeam((data.team_status && data.team_status.team) || [], Boolean(data.hold));
@@ -358,12 +355,38 @@ byId('catch-rare-row').onclick = () => saveBattleSetting('catch_rare', !_current
 
 const NOT_CAUGHT = 'These Pokémon have not been caught yet, results might differ.';
 
+// Hard and Easy leave the page if the player doesn't use them. Python only says
+// so when none are waiting, so the grades always add up.
+function renderGrades(grades, unused) {
+    const shown = [[1, 'again', '--danger'], [2, 'hard', '--hp-half'], [3, 'good', '--accent-blue'], [4, 'easy', '--hp']]
+        .filter(([ease, name]) => {
+            const cell = byId(`ease-${name}`);
+            cell.textContent = Number(grades[ease] || 0).toLocaleString();
+            cell.parentElement.hidden = unused.includes(ease);
+            return !cell.parentElement.hidden;
+        });
+    renderBar('grade-bar', shown.map(([ease, , fill]) => ({part: grades[ease] || 0, fill})));
+}
+
+// The line under a title shows its data. Parts keep their place, so they can grow.
+function renderBar(id, parts) {
+    const bar = byId(id);
+    const wanted = parts.filter(({part = 1}) => part > 0);
+    while (bar.children.length > wanted.length) bar.lastChild.remove();
+    wanted.forEach(({part = 1, fill = '--accent-blue', off = false}, i) => {
+        const segment = bar.children[i] || bar.appendChild(make('i'));
+        segment.style.setProperty('--part', part);
+        segment.style.setProperty('--fill', `var(${fill})`);
+        segment.classList.toggle('off', off);
+    });
+}
+
 // `estimates` is null while they are being calculated.
 function renderEstimates(estimates) {
     const ready = estimates && !estimates.error;
     const partial = ready && estimates.is_truncated;
     byId('estimates-note').textContent = partial ? 'Partly a guess' : ready ? '' : estimates ? 'Unavailable' : 'Calculating…';
-    byId('estimates-heading').dataset.help = 'What Auto-Resolve All should bring.|'
+    byId('estimates-heading').dataset.help = 'The blue part of the line is what you should catch, out of every wild Pokémon you meet.|'
         + (partial ? `Only the first ${estimates.simulated_reviews} reviews were tested. The rest is a guess.` : 'Results may differ.');
     const show = (id, text) => { byId(id).textContent = ready ? text : estimates ? '–' : '…'; };
     const {xp, encounters, catches, cash, caught_list: caught = []} = estimates || {};
@@ -371,6 +394,11 @@ function renderEstimates(estimates) {
     show('est-encounters', Number(encounters || 0).toLocaleString());
     show('est-catches', Number(catches || 0).toLocaleString());
     show('est-cash', gain(cash, '¥'));
+
+    // Blue is what you catch, out of everything you meet. Hollow means no estimate.
+    renderBar('estimate-bar', ready && encounters
+        ? [{part: catches || 0}, {part: Math.max(encounters - (catches || 0), 0), fill: '--line'}]
+        : [{off: true}]);
 
     // The list opens in a pop-up. It covers the first 100 reviews.
     byId('show-catches').hidden = !(ready && caught.length);
@@ -452,6 +480,7 @@ function renderTeam(team, onHold) {
             return tile;
         }));
     }
+    renderBar('team-bar', team.map(member => ({off: Boolean(member.inactive)})));
     const nobody = team.every(member => member.inactive);
     team.forEach((member, i) => {
         const tile = grid.children[i];
@@ -1047,7 +1076,7 @@ function renderReplayTeamSelector(activeCompanionId) {
     // Only build team selector DOM cards once
     if (container.children.length === 0) {
         team.forEach(member => {
-            const card = memberTile('replay-member', member, member.inactive ? 'Sits out' : `Lv.${member.level}`);
+            const card = memberTile('replay-member', member, member.inactive ? 'Not in Team' : `Lv.${member.level}`);
             card.classList.toggle('inactive', Boolean(member.inactive));
             card.dataset.individualId = member.individual_id;
 
@@ -1073,6 +1102,11 @@ function renderReplayTeamSelector(activeCompanionId) {
             container.appendChild(card);
         });
     }
+
+    renderBar('attacker-bar', team.map(member => ({
+        fill: member.individual_id === (_replayCompanionOverride || activeCompanionId) ? '--accent-blue' : '--line',
+        off: Boolean(member.inactive) && member.individual_id !== (_replayCompanionOverride || activeCompanionId),
+    })));
 
     // Update active selections dynamically to avoid complete DOM re-creations
     const cards = container.querySelectorAll('.replay-member-card');

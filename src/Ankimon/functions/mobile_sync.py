@@ -681,6 +681,23 @@ def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> 
         return 0
 
 
+def unused_grades(col, counts, *, days=30) -> list:
+    """Hard (2) and Easy (4), if the player leaves them out.
+
+    Some players only press Again and Good. A grade counts as unused if none
+    wait in the queue (``counts``) and Anki's log has none in the last ``days``.
+    With no recent reviews there is nothing to judge by, so none is unused.
+    """
+    absent = [ease for ease in (2, 4) if not counts.get(str(ease))]
+    if not absent:
+        return []
+    since = int((time.time() - days * 86400) * 1000)
+    recent = set(
+        col.db.list("SELECT DISTINCT ease FROM revlog WHERE id > ? AND ease > 0", since)
+    )
+    return [ease for ease in absent if recent and ease not in recent]
+
+
 RARE_KINDS = ("legendary", "mythical", "ultra", "mega", "gmax", "paradox", "regional")
 
 
