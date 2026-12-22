@@ -1,0 +1,62 @@
+/* Light mode for the web screens that are not on the pixel UI yet. The pixel UI
+ * has its own light values in ../web/pixel-ui.css; names in both must match.
+ *
+ * Dark is the base: each stylesheet keeps its own dark values. The shell sets
+ * data-theme on <html> before the page paints (see web_theme.py), and this file
+ * swaps the variables for light.
+ *
+ * Variables the stylesheets do not define themselves are light-only. Rules use
+ * them with the dark value as the fallback, for example
+ * `color: var(--on-accent, #0d1117)`. When adding a color, do the same.
+ * Gold and red buttons keep one fill and text color in both themes. */
+
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    /* Surfaces, text and accents that every stylesheet defines for dark */
+    --bg-darker: #eaeef2;
+    --bg-dark: #f6f8fa;
+    --bg-card: #ffffff;
+    --bg-card-hover: #dde3ea;
+    --border-main: #c8d0d9;
+    --text-main: #1f2328;
+    --text-muted: #4b535d;
+    --text-bright: #0b0f14;
+    --accent-blue: #0757ba;
+    --accent-red: #b91c28;
+    --accent-gold: #7d4e00;
+    --accent-green: #116329;
+    --accent-orange: #953800;
+    --status-seen: #4b535d;
+    --status-unseen: #c8d0d9;
+
+    /* Text on a solid accent fill, and that fill when hovered */
+    --on-accent: #ffffff;
+    --accent-blue-hover: #0a4796;
+    --accent-red-hover: #96151f;
+    --accent-green-hover: #0c4d1f;
+
+    /* Accent text that is brighter than the plain accent on dark */
+    --accent-red-soft: #b91c28;
+    --accent-gold-soft: #7d4e00;
+    --accent-green-soft: #116329;
+
+    /* Subtle fills and hairlines (white on dark), shadows, recessed areas */
+    --tint-rgb: 31, 35, 40;
+    --shadow-rgb: 110, 122, 135;
+    --well: rgba(31, 35, 40, 0.05);
+    --scrim: rgba(31, 35, 40, 0.5);
+    --overlay-bg: rgba(255, 255, 255, 0.96);
+    --title-fade: #424a53;
+
+    /* Ankidex discovery map */
+    --map-bg: #eef1f5;
+    --map-text: #1f2328;
+    --map-highlight: #0757ba;
+    --node-bg: #ffffff;
+    --node-bg-raised: #f0f6fe;
+    --label-halo: #ffffff;
+}
+
+/* This dimmed label falls below 4.5:1 on light surfaces */
+:root[data-theme="light"] .det-id-badge { opacity: 1; }

@@ -6,10 +6,10 @@
     <title>Ankimon Settings</title>
     <!-- renderAll replaces the placeholders once the settings arrive. -->
     <style>
-        html { background: #0d1117; }
+        html { background: var(--bg-dark, #0d1117); }
         .skeleton {
-            background: #161b22;
-            border: 1px solid #30363d;
+            background: var(--bg-card, #161b22);
+            border: 1px solid var(--border-main, #30363d);
             border-radius: 12px;
             animation: skeleton-pulse 1.5s ease-in-out infinite;
         }
@@ -25,10 +25,11 @@
             50%      { opacity: 0.6; }
         }
     </style>
-    <link rel="stylesheet" href="shop.css?v=20260634">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222">
-    <link rel="stylesheet" href="settings.css?v=20261222">
-    <link rel="stylesheet" href="nav-switcher.css?v=20260634">
+    <link rel="stylesheet" href="shop.css?v=20261222">
+    <link rel="stylesheet" href="theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.2">
+    <link rel="stylesheet" href="settings.css?v=20261222.2">
+    <link rel="stylesheet" href="nav-switcher.css?v=20261222">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode pixel-ui">
@@ -145,6 +146,6 @@
     <div id="toast" class="shop-toast px-notch" role="status"></div>
 
     <script src="nav-switcher.js?v=20260634"></script>
-    <script src="settings.js?v=20261222"></script>
+    <script src="settings.js?v=20261222.1"></script>
 </body>
 </html>

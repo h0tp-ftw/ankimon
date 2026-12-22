@@ -425,7 +425,7 @@ def test_update_manager_markup_exposes_required_panels_and_statuses():
     rate_limit_tone = css[
         css.index("/* Rate limiting is a wait") : css.index(".commit-list {")
     ]
-    assert "--status-tone: #f5c518;" in rate_limit_tone
+    assert "--status-tone: var(--accent-gold-soft, #f5c518);" in rate_limit_tone
     assert "M9.6 1 3 9.2h3.9L6 15l6.8-8.4H8.7z" in rate_limit_tone
     assert (
         "status-text.rate-limit"

@@ -538,6 +538,7 @@ def swap_ankimon_account():
             _ankidex_window.update_ui_data()
 
         if is_alive(_items_web_window) and _items_web_window.isVisible():
+            _items_web_window.apply_theme()
             _items_web_window.update_ui_data()
 
         # If a review is in progress, force a HUD refresh (mw.reviewer = Anki).

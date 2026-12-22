@@ -89,7 +89,7 @@ body {
   border-radius: 20px;
   font-size: 13px;
   font-weight: 700;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.08);
   font-family: 'JetBrains Mono', monospace;
 }
 
@@ -156,7 +156,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 20px rgba(var(--shadow-rgb, 0, 0, 0), 0.25);
 }
 
 .pokeball-icon-container {
@@ -217,7 +217,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   border-radius: 16px;
   padding: 24px;
   margin-bottom: 24px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 12px rgba(var(--shadow-rgb, 0, 0, 0), 0.15);
 }
 
 .card h3 {
@@ -281,7 +281,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   border-color: hsla(359, 100%, 68%, 0.45);
   box-shadow: 0 4px 16px hsla(359, 100%, 68%, 0.15);
 }
-.breakdown-again .breakdown-label, .breakdown-again .breakdown-val { color: #ff6b6b; }
+.breakdown-again .breakdown-label, .breakdown-again .breakdown-val { color: var(--accent-red-soft, #ff6b6b); }
 
 .breakdown-hard {
   background: hsla(35, 100%, 55%, 0.08);
@@ -355,7 +355,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   justify-content: space-between;
   font-size: 12px;
   color: var(--text-muted);
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--well, rgba(0, 0, 0, 0.2));
   padding: 10px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -371,7 +371,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   display: flex;
   align-items: center;
   gap: 18px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--well, rgba(0, 0, 0, 0.2));
   padding: 16px;
   border-radius: 12px;
   border: 1px solid var(--border);
@@ -438,7 +438,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .btn-primary {
   background: var(--accent-blue);
-  color: #06111f;
+  color: var(--on-accent, #06111f);
   border-color: var(--accent-blue);
 }
 .btn-primary:hover {
@@ -447,13 +447,13 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 
 .btn-warning {
-  background: var(--accent-gold);
+  background: #d29922;
   color: #0d1117;
-  border-color: var(--accent-gold);
+  border-color: #d29922;
 }
 .btn-warning:hover {
   filter: brightness(1.08);
-  background: var(--accent-gold);
+  background: #d29922;
 }
 
 .btn-danger {
@@ -518,7 +518,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   justify-content: space-between;
   align-items: center;
   font-size: 13px;
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--well, rgba(0, 0, 0, 0.15));
   padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -678,14 +678,14 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   padding: 6px;
   border-radius: 8px;
   border: 2px solid transparent;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);
   cursor: pointer;
   min-width: 64px;
   transition: all 0.2s ease;
   position: relative;
 }
 .replay-member-card:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.08);
 }
 .replay-member-card.active-selected {
   border-color: var(--accent-blue);
@@ -751,7 +751,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .replay-card {
   width: 100%;
-  background: linear-gradient(135deg, rgba(22, 27, 34, 0.95), rgba(8, 10, 12, 0.95));
+  background: linear-gradient(135deg, var(--overlay-bg, rgba(22, 27, 34, 0.95)), var(--overlay-bg, rgba(8, 10, 12, 0.95)));
   border: 1px solid var(--border-main);
   border-radius: 16px;
   padding: 18px;
@@ -759,7 +759,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 32px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
   position: relative;
 }
 
@@ -809,7 +809,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   width: 100%;
   font-size: 13px;
   font-weight: 700;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
   padding-bottom: 8px;
 }
 
@@ -922,7 +922,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 .hp-bar-track {
   flex: 1;
   height: 8px;
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--well, rgba(0, 0, 0, 0.35));
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;
@@ -977,7 +977,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 /* Narration box */
 .narration-box {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--well, rgba(0, 0, 0, 0.2));
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px 20px;
@@ -1013,7 +1013,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 /* Roster picker modal & filter styles */
 .modal-overlay {
   position: fixed; inset: 0;
-  background: rgba(1, 4, 9, 0.72);
+  background: var(--scrim, rgba(1, 4, 9, 0.72));
   display: flex; align-items: center; justify-content: center;
   z-index: 500;
 }
@@ -1045,7 +1045,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%) translateY(20px);
-  background: rgba(22, 27, 34, 0.95);
+  background: var(--overlay-bg, rgba(22, 27, 34, 0.95));
   border: 1px solid var(--border-main);
   color: var(--text-main);
   padding: 12px 24px;
@@ -1056,7 +1056,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
 }
 .toast.show {
   opacity: 1;
@@ -1064,13 +1064,13 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 .toast.success {
   border-color: rgba(63, 185, 80, 0.4);
-  background: rgba(13, 20, 15, 0.95);
-  color: #58a6ff;
+  background: var(--overlay-bg, rgba(13, 20, 15, 0.95));
+  color: var(--accent-blue);
 }
 .toast.error {
   border-color: rgba(248, 81, 73, 0.4);
-  background: rgba(26, 14, 14, 0.95);
-  color: #ff6b6b;
+  background: var(--overlay-bg, rgba(26, 14, 14, 0.95));
+  color: var(--accent-red-soft, #ff6b6b);
 }
 
 .btn-success {
@@ -1095,7 +1095,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   background: var(--bg-card);
   border: 1px solid var(--border-main);
   border-radius: 16px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 16px 48px rgba(var(--shadow-rgb, 0, 0, 0), 0.6);
 }
 
 .modal-body {
@@ -1111,7 +1111,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 
 .summary-stat-box {
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--well, rgba(0, 0, 0, 0.22));
   border: 1px solid var(--border-main);
   border-radius: 10px;
   padding: 12px 6px;
@@ -1185,7 +1185,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 
 .team-card {
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--well, rgba(0, 0, 0, 0.22));
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 6px;
@@ -1241,7 +1241,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .team-inactive-badge {
   font-size: 9px;
-  color: #ff4d4d;
+  color: var(--accent-red-soft, #ff4d4d);
   font-weight: 700;
   margin-top: 2px;
 }
@@ -1279,7 +1279,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   font-size: 0.9rem;
   text-align: center;
   padding: 30px 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
   border-radius: 8px;
   border: 1px dashed var(--border);
 }
@@ -1294,7 +1294,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 
 .history-item {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px 16px;
@@ -1305,7 +1305,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 }
 
 .history-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.04);
 }
 
 .history-item-main {
@@ -1332,7 +1332,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .badge-caught {
   background: rgba(57, 255, 20, 0.1);
-  color: #39ff14;
+  color: var(--accent-green-soft, #39ff14);
   border: 1px solid rgba(57, 255, 20, 0.2);
 }
 
@@ -1344,7 +1344,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .badge-lost {
   background: rgba(255, 77, 77, 0.1);
-  color: #ff4d4d;
+  color: var(--accent-red-soft, #ff4d4d);
   border: 1px solid rgba(255, 77, 77, 0.2);
 }
 
@@ -1381,12 +1381,12 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
 
 .reward-xp {
   background: rgba(57, 255, 20, 0.05);
-  color: #39ff14;
+  color: var(--accent-green-soft, #39ff14);
 }
 
 .reward-txp {
-  background: rgba(255, 255, 255, 0.05);
-  color: #ffffff;
+  background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
+  color: var(--text-bright);
 }
 
 .reward-cash {
@@ -1415,7 +1415,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(22, 27, 34, 0.85);
+  background: var(--overlay-bg, rgba(22, 27, 34, 0.85));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1470,7 +1470,7 @@ body.ankimon-sprites-hidden.mobile-history-page .top-bar-titles > h2 {
   font-size: 11px;
   white-space: normal;
   width: 180px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 12px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease, transform 0.15s ease;
