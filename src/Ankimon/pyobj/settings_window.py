@@ -477,7 +477,6 @@ class SettingsWindow(QMainWindow):
             "Study": {
                 "settings": [
                     "Goal of Daily Average Cards",
-                    "Card Max Time",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
                 ]

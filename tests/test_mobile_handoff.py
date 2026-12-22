@@ -89,7 +89,7 @@ def test_preview_and_estimate_never_change_the_game(mobile):
 @pytest.mark.parametrize("mode", ["replay", "bulk"])
 def test_failed_turn_leaves_the_whole_batch_pending(mobile, monkeypatch, mode):
     s = mobile
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     simulate = bridge.simulate_battle_with_poke_engine
     calls = 0
 

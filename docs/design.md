@@ -1,5 +1,8 @@
 # Ankimon UI design
 
+Start with the [pixel UI design system](design-system.md). Every new interface
+uses it. This page covers the window icon and the details of single screens.
+
 ## Window icon
 
 Use the shared Poké Ball for Ankimon dialogs and top-level windows. Qt takes
@@ -21,6 +24,19 @@ The [item bag](../src/Ankimon/pyobj/item_window.py) and
 Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
+
+## Settings
+
+Settings is the reference for the pixel UI. Its sections and titled blocks live
+in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
+
+The **Elements** page outlines each switch's element on `hud-preview.png`. If
+the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
+
+In **Training → XP and rewards**, compare
+[Classic XP Share](screenshots/settings/classic.png) with
+[ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
+[without sprites](screenshots/settings/no-sprites.png).
 
 ## Reviewer controls
 

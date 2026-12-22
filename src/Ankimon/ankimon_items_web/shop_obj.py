@@ -323,6 +323,26 @@ class SettingsBridge(QObject):
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
 
+    @pyqtSlot(result=bool)
+    def earnTourBadge(self):
+        """Award the hidden arrow-key badge. True only when it is new."""
+        from ..functions.badges_functions import (
+            SETTINGS_TOUR_BADGE,
+            check_for_badge,
+            receive_badge,
+        )
+
+        achievements = services.achievements
+        if services.db is None or achievements is None:
+            return False
+        if check_for_badge(achievements, SETTINGS_TOUR_BADGE):
+            return False
+        receive_badge(SETTINGS_TOUR_BADGE, achievements)
+        earned = bool(check_for_badge(achievements, SETTINGS_TOUR_BADGE))
+        if earned:
+            events.emit("badge", badge=SETTINGS_TOUR_BADGE)
+        return earned
+
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
         """Open a validated https link in the user's default browser.
@@ -3334,11 +3354,6 @@ class AnkimonItemsWeb(QDialog):
                 desc_map,
                 config,
             )
-            # Append a chip-group as one composite setting after the regular
-            # settings — keeps it in the same scroll section.
-            chip_def = group_def.get("chip_group")
-            if chip_def:
-                settings.append(self._serialize_chip_group(chip_def, config))
             group = {
                 "label": group_def["label"],
                 "settings": settings,
@@ -3352,11 +3367,6 @@ class AnkimonItemsWeb(QDialog):
                     desc_map,
                     config,
                 )
-                sub_chip_def = sub.get("chip_group")
-                if sub_chip_def:
-                    sub_settings.append(
-                        self._serialize_chip_group(sub_chip_def, config)
-                    )
                 group["subgroups"].append(
                     {
                         "label": sub["label"],
@@ -3367,7 +3377,7 @@ class AnkimonItemsWeb(QDialog):
         return {"groups": groups, "dev_mode": bool(is_dev_mode())}
 
     @staticmethod
-    def _serialize_chip_group(chip_def, config):
+    def _serialize_chip_group(chip_def, config, desc_map):
         chips = []
         for key, chip_label in chip_def["keys"]:
             val = config.get(key, DEFAULT_CONFIG[key])
@@ -3375,6 +3385,7 @@ class AnkimonItemsWeb(QDialog):
                 {
                     "key": key,
                     "label": chip_label,
+                    "description": desc_map.get(key, ""),
                     "value": bool(val),
                 }
             )
@@ -3394,7 +3405,29 @@ class AnkimonItemsWeb(QDialog):
     ):
         out = []
         for friendly in friendly_names:
-            if isinstance(friendly, dict):
+            if isinstance(friendly, dict) and "heading" in friendly:
+                out.append({"heading": friendly["heading"]})
+            elif isinstance(friendly, dict) and "chip_group" in friendly:
+                out.append(
+                    self._serialize_chip_group(friendly["chip_group"], config, desc_map)
+                )
+            elif isinstance(friendly, dict) and "key_row" in friendly:
+                out.append(
+                    {
+                        "key": "__keys__",
+                        "label": friendly["label"],
+                        "description": friendly["description"],
+                        "type": "keys",
+                        "chips": self._serialize_settings_list(
+                            friendly["key_row"],
+                            key_by_friendly,
+                            name_map,
+                            desc_map,
+                            config,
+                        ),
+                    }
+                )
+            elif isinstance(friendly, dict):
                 key = friendly["key"]
                 if key not in config:
                     continue
@@ -3438,14 +3471,16 @@ class AnkimonItemsWeb(QDialog):
             entry["type"] = "wishlist"
             from ..functions.pokedex_functions import get_pretty_name_for_id
 
+            # QWebChannel stringifies maps with integer keys when Settings
+            # refreshes after a save. Use the same keys as the initial JSON.
             names_dict = {}
             if isinstance(value, list):
                 for pid in value:
                     try:
                         pid_int = int(pid)
-                        names_dict[pid_int] = get_pretty_name_for_id(pid_int)
+                        names_dict[str(pid_int)] = get_pretty_name_for_id(pid_int)
                     except Exception:
-                        names_dict[pid] = f"#{pid}"
+                        names_dict[str(pid)] = f"#{pid}"
             entry["names"] = names_dict
             return entry
 
@@ -3453,9 +3488,20 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key in settings_schema.SELECT_OPTIONS:
+        if key == "audio.volume":
+            # The web slider uses percentages. The native input takes 0–1.
+            entry["type"] = "range"
+            entry["description"] = "Adjust the volume of Ankimon sounds."
+        elif key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
             entry["options"] = settings_schema.SELECT_OPTIONS[key]
+        elif key in settings_schema.WEB_NUMBER_CHOICES:
+            description, choices = settings_schema.WEB_NUMBER_CHOICES[key]
+            entry["type"] = "select"
+            entry["description"] = description
+            entry["options"] = [
+                {"value": code, "label": label} for code, label in choices.items()
+            ]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):
@@ -3530,9 +3576,13 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
-                working_config[key] = self._coerce_incoming(
-                    working_config[key], raw_val
+                # A saved volume of 1 or UTC offset of 0 can come back as
+                # an int. Keep fractional edits like 45% and UTC+5.5.
+                default = DEFAULT_CONFIG.get(key)
+                expected = (
+                    default if isinstance(default, float) else working_config[key]
                 )
+                working_config[key] = self._coerce_incoming(expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 

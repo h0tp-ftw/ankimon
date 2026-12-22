@@ -90,7 +90,7 @@ def _settings_screen():
         (addon / "lang" / "setting_description.json").read_text(encoding="utf-8")
     )
     battle = next(group for group in schema.GROUPS if group["label"] == "Battle")
-    listed = [name for sub in battle["subgroups"] for name in sub["settings"]]
+    listed = battle["settings"]
     return defaults, names, descriptions, listed
 
 

@@ -169,7 +169,7 @@ def _check_held_item(main, bag, db):
 
 def _check_battle_equipment(driver, bag, db):
     from Ankimon.battle_loop import _state
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+    from Ankimon.poke_engine_hooks import (
         COMPANION_SWITCH,
         prepare_battle_state,
     )

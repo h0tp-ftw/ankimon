@@ -406,7 +406,7 @@ def main() -> int:
         #    level-up stats reach the battle in progress.
         from Ankimon import battle_loop
         from Ankimon.functions import condition_evolutions
-        from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+        from Ankimon.poke_engine_hooks import prepare_battle_state
         from Ankimon.functions.pokemon_functions import find_experience_for_level
 
         js("pauseReplay(); true")

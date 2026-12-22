@@ -5,6 +5,12 @@ from ..resources import badgebag_path
 from ..services import services
 
 
+# Earned by opening every Settings section with the arrow keys.
+SETTINGS_TOUR_BADGE = 21
+# Easter eggs. The Profile leaves these out until the player earns them.
+SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE})
+
+
 def get_achieved_badges() -> List[int]:
     """Gets list of achieved badge IDs from the database."""
     db = services.db

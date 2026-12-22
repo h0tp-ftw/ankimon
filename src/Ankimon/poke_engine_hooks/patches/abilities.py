@@ -1,11 +1,9 @@
-"""Abilities the pinned poke-engine lacks or models too coarsely, chiefly the Mega
-and Primal ones (#1143, #1145, #1146).
+"""
+Add Mega and Primal ability behavior to the battle engine.
 
-The engine is a git submodule, so nothing here edits it: the bridge
-(ankimon_hooks_to_poke_engine) calls :func:`install` once at import, which
-registers these handlers in the engine's own ability lookups and wraps the two
-engine functions they need. The bridge's damage wrapper and switch-in code call
-the remaining helpers directly.
+This module registers ability effects in the engine and provides helpers used by
+damage and switch handling. Ankimon uses these handlers to cover abilities that
+the pinned engine does not model completely.
 
 The reference is Pokémon Showdown (``data/abilities.ts`` and ``sim/``). The
 abilities Legends: Z-A introduced (Aura Guard, Dragonize, Eelevate, Fire Mane,
@@ -25,10 +23,10 @@ is neither checked there nor listed as having no effect.
 
 import re
 
-from ..poke_engine import constants, damage_calculator, instruction_generator
-from ..poke_engine.config import ShowdownConfig
-from ..poke_engine.objects import Pokemon
-from ..poke_engine.special_effects.abilities import (
+from ...poke_engine import constants, damage_calculator, instruction_generator
+from ...poke_engine.config import ShowdownConfig
+from ...poke_engine.objects import Pokemon
+from ...poke_engine.special_effects.abilities import (
     end_of_turn,
     modify_attack_against,
     modify_attack_being_used,
@@ -45,6 +43,7 @@ STRONG_WEATHER_SOURCES = {
     DELTA_STREAM: "deltastream",
 }
 _PRIMAL_WEATHERS = (constants.DESOLATE_LAND, constants.HEAVY_RAIN)
+_PARADOX_ABILITIES = {"protosynthesis", "quarkdrive"}
 
 # Private keys the attacker's ability stashes on its move dict for later stages.
 _MEGA_SOL = "_ankimon_mega_sol"
@@ -358,6 +357,100 @@ def clear_abandoned_strong_weather(mutator):
         if side.active.hp > 0 and side.active.ability == source:
             return
     mutator.apply_one((constants.MUTATOR_WEATHER_START, None, state.weather))
+
+
+def _refresh_booster_energy(mutator):
+    """Recalculate Paradox ability boosts after a field or weather change."""
+    state = mutator.state
+    from_booster = state._ankimon_booster_sides
+    for side, other in (
+        (constants.USER, constants.OPPONENT),
+        (constants.OPPONENT, constants.USER),
+    ):
+        holder = mutator.get_side(side).active
+        ability = holder.ability
+        if ability not in _PARADOX_ABILITIES:
+            continue
+        foe = mutator.get_side(other).active
+        foe_ability = foe.ability if foe.hp > 0 else None
+        active_boosts = {
+            flag for flag in holder.volatile_status if flag.startswith(ability)
+        }
+        if holder.hp <= 0 or (
+            foe_ability == "neutralizinggas" and holder.item != "abilityshield"
+        ):
+            holder.volatile_status.difference_update(active_boosts)
+            from_booster.discard(side)
+            continue
+        if side in from_booster:
+            continue
+        if ability == "quarkdrive":
+            field_active = state.field == constants.ELECTRIC_TERRAIN
+        else:
+            field_active = state.weather in (
+                constants.SUN,
+                constants.DESOLATE_LAND,
+            ) and foe_ability not in ("airlock", "cloudnine")
+        if field_active and active_boosts:
+            continue
+        holder.volatile_status.difference_update(active_boosts)
+        if not field_active:
+            if holder.item != "boosterenergy":
+                continue
+            mutator.apply_one((constants.MUTATOR_CHANGE_ITEM, side, None, holder.item))
+            from_booster.add(side)
+        stats = holder.calculate_boosted_stats()
+        best_stat = max(stats, key=stats.get)
+        holder.volatile_status.add(
+            ability + constants.STAT_ABBREVIATION_REVERSE_LOOKUPS[best_stat]
+        )
+
+
+def _apply_entry_ability(mutator, side, other):
+    """Apply the entrant's ability, including Ankimon's Intimidate interactions."""
+    from .items import _effective_boost
+
+    entrant = mutator.get_side(side).active
+    foe = mutator.get_side(other).active
+    apply_trace(entrant, foe)
+    if entrant.ability == "intimidate":
+        if constants.SUBSTITUTE in foe.volatile_status:
+            return
+        if foe.ability == "contrary":
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            )
+            return
+        if foe.attack_boost == -constants.MAX_BOOSTS:
+            return
+        if foe.ability == "guarddog":
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, 1)
+            )
+            return
+        if foe.ability == "simple":
+            mutator.boost(
+                other, constants.ATTACK, _effective_boost(foe, constants.ATTACK, -2)
+            )
+            return
+        if (
+            foe.ability == "mirrorarmor"
+            and foe.item not in constants.IMMUNE_TO_STAT_LOWERING_ITEMS
+        ):
+            mutator.boost(
+                side, constants.ATTACK, _effective_boost(entrant, constants.ATTACK, -1)
+            )
+            return
+        if foe.item in constants.IMMUNE_TO_STAT_LOWERING_ITEMS:
+            if foe.ability == "klutz":
+                mutator.boost(other, constants.ATTACK, -1)
+            return
+    mutator.apply(
+        instruction_generator.ability_on_switch_in(
+            entrant.ability, mutator.state, side, entrant, other, foe
+        )
+        or ()
+    )
 
 
 # --- Reactions to a landed hit ---------------------------------------------------

@@ -1,0 +1,134 @@
+# Ankimon pixel UI
+
+Every Ankimon interface should look like the Settings page: a dark game menu
+with stepped pixel corners, one gold cursor and a dialogue box that explains
+things. This guide covers web screens, pop-ups, Qt windows, mock-ups and demo
+pages.
+
+![Every part of the pixel UI](screenshots/design-system.png)
+
+- **Styles:** [`src/Ankimon/web/pixel-ui.css`](../src/Ankimon/web/pixel-ui.css)
+  ships with the add-on and is the only place for shared colors and parts.
+- **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
+  in a browser to try every part and copy its markup.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+
+Settings is the first screen on this system. Move another screen to it when you
+next change how that screen looks.
+
+## Start a screen
+
+```html
+<link rel="stylesheet" href="../web/pixel-ui.css">
+<link rel="stylesheet" href="my-screen.css">  <!-- layout only -->
+<body class="pixel-ui">
+```
+
+If the page also needs `shop.css`, load that first. For a mock-up outside the
+repo, paste `pixel-ui.css` into the page so that it looks the same.
+
+## Rules
+
+1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
+   lines. Group them with space and a small heading.
+2. **Use one cursor.** Gold means "you are here", for the mouse and the
+   keyboard alike. Never use gold for anything else that can be selected.
+3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
+   inside the part.
+4. **Line things up.** Names start under the page title. Controls end at the
+   same right edge. The cursor hangs in the left margin.
+5. **Explain in the dialogue box.** Don't put descriptions under each row, and
+   don't add text that appears and moves the page.
+6. **Make the whole row work.** A click anywhere on it flips the switch, takes
+   the next choice or goes to the field.
+7. **Fill only small things with blue.** Tiles, the current section and used
+   keys get a filled highlight. Full-width rows get the cursor alone.
+
+## Colors
+
+Use the variables, never the hex values. Add a color to `pixel-ui.css` only if
+none of these has the right meaning.
+
+| Variable | Use it for |
+| --- | --- |
+| `--bg-dark`, `--bg-side`, `--bg-card`, `--bg-darker` | Page, sidebar, raised parts, inside of fields |
+| `--text-bright`, `--text-main`, `--text-muted`, `--text-off` | Names, body text, captions, anything switched off |
+| `--value` | Current values, headings and links |
+| `--accent-blue` | On, selected, and the one main button |
+| `--selection`, `--selection-line` | Highlight of a tile or the current section |
+| `--cursor` | The cursor and keyboard focus |
+| `--badge` | A cost the player should know first |
+| `--danger` | Invalid input or a refused action |
+| `--line`, `--line-hover` | Frames of fields and buttons |
+
+## Parts
+
+| Class | What it is | Notes |
+| --- | --- | --- |
+| `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
+| `px-name` | The row's name, as a button | Shows the cursor and the pencil |
+| `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
+| `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
+| `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
+| `px-slider` | A range | Set `--level` to the percentage |
+| `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
+| `px-button` | Button | Add `primary` to the one main action |
+| `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
+| `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
+| `px-tab` | Tab over a page | Same |
+| `px-key` | Keycap | `used` has an action, `taken` can't be changed |
+| `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
+| `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
+| `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
+
+For icons, use the item sprites that players already have in
+`user_files/sprites/items`. Pick one whose visible part is centered. Dark parts
+disappear on the background, as the Amulet Coin's cord does. Everything must
+still make sense when the player hides sprites.
+
+## Keyboard and access
+
+- The arrow keys work like a D-pad: sections on the left, tabs above, settings
+  below. Enter and Space work the current row, and Escape closes a pop-up.
+- Don't place the cursor when a page opens. Place it when the player points,
+  clicks or presses a key.
+- Never rely on color alone. A switch also says On or Off, and off is hollow.
+- Give the dialogue box `role="status"`, and give every control a label.
+- Turn off movement under `prefers-reduced-motion`.
+
+## Words
+
+- Names are two to four words in sentence case: "Heal on switch".
+- Descriptions say what happens to the player, in one sentence. Put a detail on
+  a second line only if they need it.
+- Name choices by their effect: "Owned now" and "Ever caught", not "Mode 1".
+- Say why something can't be done and what happens instead: "4 grades cards
+  Easy, so it can't be used. Flee or defeat stays on 5."
+
+## Qt windows
+
+Prefer a web screen for new interfaces. For a small native window, use the same
+colors, square corners, 2px lines and gold focus. Set the
+[Poké Ball icon](design.md#window-icon) as well.
+
+```css
+QDialog { background: #0d1117; color: #f1f5fb; }
+QLineEdit, QComboBox, QPushButton {
+    background: #080a0c; color: #f1f5fb;
+    border: 2px solid #3b495c; border-radius: 0; padding: 7px 11px;
+}
+QLineEdit:focus, QComboBox:focus, QPushButton:focus { border-color: #ffce63; }
+QPushButton:default { background: #58a6ff; color: #081422; border-color: #2f6fb5; }
+```
+
+## Before you open a pull request
+
+- [ ] The page's own stylesheet has layout only, with no new colors or
+      `border-radius`.
+- [ ] It works with the mouse alone and with the keyboard alone.
+- [ ] It works at 1180 × 720, 840 × 590 and 420 × 640, and with sprites hidden.
+- [ ] New shared parts are in `pixel-ui.css`, this guide and the example page.
+      `tests/test_design_system.py` checks this.
+- [ ] The pull request has a screenshot.

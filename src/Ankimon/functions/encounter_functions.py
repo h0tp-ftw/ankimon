@@ -1316,7 +1316,7 @@ def new_pokemon(
     # `main_pokemon` persists across encounters — so a confusion/taunt/leechseed
     # left over from the battle that just ended would otherwise follow the
     # player into the next one and be re-sent to the engine on turn 1. The
-    # hooks-level reset in ankimon_hooks_to_poke_engine only runs on the
+    # hooks-level reset in poke_engine_hooks only runs on the
     # `state is not None` path, and this function forces `_state.new_state =
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
@@ -1797,7 +1797,7 @@ def save_main_pokemon_progress(
         # the next turn writes the pre-level-up HP back.
         try:
             from ..battle_loop import _state
-            from .ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_hp,
                 sync_active_pokemon_stats,
             )
