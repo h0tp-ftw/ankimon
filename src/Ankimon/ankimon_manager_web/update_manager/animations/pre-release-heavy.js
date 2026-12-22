@@ -217,7 +217,7 @@
 			page.tilt = steep * clamp(time / 0.6);
 			if (fall <= 0) return pose();
 			ledge ||= page.ground;
-			const since = fall - Math.sqrt((floor - ledge) / 3750);
+			const since = fall - Math.sqrt(Math.max(0, floor - ledge) / 3750);
 			if (since > 1.6) return clear();
 			page.y = since < 0 ? ledge + 3750 * fall * fall : floor + Math.max(0, since - 0.5) * 110;
 			if (since < 0) dent(0, Math.max(0, 36 - fall * 160));

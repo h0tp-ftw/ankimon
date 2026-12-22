@@ -459,6 +459,7 @@
 		looks.clear();
 		scene = null;
 		phase = ending = '';
+		level = goal = frame = 0;
 	}
 
 	function update({ view, phase: next, percent }) {
@@ -489,8 +490,9 @@
 	window.updateAnimations['pre-release-freeze'] = (state) => {
 		if (!latest) {
 			queueMicrotask(() => {
-				update(latest);
+				const state = latest;
 				latest = null;
+				update(state);
 			});
 		}
 		latest = state;
