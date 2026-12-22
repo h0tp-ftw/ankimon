@@ -205,7 +205,6 @@ def test_mega_substring_names_do_not_trigger_form_lookup(fake_logger, monkeypatc
     # trigger the Pokedex check because of a simple substring match. Verify that
     # the correct base path is still returned.
     looked_up = []
-
     def _recorder(name):
         looked_up.append(name)
         return None
@@ -453,9 +452,7 @@ def test_cache_clear_discovers_new_preferred_sprite(monkeypatch, tmp_path):
     ("pokemon_id", "gif"),
     [(982, "982"), (10255, "982-threesegment"), (925, "925-four"), (10257, "925")],
 )
-def test_forms_with_differently_named_animations(
-    monkeypatch, tmp_path, pokemon_id, gif
-):
+def test_forms_with_differently_named_animations(monkeypatch, tmp_path, pokemon_id, gif):
     monkeypatch.setattr(sf, "pkmnimgfolder", tmp_path)
     for folder, name in (
         ("front_default", f"{pokemon_id}.png"),

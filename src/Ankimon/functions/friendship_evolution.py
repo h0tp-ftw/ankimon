@@ -952,9 +952,7 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
 
             item_readiness["current_friendship"] = friendship
             item_readiness["min_happiness"] = min_happiness
-            item_readiness["friendship_remaining"] = (
-                max(0, min_happiness - friendship) if min_happiness else 0
-            )
+            item_readiness["friendship_remaining"] = max(0, min_happiness - friendship) if min_happiness else 0
             item_readiness["required_move_type"] = required_move_type
             item_readiness["gated_alternatives"] = gated_alternatives
 
@@ -1108,13 +1106,9 @@ def _item_readiness(
             # We know caller_gender_id is either 1 (female) or 2 (male) if it failed,
             # so the requirement is the other one.
             required_gender = "Female" if caller_gender_id == 2 else "Male"
-            representative_gender_gate = (
-                f"Needs to be {required_gender} to evolve into {evo.evo_name}"
-            )
+            representative_gender_gate = f"Needs to be {required_gender} to evolve into {evo.evo_name}"
         else:
-            status_parts.append(
-                f"Evolves into {evo.evo_name} using a {evo.required_item}"
-            )
+            status_parts.append(f"Evolves into {evo.evo_name} using a {evo.required_item}")
 
     if everstone:
         status_text = "Everstone prevents evolution"

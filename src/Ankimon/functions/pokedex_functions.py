@@ -1783,7 +1783,9 @@ def check_evolution_for_pokemon(
                         # Move-use evolutions (e.g. Wyrdeer) count uses on the
                         # individual's record (see condition_evolutions); unlike
                         # plain levelMove ones, the move need not still be known.
-                        required_move_uses = safe_int(target_data.get("evoMoveUses"))
+                        required_move_uses = safe_int(
+                            target_data.get("evoMoveUses")
+                        )
                         if required_move_uses > 0:
                             from .condition_evolutions import recorded_move_uses
 
@@ -2182,7 +2184,6 @@ def return_id_for_item_name(item_name):
         )
         return None
 
-
 def get_pokedex_completion(db=None) -> tuple[int, int]:
     """Return (caught_species_count, total_species_count) from historical catches."""
     db = db or services.db
@@ -2209,11 +2210,9 @@ def get_pokedex_completion(db=None) -> tuple[int, int]:
     unique_species.discard(0)
     return (len(caught_species & unique_species), len(unique_species))
 
-
 def is_pokedex_complete(db=None) -> bool:
     caught, total = get_pokedex_completion(db)
     return total > 0 and caught >= total
-
 
 def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
     """Grant the Shiny Charm once if the Pokédex is complete. Returns True if granted."""
@@ -2237,7 +2236,6 @@ def maybe_grant_shiny_charm(db=None, *, silent: bool = False) -> bool:
             logger.log("error", f"Could not grant the Shiny Charm: {e}")
         return False
     from .pokemon_functions import invalidate_shiny_charm_cache
-
     invalidate_shiny_charm_cache()
 
     if not silent:

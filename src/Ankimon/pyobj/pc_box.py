@@ -72,11 +72,7 @@ from ..functions.pokedex_functions import (
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
-from ..functions.gui_functions import (
-    type_icon_path,
-    move_category_path,
-    set_window_icon,
-)
+from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
 
 MOVE_TYPE_COLORS = {
     "Normal": "#A8A878",

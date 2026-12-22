@@ -249,7 +249,6 @@ def test_victory_path_move_gate_sees_moves_learned_at_level_up():
         % (result["db_attacks"],)
     )
 
-
 def test_amulet_coin_doubles_cash_reward_interval():
     """Amulet Coin / Lucky Incense held by the main Pokemon double the
     trainer.cash payout at the reward interval — mirrors their identical
@@ -535,3 +534,4 @@ def test_constant_decides_evolution_on_both_paths():
         "206": [[982, 982], [10255, 10255]],
         "924": [[925, 925], [10257, 10257]],
     }
+

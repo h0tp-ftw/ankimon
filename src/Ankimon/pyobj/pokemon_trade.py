@@ -22,11 +22,7 @@ from ..resources import pokeapi_db_path, moves_file_path, pokedex_path, icon_pat
 from ..functions.sprite_functions import get_sprite_path
 from datetime import datetime
 import uuid
-from ..functions.pokedex_functions import (
-    get_base_experience,
-    get_growth_rate,
-    maybe_grant_shiny_charm,
-)
+from ..functions.pokedex_functions import get_base_experience, get_growth_rate, maybe_grant_shiny_charm
 from ..utils import get_tier_by_id
 from .error_handler import show_warning_with_traceback
 
@@ -288,7 +284,7 @@ def add_pokemon_to_collection(
             message="Error adding Pokemon to collection",
         )
         return False
-
+    
     # add shiny charm if trade completed pokedex.
     maybe_grant_shiny_charm(db)
 
