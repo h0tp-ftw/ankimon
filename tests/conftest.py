@@ -9,6 +9,8 @@ import os
 import shutil
 import sys
 import tempfile
+import types
+import uuid
 from pathlib import Path
 
 import pytest
@@ -159,6 +161,42 @@ def _load_real(name, filename):
         else:
             sys.modules.pop(name, None)
         raise
+
+
+def _github_api_namespaces(test_module):
+    """Every copy of ``github_api`` a test can reach.
+
+    A test file keeps the updater it imported even after another one replaced
+    it in ``sys.modules``, so the file's own modules are looked at as well.
+    """
+    for name, module in list(sys.modules.items()):
+        if name.endswith("pyobj.github_api"):
+            yield module
+    for module in list(vars(test_module).values()):
+        if isinstance(module, types.ModuleType):
+            yield vars(module).get("github_api")
+            yield vars(module).get("get_sprite_metadata")
+
+
+@pytest.fixture(autouse=True)
+def fresh_github_answers(request, tmp_path_factory):
+    """Start every test without saved GitHub answers or a rate-limit pause.
+
+    The updater keeps both for the whole Anki session, and saves answers in
+    user_files. The folder is only created when a test saves an answer.
+    """
+    for found in _github_api_namespaces(request.module):
+        # A module, or a function that still belongs to a replaced one.
+        if isinstance(found, types.FunctionType):
+            namespace = found.__globals__
+        elif isinstance(found, types.ModuleType):
+            namespace = vars(found)
+        else:
+            continue
+        folder = tmp_path_factory.getbasetemp() / f"github-{uuid.uuid4().hex}"
+        namespace["answers"] = namespace["SavedAnswers"](folder)
+        namespace["access"]._paused_until.clear()
+    yield
 
 
 @pytest.fixture(autouse=True)
