@@ -7,6 +7,8 @@ from ..services import services
 
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
+# Earned by exporting the trainer card.
+SHOW_OFF_BADGE = 32
 # Easter eggs. The Profile leaves these out until the player earns them.
 SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE})
 
@@ -87,6 +89,22 @@ def receive_badge(badge_num, achievements):
     
     achievements[str(badge_num)] = True
     return achievements
+
+
+def earn_badge(badge_num) -> bool:
+    """Award a badge for something done on a screen. True only when it is new."""
+    from ..events import events
+
+    achievements = services.achievements
+    if services.db is None or achievements is None:
+        return False
+    if check_for_badge(achievements, badge_num):
+        return False
+    receive_badge(badge_num, achievements)
+    earned = bool(check_for_badge(achievements, badge_num))
+    if earned:
+        events.emit("badge", badge=badge_num)
+    return earned
 
 
 # Badge awarded once the day's review count reaches each threshold ("100 Cards

@@ -58,11 +58,17 @@ no new breakpoints. See also
   dialogue text with `describe()`.
 - A live update rebuilds a list only if it changed, so that it never takes the
   cursor away or interrupts a rename.
+- **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
+  to the clipboard, saves it in the Ankimon folder in Pictures, and awards a badge
+  the first time. `trainer-card.js` draws it on a canvas, so it doesn't depend on
+  the window. It shows sprites even if the player hides them in Ankimon, because it
+  is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
+  canvas that has used a local file can't be read back.
 - Badge names live in `addon_files/badges.json`. Keep them under 30 characters,
   because the badge pop-up draws them on a picture.
 
 `python -m harness.checks.probe_real_profile` checks renaming, the sprite chooser,
-live updates and the arrow keys in a real browser.
+exporting, live updates and the arrow keys in a real browser.
 
 ## Color theme
 

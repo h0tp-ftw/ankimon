@@ -12,6 +12,7 @@
         data: null,
         sprites: null,      // A promise for every sprite, once the chooser has opened
         renaming: false,
+        exporting: false,
         cursor: null,       // What the mouse or keyboard is on
         hidden: null,       // What had the focus until a resize hid it
         noticeTimer: null,  // Set while the dialogue box shows a result
@@ -87,6 +88,7 @@
         describe(portrait, 'This is you!', 'Click to change your sprite.', data.sprite_url);
         describe($('[data-action="rename"]'), 'Change your trainer name.', '', data.sprite_url);
         describe($('[data-action="sprite"]'), 'Choose how your trainer looks.', '', data.sprite_url);
+        describe($('#export-card'), 'Make a picture of your trainer card.', 'It goes to your clipboard, ready to show off.', data.sprite_url);
         describe($('[data-action="team"]'), 'Choose the Pokémon on your team.', '', itemSprite('great-ball'));
         for (const [name, [text, icon]] of Object.entries(TABS)) describe(tab(name), text, '', itemSprite(icon));
 
@@ -168,10 +170,11 @@
         return element;
     }
     const spriteOf = pokemon => pokemon.sprite || `${SPRITES}/front_default/0.png`;
+    const badgeSprite = badge => `${SPRITES}/badges/${Number(badge.id)}.png`;
+    const levelOf = pokemon => `Lv ${pokemon.l}${pokemon.s ? ' · Shiny' : ''}`;
 
     function pokemonTile(pokemon, key, action = false) {
-        const shiny = pokemon.s ? ' · Shiny' : '';
-        const element = tile('mon', key, {src: spriteOf(pokemon), name: pokemon.n, note: `Lv ${pokemon.l}${shiny}`, action});
+        const element = tile('mon', key, {src: spriteOf(pokemon), name: pokemon.n, note: levelOf(pokemon), action});
         return describe(element, `${pokemon.n}, Level ${pokemon.l}${pokemon.s ? ', shiny' : ''}.`, '', spriteOf(pokemon));
     }
 
@@ -231,7 +234,7 @@
         const earned = badges.filter(badge => badge.unlocked);
         const others = badges.filter(badge => !badge.unlocked);
         const build = badge => {
-            const src = `${SPRITES}/badges/${Number(badge.id)}.png`;
+            const src = badgeSprite(badge);
             const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
             return describe(element, badge.name, badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.', src);
         };
@@ -294,13 +297,13 @@
     }
 
     // Show a result for a moment, then go back to explaining.
-    function notice(text, detail, icon, isError) {
+    function notice(text, detail, icon, isError, time = isError ? 5000 : 2800) {
         clearTimeout(state.noticeTimer);
         say(text, detail, icon, isError);
         state.noticeTimer = setTimeout(() => {
             state.noticeTimer = null;
             explain();
-        }, isError ? 5000 : 2800);
+        }, time);
     }
     function clearNotice() {
         clearTimeout(state.noticeTimer);
@@ -347,7 +350,10 @@
 
         // A narrow window has no room for these under the trainer.
         const place = NARROW.matches ? $('#stats-section') : $('#trainer');
-        if (!place.contains($('.friends'))) place.append($('.friends'));
+        if (!place.contains($('.friends'))) {
+            place.append($('.friends'));
+            $(NARROW.matches ? '.trainer-actions' : '.export').append($('#export-card'));
+        }
         modes.remove('tabbed');
         const fits = scroller.scrollHeight <= scroller.clientHeight && scroller.scrollWidth <= scroller.clientWidth;
         modes.toggle('tabbed', NARROW.matches || !fits);
@@ -428,6 +434,70 @@
             event.stopPropagation();
             finish(event.key === 'Enter', true);
         });
+    }
+
+    // ---------------- Exporting the trainer card ----------------
+    const SHOW_OFF_BADGE = 32;  // As in badges_functions.py
+    const GLOATS = ['Go gloat!', 'Make them jealous!', 'Time to show off!', 'Smell ya later!'];
+    let gloat = Math.floor(Math.random() * GLOATS.length);
+
+    async function exportCard() {
+        if (state.exporting || !state.data) return;
+        state.exporting = true;
+        const button = $('#export-card');
+        button.textContent = 'Exporting…';
+        const card = cardOf(state.data);  // Before a live update can change it.
+        let result = null;
+        try {
+            const images = await answer(trainer.getCardImages());
+            const canvas = await window.drawTrainerCard(card, images);
+            result = await answer(trainer.exportCard(canvas.toDataURL('image/png')));
+        } catch (error) {
+            console.error('The trainer card could not be exported', error);
+        }
+        button.textContent = 'Export card';
+        state.exporting = false;
+        if (!result?.ok) {
+            notice(result?.message || 'The card could not be made. Please try again.', '', '', true);
+            return;
+        }
+        gloat = (gloat + 1) % GLOATS.length;
+        // Say only what worked.
+        const done = result.copied ? 'Copied to your clipboard.' : 'Saved to your Pictures.';
+        let detail = 'It is also in your Pictures, in the Ankimon folder.';
+        if (result.new_badge) detail = `New badge: ${result.new_badge}!`;
+        if (!result.saved) detail = 'It could not be saved to your Pictures.';
+        if (!result.copied) detail = 'It could not be copied. Look in the Ankimon folder.';
+        notice(`${done} ${GLOATS[gloat]}`, detail, badgeSprite({id: SHOW_OFF_BADGE}), false, 7000);
+    }
+
+    // Gives up if Anki does not answer, so that the button never stays busy.
+    function answer(request) {
+        return Promise.race([request, new Promise((_, reject) => { setTimeout(reject, 20000, new Error('No answer')); })]);
+    }
+
+    // What trainer-card.js draws
+    function cardOf(data) {
+        const {xp, next, level} = progress(data);
+        const badges = data.badge_grid || [];
+        const earned = badges.filter(badge => badge.unlocked);
+        return {
+            name: data.name || 'Trainer',
+            league: data.league || 'Unranked',
+            level: `Level ${level}`,
+            xp: part('xp').textContent,
+            percent: next > 0 ? Math.min(100, (xp / next) * 100) : 0,
+            stats: $$('.stats div').map(stat => [stat.querySelector('dd').textContent, stat.querySelector('dt').textContent]),
+            trainer: data.sprite_url,
+            partner: data.favorite?.sprite,
+            team: (data.team || []).slice(0, TEAM_SIZE).map(pokemon => ({
+                name: pokemon.n,
+                note: levelOf(pokemon),
+                src: spriteOf(pokemon),
+            })),
+            badges: earned.map(badgeSprite),
+            badgeCount: `${earned.length} of ${badges.length} badges`,
+        };
     }
 
     // ---------------- Sprite chooser ----------------
@@ -582,6 +652,10 @@
             || !$('#nav-menu').classList.contains('hidden')) return;
         const target = document.activeElement;
         const isArrow = event.key.startsWith('Arrow');
+        if (event.repeat && target.matches('#export-card') && !isArrow) {
+            event.preventDefault();  // One picture, however long Enter is held.
+            return;
+        }
         if (isArrow || event.key === 'Tab') document.body.classList.add('using-keys');
         if (chooserIsOpen()) {
             const [only, ...others] = shownSprites();
@@ -659,6 +733,7 @@
             else if (target.matches('.trainer-name, [data-action="rename"]')) startRename();
             else if (target.matches('[data-action="team"], [data-part="team"] *')) openTeam();
             else if (target.matches('.px-tab')) openTab(target.dataset.tab);
+            else if (target.matches('#export-card')) exportCard();
         });
 
         $('#sprite-grid').addEventListener('focusin', event => {

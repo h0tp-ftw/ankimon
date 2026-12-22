@@ -42,10 +42,11 @@ body {
 }
 .sidebar-header { display: grid; align-items: center; flex: none; min-height: var(--heading-height); }
 
-#trainer { display: flex; flex-direction: column; gap: 12px; padding-bottom: 14px; }
-.portrait { position: relative; display: grid; width: 100%; height: var(--portrait-height); padding: 6px; }
-.portrait img { width: 100%; height: 100%; min-height: 0; object-fit: contain; image-rendering: pixelated; }
-.portrait img + img { position: absolute; bottom: -4%; left: 0; width: auto; height: 50%; }
+#trainer { display: flex; flex-direction: column; flex: 1 0 auto; gap: 12px; padding-bottom: 14px; }
+/* The picture gives way when a long name or a short window needs the room. */
+.portrait { position: relative; flex: 1 1 0; width: 100%; min-height: 84px; max-height: var(--portrait-height); }
+.portrait img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; image-rendering: pixelated; }
+.portrait img + img { inset: auto auto -4% 0; width: auto; height: 50%; }
 .identity { text-align: center; }
 [data-part="name"] { min-height: 26px; }
 .trainer-name {
@@ -74,6 +75,9 @@ body {
 }
 .progress b { font-size: 0.98rem; font-weight: 600; color: var(--text-bright); }
 .trainer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.export { margin-top: auto; padding-bottom: 18px; }
+.export .px-button { width: 100%; }
 
 /* The page: a greeting, the stats, then Pokémon and badges. */
 .tabs {
@@ -257,10 +261,14 @@ body {
     #trainer { gap: 10px; }
     #profile-help { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
 }
-@media (max-height: 625px) {
+@media (max-height: 695px) {
     :root { --heading-height: 56px; --portrait-height: clamp(84px, 22vh, 130px); }
     #trainer { gap: 7px; }
-    .sidebar .mon { min-height: 48px; }
+    .sidebar .mon { min-height: 48px; padding-block: 0; }
+    .sidebar .mon img { width: 56px; height: 56px; margin: -4px -3px; }
+    #trainer { padding-bottom: 8px; }
+    .export { padding-bottom: 13px; }
+    .export .px-button { min-height: 34px; padding-block: 5px; }
     .main-content .mon { min-height: 56px; padding-block: 0; }
     #profile-help { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
 }
@@ -300,10 +308,13 @@ body {
     .sidebar .nav-menu { width: min(280px, 85vw); }
     #trainer { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-content: center; gap: 6px 16px; padding-bottom: 8px; }
     .ankimon-sprites-hidden #trainer { grid-template-columns: minmax(0, 1fr); }
-    .portrait { grid-row: 1 / 4; }
+    .portrait { grid-row: 1 / 4; height: var(--portrait-height); }
     .portrait img + img { left: -4px; height: 42%; }
     .identity { text-align: left; }
-    .trainer-actions .px-button { min-height: 32px; padding-block: 5px; }
+    .trainer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .trainer-actions .px-button { flex: 1 0 auto; }
+    .trainer-actions .px-button { min-height: 32px; padding: 5px 8px; white-space: nowrap; }
+    .export { display: none; }
 
     .tabs { min-height: 43px; }
     .tabbed .tabs .medium { display: none; }

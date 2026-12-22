@@ -453,16 +453,8 @@ class ProfileData:
         stub["fr"] = fr_val
         return stub
 
-    def _badge_grid(self):
-        """All badges as {id, name, unlocked} for the Profile badge case.
-
-        Badge definitions never change at runtime, so the badges.json read is
-        cached on the instance — the live refresh re-runs this per gameplay
-        event, and re-reading the file each time would be wasteful. Only the
-        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
-        are left out until they are unlocked, so nothing gives them away."""
-        from ..functions.badges_functions import SECRET_BADGES
-
+    def _badge_definitions(self):
+        """badges.json as ``{id: name}``, read once."""
         definitions = getattr(self, "_badge_defs_cache", None)
         if definitions is None:
             try:
@@ -473,7 +465,22 @@ class ProfileData:
                 print(f"[Ankimon] profile: failed to load badges.json: {e}")
                 definitions = {}
             self._badge_defs_cache = definitions
+        return definitions
 
+    def badge_name(self, badge_id):
+        return self._badge_definitions().get(str(badge_id), "")
+
+    def _badge_grid(self):
+        """All badges as {id, name, unlocked} for the Profile badge case.
+
+        Badge definitions never change at runtime, so the badges.json read is
+        cached on the instance — the live refresh re-runs this per gameplay
+        event, and re-reading the file each time would be wasteful. Only the
+        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
+        are left out until they are unlocked, so nothing gives them away."""
+        from ..functions.badges_functions import SECRET_BADGES
+
+        definitions = self._badge_definitions()
         unlocked = set()
         try:
             for b in getattr(self.trainer_card, "badges", []) or []:

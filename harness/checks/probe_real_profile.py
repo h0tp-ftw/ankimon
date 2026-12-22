@@ -7,6 +7,7 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * the sprite chooser searches, filters through the pixel menu, cancels and saves;
 * both changes are still there after the page is loaded again;
 * a catch, XP, cash and a badge reach the open page, even during a rename;
+* Export card copies and saves a picture and awards its badge once;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
 
@@ -20,6 +21,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 
 # WebEngine must be configured and imported before QApplication is constructed.
 os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
@@ -31,6 +33,7 @@ os.environ.setdefault(
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+from PyQt6.QtWidgets import QApplication
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
@@ -92,7 +95,7 @@ class ProfilePage:
                 QTest.keyClicks(target, key)
             else:
                 QTest.keyClick(target, key)
-        # A script runs after the key events that are already queued.
+        # The page gets the keys a moment later, so wait() for what they do.
         self.js("0")
 
     def open(self):
@@ -114,10 +117,10 @@ def _check_new_profile(profile):
     profile.wait_for_text("[data-stat=caught]", "0")
     profile.wait_for_text("[data-stat=rate]", "—")
     profile.wait_for_text("[data-part=team-count]", "0 of 6")
-    profile.wait_for_text("#badge-summary", "0 of 20 earned")
+    profile.wait_for_text("#badge-summary", "0 of 21 earned")
     assert (
         profile.js("document.querySelectorAll('[data-part=unearned] .badge').length")
-        == 20
+        == 21
     )
 
 
@@ -130,7 +133,10 @@ def _check_name(profile, settings):
 
     profile.click("[data-action=rename]")
     profile.press(Qt.Key.Key_Backspace, Qt.Key.Key_Return)
-    assert profile.js("document.activeElement.getAttribute('aria-invalid')") == "true"
+    profile.wait(
+        "document.activeElement.getAttribute('aria-invalid') === 'true'",
+        "an empty name was accepted",
+    )
     profile.press(HOSTILE, Qt.Key.Key_Return)
     assert _wait_until(lambda: settings.get("trainer.name") == HOSTILE)
     profile.wait_for_text(".trainer-name", HOSTILE)
@@ -163,10 +169,14 @@ def _check_sprite_chooser(profile, settings):
     menu_is_open = "Boolean(document.querySelector('.px-menu'))"
     profile.js("document.getElementById('sprite-gen').focus()")
     profile.press(Qt.Key.Key_Down)
-    assert profile.js(menu_is_open), "the dropdown did not open its menu"
+    profile.wait(menu_is_open, "the dropdown did not open its menu")
     profile.press(Qt.Key.Key_Escape)
-    assert not profile.js(menu_is_open) and not profile.js(closed)
-    profile.press(Qt.Key.Key_Space, "gen 4", Qt.Key.Key_Return)
+    profile.wait(f"!{menu_is_open}", "Escape did not close the menu")
+    assert not profile.js(closed), "Escape closed the chooser as well"
+    profile.press(Qt.Key.Key_Space)
+    profile.wait(menu_is_open, "Space did not open the menu")
+    profile.press("gen 4", Qt.Key.Key_Return)
+    profile.wait(f"{shown} < {everything}", "the menu did not filter the sprites")
     generations = profile.js(
         """
         [...new Set(Array.from(
@@ -179,7 +189,10 @@ def _check_sprite_chooser(profile, settings):
 
     profile.click("[data-action=sprite]")
     profile.press("misty", Qt.Key.Key_Down)
-    chosen = profile.js("document.activeElement.sprite?.name")
+    profile.wait(
+        "Boolean(document.activeElement.sprite)", "Down did not reach the list"
+    )
+    chosen = profile.js("document.activeElement.sprite.name")
     assert chosen and chosen.startswith("misty"), chosen
     profile.press(Qt.Key.Key_Return)
     assert _wait_until(lambda: settings.get("trainer.sprite") == chosen)
@@ -195,6 +208,9 @@ def _check_live_updates(profile, session):
     services = session.services
     profile.click(".trainer-name")
     profile.press("Half-typed")
+    profile.wait(
+        "document.activeElement.value === 'Half-typed'", "the name field is gone"
+    )
     services.db.save_main_pokemon(_pokemon("pikachu", 25, 12))
     services.db.save_pokemon(_pokemon("charmander", 4, 9, shiny=True))
     services.db.save_team([{"individual_id": "probe-pikachu"}])
@@ -213,7 +229,7 @@ def _check_live_updates(profile, session):
     profile.wait_for_text("[data-stat=total]", "120")
     profile.wait_for_text("[data-part=level]", "Level 3")
     profile.wait_for_text("[data-part=team-count]", "1 of 6")
-    profile.wait_for_text("#badge-summary", "1 of 20 earned")
+    profile.wait_for_text("#badge-summary", "1 of 21 earned")
     assert profile.js("document.activeElement.value") == "Half-typed", (
         "a live update interrupted the rename"
     )
@@ -222,6 +238,39 @@ def _check_live_updates(profile, session):
         "Array.from(document.querySelectorAll('[data-part=recent] b'), b => b.textContent)"
     )
     assert names == ["Pikachu", "Charmander"], names
+
+
+def _check_export(profile, session):
+    """The button copies a picture, saves it, says so and awards a badge once."""
+    from Ankimon.ankimon_profile_web import card_export
+    from Ankimon.functions.badges_functions import SHOW_OFF_BADGE, get_achieved_badges
+
+    folder = pathlib.Path(tempfile.mkdtemp()) / "Ankimon"
+    card_export.pictures_folder = lambda: folder  # Not the real Pictures folder.
+    clipboard = QApplication.clipboard()
+    message = "document.getElementById('help-text').textContent"
+    copied = f"{message}.startsWith('Copied to your clipboard.')"
+    detail = "document.getElementById('help-detail').textContent"
+
+    assert SHOW_OFF_BADGE not in get_achieved_badges()
+    for count in (1, 2):
+        clipboard.clear()
+        profile.click("#export-card")
+        assert _wait_until(lambda: len(list(folder.glob("*.png"))) == count, 15), (
+            f"export {count} was not saved: {profile.js(message)}"
+        )
+        profile.wait(copied, "the page did not say that it copied the card")
+        image = clipboard.image()
+        assert (image.width(), image.height()) == (1920, 1200)
+        # Something is drawn: the trainer, text and the frame need many colors.
+        colors = {
+            image.pixel(x, y) for x in range(0, 1920, 8) for y in range(0, 1200, 8)
+        }
+        assert len(colors) > 12, f"the card is almost empty: {len(colors)} colors"
+        assert ("New badge" in profile.js(detail)) == (count == 1)
+        assert get_achieved_badges().count(SHOW_OFF_BADGE) == 1
+        profile.js(f"{message[:-12]}.textContent = ''")
+    profile.wait_for_text("#badge-summary", "2 of 21 earned")
 
 
 def _check_arrow_keys(profile, window):
@@ -299,6 +348,7 @@ def main() -> int:
     )
 
     _check_live_updates(profile, session)
+    _check_export(profile, session)
     _check_arrow_keys(profile, window)
     if len(sys.argv) > 1:
         profile.wait("innerWidth === 1180", "the window did not return to its size")
