@@ -44,10 +44,13 @@ main { flex: 1; min-height: 0; }
 }
 /* Everything in a tile is on its middle line. */
 .slot { --line: var(--line-soft, #232e3b); --plate: var(--bg-card); display: flex; align-items: center; gap: 24px; position: relative; padding: 6px 22px 6px 20px; text-align: left; }
-/* The tiles and the two boxes under them have larger steps. Their line is the part
-   itself, and a plate with the same steps covers the inside. */
-.slot.px-tile, .fact :is(#xp-share, .dropdown) { --step: 4px; isolation: isolate; background: var(--line); box-shadow: none; }
-:is(.slot, #xp-share, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+/* Tiles, buttons and the two boxes under the tiles have larger steps. The part
+   itself is the line, and a plate with the same steps covers the inside. */
+.slot.px-tile, .px-button, .fact .dropdown { --step: 4px; position: relative; isolation: isolate; background: var(--line); box-shadow: none; }
+:is(.slot, .px-button, .fact .dropdown)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+.px-button:disabled { --line: var(--line-soft, #2a3543); --plate: var(--disabled, #131922); background: var(--line); box-shadow: none; }
+.px-button.primary:not(:disabled, :focus-visible)::before { content: none; }
+.px-button.primary:focus-visible { --plate: var(--accent-blue); background: var(--line); box-shadow: none; }
 .slot:is(.current, [aria-expanded="true"]) { --plate: var(--selection); --line: var(--selection-line); }
 .slot:focus-visible { --line: var(--cursor); }
 .slot-number { flex: none; width: 14px; text-align: center; font-weight: 700; color: var(--text-muted); }
@@ -78,7 +81,7 @@ main { flex: 1; min-height: 0; }
 .dropdown select { appearance: none; padding-right: 38px; }
 .fact select.px-field { background: none; box-shadow: none; }
 .fact .dropdown:has(:focus-visible) { --line: var(--cursor); }
-#xp-share { position: relative; display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
+#xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

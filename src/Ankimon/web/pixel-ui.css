@@ -220,7 +220,7 @@
    state that matters most on the screen. The tag itself is the line, so that the
    line follows the larger steps, and a plate covers the inside. */
 .px-tag {
-    --step: 4px;
+    --step: 3px;
     position: relative;
     isolation: isolate;
     padding: 2px 8px 3px;
