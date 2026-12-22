@@ -1,8 +1,8 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings and the Update Manager
-load both.
+those of the screens that have not moved to it. Settings, Items and the
+Update Manager load both.
 """
 
 import importlib.util
@@ -23,6 +23,17 @@ PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
 SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
 THEME = SRC / "ankimon_items_web" / "theme.css"
 PIXEL = SRC / "web" / "pixel-ui.css"
+# These load pixel-ui.css, so its light values reach them too.
+PIXEL_FILES = (
+    "settings.",
+    "items.",
+    "shop.html",
+    "shop.js",
+    "pixel-shell.",
+    "ankidex.",
+    "nav-switcher.",
+    "backup_manager.",
+)
 # Fills behind white text.
 SAME_IN_BOTH_THEMES = ("--type-",)
 
@@ -117,12 +128,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if (
-            path.name.startswith(
-                ("settings.", "ankidex.", "nav-switcher.", "backup_manager.")
-            )
-            or "update_manager" in path.parts
-        ):
+        if path.name.startswith(PIXEL_FILES) or "update_manager" in path.parts:
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -150,6 +156,8 @@ def test_fallback_variables_exist():
             SRC / "ankimon_items_web" / "settings.css",
             {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
         ),
+        (SRC / "ankimon_items_web" / "items.css", set()),
+        (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
             set(),

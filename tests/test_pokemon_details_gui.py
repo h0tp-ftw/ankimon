@@ -321,8 +321,10 @@ def details(qapp, tmp_path):
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     sf = types.ModuleType("Ankimon.functions.sprite_functions")
-    sf.get_sprite_path = lambda side, fmt, pid, shiny, gender, name=None: (
-        tmp_path / "missing.png"
+    sf.get_sprite_path = (
+        lambda side, fmt, pid, shiny, gender, name=None, individual=None, wait=False: (
+            tmp_path / "missing.png"
+        )
     )
     sys.modules["Ankimon.functions.sprite_functions"] = sf
 
@@ -486,7 +488,7 @@ def test_png_sprite_fits_details_label(
     sprite = QPixmap(*source_size)
     sprite.fill()
     assert sprite.save(str(path))
-    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args, **kwargs: path)
 
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     header.adjustSize()
@@ -730,6 +732,7 @@ def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, natu
     )
     assert len(seen) == 1
     assert seen[0]["nature"] == nature
+    assert seen[0]["iv"] == _details_kwargs()["iv"]
     if nature is None:
         assert any("Nature: Serious" in t for t in _labels(header))
 

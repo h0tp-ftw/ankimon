@@ -248,3 +248,48 @@ process.stdout.write(JSON.stringify({
     assert "+10 XP" in rendered["text"]
     assert "+20 Trainer XP" in rendered["text"]
     assert "+30¥" in rendered["text"]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
+@pytest.mark.parametrize(
+    ("static", "animated"),
+    [
+        ("327.png", "327.gif"),
+        ("spinda/abcdefab.png", "spinda/abcdefab.gif"),
+        ("spinda/abcde925.png", "spinda/abcde925.gif"),
+        ("shiny/925.png", "shiny/925-four.gif"),
+        ("10257.png", "925.gif"),
+    ],
+)
+def test_team_animation_falls_back_to_its_own_static_sprite(static, animated):
+    """A missing animation shows the static sprite, then the placeholder."""
+    source = TEAM_JS.read_text(encoding="utf-8")
+    start = source.index("const GIF_NAMES")
+    code = source[start : source.index("function num(", start)]
+    base = "../user_files/sprites/front_default/"
+    probe = """
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const FALLBACK = input.base + '0.png';
+const state = { spriteMode: 'animated' };
+const [url, attributes] = new Function('FALLBACK', 'state', 'stub',
+    input.code + '; return [spriteUrl(stub), spriteFallback(stub)];'
+)(FALLBACK, state, { sprite: input.sprite });
+const image = { src: url, dataset: { still: /data-still="([^"]*)"/.exec(attributes)[1] } };
+const failed = new Function(/onerror="([^"]*)"/.exec(attributes)[1]);
+image.onerror = failed;
+const shown = [url];
+while (image.onerror && shown.length < 9) { failed.call(image); shown.push(image.src); }
+process.stdout.write(JSON.stringify(shown));
+"""
+    result = subprocess.run(
+        [NODE, "-e", probe],
+        input=json.dumps({"code": code, "base": base, "sprite": base + static}),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [
+        base.replace("front_default", "front_default_gif") + animated,
+        base + static,
+        base + "0.png",
+    ]

@@ -11,8 +11,9 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`,
-  the Ankidex, in `src/Ankimon/ankidex/ankidex.html`, and Backup Manager and
+- **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
+  (`settings.html` and `shop.html`), the Ankidex, in
+  `src/Ankimon/ankidex/ankidex.html`, and Backup Manager and
   Update Manager, in `src/Ankimon/ankimon_manager_web/`.
 
 Move another screen to it when you next change how that screen looks. Then add
@@ -29,6 +30,18 @@ the screen to `SCREENS` in `tests/test_design_system.py`.
 If the page also needs `shop.css`, load that first. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
 
+A screen in the web shell can also link
+[`pixel-shell.css`](../src/Ankimon/ankimon_items_web/pixel-shell.css) between the
+two, as Settings and Items do. It lays out what they share:
+
+| Class | What it holds |
+| --- | --- |
+| `sidebar-nav`, `sidebar-actions` | Sections in the sidebar, and the buttons under them |
+| `page-title`, `page-select` | The open section. The select replaces the sidebar in a narrow window |
+| `page-tabs`, `page-content` | Tabs, and the list that scrolls under them |
+| `page-help` | The dialogue box under the list |
+| `page-panel` | The panel on the right. It moves under the list in a narrow window |
+
 An older screen can use one part without changing the rest of the page. Link
 `pixel-ui.css` before the page's own stylesheet and put `class="pixel-ui"` on
 the part's container instead of `<body>`. The [title menu](design.md#title-menu)
@@ -44,8 +57,10 @@ works this way.
    inside the part.
 4. **Line things up.** Names start under the page title. Controls end at the
    same right edge. The cursor hangs in the left margin.
-5. **Explain in the dialogue box.** Don't put descriptions under each row, and
-   don't add text that appears and moves the page.
+5. **Explain in one place.** Rows use the dialogue box. A grid of things, such as
+   Items, can use a panel on the right with a large picture and the actions.
+   Don't put descriptions under each row, and don't add text that appears and
+   moves the page.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
 7. **Use few boxes.** A frame inside a frame makes both matter less. Line things
@@ -117,7 +132,7 @@ the example page to compare them.
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
 | `px-meter` | A stat, or how much of a collection is done | Set `--level` to the percentage. Put the number beside it |
-| `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
+| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the selected one with `aria-current="true"` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |

@@ -217,3 +217,115 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret
     achievements = {}
     badges.receive_badge(secret, achievements)
     assert grid() == {**before, secret: True}
+
+
+def test_spinda_stubs_carry_what_places_the_spots(profile_env, monkeypatch):
+    """Every profile query must hand Spinda's IVs, gender and nature to the
+    sprite lookup, which places the spots by them. Checks the column positions of each query too."""
+    db = profile_env.db
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: default
+    profile_env.services.db = db
+    profile_env.services.settings = settings_obj
+
+    iv = {"hp": 19, "atk": 16, "def": 21, "spa": 17, "spd": 3, "spe": 29}
+    db.save_pokemon(
+        {
+            "individual_id": "s1",
+            "id": 327,
+            "name": "spinda",
+            "level": 33,
+            "shiny": False,
+            "gender": "F",
+            "friendship": 70,
+            "iv": iv,
+            "nature": "Hardy",
+        }
+    )
+    seen = []
+    monkeypatch.setattr(
+        profile_env.ProfileData,
+        "_sprite_url",
+        lambda self, p: (
+            seen.append((p.get("iv"), p.get("gender"), p.get("nature")))
+            or "spotted.png"
+        ),
+    )
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+    pd._roster_cache = None
+
+    assert pd._highest_stub()["l"] == 33
+    assert pd._friendship_stub()["fr"] == 70
+    assert pd._recent_catches()[0]["sprite"] == "spotted.png"
+    assert pd.get_roster_data()["choices"][0]["sprite"] == "spotted.png"
+    assert seen == [(iv, "F", "Hardy")] * 4
+
+
+@pytest.mark.parametrize(
+    "gif_in_collection,team_mode,kinds",
+    [
+        (False, "animated", ["gif", "png"]),
+        (True, "static", ["gif", "png"]),
+        (False, "static", ["png"]),
+    ],
+)
+def test_animated_team_page_has_spinda_painted(
+    profile_env, monkeypatch, gif_in_collection, team_mode, kinds
+):
+    """The team page has its own sprite mode, apart from the collection's."""
+    values = {
+        "gui.gif_in_collection": gif_in_collection,
+        "ankidex.spriteMode": team_mode,
+    }
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: values.get(key, default)
+    profile_env.services.settings = settings_obj
+    asked = []
+    spinda = types.ModuleType("Ankimon.functions.spinda")
+    spinda.SPINDA_ID = 327
+    sprites = types.ModuleType("Ankimon.functions.sprite_functions")
+    sprites.get_relative_sprite_path = lambda *args: asked.append(args[4]) or args[4]
+    monkeypatch.setitem(sys.modules, spinda.__name__, spinda)
+    monkeypatch.setitem(sys.modules, sprites.__name__, sprites)
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+
+    assert pd._sprite_url({"id": 327, "name": "spinda", "iv": {"hp": 1}}) == "png"
+    assert asked == kinds
+
+
+def test_switching_the_team_page_to_animated_requests_every_spinda(
+    profile_env, monkeypatch
+):
+    db = profile_env.db
+    profile_env.services.db = db
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: default
+    profile_env.services.settings = settings_obj
+    spinda = types.ModuleType("Ankimon.functions.spinda")
+    spinda.SPINDA_ID = 327
+    monkeypatch.setitem(sys.modules, spinda.__name__, spinda)
+    for number, (id, name) in enumerate([(327, "spinda"), (327, "spinda"), (1, "x")]):
+        db.save_pokemon(
+            {
+                "individual_id": f"p{number}",
+                "id": id,
+                "name": name,
+                "level": 5,
+                "gender": "F",
+                "iv": {"hp": number},
+                "nature": "Hardy",
+            }
+        )
+    seen = []
+    monkeypatch.setattr(
+        profile_env.ProfileData, "_sprite_url", lambda self, p: seen.append(p)
+    )
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+    pd.request_spinda_animations()
+    assert [(p["id"], p["iv"], p["gender"], p["nature"]) for p in seen] == [
+        (327, {"hp": 0}, "F", "Hardy"),
+        (327, {"hp": 1}, "F", "Hardy"),
+    ]
