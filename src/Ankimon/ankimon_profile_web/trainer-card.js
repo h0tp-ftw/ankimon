@@ -111,7 +111,7 @@
         });
 
         // The trainer, and their main Pokémon in the space that is left beside them
-        text('Ankimon', RIGHT, 72, {size: 16, weight: 600, fill: 'text-muted', align: 'right'});
+        text('github.com/h0tp-ftw/ankimon', RIGHT, 57, {size: 15, weight: 600, fill: 'text-muted', align: 'right'});
         const you = stand(trainer, 770, 336, {width: 250, height: 270, most: 4});
         const [from, to] = [LEFT + 446, (you?.left ?? 700) - 8];
         stand(partner, 0, 336, {width: Math.min(160, to - from), height: 140, most: 2, right: to});
