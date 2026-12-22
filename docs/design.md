@@ -40,21 +40,23 @@ In **Training → XP and rewards**, compare
 
 ## Update Manager
 
-A list on the left and the chosen entry on the right, in every section. See the
-[player guide](update_manager.md) for what each part does. `update_manager.css`
-holds layout only.
+Two panels side by side in every section: what the player has, and what they are
+looking at. See the [player guide](update_manager.md) for what each part does.
+`update_manager.css` holds layout only.
 
-- Three things are always on screen: the installed version in the header, the
-  open tab, and **Notify me about** in the sidebar. Only that control changes the
-  notification channel.
+- The arrow between the panels becomes an equals sign when both are the same.
+- The dialogue box asks one question about the pair and holds the only blue
+  button. Progress and the result take its place, so there is one spot to watch.
+  It also explains the row under the cursor on its second line.
+- Browsing a tab changes the right panel and nothing else. Only **Notify me about**
+  changes the notification channel.
 - The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
-  The dialogue box says the same in words.
-- The dialogue box is the one place for loading, progress, success and failure. A
-  result stays until the player clicks or presses a key.
-- One blue button at a time, beside the entry it installs.
+- Sprites have no version numbers, so dates stand in for them.
+- In a small window the panels stack and the arrow points down.
 
 Compare [light mode](screenshots/update-manager/light.png) and
-[a small window without sprites](screenshots/update-manager/small.png).
+[a small window without sprites](screenshots/update-manager/small.png). The picker
+is in [this picture](screenshots/update-manager/picker.png).
 
 ## Color theme
 

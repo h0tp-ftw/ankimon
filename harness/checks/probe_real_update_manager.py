@@ -133,19 +133,21 @@ def main():
         }}))""")
 
     def fits(state):
-        """Nothing runs off the side, and the dialogue box stays in view."""
+        """Nothing runs off the side, and the dialogue box can be seen whole."""
         for width, height in SIZES:
             window.resize(width, height)
             wait(f"innerWidth === {width}")
             measured = js("""(() => {
-                const box = document.querySelector('#operation-status').getBoundingClientRect();
-                const cut = [...document.querySelectorAll('button, h2, h3, #installed-version')]
+                const dialogue = document.querySelector('#update-dialogue');
+                dialogue.scrollIntoView({ block: 'nearest' });
+                const box = dialogue.getBoundingClientRect();
+                const cut = [...document.querySelectorAll('button, h2, h3, .side')]
                     .filter((element) => element.getClientRects().length)
                     .filter((element) => element.getBoundingClientRect().right > innerWidth + 1)
                     .map((element) => element.id || element.textContent);
                 return {
                     sideways: document.scrollingElement.scrollWidth - innerWidth,
-                    box: box.height > 40 && box.bottom <= innerHeight, cut,
+                    box: box.height > 40 && box.top >= 0 && box.bottom <= innerHeight + 1, cut,
                 };
             })()""")
             expected = {"sideways": 0, "box": True, "cut": []}
@@ -174,42 +176,46 @@ def main():
         window.resize(1180, 720)
         window.load_screen(SCREEN_UPDATE)
         window.show()
-        wait("document.querySelector('#release-title')?.textContent === '2.5.2-E'")
-        assert text("#installed-version") == "Installed: 2.5.2-E Experimental"
-        assert text("#release-status") == "You’re up to date."
-        assert not shown("#release-install-btn")
+        wait("document.querySelector('#release-value')?.textContent === '2.5.2-E'")
+        assert text("#installed-version") == "2.5.2-E"
+        assert text("#installed-from") == "Experimental · 18 Dec 2026"
+        assert text("#update-question") == "You’re up to date"
+        assert not shown("#latest-release-btn")
         capture("experimental")
         for tab in ("pre-release", "experimental", "stable"):
             click(f'[data-release-view="{tab}"]')
         assert db.get_config_value(key) == "experimental"
         assert js("document.querySelector('#channel-select').value") == "experimental"
-        assert text("#release-install-btn") == "Install 2.03"
+        assert text("#latest-release-btn") == "Install 2.03"
         assert js(
-            "[...document.querySelectorAll('#release-select [role=option] span:first-child')].map(el => el.textContent)"
+            "[...document.querySelectorAll('#release-select [role=option] span')].map(el => el.textContent)"
         ) == ["2.03", "2.0"]
-        assert "Older than your 2.5.2-E" in text("#release-status")
+        assert text("#update-question").startswith("2.03 is older than your 2.5.2-E.")
         capture("stable")
         fits("stable")
 
-        # The arrow keys go from the section to the tabs, the list and Install.
+        # The arrow keys go from the section to the tabs, then down the page.
         js("document.querySelector('.update-tab-link').focus()")
         for key_name, focused in (
             ("ArrowRight", "Stable"),
+            ("ArrowUp", "Star on GitHub"),
+            ("ArrowDown", "Stable"),
             ("ArrowDown", "2.03"),
-            ("ArrowDown", "2.0"),
-            ("Enter", "Install 2.0"),
-            ("ArrowLeft", "2.0"),
-            ("ArrowUp", "2.03"),
+            ("ArrowDown", "Release notes"),
+            ("ArrowDown", "Install 2.03"),
+            ("ArrowDown", "Notify me about"),
+            ("ArrowUp", "Install 2.03"),
+            ("ArrowLeft", "Releases"),
         ):
             press(key_name)
-            assert js("document.activeElement.textContent").startswith(focused)
-        click("#release-install-btn")
+            assert js("document.activeElement.textContent.trim()") == focused
+        click("#latest-release-btn")
         assert "older" in js("document.querySelector('#modal-message').textContent")
         capture("downgrade")
         assert not js("document.querySelector('#modal-confirm').disabled")
         click("#modal-cancel")
         with patch.object(db, "set_config_value", side_effect=OSError("read only")):
-            click("#channel-previous")
+            click("#channel-row .px-arrow.previous")
             wait(
                 "document.querySelector('#toast').textContent.includes('Could not save')"
             )
@@ -220,7 +226,7 @@ def main():
             )
         # Pre-release news needs the main branch, so it can't be picked yet.
         assert js("document.querySelector('#channel-select [value=main]').disabled")
-        click("#channel-previous")
+        click("#channel-row .px-arrow.previous")
         assert _wait_until(lambda: db.get_config_value(key) == "stable")
         assert session.services.settings.load_config()[key] == "stable"
         archive.assert_not_called()
@@ -228,19 +234,19 @@ def main():
         view.loadFinished.connect(reloaded.append)
         view.reload()
         assert _wait_until(lambda: reloaded) and reloaded[-1]
-        wait("document.querySelector('#release-title')?.textContent === '2.03'")
-        click("#release-install-btn")
+        wait("document.querySelector('#release-value')?.textContent === '2.03'")
+        click("#latest-release-btn")
         click("#modal-confirm")
         wait("document.querySelector('#modal-title').textContent === 'Update failed'")
         assert archive.call_count == 1 and archive.call_args.args[0] == "2.03"
         click("#modal-confirm")
-        assert "Download failed" in text("#help-text")
+        assert "Download failed" in text("#update-question")
 
         # A failed download leaves the old build installed. Retry with a
         # real local ZIP and check both the new build and the preserved save.
         assert json.loads(manifest.read_text())["version"] == "2.5.2-E"
         archive.return_value = str(stable)
-        click("#release-install-btn")
+        click("#latest-release-btn")
         click("#modal-confirm")
         wait("document.querySelector('#modal-title').textContent === 'Update complete'")
         click("#modal-confirm")
@@ -249,7 +255,7 @@ def main():
         )
         assert updater.read_update_state()["source_name"] == "2.03"
         assert save.read_bytes() == b"example progress"
-        assert not shown("#release-install-btn")
+        assert not shown("#latest-release-btn")
         assert db.get_config_value(key) == "stable"
 
         click('[data-release-view="pre-release"]')
@@ -259,51 +265,66 @@ def main():
             js("document.querySelector('#branch-update-btn').textContent")
             == "Switch to pre-release"
         )
-        assert text("#active-branch-title") != "Up to date"
+        assert text("#update-question") == "Want to try the newest changes early?"
         assert not js("document.querySelector('#branch-update-btn').disabled")
         click("#branch-update-btn")
         assert js("document.querySelector('#modal-confirm').disabled")
         click("#modal-cancel")
         click('[data-tab="developer"]')
-        wait("!document.querySelector('#developer-install-btn').disabled")
+        wait("document.querySelector('#source-target-value').textContent === '#1111'")
         capture("developer")
         fits("developer")
 
         # A number that isn't in the list is looked up on GitHub.
-        search = """(value) => {
-            const field = document.querySelector('#pr-search');
-            field.value = value;
-            field.dispatchEvent(new Event('input'));
-        }"""
-        js(f"({search})('1180')")
-        wait("document.querySelector('#help-text').textContent === '#1180 was merged.'")
-        # An open one joins the list and is chosen over #1111, which only contains
+        def search(value):
+            js(f"""(() => {{
+                const field = document.querySelector('#pr-search');
+                field.value = {json.dumps(value)};
+                field.dispatchEvent(new Event('input'));
+            }})()""")
+
+        highlighted = (
+            "document.querySelector('#source-target .is-active')?.dataset.value"
+        )
+        click("#source-target-trigger")
+        search("1180")
+        wait(
+            "document.querySelector('#pr-lookup-status').textContent === '#1180 was merged'"
+        )
+        # An open one joins the list and goes before #1111, which only contains
         # the number. It is asked for once.
-        js(f"({search})('111')")
-        assert text("#source-title") == "#1111"
-        wait("document.querySelector('#source-title').textContent === '#111'")
-        assert text("#developer-install-btn") == "Install PR #111"
+        search("111")
+        assert js(highlighted) == "1111"
+        wait(f"{highlighted} === '111'")
+        press("Enter")
+        assert text("#source-target-value") == "#111"
         assert [call.args[0] for call in api.call_args_list].count("pulls/111") == 1
-        js(f"({search})('')")
+        click("#developer-install-btn")
+        assert text("#modal-title") == "Install PR #111?"
+        click("#modal-cancel")
 
         # A tag of a published release is as safe as the release. Others aren't.
-        click('[data-developer-view="tag"]')
+        def choose(kind, value):
+            js(f"""(() => {{
+                const select = document.querySelector('#source-type-select');
+                select.value = {json.dumps(kind)};
+                select.dispatchEvent(new Event('change'));
+            }})()""")
+            click("#source-target-trigger")
+            click(f'#source-target [data-value="{value}"]')
+
         for tag, trusted in (("2.03", True), ("2.9-test", False)):
-            click(f'#source-target [data-value="{tag}"]')
+            choose("tag", tag)
+            assert shown("#source-badge") != trusted
             click("#developer-install-btn")
-            assert text("#modal-title") == f"Install tag {tag}?", (
-                text("#modal-title"),
-                js("document.body.innerText"),
-            )
+            assert text("#modal-title") == f"Install tag {tag}?"
             assert js("document.querySelector('#modal-confirm').disabled") != trusted
-            switches = js(
-                "document.querySelectorAll('#modal-message .px-switch').length"
-            )
-            assert switches == (0 if trusted else 1)
+            boxes = js("document.querySelectorAll('#modal-message input').length")
+            assert boxes == (0 if trusted else 1)
             click("#modal-cancel")
 
         # The token field is masked and forgets what was typed.
-        click('[data-developer-view="token"]')
+        click("#token-row")
         js("""(() => {
             const field = document.querySelector('#github-token');
             field.value = 'example';
@@ -312,9 +333,10 @@ def main():
         assert js("document.querySelector('#github-token').type") == "password"
         assert not js("document.querySelector('#github-token-save').disabled")
         fits("token")
-        click('[data-developer-view="pr"]')
+        click('[data-tab="releases"]')
         assert js("document.querySelector('#github-token').value") == ""
-        click('#source-target [data-value="1111"]')
+        click('[data-tab="developer"]')
+        choose("pr", "1111")
         click("#developer-install-btn")
         assert (
             js("document.querySelector('#modal-title').textContent")
@@ -323,9 +345,9 @@ def main():
         assert js("document.activeElement.id") == "modal-cancel"
         assert js("document.querySelector('#modal-confirm').disabled")
         capture("pull-request")
-        click("#modal-message .px-switch")
+        click("#modal-message input")
         wait("!document.querySelector('#modal-confirm').disabled")
-        click("#modal-message .px-switch")
+        click("#modal-message input")
         assert js("document.querySelector('#modal-confirm').disabled")
         click("#modal-message button.px-link")
         assert _wait_until(lambda: window.current_screen == SCREEN_BACKUP)
@@ -333,11 +355,8 @@ def main():
         window.load_screen(SCREEN_UPDATE)
         wait("!document.querySelector('#developer-install-btn').disabled")
         click("#developer-install-btn")
-        assert (
-            js("document.querySelector('#modal-message .px-switch').ariaChecked")
-            == "false"
-        )
-        click("#modal-message .px-switch")
+        assert js("document.querySelector('#modal-message input').checked") is False
+        click("#modal-message input")
         wait("!document.querySelector('#modal-confirm').disabled")
         click("#modal-confirm")
         assert _wait_until(lambda: pr.called)
@@ -355,11 +374,11 @@ def main():
         ):
             click("#sprites-check-btn")
             wait(
-                "document.querySelector('#sprites-result-status').textContent === '3 sprites to update'"
+                "document.querySelector('#update-question').textContent.startsWith('3 sprites')"
             )
         assert text("#sprites-newest-date") == "20 Dec 2026"
         assert js(
-            "[...document.querySelectorAll('.sprite-count-value')].map(el => el.textContent)"
+            "[...document.querySelectorAll('#sprites-counts b')].map(el => el.textContent)"
         ) == ["2", "1", "0"]
         assert shown("#sprites-install-btn")
         capture("sprites")
@@ -372,17 +391,25 @@ def main():
         assert not (updater.read_update_state() or {}).get("skip_until")
 
         # The button that was pressed goes away, so the cursor moves on.
-        js("document.querySelector('#sprites-check-btn').focus()")
-        with patch.object(
-            sprite_updater,
-            "calculate_sprite_diff",
-            return_value={"status": "up_to_date"},
-        ):
-            js("document.querySelector('#sprites-check-btn').click()")
-            wait(
-                "document.querySelector('#sprites-result-status').textContent === 'Up to date'"
-            )
+        js("document.querySelector('#sprites-install-btn').focus()")
+        js("window.onSpritesChecked({ status: 'up_to_date' })")
+        assert text("#update-question") == "Your sprites are up to date"
         assert js("document.activeElement !== document.body")
+
+        # A long picker goes on to the next page with the arrow keys.
+        many = [{"number": n, "title": f"Example {n}"} for n in range(160, 100, -1)]
+        data = {"tags": [], "branches": [], "prs": many, "errors": {}}
+        click('[data-tab="developer"]')
+        js(f"window.onDeveloperData({json.dumps(data)})")
+        choose("pr", "160")
+        click("#source-target-trigger")
+        press("End")
+        assert js(highlighted) == "111"
+        press("ArrowDown")
+        assert js(highlighted) == "110"
+        press("ArrowUp")
+        assert js(highlighted) == "111"
+        press("Escape")
 
         # States that need another kind of install, sent as the bridge sends them.
         def receive(**changes):
@@ -401,18 +428,16 @@ def main():
             } | changes
             js(f"window.onUpdateData({json.dumps(data)})")
 
-        def words():
-            return js(
-                "[...document.querySelectorAll('#release-select [role=option] span:last-child')].map(el => el.textContent)"
-            )
-
         click('[data-tab="releases"]')
         click('[data-release-view="experimental"]')
         receive(state={"source_type": "branch", "source_name": "main"})
-        assert words() == ["Newest", ""], "a build of main is not newer than itself"
+        click("#release-select .custom-select-trigger")
+        click('#release-select [data-value="2.5.1-E"]')
+        assert text("#update-question") == "Go back to the published 2.5.1-E?"
+        click("#release-select .custom-select-trigger")
+        click('#release-select [data-value="2.5.2-E"]')
         receive(version="unknown")
-        assert words() == ["Newest", ""]
-        assert text("#release-status") == "Available to install."
+        assert text("#update-question") == "Install 2.5.2-E?"
 
         # A checkout of a side branch must never offer to install main as its update.
         receive(
@@ -424,18 +449,20 @@ def main():
             local_sha="b" * 40,
             remote_sha="c" * 40,
         )
+        assert not shown("#channel-settings")
         click('[data-tab="developer"]')
-        click('[data-developer-view="current"]')
-        assert text("#active-branch-title") == "feature-x"
         assert not shown("#branch-update-btn")
-        assert text("#recent-commits") == "See the changes on GitHub"
+        assert not shown('[data-developer-view="current"]')
+        assert text("#git-info") == "feature-x · bbbbbbb"
         click("#git-pull-btn")
         assert text("#modal-title") == "Fast-forward branch feature-x?"
         click("#modal-cancel")
 
         # With a side branch followed, the right arrow starts at Stable.
+        session.services.settings.set(key, "experimental")
+        click('[data-tab="releases"]')
         receive(channel="main", state={"source_type": "branch", "source_name": "feat"})
-        click("#channel-next")
+        click("#channel-row .px-arrow:not(.previous)")
         assert _wait_until(lambda: db.get_config_value(key) == "stable")
 
         window._apply_sprite_visibility(False)

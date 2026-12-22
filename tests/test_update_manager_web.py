@@ -117,30 +117,27 @@ def test_page_shows_every_section_and_channel():
     assert re.findall(r'data-tab="(\w+)"', html) == ["releases", "sprites", "developer"]
     # From safest to riskiest, each with its own sprite.
     tabs = re.findall(
-        r'data-release-view="([\w-]+)"><img src="[^"]*/([\w-]+)\.png"', html
+        r'data-release-view="([\w-]+)" title="[^"]+"><img src="[^"]*/([\w-]+)\.png"',
+        html,
     )
     assert [view for view, _icon in tabs] == ["stable", "experimental", "pre-release"]
     assert len({icon for _view, icon in tabs}) == 3
-    assert re.findall(r'data-developer-view="(\w+)"', html) == [
-        "pr",
-        "branch",
-        "tag",
-        "current",
-        "token",
-    ]
-    assert 'id="operation-status" class="px-box px-dialogue" role="status"' in html
+    assert re.findall(r'data-developer-view="(\w+)"', html) == ["source", "current"]
+    dialogue = html[html.index('id="update-dialogue"') : html.index("dialogue-actions")]
+    assert 'role="status"' in dialogue and 'class="px-progress"' in dialogue
     assert 'role="dialog" aria-modal="true" aria-labelledby="modal-title"' in html
 
 
 def test_only_the_notification_control_changes_the_channel():
     javascript = _page()[2]
     assert javascript.count("bridge.setChannel(") == 1
-    # The definition, the arrows of the control and its dropdown. Nothing else.
-    calls = re.findall(r"[^\n]*(?<![.\w])setChannel\([^\n]*", javascript)
+    # The definition, a choice made while another was being saved, and the
+    # control itself. Nothing else.
+    calls = re.findall(r"[^\n]*\bsaveChannel\b[^\n]*", javascript)
     assert [call.strip() for call in calls] == [
-        "function setChannel(target) {",
-        "setChannel(select.value);",
-        "byId('channel-select').addEventListener('change', (event) => setChannel(event.target.value));",
+        "function saveChannel() {",
+        "if (saved && channelSelect.value !== target) return saveChannel();",
+        "wireStepper(channelSelect, saveChannel);",
     ], "browsing a tab must not follow it"
 
 
@@ -166,11 +163,9 @@ def test_every_install_is_confirmed():
     assert javascript.count("startInstall(") == 2
     install = javascript[javascript.index("\tfunction install(") :]
     install = install[: install.index("\n\t}\n")]
-    assert (
-        "() => startInstall(sourceType, sourceName),\n\t\t\t{ requireTrust },"
-        in install
-    )
-    assert "confirm.disabled = !armed || !isOn(button);" in javascript
+    assert "() => startInstall(sourceType, sourceName, `${" in install
+    assert "{ requireTrust }," in install
+    assert "confirm.disabled = !armed || !checkbox.checked;" in javascript
 
 
 def test_progress_text_is_plain():
