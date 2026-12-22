@@ -321,14 +321,14 @@ def _run(directory):
         click('.view[data-view="owned"]')
 
         # The empty panel shows an item from the open list, a new one each time.
-        # It is an outline, and a selected item is a normal picture.
-        look = "(s => [s.filter.includes('drop-shadow'), s.mixBlendMode])(getComputedStyle(document.querySelector('#det-sprite')))"
+        # It is faint and grey, and a selected item is a normal picture.
+        look = "getComputedStyle(document.querySelector('#det-sprite')).filter"
         greeters = []
         for _ in range(4):
             click(tile("potion"))
-            assert text("#det-name") == "Potion" and js(look) == [False, "normal"], js(look)
+            assert text("#det-name") == "Potion" and js(look) == "none", js(look)
             press(Qt.Key.Key_Escape)
-            assert js(look) in ([True, "lighten"], [True, "darken"]), js(look)
+            assert js(look) == "grayscale(1) opacity(0.35)", js(look)
             assert js("document.querySelector('#item-panel').classList.contains('empty')")
             greeters.append(js("document.querySelector('#det-sprite').src"))
             js("document.querySelector('#shop-search').dispatchEvent(new Event('input'))")

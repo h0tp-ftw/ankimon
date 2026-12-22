@@ -71,16 +71,8 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #det-kind { font-size: 0.94rem; color: var(--value); }
 #det-description { margin-top: 12px; }
 #item-panel.empty { justify-content: center; text-align: center; color: var(--text-muted); }
-/* The random item is only an outline. Blending hides its inside: black on a dark
-   panel, white on a light one. */
-#item-panel { --inside: 0; --blend: lighten; }
-:root[data-theme="light"] #item-panel { --inside: 1; --blend: darken; }
-#item-panel.empty #det-sprite {
-    mix-blend-mode: var(--blend);
-    filter: brightness(0) invert(var(--inside)) drop-shadow(2px 0 var(--outline)) drop-shadow(-2px 0 var(--outline))
-        drop-shadow(0 2px var(--outline)) drop-shadow(0 -2px var(--outline));
-    --outline: var(--switch-off, #6b7a8f);
-}
+/* The random item is faint and grey, so it doesn't look like a selected one. */
+#item-panel.empty #det-sprite { filter: grayscale(1) opacity(0.35); }
 #item-panel.empty :is(#det-name, #det-kind, #det-stats) { display: none; }
 #item-panel.empty #det-description { margin: 0; }
 
