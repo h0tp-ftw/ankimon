@@ -97,6 +97,21 @@ def test_the_constant_decides_some_evolutions():
     ):
         assert evolves(206, constant) == dunsparce
         assert evolves(924, constant) == tandemaus
-    # Other species have no such split, and no IVs means the common form.
+    # Other species have no such split.
     assert evolves(848, 0) is None
-    assert [evolution_by_constant(i, {}) for i in (265, 206, 924)] == [266, 982, 925]
+
+
+def test_a_record_without_ivs_evolves_like_the_object_made_from_it():
+    """PokemonObject loads missing IVs as 15."""
+    outcomes = set()
+    for gender in "MF":
+        for nature in ("Hardy", "Lonely"):
+            traits = {"gender": gender, "nature": nature}
+            loaded = SimpleNamespace(iv=dict.fromkeys(IVS, 15), **traits)
+            wanted = evolution_by_constant(265, loaded)
+            for missing in ({}, None):
+                record = {"iv": missing, **traits}
+                assert evolution_by_constant(265, record) == wanted
+                assert evolution_by_constant(265, SimpleNamespace(**record)) == wanted
+            outcomes.add(wanted)
+    assert outcomes == {266, 268}

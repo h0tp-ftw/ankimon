@@ -334,3 +334,32 @@ def test_undeletable_file_does_not_stop_the_cleanup(sprites, background, monkeyp
     monkeypatch.setattr(spinda_sprites.os, "unlink", guarded)
     spinda_sprites.delete_unneeded_sprites()
     assert _painted(sprites) == [locked]
+
+
+@pytest.mark.parametrize("kind", ["gif", "png"])
+def test_a_file_deleted_later_is_painted_again(sprites, background, kind):
+    _path(MINE, kind)
+    background.run()
+    found = _path(MINE, kind)
+    os.unlink(found)
+    _path(MINE, kind)
+    background.run()
+    assert _path(MINE, kind) == found
+    assert os.path.exists(found)
+
+
+def test_the_team_page_is_told_once_everything_is_painted(
+    sprites, background, monkeypatch
+):
+    told = []
+    shell = SimpleNamespace(
+        show_painted_sprites=lambda: told.append(_painted(sprites)),
+    )
+    aqt = SimpleNamespace(mw=SimpleNamespace(state="overview", items_web_window=shell))
+    monkeypatch.setitem(sys.modules, "aqt", aqt)
+    utils = SimpleNamespace(is_alive=lambda window: window is not None)
+    monkeypatch.setitem(sys.modules, "Ankimon.utils", utils)
+    _path(MINE), _path(OTHER)
+    background.run()
+    both = sorted(_names(MINE, "gif") + _names(OTHER, "gif"))
+    assert told and all(painted == both for painted in told)

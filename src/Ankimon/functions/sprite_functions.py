@@ -194,8 +194,10 @@ def _spotted_spinda_path(path, individual, wait=False):
     target = f"{folder}/spinda/{constant:08x}.{kind}"
     with _PATH_VALIDITY_CACHE_LOCK:
         cached_path = _PATH_VALIDITY_CACHE.get(target)
-    if cached_path:
+    # A painted file can be deleted at any time; the plain ``path`` was just found.
+    if cached_path and (cached_path == path or os.path.exists(cached_path)):
         return cached_path
+    forget_painted(target)
     if kind == "gif":
         if is_painted(target, path, SPOT_MAP_PATH):
             remember_painted(target, target)

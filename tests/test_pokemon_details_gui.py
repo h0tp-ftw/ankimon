@@ -322,7 +322,7 @@ def details(qapp, tmp_path):
 
     sf = types.ModuleType("Ankimon.functions.sprite_functions")
     sf.get_sprite_path = (
-        lambda side, fmt, pid, shiny, gender, name=None, individual=None: (
+        lambda side, fmt, pid, shiny, gender, name=None, individual=None, wait=False: (
             tmp_path / "missing.png"
         )
     )
@@ -488,7 +488,7 @@ def test_png_sprite_fits_details_label(
     sprite = QPixmap(*source_size)
     sprite.fill()
     assert sprite.save(str(path))
-    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args, **kwargs: path)
 
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     header.adjustSize()

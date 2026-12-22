@@ -190,6 +190,8 @@ def PokemonCollectionDetailsSplit(
             gender,
             name,
             {"iv": iv, "gender": gender, "nature": nature},
+            # The panel is not drawn again once an animation is painted.
+            wait=True,
         )
 
         if not show_sprites:

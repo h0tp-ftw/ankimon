@@ -112,6 +112,9 @@ def _show_painted(constant):
         box = services.pokemon_pc
         if not _requested and is_alive(box) and box.isVisible():
             box.refresh_pokemon_grid()
+        shell = getattr(mw, "items_web_window", None)
+        if not _requested and is_alive(shell):
+            shell.show_painted_sprites()
     except Exception as e:  # noqa: BLE001 - cosmetic, must not break a review
         services.logger.log("error", f"Could not show Spinda's spots: {e}")
 

@@ -66,8 +66,6 @@ _EVOLUTIONS = {
     # Tandemaus: 1 in 100 becomes a Family of Three.
     924: lambda constant: 10257 if constant % 100 == 0 else 925,
 }
-# For a Pokémon without IVs, and so without a constant.
-_DEFAULT_EVOLUTIONS = {265: 266, 206: 982, 924: 925}
 
 
 def constant_decides_evolution(species_id):
@@ -81,7 +79,16 @@ def evolution_by_constant(species_id, pokemon):
         return None
     constant = encryption_constant(pokemon)
     if constant is None:
-        return _DEFAULT_EVOLUTIONS[species_id]
+        # Without IVs. PokemonObject loads those as 15, so a saved record must
+        # evolve like the object made from it.
+        if isinstance(pokemon, dict):
+            gender, nature = pokemon.get("gender"), pokemon.get("nature")
+        else:
+            gender = getattr(pokemon, "gender", None)
+            nature = getattr(pokemon, "nature", None)
+        constant = encryption_constant(
+            {"iv": dict.fromkeys(_STATS, 15), "gender": gender, "nature": nature}
+        )
     return _EVOLUTIONS[species_id](constant)
 
 

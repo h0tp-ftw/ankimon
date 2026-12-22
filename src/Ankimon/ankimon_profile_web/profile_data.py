@@ -893,12 +893,31 @@ class ProfileData:
                 or self._team_sprite_mode() == "animated"
             ):
                 # The team page derives the animated URL from the static one.
-                # Have that file painted; until then the page falls back.
+                # Have that file painted; the page falls back until it is told
+                # to load it (refreshTeamSprites).
                 resolve("gif")
             return resolve("png")
         except Exception as e:
             print(f"[Ankimon] profile: sprite url failed: {e}")
             return None
+
+    def request_spinda_animations(self):
+        """Have the missing animations of all caught Spinda painted, for a team
+        page that was opened in static mode and is now animated."""
+        from ..functions.spinda import SPINDA_ID
+
+        try:
+            rows = services.db.execute(
+                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "FROM captured_pokemon WHERE pokedex_id = ?",
+                (SPINDA_ID,),
+            ).fetchall()
+        except Exception as e:
+            print(f"[Ankimon] profile: Spinda query failed: {e}")
+            return
+        for row in rows:
+            self._row_to_stub(row)
 
     def _recent_catches(self):
         """The 6 most recently caught Pokémon as render stubs with resolved

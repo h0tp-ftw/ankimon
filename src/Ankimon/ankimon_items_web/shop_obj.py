@@ -276,6 +276,8 @@ class TeamBridge(QObject):
     @pyqtSlot(str)
     def saveSpriteMode(self, mode):
         services.settings.set("ankidex.spriteMode", mode)
+        if mode == "animated":
+            self._w.profile_data.request_spinda_animations()
 
     @pyqtSlot(int)
     def saveCycleCount(self, count):
@@ -2490,6 +2492,13 @@ class AnkimonItemsWeb(QDialog):
                     "error",
                     f"[Ankimon] live refresh failed ({self.current_screen}): {e}",
                 )
+
+    def show_painted_sprites(self):
+        """Have the team page load animations that were just painted."""
+        if SCREEN_TEAM in self.ready_screens:
+            self.webview_team.page().runJavaScript(
+                "if (window.refreshTeamSprites) window.refreshTeamSprites();"
+            )
 
     def _push_profile_live(self):
         """Push a full Profile refresh (cash, caught, Pokédex, shinies, highest,

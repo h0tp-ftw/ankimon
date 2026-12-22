@@ -54,9 +54,17 @@
         }
         if (mode === 'animated') {
             return base.replace('/front_default/', '/front_default_gif/')
-                .replace(/(\d+)\.png/, (_, id) => `${GIF_NAMES[id] || id}.gif`);
+                .replace(/([^/]+)\.png$/, (_, name) => `${GIF_NAMES[name] || name}.gif`);
         }
         return base;
+    }
+
+    // Attributes for an <img> of spriteUrl(stub): a missing animation shows the
+    // static sprite, and a missing static sprite the placeholder. The static URL
+    // is kept because GIF_NAMES makes it impossible to derive from the animated one.
+    function spriteFallback(stub) {
+        const still = state.spriteMode === 'animated' ? spriteUrl(stub, 'static') : FALLBACK;
+        return `data-still="${esc(still)}" onerror="const still = this.dataset.still; this.dataset.still = '${FALLBACK}'; if (still === '${FALLBACK}') this.onerror = null; this.src = still;"`;
     }
 
     // This helper is used for both text nodes and quoted HTML attributes.
@@ -197,7 +205,7 @@
                             title="${isXp ? 'Remove XP Share' : 'Set as XP Share'}">★</button>
                     <button class="slot-corner slot-remove" data-act="remove" data-slot="${i}" title="Remove">✕</button>
                     <div class="slot-sprite-wrap"><img src="${esc(spriteUrl(m))}" alt="${esc(m.n)}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }"></div>
+                         ${spriteFallback(m)}></div>
                     <div class="slot-name">${esc(m.n)}${m.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
                     ${types ? `<div class="slot-types">${types}</div>` : ''}
                     <div class="slot-stats">
@@ -272,7 +280,7 @@
             holder.innerHTML = `
                 <div class="xps-card" title="Change XP Share">
                     <img class="xps-sprite" src="${esc(spriteUrl(m))}" alt="${esc(m.n)}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }">
+                         ${spriteFallback(m)}>
                     <div class="xps-name">${esc(m.n)}${m.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
                     <div class="xps-lv">★ Lv ${esc(m.l)}</div>
                     <div class="xps-change-hint">⇄ Change</div>
@@ -519,7 +527,7 @@
             const types = typeBadges(c);
             const cp = (c.cp != null && c.cp > 0) ? num(c.cp) : '—';
             card.innerHTML = `
-                <img class="rc-sprite" src="${esc(spriteUrl(c))}" alt="${esc(c.n)}" onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }">
+                <img class="rc-sprite" src="${esc(spriteUrl(c))}" alt="${esc(c.n)}" ${spriteFallback(c)}>
                 <div class="rc-name">${esc(c.n)}${c.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
                 ${types ? `<div class="rc-types">${types}</div>` : ''}
                 <div class="rc-stats"><span>Lv ${esc(c.l)}</span><span>·</span><span class="rc-cp">${cp}</span><span>CP</span></div>
@@ -618,6 +626,13 @@
     }
 
     window.initializeTeam = applyData;
+
+    // Animations were painted: load them where the static sprite stood in.
+    window.refreshTeamSprites = function () {
+        if (state.spriteMode !== 'animated') return;
+        renderTeam();
+        if (state.roster) renderRosterList();
+    };
 
     function wireStaticControls() {
         document.getElementById('save-btn').addEventListener('click', saveTeam);

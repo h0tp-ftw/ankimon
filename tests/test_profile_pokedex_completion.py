@@ -353,3 +353,39 @@ def test_animated_team_page_has_spinda_painted(
 
     assert pd._sprite_url({"id": 327, "name": "spinda", "iv": {"hp": 1}}) == "png"
     assert asked == kinds
+
+
+def test_switching_the_team_page_to_animated_requests_every_spinda(
+    profile_env, monkeypatch
+):
+    db = profile_env.db
+    profile_env.services.db = db
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: default
+    profile_env.services.settings = settings_obj
+    spinda = types.ModuleType("Ankimon.functions.spinda")
+    spinda.SPINDA_ID = 327
+    monkeypatch.setitem(sys.modules, spinda.__name__, spinda)
+    for number, (id, name) in enumerate([(327, "spinda"), (327, "spinda"), (1, "x")]):
+        db.save_pokemon(
+            {
+                "individual_id": f"p{number}",
+                "id": id,
+                "name": name,
+                "level": 5,
+                "gender": "F",
+                "iv": {"hp": number},
+                "nature": "Hardy",
+            }
+        )
+    seen = []
+    monkeypatch.setattr(
+        profile_env.ProfileData, "_sprite_url", lambda self, p: seen.append(p)
+    )
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+    pd.request_spinda_animations()
+    assert [(p["id"], p["iv"], p["gender"], p["nature"]) for p in seen] == [
+        (327, {"hp": 0}, "F", "Hardy"),
+        (327, {"hp": 1}, "F", "Hardy"),
+    ]
