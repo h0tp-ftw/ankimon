@@ -15,6 +15,7 @@ Catch. It checks the replay-commit protocol end to end:
   awarded twice and the page leaves the replay, then replays the queue again;
 * Catch saves the catch and the uses; a failed commit saves nothing and lets
   the player click again;
+* a rare wild Pokémon gets its entrance once, then the battle starts as usual;
 * Auto-Battle and Always catch rare on the page are saved apart from the battle
   settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
@@ -421,6 +422,33 @@ def main() -> int:
         print(
             f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)"
         )
+
+        # A Legendary makes an entrance, once, before the battle starts by itself.
+        if db.get_pending_mobile_count() == 0:
+            queue(4)
+        rare_wild = _species_data(
+            {"species": "Mewtwo", "level": 5, "moves": ["splash"]}
+        )
+        rare_wild["tier"] = "Legendary"
+        generate = mobile_sync._generate_encounter
+        mobile_sync._generate_encounter = lambda *args, **kwargs: dict(rare_wild)
+        try:
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            scene = "document.querySelector('.battle-scene').classList"
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-charge')")), (
+                "a Legendary appeared without its entrance"
+            )
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-burst')"))
+            assert js("document.getElementById('rare-banner').textContent") == (
+                "Legendary"
+            )
+            wait_for_choices()
+            assert js("document.getElementById('rare-banner').hidden") is True
+            js("pauseReplay(); true")
+        finally:
+            mobile_sync._generate_encounter = generate
+        print("PASS: a Legendary makes its entrance, then battles as usual")
 
         # The page's two Auto-Resolve settings never touch the battle settings.
         settings = services.settings

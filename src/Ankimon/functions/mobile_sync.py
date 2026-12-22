@@ -1681,6 +1681,7 @@ def _run_mobile_battles_impl(
 
             gained_cash = 0
 
+        from .encounter_functions import is_rare_encounter
         from .sprite_functions import get_relative_sprite_path
 
         # Mobile replays obey the master GIF setting, not the AnkiDex
@@ -1699,6 +1700,7 @@ def _run_mobile_battles_impl(
             "enemy_level": current_enemy_pokemon.level,
             "enemy_shiny": current_enemy_pokemon.shiny,
             "enemy_tier": current_enemy_pokemon.tier,
+            "enemy_rare": is_rare_encounter(current_enemy_pokemon),
             "enemy_sprite": get_relative_sprite_path(
                 current_enemy_pokemon.id,
                 current_enemy_pokemon.shiny,

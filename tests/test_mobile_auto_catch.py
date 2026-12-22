@@ -185,3 +185,21 @@ def test_grades_the_player_leaves_out(friendship_companion, log, counts, unused)
     db = SimpleNamespace(list=lambda sql, *a: [r[0] for r in conn.execute(sql, a)])
     col = SimpleNamespace(db=db)
     assert friendship_companion.sync.unused_grades(col, counts) == unused
+
+
+@pytest.mark.parametrize(
+    "tier,shiny,rare",
+    [
+        ("Normal", False, False),
+        ("Baby", False, False),
+        ("Normal", True, True),
+        ("Legendary", False, True),
+        ("Paradox, Legendary", False, True),
+        ("mythical", False, True),
+        (None, False, False),
+    ],
+)
+def test_which_wild_pokemon_get_a_rare_entrance(tier, shiny, rare):
+    from Ankimon.functions.encounter_functions import is_rare_encounter
+
+    assert is_rare_encounter(SimpleNamespace(tier=tier, shiny=shiny)) is rare

@@ -32,6 +32,7 @@ const MOBILE_I18N = {
         btn_next_battle: 'Next Battle',
         btn_finish: 'Finish',
         searching: 'Looking for a wild Pokémon…',
+        rare_near: 'Something rare is close…!',
         choice_help: 'Catch it, or defeat it for {xp} XP.',
         saved: 'Saved to your game.',
     },
@@ -49,6 +50,7 @@ const MOBILE_I18N = {
         btn_next_battle: 'つぎのバトル',
         btn_finish: '完了',
         searching: '野生のポケモンをさがしています…',
+        rare_near: '珍しいポケモンの気配がする…！',
         choice_help: '捕まえるか、たおして経験値{xp}を手に入れよう。',
         saved: 'ゲームに保存しました。',
     },
@@ -66,6 +68,7 @@ const MOBILE_I18N = {
         btn_next_battle: 'Siguiente combate',
         btn_finish: 'Finalizar',
         searching: 'Buscando un Pokémon salvaje…',
+        rare_near: '¡Algo muy raro se acerca…!',
         choice_help: 'Atrápalo o derrótalo para ganar {xp} XP.',
         saved: 'Guardado en tu partida.',
     },
@@ -270,6 +273,7 @@ function render(status) {
 }
 
 function leaveReplay() {
+    RareEntrance.stop();
     byId('state-replay').classList.remove('active');
     document.body.classList.remove('in-replay');
     byId('page-title').textContent = 'Mobile & Web Reviews';
@@ -647,6 +651,8 @@ let _replayRunning = false;
 // Battles and rewards saved since this replay started, and the save it plays on.
 let _replaySaved = null;
 let _replaySave = '';
+// The rare Pokémon that already had its entrance.
+let _rareMet = '';
 let _currentReplayResult = null;
 let _replayTimeouts = [];
 // The replay commit waiting for its result, as {id, handle(result)}.
@@ -673,6 +679,7 @@ function startReplay() {
     _replayRunning = true;
     _replayReport = '';
     _replaySaved = {battles: 0, caught: 0, xp: 0, cash: 0};
+    _rareMet = '';
     clearReplayTimeouts();
     // Get total count from current pending status before starting
     mobileBridge.getMobileStatus(function(status) {
@@ -814,14 +821,16 @@ function renderReplayBattle(result) {
     // Restart the entry animations
     const enemyCard = document.querySelector('.enemy-side');
     const playerCard = document.querySelector('.player-side');
-    for (const card of [enemyCard, playerCard]) {
-        card.classList.remove('slide-in', 'damaged', 'attack-dash');
-        void card.offsetWidth;
-        card.classList.add('slide-in');
-    }
+    const slideIn = () => {
+        for (const card of [enemyCard, playerCard]) {
+            card.classList.remove('slide-in', 'damaged', 'attack-dash');
+            void card.offsetWidth;
+            card.classList.add('slide-in');
+        }
+    };
 
     byId('replay-catch-flash').classList.add('hidden');
-    Menu.narrate(mt('wild_appeared', { enemy: strong(result.enemy_name, result.enemy_shiny) }));
+    const greet = detail => Menu.narrate(mt('wild_appeared', { enemy: strong(result.enemy_name, result.enemy_shiny) }), detail);
 
     // Timeline sequence: animate turns list sequentially
     const turns = result.turns || [];
@@ -917,10 +926,24 @@ function renderReplayBattle(result) {
         _replayTimeouts.push(tPlayer);
     }
 
-    const tStart = setTimeout(() => {
-        animateTurn(0);
-    }, 100);
-    _replayTimeouts.push(tStart);
+    const start = () => {
+        slideIn();
+        _replayTimeouts.push(setTimeout(() => animateTurn(0), 100));
+    };
+
+    // Another attacker replays the battle, but the entrance plays only once.
+    const meeting = `${result.battle_number}:${result.enemy_id}`;
+    if (result.enemy_rare && _rareMet !== meeting) {
+        _rareMet = meeting;
+        for (const card of [enemyCard, playerCard]) card.classList.remove('slide-in', 'damaged', 'attack-dash');
+        Menu.narrate(mt('rare_near'));
+        RareEntrance.play({tier: result.enemy_tier, shiny: result.enemy_shiny, onReveal: greet, onEnd: start});
+        return;
+    }
+    if (result.enemy_rare) RareEntrance.glow(result.enemy_tier, result.enemy_shiny);
+    else RareEntrance.stop();
+    greet();
+    start();
 
 }
 
@@ -1120,6 +1143,8 @@ function renderReplayTeamSelector(activeCompanionId) {
         card.setAttribute('aria-pressed', isSelected);
     });
 }
+
+document.addEventListener('keydown', event => { if (event.key === 'Escape') RareEntrance.skip(); });
 
 function goToMobileReviews() {
     // Already on Mobile Reviews tab

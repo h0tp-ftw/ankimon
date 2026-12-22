@@ -174,7 +174,8 @@
                     </section>
 
                     <section id="state-replay" class="state-container">
-                        <div class="battle-scene px-notch">
+                        <div class="battle-scene px-notch" onclick="RareEntrance.skip()">
+                            <canvas id="rare-light" aria-hidden="true"></canvas>
                             <div class="battle-side enemy-side">
                                 <div class="battle-plate px-notch">
                                     <strong id="replay-enemy-name"></strong>
@@ -197,6 +198,7 @@
                                     <span id="replay-player-hp-text" class="hp-text"></span>
                                 </div>
                             </div>
+                            <div id="rare-banner" class="rare-banner" aria-hidden="true" hidden></div>
                         </div>
                         <h3 id="attacker-heading" class="px-section">Choose an attacker</h3>
                         <div id="attacker-bar" class="px-bar" aria-hidden="true"></div>
@@ -275,6 +277,7 @@
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
     <script src="../ankimon_items_web/nav-switcher.js"></script>
     <script src="menu.js?v=20261222"></script>
+    <script src="rare.js?v=20261222"></script>
     <script src="mobile.js?v=20261222"></script>
 </body>
 </html>

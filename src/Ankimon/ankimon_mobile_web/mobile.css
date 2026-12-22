@@ -177,6 +177,35 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 .ankimon-sprites-hidden .battle-plate { width: 100%; }
 .ankimon-sprites-hidden .battle-scene { flex: none; gap: 12px; min-height: 0; padding-block: 18px; }
 
+/* The entrance of a rare Pokémon. rare.js draws the light and sets the classes. */
+.battle-scene { position: relative; }
+.battle-side { position: relative; }
+#rare-light { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+:is(.rare-charge, .rare-burst) :is(.battle-plate, .player-side) { visibility: hidden; }
+:is(.rare-charge, .rare-burst) .sprite-stage { background: none; }
+.rare-charge #replay-enemy-sprite { filter: brightness(0) invert(1); animation: rise 1s steps(12); }
+.rare-burst #replay-enemy-sprite { animation: reveal 0.42s steps(6); }
+.rare-burst { animation: quake 0.4s steps(8); }
+.rare-banner {
+    position: absolute;
+    inset: auto 0 14%;
+    display: grid;
+    place-items: center;
+    height: clamp(58px, 22%, 92px);
+    background: linear-gradient(var(--rare) 0 0) 0 6px / 100% 2px no-repeat, linear-gradient(var(--rare) 0 0) 0 calc(100% - 6px) / 100% 2px no-repeat, var(--night, #080b12);
+    font-size: clamp(1.7rem, 5vw, 3.1rem);
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: var(--rare);
+    animation: unroll 0.24s steps(6), slam 0.3s steps(5);
+}
+.rare-banner[hidden] { display: none; }
+@keyframes rise { from { translate: 0 34px; scale: 0.5; opacity: 0; } 30% { opacity: 1; } 80% { translate: 0 0; scale: 1; } 86%, 94% { translate: -4px 0; } 90%, 98% { translate: 4px 0; } }
+@keyframes reveal { from { scale: 1.5; filter: brightness(3); } }
+@keyframes quake { 0%, 100% { transform: none; } 20%, 60% { transform: translate(-6px, 4px); } 40%, 80% { transform: translate(6px, -4px); } }
+@keyframes unroll { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes slam { from { font-size: 6rem; } }
+
 .slide-in .sprite-stage { animation: enter 0.24s steps(6); }
 .enemy-side { --from: 60px; --hit: -12px; }
 .player-side { --from: -60px; --hit: 12px; }
@@ -334,7 +363,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .page-title { font-size: 1.2rem; letter-spacing: 0; }
     .battle-menu { flex-direction: column; gap: 5px; }
     .battle-menu .page-help { flex: none; }
-    #commands:not([hidden]) { width: 100%; }
+    #commands:not([hidden]), .in-replay #commands:not([hidden]) { width: 100%; }
     #commands > div { flex-direction: row; min-height: 0; }
     #commands .command { flex: 1 1 auto; padding-left: 20px; }
     .actions-box .px-name { white-space: nowrap; }
@@ -366,7 +395,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 @media (max-width: 400px) { #history-table .when { white-space: normal; } }
 
 @media (prefers-reduced-motion: reduce) {
-    .battle-scene .sprite-stage, .battle-scene img { animation: none; transition: none; }
+    .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img { animation: none; transition: none; }
     .attack-dash .sprite-stage { transform: none; }
     .catch-flash { display: none; }
 }

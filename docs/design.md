@@ -58,12 +58,16 @@ Catch, Defeat and Pause & Save during a replay.
   Settings until the player changes them here, and never change it.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
   pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+- A rare wild Pokémon gets an entrance in a replay (`rare.js`). `is_rare_encounter`
+  decides who is rare, as for the desktop pop-up. It plays once for each
+  encounter. A click on the scene or Escape skips it, and reduced motion shows
+  only the banner.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.
 
 | State | Reference |
 | --- | --- |
 | Reviews waiting | [Dark](screenshots/mobile-reviews/pending.png) · [Light](screenshots/mobile-reviews/pending-light.png) · [Without sprites](screenshots/mobile-reviews/pending-no-sprites.png) · [840 × 590](screenshots/mobile-reviews/pending-840.png) · [420 × 640](screenshots/mobile-reviews/pending-420.png) |
-| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
+| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
 | Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
 | Battle History | [List](screenshots/mobile-reviews/history.png) |
 
