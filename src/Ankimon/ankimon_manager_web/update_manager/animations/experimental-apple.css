@@ -21,7 +21,7 @@
 /* Applin's part of its picture: 27 by 39 pixels, 33 from the left and 28 from the top. */
 .sprout-apple, .sprout-apple::before, .sprout-apple::after {
 	position: absolute;
-	background: url("../../user_files/sprites/front_default/840.png") no-repeat;
+	background: url("../../../user_files/sprites/front_default/840.png") no-repeat;
 	image-rendering: pixelated;
 }
 .sprout-apple {

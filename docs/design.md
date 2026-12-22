@@ -47,6 +47,7 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - The arrow between the panels becomes an equals sign when both are the same.
 - The dialogue box asks one question about the pair and holds the only blue
   button. Progress and the result take its place, so there is one spot to watch.
+  A pop-up tells the result only on another tab, so nothing covers the animation.
   It also explains the row under the cursor on its second line.
 - Browsing a tab changes the right panel and nothing else. Only **Notify me about**
   changes the notification channel.

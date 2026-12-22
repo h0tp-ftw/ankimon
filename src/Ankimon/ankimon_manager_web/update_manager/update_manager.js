@@ -1653,6 +1653,9 @@
 	window.onUpdateFinished = (data) => {
 		const status = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
 		finishOperation(data.success, data.message || 'The update failed.', status || 'Restart Anki to use the new version.');
+		// Where the install began the dialogue box says it, and a pop-up would
+		// cover the end of the animation. Anywhere else only a pop-up can tell.
+		if (operation.view === currentView()) return;
 		if (data.success) {
 			showModal(
 				'Update complete',

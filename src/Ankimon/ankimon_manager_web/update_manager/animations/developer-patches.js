@@ -24,8 +24,9 @@
 		return lookOf(name && 'branch', name);
 	}
 
+	// The stylesheet lies deeper than the page, so it gets the whole address.
 	function style(prefix, look) {
-		box.style.setProperty(`--${prefix}`, `url("${picture(look)}")`);
+		box.style.setProperty(`--${prefix}`, `url("${new URL(picture(look), document.baseURI)}")`);
 		box.style.setProperty(`--${prefix}-hue`, `${look}deg`);
 	}
 

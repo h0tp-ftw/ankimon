@@ -796,6 +796,14 @@ def test_animation_keeps_to_its_place(name):
     for text in (script, styles):
         assert "console." not in text and "bridge" not in text
         assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", text)
+    # A stylesheet finds a picture from its own folder, one deeper than the page.
+    # A wrong path only leaves the picture out, without an error.
+    sprites = UPDATE_PAGE.parents[1] / "user_files" / "sprites"
+    for path in re.findall(r"""url\(["']?(?!data:|#)([^"')]+)""", styles):
+        assert sprites in (ANIMATION_FILES / path).resolve().parents, path
+    for path in re.findall(r"(?:\.\./)+user_files/sprites", script):
+        assert (UPDATE_PAGE / path).resolve() == sprites, path
+    assert not re.search(r"""url\(["']?\$\{(?!new URL\()""", script)
 
 
 def test_animations_take_turns(bridge, monkeypatch):

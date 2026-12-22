@@ -133,6 +133,24 @@ def main():
             key: {json.dumps(key)}, bubbles: true, cancelable: true,
         }}))""")
 
+    def expect_result():
+        js("""(() => {
+            const show = window.onUpdateFinished;
+            window.finished = false;
+            window.onUpdateFinished = (data) => {
+                window.onUpdateFinished = show;
+                show(data);
+                window.finished = true;
+            };
+        })()""")
+
+    def result():
+        """Where the install began, the dialogue box tells its result and no
+        pop-up covers the end of the animation."""
+        wait("window.finished")
+        assert not shown("#update-modal")
+        return text("#update-question")
+
     def fits(state):
         """Nothing runs off the side, and the dialogue box can be seen whole."""
         for width, height in SIZES:
@@ -275,20 +293,31 @@ def main():
         assert _wait_until(lambda: reloaded) and reloaded[-1]
         wait("document.querySelector('#release-value')?.textContent === '2.03'")
         click("#latest-release-btn")
+        expect_result()
         click("#modal-confirm")
-        wait("document.querySelector('#modal-title').textContent === 'Update failed'")
+        assert "Download failed" in result()
         assert archive.call_count == 1 and archive.call_args.args[0] == "2.03"
+
+        # On another tab only a pop-up can tell. The result waits in the box.
+        js("window.onUpdateInstallStarted({ label: '2.03' })")
+        click('[data-tab="sprites"]')
+        js("window.onUpdateFinished({ success: false, message: 'No connection' })")
+        assert shown("#update-modal") and text("#modal-title") == "Update failed"
         click("#modal-confirm")
-        assert "Download failed" in text("#update-question")
+        assert not shown("#update-modal")
+        assert "No connection" not in text("#update-question")
+        click('[data-tab="releases"]')
+        assert text("#update-question") == "No connection"
 
         # A failed download leaves the old build installed. Retry with a
         # real local ZIP and check both the new build and the preserved save.
         assert json.loads(manifest.read_text())["version"] == "2.5.2-E"
         archive.return_value = str(stable)
         click("#latest-release-btn")
+        expect_result()
         click("#modal-confirm")
-        wait("document.querySelector('#modal-title').textContent === 'Update complete'")
-        click("#modal-confirm")
+        assert result() == "Update complete"
+        assert "Restart Anki" in text("#update-detail")
         wait(
             "document.querySelector('#installed-version').textContent.includes('2.03')"
         )
@@ -312,11 +341,15 @@ def main():
         # On the way to a pre-release, each playful step shows once.
         def confirm_pre_release():
             click("#branch-update-btn")
+            assert not js(step), "it is an ordinary pop-up again after a step"
             click("#modal-message input")
             wait("!document.querySelector('#modal-confirm').disabled")
             click("#modal-confirm")
 
         step = "document.querySelector('.update-modal-card').dataset.step || ''"
+        failed = (
+            "document.querySelector('#update-question').classList.contains('is-error')"
+        )
         go_through = {
             "button": [".kit-spring", ".kit-cap", ".kit-cap"],
             "coat": [".poke-figure"] * 3 + ["#modal-confirm"],
@@ -337,6 +370,7 @@ def main():
                 confirm_pre_release()
                 wait(f"({step}) === {json.dumps(name)}")
             branch.reset_mock()
+            expect_result()
             for selector in clicks:
                 wait(
                     f"document.querySelector({json.dumps(selector)})?.disabled === false"
@@ -348,16 +382,14 @@ def main():
             assert _wait_until(lambda: branch.called), name
             steps_seen = [*steps_seen, name]
             assert set(db.get_user_data("pre_release_steps")["seen"]) == set(steps_seen)
-            wait(
-                "document.querySelector('#modal-title').textContent === 'Update failed'"
-            )
-            assert not js(step), "the next pop-up is an ordinary one again"
-            click("#modal-confirm")
+            result()
+            assert js(failed)
         branch.reset_mock()
+        expect_result()
         confirm_pre_release()
         assert _wait_until(lambda: branch.called), "no step is left to show"
-        wait("document.querySelector('#modal-title').textContent === 'Update failed'")
-        click("#modal-confirm")
+        result()
+        assert js(failed)
         click('[data-tab="developer"]')
         wait("document.querySelector('#source-target-value').textContent === '#1111'")
         capture("developer")
@@ -446,12 +478,13 @@ def main():
         assert js("document.querySelector('#modal-message input').checked") is False
         click("#modal-message input")
         wait("!document.querySelector('#modal-confirm').disabled")
+        expect_result()
         click("#modal-confirm")
         assert _wait_until(lambda: pr.called)
         assert pr.call_count == 1 and pr.call_args.args[0] == "b" * 40
         assert updater.read_update_state()["source_name"] == "2.03"
-        wait("document.querySelector('#modal-title').textContent === 'Update failed'")
-        click("#modal-confirm")
+        result()
+        assert js(failed)
 
         # Sprites have no version, so their dates stand in for one. Pausing them
         # leaves the updates of Ankimon alone.
@@ -606,6 +639,7 @@ def main():
         })()"""
         receive()
         click('[data-tab="releases"]')
+        click('[data-release-view="pre-release"]')  # Draws its list of changes anew.
         click('[data-release-view="stable"]')
         QTest.qWait(80)
         before = js(whole)
