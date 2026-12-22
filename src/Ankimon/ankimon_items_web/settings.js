@@ -1491,10 +1491,12 @@
             '. Save before leaving, discard them, or stay on this page?';
         body.appendChild(msg);
 
+        const opener = document.activeElement;
         const close = () => {
             backdrop.remove();
             unsavedGuardOpen = false;
             document.removeEventListener('keydown', handleEsc);
+            opener.focus();
         };
         const handleEsc = (e) => { if (e.key === 'Escape') close(); };
 
@@ -1541,6 +1543,7 @@
         backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
         document.addEventListener('keydown', handleEsc);
         document.body.appendChild(backdrop);
+        stayBtn.focus();
     }
 
     function onDiscard() {

@@ -1,0 +1,310 @@
+"""Tier-2 WebEngine probe: the menu behind the title, on every web screen (#1216).
+
+Sends real key presses and clicks to all nine screens of the web shell and
+checks that:
+
+* each screen shows the same title and the same eight places at 1180 x 720,
+  840 x 590 and 420 x 640, and none is cut off;
+* there is one cursor, it starts on the current place and stays in view;
+* Escape, Tab, a click elsewhere and the current place close the menu and give
+  the focus back to the title;
+* the page's own shortcuts wait while the menu is open;
+* the pending review mark shows on every screen and can go away again;
+* leaving Settings asks about unsaved edits, leaving Ankidex saves its
+  preferences and leaving Backup Manager cancels an open confirmation.
+
+Run (Tier-2 environment; xvfb-run on Linux):
+    python -m harness.checks.probe_real_menu_selector
+Set ANKIMON_PROOF_SCREENSHOTS to a folder to keep pictures of each screen.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import sys
+
+# Configures Chromium and imports WebEngine before creating QApplication.
+from harness.checks.probe_real_webengine import _run_javascript, _wait_until
+from harness.real_env import start_real_session
+
+PLACES = [
+    "items",
+    "ankidex",
+    "team",
+    "profile",
+    "settings",
+    "mobile",
+    "update_manager",
+    "backup_manager",
+]
+SIZES = [(1180, 720), (840, 590), (420, 640)]
+STATE = """
+    (() => {
+        const find = id => document.getElementById(id);
+        const box = element => {
+            const {left, top, right, bottom} = element.getBoundingClientRect();
+            return right > left && left >= 0 && top >= 0
+                && right <= innerWidth + 0.5 && bottom <= innerHeight + 0.5;
+        };
+        const menu = find('nav-menu');
+        const items = [...menu.querySelectorAll('[role="menuitem"]')];
+        const places = selector => items.filter(item => item.matches(selector))
+            .map(item => item.dataset.screen);
+        const list = menu.querySelector('[role="menu"]');
+        return {
+            size: [innerWidth, innerHeight],
+            open: !menu.classList.contains('hidden'),
+            expanded: find('nav-trigger').getAttribute('aria-expanded'),
+            title: box(find('nav-trigger')),
+            focus: document.activeElement === find('nav-trigger')
+                ? 'title' : places(':focus')[0] ?? null,
+            places: places('*'),
+            visible: items.filter(box).length,
+            scrolls: list.scrollHeight > list.clientHeight + 1,
+            cursor: places('.current'),
+            here: places('[aria-current="true"]'),
+            help: find('nav-menu-help').textContent,
+            marks: document.querySelectorAll('#nav-switcher .px-alert:not([hidden])').length,
+        };
+    })()
+"""
+
+
+def main() -> int:
+    session = start_real_session(first_run=True, webengine=True, require_webengine=True)
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+
+    from Ankimon.singletons import get_items_window
+
+    db = session.services.db
+    settings = session.services.settings
+    window = get_items_window(backup_manager=session.Ankimon.backup_manager)
+    window.show()
+    shots = os.environ.get("ANKIMON_PROOF_SCREENSHOTS")
+
+    def js(script):
+        return _run_javascript(window.stack.currentWidget().page(), script)
+
+    def wait(condition, message):
+        assert _wait_until(condition), (window.current_screen, message, js(STATE))
+
+    def press(key, modifier=Qt.KeyboardModifier.NoModifier):
+        QTest.keyClick(window.stack.currentWidget().focusProxy(), key, modifier)
+
+    def click(x, y):
+        QTest.mouseClick(
+            window.stack.currentWidget().focusProxy(),
+            Qt.MouseButton.LeftButton,
+            pos=QPoint(int(x), int(y)),
+        )
+
+    def click_on(selector):
+        click(
+            *js(f"""
+            (() => {{
+                const box = document.querySelector('{selector}').getBoundingClientRect();
+                return [box.left + box.width / 2, box.top + box.height / 2];
+            }})()
+            """)
+        )
+
+    def expect(message, **wanted):
+        """Wait until the menu reaches this state. Key events arrive async."""
+        wait(lambda: wanted.items() <= (js(STATE) or {}).items(), (message, wanted))
+        return js(STATE)
+
+    def open_screen(screen):
+        window.load_screen(screen)
+        assert _wait_until(lambda: screen in window.ready_screens), screen
+        wait(
+            lambda: js("document.body.classList.contains('shell-mode')"),
+            "the menu was not wired",
+        )
+        window.stack.currentWidget().setFocus()
+
+    def open_menu():
+        js("document.getElementById('nav-trigger').focus()")
+        press(Qt.Key.Key_Return)
+        return expect("Enter opens the menu", open=True, expanded="true")
+
+    # Two reviews wait, so every screen must show the mark twice: on the title
+    # and on Mobile & Web Reviews.
+    review = {"cid": 1, "ease": 3, "time": 4000, "type": 1}
+    assert db.queue_mobile_battles([{"id": 1, **review}, {"id": 2, **review}]) == 2
+
+    titles = set()
+    for screen in [*PLACES, "history"]:
+        # Battle History belongs to Mobile & Web Reviews.
+        here = "mobile" if screen == "history" else screen
+        window.resize(*SIZES[0])
+        open_screen(screen)
+        expect("the pending reviews have a mark", marks=2)
+        for size in SIZES:
+            window.resize(*size)
+            wait(lambda size=size: js("[innerWidth, innerHeight]") == list(size), size)
+            assert js(STATE)["title"], (screen, size, "the title is out of reach")
+            titles.add(
+                js("""
+                (() => {
+                    const style = getComputedStyle(document.querySelector('#nav-trigger h1'));
+                    return [style.fontFamily, style.fontSize, style.fontWeight].join();
+                })()
+                """)
+            )
+            if shots:
+                directory = pathlib.Path(shots)
+                directory.mkdir(parents=True, exist_ok=True)
+                name = f"{screen}-{size[0]}"
+                QTest.qWait(120)
+                window.grab().save(str(directory / f"{name}-closed.png"))
+            state = open_menu()
+            assert state["places"] == PLACES, (screen, state)
+            assert state["visible"] == 8 and not state["scrolls"], (screen, state)
+            assert state["cursor"] == state["here"] == [here], (screen, state)
+            assert state["focus"] == here and state["help"], (screen, state)
+            if shots:
+                QTest.qWait(120)
+                window.grab().save(str(directory / f"{name}-open.png"))
+            press(Qt.Key.Key_Escape)
+            expect("Escape closes", open=False, expanded="false", focus="title")
+
+        # Arrow keys visit all eight, wrap around and never leave two cursors.
+        open_menu()
+        start = PLACES.index(here)
+        for step in range(1, 9):
+            place = PLACES[(start + step) % 8]
+            press(Qt.Key.Key_Down)
+            expect("Down moves the cursor", focus=place, cursor=[place])
+        press(Qt.Key.Key_Home)
+        expect("Home", focus="items")
+        press(Qt.Key.Key_Up)
+        expect("Up wraps", focus="backup_manager", cursor=["backup_manager"])
+
+        # "/" is a search shortcut on three screens. It must not take the focus.
+        press(Qt.Key.Key_Slash)
+        QTest.qWait(30)
+        expect("shortcuts wait", open=True, focus="backup_manager")
+        press(Qt.Key.Key_Tab)
+        expect("Tab closes", open=False)
+
+        # Rows scroll into view in a window too short for all of them.
+        window.resize(420, 300)
+        wait(lambda: js("innerHeight") == 300, "resize")
+        open_menu()
+        for key, place in (
+            (Qt.Key.Key_End, "backup_manager"),
+            (Qt.Key.Key_Home, "items"),
+        ):
+            press(key)
+            expect("short window", focus=place)
+            assert js("""
+                (() => {
+                    const row = document.activeElement.getBoundingClientRect();
+                    const list = document.querySelector('.nav-menu-list').getBoundingClientRect();
+                    return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
+                        && list.bottom <= innerHeight;
+                })()
+            """), (screen, place, "not scrolled into view")
+        window.resize(*SIZES[0])
+        wait(lambda: js("innerWidth") == SIZES[0][0], "resize back")
+
+        # A click on an empty part of the page closes, and so does this place.
+        js(
+            "document.body.insertAdjacentHTML('beforeend', '<div id=\"empty-spot\" "
+            'style="position: fixed; right: 0; bottom: 0; width: 40px; height: 40px; z-index: 9999"></div>\')'
+        )
+        click(SIZES[0][0] - 20, SIZES[0][1] - 20)
+        expect("a click elsewhere closes", open=False, focus="title")
+        js("document.getElementById('empty-spot').remove()")
+        open_menu()
+        if screen != "history":
+            js("window.sameVisit = true")
+            press(Qt.Key.Key_Return)
+            expect("the current place closes the menu", open=False, focus="title")
+            assert window.current_screen == screen and js("window.sameVisit") is True
+        else:
+            press(Qt.Key.Key_Return)
+            wait(lambda: window.current_screen == "mobile", "History opens Mobile")
+    assert len(titles) == 1, f"the title differs between screens: {titles}"
+
+    # The mark goes away with the last review.
+    db.execute("DELETE FROM pending_mobile_battles")
+    db._get_connection().commit()
+    assert db.get_pending_mobile_count() == 0
+    window._run_live_refresh()
+    expect("no reviews, no mark", marks=0)
+
+    # A real click travels, and Ankidex keeps its preferences on the way out.
+    open_screen("ankidex")
+    wait(lambda: js("document.getElementById('sort-mode').options.length > 1"), "sort")
+    js("""
+        (() => {
+            const sort = document.getElementById('sort-mode');
+            sort.selectedIndex = 1;
+            sort.dispatchEvent(new Event('change', {bubbles: true}));
+        })()
+    """)
+    chosen = js("window.getAnkidexState().sortMode")
+    assert settings.get("ankidex.sortMode") != chosen
+    click_on("#nav-trigger")
+    expect("a click opens", open=True)
+    click_on('[data-screen="settings"][role="menuitem"]')
+    wait(lambda: window.current_screen == "settings", "the click did not travel")
+    assert settings.get("ankidex.sortMode") == chosen, "Ankidex preferences were lost"
+
+    # Settings asks before it drops an edit. Stay keeps the page and the edit.
+    prompt = "Boolean(document.querySelector('.wishlist-modal-backdrop'))"
+    wait(
+        lambda: js(
+            "Boolean(document.querySelector('[data-key=\"trainer.name\"] input'))"
+        ),
+        "form",
+    )
+    js("""
+        (() => {
+            const name = document.querySelector('[data-key="trainer.name"] input');
+            name.value = 'Red';
+            name.dispatchEvent(new Event('input', {bubbles: true}));
+        })()
+    """)
+    for answer, lands_on in (("Stay", "settings"), ("Discard & Leave", "items")):
+        open_menu()
+        press(Qt.Key.Key_Home)
+        expect("Home", focus="items")
+        press(Qt.Key.Key_Return)
+        wait(lambda: js(prompt), "Settings left without asking")
+        assert window.current_screen == "settings"
+        assert js("document.activeElement.textContent") == "Stay", (
+            "prompt needs the focus"
+        )
+        js(f"""
+            [...document.querySelectorAll('.wishlist-modal-backdrop button')]
+                .find(button => button.textContent === '{answer}').click()
+        """)
+        wait(lambda goal=lands_on: window.current_screen == goal, answer)
+        if answer == "Stay":
+            expect("Stay returns to the title", focus="title")
+    assert settings.get("trainer.name") != "Red"
+
+    # Leaving Backup Manager cancels its confirmation.
+    open_screen("backup_manager")
+    wait(
+        lambda: js("!document.getElementById('manual-backup-btn').disabled"), "backups"
+    )
+    hidden = "document.getElementById('backup-modal').classList.contains('hidden')"
+    js("document.getElementById('manual-backup-btn').click()")
+    assert not js(hidden), "no confirmation to cancel"
+    js('document.querySelector(\'[role="menuitem"][data-screen="items"]\').click()')
+    wait(lambda: window.current_screen == "items", "navigation")
+    open_screen("backup_manager")
+    wait(lambda: js(hidden), "the confirmation outlived the page")
+
+    print("probe_real_menu_selector: OK (9 screens, 3 sizes)")
+    window.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

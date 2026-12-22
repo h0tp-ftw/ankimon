@@ -27,6 +27,11 @@ next change how that screen looks.
 If the page also needs `shop.css`, load that first. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
 
+An older screen can use one part without changing the rest of the page. Link
+`pixel-ui.css` before the page's own stylesheet and put `class="pixel-ui"` on
+the part's container instead of `<body>`. The [title menu](design.md#title-menu)
+works this way.
+
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
@@ -96,8 +101,9 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-alert` | Mark on something that is waiting, such as pending reviews | Give it a label. Never use it for a cost or an error |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
-| `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
+| `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"`. In a menu, move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |

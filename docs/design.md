@@ -25,6 +25,24 @@ Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
 
+## Title menu
+
+The title in the top left of every web screen opens the menu of places. It is
+one shared control: `nav-switcher.js` holds the list and builds the menu, and
+`nav-switcher.css` lays it out with pixel UI parts. A page only holds the title:
+
+```html
+<div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+```
+
+To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
+`shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
+as part of Mobile & Web Reviews.
+
+A page can ask before the player leaves by setting `window.navBeforeLeave`, as
+Settings does for unsaved edits. `python -m harness.checks.probe_real_menu_selector`
+checks the menu on every screen in a real browser.
+
 ## Settings
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live

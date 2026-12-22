@@ -11,9 +11,11 @@
  * `var(--name, <dark value>)` and gives --name its light value in that block.
  */
 
-/* Qt can block remote fonts on local pages, so the font ships with the add-on. */
+/* Qt can block remote fonts on local pages, so Outfit ships with the add-on. It
+   has its own name here, or an older screen that links this file for one part
+   would change its font too. */
 @font-face {
-    font-family: Outfit;
+    font-family: "Pixel UI";
     src: url("fonts/outfit-latin.woff2") format("woff2");
     font-weight: 100 900;
     font-display: swap;
@@ -107,7 +109,7 @@
 
 .pixel-ui {
     color-scheme: dark;
-    font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: "Pixel UI", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
 }
@@ -132,7 +134,7 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
+.px-notch, .px-field, .px-button, .px-badge, .px-alert, .px-tile, .px-nav, .px-key,
 .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
@@ -190,6 +192,18 @@
     background: var(--badge);
     box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
 }
+
+/* Alert: something is waiting. The mark is a pixel "!", so it doesn't need its color. */
+.px-alert {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background:
+        linear-gradient(var(--on-accent, #081422) 0 0) 7px 3px/2px 6px no-repeat,
+        linear-gradient(var(--on-accent, #081422) 0 0) 7px 11px/2px 2px no-repeat,
+        var(--danger);
+}
+.px-alert[hidden] { display: none; }
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
    off is hollow, so that the two differ without color. */
@@ -295,7 +309,7 @@
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-nav:focus-visible::before {
+.current .px-name::before, .px-nav:is(:focus-visible, .current)::before {
     content: "";
     position: absolute;
     left: -20px;
@@ -329,8 +343,9 @@
     font-weight: 600;
     color: var(--value);
 }
-.px-nav:focus-visible { outline: none; color: var(--text-active, white); }
-.px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
+/* A menu moves `current` with the mouse and the arrow keys. */
+.px-nav:is(:focus-visible, .current) { outline: none; color: var(--text-active, white); }
+.px-nav:is(:focus-visible, .current)::before { left: 4px; width: 7px; height: 11px; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }

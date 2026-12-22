@@ -8,6 +8,7 @@ WEB = ROOT / "src" / "Ankimon"
 CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
+MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
 SETTINGS = [
     (WEB / "ankimon_items_web" / name).read_text(encoding="utf-8")
     for name in ("settings.html", "settings.js", "settings.css")
@@ -35,7 +36,11 @@ def test_settings_uses_the_shared_stylesheet():
 
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
-    for name, text in (("pixel-ui.css", CSS), ("settings.css", SETTINGS[2])):
+    for name, text in (
+        ("pixel-ui.css", CSS),
+        ("settings.css", SETTINGS[2]),
+        ("nav-switcher.css", MENU_CSS),
+    ):
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"
         remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)

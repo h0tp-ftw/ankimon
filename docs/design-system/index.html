@@ -25,6 +25,10 @@
         .keys { display: flex; gap: 5px; }
         .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
         .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .places { width: 278px; }
+        .places .px-nav { min-height: 38px; padding: 7px 10px 7px 20px; }
+        .places .px-alert { margin-left: auto; }
+        .places p { padding: 10px 8px 2px 20px; font-size: 0.88rem; color: var(--text-detail, #afc4dc); }
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
         .px-heading { margin: 16px 0 3px; }
@@ -125,6 +129,19 @@
     </section>
 
     <section>
+        <h2>Menu</h2>
+        <p>The title menu on every web screen. One cursor follows the mouse and the arrow keys, and the last line explains the place it is on.</p>
+        <div class="px-box places" id="places">
+            <div role="menu" aria-label="Example places">
+                <button class="px-nav" role="menuitem" data-help="Your active 6 Pokémon"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Team</button>
+                <button class="px-nav current" role="menuitem" aria-current="true" data-help="Configure Ankimon"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Settings</button>
+                <button class="px-nav" role="menuitem" data-help="2 battles are waiting for you"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Mobile &amp; Web Reviews<span class="px-alert" role="img" aria-label="Battles are waiting"></span></button>
+            </div>
+            <p role="status">Configure Ankimon</p>
+        </div>
+    </section>
+
+    <section>
         <h2>Keycaps</h2>
         <div class="keys">
             <div class="px-key">0</div>
@@ -189,6 +206,24 @@
     document.getElementById('tiles').addEventListener('click', event => {
         const tile = event.target.closest('.px-tile');
         tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
+    });
+    const places = document.getElementById('places');
+    const place = event => {
+        const item = event.target.closest('.px-nav');
+        if (!item || item.matches('.current')) return;
+        places.querySelector('.current').classList.remove('current');
+        item.classList.add('current');
+        item.focus();
+        places.querySelector('p').textContent = item.dataset.help;
+    };
+    places.addEventListener('pointermove', place);
+    places.addEventListener('focusin', place);
+    places.addEventListener('keydown', event => {
+        const step = {ArrowUp: -1, ArrowDown: 1}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = [...places.querySelectorAll('.px-nav')];
+        items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
     });
     for (const nav of document.querySelectorAll('nav')) nav.addEventListener('click', event => {
         const item = event.target.closest('button');
