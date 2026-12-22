@@ -27,7 +27,7 @@
         .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
         .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
         .places > p { padding: 150px 0 0 20px; }
-        .places .px-menu { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; }
+        .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; }
         .places .px-nav { gap: 11px; padding: 8px 8px 8px 24px; font-weight: 500; }
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
@@ -100,6 +100,23 @@
             <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
             <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
         </div>
+        <nav class="line" style="gap: 6px; margin-top: 14px" aria-label="Example filters">
+            <button class="px-button" aria-current="true">All</button>
+            <button class="px-button">Caught</button>
+            <button class="px-button">Seen</button>
+        </nav>
+    </section>
+
+    <section>
+        <h2>Dropdown</h2>
+        <div style="width: 190px">
+            <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+            <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                <button role="option" aria-selected="true">Lowest number</button>
+                <button role="option" aria-selected="false">Name A–Z</button>
+                <button role="option" aria-selected="false">Highest stats</button>
+            </div>
+        </div>
     </section>
 
     <section>
@@ -110,6 +127,12 @@
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
+    </section>
+
+    <section>
+        <h2>Types and meters</h2>
+        <div class="line" id="types"></div>
+        <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
     </section>
 
     <section>
@@ -133,7 +156,7 @@
         <p>The title menu on every web screen, over the dimmed page. One cursor follows the mouse and the arrow keys, and the sparkle says that something good is waiting.</p>
         <div class="places" id="places">
             <p>The page stays in view behind the menu. A click on it closes the menu.</p>
-            <div class="px-menu" role="menu" aria-label="Example places">
+            <div class="px-places" role="menu" aria-label="Example places">
                 <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Team</button>
                 <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Profile</button>
                 <button class="px-nav current" role="menuitem" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Settings</button>
@@ -180,6 +203,10 @@
         const on = flip(event.currentTarget.querySelector('.px-switch'));
         document.documentElement.dataset.theme = on ? 'light' : 'dark';
     });
+    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
+    const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
+    document.getElementById('types').innerHTML = types.map(type =>
+        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
     const rows = document.getElementById('rows');
     const pick = event => {
         const row = event.target.closest('.px-row');
@@ -224,6 +251,14 @@
         event.preventDefault();
         const items = [...places.querySelectorAll('.px-nav')];
         items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+    const menu = document.getElementById('menu');
+    menu.addEventListener('pointerover', event => event.target.closest('button')?.focus());
+    menu.addEventListener('click', event => {
+        const choice = event.target.closest('button');
+        if (!choice) return;
+        for (const item of menu.children) item.setAttribute('aria-selected', item === choice);
+        menu.previousElementSibling.textContent = choice.textContent;
     });
     for (const nav of document.querySelectorAll('nav')) nav.addEventListener('click', event => {
         const item = event.target.closest('button');

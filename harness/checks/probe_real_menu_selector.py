@@ -302,14 +302,9 @@ def main() -> int:
 
     # A real click travels, and Ankidex keeps its preferences on the way out.
     open_screen("ankidex")
-    wait(lambda: js("document.getElementById('sort-mode').options.length > 1"), "sort")
-    js("""
-        (() => {
-            const sort = document.getElementById('sort-mode');
-            sort.selectedIndex = 1;
-            sort.dispatchEvent(new Event('change', {bubbles: true}));
-        })()
-    """)
+    choices = "document.querySelectorAll('#sort-menu [data-sort]')"
+    wait(lambda: js(f"{choices}.length > 1"), "sort")
+    js(f"{choices}[1].click()")
     chosen = js("window.getAnkidexState().sortMode")
     assert settings.get("ankidex.sortMode") != chosen
     click_on("#nav-trigger")

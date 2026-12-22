@@ -57,14 +57,13 @@ def test_page_holds_the_title_and_leaves_the_menu_to_the_script(screen, path):
 @pytest.mark.parametrize("screen, path", PAGES.items(), ids=PAGES)
 def test_older_pages_keep_their_own_colors(screen, path):
     """pixel-ui.css comes first there, so that it restyles only the menu."""
-    sheets = re.findall(
-        r'<link rel="stylesheet" href="([^"?]+)', (SRC / path).read_text("utf-8")
-    )
+    page = (SRC / path).read_text("utf-8")
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)
     names = [
         sheet.rsplit("/", 1)[-1] for sheet in sheets if not sheet.startswith("http")
     ]
     assert "nav-switcher.css" in names
-    if screen != "settings":
+    if not re.search(r'<body class="[^"]*\bpixel-ui\b', page):
         assert names[0] == "pixel-ui.css"
 
 

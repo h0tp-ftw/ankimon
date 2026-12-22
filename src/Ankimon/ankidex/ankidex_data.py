@@ -8,6 +8,7 @@ stays cheap to import and easy to stub in tests.
 """
 
 from ..functions import encounter_data
+from ..study_day import study_day_key
 
 
 def _ankidex_i18n(settings, flavor_species_ids=None):
@@ -132,6 +133,31 @@ def build_encounterable_ids(settings):
     return ids
 
 
+def _sources(db):
+    """Pokemon that never appear in the wild, whatever the settings are.
+
+    ``fossils`` has the item that brings each one back and how many the player owns,
+    ``events`` the starters, and ``unavailable`` the species that the roll leaves out.
+    Evolutions are in the lists too; the page follows them back to the first form.
+    """
+    owned = {}
+    if hasattr(db, "get_all_items"):
+        try:
+            for item in db.get_all_items():
+                name = str(item.get("item_name") or "").lower()
+                owned[name] = owned.get(name, 0) + int(item.get("quantity") or 0)
+        except Exception:
+            owned = {}
+    return {
+        "fossils": {
+            str(pid): {"item": item, "owned": owned.get(item, 0)}
+            for item, pid in encounter_data.FOSSILS.items()
+        },
+        "events": list(encounter_data.STARTERS),
+        "unavailable": [i for i in encounter_data.UNAVAILABLE if i < 10000],
+    }
+
+
 def _empty_payload():
     """Empty-but-valid payload so the SPA still renders when the DB is absent."""
     return {
@@ -140,6 +166,7 @@ def _empty_payload():
         "seen": [],
         "encounterable": [],
         "prerequisites": {},
+        "sources": {"fossils": {}, "events": [], "unavailable": []},
         "prefs": {
             "viewMode": "grid",
             "sortMode": "id-asc",
@@ -159,11 +186,16 @@ def _prefs(settings):
             "sortMode": "id-asc",
             "spriteMode": "static",
             "countMissedMoveUses": False,
+            "typeColors": True,
         }
     return {
         "countMissedMoveUses": bool(
             settings.get("evolution.count_missed_move_uses", False)
         ),
+        "typeColors": bool(settings.get("gui.ankidex_type_colors", True)),
+        # The fossil animation that played last. The page picks today's from it.
+        "fossilScene": settings.get("ankidex.fossilScene", ""),
+        "fossilDay": settings.get("ankidex.fossilDay", ""),
         "viewMode": settings.get(
             "ankidex.viewMode", settings.get("pokedex_v2.viewMode", "grid")
         ),
@@ -276,6 +308,8 @@ def get_ankidex_data(db, settings, tracker=None):
         "seen": list(seen_ids),
         "encounterable": list(encounterable_ids),
         "prerequisites": prereqs,
+        "sources": _sources(db),
+        "today": study_day_key(),
         "prefs": _prefs(settings),
         "i18n": _ankidex_i18n(
             settings, _relevant_species_ids(caught_ids, seen_ids)

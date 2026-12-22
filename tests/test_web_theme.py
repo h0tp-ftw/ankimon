@@ -116,7 +116,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith(("settings.", "nav-switcher.")):
+        if path.name.startswith(("settings.", "ankidex.", "nav-switcher.")):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -131,8 +131,13 @@ def test_fallback_variables_exist():
 @pytest.mark.parametrize(
     "sheet, same_in_both_themes",
     [
-        # The gold badge, and its shading.
-        (PIXEL, {"#2b1c04", "#a9721c", "#ffe0a0"}),
+        # The gold badge, the type labels, and their shading.
+        (
+            PIXEL,
+            {"#2b1c04", "#a9721c", "#ffe0a0"}
+            | {"#0c1118", "#fff", "rgba(0, 0, 0, 0.28)"},
+        ),
+        (SRC / "ankidex" / "ankidex.css", set()),
         # The shade over an element that is off in the HUD picture, and the
         # orange notice about HP bars.
         (
@@ -140,7 +145,7 @@ def test_fallback_variables_exist():
             {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
         ),
     ],
-    ids=["pixel-ui.css", "settings.css"],
+    ids=["pixel-ui.css", "ankidex.css", "settings.css"],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""

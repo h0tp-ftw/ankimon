@@ -232,6 +232,8 @@ GROUPS = [
                     "Animate Time",
                     {"heading": "Deck screen"},
                     "Team Overview in Deck Overview",
+                    {"heading": "Ankidex"},
+                    "Color Map Links by Type",
                 ],
             },
             {
