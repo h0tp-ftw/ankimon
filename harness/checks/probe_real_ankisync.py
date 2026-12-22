@@ -456,6 +456,9 @@ def banner(session, folder):
     for warning._frame in (6, 20):  # On its way, and at rest.
         looks.append(warning.grab().toImage())
     assert looks[0] != looks[1], "The electricity isn't drawn"
+    before, warning._frame = warning._bolts, 20
+    warning._tick()
+    assert warning._bolts != before, "The same bolts ran twice"
 
     QTest.mouseClick(warning, Qt.MouseButton.LeftButton)
     sync.scan.assert_called_once_with(manual=True)

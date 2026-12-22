@@ -109,19 +109,35 @@
     };
 
     // Electricity: a jagged line in two shapes that take turns, so that it crackles on its way.
-    // The numbers are its distance from the cable, as in the reviewer's banner.
-    const JAG = [0, -2, -4, -1, 2, 4, 1, -1, -3, 0, 3, 5, 2, 0, -3, -5, -2, 1];
-    const bolt = () => {
-        const art = svg('svg', { viewBox: '0 0 24 13', 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
-        for (const phase of [0, 7]) {
-            let before = 6;
-            const d = Array.from({ length: 24 }, (_, x) => {
-                const y = 6 + JAG[(x + phase) % JAG.length], top = Math.min(y, before), high = Math.abs(y - before) + 2;
-                before = y;
-                return `M${x} ${top}h1v${high}h-1z`;
-            }).join('');
-            art.append(svg('path', { d }));
+    // No two bolts are the same, as in the reviewer's banner.
+    const dice = (low, high) => low + Math.floor(Math.random() * (high - low + 1));
+    const jagged = columns => {
+        const line = [];
+        for (let y = 0, side = dice(0, 1) ? 1 : -1; line.length < columns; side = -side) {
+            const turn = side * dice(2, 5), steps = dice(2, 4), from = y;
+            for (let i = 1; i <= steps; i++) line.push(Math.round(from + (turn - from) * i / steps));
+            y = turn;
         }
+        return line.slice(0, columns);
+    };
+    const bolt = () => {
+        const art = svg('svg', { 'shape-rendering': 'crispEdges', 'aria-hidden': 'true' });
+        const strike = () => {
+            const columns = dice(17, 29);
+            art.setAttribute('viewBox', `0 0 ${columns} 13`);
+            art.style.setProperty('--columns', columns);
+            art.replaceChildren(...[0, 1].map(() => {
+                let before = 6;
+                return svg('path', { d: jagged(columns).map((offset, x) => {
+                    const y = 6 + offset, top = Math.min(y, before), high = Math.abs(y - before) + 2;
+                    before = y;
+                    return `M${x} ${top}h1v${high}h-1z`;
+                }).join('') });
+            }));
+        };
+        // It rests out of sight at the end of a round, and leaves the computer as a new bolt.
+        art.addEventListener('animationiteration', event => { if (event.target === art) strike(); });
+        strike();
         return art;
     };
 

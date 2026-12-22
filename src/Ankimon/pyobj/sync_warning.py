@@ -4,6 +4,8 @@ It is a native widget because it has to show even when the battle graphics are
 off. The shapes and colors follow the pixel UI (docs/design-system.md).
 """
 
+import random
+
 from aqt import mw
 from aqt.qt import (
     QColor,
@@ -141,10 +143,7 @@ LETTERS = {
     "C": (".wwwww", "wwwwww", *["ww...."] * 5, "wwwwww", ".wwwww"),
 }
 # Electricity runs along each cable from its computer and bursts at the loose end.
-# JAG is its distance from the cable, column by column.
-JAG = 0, -2, -4, -1, 2, 4, 1, -1, -3, 0, 3, 5, 2, 0, -3, -5, -2, 1
 BOLT = "#fff6d1", "#ffce63", "#e08a1e"  # Head, body and tail.
-BOLT_LENGTH = 34
 BURST = (  # Around the tip of a plug, in turns.
     ((1, -4), (4, -1), (3, 3), (0, 6)),
     ((3, -5), (6, 1), (4, 5), (-2, -3), (-1, 7)),
@@ -179,6 +178,20 @@ def _stepped(rect, step, count=1):
     points += [(right - dx, bottom - dy) for dx, dy in corner]
     points += [(right - dx, y + dy) for dx, dy in reversed(corner)]
     return QPolygonF([QPointF(px, py) for px, py in points])
+
+
+# The banner's own dice. The shared ones decide battles.
+_dice = random.Random()
+
+
+def _new_bolt():
+    """How long a bolt is, and its distance from the cable column by column."""
+    jag, y, side = [], 0, _dice.choice((-1, 1))
+    while len(jag) < 60:
+        turn, steps = side * _dice.randint(2, 5), _dice.randint(2, 4)
+        jag += [round(y + (turn - y) * i / steps) for i in range(1, steps + 1)]
+        y, side = turn, -side
+    return _dice.randint(24, 42), jag
 
 
 def _dot(painter, color, x, y, width=1, height=1):
@@ -256,6 +269,7 @@ class SyncWarning(QWidget):
         # Electricity, then a rest, so that it doesn't keep pulling the eye from
         # the card. Players who turned motion off in Anki see a still picture.
         self._frame = RUN + FLASH
+        self._bolts = _new_bolt(), _new_bolt()  # Left and right
         self._still = (0, 0), None  # The picture without electricity
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._tick)
@@ -265,6 +279,8 @@ class SyncWarning(QWidget):
     def _tick(self):
         resting = self._frame >= RUN + FLASH
         self._frame = 0 if resting else self._frame + 1
+        if resting:
+            self._bolts = _new_bolt(), _new_bolt()
         self._clock.start(REST_MS if self._frame >= RUN + FLASH else FRAME_MS)
         self.update()
 
@@ -418,17 +434,18 @@ class SyncWarning(QWidget):
                     _dot(painter, BOLT[(dx + dy) % 2], column, 9 + dy)
         if frame >= RUN + FLASH:
             return
-        head = (frame + 1) * (len(cable) + BOLT_LENGTH) // (RUN + 1)
-        if flashing:  # The end of the cable keeps crackling.
-            head = len(cable) + (frame - RUN) * BOLT_LENGTH // FLASH
-        previous = None
-        for i in range(max(0, head - BOLT_LENGTH), min(head, len(cable))):
-            x, y = cable[i]
-            y = min(ROWS - 4, max(2, y + JAG[(i + 5 * frame) % len(JAG)]))
-            behind = head - i
-            color = BOLT[0 if behind < 9 else 1 if behind < 26 else 2]
-            top, bottom = sorted((y, y if previous is None else previous))
-            for column in (x, columns - 1 - x):
+        for side, (length, jag) in enumerate(self._bolts):
+            head = (frame + 1) * (len(cable) + length) // (RUN + 1)
+            if flashing:  # The end of the cable keeps crackling.
+                head = len(cable) + (frame - RUN) * length // FLASH
+            previous = None
+            for i in range(max(0, head - length), min(head, len(cable))):
+                x, y = cable[i]
+                y = min(ROWS - 4, max(2, y + jag[(i + 5 * frame) % len(jag)]))
+                behind = (head - i) / length
+                color = BOLT[0 if behind < 0.27 else 1 if behind < 0.77 else 2]
+                top, bottom = sorted((y, y if previous is None else previous))
+                column = columns - 1 - x if side else x
                 _dot(painter, INK["k"], column, top - 1, 1, bottom - top + 3)
                 _dot(painter, color, column, top, 1, bottom - top + 1)
-            previous = y
+                previous = y

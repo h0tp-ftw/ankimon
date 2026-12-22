@@ -205,11 +205,12 @@ h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.
 }
 .link-half.right { margin: 0 0 0 12px; transform: scaleX(-1); }
 .link-half svg {
-    --long: 60px;
+    --bolt: 2.5px;  /* One art pixel */
     position: absolute;
-    left: calc(var(--long) * -1);
-    top: calc(50% - var(--long) * 13 / 48);
-    width: var(--long);
+    left: -80px;
+    top: calc(50% - var(--bolt) * 6.5);
+    width: calc(var(--bolt) * var(--columns));
+    height: calc(var(--bolt) * 13);
     fill: var(--cursor);
     animation: link-zap 2.8s steps(1) infinite;
 }
@@ -439,7 +440,7 @@ footer { grid-row: 4; display: flex; flex-direction: column; gap: 12px; padding:
     .link-arrows { gap: var(--dot); }
     .link-half { margin-right: 6px; }
     .link-half.right { margin-left: 6px; }
-    .link-half svg { --long: 36px; }
+    .link-half svg { --bolt: 1.5px; }
 
     .link.scene { --u: 3px; --cable-y: 37px; }
     .link-cable.link-cable:not(.trip-line) { margin-inline: calc(var(--screen) + 8px); }
