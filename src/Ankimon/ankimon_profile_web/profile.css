@@ -46,7 +46,6 @@ body {
 /* The picture gives way when a long name or a short window needs the room. */
 .portrait { position: relative; flex: 1 1 0; width: 100%; min-height: 84px; max-height: var(--portrait-height); }
 .portrait img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; image-rendering: pixelated; }
-.portrait img + img { inset: auto auto -4% 0; width: auto; height: 50%; }
 .identity { text-align: center; }
 [data-part="name"] { min-height: 26px; }
 .trainer-name {
@@ -311,7 +310,6 @@ body {
     #trainer { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-content: center; gap: 6px 16px; padding-bottom: 8px; }
     .ankimon-sprites-hidden #trainer { grid-template-columns: minmax(0, 1fr); }
     .portrait { grid-row: 1 / 4; height: var(--portrait-height); }
-    .portrait img + img { left: -4px; height: 42%; }
     .identity { text-align: left; }
     .trainer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .trainer-actions .px-button { flex: 1 0 auto; }

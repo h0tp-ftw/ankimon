@@ -77,13 +77,13 @@
         }
         // Stands a sprite on a line. It grows in whole pixels of the picture, to
         // stay crisp, and shrinks smoothly if it is too large.
-        function stand(image, center, floor, {width, height, most}) {
+        function stand(image, center, floor, {width, height, most, right = null}) {
             const part = image && trim(image);
             if (!part) return null;
             const fit = Math.min(width / part.width, height / part.height, most);
             const zoom = fit < 1 ? fit : Math.floor(fit * SCALE) / SCALE;
             const [w, h] = [part.width * zoom, part.height * zoom];
-            const x = Math.round(center - w / 2);
+            const x = Math.round(right === null ? center - w / 2 : right - w);
             pen.imageSmoothingEnabled = fit < 1;
             pen.imageSmoothingQuality = 'high';
             pen.drawImage(part.image, part.x, part.y, part.width, part.height, x, floor - h, w, h);
@@ -110,10 +110,11 @@
             text(label, x, y + 20, {size: 15, fill: 'text-muted'});
         });
 
-        // The trainer, with their main Pokémon in front
+        // The trainer, and their main Pokémon in the space that is left beside them
         text('Ankimon', RIGHT, 72, {size: 16, weight: 600, fill: 'text-muted', align: 'right'});
         const you = stand(trainer, 770, 336, {width: 250, height: 270, most: 4});
-        stand(partner, Math.max(610, (you?.left ?? 700) - 26), 340, {width: 160, height: 140, most: 2});
+        const [from, to] = [LEFT + 446, (you?.left ?? 700) - 8];
+        stand(partner, 0, 336, {width: Math.min(160, to - from), height: 140, most: 2, right: to});
 
         // Team
         text('Team', LEFT, 366, {size: 16, weight: 600, fill: 'value'});

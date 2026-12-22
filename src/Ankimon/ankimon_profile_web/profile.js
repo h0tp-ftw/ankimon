@@ -77,13 +77,10 @@
     };
 
     function renderTrainer(data) {
-        // The trainer, with their main Pokémon at their side
         const portrait = part('portrait');
-        const pictures = [data.sprite_url, data.favorite?.sprite].filter(Boolean);
-        if (portrait.dataset.pictures !== pictures.join()) {
-            portrait.dataset.pictures = pictures.join();
+        if (portrait.dataset.icon !== data.sprite_url) {
             portrait.replaceChildren();
-            pictures.forEach(src => picture(src, portrait));
+            if (data.sprite_url) picture(data.sprite_url, portrait);
         }
         describe(portrait, 'This is you!', 'Click to change your sprite.', data.sprite_url);
         describe($('[data-action="rename"]'), 'Change your trainer name.', '', data.sprite_url);
