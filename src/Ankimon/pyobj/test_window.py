@@ -37,7 +37,6 @@ from ..functions.drawing_utils import draw_gender_symbols, draw_stat_boosts
 from ..functions.pokedex_functions import (
     get_pokemon_diff_lang_name,
     get_pretty_name_for_name,
-    search_pokedex,
 )
 
 from ..functions.pokemon_functions import find_experience_for_level
@@ -62,7 +61,6 @@ from ..resources import (
     icon_path,
     battlescene_path,
     battle_ui_path,
-    frontdefault,
     badges_list_path,
     pokedex_image_path,
 )
@@ -1077,25 +1075,10 @@ class TestWindow(QWidget):
             f"{self.translator.translate('catch_or_free', enemy_pokemon_name=lang_name.capitalize())}"
         )
 
-        # Display the Pokémon image. ``search_pokedex`` returns ``[]`` when the
-        # name has no match (or on any lookup error), so guard the ``int()`` —
-        # falling back to the species id, then to the substitute sprite.
-        species_id = search_pokedex(self.enemy_pokemon.name.lower(), "species_id")
-        if isinstance(species_id, list) or species_id is None:
-            species_id = self.enemy_pokemon.id
-        try:
-            pkmnimage_file = f"{int(species_id)}.png"
-        except (ValueError, TypeError):
-            pkmnimage_file = "substitute.png"
-        pkmnimage_path = frontdefault / pkmnimage_file
-
+        # The same picture as in the battle, so that a Spinda keeps its spots, a
+        # shiny its colours and a form its looks while the player decides.
+        pkmnpixmap = self._load_sprite(self.enemy_pokemon, "front")
         pkmnimage_label = QLabel()
-        pkmnpixmap = QPixmap()
-
-        try:
-            pkmnpixmap.load(str(pkmnimage_path))
-        except:
-            pkmnpixmap.load(str(self.default_path))
 
         pkmnpixmap_bckg = QPixmap()
 

@@ -39,6 +39,7 @@ from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
 from .functions.rate_addon_functions import rate_this_addon
+from .functions.spinda_sprites import schedule_cleanup
 from .gui_entities import CheckFiles
 from .pyobj.download_sprites import show_agreement_and_download_dialog
 from .pyobj.backup_files import run_backup
@@ -286,6 +287,10 @@ def run_startup_ui_callbacks(results):
         rate_this_addon()
         if _main_window_deleted():
             return None
+
+    # Painted Spinda that a crash, a release or a mobile battle left behind.
+    if results["database_complete"]:
+        schedule_cleanup()
 
     # Reset the encounter counter for the new session.
     ankimon_tracker_obj.pokemon_encounter = 0

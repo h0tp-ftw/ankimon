@@ -53,6 +53,7 @@ checks the menu on every screen in a real browser.
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
 in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
+`pixel-shell.css` holds the layout that Settings and Items share.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
@@ -61,6 +62,42 @@ In **Training → XP and rewards**, compare
 [Classic XP Share](screenshots/settings/classic.png) with
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
+
+## Items
+
+![Today's shop with an item selected](screenshots/items/shop.png)
+
+Today's shop and the bag head the sidebar. Both use the same categories, search
+and tiles.
+
+- The panel on the right shows the selected item and its actions, as in the
+  Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
+  the bag. In a narrow window the panel moves under the list.
+- With nothing selected, the panel shows a random item from the open list, faint and
+  grey.
+- The lists scroll without a bar.
+- Put a number on the button it belongs to: the price on **Buy**, how many you
+  have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
+  in fragments beside it.
+- Show what an action leaves before the player takes it. When it can't be done,
+  turn the button off and say what is missing: "You need 2,140¥ more."
+- The categories open under the list that you are in. The other list opens at the
+  same category. While a category is open, the arrow on its list leads back to
+  everything. A narrow window has one menu for all of it.
+- Descriptions use the newest game's text. The oldest writes names in capitals,
+  such as POKéMON. In English, a healing item says only what it restores here.
+- An action never moves the selection to another item, and Enter on a tile only
+  goes to the main action. Pressing it again after the last purchase you can
+  afford doesn't use the item. Holding Enter acts once.
+- Every Pokémon choice uses the same picker: who evolves, who holds the item and
+  who gives it back.
+
+See also the [bag](screenshots/items/bag.png), the
+[picker](screenshots/items/picker.png), the
+[reroll](screenshots/items/reroll.png), [light mode](screenshots/items/light.png)
+and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
+`python -m harness.checks.probe_real_items_screen` clicks through all of it in a
+real browser and checks that each action happens once.
 
 ## Update Manager
 
@@ -239,4 +276,4 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Backup Manager | [Backups](screenshots/backup-manager/backups.png) · [Restore](screenshots/backup-manager/restore.png) · [Delete](screenshots/backup-manager/delete.png) · [Restart screen](screenshots/backup-manager/restart.png) · [840 × 590](screenshots/backup-manager/medium.png) · [420 × 640](screenshots/backup-manager/small.png) · [Sprites hidden](screenshots/backup-manager/no-sprites.png) · [Light mode](screenshots/backup-manager/light.png) |
 | Title menu | [Every screen](screenshots/menu-selector/all-screens.png) · [Closed](screenshots/menu-selector/closed.png) · [Narrow window](screenshots/menu-selector/narrow.png) · [Light mode](screenshots/menu-selector/light.png) · [Sprites hidden](screenshots/menu-selector/no-sprites.png) |
 | Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
-| Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |
+| Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/items/light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

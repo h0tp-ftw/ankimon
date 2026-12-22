@@ -152,6 +152,9 @@ def PokemonCollectionDetailsSplit(
             # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
             "nature": nature,
+            # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
+            # evolves into.
+            "iv": iv,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -180,7 +183,15 @@ def PokemonCollectionDetailsSplit(
         sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
-            "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
+            "front",
+            "gif" if gif_in_collection else "png",
+            id,
+            shiny,
+            gender,
+            name,
+            {"iv": iv, "gender": gender, "nature": nature},
+            # The panel is not drawn again once an animation is painted.
+            wait=True,
         )
 
         if not show_sprites:

@@ -178,6 +178,22 @@ SPRITE_VISIBILITY_SCREENS = (
 )
 
 
+def _holder_name(data):
+    """The name a player knows one of their Pokémon by."""
+    from ..functions.pokedex_functions import resolve_display_name
+
+    name = data.get("name") or "Unknown"
+    try:
+        return resolve_display_name(
+            int(data["id"]),
+            name,
+            (data.get("nickname") or "").strip(),
+            int(services.settings.get("misc.language", 9)),
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return name
+
+
 class NavBridge(QObject):
     """Cross-screen navigation — exposed in all shell pages."""
 
@@ -276,6 +292,8 @@ class TeamBridge(QObject):
     @pyqtSlot(str)
     def saveSpriteMode(self, mode):
         services.settings.set("ankidex.spriteMode", mode)
+        if mode == "animated":
+            self._w.profile_data.request_spinda_animations()
 
     @pyqtSlot(int)
     def saveCycleCount(self, count):
@@ -621,6 +639,8 @@ class MobileBridge(QObject):
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
                     main_sprite_format,
+                    main_pokemon,
+                    wait=True,
                 )
             # Trigger async estimates calculation if there are pending reviews
             estimates_loading = False
@@ -1213,7 +1233,13 @@ class MobileBridge(QObject):
                             pkmn_type = [pkmn_type]
 
                         sprite_path = get_relative_sprite_path(
-                            pkmn_id, shiny, gender, pkmn.name, sprite_format
+                            pkmn_id,
+                            shiny,
+                            gender,
+                            pkmn.name,
+                            sprite_format,
+                            pkmn,
+                            wait=True,
                         )
                         is_inactive = ind_id in inactive
 
@@ -2556,6 +2582,13 @@ class AnkimonItemsWeb(QDialog):
                     f"[Ankimon] live refresh failed ({self.current_screen}): {e}",
                 )
 
+    def show_painted_sprites(self):
+        """Have the team page load animations that were just painted."""
+        if SCREEN_TEAM in self.ready_screens:
+            self.webview_team.page().runJavaScript(
+                "if (window.refreshTeamSprites) window.refreshTeamSprites();"
+            )
+
     def _push_profile_live(self):
         """Push a full Profile refresh (cash, caught, Pokédex, shinies, highest,
         XP bar, team levels, recently caught). New catches animate into Recently
@@ -2795,7 +2828,7 @@ class AnkimonItemsWeb(QDialog):
                         equipped_by_map[held] = []
                     equipped_by_map[held].append(
                         {
-                            "name": pkm.get("name", "Unknown"),
+                            "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
                         }
                     )
@@ -2889,18 +2922,18 @@ class AnkimonItemsWeb(QDialog):
         equipped_instances=None,
     ):
         from ..localized_text import (
+            current_lang_code as _lang_code,
             item_name as _item_name,
             item_description as _item_desc,
-            move_name as _move_name,
             move_description as _move_desc,
             type_name as _type_name,
         )
+        from ..move_names import format_move_name
 
-        english_ui_name = name.replace("-", " ").title()
         if is_tm:
-            ui_name = _move_name(name, english_ui_name)
+            ui_name = format_move_name(name)
         else:
-            ui_name = _item_name(name, english_ui_name)
+            ui_name = _item_name(name, name.replace("-", " ").title())
         entry = {
             "name": name,
             "ui_name": ui_name,
@@ -2920,10 +2953,7 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(f"Bag_TM_{move_type.lower()}_SV_Sprite"))
             ).toString()
             short_desc = _move_desc(name, move.get("shortDesc") or "")
-            entry["description"] = (
-                f"Teaches a compatible Pokémon the move {ui_name}."
-                + (f" {short_desc}" if short_desc else "")
-            )
+            entry["description"] = short_desc or f"Teaches a Pokémon {ui_name}."
             entry["move_type"] = move_type
             entry["move_type_label"] = _type_name(move_type, move_type)
             entry["move_power"] = self._coerce_int(move.get("basePower"))
@@ -2951,9 +2981,12 @@ class AnkimonItemsWeb(QDialog):
                 self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
             # The flavor text quotes the classic flat amount; healing items
-            # scale with max HP here.
+            # scale with max HP here. The summary is in English, so other
+            # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            if heal_summary:
+            if heal_summary and _lang_code() == "en":
+                entry["description"] = heal_summary
+            elif heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
         return entry
@@ -3036,8 +3069,9 @@ class AnkimonItemsWeb(QDialog):
                         key = (int(row["item_id"]), int(row["language_id"]))
                     except (KeyError, ValueError):
                         continue
-                    # First occurrence wins (legacy get_item_description does the same).
-                    index.setdefault(key, row.get("flavor_text"))
+                    # Rows go from the oldest game to the newest. Keep the newest
+                    # text: the oldest writes names in capitals, such as POKéMON.
+                    index[key] = row.get("flavor_text")
         except OSError:
             pass
         self._descriptions_cache = index
@@ -3474,7 +3508,7 @@ class AnkimonItemsWeb(QDialog):
 
             return {
                 "ok": True,
-                "message": f"Unequipped {item_name.replace('-', ' ').title()} from {pokemon_data.get('name')}.",
+                "message": f"Unequipped {item_name.replace('-', ' ').title()} from {_holder_name(pokemon_data)}.",
             }
         except Exception as e:
             return {"ok": False, "message": f"Unequip failed: {e}"}
