@@ -65,8 +65,25 @@ Screens still on the older styles look the same as before in dark mode. When a
 rule there needs a color, write `var(--name, <dark value>)` and give `--name` a
 light value in [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css).
 
+The window's own title bar takes the page color too. It stays native, so each
+system decides how much [`title_bar.py`](../src/Ankimon/ankimon_items_web/title_bar.py)
+can change:
+
+| System | Title bar |
+| --- | --- |
+| macOS, Windows 11, KDE on X11 | The exact page color |
+| Windows 10 | The system's own dark or light bar |
+| Cinnamon, MATE, GNOME up to 43 | The dark or light variant of the desktop's theme, if it has one |
+| Newer GNOME, Xfce | The desktop's bar. Apps can't choose it |
+| Wayland | The desktop's bar. KDE has a protocol for this, but Qt doesn't offer it |
+
+If you change `--bg-dark`, also change `WINDOW_BACKGROUND` in `web_theme.py` and
+the two `title-bar-*.colors` files that KDE reads.
+
+![The Settings window before and after, in dark and light](screenshots/web-theme/title-bar.png)
+
 `python -m harness.checks.probe_real_web_theme` switches the theme on every
-screen in a real browser.
+screen in a real browser and checks the title bar.
 
 ## Reviewer controls
 
