@@ -73,6 +73,17 @@ function makeElement(tag, className, text) {
     return element;
 }
 
+// A shiny Pokémon's name is in foil. Only screen readers get the word.
+function nameCell(cell, name, shiny) {
+    if (!shiny) {
+        cell.textContent = name;
+        return;
+    }
+    const foil = cell.appendChild(makeElement('span', 'px-shiny'));
+    foil.appendChild(makeElement('span', 'sr-only', 'Shiny '));
+    foil.appendChild(makeElement('span', '', name));
+}
+
 function renderHistory(historyList) {
     const emptyEl = document.getElementById('history-empty');
     const listEl = document.getElementById('history-list');
@@ -97,18 +108,19 @@ function renderHistory(historyList) {
             ? String(entry.outcome)
             : '';
         const outcomeMeta = outcome ? OUTCOME_META[outcome] : null;
-        const companion = (entry.companion_shiny ? '✨ ' : '') + (entry.companion_name || 'Companion');
-        const enemy = (entry.enemy_shiny ? '✨ ' : '') + (entry.enemy_name || '???');
+        const companion = String(entry.companion_name || 'Companion');
+        const enemy = String(entry.enemy_name || '???');
         const companionLevel = finiteNumber(entry.companion_level, 5);
         const enemyLevel = finiteNumber(entry.enemy_level, 5);
         const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
         // One pass, so a name that contains a placeholder is left alone.
         const sentence = story.replace(/\{us\}|\{them\}/g, name => (name === '{us}'
-            ? `${companion} (Lv.${companionLevel})` : `${enemy} (Lv.${enemyLevel})`));
+            ? `${entry.companion_shiny ? 'shiny ' : ''}${companion} (Lv.${companionLevel})`
+            : `${entry.enemy_shiny ? 'shiny ' : ''}${enemy} (Lv.${enemyLevel})`)).replace(/^shiny /, 'Shiny ');
         const rewards = [[entry.xp_gained, ' XP'], [entry.trainer_xp_gained, ' Trainer XP'], [entry.cash_gained, '¥']]
             .map(([rawValue, unit]) => [positiveNumber(rawValue), unit]);
         const earned = rewards.filter(([value]) => value).map(([value, unit]) => `+${value.toLocaleString()}${unit}`).join(', ');
-        const detail = `${earned || 'No rewards'}. ${formatDate(entry.timestamp)}`;
+        const detail = earned || 'No rewards';
 
         const item = makeElement('tr', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
         item.dataset.help = [sentence, detail].map(text => text.replaceAll('|', '/')).join('|');
@@ -119,18 +131,17 @@ function renderHistory(historyList) {
         );
         badge.tabIndex = -1;
         badge.role = 'group';
-        badge.ariaLabel = `${sentence} ${detail}`;
-        cell('', undefined).appendChild(badge);
-        cell('name', companion);
+        badge.ariaLabel = `${sentence} ${detail}. ${formatTime(entry.timestamp)}`;
+        cell('').appendChild(badge);
+        nameCell(cell('name'), companion, entry.companion_shiny);
         cell('number level', companionLevel);
-        cell('name', enemy);
+        nameCell(cell('name'), enemy, entry.enemy_shiny);
         cell('number level', enemyLevel);
         rewards.forEach(([value, unit], i) => {
             const amount = `+${value.toLocaleString()}${unit === '¥' ? unit : ''}`;
             cell(`number${i === 1 ? ' trainer-xp' : ''}${value ? '' : ' none'}`, value ? amount : '–');
         });
-        const [day, time] = formatTime(entry.timestamp);
-        cell('number date', day).appendChild(makeElement('span', 'time', time));
+        cell('number when', formatTime(entry.timestamp));
 
         listEl.appendChild(item);
     });
@@ -155,18 +166,16 @@ function clearHistory() {
     });
 }
 
-function formatDate(timestamp) {
-    const date = new Date(Number(timestamp));
-    if (!(Number(timestamp) > 0) || isNaN(date)) return '';
-    return date.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
-}
+const TIME_UNITS = [
+    ['year', 365 * 864e5], ['month', 30 * 864e5], ['week', 7 * 864e5], ['day', 864e5], ['hour', 36e5], ['min', 6e4],
+];
 
-// The same short form in every row, so that the column can be read down.
+// "12 hours ago". Nobody needs the exact time of a battle.
 function formatTime(timestamp) {
-    const date = new Date(Number(timestamp));
-    if (!(Number(timestamp) > 0) || isNaN(date)) return ['', ''];
-    return [
-        date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-        date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-    ];
+    if (!(Number(timestamp) > 0)) return '';
+    const age = Date.now() - Number(timestamp);
+    const unit = TIME_UNITS.find(([, size]) => age >= size);
+    if (!unit) return 'Just now';
+    const n = Math.floor(age / unit[1]);
+    return `${n} ${unit[0]}${n === 1 || unit[0] === 'min' ? '' : 's'} ago`;
 }

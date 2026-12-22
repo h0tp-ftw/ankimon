@@ -72,6 +72,7 @@ none of these has the right meaning.
 | `--cursor` | The cursor and keyboard focus |
 | `--badge` | A cost the player should know first |
 | `--danger` | Invalid input or a refused action |
+| `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, through `px-shiny` |
 | `--hp`, `--hp-half` | Health bar, then below half. Under a fifth it uses `--danger` |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 
@@ -109,6 +110,7 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
+| `px-shiny` | Name of a shiny Pokémon | Gold foil in place of a ✨. Add the word Shiny in an `sr-only` span |
 | `px-meter` | Progress, or health with `hp` | Set `--level` to the percentage and write the number beside it |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
@@ -150,6 +152,8 @@ the same place while it is on screen.
 - Descriptions say what happens to the player, in one sentence. Put a detail on
   a second line only if they need it.
 - Name choices by their effect: "Owned now" and "Ever caught", not "Mode 1".
+- Write times as "12 hours ago". Leave exact times out unless the player needs
+  them.
 - Say why something can't be done and what happens instead: "4 grades cards
   Easy, so it can't be used. Flee or defeat stays on 5."
 

@@ -111,14 +111,14 @@
 
     <section>
         <h2>Section titles and tables</h2>
-        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed.</p>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. A shiny Pokémon's name is in foil.</p>
         <h3 class="px-section">Battle History <span>3 battles</span></h3>
         <table class="px-table" style="margin-top: 10px">
-            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">Date</th></tr></thead>
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">When</th></tr></thead>
             <tbody>
-                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">22 Dec</td></tr>
-                <tr><td>Caught</td><td>Pikachu</td><td>Dratini</td><td class="number">–</td><td class="number">22 Dec</td></tr>
-                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">21 Dec</td></tr>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">12 min ago</td></tr>
+                <tr><td>Caught</td><td><span class="px-shiny">Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">5 hours ago</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">1 day ago</td></tr>
             </tbody>
         </table>
     </section>
@@ -175,7 +175,7 @@
     </section>
 </main>
 <script>
-    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'hp', 'hp-half', 'line-hover'];
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'hp', 'hp-half', 'shiny', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
     const flip = toggle => {

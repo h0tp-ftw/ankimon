@@ -643,9 +643,9 @@ def _check_mobile_companion_names(window, db):
     """,
     )
     assert labels == {
-        "grid": [nickname, "✨ " + nickname],
-        "picker": [nickname, "✨ " + nickname],
-        "selected": ["✨ " + nickname],
+        "grid": [nickname, "Shiny " + nickname],
+        "picker": [nickname, "Shiny " + nickname],
+        "selected": ["Shiny " + nickname],
     }, labels
 
 

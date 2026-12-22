@@ -317,6 +317,8 @@ function fillPending(data) {
     renderTeam((data.team_status && data.team_status.team) || [], Boolean(data.hold));
 }
 
+const NOT_CAUGHT = 'These Pokémon have not been caught yet, results might differ.';
+
 // `estimates` is null while they are being calculated.
 function renderEstimates(estimates) {
     const ready = estimates && !estimates.error;
@@ -334,8 +336,7 @@ function renderEstimates(estimates) {
     const partial = ready && estimates.is_truncated;
     byId('estimate-scope').textContent = partial ? `Past the first ${estimates.simulated_reviews} reviews, this is a guess.` : '';
     byId('truncation-note').textContent = partial
-        ? `This list covers the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}.`
-        : 'These Pokémon are not caught yet. Results may differ.';
+        ? `${NOT_CAUGHT} This list covers the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}.` : NOT_CAUGHT;
 }
 
 function showCatches() {
@@ -682,16 +683,17 @@ function loadNextBattle() {
     });
 }
 
-const strong = name => `<strong>${escapeHtml(name)}</strong>`;
+const strong = (name, shiny) => `<strong${shiny ? ' class="px-shiny"' : ''}>${escapeHtml(name)}</strong>`;
 
+// A shiny Pokémon's name is in foil. Only screen readers get the word.
 function setPokemonName(label, name, shiny) {
-    label.textContent = name;
-    if (shiny) {
-        const badge = document.createElement('span');
-        badge.className = 'shiny-badge';
-        badge.textContent = '✨';
-        label.prepend(badge, ' ');
+    if (!shiny) {
+        label.textContent = name;
+        return;
     }
+    const foil = make('span', 'px-shiny');
+    foil.append(make('span', 'sr-only', 'Shiny '), name);
+    label.replaceChildren(foil);
 }
 
 function setHp(side, percent) {
@@ -750,7 +752,7 @@ function renderReplayBattle(result) {
     }
 
     byId('replay-catch-flash').classList.add('hidden');
-    Menu.narrate(mt('wild_appeared', { enemy: strong(result.enemy_name) }));
+    Menu.narrate(mt('wild_appeared', { enemy: strong(result.enemy_name, result.enemy_shiny) }));
 
     // Timeline sequence: animate turns list sequentially
     const turns = result.turns || [];
@@ -774,7 +776,7 @@ function renderReplayBattle(result) {
                         defeatBtn.textContent = mt('btn_continue');
                     }
                 }
-                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name), enemy: strong(result.enemy_name) }));
+                Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy: strong(result.enemy_name, result.enemy_shiny) }));
                 Menu.follow(defeatBtn);
                 return;
             }
@@ -791,7 +793,7 @@ function renderReplayBattle(result) {
                 }
             }
             Menu.narrate(
-                mt('enemy_vulnerable', { enemy: strong(result.enemy_name) }),
+                mt('enemy_vulnerable', { enemy: strong(result.enemy_name, result.enemy_shiny) }),
                 result.xp_gained > 0 ? mt('choice_help', { xp: Number(result.xp_gained).toLocaleString() }) : ''
             );
             Menu.follow(catchBtn);
@@ -802,7 +804,7 @@ function renderReplayBattle(result) {
         
         // 1. Player Attack
         playerCard.classList.add('attack-dash');
-        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name), move: strong(turn.user_attack) }));
+        Menu.narrate(mt('companion_used', { companion: strong(result.companion_name, result.companion_shiny), move: strong(turn.user_attack) }));
 
         const tPlayer = setTimeout(() => {
             playerCard.classList.remove('attack-dash');
@@ -822,7 +824,7 @@ function renderReplayBattle(result) {
 
                 // 2. Enemy Attack
                 enemyCard.classList.add('attack-dash');
-                Menu.narrate(mt('enemy_used', { enemy: strong(result.enemy_name), move: strong(turn.enemy_attack) }));
+                Menu.narrate(mt('enemy_used', { enemy: strong(result.enemy_name, result.enemy_shiny), move: strong(turn.enemy_attack) }));
 
                 const tEnemyAttack = setTimeout(() => {
                     enemyCard.classList.remove('attack-dash');
@@ -937,7 +939,7 @@ function animateResolution(outcome, xp_gained, remaining) {
     const enemySprite = document.getElementById('replay-enemy-sprite');
     const catchFlash = document.getElementById('replay-catch-flash');
     const nextBtn = document.getElementById('replay-next-btn');
-    const enemy = strong(result.enemy_name);
+    const enemy = strong(result.enemy_name, result.enemy_shiny);
     const cash = result.cash_gained > 0 ? ` <b>${gain(result.cash_gained, '¥')}</b>` : '';
 
     if (outcome === 'caught') {
@@ -949,7 +951,7 @@ function animateResolution(outcome, xp_gained, remaining) {
         enemySprite.classList.add('caught-fade');
     } else if (replayCompanionFainted(result)) {
         // The companion fainted — this encounter was lost, not a victory.
-        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name), enemy }) + cash, mt('saved'));
+        Menu.narrate(mt('companion_lost', { companion: strong(result.companion_name, result.companion_shiny), enemy }) + cash, mt('saved'));
         const playerSprite = document.getElementById('replay-player-sprite');
         if (playerSprite) playerSprite.classList.add('fainted-fade');
     } else {
