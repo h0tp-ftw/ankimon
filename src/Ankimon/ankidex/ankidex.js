@@ -2460,6 +2460,8 @@ function setupEventListeners() {
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKeyDown);
   document.addEventListener("contextmenu", (e) => e.preventDefault());
+  // A dragged picture loses its filter, which would show what a silhouette hides.
+  document.addEventListener("dragstart", (e) => e.preventDefault());
 
   // The dialogue box follows the pointer and the keyboard. Between two parts its
   // words wait a moment, so that they don't blink. Links go dark right away.

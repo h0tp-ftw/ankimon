@@ -701,6 +701,18 @@ def _check_ankidex(window, settings):
     assert details["number"] == "#0003" and details["needs"] == "2", details
     assert details["dialogue"], details
 
+    # No picture can be dragged, as that would show the sprite behind a silhouette.
+    dragged = run(
+        """
+        ['.dex-tile.unseen .picture img', '#det-sprite', '#dialogue-sprite'].filter(
+            picture => document.querySelector(picture).dispatchEvent(
+                new DragEvent('dragstart', { bubbles: true, cancelable: true })
+            )
+        )
+        """
+    )
+    assert dragged == [], dragged
+
     # A fossil says so, and which item brings it back.
     fossil = run(
         """
