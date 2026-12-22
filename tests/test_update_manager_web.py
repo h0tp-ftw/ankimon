@@ -705,6 +705,51 @@ def test_a_save_that_cannot_be_read_never_blocks_an_install(bridge, save, monkey
     assert not bridge.finishPreReleaseStep("coat")
 
 
+@pytest.fixture
+def installer(bridge, monkeypatch, tmp_path):
+    """Installs without GitHub. ``works`` and ``sprites`` say how it goes."""
+    from Ankimon.pyobj import sprite_updater
+
+    run = types.SimpleNamespace(works=True, sprites=None, marks={}, refreshed=0)
+    entry = {"name": "2.6.0", "zipball_url": "zip", "published_at": None}
+    bridge._releases, bridge.loadData = [entry], lambda: None
+    for name, value in {
+        "pause_sounds_for_update": lambda: None,
+        "resume_sounds_after_update": lambda: None,
+        "fetch_branch_sha": lambda: "a" * 40,
+        "fetch_source_sha": lambda: "a" * 40,
+        "fetch_commit_date": lambda: None,
+        "_download_branch_zip": lambda: "zip",
+        "_download_zip_to_temp": lambda: "zip",
+        "git_checkout_source": lambda: (run.works, ""),
+    }.items():
+        monkeypatch.setattr(updater, name, lambda *_args, _v=value, **_kw: _v())
+
+    def apply_update(*_args, status_cb, **_kwargs):
+        status_cb("__PROGRESS__100|100")
+        return run.works, "", None
+
+    def update_sprites(progress, status):
+        status("Updating sprites (1/2)")
+        for percent in (0, 50, 100):
+            progress(percent)
+        return run.sprites
+
+    def refresh():
+        run.refreshed += 1
+
+    monkeypatch.setattr(updater, "apply_update", apply_update)
+    monkeypatch.setattr(sprite_updater, "update_sprites_with_version", update_sprites)
+    monkeypatch.setattr(sprite_updater, "refresh_sprites", refresh)
+    monkeypatch.setattr(web, "user_path_sprites", str(tmp_path / "sprites"))
+    monkeypatch.setattr(
+        web.update_notice,
+        "set_waiting",
+        lambda kind, found: run.marks.update({kind: found}),
+    )
+    return run
+
+
 @pytest.mark.parametrize(
     "source, git, works, counted",
     [
@@ -715,26 +760,62 @@ def test_a_save_that_cannot_be_read_never_blocks_an_install(bridge, save, monkey
     ],
 )
 def test_only_an_installed_pre_release_counts(
-    bridge, save, monkeypatch, source, git, works, counted
+    bridge, save, installer, source, git, works, counted
 ):
-    entry = {"name": "2.6.0", "zipball_url": "zip", "published_at": None}
-    bridge._releases, bridge._git_clone = [entry], git
-    bridge.loadData = lambda: None
-    for name, value in {
-        "pause_sounds_for_update": None,
-        "resume_sounds_after_update": None,
-        "fetch_branch_sha": "a" * 40,
-        "fetch_source_sha": "a" * 40,
-        "fetch_commit_date": None,
-        "_download_branch_zip": "zip",
-        "_download_zip_to_temp": "zip",
-        "apply_update": (works, "", None),
-        "git_checkout_source": (works, ""),
-    }.items():
-        monkeypatch.setattr(updater, name, lambda *_args, _v=value, **_kw: _v)
+    installer.works = works
+    bridge._git_clone = git
     assert bridge.installUpdate(*source) == {"pending": True}
     assert dict(bridge.sent)["onUpdateFinished"]["success"] is works
     assert bridge._read_pre_release_steps()["installs"] == counted
+
+
+@pytest.mark.parametrize("sprites", [True, None, False])
+def test_new_sprites_come_with_any_version(bridge, save, installer, sprites):
+    installer.sprites = sprites
+    bridge._sprite_diff = found = {"added": ["a.png"]}
+    assert bridge.installUpdate("release", "2.6.0") == {"pending": True}
+    finished = dict(bridge.sent)["onUpdateFinished"]
+    assert finished["success"] and finished["sprites"] is sprites
+    percents = [
+        data["percent"] for name, data in bridge.sent if name == "onUpdateProgress"
+    ]
+    assert percents == [90, 90, 95, 100]
+    assert installer.refreshed == int(sprites is not None)
+    # What did not download stays marked, and can be installed under Sprites.
+    assert bridge._sprite_diff == (found if sprites is False else None)
+    assert installer.marks == ({} if sprites is False else {"sprites": None})
+
+
+def test_a_version_that_fails_brings_no_sprites(bridge, save, installer):
+    installer.works, bridge._sprite_diff = False, {"added": ["a.png"]}
+    bridge.installUpdate("release", "2.6.0")
+    finished = dict(bridge.sent)["onUpdateFinished"]
+    assert not finished["success"] and finished["sprites"] is None
+    assert bridge._sprite_diff and installer.marks == {}
+
+
+def test_pausing_hides_the_mark_and_not_the_sprites(bridge, installer):
+    bridge._sprite_diff = found = {"added": ["a.png"]}
+    Path(web.user_path_sprites).mkdir()
+    assert bridge.setSpriteSnooze(True) and installer.marks == {"sprites": None}
+    assert bridge._sprite_state()["paused"] and bridge._sprite_diff is found
+    assert bridge.setSpriteSnooze(False) and installer.marks == {"sprites": found}
+
+
+@pytest.mark.parametrize("saved", [None, "", "[]", '{"snooze_until": "x"}', "{"])
+def test_damaged_sprite_state_counts_as_never_updated(bridge, installer, saved):
+    if saved is not None:
+        path = Path(web.user_path_sprites).parent / "sprites_update_state.json"
+        path.write_text(saved, encoding="utf-8")
+    assert bridge._sprite_state() == {"paused": False, "updated_at": None}
+
+
+def test_the_page_can_install_waiting_sprites_without_checking(bridge, monkeypatch):
+    found = {"added": ["a.png"], "modified": [], "deleted": []}
+    monkeypatch.setattr(web.update_notice, "_waiting", {"sprites": found})
+    bridge.show_waiting_updates()
+    assert dict(bridge.sent)["onWaitingUpdates"] == {"version": False, "sprites": found}
+    assert bridge._sprite_diff is found
 
 
 def test_the_developer_warning_stays_hidden_once_asked(bridge, save):

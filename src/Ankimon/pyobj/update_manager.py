@@ -1067,6 +1067,23 @@ def save_update_state(
         print(f"Ankimon Updater: Failed to save update state: {e}")
 
 
+def is_version_waiting(
+    channel: str, installed: str, releases: list[dict], remote_sha: Optional[str]
+) -> bool:
+    """Is there something newer on the channel the player follows? Not while they
+    paused it, and not in a git checkout, which updates with ``git pull``."""
+    state = read_update_state() or {}
+    skip_until = state.get("skip_until")
+    paused = isinstance(skip_until, (int, float)) and time.time() < skip_until
+    if paused or is_git_clone():
+        return False
+    if channel == CHANNEL_MAIN:
+        followed = state.get("source_type") == "branch"
+        return bool(followed and remote_sha and state.get("commit_sha") != remote_sha)
+    newest = latest_release_for_channel(channel, releases=releases)
+    return bool(newest) and is_newer_version(newest["name"], installed)
+
+
 def set_update_skip_until(skip_until: float):
     try:
         state = read_update_state() or {}

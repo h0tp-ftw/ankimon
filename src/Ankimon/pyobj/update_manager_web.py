@@ -11,6 +11,7 @@ from aqt.operations import QueryOp
 from PyQt6.QtCore import QObject, QUrl, Qt, pyqtSlot
 from PyQt6.QtGui import QDesktopServices
 
+from .. import update_notice
 from ..resources import manifest_path, user_path_sprites
 from ..services import services
 from . import github_api
@@ -29,6 +30,10 @@ _PR_LOOKUP_ERRORS = {"rate_limited", "not_found", "connection"}
 # random order. The page draws them (see showPreReleaseStep in update_manager.js).
 _PRE_RELEASE_STEPS = ("button", "coat", "parts")
 _INSTALLS_BETWEEN_STEPS = 4
+
+
+# New sprites come with a new version, in the last part of the progress bar.
+_VERSION_SHARE = 0.9
 
 
 # Every tab of the Update Manager has several animations for its work. The save
@@ -141,6 +146,7 @@ class UpdateManagerBridge(QObject):
         self._installed_pr = None
         self._active_branch = "main"
         self._git_clone = False
+        self._loaded = None  # What the last loadData found, for _mark_version
         self._sprite_diff = None
         self._sprite_thread = None
         self._close_after_sprite_update = False
@@ -468,26 +474,7 @@ class UpdateManagerBridge(QObject):
                 except OSError:
                     installed_at = None
 
-            sprite_state_path = (
-                Path(user_path_sprites).parent / "sprites_update_state.json"
-            )
-            sprite_snoozed = False
-            sprites_updated_at = None
-            if sprite_state_path.exists():
-                try:
-                    sprite_state = json.loads(
-                        sprite_state_path.read_text(encoding="utf-8")
-                    )
-                    snooze_until = sprite_state.get("snooze_until")
-                    sprite_snoozed = (
-                        isinstance(snooze_until, (int, float))
-                        and time.time() < snooze_until
-                    )
-                    updated_at = sprite_state.get("updated_at")
-                    if isinstance(updated_at, (int, float)):
-                        sprites_updated_at = updated_at
-                except Exception:
-                    pass
+            sprite_state = self._sprite_state()
 
             active_branch = (
                 "detached"
@@ -534,8 +521,8 @@ class UpdateManagerBridge(QObject):
                 "commit_date": commit_date,
                 "main_commit_date": main_commit_date,
                 "installed_at": installed_at,
-                "sprite_snoozed": sprite_snoozed,
-                "sprites_updated_at": sprites_updated_at,
+                "sprite_snoozed": sprite_state["paused"],
+                "sprites_updated_at": sprite_state["updated_at"],
             }
 
         def done(data):
@@ -575,6 +562,10 @@ class UpdateManagerBridge(QObject):
                     },
                 },
             )
+            if not (data["releases_error"] or data["branch_error"]):
+                self._loaded = (version, data["releases"], data["remote_sha"])
+                self._mark_version()
+            self.show_waiting_updates()
             if refresh_developer:
                 self.loadDeveloperData()
 
@@ -585,6 +576,49 @@ class UpdateManagerBridge(QObject):
 
         self._start_query("load", worker, done, failed)
         return {"pending": True}
+
+    @staticmethod
+    def _sprite_state():
+        """When the sprites were last updated, and whether their mark is paused."""
+        try:
+            path = Path(user_path_sprites).parent / "sprites_update_state.json"
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+        state = state if isinstance(state, dict) else {}
+        until, updated_at = state.get("snooze_until"), state.get("updated_at")
+        return {
+            "paused": isinstance(until, (int, float)) and time.time() < until,
+            "updated_at": updated_at if isinstance(updated_at, (int, float)) else None,
+        }
+
+    def _mark_version(self):
+        """Mark a newer version in the menus, or take the mark away."""
+        if self._loaded:
+            version, releases, remote_sha = self._loaded
+            channel = updater.get_update_channel(
+                installed_version=version if version != "unknown" else None
+            )
+            update_notice.set_waiting(
+                "version",
+                updater.is_version_waiting(channel, version, releases, remote_sha),
+            )
+
+    def _mark_sprites(self):
+        paused = self._sprite_state()["paused"]
+        update_notice.set_waiting("sprites", None if paused else self._sprite_diff)
+
+    def show_waiting_updates(self):
+        """Tell the page what waits. New sprites can be installed right away then."""
+        waiting = update_notice.waiting()
+        self._sprite_diff = waiting.get("sprites") or self._sprite_diff
+        self._send(
+            "onWaitingUpdates",
+            {
+                "version": bool(waiting.get("version")),
+                "sprites": waiting.get("sprites"),
+            },
+        )
 
     @pyqtSlot(result="QVariant")
     def loadDeveloperData(self):
@@ -800,10 +834,13 @@ class UpdateManagerBridge(QObject):
         if not updater.set_update_channel(channel):
             return False
         try:
-            if services.db.get_config_value(key) == channel:
-                return True
+            saved = services.db.get_config_value(key) == channel
         except Exception as error:
+            saved = False
             self._log_error(f"Could not verify update channel: {error}")
+        if saved:
+            self._mark_version()
+            return True
         if previous is None:
             config.pop(key, None)
         else:
@@ -817,6 +854,7 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return False
+        self._mark_version()
         return True
 
     @pyqtSlot(bool, result=bool)
@@ -834,6 +872,7 @@ class UpdateManagerBridge(QObject):
         except Exception as error:
             self._report_code_error(error)
             return False
+        self._mark_sprites()
         return True
 
     def _resolve_source(self, source_type, source_name):
@@ -947,6 +986,9 @@ class UpdateManagerBridge(QObject):
     @pyqtSlot(str, str, result="QVariant")
     def installUpdate(self, source_type, source_name):
         try:
+            # Loaded before the install replaces the files it comes from.
+            from .sprite_updater import refresh_sprites, update_sprites_with_version
+
             source = self._resolve_source(source_type, source_name)
         except ValueError as error:
             return {"success": False, "message": str(error)}
@@ -954,7 +996,10 @@ class UpdateManagerBridge(QObject):
             self._report_code_error(error)
             return {"success": False, "message": str(error)}
 
-        def worker(_col):
+        def send_percent(percent):
+            self._send_from_worker("onUpdateProgress", {"percent": int(percent)})
+
+        def install():
             source_type = source["source_type"]
             source_name = source["source_name"]
             commit_sha = None
@@ -1032,7 +1077,7 @@ class UpdateManagerBridge(QObject):
                         percent = 85
                     else:
                         return
-                    self._send_from_worker("onUpdateProgress", {"percent": percent})
+                    send_percent(percent * _VERSION_SHARE)
 
                 success, message = updater.git_checkout_source(
                     source_type,
@@ -1043,10 +1088,7 @@ class UpdateManagerBridge(QObject):
 
             def progress(current, total):
                 if total > 0:
-                    self._send_from_worker(
-                        "onUpdateProgress",
-                        {"percent": int(current / total * 40)},
-                    )
+                    send_percent(current / total * 40 * _VERSION_SHARE)
 
             messages = []
 
@@ -1057,9 +1099,8 @@ class UpdateManagerBridge(QObject):
                         current, total = message[len("__PROGRESS__") :].split("|", 1)
                         total = int(total)
                         percent = int(int(current) / total * 100) if total > 0 else 0
-                        self._send_from_worker(
-                            "onUpdateProgress",
-                            {"percent": 40 + int(min(100, max(0, percent)) * 0.6)},
+                        send_percent(
+                            (40 + min(100, max(0, percent)) * 0.6) * _VERSION_SHARE
                         )
                     except (TypeError, ValueError):
                         pass
@@ -1087,9 +1128,28 @@ class UpdateManagerBridge(QObject):
             )
             return success, message, messages, pending_mod
 
+        def worker(_col):
+            result = install()
+            sprites = None
+            if result[0]:
+                sprites = update_sprites_with_version(
+                    lambda percent: send_percent(
+                        100 * _VERSION_SHARE + percent * (1 - _VERSION_SHARE)
+                    ),
+                    lambda message: self._send_from_worker(
+                        "onUpdateStatus", {"message": message}
+                    ),
+                )
+            return *result, sprites
+
         def done(result):
             updater.resume_sounds_after_update()
-            success, message, messages, pending_mod = result
+            success, message, messages, pending_mod, sprites = result
+            if sprites is not None:
+                refresh_sprites()
+            if success and sprites is not False:
+                self._sprite_diff = None
+                self._mark_sprites()
             if success and pending_mod:
                 updater.stamp_addon_mod(pending_mod)
             if (
@@ -1107,6 +1167,7 @@ class UpdateManagerBridge(QObject):
                     "success": success,
                     "message": message,
                     "status": messages[-1] if messages else message,
+                    "sprites": sprites,
                     "git": self._git_clone,
                 },
             )
@@ -1167,6 +1228,8 @@ class UpdateManagerBridge(QObject):
             self._sprite_check_up_to_date = result.get("status") == "up_to_date"
             _sprite_check_up_to_date = self._sprite_check_up_to_date
             self._send("onSpritesChecked", result)
+            if result.get("status") in ("update_available", "up_to_date"):
+                self._mark_sprites()
 
         def failed(error):
             global _sprite_check_up_to_date
@@ -1247,9 +1310,9 @@ class UpdateManagerBridge(QObject):
             "message", "Sprite update stopped unexpectedly. Please try again."
         )
         try:
-            from ..functions.sprite_functions import _clear_sprite_cache
+            from .sprite_updater import refresh_sprites
 
-            _clear_sprite_cache()
+            refresh_sprites()
         except Exception as error:
             self._report_code_error(error)
         if success:
@@ -1262,6 +1325,7 @@ class UpdateManagerBridge(QObject):
             except OSError as error:
                 self._report_code_error(error)
             self._sprite_diff = None
+            self._mark_sprites()
         try:
             self._send(
                 "onSpritesFinished",

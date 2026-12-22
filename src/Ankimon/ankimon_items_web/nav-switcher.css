@@ -21,6 +21,7 @@
 .nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }
 .nav-trigger[aria-expanded="true"] { z-index: 201; }  /* The title stays lit. */
 .nav-trigger h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.1; }
+.nav-trigger .px-alert { margin-inline: -5px -4px; }  /* Keeps long titles on one line. */
 
 /* A pixel arrow that points at the menu */
 .nav-chevron {

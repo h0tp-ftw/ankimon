@@ -36,10 +36,14 @@ news.
 
 ## Update the sprites
 
-**Sprites** update separately from Ankimon and have no version numbers. The page
-shows when you last updated them and the date of the newest set. Choose **Check
-for updates** to count the new, changed and removed pictures. Nothing is
-downloaded until you choose **Install update**.
+New sprites come with every new version you install, so most of the time there is
+nothing to do. They also come out between versions. Ankimon looks for them when you
+open your profile, and marks them with a sparkle instead of a pop-up.
+
+**Sprites** shows how many pictures are new, changed or removed. Choose **Install
+update** to get them now. They have no version numbers, so the page compares the
+day you last updated with the date of the newest set. **Pause for a week** hides
+the sparkle.
 
 ![Your sprites and the latest ones, with their dates and seven changes](screenshots/update-manager/sprites.png)
 

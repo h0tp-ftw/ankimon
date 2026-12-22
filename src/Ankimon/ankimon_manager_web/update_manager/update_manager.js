@@ -36,6 +36,7 @@
 	let gitHelp = '';
 	let spriteCheck = { status: '' };
 	let newestSpriteDate = '';
+	let waiting = { version: false, sprites: null };  // What has the sparkle
 	let toastTimer = null;
 	let resetTimer = null;
 	let modalArmTimer = null;
@@ -66,6 +67,7 @@
 		stable: 'grass-gem', experimental: 'electric-gem', 'pre-release': 'fire-gem',
 		sprites: 'poke-doll', source: 'toxic-orb', current: 'toxic-orb',
 	};
+	const INSTALLS = ['latest-release-btn', 'branch-update-btn', 'developer-install-btn'];
 	const SAVE_IS_KEPT = 'Your save and settings stay in place.';
 	const SOURCES = {
 		pr: {
@@ -132,6 +134,8 @@
 		all('[data-developer-view]').forEach((button) => button.setAttribute('aria-current', String(button.dataset.developerView === selectedDeveloperView)));
 		setText('section-title', SECTIONS[section]);
 		byId('section-select').value = section;
+		markSection('releases', waiting.version, 'A new version is waiting');
+		markSection('sprites', waiting.sprites, 'New sprites are waiting');
 		if (updateData) {
 			setVisible(byId('developer-subtabs'), updateData.show_branch_views);
 			renderVersion(updateData);
@@ -144,8 +148,17 @@
 		renderDialogue();
 	}
 
+	// The sparkle in the sidebar. A small window has a list instead, which says it.
+	function markSection(name, found, label) {
+		const mark = document.querySelector(`[data-tab="${name}"] .px-alert`);
+		mark.hidden = !found;
+		mark.setAttribute('aria-label', label);
+		byId('section-select').querySelector(`[value="${name}"]`).textContent = SECTIONS[name] + (found ? ' (new)' : '');
+	}
+
 	// ---------- Dialogue box ----------
 	function ask(text, detail = '', { action = '', label = '', same = false, error = false } = {}) {
+		if (waiting.sprites && INSTALLS.includes(action)) detail += ' New sprites come with it.';
 		question = { text, detail, action, label, same, error };
 	}
 
@@ -387,7 +400,7 @@
 			? `No update messages until ${DAY_FORMAT.format(updateData.skip_until * 1000)}.`
 			: 'Hides update messages for a week.',
 		'sprites-snooze-row': () => updateData?.sprite_snoozed
-			? 'No sprite messages this week.' : 'Hides sprite messages for a week.',
+			? 'No sparkle for new sprites this week.' : 'Hides the sparkle for new sprites for a week.',
 		'source-type-row': () => SOURCES[selectedSourceType].help,
 		'token-row': () => accessPanel.open ? 'Use a fine-grained token with public read access.'
 			: `A token raises GitHub’s limit.${resetTime() ? ` ${requestCount(access.remaining)} of ${requestCount(access.limit)} checks left.` : ''}`,
@@ -1577,10 +1590,17 @@
 		if ([data.releases_error, data.main_error, data.branch_error].includes('rate_limited')) {
 			accessPanel.open = true;
 		}
-		if (data.sprite_check_up_to_date) spriteCheck = { status: 'up_to_date' };
+		if (data.sprite_check_up_to_date && !waiting.sprites) spriteCheck = { status: 'up_to_date' };
 		selectedReleaseView ||= data.channel === 'main' ? 'pre-release' : data.channel || 'stable';
 		if (!data.show_branch_views) selectedDeveloperView = 'source';
 		renderGit(data);
+		renderPage();
+	};
+
+	// Python looks for updates by itself. New sprites it found need no second check.
+	window.onWaitingUpdates = (data) => {
+		waiting = data;
+		if (data.sprites && !spriteCheck.counts) showSprites(data.sprites);
 		renderPage();
 	};
 
@@ -1652,7 +1672,9 @@
 
 	window.onUpdateFinished = (data) => {
 		const status = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
-		finishOperation(data.success, data.message || 'The update failed.', status || 'Restart Anki to use the new version.');
+		if (data.sprites) spritesAreNew();
+		const missing = data.sprites === false ? ' The new sprites did not download. You can try them again under Sprites.' : '';
+		finishOperation(data.success, data.message || 'The update failed.', (status || 'Restart Anki to use the new version.') + missing);
 		// Where the install began the dialogue box says it, and a pop-up would
 		// cover the end of the animation. Anywhere else only a pop-up can tell.
 		if (operation.view === currentView()) return;
@@ -1669,6 +1691,11 @@
 		}
 	};
 
+	function spritesAreNew() {
+		spriteCheck = { status: 'up_to_date' };
+		if (updateData) updateData.sprites_updated_at = Date.now() / 1000;
+	}
+
 	function setSpriteCheck(result) {
 		spriteCheck = result;
 		operation = null;
@@ -1680,11 +1707,10 @@
 		setPercent(data.percent);
 	};
 
-	window.onSpritesChecked = (result) => {
-		if (result.rate_limited) accessPanel.open = true;
+	function showSprites(result) {
 		newestSpriteDate = result.remote_date || newestSpriteDate;
 		const count = (paths) => (Array.isArray(paths) ? paths.length : 0);
-		setSpriteCheck({
+		spriteCheck = {
 			status: result.rate_limited ? 'rate_limited' : result.status,
 			error: result.error,
 			files: result.status === 'update_available'
@@ -1692,7 +1718,13 @@
 			counts: result.status === 'update_available' && {
 				added: count(result.added), modified: count(result.modified), deleted: count(result.deleted),
 			},
-		});
+		};
+	}
+
+	window.onSpritesChecked = (result) => {
+		if (result.rate_limited) accessPanel.open = true;
+		showSprites(result);
+		setSpriteCheck(spriteCheck);
 	};
 
 	window.onSpritesCheckFailed = (data) => {
@@ -1703,8 +1735,9 @@
 	window.onSpriteStatus = (data) => setOperation({ detail: data.message });
 
 	window.onSpritesFinished = (data) => {
-		spriteCheck = { status: data.success ? 'up_to_date' : '' };
-		if (data.success && updateData) updateData.sprites_updated_at = Date.now() / 1000;
+		if (data.success) spritesAreNew();
+		else if (waiting.sprites) showSprites(waiting.sprites);
+		else spriteCheck = { status: '' };
 		finishOperation(data.success, `Update failed: ${data.message}`, data.message);
 		renderPage();
 	};

@@ -32,6 +32,7 @@ def main():
         update_manager as updater,
         update_manager_web as web,
     )
+    from Ankimon import update_notice
     from Ankimon.singletons import get_items_window
 
     key = "misc.update_channel"
@@ -228,6 +229,9 @@ def main():
         patch.object(updater, "_fetch_submodule_sha", return_value=None),
         patch.object(updater, "_download_and_extract_submodule"),
         patch.object(updater, "stamp_addon_mod"),
+        patch.object(
+            sprite_updater, "update_sprites_with_version", return_value=True
+        ) as new_sprites,
     ):
         window.resize(1180, 720)
         window.load_screen(SCREEN_UPDATE)
@@ -318,6 +322,8 @@ def main():
         click("#modal-confirm")
         assert result() == "Update complete"
         assert "Restart Anki" in text("#update-detail")
+        # Only the version that did install brought new sprites along.
+        assert new_sprites.call_count == 1
         wait(
             "document.querySelector('#installed-version').textContent.includes('2.03')"
         )
@@ -516,6 +522,39 @@ def main():
         js("window.onSpritesChecked({ status: 'up_to_date' })")
         assert text("#update-question") == "Your sprites are up to date"
         assert js("document.activeElement.dataset.tab") == "sprites"
+
+        # New sprites found after a profile opens wait here, marked by a sparkle.
+        def marks():
+            return js("""[...document.querySelectorAll('.px-alert:not([hidden])')]
+                .map((mark) => mark.closest('[data-tab]')?.dataset.tab || mark.closest('.nav-menu-item')?.dataset.screen || 'title')""")
+
+        assert marks() == []
+        update_notice.set_waiting("sprites", sprites)
+        wait("!document.querySelector('[data-tab=sprites] .px-alert').hidden")
+        assert marks() == ["title", "update_manager", "sprites"]
+        assert not shown("#update-modal")
+        assert text("#update-question") == "3 sprites can be updated. Install them now?"
+        # A download that fails leaves them waiting.
+        js("window.onSpritesFinished({ success: false, message: 'Stopped.' })")
+        assert "Stopped." in text("#update-question")
+        click('[data-tab="releases"]')
+        click('[data-tab="sprites"]')
+        update_notice.set_waiting("version", True)
+        wait("!document.querySelector('[data-tab=releases] .px-alert').hidden")
+        assert text("#update-question") == "3 sprites can be updated. Install them now?"
+        assert text("#section-select [value=sprites]") == "Sprites (new)"
+        assert js("document.querySelector('#nav-trigger .px-alert').ariaLabel") == (
+            "A new version and new sprites are waiting"
+        )
+        # They come with any version, and the box says so.
+        click('[data-tab="developer"]')
+        assert "New sprites come with it." in text("#update-detail")
+        update_notice.clear()
+        wait("document.querySelector('[data-tab=sprites] .px-alert').hidden")
+        assert marks() == []
+        assert "New sprites" not in text("#update-detail")
+        click('[data-tab="sprites"]')
+        js("window.onSpritesChecked({ status: 'up_to_date' })")
 
         # The arrow moves only while something installs, on the tab it is for.
         moving = "document.querySelector('#pair-arrow').classList.contains('moving')"

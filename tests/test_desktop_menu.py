@@ -125,6 +125,14 @@ def _exercise_menu(profile, ready):
     menu_buttons.update_mobile_badge(0)
     assert _entries(menu)["Mobile & Web Reviews"] is mobile
 
+    # Check for Updates is in the Help menu, so that is marked too.
+    update = groups["Help"]["Check for Updates"]
+    menu_buttons.update_update_badge(2)
+    assert _entries(menu)["(2) Help"].menu().actions().count(update) == 1
+    assert update.text() == "(2) Check for Updates"
+    menu_buttons.update_update_badge(0)
+    assert update.text() == "Check for Updates" and "Help" in _entries(menu)
+
     _check_help_and_links(groups)
     _check_web_destinations(root, groups, singletons)
 

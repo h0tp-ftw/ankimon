@@ -1920,7 +1920,7 @@ class BranchUpdateProgressDialog(QDialog):
 
     DOWNLOAD_PROGRESS_MAX = 40  # Download uses 0-40% of the total progress
     INSTALL_PROGRESS_START = 40  # Installation starts at 40%
-    INSTALL_PROGRESS_MAX = 100  # Installation ends at 100%
+    INSTALL_PROGRESS_MAX = 90  # Installation ends at 90%. New sprites are the rest.
 
     def __init__(
         self, branch_name: str, remote_sha: str, parent=None, release: dict = None
@@ -2030,6 +2030,9 @@ class BranchUpdateProgressDialog(QDialog):
             mw.close()
 
     def start_update(self):
+        # Loaded before the install replaces the files they come from.
+        from .. import update_notice
+        from .sprite_updater import refresh_sprites, update_sprites_with_version
         from .update_manager import (
             _download_branch_zip,
             _download_zip_to_temp,
@@ -2085,7 +2088,7 @@ class BranchUpdateProgressDialog(QDialog):
                     # Regular status message
                     mw.taskman.run_on_main(lambda: self.status_label.setText(msg))
 
-            return apply_update(
+            result = apply_update(
                 zip_path,
                 source_type=source_type,
                 source_name=source_name,
@@ -2093,14 +2096,32 @@ class BranchUpdateProgressDialog(QDialog):
                 published_at=published_at,
                 status_cb=status_update,
             )
+            sprites = None
+            if result[0]:
+                start = BranchUpdateProgressDialog.INSTALL_PROGRESS_MAX
+                sprites = update_sprites_with_version(
+                    lambda percent: mw.taskman.run_on_main(
+                        lambda: self.progress_bar.setValue(
+                            start + int(percent * (100 - start) / 100)
+                        )
+                    ),
+                    status_update,
+                )
+            return *result, sprites
 
         def on_done(result):
             resume_sounds_after_update()
             try:
-                success, msg, pending_mod = result
+                success, msg, pending_mod, sprites = result
             except Exception as exc:
                 on_failed(exc)
                 return
+            if sprites is not None:
+                refresh_sprites()
+            if success:
+                update_notice.set_waiting("version", False)
+                if sprites is not False:
+                    update_notice.set_waiting("sprites", None)
             # Main thread (QueryOp guarantees it), which is where meta.json has
             # to be written — see the matching note on the release/tag path.
             if success and pending_mod:
@@ -2114,6 +2135,12 @@ class BranchUpdateProgressDialog(QDialog):
                 self.status_label.setText(
                     "Update applied successfully! Close Anki, then reopen it "
                     "for the changes to take effect."
+                    + (
+                        " The new sprites did not download. You can try them "
+                        "again in the Update Manager."
+                        if sprites is False
+                        else ""
+                    )
                 )
                 self.progress_bar.setValue(100)
                 QMessageBox.information(

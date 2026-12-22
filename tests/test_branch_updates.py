@@ -12,6 +12,8 @@ import time
 import types
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 # Mock aqt/anki namespaces if not already mocked by conftest
 for name in [
     "aqt",
@@ -359,7 +361,7 @@ def test_schedule_branch_update_check_uses_profile_open_hook(mock_check):
     registered = []
     sprite_check = MagicMock()
     sprite_module = types.ModuleType("Ankimon.pyobj.sprite_updater")
-    sprite_module.trigger_sprites_update_check = sprite_check
+    sprite_module.check_for_new_sprites = sprite_check
 
     with patch.dict(sys.modules, {"Ankimon.pyobj.sprite_updater": sprite_module}):
         with patch.object(
@@ -372,7 +374,7 @@ def test_schedule_branch_update_check_uses_profile_open_hook(mock_check):
 
         registered[0]()
         mock_check.assert_called_once_with(True, True)
-        sprite_check.assert_called_once_with(parent=changelog.mw, silent=True)
+        sprite_check.assert_called_once_with()
 
         # Offline boot: branch polling stays gated, but the sprite worker still runs.
         mock_check.reset_mock()
@@ -386,7 +388,7 @@ def test_schedule_branch_update_check_uses_profile_open_hook(mock_check):
             changelog.schedule_branch_update_check(False, True)
         registered[0]()
         mock_check.assert_not_called()
-        sprite_check.assert_called_once_with(parent=changelog.mw, silent=True)
+        sprite_check.assert_called_once_with()
 
 
 # --- check_for_update: channel dispatch (F: user-selectable update channel) ---
@@ -480,12 +482,18 @@ def test_automatic_branch_prompt_waits_for_idle_and_discards_old_profile_results
         lambda callback, **kwargs: idle.append(callback),
     )
 
+    marks = []
+    monkeypatch.setattr(
+        changelog.update_notice, "set_waiting", lambda *mark: marks.append(mark)
+    )
+
     changelog.check_branch_update(True, True)
     queued[0](("new", []))
     prompts.show_branch_update_prompt.assert_not_called()
     assert len(idle) == 1
     idle.pop()()
     prompts.show_branch_update_prompt.assert_called_once_with("main", "new", [])
+    assert marks == [("version", True)]
 
     changelog.check_branch_update(True, True)
     window.col = object()
@@ -516,3 +524,48 @@ def test_changelog_started_before_profile_open_waits_for_first_idle_window(monke
     window.col = object()
     idle.pop()()
     warning.assert_called_once()
+
+
+@pytest.mark.parametrize("tag, waits", [("99.0", True), ("0.1", False)])
+def test_a_newer_release_is_marked(monkeypatch, tag, waits):
+    window = types.SimpleNamespace(col=object())
+    queued, marks = [], []
+    prompts = types.ModuleType("Ankimon.pyobj.update_dialog")
+    prompts.show_release_update_prompt = MagicMock()
+    monkeypatch.setitem(sys.modules, prompts.__name__, prompts)
+    monkeypatch.setattr(changelog, "mw", window)
+    monkeypatch.setattr(changelog, "addon_ver", "2.0")
+    monkeypatch.setattr(changelog, "call_when_anki_idle", lambda *_a, **_k: None)
+    monkeypatch.setattr(changelog, "run_query", lambda *query: queued.append(query))
+    monkeypatch.setattr(
+        changelog.update_notice, "set_waiting", lambda *mark: marks.append(mark)
+    )
+    monkeypatch.setattr(update_manager, "is_git_clone", lambda: False)
+    monkeypatch.setattr(update_manager, "read_update_state", lambda: {})
+    changelog._poll_release_channel("stable")
+    queued[0][1]({"name": tag})
+    assert marks == [("version", waits)]
+
+
+@pytest.mark.parametrize(
+    "channel, state, remote, git, waits",
+    [
+        ("stable", {}, None, False, True),
+        ("experimental", {}, None, False, False),
+        ("stable", {"skip_until": time.time() + 999}, None, False, False),
+        ("stable", {"skip_until": "soon"}, None, False, True),
+        ("stable", {}, None, True, False),
+        ("main", {"source_type": "branch", "commit_sha": "a"}, "b", False, True),
+        ("main", {"source_type": "branch", "commit_sha": "a"}, "a", False, False),
+        ("main", {"source_type": "release", "commit_sha": "a"}, "b", False, False),
+        ("main", {"source_type": "branch", "commit_sha": "a"}, None, False, False),
+    ],
+)
+def test_what_counts_as_a_waiting_version(
+    monkeypatch, channel, state, remote, git, waits
+):
+    releases = [{"name": "2.1"}, {"name": "2.0-E"}]
+    monkeypatch.setattr(update_manager, "read_update_state", lambda: state)
+    monkeypatch.setattr(update_manager, "is_git_clone", lambda: git)
+    found = update_manager.is_version_waiting(channel, "2.0", releases, remote)
+    assert found is waits

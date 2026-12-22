@@ -148,7 +148,9 @@ def get_settings_window():
         from .pyobj.settings_window import SettingsWindow
 
         win = SettingsWindow(
-            config=dict(settings_obj.config),  # detached copy to avoid live mutation aliasing
+            config=dict(
+                settings_obj.config
+            ),  # detached copy to avoid live mutation aliasing
             set_config_callback=settings_obj.set,
             save_config_callback=settings_obj.save_config,
             load_config_callback=settings_obj.load_config,
@@ -368,6 +370,12 @@ def get_items_window(backup_manager=None):
     return _items_web_window
 
 
+def show_waiting_updates():
+    """Mark the updates in update_notice on the open Ankimon shell, if there is one."""
+    if is_alive(_items_web_window):
+        _items_web_window.show_waiting_updates()
+
+
 def notify_stats_changed():
     """Tell the open Ankimon shell that gameplay stats changed (a catch, XP
     gain, cash reward, level-up, ...) so it can live-refresh whichever screen is
@@ -388,6 +396,7 @@ def notify_stats_changed():
     notification. Call it from gameplay write chokepoints via a deferred
     ``from .singletons import notify_stats_changed`` wrapped in try/except."""
     from .utils import is_main_thread
+
     if not is_main_thread():
         return
 
@@ -411,7 +420,6 @@ def notify_stats_changed():
         _items_web_window.refresh_live_screen()
     except Exception as e:
         print(f"[Ankimon] notify_stats_changed failed: {e}")
-
 
 
 # The standalone Ankidex (Pokédex V2) SPA window (F16): its own QDialog +

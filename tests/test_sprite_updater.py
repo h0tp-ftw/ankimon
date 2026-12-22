@@ -111,23 +111,22 @@ def test_download_completion_refreshes_sprite_fallbacks(
         preferred.parent.mkdir()
         preferred.touch()
 
-        module = downloader if download_kind == "zip" else updater
-        dialog_type = (
-            downloader.DownloadDialog
-            if download_kind == "zip"
-            else updater.SpriteUpdateDialog
-        )
-        monkeypatch.setattr(module, "QMessageBox", mock.Mock())
-        dialog = types.SimpleNamespace(
-            dest_dir=root,
-            status_label=mock.Mock(),
-            cancel_button=mock.Mock(),
-            start_button=mock.Mock(),
-            progress_bar=mock.Mock(),
-            accept=mock.Mock(),
-            reject=mock.Mock(),
-        )
-        dialog_type.on_download_finished(dialog, success, "Download finished")
+        if download_kind == "diff":
+            updater.refresh_sprites()
+        else:
+            monkeypatch.setattr(downloader, "QMessageBox", mock.Mock())
+            dialog = types.SimpleNamespace(
+                dest_dir=root,
+                status_label=mock.Mock(),
+                cancel_button=mock.Mock(),
+                start_button=mock.Mock(),
+                progress_bar=mock.Mock(),
+                accept=mock.Mock(),
+                reject=mock.Mock(),
+            )
+            downloader.DownloadDialog.on_download_finished(
+                dialog, success, "Download finished"
+            )
 
         assert utils._random_item_cache is None
         assert Path(sf.get_sprite_path("front", "png", 25, False, "F")) == preferred
@@ -340,32 +339,108 @@ def test_unsafe_paths_are_not_managed():
     assert su._is_managed_sprite_path("front_default/25.png")
 
 
-def test_automatic_sprite_prompt_waits_for_idle_and_rejects_stale_result(monkeypatch):
-    from Ankimon import background_ops
+@pytest.fixture
+def marks(monkeypatch):
+    """What check_for_new_sprites reports, without opening anything."""
+    from Ankimon import background_ops, update_notice
 
     window = types.SimpleNamespace(col=object())
     monkeypatch.setattr(sys.modules["aqt"], "mw", window)
-    queued, idle = [], []
+    seen = types.SimpleNamespace(window=window, queries=[], marks=[])
     monkeypatch.setattr(
-        background_ops, "run_query", lambda task, done, failed: queued.append(done)
+        background_ops, "run_query", lambda *query: seen.queries.append(query)
     )
     monkeypatch.setattr(
-        background_ops,
-        "call_when_anki_idle",
-        lambda callback, **kwargs: idle.append(callback),
+        update_notice, "set_waiting", lambda *mark: seen.marks.append(mark)
     )
-    dialog = mock.Mock()
-    monkeypatch.setattr(su, "SpriteUpdateDialog", dialog)
-    result = {"status": "update_available", "added": [], "modified": [], "deleted": []}
+    return seen
 
-    su.trigger_sprites_update_check(silent=True)
-    queued[0](result)
-    dialog.assert_not_called()
-    idle.pop()()
-    dialog.return_value.exec.assert_called_once()
 
-    su.trigger_sprites_update_check(silent=True)
-    window.col = object()
-    queued[-1](result)
-    assert not idle
-    dialog.assert_called_once()
+def test_new_sprites_are_marked_and_open_nothing(marks):
+    su.check_for_new_sprites()
+    _check, done, failed = marks.queries.pop()
+    found = {"status": "update_available", "added": ["a.png"]}
+    for quiet in ({"status": "up_to_date"}, {"status": "snoozed"}):
+        done(quiet)
+    done({"status": "error", "error": "offline"})
+    failed(RuntimeError("offline"))
+    assert marks.marks == []
+    done(found)
+    assert marks.marks == [("sprites", found)]
+    # There is no pop-up left to open.
+    assert not hasattr(su, "SpriteUpdateDialog") and not hasattr(su, "QMessageBox")
+
+
+def test_a_check_from_another_profile_marks_nothing(marks):
+    su.check_for_new_sprites()
+    marks.window.col = object()
+    marks.queries.pop()[1]({"status": "update_available", "added": ["a.png"]})
+    assert marks.marks == []
+
+
+@pytest.fixture
+def with_version(monkeypatch, tmp_path):
+    """update_sprites_with_version on a folder with one sprite."""
+    monkeypatch.setattr(su, "user_path_sprites", str(tmp_path / "sprites"))
+    monkeypatch.setattr(su.services, "logger", mock.Mock())
+    (tmp_path / "sprites").mkdir()
+    (tmp_path / "sprites" / "1.png").write_bytes(b"old")
+    run = types.SimpleNamespace(found=None, applied=[], percents=[], messages=[])
+    monkeypatch.setattr(su, "calculate_sprite_diff", lambda *_a, **_k: run.found)
+
+    def apply(added, modified, deleted, sha, dest, progress, status):
+        run.applied.append((added, modified, deleted, sha))
+        status("Downloading (1/2): front_default/1.png")
+        progress(50)
+        return run.works, "message"
+
+    run.works = True
+    monkeypatch.setattr(su, "apply_sprite_changes", apply)
+    run.start = lambda: su.update_sprites_with_version(
+        run.percents.append, run.messages.append
+    )
+    run.folder = tmp_path / "sprites"
+    return run
+
+
+NEW = {
+    "status": "update_available",
+    "added": ["a"],
+    "modified": ["b"],
+    "deleted": ["c"],
+    "remote_sha": "sha",
+}
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_new_sprites_come_with_a_version(with_version, works):
+    with_version.found, with_version.works = NEW, works
+    assert with_version.start() is works
+    assert with_version.applied == [(["a"], ["b"], ["c"], "sha")]
+    assert with_version.percents == [50]
+    # A file name says nothing to a player.
+    assert with_version.messages == [
+        "Checking for new sprites",
+        "Updating sprites (1/2)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "found, outcome",
+    [
+        ({"status": "up_to_date"}, None),
+        ({"status": "error", "error": "offline"}, False),
+        (None, False),  # The version is in place, so nothing may raise.
+    ],
+)
+def test_a_version_is_never_held_up_by_its_sprites(with_version, found, outcome):
+    with_version.found = found
+    assert with_version.start() is outcome
+    assert with_version.applied == []
+
+
+def test_a_player_without_sprites_does_not_get_them_all(with_version):
+    with_version.found = NEW
+    (with_version.folder / "1.png").unlink()
+    assert with_version.start() is None
+    assert with_version.applied == []
