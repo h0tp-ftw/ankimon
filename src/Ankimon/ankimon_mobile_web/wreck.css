@@ -1,0 +1,54 @@
+/* The three ways in which a rare entrance blows the page apart. Each lays its pieces
+   over the page and never takes a click. The page itself keeps its own styles. */
+
+/* wreck-glass.js: the broken glass */
+.wreck-glass { position: fixed; inset: 0; z-index: 150; overflow: hidden; pointer-events: none; contain: strict; }
+.wreck-glass :is(div, canvas) { position: absolute; top: 0; left: 0; image-rendering: pixelated; }
+.wreck-glass div { width: 100%; height: 100%; }
+.wreck-glass .shard { will-change: transform; }
+
+/* wreck-shock.js: the pieces that are thrown around */
+.wreck-shock { position: fixed; inset: 0; z-index: 50; overflow: hidden; contain: strict; pointer-events: none; }
+.wreck-shock canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; }
+.wreck-shock :is(i, img) { position: absolute; box-sizing: border-box; font-style: normal; white-space: pre; }
+/* A slab of the page, with stepped corners */
+.wreck-slab {
+    --step: 4px;
+    background: var(--back, var(--stepper-hover, #26374b));
+    box-shadow: inset 0 2px var(--selection-line), inset 0 0 0 2px var(--line), inset 0 -8px var(--table-head, #1b2532);
+    clip-path: polygon(
+        0 var(--step), var(--step) var(--step), var(--step) 0,
+        calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step),
+        100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%,
+        var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))
+    );
+}
+/* A part of a broken box, with cracks in steps at both ends */
+.wreck-chunk {
+    overflow: hidden;
+    clip-path: polygon(
+        4px 0, 100% 0, 100% 24%, calc(100% - 8px) 24%, calc(100% - 8px) 44%, 100% 44%, 100% 70%, calc(100% - 4px) 70%, calc(100% - 4px) 100%,
+        0 100%, 0 78%, 8px 78%, 8px 52%, 0 52%, 0 20%, 4px 20%
+    );
+}
+/* A light page tears into the dark. There its pieces show their dark backs, and dark
+   letters turn light. White pieces that flew over black would flash dangerously. */
+:root[data-theme="light"] .wreck-lost {
+    --lost: var(--line);
+    --back: var(--text-detail);
+    --selection-line: var(--line-hover);
+    --table-head: var(--text-nav);
+}
+:root[data-theme="light"] .wreck-lost.wreck-box, :root[data-theme="light"] .wreck-lost > .wreck-box {
+    border: 0 !important;
+    background: var(--text-nav) !important;
+    box-shadow: inset 0 0 0 3px var(--line-hover) !important;
+}
+
+/* wreck-pixels.js: the canvas with the rubble. It lies under the shell menu. */
+.wreck-pixels {
+    position: fixed;
+    z-index: 100;
+    image-rendering: pixelated;
+    pointer-events: none;
+}

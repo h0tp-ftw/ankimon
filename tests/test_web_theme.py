@@ -121,7 +121,9 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT if path in (PIXEL, SHELL) else LIGHT)
-        if path.name.startswith(("settings.", "mobile.", "history.", "menu.")):
+        if path.name.startswith(
+            ("settings.", "mobile.", "history.", "menu.", "wreck.")
+        ):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()

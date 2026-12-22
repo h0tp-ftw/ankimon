@@ -1,6 +1,7 @@
 // The hidden menu for rare entrances, and the secret in it. mobile.js calls
 // noteDiscovery when an entrance plays and showDiscovery when a battle is over.
 const ENTRANCE_NAMES = {Ultra: 'Ultra Beast'};
+const EFFECT_NAMES = {destructive: 'Destructive', more_lines: 'More lines'};
 
 let _discovery = null;
 
@@ -16,7 +17,7 @@ function showDiscovery() {
     const secret = found.diancie ? revealDiancie : () => {};
     if (found.menu) {
         byId('entrances-btn').hidden = false;
-        openEntrances('You found a hidden menu! Choose which Pokémon make an entrance.', secret);
+        openEntrances('You found a hidden menu!', secret);
     } else {
         secret();
     }
@@ -27,28 +28,27 @@ function forgetDiscovery() {
     _discovery = null;
 }
 
-function openEntrances(text = 'Choose which Pokémon make an entrance in a replay.', then = () => {}) {
+function openEntrances(text = 'What happens when a rare Pokémon appears.', then = () => {}) {
     byId('entrances-text').textContent = text;
-    mobileBridge.getEntrances(({choices, found}) => {
-        byId('entrance-list').replaceChildren(...choices.map(choice => entranceRow(choice, found)));
+    mobileBridge.getEntrances(({choices, effects, found}) => {
+        byId('entrance-list').replaceChildren(
+            make('h4', 'px-section', 'Effects'), ...effects.map(effectRow),
+            make('h4', 'px-section', 'Pokémon'), ...choices.map(choice => entranceRow(choice, found)),
+        );
         Menu.show(byId('entrances-modal'), () => byId('entrances-modal').close());
         then();
     });
 }
 
-function entranceRow({kind, on, until}, found) {
+// A row with a switch. `press` gets the new value, or stops the change with false.
+function switchRow(label, on, press) {
     const row = make('div', 'px-row');
-    const secret = kind === 'Diancie' && !found;
-    const name = row.appendChild(make('button', 'px-name', secret ? '???' : ENTRANCE_NAMES[kind] || kind));
+    const name = row.appendChild(make('button', 'px-name', label));
     name.type = 'button';
-    if (until) {
-        row.appendChild(make('span', 'note', `Ended at trainer level ${until}`));
-        return row;
-    }
     const toggle = row.appendChild(make('button', 'px-switch'));
     toggle.type = 'button';
     toggle.setAttribute('role', 'switch');
-    toggle.setAttribute('aria-label', name.textContent);
+    toggle.setAttribute('aria-label', label);
     toggle.appendChild(make('span'));
     const show = value => {
         toggle.setAttribute('aria-checked', value);
@@ -56,18 +56,34 @@ function entranceRow({kind, on, until}, found) {
     };
     show(on);
     row.onclick = () => {
+        const value = toggle.getAttribute('aria-checked') !== 'true';
+        if (press(value, name, toggle) !== false) show(value);
+    };
+    return row;
+}
+
+function effectRow({effect, on}) {
+    return switchRow(EFFECT_NAMES[effect] || effect, on, value => mobileBridge.setEntranceEffect(effect, value));
+}
+
+function entranceRow({kind, on, until}, found) {
+    const label = kind === 'Diancie' && !found ? '???' : ENTRANCE_NAMES[kind] || kind;
+    if (until) {
+        const row = make('div', 'px-row');
+        row.appendChild(make('button', 'px-name', label)).type = 'button';
+        row.appendChild(make('span', 'note', `Ended at trainer level ${until}`));
+        return row;
+    }
+    return switchRow(label, on, (value, name, toggle) => {
         // The first touch only finds it.
-        if (secret && name.textContent === '???') {
+        if (name.textContent === '???') {
             name.textContent = kind;
             toggle.setAttribute('aria-label', kind);
             revealDiancie();
-            return;
+            return false;
         }
-        const value = toggle.getAttribute('aria-checked') !== 'true';
-        show(value);
         mobileBridge.setEntrance(kind, value);
-    };
-    return row;
+    });
 }
 
 function revealDiancie() {

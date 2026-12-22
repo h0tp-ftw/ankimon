@@ -1681,7 +1681,7 @@ def _run_mobile_battles_impl(
 
             gained_cash = 0
 
-        from .rare_entrances import entrance_for
+        from .rare_entrances import entrance_effects, entrance_for
         from .sprite_functions import get_relative_sprite_path
 
         # Mobile replays obey the master GIF setting, not the AnkiDex
@@ -1703,6 +1703,7 @@ def _run_mobile_battles_impl(
             "enemy_entrance": entrance_for(
                 current_enemy_pokemon, trainer_card, settings_obj
             ),
+            "entrance_effects": entrance_effects(current_enemy_pokemon, settings_obj),
             "enemy_sprite": get_relative_sprite_path(
                 current_enemy_pokemon.id,
                 current_enemy_pokemon.shiny,

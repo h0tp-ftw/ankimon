@@ -28,6 +28,8 @@ ENTRANCES_BEFORE_MENU = 3
 
 SEEN = "mobile.entrances_seen"
 OFF = "mobile.entrances_off"
+# The switches at the top of the hidden menu, and how they start.
+EFFECTS = {"destructive": True, "more_lines": False}
 
 
 def _count(value):
@@ -73,17 +75,49 @@ def entrance_for(pokemon, trainer_card, settings):
     return ""
 
 
+def _effect(settings, name):
+    saved = settings.get(f"mobile.entrances_{name}") if settings else None
+    return saved if isinstance(saved, bool) else EFFECTS[name]
+
+
+def entrance_effects(pokemon, settings):
+    """How hard the entrance hits the page ("", "less" or "max"), and its lines.
+
+    ``turn`` counts the entrances so far. The page uses it to take the ways of
+    blowing itself apart in turn.
+    """
+    blast = ""
+    if _effect(settings, "destructive"):
+        best = pokemon.id in DIANCIE_IDS or (
+            pokemon.shiny and has_tier(pokemon.tier, "Legendary")
+        )
+        blast = "max" if best else "less"
+    return {
+        "blast": blast,
+        "turn": _count(settings.get(SEEN)) if settings else 0,
+        "more_lines": _effect(settings, "more_lines"),
+    }
+
+
+def effect_choices(settings):
+    return [{"effect": name, "on": _effect(settings, name)} for name in EFFECTS]
+
+
+def set_effect(settings, name, on):
+    if name not in EFFECTS:
+        raise ValueError("Unknown effect.")
+    settings.set(f"mobile.entrances_{name}", bool(on))
+
+
 def menu_found(settings):
     return _count(settings.get(SEEN)) >= ENTRANCES_BEFORE_MENU
 
 
 def entrance_played(settings):
     """Count an entrance. True when this one reveals the hidden menu."""
-    seen = _count(settings.get(SEEN))
-    if seen >= ENTRANCES_BEFORE_MENU:
-        return False
-    settings.set(SEEN, seen + 1)
-    return seen + 1 == ENTRANCES_BEFORE_MENU
+    seen = _count(settings.get(SEEN)) + 1
+    settings.set(SEEN, seen)
+    return seen == ENTRANCES_BEFORE_MENU
 
 
 def entrance_choices(trainer_card, settings):

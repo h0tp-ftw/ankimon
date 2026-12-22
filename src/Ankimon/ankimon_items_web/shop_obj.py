@@ -1195,10 +1195,11 @@ class MobileBridge(QObject):
     @pyqtSlot(result="QVariant")
     def getEntrances(self) -> dict:
         from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
-        from ..functions.rare_entrances import entrance_choices
+        from ..functions.rare_entrances import effect_choices, entrance_choices
 
         return {
             "choices": entrance_choices(services.trainer_card, services.settings),
+            "effects": effect_choices(services.settings),
             "found": check_for_badge(services.achievements or {}, DIANCIE_BADGE),
         }
 
@@ -1207,6 +1208,12 @@ class MobileBridge(QObject):
         from ..functions.rare_entrances import set_entrance
 
         set_entrance(services.settings, kind, on)
+
+    @pyqtSlot(str, bool)
+    def setEntranceEffect(self, effect: str, on: bool):
+        from ..functions.rare_entrances import set_effect
+
+        set_effect(services.settings, effect, on)
 
     @pyqtSlot(result=bool)
     def findDiancie(self) -> bool:

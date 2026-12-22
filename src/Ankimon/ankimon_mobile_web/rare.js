@@ -9,10 +9,12 @@ const RareEntrance = (() => {
     const PIXEL = 4;
     const CHARGE = 1000;   // Milliseconds of gathering light, then of celebration
     const PARTY = 1700;
-    // Safety: light and dark may pass a point at most 3 times a second, or the rays
-    // could trigger a seizure. Keep RAYS times the turns a second well under that,
-    // because the burst, its ring and the sparks count too.
     const RAYS = 13;
+    const MORE_RAYS = 31;
+    // Safety: light and dark may pass a point at most 3 times a second, or the rays
+    // could trigger a seizure. The burst and its rings count too.
+    const RAYS_PER_SECOND = 1.1;
+    const MORE_RAYS_PER_SECOND = 0.5;
     const NIGHT = [8, 11, 18];
     // Dark, middle and bright light for each tier. The scene goes dark in both themes.
     const LIGHT = {
@@ -65,12 +67,12 @@ const RareEntrance = (() => {
     }
 
     // Sparks fly in while the light gathers and out when it bursts.
-    const SPARKS = Array.from({length: 54}, (_, i) => ({
-        angle: i * 2.399963, speed: 0.55 + ((i * 37) % 23) / 23, late: ((i * 53) % 29) / 29, big: i % 4 === 0,
+    const SPARKS = Array.from({length: 90}, (_, i) => ({
+        angle: i * 2.399963, speed: 0.55 + ((i * 37) % 23) / 23, late: ((i * 53) % 29) / 29, big: i % 4 === 0, gathers: i % 2 === 0,
     }));
 
     function draw(time) {
-        const {canvas, field, light, jewels} = show;
+        const {canvas, field, light, jewels, lines} = show;
         const {w, h, cx, cy, far, turn, facet, reach} = field;
         const context = canvas.getContext('2d');
         const image = context.createImageData(w, h);
@@ -90,8 +92,12 @@ const RareEntrance = (() => {
             : 1.15 + Math.max(1 - burst / 170, 0) * 1.7 - settled * 0.82;
         // The dark falls and lifts in steps, by leaving out more and more pixels.
         const night = burst < 0 ? Math.min(time / 260, 1) : 1 - settled;
-        const spin = time * 0.000085;
-        const wave = burst * 0.16;
+        const rays = lines ? MORE_RAYS : RAYS;
+        const spin = time * (lines ? MORE_RAYS_PER_SECOND : RAYS_PER_SECOND) / 1000;
+        // Rings run outward from the burst.
+        const waves = (lines ? [0, 1050] : [0]).map(late => (burst - late) * 0.16).filter(wave => wave >= 0);
+        const cut = lines ? 6 : 11;
+        const trails = lines && !jewels;  // Diancie has its falling jewels.
         // On a light page the glow that stays is pale, or it would look like dirt.
         const pale = settled === 1 && document.documentElement.dataset.theme === 'light';
         const tones = pale ? [light[2], light[2], light[1]] : light;
@@ -100,21 +106,24 @@ const RareEntrance = (() => {
             const x = i % w;
             const grain = DITHER[((i / w | 0) % 4) * 4 + x % 4];
             // Rays turn. Jewels send out bands of pink and ice in the shape of a diamond.
-            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -1200 : 1200) + 100 : 0;
-            const ray = jewels ? band % 1 < 0.55 : (turn[i] * RAYS + spin * RAYS) % 1 < 0.5;
+            const band = jewels ? facet[i] / cut - time / (burst < 0 ? -1200 : 1200) / (lines ? 4 : 1) + 100 : 0;
+            const ray = jewels ? band % 1 < 0.55 : (turn[i] * rays + spin) % 1 < 0.5;
             const hues = jewels && !pale && Math.floor(band) % 2 ? ICE : tones;
             const fade = Math.max(1 - far[i] / (reach * (burst < 0 ? 0.35 + gather * 0.65 : 1)), 0);
             let level = Math.floor(strength * (ray ? 1 : 0.3) * fade * 2.6 + grain);
-            if (burst >= 0 && Math.abs((jewels ? facet[i] : far[i]) - wave) < 1.6 && burst < 900) level = 3;
+            const away = jewels ? facet[i] : far[i];
+            if (burst < 1500 && waves.some(wave => wave < 144 && Math.abs(away - wave) < 1.6)) level = 3;
             // The crystal closes around Diancie before it breaks.
             if (jewels && burst < 0 && Math.abs(facet[i] - (30 + (1 - gather) * 60)) < 1.3) level = 3;
             const color = level > 0 ? hues[Math.min(level, 3) - 1] : night > grain ? NIGHT : null;
             if (color) [data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3]] = [...color, 255];
         }
-        for (const {angle, speed, late, big} of SPARKS) {
+        for (const {angle, speed, late, big, gathers} of trails ? SPARKS : SPARKS.slice(0, 54)) {
             let away;
             let drop = 0;
             if (burst < 0) {
+                // Too many here would flicker, and Diancie has its crystal.
+                if (jewels || !gathers) continue;
                 const trip = time / CHARGE + late * 0.6 - 0.4;
                 if (trip < 0 || trip > 1) continue;
                 away = (1 - trip) * 46 * speed + 5;
@@ -127,7 +136,10 @@ const RareEntrance = (() => {
             const x = cx + Math.cos(angle) * away * 1.25;
             const y = cy + Math.sin(angle) * away * 0.85 + drop;
             set(x, y, light[2]);
-            if (big) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, y + dy, light[1]);
+            // Large sparks shrink before they go out.
+            if (big && !(burst > 700 && away > 60 * speed)) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, y + dy, light[1]);
+            // Each spark draws a line behind it.
+            if (trails && burst >= 0) for (let tail = 1; tail < 5; tail++) set(x - Math.cos(angle) * tail * 1.25, y - Math.sin(angle) * tail * 0.85, light[tail < 3 ? 2 : 1]);
         }
         if (jewels && burst >= 0) rain(set, w, h, burst, settled, light);
         // Once it has settled, a few stars twinkle in the glow.
@@ -171,7 +183,7 @@ const RareEntrance = (() => {
         draw(Math.max(time, 0));
     }
 
-    function stop() {
+    function halt() {
         if (!show) return;
         cancelAnimationFrame(show.frame);
         show.resized.disconnect();
@@ -183,10 +195,10 @@ const RareEntrance = (() => {
     }
 
     function begin(pokemon, skipped) {
-        stop();
+        halt();
         const canvas = byId('rare-light');
         const now = performance.now();
-        show = {canvas, scene: canvas.parentElement, field: measure(canvas), timers: [], frame: 0, last: 0, start: now - skipped, ...look(pokemon)};
+        show = {canvas, scene: canvas.parentElement, field: measure(canvas), timers: [], frame: 0, last: 0, start: now - skipped, lines: pokemon.lines, ...look(pokemon)};
         // Keep the pixels square, and the light behind the Pokémon, in any window.
         show.resized = new ResizeObserver(() => {
             if (!show) return;
@@ -204,7 +216,10 @@ const RareEntrance = (() => {
     const glow = pokemon => begin(pokemon, CHARGE + PARTY);
 
     // onReveal runs when the Pokémon can be seen, and onEnd when the battle can start.
-    function play({onReveal, onEnd, ...pokemon}) {
+    // `blast` is how hard the burst hits the rest of the page: "", "less" or "max".
+    // `turn` counts the entrances, so that each looks different from the last.
+    function play({onReveal, onEnd, blast, turn, ...pokemon}) {
+        Wreck.clear();
         const still = calm();
         begin(pokemon, 0);
         const {scene, label} = show;
@@ -230,15 +245,38 @@ const RareEntrance = (() => {
             return;
         }
         scene.classList.add('rare-charge');
+        const hit = () => {
+            const {left, top} = scene.getBoundingClientRect();
+            return {power: blast, turn, jewels: show.jewels, light: (LIGHT[pokemon.kind] || LIGHT.Legendary), x: left + show.field.cx * PIXEL, y: top + show.field.cy * PIXEL};
+        };
+        // The entrance goes on even if the page cannot be blown apart.
+        const wreck = (part, ...how) => {
+            try {
+                if (blast) Wreck[part](hit(), ...how);
+            } catch (error) {
+                console.error(error);
+                Wreck.clear();
+            }
+        };
+        wreck('charge', CHARGE);
         show.timers.push(setTimeout(() => {
+            wreck('blast');
             scene.classList.replace('rare-charge', 'rare-burst');
             byId('rare-banner').hidden = false;
             reveal();
         }, CHARGE), setTimeout(end, CHARGE + PARTY));
     }
 
-    // A click on the scene or Escape goes straight to the battle.
-    const skip = () => { if (show && show.finish) show.finish(); };
+    // A click on the scene or Escape goes straight to the battle, with the page whole.
+    const skip = () => {
+        Wreck.clear();
+        if (show && show.finish) show.finish();
+    };
+
+    const stop = () => {
+        Wreck.clear();
+        halt();
+    };
 
     return {play, glow, stop, skip};
 })();

@@ -131,6 +131,8 @@ DEFAULT_CONFIG = {
     # Rare entrances in battle replays: how many were seen, and the kinds turned off.
     "mobile.entrances_seen": 0,
     "mobile.entrances_off": [],
+    "mobile.entrances_destructive": True,
+    "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
 }

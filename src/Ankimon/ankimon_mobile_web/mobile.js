@@ -939,15 +939,17 @@ function renderReplayBattle(result) {
     // Another attacker replays the battle, but the entrance plays only once.
     const meeting = `${result.battle_number}:${result.enemy_id}`;
     const kind = result.enemy_entrance;
+    const {blast, turn = 0, more_lines: lines} = result.entrance_effects || {};
+    const light = {kind, tier: result.enemy_tier, shiny: result.enemy_shiny, lines};
     if (kind && _rareMet !== meeting) {
         _rareMet = meeting;
         for (const card of [enemyCard, playerCard]) card.classList.remove('slide-in', 'damaged', 'attack-dash');
         Menu.narrate(mt('rare_near'));
-        RareEntrance.play({kind, tier: result.enemy_tier, shiny: result.enemy_shiny, onReveal: greet, onEnd: start});
+        RareEntrance.play({...light, blast, turn, onReveal: greet, onEnd: start});
         mobileBridge.entrancePlayed(kind, noteDiscovery);
         return;
     }
-    if (kind) RareEntrance.glow({kind, tier: result.enemy_tier, shiny: result.enemy_shiny});
+    if (kind) RareEntrance.glow(light);
     else RareEntrance.stop();
     greet();
     start();

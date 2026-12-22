@@ -315,17 +315,19 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 /* The cursor hangs to the left of the rows, inside the pop-up. */
 #entrance-list { margin: 12px 0 0 -20px; padding-left: 20px; }
 #entrance-list:focus-visible { outline: none; }
+#entrance-list .px-section { margin: 14px 0 4px; }
+#entrance-list .px-section:first-child { margin-top: 0; }
 #entrance-list .px-row { cursor: pointer; }
 #entrance-list .px-switch { width: auto; }
 #entrance-list .note { margin: 0; }
 .secret { align-items: center; text-align: center; }
-.secret .modal-foot { align-self: stretch; justify-content: center; }
-.secret-art { display: flex; align-items: center; gap: 26px; margin: 6px 0 16px; }
+.secret .modal-foot { align-self: stretch; justify-content: center; gap: 28px; margin: 32px 0 10px; }
+.secret-art { display: flex; align-items: center; gap: 34px; margin: 12px 0 24px; }
 .ankimon-sprites-hidden .secret-art { display: none; }
 .secret-art img { height: 104px; image-rendering: pixelated; object-fit: contain; }
 #secret-badge { height: 72px; }
 #secret-badge[hidden] { display: none; }
-#secret-text { max-width: 34ch; font-size: 1.08rem; font-weight: 500; color: var(--text-bright); }
+#secret-text { max-width: 34ch; text-wrap: balance; font-size: 1.08rem; font-weight: 500; color: var(--text-bright); }
 .modal .note + .caught-list { margin-top: 16px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .modal-foot .px-button { min-width: 108px; min-height: 42px; padding-inline: 18px; }
@@ -348,6 +350,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .current .outcome-badge.px-name::before { left: -21px; }
 
 @media (max-height: 755px) {
+    #entrance-list .px-row { min-height: 32px; padding: 0; }
+    #entrance-list :is(.px-name, .px-switch) { min-height: 30px; height: 30px; }
     .battle-scene { min-height: 186px; }
     #app { padding-block: 8px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 22px; }
@@ -362,8 +366,12 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 }
 
 @media (max-height: 625px) {
-    #entrance-list .px-row { min-height: 30px; padding: 0; }
-    #entrance-list :is(.px-name, .px-switch) { min-height: 28px; height: 28px; }
+    /* All of the hidden menu fits without scrolling. */
+    #entrance-list { margin-top: 6px; }
+    #entrance-list .px-row { min-height: 28px; padding: 0; }
+    #entrance-list :is(.px-name, .px-switch) { min-height: 26px; height: 26px; }
+    #entrance-list .px-section { margin: 8px 0 2px; }
+    #entrances-modal .modal-foot { margin-top: 12px; }
     .battle-menu { margin-block: 5px 12px; }
     .command .px-name { min-height: 27px; }
     #commands .replay-controls { --line-height: 29px; }

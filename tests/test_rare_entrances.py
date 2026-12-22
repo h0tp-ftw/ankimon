@@ -78,7 +78,7 @@ def test_the_menu_appears_after_the_third_entrance_only():
         False,
     ]
     assert rare.menu_found(settings)
-    assert settings[rare.SEEN] == rare.ENTRANCES_BEFORE_MENU
+    assert settings[rare.SEEN] == 5
 
 
 @pytest.mark.parametrize("saved", [None, "3", True, -2, 2.5, []])
@@ -103,6 +103,65 @@ def test_the_rays_never_flash_fast_enough_to_be_unsafe():
     """More than three flashes a second can trigger a photosensitive seizure."""
     page = Path(rare.__file__).parents[1] / "ankimon_mobile_web" / "rare.js"
     code = page.read_text(encoding="utf-8")
-    rays = int(re.search(r"const RAYS = (\d+);", code)[1])
-    turns_per_ms = float(re.search(r"const spin = time \* ([\d.]+);", code)[1])
-    assert rays * turns_per_ms * 1000 < 3
+    speeds = re.findall(r"const (?:MORE_)?RAYS_PER_SECOND = ([\d.]+);", code)
+    assert len(speeds) == 2 and all(float(speed) < 3 for speed in speeds)
+    # Anything that moves the light makes its stripes flash.
+    style = page.with_name("mobile.css").read_text(encoding="utf-8")
+    shaken = re.findall(r"([^{}]+)\{[^{}]*animation: quake", style)
+    assert [selector.split("*/")[-1].strip() for selector in shaken] == [
+        ".rare-burst .battle-side"
+    ]
+
+
+def test_each_entrance_takes_the_next_way_to_blow_the_page_apart():
+    folder = Path(rare.__file__).parents[1] / "ankimon_mobile_web"
+    code = (folder / "wreck.js").read_text(encoding="utf-8")
+    assert "const WAYS = [Glass, Shockwave, Pixels];" in code
+    page = (folder / "mobile.html").read_text(encoding="utf-8")
+    order = ["wreck-glass", "wreck-shock", "wreck-pixels", "wreck", "rare", "mobile"]
+    places = [page.index(f'<script src="{name}.js') for name in order]
+    assert places == sorted(places)
+    for name in order[:3]:
+        assert "return {charge, blast, clear};" in (folder / f"{name}.js").read_text(
+            encoding="utf-8"
+        )
+
+
+@pytest.mark.parametrize(
+    "wild,blast",
+    [
+        (_wild("Legendary"), "less"),
+        (_wild("Normal", shiny=True), "less"),
+        (_wild("Legendary", shiny=True), "max"),
+        (_wild("Paradox, Legendary", shiny=True), "max"),
+        (_wild("Mythical", id=719), "max"),
+        (_wild("Mega", id=10075), "max"),
+    ],
+)
+def test_diancie_and_shiny_legendaries_hit_hardest(wild, blast):
+    settings = _Settings()
+    assert rare.entrance_effects(wild, settings) == {
+        "blast": blast,
+        "turn": 0,
+        "more_lines": False,
+    }
+    rare.set_effect(settings, "destructive", False)
+    rare.set_effect(settings, "more_lines", True)
+    rare.entrance_played(settings)
+    assert rare.entrance_effects(wild, settings) == {
+        "blast": "",
+        "turn": 1,
+        "more_lines": True,
+    }
+
+
+def test_effects_ignore_broken_saved_values_and_unknown_names():
+    settings = _Settings(
+        {"mobile.entrances_destructive": "no", "mobile.entrances_more_lines": 1}
+    )
+    assert rare.effect_choices(settings) == [
+        {"effect": "destructive", "on": True},
+        {"effect": "more_lines", "on": False},
+    ]
+    with pytest.raises(ValueError):
+        rare.set_effect(settings, "everything", True)
