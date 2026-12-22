@@ -222,6 +222,15 @@
 		return animationFiles.get(name);
 	}
 
+	// It has had its turn once it plays for an install.
+	function playAnimation(state) {
+		const { name, section, play, played } = animation;
+		play(state);
+		if (state.phase !== 'installing' || played) return;
+		animation.played = true;
+		bridge.animationPlayed(name, (next) => { updateData.animations[section] = next; });
+	}
+
 	function animate(state) {
 		const section = ANIMATED[state.view];
 		if (animation && animation.section !== section) {
@@ -237,16 +246,11 @@
 				if (animation !== mine || !sheet) return;
 				sheet.disabled = false;
 				Object.assign(mine, { sheet, play: window.updateAnimations[name] });
-				mine.play(JSON.parse(animatedState));
+				playAnimation(JSON.parse(animatedState));
 			});
 			return;
 		}
-		if (!animation) return;
-		animation.play?.(state);
-		if (state.phase === 'installing' && !animation.played) {
-			animation.played = true;
-			bridge.animationPlayed(name, (next) => { updateData.animations[section] = next; });
-		}
+		if (animation?.play) playAnimation(state);
 	}
 
 	function animateSection(view, task, asked) {
