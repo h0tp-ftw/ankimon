@@ -92,7 +92,22 @@
             <div class="content-scroll">
                 <div id="app">
                     <div id="history-empty" class="history-empty-state hidden"><h3>No battles yet</h3></div>
-                    <div id="history-list" class="history-list hidden"></div>
+                    <table id="history-table" class="px-table hidden">
+                        <thead>
+                            <tr>
+                                <th scope="col">Result</th>
+                                <th scope="col">Your Pokémon</th>
+                                <th scope="col" class="number level">Level</th>
+                                <th scope="col">Wild Pokémon</th>
+                                <th scope="col" class="number level">Level</th>
+                                <th scope="col" class="number">XP</th>
+                                <th scope="col" class="number trainer-xp">Trainer XP</th>
+                                <th scope="col" class="number">Cash</th>
+                                <th scope="col" class="number">Date</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-list"></tbody>
+                    </table>
                 </div>
             </div>
 

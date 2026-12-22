@@ -197,6 +197,9 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
         assert _contrast(PIXEL_LIGHT[f"--text-{text}"], background) >= 4.5, text
     for name in ("value", "value-hover", "danger"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 4.5, name
+    for shade in ("band", "table-head"):
+        for text in ("text-main", "text-muted", "text-bright", "value", "danger"):
+            assert _contrast(PIXEL_LIGHT[f"--{text}"], PIXEL_LIGHT[f"--{shade}"]) >= 4.5
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5

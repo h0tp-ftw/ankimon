@@ -93,14 +93,14 @@
             <div class="content-scroll">
                 <div id="app">
                     <!-- What was last applied, or why rewards are paused -->
-                    <section id="mobile-handoff" role="status" hidden>
+                    <section id="mobile-handoff" class="px-notch" role="status" hidden>
+                        <h3 id="handoff-heading"></h3>
                         <div>
-                            <h3 id="handoff-heading" class="px-heading"></h3>
                             <strong id="handoff-title"></strong>
                             <p id="handoff-detail"></p>
                         </div>
                         <button id="compare-mobile" class="px-button" type="button" hidden>Compare saves</button>
-                        <button id="undo-mobile" class="px-button" type="button" hidden>Undo</button>
+                        <button id="undo-mobile" class="px-button" type="button" data-help="" data-icon="quick-claw" hidden>Undo</button>
                     </section>
 
                     <section id="state-empty" class="state-container">
@@ -114,11 +114,7 @@
                     <section id="state-pending" class="state-container">
                         <div class="pending-layout">
                             <div>
-                                <h3 class="px-heading">Waiting</h3>
-                                <div class="px-row" data-help="Reviews from your phone or AnkiWeb that haven't been battled yet." data-icon="quick-ball">
-                                    <span class="px-name" tabindex="-1">Reviews to battle</span>
-                                    <span id="pending-count" class="value">0</span>
-                                </div>
+                                <h3 class="px-section" data-help="Reviews from your phone or AnkiWeb that haven't been battled yet." data-icon="quick-ball">Waiting <span id="pending-count"></span></h3>
                                 <dl class="grades">
                                     <div><dt>Again</dt><dd id="ease-again">0</dd></div>
                                     <div><dt>Hard</dt><dd id="ease-hard">0</dd></div>
@@ -127,10 +123,16 @@
                                 </dl>
 
                                 <div id="estimates">
-                                    <h3 class="px-heading">Estimated rewards <span id="estimates-note"></span></h3>
+                                    <h3 class="px-section">Estimated rewards <span id="estimates-note"></span></h3>
                                     <div class="px-row" data-help="Wild Pokémon these reviews should meet." data-icon="poke-ball">
                                         <span class="px-name" tabindex="-1">Encounters</span>
                                         <span id="est-encounters" class="value"></span>
+                                    </div>
+                                    <div class="px-row" data-help="Pokémon you should catch if you auto-resolve now." data-icon="ultra-ball">
+                                        <span class="px-name" tabindex="-1">Catches</span>
+                                        <button id="show-catches" class="px-button" type="button" onclick="showCatches()"
+                                                data-help="See which Pokémon you should catch." data-icon="ultra-ball">View</button>
+                                        <span id="est-catches" class="value"></span>
                                     </div>
                                     <div class="px-row" data-help="XP your team should earn if you auto-resolve now." data-icon="rare-candy">
                                         <span class="px-name" tabindex="-1">Pokémon XP</span>
@@ -140,25 +142,13 @@
                                         <span class="px-name" tabindex="-1">Cash</span>
                                         <span id="est-cash" class="value"></span>
                                     </div>
-                                    <div class="px-row" id="auto-battle-row" data-help="" data-icon="metronome">
-                                        <span class="px-name" tabindex="-1">Auto-Battle</span>
-                                        <span id="auto-battle-status" class="value"></span>
-                                    </div>
-                                    <div class="px-row" data-help="When on, the rare tiers you picked are always caught.|Pick them in Settings, under Wild Pokémon." data-icon="star-piece">
-                                        <span class="px-name" tabindex="-1">Always catch rare</span>
-                                        <span id="rare-catch-status" class="value"></span>
-                                    </div>
+                                    <p id="auto-battle-row" class="note" data-help="" data-icon="metronome">Auto-Battle: <span id="auto-battle-status"></span>. Always catch rare: <span id="rare-catch-status"></span>. <span id="estimate-scope"></span></p>
                                 </div>
                             </div>
 
                             <div>
-                                <h3 class="px-heading">Battle team</h3>
+                                <h3 class="px-section">Battle team</h3>
                                 <div id="team-grid" class="team-grid"></div>
-                                <div id="caught-list-container">
-                                    <h3 class="px-heading">Likely catches <span id="est-catches" class="value"></span></h3>
-                                    <div id="caught-list" class="caught-list"></div>
-                                    <p id="truncation-note" class="note" hidden></p>
-                                </div>
                             </div>
                         </div>
                     </section>
@@ -188,7 +178,7 @@
                                 </div>
                             </div>
                         </div>
-                        <h3 id="attacker-heading" class="px-heading">Choose an attacker</h3>
+                        <h3 id="attacker-heading" class="px-section">Choose an attacker</h3>
                         <div id="replay-team-selector" class="replay-team-selector" role="group" aria-labelledby="attacker-heading"></div>
                     </section>
                 </div>
@@ -236,6 +226,15 @@
         </div>
     </dialog>
 
+    <dialog id="catches-modal" class="modal-overlay" aria-labelledby="catches-title">
+        <div class="px-box modal">
+            <h3 id="catches-title">Likely catches</h3>
+            <p id="truncation-note" class="note"></p>
+            <div id="caught-list" class="caught-list" tabindex="0"></div>
+            <div class="modal-foot"><button class="px-button primary" onclick="byId('catches-modal').close()" autofocus>Done</button></div>
+        </div>
+    </dialog>
+
     <dialog id="summary-modal" class="modal-overlay" aria-labelledby="summary-title">
         <div class="px-box modal">
             <h3 id="summary-title">Auto-resolve results</h3>
@@ -246,7 +245,7 @@
                 <p class="px-row"><span>Trainer XP</span><span id="modal-summary-trainer-xp" class="value"></span></p>
                 <p class="px-row"><span>Cash</span><span id="modal-summary-cash" class="value"></span></p>
             </div>
-            <h4 class="px-heading">Caught Pokémon <span id="modal-summary-catches" class="value"></span></h4>
+            <h4 class="px-section">Caught Pokémon <span id="modal-summary-catches" class="value"></span></h4>
             <div id="modal-summary-caught-list" class="caught-list" tabindex="0"></div>
             <div class="modal-foot"><button class="px-button primary" onclick="closeSummaryModal()" autofocus>Done</button></div>
         </div>

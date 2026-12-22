@@ -37,7 +37,8 @@ box. The frame then folds for small windows by itself.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading.
+   lines. Group them with space and a heading. Only a table shades its rows, so
+   that the eye can follow them across.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
@@ -50,6 +51,11 @@ box. The frame then folds for small windows by itself.
    the next choice or goes to the field.
 7. **Fill only small things with blue.** Tiles, the current section and used
    keys get a filled highlight. Full-width rows get the cursor alone.
+8. **Make read-only look read-only.** Blue text is something the player can
+   change or press. Write results, counts and estimates in `--text-bright`, and
+   don't put the mouse cursor's gold arrow on them.
+9. **Fit the page.** Nothing should scroll for a few pixels. Move a long list
+   behind a button before you squeeze the rows, and hide the scroll bar.
 
 ## Colors
 
@@ -60,7 +66,7 @@ none of these has the right meaning.
 | --- | --- |
 | `--bg-dark`, `--bg-side`, `--bg-card`, `--bg-darker` | Page, sidebar, raised parts, inside of fields |
 | `--text-bright`, `--text-main`, `--text-muted`, `--text-off` | Names, body text, captions, anything switched off |
-| `--value` | Current values, headings and links |
+| `--value` | Values the player can change, small headings and links |
 | `--accent-blue` | On, selected, and the one main button |
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
 | `--cursor` | The cursor and keyboard focus |
@@ -97,6 +103,8 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-section` | Title with a line, over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge |
+| `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |

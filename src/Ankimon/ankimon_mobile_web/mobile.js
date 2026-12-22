@@ -179,8 +179,9 @@ function renderHandoff(status) {
         const dismissed = action.kind === 'dismiss';
         heading = dismissed ? 'Dismissed' : 'Already applied';
         title = `${dismissed ? 'Dismissed' : 'Resolved'} ${count(action.reviews, 'mobile review')}`;
-        detail = dismissed ? 'No rewards were given. Undo puts these reviews back.'
-            : 'The rewards are in your game. Undo works while they are unchanged.';
+        detail = dismissed ? 'No rewards were given.' : 'The rewards are in your game.';
+        undo.dataset.help = dismissed ? 'Put these reviews back in the queue.'
+            : 'Take these rewards back and put the reviews in the queue again.|This works while the rewards are unchanged.';
         if (status.paired) detail += ' Sync before switching computers.';
         let asking = false;
         undo.onclick = () => {
@@ -301,7 +302,7 @@ function showState(name, data) {
 }
 
 function fillPending(data) {
-    byId('pending-count').textContent = Number(data.pending_count).toLocaleString();
+    byId('pending-count').textContent = count(data.pending_count, 'review');
     const grades = data.ease_breakdown || {};
     ['again', 'hard', 'good', 'easy'].forEach((name, i) => {
         byId(`ease-${name}`).textContent = Number(grades[i + 1] || 0).toLocaleString();
@@ -327,15 +328,18 @@ function renderEstimates(estimates) {
     show('est-catches', Number(catches || 0).toLocaleString());
     show('est-cash', gain(cash, '¥'));
 
-    byId('caught-list').replaceChildren(...(
-        ready ? caughtRows(caught, 'None with your current settings.')
-            : estimates ? [make('p', 'note', 'Your reviews are still waiting.')] : []
-    ));
-    const note = byId('truncation-note');
-    note.hidden = !(ready && estimates.is_truncated);
-    if (!note.hidden) {
-        note.textContent = `From the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}. The totals include a guess for the rest.`;
-    }
+    // The list opens in a pop-up. It covers the first 100 reviews.
+    byId('show-catches').hidden = !(ready && caught.length);
+    byId('caught-list').replaceChildren(ready ? caughtTable(caught, '') : '');
+    const partial = ready && estimates.is_truncated;
+    byId('estimate-scope').textContent = partial ? `Past the first ${estimates.simulated_reviews} reviews, this is a guess.` : '';
+    byId('truncation-note').textContent = partial
+        ? `This list covers the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}.`
+        : 'These Pokémon are not caught yet. Results may differ.';
+}
+
+function showCatches() {
+    Menu.show(byId('catches-modal'), () => byId('catches-modal').close());
 }
 
 function make(tag, className, text) {
@@ -345,16 +349,26 @@ function make(tag, className, text) {
     return element;
 }
 
-function caughtRows(caught, none) {
-    if (!caught.length) return [make('p', 'note', none)];
-    return caught.map(pokemon => {
-        const row = make('div', 'caught-pokemon-item');
-        const name = row.appendChild(make('span', 'caught-pokemon-name'));
-        setPokemonName(name, pokemon.name, pokemon.shiny);
-        const tier = pokemon.tier && pokemon.tier !== 'Normal' ? pokemon.tier : '';
-        row.append(make('small', 'tier', tier), make('small', '', `Lv.${pokemon.level}`));
-        return row;
+// A table of catches. Results also list the CP.
+function caughtTable(caught, none, showCp) {
+    if (!caught.length) return make('p', 'note', none);
+    const table = make('table', 'px-table');
+    const row = (parent, tag, cells) => {
+        const line = parent.insertRow();
+        cells.forEach(([className, text]) => line.appendChild(make(tag, className, text)));
+        return line;
+    };
+    row(table.createTHead(), 'th', [['', 'Pokémon'], ['', 'Tier'], ['number', 'Level'], ...(showCp ? [['number', 'CP']] : [])]);
+    const body = table.createTBody();
+    caught.forEach(pokemon => {
+        const tier = pokemon.tier && pokemon.tier !== 'Normal' ? pokemon.tier : '–';
+        const line = row(body, 'td', [
+            ['name'], [tier === '–' ? 'none' : '', tier], ['number', pokemon.level],
+            ...(showCp ? [['number', Number(pokemon.cp || 10).toLocaleString()]] : []),
+        ]);
+        setPokemonName(line.cells[0], pokemon.name, pokemon.shiny);
     });
+    return table;
 }
 
 // Fall back from the animated sprite to the still one, then to the placeholder.
@@ -548,9 +562,7 @@ function showSummaryModal(result) {
     byId('modal-summary-catches').textContent = Number(result.catches || 0).toLocaleString();
     byId('modal-summary-cash').textContent = gain(result.cash_gained, '¥');
     byId('modal-summary-trainer-xp').textContent = gain(result.trainer_xp_gained);
-    const rows = caughtRows(result.caught_list || [], 'No Pokémon caught.');
-    (result.caught_list || []).forEach((pokemon, i) => rows[i].append(make('small', '', `CP ${pokemon.cp || 10}`)));
-    byId('modal-summary-caught-list').replaceChildren(...rows);
+    byId('modal-summary-caught-list').replaceChildren(caughtTable(result.caught_list || [], 'No Pokémon caught.', true));
     Menu.show(byId('summary-modal'), closeSummaryModal);
 }
 

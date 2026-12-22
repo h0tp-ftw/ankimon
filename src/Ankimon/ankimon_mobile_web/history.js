@@ -73,23 +73,20 @@ function makeElement(tag, className, text) {
     return element;
 }
 
-function appendText(element, text) {
-    element.appendChild(document.createTextNode(String(text)));
-}
-
 function renderHistory(historyList) {
     const emptyEl = document.getElementById('history-empty');
     const listEl = document.getElementById('history-list');
+    const tableEl = document.getElementById('history-table');
 
     const entries = Array.isArray(historyList) ? historyList : [];
     if (entries.length === 0) {
         if (emptyEl) emptyEl.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        if (tableEl) tableEl.classList.add('hidden');
         return;
     }
     
     if (emptyEl) emptyEl.classList.add('hidden');
-    if (listEl) listEl.classList.remove('hidden');
+    if (tableEl) tableEl.classList.remove('hidden');
     
     listEl.replaceChildren();
 
@@ -102,46 +99,38 @@ function renderHistory(historyList) {
         const outcomeMeta = outcome ? OUTCOME_META[outcome] : null;
         const companion = (entry.companion_shiny ? '✨ ' : '') + (entry.companion_name || 'Companion');
         const enemy = (entry.enemy_shiny ? '✨ ' : '') + (entry.enemy_name || '???');
-        const item = makeElement('div', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
+        const companionLevel = finiteNumber(entry.companion_level, 5);
+        const enemyLevel = finiteNumber(entry.enemy_level, 5);
         const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
-        item.dataset.help = [
-            // One pass, so a name that contains a placeholder is left alone.
-            story.replace(/\{us\}|\{them\}/g, name => (name === '{us}' ? companion : enemy)).replaceAll('|', '/'),
-            formatDate(entry.timestamp),
-        ].join('|');
+        // One pass, so a name that contains a placeholder is left alone.
+        const sentence = story.replace(/\{us\}|\{them\}/g, name => (name === '{us}'
+            ? `${companion} (Lv.${companionLevel})` : `${enemy} (Lv.${enemyLevel})`));
+        const rewards = [[entry.xp_gained, ' XP'], [entry.trainer_xp_gained, ' Trainer XP'], [entry.cash_gained, '¥']]
+            .map(([rawValue, unit]) => [positiveNumber(rawValue), unit]);
+        const earned = rewards.filter(([value]) => value).map(([value, unit]) => `+${value.toLocaleString()}${unit}`).join(', ');
+        const detail = `${earned || 'No rewards'}. ${formatDate(entry.timestamp)}`;
 
-        item.appendChild(makeElement(
-            'span', `outcome-badge ${outcomeMeta ? outcomeMeta[0] : ''}`.trim(), outcomeMeta ? outcomeMeta[1] : '–'
-        ));
+        const item = makeElement('tr', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
+        item.dataset.help = [sentence, detail].map(text => text.replaceAll('|', '/')).join('|');
+        const cell = (className, text) => item.appendChild(makeElement('td', className, text));
 
-        const details = makeElement('span', 'history-item-details px-name');
-        details.tabIndex = -1;
-        details.appendChild(makeElement('strong', '', companion));
-        details.appendChild(makeElement('small', '', ` Lv.${finiteNumber(entry.companion_level, 5)}`));
-        appendText(details, ' vs. ');
-        details.appendChild(makeElement('strong', '', enemy));
-        details.appendChild(makeElement('small', '', ` Lv.${finiteNumber(entry.enemy_level, 5)}`));
-        item.appendChild(details);
-
-        const rewardValues = [
-            [entry.xp_gained, 'reward-xp', ' XP'],
-            [entry.trainer_xp_gained, 'reward-txp', ' Trainer XP'],
-            [entry.cash_gained, 'reward-cash', '¥'],
-        ];
-        const rewards = makeElement('div', 'history-item-rewards');
-        rewardValues.forEach(([rawValue, rewardClass, suffix]) => {
-            const value = positiveNumber(rawValue);
-            if (!value) return;
-            if (rewards.childNodes.length) appendText(rewards, ' ');
-            rewards.appendChild(makeElement(
-                'span',
-                `reward-val ${rewardClass}`,
-                `+${value.toLocaleString()}${suffix}`
-            ));
+        const badge = makeElement(
+            'span', `outcome-badge ${outcomeMeta ? outcomeMeta[0] : ''} px-name`, outcomeMeta ? outcomeMeta[1] : '–'
+        );
+        badge.tabIndex = -1;
+        badge.role = 'group';
+        badge.ariaLabel = `${sentence} ${detail}`;
+        cell('', undefined).appendChild(badge);
+        cell('name', companion);
+        cell('number level', companionLevel);
+        cell('name', enemy);
+        cell('number level', enemyLevel);
+        rewards.forEach(([value, unit], i) => {
+            const amount = `+${value.toLocaleString()}${unit === '¥' ? unit : ''}`;
+            cell(`number${i === 1 ? ' trainer-xp' : ''}${value ? '' : ' none'}`, value ? amount : '–');
         });
-        if (!rewards.childNodes.length) appendText(rewards, 'No rewards');
-        item.appendChild(rewards);
-        item.appendChild(makeElement('span', 'history-item-time', formatTime(entry.timestamp)));
+        const [day, time] = formatTime(entry.timestamp);
+        cell('number date', day).appendChild(makeElement('span', 'time', time));
 
         listEl.appendChild(item);
     });
@@ -172,27 +161,12 @@ function formatDate(timestamp) {
     return date.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
 }
 
+// The same short form in every row, so that the column can be read down.
 function formatTime(timestamp) {
-    if (!timestamp) return '';
-    try {
-        // Timestamps arrive as epoch-ms numbers (or numeric strings after a
-        // JSON round-trip); coerce and guard so an invalid value renders as
-        // blank instead of "Invalid Date" — matches formatTime in mobile.js.
-        const ts = Number(timestamp);
-        if (isNaN(ts) || ts <= 0) return '';
-        const date = new Date(ts);
-        const now = new Date();
-        
-        const diffMs = now - date;
-        const diffMins = Math.floor(diffMs / (1000 * 60));
-        const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-        
-        if (diffMins < 1) return 'Just now';
-        if (diffMins < 60) return `${diffMins}m ago`;
-        if (diffHours < 24) return `${diffHours}h ago`;
-        
-        return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch (e) {
-        return '';
-    }
+    const date = new Date(Number(timestamp));
+    if (!(Number(timestamp) > 0) || isNaN(date)) return ['', ''];
+    return [
+        date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+    ];
 }

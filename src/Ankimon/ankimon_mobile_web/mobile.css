@@ -4,32 +4,59 @@
 /* Tiles hang out by their padding, so that names line up with headings. */
 :root { --tile-pad: 10px; }
 
+/* Two sections need a smaller sidebar than the eight in Settings. The title and
+   the section names share one left edge. */
+:root { --sidebar-width: 196px; }
+.sidebar { padding: 0 12px; }
+.sidebar .nav-trigger { gap: 9px; padding-inline: 9px; }
+.nav-trigger .app-logo { width: 20px; height: 26px; }
+.nav-trigger h1 { font-size: 1.15rem; }
+.sidebar .nav-menu { right: auto; width: 262px; }
+.sidebar-nav { padding-top: 0; }
+.sidebar-nav .px-nav { gap: 9px; min-height: 34px; margin-bottom: 2px; padding: 6px 10px; font-size: 0.94rem; }
+.sidebar-nav .px-nav img { width: 20px; height: 20px; }
+
 #app { width: var(--page-width); margin-inline: auto; padding: 12px 0; }
 .top-bar .page-title { flex: 1; }
 .top-bar .px-button { flex: none; min-width: 118px; }
 .state-container { display: none; }
 .state-container.active { display: block; }
-.px-heading { margin: 0 0 3px; }
-.px-heading span, .note { font-weight: 400; color: var(--text-muted); }
-.px-heading span { margin-left: 8px; }
-.px-heading .value { margin-left: 6px; color: var(--text-bright); }
+.px-section { margin-bottom: 10px; }
+#pending-count { font-size: 1.1rem; font-weight: 700; color: var(--text-bright); }
 .note { font-size: 0.88rem; line-height: 1.45; }
-.value { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--value); }
+/* Read-only, so not in the blue of things that can be changed. */
+.value { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--text-bright); }
 small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 
-/* What was applied last, or why rewards are paused */
+/* Scrolling works as usual, without a bar. */
+.content-scroll, .caught-list { scrollbar-width: none; }
+:is(.content-scroll, .caught-list)::-webkit-scrollbar { display: none; }
+
+/* What was applied last, or why rewards are paused: a label and its panel */
 #mobile-handoff:not([hidden]) {
+    --step: 3px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    margin-bottom: 30px;
+    background: var(--band, #131a23);
+}
+#mobile-handoff h3 {
+    align-self: stretch;
     display: flex;
     align-items: center;
-    gap: 14px;
-    margin-bottom: 18px;
+    padding: 0 20px;
+    background: var(--table-head, #1b2532);
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--text-bright);
 }
-#mobile-handoff div { flex: 1; min-width: 0; }
+#mobile-handoff div { padding: 12px 20px; }
+#mobile-handoff .px-button { margin-right: 14px; }
 #mobile-handoff strong { font-weight: 600; color: var(--text-bright); }
 #mobile-handoff p { font-size: 0.94rem; line-height: 1.45; color: var(--text-muted); }
-#mobile-handoff .px-button { flex: none; }
 .in-replay :is(#mobile-handoff, #sync-btn), body:not(.in-replay) #replay-battle-counter,
-.on-hold :is(#estimates, #caught-list-container) { display: none; }
+.on-hold #estimates { display: none; }
 
 /* Nothing waiting, or no battles yet */
 #state-empty.active, .history-empty-state:not(.hidden) {
@@ -40,7 +67,7 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     min-height: 44vh;
     color: var(--text-muted);
 }
-#app h3:not(.px-heading) { font-size: 1.06rem; font-weight: 500; }
+:is(#state-empty, #history-empty) h3 { font-size: 1.06rem; font-weight: 500; }
 .pokeball-icon { width: 96px; height: 96px; }
 .ankimon-sprites-hidden .pokeball-icon { display: none; }
 
@@ -49,32 +76,36 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 18px clamp(40px, 6vw, 72px);
+    gap: 24px clamp(40px, 5vw, 60px);
 }
-.pending-layout .px-row { min-height: 42px; padding: 4px 0; }
+.pending-layout .px-row { justify-content: flex-start; gap: 14px; min-height: 46px; padding: 5px 0; }
+#show-catches { min-height: 30px; padding: 4px 12px; font-size: 0.85rem; }
+#show-catches[hidden] { display: none; }
+#estimates .note { margin-top: 8px; }
 .pending-layout .px-name { flex: none; }
-.grades { display: grid; grid-template-columns: repeat(4, 1fr); margin: 2px 0 20px; }
+.grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 32px; text-align: center; }
+.grades div { padding: 9px 4px 11px; background: var(--band, #131a23); box-shadow: inset 0 2px var(--line); }
 .grades dt { font-size: 0.85rem; color: var(--text-muted); }
 .grades dd { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 
-.team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 calc(-1 * var(--tile-pad)) 20px; }
+.team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; margin: 0 calc(-1 * var(--tile-pad)); }
 .team-card {
     display: grid;
-    grid-template: "sprite sprite" 60px "name name" auto "line switch" auto / 1fr auto;
+    grid-template: "sprite sprite" 72px "name name" auto "line switch" auto / 1fr auto;
     align-items: center;
-    gap: 3px 6px;
-    padding: 7px var(--tile-pad) 9px;
+    gap: 5px 6px;
+    padding: 10px var(--tile-pad) 12px;
     text-align: left;
 }
 .team-card::before { grid-area: switch; }
-.team-sprite { grid-area: sprite; justify-self: center; max-width: 100%; height: 56px; object-fit: contain; image-rendering: pixelated; }
+.team-sprite { grid-area: sprite; justify-self: center; max-width: 100%; height: 66px; object-fit: contain; image-rendering: pixelated; }
 .team-name { grid-area: name; }
 .team-line { grid-area: line; }
 .team-card[aria-pressed="false"] .team-sprite { opacity: 0.45; }
 .team-card.team-card:disabled { cursor: default; background: none; }
 .team-card.team-card:disabled .team-name { color: var(--text-disabled, #8c9bad); }
 .team-card:disabled::before, .team-card:disabled .team-sprite { opacity: 0.45; }
-:is(.team-name, .replay-member-name, .caught-pokemon-name, .battle-plate strong) {
+:is(.team-name, .replay-member-name, .battle-plate strong) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -83,14 +114,13 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 .team-name, .replay-member-name { font-size: 0.94rem; font-weight: 500; }
 .team-card[aria-pressed="true"] .team-name { color: var(--text-bright); }
 
-.caught-pokemon-item { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; color: var(--text-bright); }
-.caught-pokemon-name { flex: 1; font-size: 0.94rem; }
-.caught-pokemon-item .tier { color: var(--value); }
+.name { overflow: hidden; max-width: 0; width: 60%; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-bright); }
+.none { color: var(--text-muted); }
 
 /* Replay: the wild Pokémon stands at the top right, yours at the bottom left. */
 .in-replay #app { height: 100%; }
 #state-replay.active { display: flex; flex-direction: column; height: 100%; }
-#replay-battle-counter { font-variant-numeric: tabular-nums; color: var(--value); font-weight: 600; }
+#replay-battle-counter { font-variant-numeric: tabular-nums; color: var(--text-bright); font-weight: 600; }
 .battle-scene {
     --step: 4px;
     flex: 1;
@@ -204,38 +234,37 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .modal h3 { font-size: 1.15rem; font-weight: 600; color: var(--text-bright); }
 .modal p { white-space: pre-line; overflow-wrap: anywhere; }
 .modal .px-row { min-height: 34px; padding: 2px 0; }
-.modal .px-heading { margin-top: 4px; }
+.modal .px-section { margin: 4px 0 0; }
+.modal .px-table { font-size: 0.88rem; }
+.modal .px-table tbody tr:nth-child(even) { background: var(--bg-dark); }
+.modal .px-table :is(th, td) { padding-block: 5px; }
 .modal .caught-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; scrollbar-width: thin; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
 .modal-foot .px-button { min-width: 92px; }
 
-/* Battle History */
-.history-item {
-    display: grid;
-    grid-template-columns: 82px minmax(0, 1fr) auto 128px;
-    gap: 2px 14px;
-    min-height: 44px;
-    padding: 6px 0;
-    scroll-margin-block: 6px;
-}
-.outcome-badge { font-size: 0.94rem; font-weight: 600; color: var(--text-muted); }
+/* Battle History. The shading hangs out by a cell's padding, so that the first
+   column lines up with the title. */
+#history-table { width: calc(100% + 20px); margin-inline: -10px; }
+#history-table thead { position: sticky; top: 0; z-index: 1; }
+#history-table .name { width: 22%; }
+#history-table tbody tr:hover { background: var(--table-head, #1b2532); }
+#history-table .number { color: var(--text-bright); white-space: nowrap; }
+#history-table td:is(.level, .none, .date) { color: var(--text-muted); }
+#history-table td.level { padding-right: 24px; }
+#history-table th.level { padding-right: 18px; }
+#history-table .time { display: inline-block; min-width: 5em; }
+.outcome-badge { min-height: 0; font-weight: 600; color: var(--text-main); }
 .badge-caught { color: var(--value); }
 .badge-lost { color: var(--danger); }
-.history-item-details { display: block; min-height: 0; font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
-.current .history-item-details { font-weight: 400; color: var(--text-muted); }
-.history-item-details strong { font-weight: 500; color: var(--text-bright); }
-.history-item-rewards { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; font-size: 0.88rem; color: var(--text-muted); }
-.reward-val { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--value); }
-.reward-txp { color: var(--text-main); }
-.history-item-time { font-size: 0.88rem; white-space: nowrap; text-align: right; color: var(--text-muted); }
-/* The cursor hangs in the gutter, before the outcome. */
-.current .history-item-details::before { left: -116px; top: 4px; }
+.outcome-badge.px-name { scroll-margin-block: 50px 10px; }  /* Clear of the headings */
+.current .outcome-badge.px-name { font-weight: 600; }
+.current .outcome-badge.px-name::before { left: -21px; }
 
 @media (max-height: 755px) {
     #app { padding-block: 8px; }
-    .pending-layout .px-row { min-height: 38px; }
-    .grades { margin-bottom: 14px; }
-    .team-grid { margin-bottom: 14px; }
+    #mobile-handoff:not([hidden]) { margin-bottom: 24px; }
+    .pending-layout .px-row { min-height: 42px; }
+    .grades { margin: 12px 0 24px; }
     .battle-menu { margin-block: 6px 17px; }
     .command .px-name { min-height: 30px; }
     #commands > div { min-height: 90px; }
@@ -245,6 +274,16 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .battle-menu { margin-block: 5px 12px; }
     .command .px-name { min-height: 27px; }
     #commands > div { min-height: 81px; }
+    #app { padding-block: 5px; }
+    #mobile-handoff:not([hidden]) { margin-bottom: 10px; }
+    #mobile-handoff div { padding-block: 5px; }
+    .px-section { margin-bottom: 6px; padding-bottom: 4px; }
+    .pending-layout .px-row { min-height: 32px; padding-block: 1px; }
+    .grades { margin: 6px 0 10px; }
+    .grades div { padding-block: 5px 6px; }
+    .team-grid { row-gap: 2px; }
+    .team-card { grid-template-rows: 58px auto auto; padding-block: 5px 7px; }
+    .team-sprite { height: 54px; }
     .battle-scene { min-height: 160px; margin-bottom: 8px; }
     .replay-member-card { padding-block: 4px; }
 }
@@ -256,10 +295,13 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .replay-member-sprite { grid-row: auto; }
     .replay-member-name { max-width: 100%; font-size: 0.85rem; }
     #commands:not([hidden]) { width: 178px; }
-    .history-item { grid-template-columns: 74px minmax(0, 1fr) auto; }
-    .history-item-time { grid-area: 1 / 3; }
-    .history-item-rewards { grid-column: 2 / 4; justify-content: flex-start; }
-    .current .history-item-details::before { left: -108px; }
+    .px-table { font-size: 0.88rem; }
+    .px-table th { font-size: 0.8rem; }
+    #history-table :is(th, td) { padding-inline: 6px; }
+    #history-table { width: calc(100% + 12px); margin-inline: -6px; }
+    /* The dialogue box still gives the levels. */
+    #history-table .level { display: none; }
+    .current .outcome-badge.px-name::before { left: -17px; }
 }
 
 @media (max-width: 760px) {
@@ -293,12 +335,14 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .command .px-name { font-size: 0.94rem; }
     .battle-plate { padding: 9px 11px; width: 60%; }
     .replay-member-sprite { width: 34px; height: 34px; }
-    .history-item { grid-template-columns: minmax(0, 1fr) auto; }
-    .history-item-details, .history-item-rewards { grid-column: 1 / 3; }
-    .history-item-time { grid-area: 1 / 2; }
-    .history-item-details { order: 1; }
-    .history-item-rewards { order: 2; }
-    .current .history-item-details.px-name::before { left: -11px; }
+    /* The dialogue box still gives the time and Trainer XP. */
+    #history-table :is(.time, .trainer-xp) { display: none; }
+    #mobile-handoff:not([hidden]) { grid-template-columns: minmax(0, 1fr) auto; }
+    #mobile-handoff h3 { grid-column: 1 / 3; padding: 6px 14px; }
+    #mobile-handoff div { padding: 9px 14px; }
+    #history-table :is(th, td) { padding-inline: 4px; }
+    #history-table { width: calc(100% + 8px); margin-inline: -4px; }
+    .current .outcome-badge.px-name.px-name::before { left: -13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

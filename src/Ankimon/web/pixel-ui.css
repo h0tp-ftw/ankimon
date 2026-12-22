@@ -104,6 +104,8 @@
     --key-used-shade: #a9c8ec;
     --key-hot: #bcd7f7;
     --scrim: rgba(31, 35, 40, 0.5);
+    --band: #eaeef2;
+    --table-head: #d9e1ea;
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d9485f' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23323c47' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%232f7ad1' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%230757ba' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23c98a3a' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
@@ -319,6 +321,44 @@
     background: var(--edited);
 }
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
+
+/* Section: the title over a block of values. Its size, color and line set it
+   apart from the rows. A note such as "Not added yet" goes to the right edge. */
+.px-section {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
+}
+.px-section > :last-child { margin-left: auto; font-size: 0.88rem; font-weight: 500; color: var(--text-muted); }
+
+/* Table: records to compare across columns. Only a table shades its rows. Put
+   `number` on number cells and their headings. */
+.px-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.94rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    text-align: left;
+}
+.px-table th {
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--line);
+    background: var(--table-head, #1b2532);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+.px-table td { padding: 9px 10px; }
+.px-table tbody tr:nth-child(even) { background: var(--band, #131a23); }
+.px-table .number { text-align: right; }
+.px-table .px-row { display: table-row; }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
 .current .px-name::before, .px-nav:focus-visible::before {

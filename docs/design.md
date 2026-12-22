@@ -47,6 +47,8 @@ Catch, Defeat and Pause & Save during a replay.
 
 - Show the review counts that Python sends. One battle can use several rounds of
   reviews, so the page can't work out how many are left.
+- Everything fits at 1180 × 720 without scrolling. Likely catches open in a
+  pop-up from **View**, however long the list is.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
   pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.
