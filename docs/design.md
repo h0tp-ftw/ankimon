@@ -1,7 +1,14 @@
 # Ankimon UI design
 
 Start with the [pixel UI design system](design-system.md). Every new interface
-uses it. This page covers the window icon and the details of single screens.
+uses it. This page covers the window title and icon, and the details of single
+screens.
+
+## Window title
+
+The main window and the battle window are always titled **Ankimon**, because
+they already show which screen is open. Other windows can say what they are for,
+such as **Pokémon PC** or **Ankimon Update Available**.
 
 ## Window icon
 

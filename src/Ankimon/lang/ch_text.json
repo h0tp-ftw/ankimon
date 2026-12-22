@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "野生的 {enemy_pokemon_name} 出现了！",
   "received_an_item": "你获得了道具：{item_name}",
   "received_a_badge": "你获得了徽章",
-  "catch_or_free": "你想要释放还是捕捉野生的 {enemy_pokemon_name}？",
   "choose_nickname": "选择昵称",
   "enemy_attack_announcement": "{pokemon_name} 使用了 {attack_name}！",
   "player_attack_announcement": "{pokemon_name} 使用了 {attack_name}！",

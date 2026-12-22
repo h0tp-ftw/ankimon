@@ -2296,35 +2296,27 @@ class AnkimonItemsWeb(QDialog):
                 self._retire_backup_confirmation()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
-                title = "Ankimon — Items"
                 target_view = self.webview_items
                 path = self.addon_dir / "ankimon_items_web" / "shop.html"
             elif screen == SCREEN_ANKIDEX:
-                title = "Ankimon — Ankidex"
                 target_view = self.webview_ankidex
                 path = self.addon_dir / "ankidex" / "ankidex.html"
             elif screen == SCREEN_SETTINGS:
-                title = "Ankimon — Settings"
                 target_view = self.webview_settings
                 path = self.addon_dir / "ankimon_items_web" / "settings.html"
             elif screen == SCREEN_PROFILE:
-                title = "Ankimon — Profile"
                 target_view = self.webview_profile
                 path = self.addon_dir / "ankimon_profile_web" / "profile.html"
             elif screen == SCREEN_TEAM:
-                title = "Ankimon — Team"
                 target_view = self.webview_team
                 path = self.addon_dir / "ankimon_profile_web" / "team.html"
             elif screen == SCREEN_MOBILE:
-                title = "Ankimon — Mobile Battles"
                 target_view = self.webview_mobile
                 path = self.addon_dir / "ankimon_mobile_web" / "mobile.html"
             elif screen == SCREEN_HISTORY:
-                title = "Ankimon — Mobile History"
                 target_view = self.webview_history
                 path = self.addon_dir / "ankimon_mobile_web" / "history.html"
             elif screen == SCREEN_BACKUP:
-                title = "Ankimon — Backup Manager"
                 target_view = self.webview_backup
                 path = (
                     self.addon_dir
@@ -2333,7 +2325,6 @@ class AnkimonItemsWeb(QDialog):
                     / "backup_manager.html"
                 )
             elif screen == SCREEN_UPDATE:
-                title = "Ankimon — Update Manager"
                 target_view = self.webview_update
                 path = (
                     self.addon_dir
@@ -2344,7 +2335,6 @@ class AnkimonItemsWeb(QDialog):
             else:
                 return
 
-            self.setWindowTitle(title)
             self.stack.setCurrentWidget(target_view)
 
             if screen not in self.loaded_screens:

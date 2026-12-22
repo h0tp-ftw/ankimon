@@ -134,6 +134,7 @@ def main() -> int:
     def open_screen(screen):
         window.load_screen(screen)
         assert _wait_until(lambda: screen in window.ready_screens), screen
+        assert window.windowTitle() == "Ankimon", (screen, window.windowTitle())
         wait(
             lambda: js("document.body.classList.contains('shell-mode')"),
             "the menu was not wired",
