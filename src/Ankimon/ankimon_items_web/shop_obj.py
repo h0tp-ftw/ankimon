@@ -620,7 +620,7 @@ class MobileBridge(QObject):
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
                     main_sprite_format,
-                    main_pokemon.iv,
+                    main_pokemon,
                     wait=True,
                 )
             # Trigger async estimates calculation if there are pending reviews
@@ -1219,7 +1219,7 @@ class MobileBridge(QObject):
                             gender,
                             pkmn.name,
                             sprite_format,
-                            pkmn.iv,
+                            pkmn,
                             wait=True,
                         )
                         is_inactive = ind_id in inactive

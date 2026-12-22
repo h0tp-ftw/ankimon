@@ -4,11 +4,11 @@ from threading import Lock
 
 from ..services import services
 from ..resources import pkmnimgfolder
+from .encryption_constant import encryption_constant
 from .spinda import (
     SPINDA_ID,
     SPOT_MAP_PATH,
     is_painted,
-    personality_from_ivs,
     write_spotted_sprite,
 )
 
@@ -159,7 +159,7 @@ def forget_painted(target):
         _PATH_VALIDITY_CACHE.pop(target, None)
 
 
-def _spotted_spinda_path(path, ivs, wait=False):
+def _spotted_spinda_path(path, individual, wait=False):
     """The sprite with this individual's spots in place of the plain ``path``.
 
     Returns ``path`` itself for anything but Spinda's front sprites, and when
@@ -174,12 +174,12 @@ def _spotted_spinda_path(path, ivs, wait=False):
             break
     else:
         return path
-    personality = personality_from_ivs(ivs)
-    if personality is None:
+    constant = encryption_constant(individual)
+    if constant is None:
         return path
 
     folder = path.rpartition("/")[0]
-    target = f"{folder}/spinda/{personality:08x}.{kind}"
+    target = f"{folder}/spinda/{constant:08x}.{kind}"
     with _PATH_VALIDITY_CACHE_LOCK:
         cached_path = _PATH_VALIDITY_CACHE.get(target)
     if cached_path:
@@ -190,11 +190,11 @@ def _spotted_spinda_path(path, ivs, wait=False):
             return target
         from .spinda_sprites import request_gif
 
-        request_gif(path, target, personality, shiny, wait)
+        request_gif(path, target, constant, shiny, wait)
         # Painted by now on a worker thread, or with ``wait``.
         with _PATH_VALIDITY_CACHE_LOCK:
             return _PATH_VALIDITY_CACHE.get(target) or path
-    if write_spotted_sprite(path, target, personality, shiny):
+    if write_spotted_sprite(path, target, constant, shiny):
         remember_painted(target, target)
         return target
     services.logger.log("warning", f"Could not paint Spinda's spots: {target}")
@@ -210,18 +210,19 @@ def get_sprite_path(
     shiny: bool,
     gender: str,
     pokemon_name: str = None,
-    ivs: dict = None,
+    individual=None,
     wait: bool = False,
 ):
     """Return the path to the sprite of the Pokémon with robust fallbacks.
 
-    Pass ``ivs`` whenever the sprite stands for one individual rather than its
-    species: they decide where a Spinda's spots go. Pass ``wait`` in a view that
+    Pass the Pokémon (object or record) as ``individual`` whenever the sprite
+    stands for one rather than for its species: its IVs, gender and nature
+    decide where a Spinda's spots go. Pass ``wait`` in a view that
     is not drawn again once a Spinda's animation is painted; it takes about a
     tenth of a second, once. See ``_resolve_sprite_path`` for the rest.
     """
     path = _resolve_sprite_path(side, sprite_type, id, shiny, gender, pokemon_name)
-    return _spotted_spinda_path(path, ivs, wait) if ivs else path
+    return path if individual is None else _spotted_spinda_path(path, individual, wait)
 
 
 def _resolve_sprite_path(
@@ -337,7 +338,7 @@ def get_relative_sprite_path(
     gender: str = "N",
     pokemon_name: str = None,
     sprite_type: str = "png",
-    ivs: dict = None,
+    individual=None,
     wait: bool = False,
 ) -> str:
     """Return a sprite path relative to the web root (../user_files/sprites/...)."""
@@ -350,7 +351,7 @@ def get_relative_sprite_path(
                 bool(shiny),
                 gender,
                 pokemon_name,
-                ivs,
+                individual,
                 wait,
             )
         )

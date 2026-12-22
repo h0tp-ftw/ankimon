@@ -899,7 +899,7 @@ class PokemonObject:
             self.shiny,
             self.gender,
             pokemon_name=self.name,
-            ivs=self.iv,
+            individual=self,
         )
 
     def to_engine_format(self):

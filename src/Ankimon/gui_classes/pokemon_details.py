@@ -186,7 +186,7 @@ def PokemonCollectionDetailsSplit(
             shiny,
             gender,
             name,
-            iv,
+            {"iv": iv, "gender": gender, "nature": nature},
         )
 
         if not show_sprites:

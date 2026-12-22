@@ -22,7 +22,8 @@ def main():
     d = Driver(settings_overrides={"battle.automatic_battle": 0})
     # Imported after the Driver: it puts src/ on the path.
     from Ankimon import background_ops
-    from Ankimon.functions.spinda import SPINDA_ID, personality_from_ivs
+    from Ankimon.functions.encryption_constant import encryption_constant
+    from Ankimon.functions.spinda import SPINDA_ID
     from Ankimon.resources import pkmnimgfolder
 
     # There is no Anki to run background work here, so run it at once.
@@ -30,10 +31,12 @@ def main():
 
     def meet(hp_iv):
         ivs = {"hp": hp_iv, "atk": 1, "def": 2, "spa": 3, "spd": 4, "spe": 5}
-        d.set_enemy({"species": "Spinda", "level": 5, "ivs": ivs})
+        # Not the defaults: the cleanup must read these from the save too.
+        traits = {"gender": "F", "nature": "Hardy"}
+        d.set_enemy({"species": "Spinda", "level": 5, "ivs": ivs, **traits})
         enemy = d.services.enemy_pokemon
         assert enemy.id == SPINDA_ID, enemy.id
-        name = f"{personality_from_ivs(enemy.iv):08x}"
+        name = f"{encryption_constant(enemy):08x}"
         files = [
             pkmnimgfolder / "front_default_gif" / "spinda" / f"{name}.gif",
             pkmnimgfolder / "front_default" / "spinda" / f"{name}.png",

@@ -321,7 +321,7 @@ def details(qapp, tmp_path):
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     sf = types.ModuleType("Ankimon.functions.sprite_functions")
-    sf.get_sprite_path = lambda side, fmt, pid, shiny, gender, name=None, ivs=None: (
+    sf.get_sprite_path = lambda side, fmt, pid, shiny, gender, name=None, individual=None: (
         tmp_path / "missing.png"
     )
     sys.modules["Ankimon.functions.sprite_functions"] = sf

@@ -1,8 +1,8 @@
 """Spinda's face spots: every individual gets its own pattern, as in the games.
 
-A 32-bit personality value holds four bytes, one per spot. The low nibble of a
-byte moves its spot 0-15 pixels right and the high nibble 0-15 pixels down; the
-face's outline and features are never painted over. Same scheme as the painter at
+The encryption constant (see ``encryption_constant.py``) holds four bytes, one
+per spot. The low nibble of a byte moves its spot 0-15 pixels right and the high
+nibble 0-15 pixels down; the face's outline and features are never painted over. Same scheme as the painter at
 https://wokann.github.io/Tool/Spinda_Painter/, but with the spot shapes and
 positions of Pokémon Platinum, whose Spinda head our static sprite shares.
 
@@ -13,7 +13,6 @@ sprite's head it shows, so the same spots can replace that pattern in every fram
 and keep their pattern.
 """
 
-import hashlib
 import os
 import struct
 import threading
@@ -21,8 +20,6 @@ import threading
 from ..resources import addon_dir
 
 SPINDA_ID = 327
-
-_STATS = ("hp", "atk", "def", "spa", "spd", "spe")
 
 # Each spot: (top row, ((first x, last x) of every row)), with both offsets at 8.
 _SPOTS = (
@@ -87,37 +84,11 @@ _GIF_SHINY_SPOT = {
 }
 
 
-def personality_from_ivs(ivs):
-    """The 32-bit value that places an individual's spots, or None without IVs.
-
-    Derived from the IVs because they alone stay with a Pokémon for life: a
-    catch or a trade gives it a new ``individual_id``, but the wild Spinda, the
-    caught one and the traded one must look the same. Needs nothing saved, so
-    Spinda caught before this existed have a pattern too.
-
-    Nothing may therefore rewrite a caught Pokémon's IVs. If Bottle Caps are
-    added, do as the games do: keep the original IVs, record which stats were
-    trained, and treat those as 31 only when calculating stats.
-    """
-    if not isinstance(ivs, dict) or not ivs:
-        return None
-    values = []
-    for stat in _STATS:
-        # Same defaults and bounds as PokemonObject, so that a saved record and
-        # the object loaded from it agree.
-        try:
-            values.append(max(0, min(31, int(ivs.get(stat, 15)))))
-        except (TypeError, ValueError, OverflowError):
-            values.append(15)
-    # Hashed, so that similar IVs do not give similar faces.
-    return int.from_bytes(hashlib.sha256(bytes(values)).digest()[:4], "little")
-
-
-def spot_pixels(personality):
+def spot_pixels(constant):
     """Sprite pixels the four spots cover; only the fur among them is painted."""
     pixels = set()
     for index, (top, rows) in enumerate(_SPOTS):
-        offsets = (personality >> (8 * index)) & 0xFF
+        offsets = (constant >> (8 * index)) & 0xFF
         dx, dy = (offsets & 0xF) - 8, (offsets >> 4) - 8
         for y, (first, last) in enumerate(rows, top + dy):
             for x in range(first + dx, last + dx + 1):
@@ -155,7 +126,7 @@ def _replace_file(target, write):
             pass
 
 
-def write_spotted_sprite(source, target, personality, shiny):
+def write_spotted_sprite(source, target, constant, shiny):
     """Paint ``source`` into ``target``. False if that is not possible.
 
     An existing ``target`` is kept unless ``source`` was updated since.
@@ -173,7 +144,7 @@ def write_spotted_sprite(source, target, personality, shiny):
         return False
     image = image.convertToFormat(QImage.Format.Format_ARGB32)
     colors = _SHINY_COLORS if shiny else _NORMAL_COLORS
-    for x, y in spot_pixels(personality):
+    for x, y in spot_pixels(constant):
         if image.valid(x, y):
             spot = colors.get(image.pixel(x, y))
             if spot is not None:
@@ -182,7 +153,7 @@ def write_spotted_sprite(source, target, personality, shiny):
     return _replace_file(target, lambda path: image.save(path, "PNG"))
 
 
-def write_spotted_gif(source, target, personality, shiny):
+def write_spotted_gif(source, target, constant, shiny):
     """Paint the animation ``source`` into ``target``. False if not possible.
 
     Takes a few tenths of a second: call it on a background thread.
@@ -203,7 +174,7 @@ def write_spotted_gif(source, target, personality, shiny):
         if shiny
         else (_GIF_NORMAL_FUR, _GIF_NORMAL_SPOT)
     )
-    covered = _covered_map_values(personality)
+    covered = _covered_map_values(constant)
     for index, frame in enumerate(frames):
         # The shiny animation is the same one, started a frame later.
         cell = spot_map[index + 1 if shiny else index]
@@ -225,11 +196,11 @@ def write_spotted_gif(source, target, personality, shiny):
     return _replace_file(target, write)
 
 
-def _covered_map_values(personality):
+def _covered_map_values(constant):
     """Every (green << 8 | red) of the spot map that the four spots cover."""
     values = set()
     for index, (top, rows) in enumerate(_SPOTS):
-        offsets = (personality >> (8 * index)) & 0xFF
+        offsets = (constant >> (8 * index)) & 0xFF
         left = min(first for first, _ in rows)
         right = max(last for _, last in rows)
         # An ellipse as large as the static spot: the animation is drawn larger,

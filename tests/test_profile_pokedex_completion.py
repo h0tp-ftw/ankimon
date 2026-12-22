@@ -218,9 +218,9 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
     assert grid() == {**before, secret: True}
 
 
-def test_spinda_stubs_carry_the_individuals_ivs(profile_env, monkeypatch):
-    """Every profile query must hand Spinda's IVs to the sprite lookup, which
-    places the spots by them. Checks the column positions of each query too."""
+def test_spinda_stubs_carry_what_places_the_spots(profile_env, monkeypatch):
+    """Every profile query must hand Spinda's IVs, gender and nature to the
+    sprite lookup, which places the spots by them. Checks the column positions of each query too."""
     db = profile_env.db
     settings_obj = MagicMock()
     settings_obj.get.side_effect = lambda key, default=None: default
@@ -238,13 +238,17 @@ def test_spinda_stubs_carry_the_individuals_ivs(profile_env, monkeypatch):
             "gender": "F",
             "friendship": 70,
             "iv": iv,
+            "nature": "Hardy",
         }
     )
     seen = []
     monkeypatch.setattr(
         profile_env.ProfileData,
         "_sprite_url",
-        lambda self, p: seen.append(p.get("iv")) or "spotted.png",
+        lambda self, p: (
+            seen.append((p.get("iv"), p.get("gender"), p.get("nature")))
+            or "spotted.png"
+        ),
     )
     pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
     pd.settings_obj = settings_obj
@@ -254,7 +258,7 @@ def test_spinda_stubs_carry_the_individuals_ivs(profile_env, monkeypatch):
     assert pd._friendship_stub()["fr"] == 70
     assert pd._recent_catches()[0]["sprite"] == "spotted.png"
     assert pd.get_roster_data()["choices"][0]["sprite"] == "spotted.png"
-    assert seen == [iv] * 4
+    assert seen == [(iv, "F", "Hardy")] * 4
 
 
 @pytest.mark.parametrize(

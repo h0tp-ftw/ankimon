@@ -45,6 +45,7 @@ from ..pyobj.evolution_window import EvoWindow
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
 from ..functions.item_usage import BAG_ONLY_ITEMS, is_unavailable_in_picker
+from ..functions.spinda import SPINDA_ID
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -1564,7 +1565,7 @@ class PokemonPC(QDialog):
                         is_shiny,
                         pokemon["gender"],
                         pokemon.get("name"),
-                        pokemon.get("iv"),
+                        pokemon,
                     )
                 else:
                     # TEXT MODE: Show species name and level
@@ -2196,6 +2197,10 @@ class PokemonPC(QDialog):
                     else [],
                     "pokemon_defeated": int(row["pokemon_defeated"] or 0),
                 }
+                if row["id"] == SPINDA_ID:
+                    # Its spots depend on these.
+                    p["iv"] = json.loads(row["iv_json"]) if row["iv_json"] else None
+                    p["nature"] = row["nature"]
 
                 # Pre-calculate sums/stats for sorting if needed
                 if use_python_sort:

@@ -151,7 +151,7 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
                 shiny=shiny,
                 gender=gender,
                 pokemon_name=pokemon_name,
-                ivs=challenge_pokemon.get("iv"),
+                individual=challenge_pokemon,
                 wait=True,
             )
 
@@ -1917,7 +1917,7 @@ class PokemonTrade:
                 shiny=getattr(self, "shiny", False),
                 gender=self.gender,
                 pokemon_name=self.name,
-                ivs=self.iv,
+                individual=self,
                 wait=True,
             )
 
@@ -2259,9 +2259,13 @@ class PokemonTrade:
                     shiny=other_shiny,
                     gender=other_gender,
                     pokemon_name=other_name,
-                    ivs=dict(
-                        zip(("hp", "atk", "def", "spa", "spd", "spe"), parts[10:16])
-                    ),
+                    individual={
+                        "iv": dict(
+                            zip(("hp", "atk", "def", "spa", "spd", "spe"), parts[10:16])
+                        ),
+                        "gender": other_gender,
+                        "nature": self.nature_from_id(int(parts[16])),
+                    },
                     wait=True,
                 )
 

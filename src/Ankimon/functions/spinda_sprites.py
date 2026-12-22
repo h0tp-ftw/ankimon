@@ -12,7 +12,8 @@ from threading import Lock, current_thread, main_thread
 
 from ..resources import pkmnimgfolder
 from ..services import services
-from .spinda import SPINDA_ID, personality_from_ivs, write_spotted_gif
+from .encryption_constant import encryption_constant
+from .spinda import SPINDA_ID, write_spotted_gif
 
 _FOLDERS = (
     "front_default",
@@ -55,7 +56,7 @@ def _submit(job, on_done=None):
         return False
 
 
-def request_gif(source, target, personality, shiny, wait=False):
+def request_gif(source, target, constant, shiny, wait=False):
     """Paint ``target`` in the background, then show it where it was wanted.
 
     With ``wait`` it is painted before this returns, for views that
@@ -72,7 +73,7 @@ def request_gif(source, target, personality, shiny, wait=False):
 
         painted = False
         try:
-            painted = write_spotted_gif(source, target, personality, shiny)
+            painted = write_spotted_gif(source, target, constant, shiny)
         finally:
             if not painted:
                 services.logger.log("warning", f"Could not animate Spinda: {target}")
@@ -85,7 +86,7 @@ def request_gif(source, target, personality, shiny, wait=False):
             paint()
         except Exception as e:
             services.logger.log("error", f"Spinda sprite job failed: {e}")
-    elif not _submit(paint, lambda _future: _show_painted(personality)):
+    elif not _submit(paint, lambda _future: _show_painted(constant)):
         _requested.discard(target)
 
 
@@ -93,13 +94,13 @@ def _is_spinda(pokemon):
     return pokemon is not None and getattr(pokemon, "id", None) == SPINDA_ID
 
 
-def _show_painted(personality):
+def _show_painted(constant):
     """Repaint what may still show the plain animation. GUI thread only."""
     try:
         from aqt import mw
 
         if mw.state == "review" and any(
-            _is_spinda(pokemon) and personality_from_ivs(pokemon.iv) == personality
+            _is_spinda(pokemon) and encryption_constant(pokemon) == constant
             for pokemon in (services.enemy_pokemon, services.main_pokemon)
         ):
             services.reviewer.invalidate_hud_cache()
@@ -115,27 +116,29 @@ def _show_painted(personality):
         services.logger.log("error", f"Could not show Spinda's spots: {e}")
 
 
-def _needed_personalities(db):
+def _needed_constants(db):
     """Patterns to keep. Raises if the caught Spinda cannot be read."""
     from .encounter_persistence import ENCOUNTER_KEY
 
     needed = set()
-    for (raw,) in db.execute(
-        "SELECT json_extract(data, '$.iv') FROM captured_pokemon WHERE pokedex_id = ?",
+    for ivs, gender, nature in db.execute(
+        "SELECT json_extract(data, '$.iv'), json_extract(data, '$.gender'), "
+        "json_extract(data, '$.nature') FROM captured_pokemon WHERE pokedex_id = ?",
         (SPINDA_ID,),
     ).fetchall():
         try:
-            needed.add(personality_from_ivs(json.loads(raw)))
+            ivs = json.loads(ivs)
         except (TypeError, ValueError):
-            pass  # No IVs: it is shown without a pattern of its own.
+            continue  # No IVs: it is shown without a pattern of its own.
+        needed.add(encryption_constant({"iv": ivs, "gender": gender, "nature": nature}))
 
     for pokemon in (services.enemy_pokemon, services.main_pokemon):
         if _is_spinda(pokemon):
-            needed.add(personality_from_ivs(pokemon.iv))
+            needed.add(encryption_constant(pokemon))
     # At startup, the wild Pokemon may not have been restored yet.
     saved = db.get_user_data(ENCOUNTER_KEY, None)
     if isinstance(saved, dict) and saved.get("id") == SPINDA_ID:
-        needed.add(personality_from_ivs(saved.get("iv")))
+        needed.add(encryption_constant(saved))
     return needed
 
 
@@ -157,9 +160,9 @@ def delete_unneeded_sprites():
     if not painted or services.db is None:
         return
 
-    needed = _needed_personalities(services.db)
-    for path, personality in painted:
-        if personality in needed:
+    needed = _needed_constants(services.db)
+    for path, constant in painted:
+        if constant in needed:
             continue
         try:
             os.unlink(path)

@@ -422,8 +422,8 @@ class ProfileData:
 
     def _row_to_stub(self, row):
         """Base {n, sprite} render stub from a captured_pokemon row whose first
-        five columns are pokedex_id, name, shiny, gender, iv (or None if the row is
-        empty). Shared by the favorite/highest/friendship stubs so the p-dict
+        six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
+        the row is empty). Shared by the favorite/highest/friendship stubs so the p-dict
         build and sprite resolution live in one place with fixed column
         positions (no per-query index drift)."""
         if not row or not row[1]:
@@ -434,6 +434,7 @@ class ProfileData:
             "shiny": bool(row[2]),
             "gender": row[3],
             "iv": _parse_iv(row[4]),
+            "nature": row[5],
         }
         return {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
 
@@ -442,7 +443,7 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv') "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
                 "FROM captured_pokemon WHERE is_main = 1 LIMIT 1"
             ).fetchone()
         except Exception:
@@ -454,7 +455,7 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), level "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), level "
                 "FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
             ).fetchone()
         except Exception:
@@ -462,7 +463,7 @@ class ProfileData:
         stub = self._row_to_stub(row)
         if stub is None:
             return None
-        stub["l"] = int(row[5]) if row[5] is not None else 0
+        stub["l"] = int(row[6]) if row[6] is not None else 0
         return stub
 
     def _friendship_stub(self):
@@ -471,7 +472,8 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
-                "json_extract(data, '$.iv'), json_extract(data, '$.friendship') AS fr "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
+                "json_extract(data, '$.friendship') AS fr "
                 "FROM captured_pokemon WHERE name IS NOT NULL "
                 "ORDER BY fr DESC LIMIT 1"
             ).fetchone()
@@ -481,7 +483,7 @@ class ProfileData:
         if stub is None:
             return None
         try:
-            fr_val = int(row[5]) if row[5] is not None else 0
+            fr_val = int(row[6]) if row[6] is not None else 0
         except (ValueError, TypeError):
             fr_val = 0
         stub["fr"] = fr_val
@@ -617,7 +619,7 @@ class ProfileData:
                     (p.get("gender") or "N"),
                     p.get("name"),
                     kind,
-                    p.get("iv"),
+                    p,
                 )
 
             if p.get("id") == SPINDA_ID and (
@@ -642,7 +644,8 @@ class ProfileData:
                 """
                 SELECT individual_id, name, level, pokedex_id, shiny,
                        json_extract(data, '$.gender') AS gender,
-                       json_extract(data, '$.iv') AS iv
+                       json_extract(data, '$.iv') AS iv,
+                       json_extract(data, '$.nature') AS nature
                 FROM captured_pokemon
                 ORDER BY json_extract(data, '$.captured_date') DESC, rowid DESC
                 LIMIT 6
@@ -664,6 +667,7 @@ class ProfileData:
                 "shiny": bool(row[4]),
                 "gender": row[5],
                 "iv": _parse_iv(row[6]),
+                "nature": row[7],
             }
             stub = {
                 "id": row[0],
@@ -765,7 +769,11 @@ class ProfileData:
                 SELECT individual_id, name, level, pokedex_id, shiny,
                        json_extract(data, '$.cp') AS cp,
                        CASE WHEN pokedex_id = 327
-                            THEN json_extract(data, '$.iv') END AS spinda_iv
+                            THEN json_extract(data, '$.iv') END AS spinda_iv,
+                       CASE WHEN pokedex_id = 327
+                            THEN json_extract(data, '$.gender') END AS spinda_gender,
+                       CASE WHEN pokedex_id = 327
+                            THEN json_extract(data, '$.nature') END AS spinda_nature
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -816,8 +824,9 @@ class ProfileData:
                         "id": pid,
                         "name": name,
                         "shiny": shiny,
-                        "gender": None,
+                        "gender": row[7],
                         "iv": _parse_iv(row[6]),
+                        "nature": row[8],
                     }
                 )
                 if sprite:

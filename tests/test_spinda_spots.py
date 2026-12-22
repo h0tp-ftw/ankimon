@@ -6,6 +6,7 @@ import pytest
 
 from Ankimon.functions import spinda
 from Ankimon.functions import sprite_functions as sf
+from Ankimon.functions.encryption_constant import encryption_constant
 from Ankimon.services import services
 from conftest import isolated_modules
 
@@ -13,7 +14,8 @@ FUR, FUR_SHADE = 0xFFE6D5A4, 0xFFCDA473
 SPOT, SPOT_SHADE = 0xFFEE524A, 0xFFBD4A31
 OUTLINE = 0xFF101010
 IVS = {"hp": 19, "atk": 16, "def": 21, "spa": 17, "spd": 3, "spe": 29}
-OTHER_IVS = {**IVS, "spe": 28}
+MINE = {"iv": IVS, "gender": "F", "nature": "Hardy"}
+OTHER = {**MINE, "iv": {**IVS, "spe": 28}}
 
 
 class FakeLogger:
@@ -55,8 +57,8 @@ def sprites(monkeypatch, tmp_path, QImage):
     sf._clear_sprite_cache()
 
 
-def _path(ivs, side="front", kind="png", id=327, shiny=False):
-    return sf.get_sprite_path(side, kind, id, shiny, "M", "spinda", ivs)
+def _path(pokemon, side="front", kind="png", id=327, shiny=False):
+    return sf.get_sprite_path(side, kind, id, shiny, "M", "spinda", pokemon)
 
 
 def test_each_nibble_moves_its_own_spot():
@@ -80,26 +82,13 @@ def test_spots_never_reach_the_body():
     assert max(y for _, y in lowest) == spinda._CHIN_ROW + spinda._SPRITE_OFFSET[1]
 
 
-def test_personality_is_stable_and_tolerates_bad_records():
-    value = spinda.personality_from_ivs(IVS)
-    assert value == spinda.personality_from_ivs({k: str(v) for k, v in IVS.items()})
-    assert value != spinda.personality_from_ivs(OTHER_IVS)
-    assert 0 <= value <= 0xFFFFFFFF
-    # Unusable stats count as 15, as PokemonObject loads them.
-    assert spinda.personality_from_ivs(
-        {"hp": None, "atk": "x"}
-    ) == spinda.personality_from_ivs(dict.fromkeys(IVS, 15))
-    for nothing in (None, {}, [], "31"):
-        assert spinda.personality_from_ivs(nothing) is None
-
-
 @pytest.mark.parametrize(
     "shiny,spot,shade",
     [(False, SPOT, SPOT_SHADE), (True, 0xFFA4CD10, 0xFF7B9C00)],
 )
 def test_only_fur_under_a_spot_is_repainted(QImage, shiny, spot, shade):
-    image = QImage(_path(IVS, shiny=shiny))
-    covered = spinda.spot_pixels(spinda.personality_from_ivs(IVS))
+    image = QImage(_path(MINE, shiny=shiny))
+    covered = spinda.spot_pixels(encryption_constant(MINE))
     seen = set()
     for x in range(96):
         for y in range(96):
@@ -112,11 +101,11 @@ def test_only_fur_under_a_spot_is_repainted(QImage, shiny, spot, shade):
 
 
 def test_individuals_get_their_own_sprite(sprites):
-    mine = _path(IVS)
-    assert mine == _path(IVS)
-    assert mine != _path(OTHER_IVS)
+    mine = _path(MINE)
+    assert mine == _path(MINE)
+    assert mine != _path(OTHER)
     assert os.path.dirname(mine) == f"{sprites}/front_default/spinda"
-    relative = sf.get_relative_sprite_path(327, False, "M", "spinda", ivs=IVS)
+    relative = sf.get_relative_sprite_path(327, False, "M", "spinda", individual=MINE)
     assert relative == "../user_files/sprites/front_default/spinda/" + (
         os.path.basename(mine)
     )
@@ -125,24 +114,24 @@ def test_individuals_get_their_own_sprite(sprites):
 
 def test_other_sprites_are_untouched(sprites):
     assert _path(None) == f"{sprites}/front_default/327.png"
-    assert _path(IVS, id=25) == f"{sprites}/front_default/25.png"
-    assert _path(IVS, side="back") == f"{sprites}/back_default/327.png"
-    assert _path(IVS, side="back", kind="gif") == (
+    assert _path(MINE, id=25) == f"{sprites}/front_default/25.png"
+    assert _path(MINE, side="back") == f"{sprites}/back_default/327.png"
+    assert _path(MINE, side="back", kind="gif") == (
         f"{sprites}/back_default_gif/327.gif"
     )
     assert not list(sprites.rglob("spinda"))
 
 
 def test_warm_lookup_does_not_paint_again(monkeypatch):
-    path = _path(IVS)
+    path = _path(MINE)
     monkeypatch.setattr(
         sf, "write_spotted_sprite", lambda *a: pytest.fail("painted again")
     )
-    assert _path(IVS) == path
+    assert _path(MINE) == path
 
 
 def test_updated_sprite_is_painted_again(sprites, QImage):
-    path = _path(IVS)
+    path = _path(MINE)
     source = sprites / "front_default" / "327.png"
     image = QImage(96, 96, QImage.Format.Format_ARGB32)
     image.fill(OUTLINE)
@@ -151,7 +140,7 @@ def test_updated_sprite_is_painted_again(sprites, QImage):
     os.utime(source, (later, later))
     sf._clear_sprite_cache()  # As the sprite updater does.
 
-    assert _path(IVS) == path
+    assert _path(MINE) == path
     assert QImage(path).pixel(30, 30) == OUTLINE
 
 
@@ -159,12 +148,12 @@ def test_failure_falls_back_to_the_plain_sprite(monkeypatch, sprites):
     calls = []
     monkeypatch.setattr(sf, "write_spotted_sprite", lambda *a: calls.append(a) or False)
     plain = f"{sprites}/front_default/327.png"
-    assert _path(IVS) == plain
-    assert _path(IVS) == plain
+    assert _path(MINE) == plain
+    assert _path(MINE) == plain
     assert len(calls) == 1
 
 
 def test_unreadable_sprite_falls_back(sprites):
     source = sprites / "front_default" / "327.png"
     source.write_bytes(b"not a png")
-    assert _path(IVS) == str(source)
+    assert _path(MINE) == str(source)
