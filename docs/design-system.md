@@ -109,7 +109,7 @@ the example page to compare them.
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
-| `px-menu` | Menu panel over the dimmed page | Holds `px-nav` places. Move `current` with the mouse and the arrow keys |
+| `px-menu` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes and pop-ups. One per screen |

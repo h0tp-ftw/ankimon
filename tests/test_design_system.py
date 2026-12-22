@@ -47,6 +47,23 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
         assert not remote, f"{name} loads {remote}"
 
 
+def test_menu_and_dialogue_box_share_one_frame():
+    """The menu's frame only adds a gradient, so both keep one outline and color."""
+    outlines = {
+        name: [
+            (
+                re.search(r"fill='(%23\w{6})'", image)[1],
+                re.findall(r" d='([^']+)'", image),
+            )
+            for image in re.findall(rf"^    {name}: url\((.+)\);$", CSS, re.MULTILINE)
+        ]
+        for name in ("--frame", "--menu-frame")
+    }
+    assert len(outlines["--frame"]) == 2, "one frame for dark and one for light"
+    assert outlines["--frame"] == outlines["--menu-frame"]
+    assert ".px-box.px-box, .px-menu::after {" in CSS
+
+
 def test_shared_parts_hold_still_for_players_who_reduce_motion():
     allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
     moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)

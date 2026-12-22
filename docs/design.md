@@ -30,8 +30,9 @@ manage its lifetime and focus.
 The title in the top left of every web screen opens the menu of places. It is
 one shared control: `nav-switcher.js` holds the list and builds the menu, and
 `nav-switcher.css` lays it out with pixel UI parts. The places sit two
-across in a panel over the dimmed page, and line up under the title. Left and
-right visit every place, and up and down stay in the column. A page only holds the title:
+across under the title, in the same stepped frame as the dialogue box, over the
+dimmed page. Left and right visit every place, and up and down stay in the
+column. A page only holds the title:
 
 ```html
 <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">

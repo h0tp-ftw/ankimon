@@ -46,8 +46,10 @@
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
-    /* Pictures. Both snap to whole pixels. */
+    /* Pictures. They snap to whole pixels. The menu's frame is the large frame with
+       a gradient, drawn only where border-image stretches it. */
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
+    --menu-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='12' x2='0' y2='20'%3E%3Cstop stop-color='%23122a4d'/%3E%3Cstop offset='1' stop-color='%230b1a30'/%3E%3C/linearGradient%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='url(%23g)' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
 }
 
@@ -94,8 +96,6 @@
     --switch-off: #6b7787;
     --stepper-hover: #d5e3f3;
     --nav-current: #d9e8fa;
-    --menu-from: #ffffff;
-    --menu-to: #ecf3fc;
     --menu-dim: rgba(240, 246, 253, 0.72);
     --menu-current-from: #bcd9fa;
     --menu-current-to: #d3e6fc;
@@ -112,6 +112,7 @@
     --scrim: rgba(31, 35, 40, 0.5);
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
+    --menu-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='12' x2='0' y2='20'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23ecf3fc'/%3E%3C/linearGradient%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='url(%23g)' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d9485f' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23323c47' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%232f7ad1' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%230757ba' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23c98a3a' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
 }
 
@@ -157,7 +158,7 @@
 
 /* Large frame: the dialogue box, pop-ups and menus. The class is doubled to win
    over the older stylesheets that some screens load after this one. */
-.px-box.px-box {
+.px-box.px-box, .px-menu::after {
     border: 12px solid transparent;
     border-image: var(--frame) 12 fill;
     border-radius: 0;
@@ -369,17 +370,13 @@
 .px-nav:is(:focus-visible, .current) { outline: none; color: var(--text-active, white); }
 .px-nav:is(:focus-visible, .current)::before { left: 4px; width: 7px; height: 11px; }
 
-/* Menu: a panel from the top left corner of the window, over an evenly dimmed page.
-   The current place is the only thing in it with a fill. Both gradients stay
-   subtle: they give depth and never fade out. */
+/* Menu: a panel in the large frame, over an evenly dimmed page. The current place
+   is the only thing in it with a fill. Both gradients stay subtle: they give depth
+   and never fade out. */
+.px-menu { padding: 12px; }
 .px-menu::before, .px-menu::after { content: ""; position: fixed; inset: 0; z-index: -1; }
 .px-menu::before { background: var(--menu-dim, rgba(11, 25, 46, 0.72)); }
-.px-menu::after {
-    position: absolute;
-    inset: -90px 0 0 -48px;
-    background: linear-gradient(to bottom right, var(--menu-from, #122a4d), var(--menu-to, #0b1a30) 85%);
-    box-shadow: 2px 2px var(--line-soft, #26364b);
-}
+.px-menu::after { --frame: var(--menu-frame); position: absolute; }
 .px-menu .px-nav { box-shadow: none; }
 .px-menu .px-nav, .px-menu .px-nav:hover { background: none; }
 .px-menu .px-nav[aria-current="true"] { background: linear-gradient(to right, var(--menu-current-from, #1d4676), var(--menu-current-to, #17385f)); }

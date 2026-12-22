@@ -4,7 +4,7 @@ Sends real key presses and clicks to all nine screens of the web shell and
 checks that:
 
 * each screen shows the same title and the same eight places at 1180 x 720,
-  840 x 590 and 420 x 640, and none is cut off;
+  840 x 590 and 420 x 640, and neither they nor the menu's frame are cut off;
 * there is one cursor for the mouse and the keys. It starts on the current
   place and stays in view;
 * Escape, Tab, a click on the dimmed page and the current place close the menu
@@ -66,6 +66,7 @@ STATE = """
                 ? 'title' : places(':focus')[0] ?? null,
             places: places('*'),
             visible: items.filter(reachable).length,
+            framed: box(menu),
             cursor: places('.current'),
             here: places('[aria-current="true"]'),
             marks: [...document.querySelectorAll('#nav-switcher .px-alert:not([hidden])')]
@@ -79,6 +80,7 @@ def main() -> int:
     session = start_real_session(first_run=True, webengine=True, require_webengine=True)
     from PyQt6.QtCore import QPoint, Qt
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
 
     from Ankimon.singletons import get_items_window
 
@@ -103,6 +105,14 @@ def main() -> int:
             Qt.MouseButton.LeftButton,
             pos=QPoint(int(x), int(y)),
         )
+
+    def move_mouse(point):
+        # The starter window of a new profile can lie there and take the mouse.
+        for other in QApplication.topLevelWidgets():
+            if other is not window:
+                other.hide()
+        QApplication.processEvents()  # Hiding takes effect here.
+        QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
 
     def click_on(selector):
         click(
@@ -166,7 +176,7 @@ def main() -> int:
                 window.grab().save(str(directory / f"{name}-closed.png"))
             state = open_menu()
             assert state["places"] == PLACES, (screen, state)
-            assert state["visible"] == 8, (screen, state)
+            assert state["visible"] == 8 and state["framed"], (screen, state)
             assert state["cursor"] == state["here"] == [here], (screen, state)
             assert state["focus"] == here, (screen, state)
             if shots:
@@ -231,7 +241,7 @@ def main() -> int:
                 }})()
             """)
             )
-            QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
+            move_mouse(point)
             expect("the mouse moves the cursor", focus=place, cursor=[place])
         press(Qt.Key.Key_End)
 
@@ -245,7 +255,8 @@ def main() -> int:
         # Even a very short window has room for all of them.
         window.resize(420, 300)
         wait(lambda: js("innerHeight") == 300, "resize")
-        assert open_menu()["visible"] == 8, (screen, "cut off in a short window")
+        state = open_menu()
+        assert state["visible"] == 8 and state["framed"], (screen, "cut off", state)
         window.resize(*SIZES[0])
         wait(lambda: js("innerWidth") == SIZES[0][0], "resize back")
 
@@ -348,7 +359,7 @@ def main() -> int:
         })()
         """)
     )
-    QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
+    move_mouse(point)
     QTest.qWait(100)
     cursors = js("""
         [...document.querySelectorAll('#settings-content .px-name')]

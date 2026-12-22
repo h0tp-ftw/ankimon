@@ -35,8 +35,8 @@
 .nav-trigger[aria-expanded="true"] .px-alert { visibility: hidden; }  /* The place shows it now. */
 
 /* Page content goes up to z-index 100, and toasts and modals start at 500. With
-   no `left` and `top`, the panel starts under the title on every screen, and the
-   sprites of the first column line up with the title's. */
+   no `left` and `top`, the panel starts under the title on every screen, 8px from
+   the edge of the window. */
 .nav-menu {
     position: fixed;
     z-index: 200;
@@ -44,12 +44,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
     width: 568px;
-    max-width: calc(100vw - 8px);
-    margin: 4px 0 0 -11px;
-    padding: 4px 12px 14px 0;
+    max-width: calc(100vw - 16px);
+    margin: 4px 0 0 -8px;
 }
 .nav-menu.hidden { display: none; }
-.nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 8px 4px 20px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
+.nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 4px 4px 17px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
 .nav-menu-item.current::before { left: 4px; width: 9px; height: 14px; }
 .nav-menu-item img { flex: none; width: 30px; height: 30px; }
 
