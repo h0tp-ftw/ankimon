@@ -133,7 +133,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
-.px-stepper > *, .px-switch::before {
+.px-meter, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -260,6 +260,13 @@
 .px-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 20px; background: var(--text-bright); }
 .px-slider:focus-visible { outline: none; }
 .px-slider:focus-visible::-webkit-slider-thumb { background: var(--cursor); }
+
+/* Meter: progress that the player can't drag. Set --level as for the slider. */
+.px-meter {
+    height: 12px;
+    background: linear-gradient(to right, var(--accent-blue) var(--level), var(--bg-darker) 0) center/calc(100% - 8px) calc(100% - 8px) no-repeat var(--bg-darker);
+    box-shadow: inset 0 0 0 2px var(--line);
+}
 
 /* Row: a name on the left and its control on the right. It has no box or line.
    Add `current` for the cursor and `dirty` for an unsaved edit. */

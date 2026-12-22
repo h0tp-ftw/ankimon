@@ -1033,7 +1033,8 @@ class TestWindow(QWidget):
             with open(badges_list_path, "r", encoding="utf-8") as json_file:
                 badges = json.load(json_file)
 
-            message_box_text2 = f"{badges[str(badge_number)]}!"
+            # The pixel font has no "é".
+            message_box_text2 = f"{badges[str(badge_number)]}!".replace("é", "e")
 
             # Draw the text on top of the image
             # Adjust the font size as needed

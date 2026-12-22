@@ -12,6 +12,7 @@ rest of the Tier-1 suite. ProfileData reads state through the service seam
 """
 
 import sys
+import json
 import types
 import importlib.util
 from pathlib import Path
@@ -216,3 +217,51 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
     achievements = {}
     badges.receive_badge(secret, achievements)
     assert grid() == {**before, secret: True}
+
+
+def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
+    """Before the first catch the main Pokémon is a stand-in that asks for a restart.
+
+    The Profile used to show its name as the favorite Pokémon.
+    """
+    _load_module(
+        "Ankimon.functions.badges_functions",
+        _src / "Ankimon" / "functions" / "badges_functions.py",
+        monkeypatch,
+    )
+    settings = {"trainer.sprite": "ash"}
+    profile_env.services.db = profile_env.db
+    profile_env.services.settings = settings
+    card = types.SimpleNamespace(
+        refresh=lambda: None,
+        trainer_name="Ash",
+        favorite_pokemon="Please Restart Anki",
+        level=0,
+        xp=0,
+        total_xp=0,
+        cash=0,
+        league="Novice Trainer",
+        badges=[],
+        xp_for_next_level=lambda: 0,
+        highest_pokemon_level=lambda: 0,
+    )
+    data = profile_env.ProfileData(
+        _src / "Ankimon", card, settings, None
+    ).get_profile_data()
+
+    assert "Restart" not in str(data)
+    assert data["favorite"] is data["highest"] is data["friendship"] is None
+    assert data["team"] == data["recent"] == []
+    assert data["caught"] == data["dex_seen"] == data["shinies"] == 0
+
+
+def test_badge_names_are_tidy():
+    """The badge pop-up adds "!" and has room for about 30 characters."""
+    badges = json.loads(
+        (_src / "Ankimon" / "addon_files" / "badges.json").read_text(encoding="utf-8")
+    )
+    names = [name for name in badges.values() if name not in ("changed", "Add")]
+    assert len(names) == len(set(names)) == 21
+    for name in names:
+        assert len(name) <= 30 and not name.endswith("!"), name
+        assert "Pokemon" not in name, name

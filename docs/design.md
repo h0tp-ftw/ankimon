@@ -38,6 +38,32 @@ In **Training → XP and rewards**, compare
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
 
+## Profile
+
+[Profile](screenshots/profile/profile.png) keeps the trainer's sprite, name and
+level together and always in sight. Stats, team, recent catches and all badges
+share one page, which fits the default window without scrolling. When something
+doesn't fit, tabs appear: [Overview and Badges](screenshots/profile/medium.png)
+first, then [one section at a time](screenshots/profile/narrow.png) up to 760 px
+wide. `arrange()` measures the page to decide, so long names and new badges need
+no new breakpoints. See also
+[light mode](screenshots/profile/light.png), the
+[sprite chooser](screenshots/profile/sprite-chooser.png) and the page
+[without sprites](screenshots/profile/no-sprites.png).
+
+- `profile.html` holds the structure. `profile.js` fills in the elements marked
+  `data-part`, `data-stat` and `data-mon`, and only through DOM properties,
+  because names can come from an imported save.
+- Mark anything the arrow keys should reach with `data-stop`, and give it its
+  dialogue text with `describe()`.
+- A live update rebuilds a list only if it changed, so that it never takes the
+  cursor away or interrupts a rename.
+- Badge names live in `addon_files/badges.json`. Keep them under 30 characters,
+  because the badge pop-up draws them on a picture.
+
+`python -m harness.checks.probe_real_profile` checks renaming, the sprite chooser,
+live updates and the arrow keys in a real browser.
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in

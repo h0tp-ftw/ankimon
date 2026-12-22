@@ -96,16 +96,6 @@ def format_pokemon_name(raw):
     return format_lore_name(_species_name(s))
 
 
-def _format_with_level(s):
-    """Reformat a "name (Level N)" string, leaving the level suffix intact."""
-    if not s:
-        return s
-    m = re.match(r"^(.*?)(\s*\(Level\s*\d+\))\s*$", str(s), re.IGNORECASE)
-    if m:
-        return format_pokemon_name(m.group(1).strip()) + " " + m.group(2).strip()
-    return format_pokemon_name(s)
-
-
 # ------------------------------------------------------------------
 # Trainer-sprite descriptions for the sprite-picker modal. ~1400 sprites are
 # named like "acetrainerf-gen6xy"; this turns each into a pretty label
@@ -318,10 +308,9 @@ class ProfileData:
             except Exception:
                 return default
 
-        # Only fields profile.js actually renders are shipped. (trainer_id and a
-        # numeric badge count were computed here but never read by the renderer —
-        # it shows badge_grid instead — so they were dropped to keep the payload
-        # honest; re-add them here if/when the Profile rail surfaces them.)
+        # Only what profile.js shows. The favorite and the highest-level Pokémon
+        # come from the collection alone: before the first catch, trainer_card
+        # holds a placeholder that must not reach the page.
         data = {
             "name": getattr(tc, "trainer_name", "") or "Trainer",
             "sprite_url": (
@@ -332,12 +321,6 @@ class ProfileData:
             "total_xp": _safe(lambda: int(tc.total_xp), 0),
             "xp_for_next_level": _safe(lambda: int(tc.xp_for_next_level()), 0),
             "cash": _safe(lambda: int(tc.cash), 0),
-            "favorite_pokemon": _local_species_name(
-                getattr(tc, "favorite_pokemon", "") or "None", None
-            ),
-            "highest_level_pokemon": _format_with_level(
-                _safe(lambda: tc.get_highest_level_pokemon(), "None") or "None"
-            ),
             "favorite": self._favorite_stub(),
             "highest": self._highest_stub(),
             "friendship": self._friendship_stub(),

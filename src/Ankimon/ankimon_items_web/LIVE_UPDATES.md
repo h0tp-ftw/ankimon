@@ -82,9 +82,9 @@ actually looking at a live screen:
    `_live_refresh_pending`.
 3. **Deferred.** The refresh runs on the next event-loop turn, after the
    triggering gameplay logic has finished and its DB writes have committed.
-4. **Diffed DOM.** `renderRecent` skips the rebuild when the list is unchanged,
-   so stat-only refreshes (cash/XP) don't churn the grid or interrupt the
-   in-flight "NEW" badge animation.
+4. **Diffed DOM.** `renderList` in `profile.js` skips the rebuild when a list is
+   unchanged, so stat-only refreshes (cash/XP) don't churn the grid, move the
+   cursor or interrupt the animation of a new catch.
 
 The only non-trivial work — `get_profile_data()` (~a handful of small DB queries
 + sprite-path resolution + one `runJavaScript`) — happens **only when the screen

@@ -11,10 +11,11 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
+  Profile, in `src/Ankimon/ankimon_profile_web/profile.html`.
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to this system when you next change how that screen looks,
+and add it to `SCREENS` in `tests/test_design_system.py`.
 
 ## Start a screen
 
@@ -24,7 +25,8 @@ next change how that screen looks.
 <body class="pixel-ui">
 ```
 
-If the page also needs `shop.css`, load that first. For a mock-up outside the
+If the page also needs `shop.css`, load that first. A page in the web shell links
+`nav-switcher.css` before its own stylesheet to get the shell menu. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
 
 ## Rules
@@ -93,6 +95,7 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
+| `px-meter` | Progress, such as XP to the next level | Set `--level` as for the slider. Add `role="progressbar"` and write the numbers beside it |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
