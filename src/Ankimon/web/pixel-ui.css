@@ -499,8 +499,9 @@
 .px-tab[aria-current="true"] { font-weight: 600; color: var(--value); box-shadow: inset 0 -3px 0 var(--accent-blue); }
 .px-tab:focus-visible { outline: none; color: var(--text-active, white); box-shadow: inset 0 -3px 0 var(--cursor); }
 
-/* Tile: one item in a small list or grid. Only tiles get a filled highlight. */
-.px-tile:hover, .px-tile:focus-visible { background: var(--selection); }
+/* Tile: one item in a small list or grid. Only tiles get a filled highlight.
+   Mark the selected one with aria-current. */
+.px-tile:is(:hover, :focus-visible, [aria-current="true"]) { background: var(--selection); }
 .px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
 
 /* Keycap. `used` has something on it, `taken` can't be changed. */

@@ -27,6 +27,7 @@ import unicodedata
 import csv
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..pyobj.pokemon_obj import PokemonObject
+from .encryption_constant import constant_decides_evolution, evolution_by_constant
 
 GROWTH_RATES = {
     1: "slow",
@@ -1920,6 +1921,19 @@ def check_evolution_for_pokemon(
                                 for candidate in eligible_evos
                                 if evolution_target_species_id(candidate) in kept
                             ]
+
+                    # Wurmple, Dunsparce and Tandemaus: the individual decides.
+                    # Its saved record is what the PC's "Evolve now" uses too.
+                    species_id = safe_int(pokemon_id)
+                    if constant_decides_evolution(species_id):
+                        wanted = evolution_by_constant(
+                            species_id, services.db.get_pokemon(individual_id) or {}
+                        )
+                        eligible_evos = [
+                            candidate
+                            for candidate in eligible_evos
+                            if evolution_target_species_id(candidate) == wanted
+                        ] or eligible_evos
 
                     eligible_evos.sort(key=lambda x: 0 if x.get("evoRegion") else 1)
                     target_data = eligible_evos[0]
