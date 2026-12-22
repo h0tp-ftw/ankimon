@@ -49,6 +49,16 @@ def test_screen_uses_the_shared_stylesheets(name):
     assert "@font-face" not in layout and "--cursor:" not in layout
 
 
+@pytest.mark.parametrize("name", SCREENS)
+def test_dropdowns_open_the_pixel_menu(name):
+    """Without the script, a dropdown opens the system's own menu."""
+    page, script, _layout = _screen(name)
+    if "<select" in page or "createElement('select')" in script:
+        assert "../web/pixel-menu.js" in page
+    menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in menu, "a choice can be a name from a save"
+
+
 def test_shell_menu_needs_no_other_stylesheet():
     """Its colors must exist on a screen that loads only the pixel UI."""
     menu = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")

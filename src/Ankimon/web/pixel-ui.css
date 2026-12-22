@@ -162,6 +162,41 @@
 .px-field[aria-invalid="true"] { --line: var(--danger); }
 :is(input, select).px-field { width: 100%; height: 35px; padding: 7px 11px; color: var(--text-bright); }
 
+/* Dropdown: any select outside a stepper. pixel-menu.js opens its choices in a
+   px-menu, because the system's own menu ignores these styles. */
+.pixel-ui select:not(.px-stepper select) {
+    --chevron: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);
+    appearance: none;
+    padding-right: 30px;
+    text-overflow: ellipsis;
+    background-image: var(--chevron), var(--chevron), var(--chevron);
+    background-position: right 11px top calc(50% - 2px), right 13px top 50%, right 15px top calc(50% + 2px);
+    background-size: 10px 2px, 6px 2px, 2px 2px;
+    background-repeat: no-repeat;
+}
+select.px-field[aria-expanded="true"] { --line: var(--cursor); }
+.px-menu {
+    position: fixed;
+    z-index: 3000;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.px-menu [role="option"] {
+    position: relative;
+    padding: 5px 32px 5px 20px;
+    font-size: 0.94rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--text-bright);
+    cursor: pointer;
+}
+.px-menu [role="option"]:focus { outline: none; color: var(--text-active, white); }
+.px-menu [aria-selected="true"], .px-menu [aria-selected="true"]:focus { font-weight: 600; color: var(--value); }
+.px-menu [aria-selected="true"]::after { content: "✓"; position: absolute; right: 8px; }
+.px-menu [aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
+
 .px-button { min-height: 38px; padding: 8px 12px; font-size: 0.88rem; font-weight: 550; color: var(--text-main); }
 .px-button:hover { color: var(--text-active, white); }
 .px-button.primary {
@@ -302,7 +337,7 @@
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-nav:focus-visible::before {
+.current .px-name::before, .px-nav:focus-visible::before, .px-menu [role="option"]:focus::before {
     content: "";
     position: absolute;
     left: -20px;
@@ -312,6 +347,8 @@
     clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
                        100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
 }
+
+.px-menu [role="option"]:focus::before { left: 3px; top: calc(50% - 7px); }
 
 /* Navigation: sections in a sidebar, and tabs above a page */
 .px-nav {

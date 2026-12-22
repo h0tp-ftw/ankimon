@@ -32,9 +32,13 @@ repo, paste `pixel-ui.css` into the page so that it looks the same.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading.
+   lines. Group them with space and a small heading. Two similar lists side by
+   side may have one 2px line between them, like Team and Recent catches.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
+   A row with the cursor and a blue value looks like a setting, so don't use one
+   for a number that can't be changed. Put the number over its name, like the
+   stats in Profile.
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
    inside the part.
 4. **Line things up.** Names start under the page title. Controls end at the
@@ -97,6 +101,7 @@ the example page to compare them.
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-meter` | Progress, such as XP to the next level | Set `--level` as for the slider. Add `role="progressbar"` and write the numbers beside it |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
+| `px-menu` | Open choices of a dropdown | Load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) on any page with a `select`. It opens the menu for you |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |

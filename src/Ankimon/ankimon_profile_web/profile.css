@@ -97,17 +97,26 @@ body {
     overflow-wrap: anywhere;
     color: var(--text-bright);
 }
-.stats {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-rows: repeat(2, auto);
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 0 44px;
+/* A scoreboard: the number over its name. Rows with a cursor and a blue value
+   are for things that the player can change. */
+.stats { display: grid; grid-template-columns: repeat(6, minmax(max-content, 1fr)); gap: 8px 16px; margin: 0; cursor: default; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dt { font-size: 0.85rem; color: var(--text-muted); }
+.stats dd {
     margin: 0;
+    font-size: 1.25rem;
+    font-weight: 650;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-bright);
 }
-.stats .px-row { min-height: 36px; padding: 2px 0; outline: none; }
-.stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--value); }
-.pokemon { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
+
+/* Team and Recent catches look alike, so a line keeps them apart. */
+.pokemon { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0 32px; margin-top: 14px; }
+.pokemon::before { content: ""; grid-area: 1 / 2; margin-block: 10px 6px; background: var(--line); }
+#team-section { grid-area: 1 / 1; }
+#recent-section { grid-area: 1 / 3; }
 .heading { display: flex; align-items: center; gap: 12px; min-height: 34px; margin: 10px 0 2px; }
 .heading span { font-size: 0.85rem; color: var(--text-muted); }
 #unearned-heading { min-height: 28px; margin-top: 6px; }
@@ -156,7 +165,7 @@ body {
 .just-caught { animation: just-caught 0.8s steps(1) 4; }
 @keyframes just-caught { 0% { background: var(--selection); } 50% { background: none; } }
 .changed { animation: changed 0.4s steps(1) 3; }
-@keyframes changed { 0% { color: var(--text-bright); } 50% { color: var(--value); } }
+@keyframes changed { 0% { color: var(--value); } 50% { color: var(--text-bright); } }
 
 #profile-help {
     position: relative;
@@ -261,14 +270,15 @@ body {
 .tabbed .tabs { display: flex; }
 .tabbed :is(.tabs .narrow, .page h2) { display: none; }
 .tabbed .page { padding-top: 8px; }
-.tabbed .pokemon { grid-template-columns: 1fr; }
+.tabbed .pokemon { display: block; margin-top: 4px; }
+.tabbed #recent-section .heading { margin-top: 16px; }
 .tabbed .page:not([data-tab="badges"]) #badges-section,
 .tabbed .page[data-tab="badges"] :is(#stats-section, .pokemon) { display: none; }
 .tabbed #badges-title { display: none; }  /* The tab already says it. */
 .tabbed #badges-title + span { font-size: 0.94rem; }
 .tabbed #badges-section > .heading:first-child { margin-top: 0; }
 @media (max-width: 1050px) {
-    .pokemon { grid-template-columns: 1fr; }
+    .pokemon { display: block; }
     .badges { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
 @media (max-width: 950px) {
@@ -276,7 +286,7 @@ body {
     .sidebar { padding: 0 11px; }
     .sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
     .nav-trigger h1 { font-size: 1.13rem; }
-    .stats { grid-auto-flow: row; grid-template: none / repeat(2, minmax(0, 1fr)); }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #profile-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
 }
 
@@ -302,7 +312,7 @@ body {
     .page:not([data-tab="team"]) #team-section,
     .page:not([data-tab="recent"]) #recent-section { display: none; }
     #team-title, #recent-section .heading { display: none; }
-    .pokemon .heading { margin-top: 0; }
+    .tabbed .pokemon .heading { margin-top: 0; }
     /* Room for the sprites at their own size */
     .pokemon .mon { min-height: 84px; padding-block: 0; }
     .pokemon :is(img, .slot) { width: 96px; height: 96px; margin: -6px -12px; }
@@ -314,10 +324,8 @@ body {
 @media (max-width: 535px) {
     :root { --gutter: 14px; }
     .tabs { gap: 20px; }
-    .stats { column-gap: 28px; }
     .mons { grid-template-columns: repeat(2, minmax(min-content, 1fr)); }
     .friends .mon { flex-direction: column; justify-content: end; gap: 0; text-align: center; }
-    .current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
     #profile-help { gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
     #profile-help img { width: 29px; height: 29px; }
     .chooser { padding: 0 2px; }

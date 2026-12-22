@@ -4,7 +4,7 @@ Starts on a new trainer's save and drives the real page with real key presses:
 
 * a new profile shows zeros and no placeholder text;
 * Enter saves a new name, Escape cancels, and a hostile name stays plain text;
-* the sprite chooser searches, filters, cancels and saves;
+* the sprite chooser searches, filters through the pixel menu, cancels and saves;
 * both changes are still there after the page is loaded again;
 * a catch, XP, cash and a badge reach the open page, even during a rename;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
@@ -156,15 +156,18 @@ def _check_sprite_chooser(profile, settings):
 
     profile.click("[data-action=sprite]")
     assert profile.js(shown) == everything, "the old search is still there"
+    # The filters open a pixel menu, not the system's own. Escape closes only that.
+    menu_is_open = "Boolean(document.querySelector('.px-menu'))"
+    profile.js("document.getElementById('sprite-gen').focus()")
+    profile.press(Qt.Key.Key_Down)
+    assert profile.js(menu_is_open), "the dropdown did not open its menu"
+    profile.press(Qt.Key.Key_Escape)
+    assert not profile.js(menu_is_open) and not profile.js(closed)
+    profile.press(Qt.Key.Key_Space, "gen 4", Qt.Key.Key_Return)
     generations = profile.js(
         """
-        (() => {
-            const select = document.getElementById('sprite-gen');
-            select.value = '4';
-            select.dispatchEvent(new Event('change'));
-            return [...new Set(Array.from(
-                document.querySelectorAll('.sprite:not(.hidden)'), tile => tile.sprite.gen))];
-        })()
+        [...new Set(Array.from(
+            document.querySelectorAll('.sprite:not(.hidden)'), tile => tile.sprite.gen))]
         """
     )
     assert generations == ["4"], generations

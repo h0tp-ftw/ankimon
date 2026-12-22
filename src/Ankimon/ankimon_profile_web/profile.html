@@ -6,7 +6,7 @@
     <title>Ankimon Profile</title>
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.3">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.4">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222.1">
     <link rel="stylesheet" href="profile.css?v=20261222.1">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
@@ -113,13 +113,13 @@
                 <div class="page" data-tab="stats">
                     <h2 data-part="greeting">Profile</h2>
                     <section id="stats-section" aria-label="Stats">
-                        <dl class="stats" data-group>
-                            <div class="px-row" data-stop><dt class="px-name">Cash</dt><dd data-stat="cash"></dd></div>
-                            <div class="px-row" data-stop><dt class="px-name">Total XP</dt><dd data-stat="total"></dd></div>
-                            <div class="px-row" data-stop><dt class="px-name">Caught</dt><dd data-stat="caught"></dd></div>
-                            <div class="px-row" data-stop><dt class="px-name">Pokédex</dt><dd data-stat="dex"></dd></div>
-                            <div class="px-row" data-stop><dt class="px-name">Shinies</dt><dd data-stat="shinies"></dd></div>
-                            <div class="px-row" data-stop><dt class="px-name">Shiny rate</dt><dd data-stat="rate"></dd></div>
+                        <dl class="stats">
+                            <div><dt>Cash</dt><dd data-stat="cash"></dd></div>
+                            <div><dt>Total XP</dt><dd data-stat="total"></dd></div>
+                            <div><dt>Caught</dt><dd data-stat="caught"></dd></div>
+                            <div><dt>Pokédex</dt><dd data-stat="dex"></dd></div>
+                            <div><dt>Shinies</dt><dd data-stat="shinies"></dd></div>
+                            <div><dt>Shiny rate</dt><dd data-stat="rate"></dd></div>
                         </dl>
                     </section>
                     <div class="pokemon">
@@ -179,6 +179,7 @@
         </div>
     </div>
 
+    <script src="../web/pixel-menu.js?v=20261222"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20260634"></script>
     <script src="profile.js?v=20261222.1"></script>
 </body>

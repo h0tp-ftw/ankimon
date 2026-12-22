@@ -117,7 +117,7 @@
             const before = value.textContent;
             fill(value, stat.value(data));
             if (before && before !== value.textContent) flash(value);
-            describe(value.closest('.px-row'), stat.help, stat.detail, itemSprite(stat.icon));
+            describe(value.parentElement, stat.help, stat.detail, itemSprite(stat.icon));
         }
     }
 
@@ -515,8 +515,6 @@
     // One cursor for the mouse and the keyboard. The last one used moves it.
     function moveCursor(target) {
         state.cursor = target;
-        $('.px-row.current')?.classList.remove('current');
-        if (target.matches('.px-row')) target.classList.add('current');
         explain();
     }
     function focusOn(element) {

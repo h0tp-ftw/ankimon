@@ -99,6 +99,19 @@
     </section>
 
     <section>
+        <h2>Dropdown</h2>
+        <p>For more than four choices. The arrow keys, typing and Escape work in the menu. Load <code>pixel-menu.js</code> and use a normal <code>select</code>.</p>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <select class="px-field" aria-label="Type" style="width: 170px"><option>All types</option><option>Characters</option><option>Trainer</option><option>Athletic</option><option>Outdoors</option><option>Mystic</option></select>
+            <div class="px-box px-menu" style="position: static; width: 194px" aria-hidden="true">
+                <div role="option" aria-selected="true">All types</div>
+                <div role="option">Characters</div>
+                <div role="option">Trainer</div>
+            </div>
+        </div>
+    </section>
+
+    <section>
         <h2>Meter</h2>
         <p>Progress that the player can't drag. Write the numbers beside it.</p>
         <div style="width: 220px">
@@ -157,6 +170,7 @@
         <div class="px-notch" style="padding: 14px 18px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line)">A custom part with a 2px line</div>
     </section>
 </main>
+<script src="../../src/Ankimon/web/pixel-menu.js"></script>
 <script>
     const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
