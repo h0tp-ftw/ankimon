@@ -43,7 +43,15 @@ except ImportError:
             return self
 
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QByteArray, QVariant
+from PyQt6.QtCore import (
+    QByteArray,
+    QEvent,
+    QObject,
+    QTimer,
+    QVariant,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QStackedWidget
@@ -123,6 +131,7 @@ from ..study_day import study_day_key
 from ..events import events
 from . import web_theme
 from .channel_policy import register_screen_bridges
+from .title_bar import paint_title_bar
 
 # NOTE: functions/mobile_sync.py is a later (mobile) unit and is intentionally
 # NOT a module-load dependency of the web-shell host. The MobileBridge slots
@@ -1893,6 +1902,13 @@ class BackupBridge(QObject):
             self._end_action(operation)
 
 
+# Qt on Windows, and KDE's Qt plugin on Linux, reset the title bar on these.
+TITLE_BAR_RESETS = {
+    QEvent.Type.ApplicationPaletteChange.value,  # Anki changed its theme
+    210,  # QEvent::ThemeChange, which PyQt6 does not name: Windows changed its own
+}
+
+
 class AnkimonItemsWeb(QDialog):
     def __init__(
         self,
@@ -1962,7 +1978,9 @@ class AnkimonItemsWeb(QDialog):
         layout.setSpacing(0)
         self.setLayout(layout)
 
+        self.setObjectName("ankimonShell")
         frame = QFrame()
+        frame.setObjectName("ankimonShellFrame")
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setFrameStyle(QFrame.Shape.NoFrame)
         frame.setLayout(QVBoxLayout())
@@ -1970,6 +1988,7 @@ class AnkimonItemsWeb(QDialog):
         layout.addWidget(frame)
 
         self.stack = QStackedWidget()
+        self.stack.setObjectName("ankimonShellStack")
         frame.layout().addWidget(self.stack)
 
         self.webview_items = QWebEngineView()
@@ -2126,10 +2145,13 @@ class AnkimonItemsWeb(QDialog):
 
         # Paint the shell from the first frame. The web views set their own page
         # background, but the surrounding QDialog/QFrame/QStackedWidget would
-        # otherwise briefly show the system palette while a screen loads.
+        # otherwise briefly show the system palette while a screen loads. Select
+        # them by name: message boxes and tooltips opened from here are QDialogs
+        # and QFrames too, and they keep Anki's text color.
         background = web_theme.WINDOW_BACKGROUND[theme]
         self.setStyleSheet(
-            f"QDialog, QFrame, QStackedWidget {{ background-color: {background}; }}"
+            "#ankimonShell, #ankimonShellFrame, #ankimonShellStack "
+            f"{{ background-color: {background}; }}"
         )
         source = web_theme.theme_script(theme)
         self._run_on_page_creation("ankimon-theme", source)
@@ -2137,6 +2159,21 @@ class AnkimonItemsWeb(QDialog):
             view.page().setBackgroundColor(QColor(background))
             if screen in self.loaded_screens:
                 view.page().runJavaScript(source)
+        self._paint_title_bar()
+
+    def _paint_title_bar(self):
+        # Without a native window, winId() would create one too early.
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            paint_title_bar(self, self._theme)
+
+    def event(self, event):
+        handled = super().event(event)
+        kind = event.type()
+        if getattr(kind, "value", kind) in TITLE_BAR_RESETS:
+            self._paint_title_bar()
+            # The reset on KDE waits in Qt's queue and can arrive after our color.
+            QTimer.singleShot(100, self._paint_title_bar)
+        return handled
 
     def _run_on_page_creation(self, name, source):
         """Run ``source`` in pages loaded from now on, before they paint."""
@@ -2545,6 +2582,8 @@ class AnkimonItemsWeb(QDialog):
     def showEvent(self, event):
         # The window outlives a profile or save switch, which can change the theme.
         self.apply_theme()
+        # Reopening makes a new native window, even when the theme is the same.
+        self._paint_title_bar()
         # The first show is fed by the open path (which pushes once the page
         # is ready), so skip the redundant push here — that double render
         # during load is what caused the flash. On later re-shows, refresh in
