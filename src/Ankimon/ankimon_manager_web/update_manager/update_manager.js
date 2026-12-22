@@ -64,7 +64,7 @@
 	// The releases go from safest to riskiest. Their tabs show the same gems.
 	const VIEW_ICONS = {
 		stable: 'grass-gem', experimental: 'electric-gem', 'pre-release': 'fire-gem',
-		sprites: 'poke-doll', source: 'dubious-disc', current: 'dubious-disc',
+		sprites: 'poke-doll', source: 'toxic-orb', current: 'toxic-orb',
 	};
 	const SAVE_IS_KEPT = 'Your save and settings stay in place.';
 	const SOURCES = {
