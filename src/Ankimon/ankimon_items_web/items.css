@@ -1,10 +1,10 @@
 /* Layout of the Items page. Colors and shared parts are in ../web/pixel-ui.css
  * and the layout that screens share is in pixel-shell.css. */
 
-/* Room for the scroll bar. The list has it in its margin. */
-.page-panel.scrolls { padding-right: 24px; }
-@media (min-width: 951px) { .main-content { --bar-inset: 4px; } }
-.sidebar-nav.scrolls { margin-right: -11px; padding-right: 14px; }
+
+/* Everything scrolls without a bar. Older Qt versions need the second rule. */
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list) { scrollbar-width: none; }
+:is(.content-scroll, .sidebar-nav, .page-panel, .picker-list)::-webkit-scrollbar { display: none; }
 
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
@@ -116,10 +116,10 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
 #picker-subtitle { color: var(--text-detail, #afc4dc); }
 #picker-search { flex: none; margin-block: 14px 8px; }
-.picker-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px 0 -8px; padding: 2px 18px 2px 8px; }
+.picker-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; margin-inline: -8px; padding: 2px 8px; }
 
 /* Pokémon sprites are 96px with a wide empty edge, so they overlap the padding. */
-#picker-grid { margin-right: 0; grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); }
+#picker-grid { grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); }
 #picker-grid .item-tile { grid-template: auto auto minmax(1.3em, auto) / 64px minmax(0, 1fr); min-height: 78px; }
 #picker-grid img { grid-row: 1 / 4; width: 96px; height: 96px; margin: -16px; image-rendering: pixelated; }
 #picker-grid :is(.tile-name, .tile-figure, .tile-note) { grid-column: 2; }
@@ -149,7 +149,6 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 
 /* The panel moves under the list, with the picture beside the text. */
 @media (max-width: 760px) {
-    .item-tiles { margin-right: 0; }  /* The scroll bar is in the margin. */
     .sidebar-actions { flex-direction: row; align-items: center; }
     .wallet span { display: none; }
     .wallet output { font-size: 1.06rem; }

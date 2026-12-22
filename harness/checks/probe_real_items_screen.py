@@ -384,32 +384,6 @@ def _run(directory):
             settle()
         assert owned("potion") == 1 and main.hp > 1
 
-        # The Poké Ball scrolls the list: drag it to the end, then press the track.
-        window.resize(840, 590)
-        assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [840, 590])
-        js("document.querySelector('.content-scroll').scrollTop = 0")
-        QTest.qWait(80)
-        ball = point(".main-content > .scroll-bar i")
-        QTest.mousePress(
-            view.focusProxy(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, ball
-        )
-        for step in (60, 200, 900):
-            QTest.mouseMove(view.focusProxy(), QPoint(ball.x(), min(ball.y() + step, 580)))
-            QTest.qWait(40)
-        QTest.mouseRelease(
-            view.focusProxy(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-            QPoint(ball.x(), 580),
-        )
-        left = "(l => l.scrollHeight - l.clientHeight - l.scrollTop)(document.querySelector('.content-scroll'))"
-        assert js(left) < 2, js(left)
-        QTest.mouseClick(
-            view.focusProxy(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, ball
-        )
-        QTest.qWait(60)
-        assert js("document.querySelector('.content-scroll').scrollTop") < 2
-        window.resize(1180, 720)
-        assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [1180, 720])
-
         # Search covers names with and without spaces, and counts each category.
         db.save_item(None, "swordsdance", 1, category_id=37)
         window.update_ui_data()

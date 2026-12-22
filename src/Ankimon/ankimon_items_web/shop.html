@@ -81,7 +81,7 @@
                 </div>
             </div>
 
-            <nav id="categories" class="sidebar-nav px-scroll" aria-label="Shop, bag and their categories"></nav>
+            <nav id="categories" class="sidebar-nav" aria-label="Shop, bag and their categories"></nav>
             <div class="sidebar-actions">
                 <p class="wallet"><span>Wallet</span> <output id="currency-value">0¥</output></p>
                 <button id="reroll-btn" class="px-button with-figure" disabled><span>Reroll stock</span> <span id="reroll-cost"></span></button>
@@ -101,7 +101,7 @@
                     <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
                 </div>
             </header>
-            <div class="content-scroll px-scroll">
+            <div class="content-scroll">
                 <div id="items-grid" class="page-content">
                     <section>
                         <h3 class="px-heading">Items</h3>
@@ -117,7 +117,7 @@
         </main>
 
         <!-- The selected item and what you can do with it -->
-        <aside id="item-panel" class="page-panel px-scroll" aria-label="Selected item">
+        <aside id="item-panel" class="page-panel" aria-label="Selected item">
             <div id="item-text" role="status" aria-atomic="true">
                 <img id="det-sprite" alt="">
                 <h3 id="det-name"></h3>
@@ -158,7 +158,7 @@
             <h3 id="picker-title"></h3>
             <p id="picker-subtitle"></p>
             <input id="picker-search" class="px-field" type="text" placeholder="Search by name, level or held item" aria-label="Search your Pokémon" autocomplete="off">
-            <div class="picker-list px-scroll">
+            <div class="picker-list">
                 <div id="picker-grid" class="item-tiles"></div>
                 <p id="picker-empty" class="hidden" role="status"></p>
             </div>
@@ -169,7 +169,6 @@
         </div>
     </dialog>
 
-    <script src="../web/pixel-scroll.js?v=20261222"></script>
     <script src="nav-switcher.js?v=20260634"></script>
     <script src="shop.js?v=20261222"></script>
 </body>
