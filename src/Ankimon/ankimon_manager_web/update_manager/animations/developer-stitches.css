@@ -6,9 +6,8 @@
 /* Sewaddle waits only while there is something to install. */
 .update-content:not(:has(#developer-install-btn:not(.hidden), #branch-update-btn:not(.hidden))) .seam[data-phase="idle"] { display: none; }
 
-/* The thread has the color of the Dubious Disc, and is darker under the panels. */
-.seam { --thread: var(--type-fairy); --shade: var(--type-poison); }
-:root[data-theme="light"] .seam { --thread: var(--type-poison); --shade: var(--type-fairy); }
+/* The thread has the color of the Toxic Orb, and is darker under the panels. */
+.seam { --thread: var(--type-poison); --shade: var(--type-ghost); }
 .seam :is(.yarn, .bow) { fill: var(--thread); }
 .seam .twist { fill: var(--shade); fill-opacity: 0.45; }
 .seam .over { fill: url(#seam-yarn); }
