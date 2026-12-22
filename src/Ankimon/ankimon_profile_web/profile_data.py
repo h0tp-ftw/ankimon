@@ -51,6 +51,15 @@ def _local_species_name(internal_name, pokedex_id):
     return fallback
 
 
+def _parse_iv(raw):
+    """IVs from a ``json_extract(data, '$.iv')`` column, or None if unusable."""
+    try:
+        iv = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return iv if isinstance(iv, dict) else None
+
+
 def _local_type_labels(english_types):
     """Localized labels parallel to the (English, logic-keyed) type list."""
     try:
@@ -413,20 +422,28 @@ class ProfileData:
 
     def _row_to_stub(self, row):
         """Base {n, sprite} render stub from a captured_pokemon row whose first
-        four columns are pokedex_id, name, shiny, gender (or None if the row is
-        empty). Shared by the favorite/highest/friendship stubs so the p-dict
+        six columns are pokedex_id, name, shiny, gender, iv, nature (or None if
+        the row is empty). Shared by the favorite/highest/friendship stubs so the p-dict
         build and sprite resolution live in one place with fixed column
         positions (no per-query index drift)."""
         if not row or not row[1]:
             return None
-        p = {"id": row[0] or 0, "name": row[1], "shiny": bool(row[2]), "gender": row[3]}
+        p = {
+            "id": row[0] or 0,
+            "name": row[1],
+            "shiny": bool(row[2]),
+            "gender": row[3],
+            "iv": _parse_iv(row[4]),
+            "nature": row[5],
+        }
         return {"n": _local_species_name(row[1], row[0]), "sprite": self._sprite_url(p)}
 
     def _favorite_stub(self):
         """The trainer's main/favorite Pokémon as {n, sprite} (or None)."""
         try:
             row = services.db.execute(
-                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender') "
+                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
                 "FROM captured_pokemon WHERE is_main = 1 LIMIT 1"
             ).fetchone()
         except Exception:
@@ -437,7 +454,8 @@ class ProfileData:
         """The highest-level captured Pokémon as {n, l, sprite} (or None)."""
         try:
             row = services.db.execute(
-                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), level "
+                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), level "
                 "FROM captured_pokemon WHERE level IS NOT NULL ORDER BY level DESC LIMIT 1"
             ).fetchone()
         except Exception:
@@ -445,7 +463,7 @@ class ProfileData:
         stub = self._row_to_stub(row)
         if stub is None:
             return None
-        stub["l"] = int(row[4]) if row[4] is not None else 0
+        stub["l"] = int(row[6]) if row[6] is not None else 0
         return stub
 
     def _friendship_stub(self):
@@ -454,6 +472,7 @@ class ProfileData:
         try:
             row = services.db.execute(
                 "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature'), "
                 "json_extract(data, '$.friendship') AS fr "
                 "FROM captured_pokemon WHERE name IS NOT NULL "
                 "ORDER BY fr DESC LIMIT 1"
@@ -464,7 +483,7 @@ class ProfileData:
         if stub is None:
             return None
         try:
-            fr_val = int(row[4]) if row[4] is not None else 0
+            fr_val = int(row[6]) if row[6] is not None else 0
         except (ValueError, TypeError):
             fr_val = 0
         stub["fr"] = fr_val
@@ -590,17 +609,49 @@ class ProfileData:
         pokedex_id alone is NOT enough for megas). Only call this for small
         sets (team, recent), never the whole collection."""
         try:
+            from ..functions.spinda import SPINDA_ID
             from ..functions.sprite_functions import get_relative_sprite_path
 
-            return get_relative_sprite_path(
-                p.get("id"),
-                bool(p.get("shiny")),
-                (p.get("gender") or "N"),
-                p.get("name"),
-            )
+            def resolve(kind):
+                return get_relative_sprite_path(
+                    p.get("id"),
+                    bool(p.get("shiny")),
+                    (p.get("gender") or "N"),
+                    p.get("name"),
+                    kind,
+                    p,
+                )
+
+            if p.get("id") == SPINDA_ID and (
+                services.settings.get("gui.gif_in_collection", True)
+                or self._team_sprite_mode() == "animated"
+            ):
+                # The team page derives the animated URL from the static one.
+                # Have that file painted; the page falls back until it is told
+                # to load it (refreshTeamSprites).
+                resolve("gif")
+            return resolve("png")
         except Exception as e:
             print(f"[Ankimon] profile: sprite url failed: {e}")
             return None
+
+    def request_spinda_animations(self):
+        """Have the missing animations of all caught Spinda painted, for a team
+        page that was opened in static mode and is now animated."""
+        from ..functions.spinda import SPINDA_ID
+
+        try:
+            rows = services.db.execute(
+                "SELECT pokedex_id, name, shiny, json_extract(data, '$.gender'), "
+                "json_extract(data, '$.iv'), json_extract(data, '$.nature') "
+                "FROM captured_pokemon WHERE pokedex_id = ?",
+                (SPINDA_ID,),
+            ).fetchall()
+        except Exception as e:
+            print(f"[Ankimon] profile: Spinda query failed: {e}")
+            return
+        for row in rows:
+            self._row_to_stub(row)
 
     def _recent_catches(self):
         """The 6 most recently caught Pokémon as render stubs with resolved
@@ -611,7 +662,9 @@ class ProfileData:
             cursor = services.db.execute(
                 """
                 SELECT individual_id, name, level, pokedex_id, shiny,
-                       json_extract(data, '$.gender') AS gender
+                       json_extract(data, '$.gender') AS gender,
+                       json_extract(data, '$.iv') AS iv,
+                       json_extract(data, '$.nature') AS nature
                 FROM captured_pokemon
                 ORDER BY json_extract(data, '$.captured_date') DESC, rowid DESC
                 LIMIT 6
@@ -632,6 +685,8 @@ class ProfileData:
                 "name": name,
                 "shiny": bool(row[4]),
                 "gender": row[5],
+                "iv": _parse_iv(row[6]),
+                "nature": row[7],
             }
             stub = {
                 "id": row[0],
@@ -645,6 +700,18 @@ class ProfileData:
             out.append(stub)
         return out
 
+    def _team_sprite_mode(self):
+        """Whether the team page shows "animated" or "static" sprites."""
+        return self.settings_obj.get(
+            "ankidex.spriteMode",
+            self.settings_obj.get(
+                "pokedex_v2.spriteMode",
+                "animated"
+                if self.settings_obj.get("gui.gif_in_collection", True)
+                else "static",
+            ),
+        )
+
     def get_team_data(self):
         members = self._team_member_stubs()
         for m in members:
@@ -653,15 +720,7 @@ class ProfileData:
         try:
             xp_share = self.settings_obj.get("trainer.xp_share") or None
             cycle_count = self.settings_obj.get("controls.team_cycle_count", 3)
-            sprite_mode = self.settings_obj.get(
-                "ankidex.spriteMode",
-                self.settings_obj.get(
-                    "pokedex_v2.spriteMode",
-                    "animated"
-                    if self.settings_obj.get("gui.gif_in_collection", True)
-                    else "static",
-                ),
-            )
+            sprite_mode = self._team_sprite_mode()
         except Exception:
             xp_share = None
             cycle_count = 3
@@ -727,7 +786,13 @@ class ProfileData:
             cursor = services.db.execute(
                 """
                 SELECT individual_id, name, level, pokedex_id, shiny,
-                       json_extract(data, '$.cp') AS cp
+                       json_extract(data, '$.cp') AS cp,
+                       CASE WHEN pokedex_id = 327
+                            THEN json_extract(data, '$.iv') END AS spinda_iv,
+                       CASE WHEN pokedex_id = 327
+                            THEN json_extract(data, '$.gender') END AS spinda_gender,
+                       CASE WHEN pokedex_id = 327
+                            THEN json_extract(data, '$.nature') END AS spinda_nature
                 FROM captured_pokemon
                 ORDER BY COALESCE(json_extract(data, '$.cp'), 0) DESC,
                          level DESC, name ASC
@@ -764,10 +829,24 @@ class ProfileData:
             # to the base species sprite, so the picker matches every other screen.
             # Only a handful of owned Pokémon are formes, so these filesystem
             # lookups are cheap and run once (the roster is cached on the instance).
+            # Spinda needs the same lookup, for the spots of each individual.
             nl = name.lower()
-            if pid >= 10000 or "mega" in nl or "gmax" in nl or "gigantamax" in nl:
+            if (
+                pid >= 10000
+                or "mega" in nl
+                or "gmax" in nl
+                or "gigantamax" in nl
+                or row[6]
+            ):
                 sprite = self._sprite_url(
-                    {"id": pid, "name": name, "shiny": shiny, "gender": None}
+                    {
+                        "id": pid,
+                        "name": name,
+                        "shiny": shiny,
+                        "gender": row[7],
+                        "iv": _parse_iv(row[6]),
+                        "nature": row[8],
+                    }
                 )
                 if sprite:
                     entry["sprite"] = sprite

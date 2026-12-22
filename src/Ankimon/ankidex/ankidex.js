@@ -401,12 +401,15 @@ function getDisplayId(p) {
   return isBase ? p.species_id : p.actual_id;
 }
 
+// Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
+const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
+
 function getSpritePath(id, mode = state.ui.spriteMode) {
   // A player who owns the shiny sees it in place of the normal one.
-  const file = state.collection.shinies.has(Number(id)) ? `shiny/${id}` : id;
+  const folder = state.collection.shinies.has(Number(id)) ? "shiny/" : "";
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${file}.gif`;
-  return `../user_files/sprites/front_default/${file}.png`;
+    return `../user_files/sprites/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
+  return `../user_files/sprites/front_default/${folder}${id}.png`;
 }
 
 function handleSpriteError(img, id, speciesId) {

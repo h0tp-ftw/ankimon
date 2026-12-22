@@ -81,6 +81,8 @@ STATE = {
     "Ankimon.pyobj.ankimon_shop:_DAILY_ITEMS_POOL": (PROCESS, _BUNDLED),
     "Ankimon.functions.sprite_functions:_PATH_VALIDITY_CACHE": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.functions.sprite_functions:_PATH_VALIDITY_CACHE_GENERATION": (PROCESS, "sprite files are shared by every profile"),
+    "Ankimon.functions.spinda_sprites:_jobs": (PROCESS, "sprite files are shared by every profile"),
+    "Ankimon.functions.spinda_sprites:_requested": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.gui_classes.overview_team:_SPRITE_URI_CACHE": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.gui_classes.pokemon_details:_SCALED_PIXMAP_CACHE": (PROCESS, "sprite files are shared by every profile"),
     "Ankimon.const:gen_ids": (PROCESS, "constant table"),

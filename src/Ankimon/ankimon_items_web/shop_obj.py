@@ -292,6 +292,8 @@ class TeamBridge(QObject):
     @pyqtSlot(str)
     def saveSpriteMode(self, mode):
         services.settings.set("ankidex.spriteMode", mode)
+        if mode == "animated":
+            self._w.profile_data.request_spinda_animations()
 
     @pyqtSlot(int)
     def saveCycleCount(self, count):
@@ -637,6 +639,8 @@ class MobileBridge(QObject):
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
                     main_sprite_format,
+                    main_pokemon,
+                    wait=True,
                 )
             # Trigger async estimates calculation if there are pending reviews
             estimates_loading = False
@@ -1229,7 +1233,13 @@ class MobileBridge(QObject):
                             pkmn_type = [pkmn_type]
 
                         sprite_path = get_relative_sprite_path(
-                            pkmn_id, shiny, gender, pkmn.name, sprite_format
+                            pkmn_id,
+                            shiny,
+                            gender,
+                            pkmn.name,
+                            sprite_format,
+                            pkmn,
+                            wait=True,
                         )
                         is_inactive = ind_id in inactive
 
@@ -2572,6 +2582,13 @@ class AnkimonItemsWeb(QDialog):
                     "error",
                     f"[Ankimon] live refresh failed ({self.current_screen}): {e}",
                 )
+
+    def show_painted_sprites(self):
+        """Have the team page load animations that were just painted."""
+        if SCREEN_TEAM in self.ready_screens:
+            self.webview_team.page().runJavaScript(
+                "if (window.refreshTeamSprites) window.refreshTeamSprites();"
+            )
 
     def _push_profile_live(self):
         """Push a full Profile refresh (cash, caught, Pokédex, shinies, highest,
