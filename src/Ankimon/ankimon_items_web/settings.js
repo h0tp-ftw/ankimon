@@ -100,6 +100,7 @@
         'controls.key_for_opening_closing_ankimon': 'Open or close Ankimon',
         'gui.team_deck_view': 'Team on deck overview',
         'gui.animate_time': 'Hit animation',
+        'gui.ankidex_type_colors': 'Map links by type',
         'gui.gif_in_collection': 'Animated sprites',
         'gui.show_sprites_across_ankimon': 'Show sprites',
         'gui.show_mainpkmn_in_reviewer': 'Battle layout',
@@ -170,6 +171,7 @@
         'controls.shortcut_labels': 'hotkey keybind keyboard hints letters clutter',
         'gui.team_deck_view': 'home main screen party decks',
         'gui.animate_time': 'shake motion movement damage lag',
+        'gui.ankidex_type_colors': 'discovery map color colour colored blue plain lines sparks legendary pokedex',
         'gui.gif_in_collection': 'animation moving motion static performance slow lag laggy',
         'gui.show_sprites_across_ankimon': 'everything pictures images art text only minimal discreet stealth work distracting',
         'gui.show_mainpkmn_in_reviewer': 'position arrange both only my enemy wild pokemon turn off hud distracting',
@@ -1491,10 +1493,12 @@
             '. Save before leaving, discard them, or stay on this page?';
         body.appendChild(msg);
 
+        const opener = document.activeElement;
         const close = () => {
             backdrop.remove();
             unsavedGuardOpen = false;
             document.removeEventListener('keydown', handleEsc);
+            opener.focus();
         };
         const handleEsc = (e) => { if (e.key === 'Escape') close(); };
 
@@ -1541,6 +1545,7 @@
         backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
         document.addEventListener('keydown', handleEsc);
         document.body.appendChild(backdrop);
+        stayBtn.focus();
     }
 
     function onDiscard() {

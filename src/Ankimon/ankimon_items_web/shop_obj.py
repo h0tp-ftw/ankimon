@@ -43,7 +43,15 @@ except ImportError:
             return self
 
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QByteArray, QVariant
+from PyQt6.QtCore import (
+    QByteArray,
+    QEvent,
+    QObject,
+    QTimer,
+    QVariant,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QStackedWidget
@@ -123,6 +131,7 @@ from ..study_day import study_day_key
 from ..events import events
 from . import web_theme
 from .channel_policy import register_screen_bridges
+from .title_bar import paint_title_bar
 
 # NOTE: functions/mobile_sync.py is a later (mobile) unit and is intentionally
 # NOT a module-load dependency of the web-shell host. The MobileBridge slots
@@ -311,6 +320,17 @@ class TeamBridge(QObject):
         )
 
 
+class DexBridge(QObject):
+    """The one thing the Ankidex may change: the badges for its rare sightings."""
+
+    @pyqtSlot(str, result=int)
+    def recordSighting(self, kind):
+        """Award the badges of a sighting and return how many are new."""
+        from ..functions.badges_functions import SIGHTING_BADGES, earn_secret_badge
+
+        return sum(earn_secret_badge(badge) for badge in SIGHTING_BADGES.get(kind, ()))
+
+
 class SettingsBridge(QObject):
     """Settings-screen actions — only meaningful when Settings is loaded."""
 
@@ -346,20 +366,10 @@ class SettingsBridge(QObject):
         """Award the hidden arrow-key badge. True only when it is new."""
         from ..functions.badges_functions import (
             SETTINGS_TOUR_BADGE,
-            check_for_badge,
-            receive_badge,
+            earn_secret_badge,
         )
 
-        achievements = services.achievements
-        if services.db is None or achievements is None:
-            return False
-        if check_for_badge(achievements, SETTINGS_TOUR_BADGE):
-            return False
-        receive_badge(SETTINGS_TOUR_BADGE, achievements)
-        earned = bool(check_for_badge(achievements, SETTINGS_TOUR_BADGE))
-        if earned:
-            events.emit("badge", badge=SETTINGS_TOUR_BADGE)
-        return earned
+        return earn_secret_badge(SETTINGS_TOUR_BADGE)
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -1385,6 +1395,30 @@ class BackupBridge(QObject):
             raise ValueError("Backup path is not one of the listed backups.")
         return resolved
 
+    @staticmethod
+    def _lead_sprite(save):
+        """Return the web path to the sprite of a save's lead Pokémon, or None."""
+        from ..functions.pokedex_functions import search_pokedex
+        from ..functions.sprite_functions import get_relative_sprite_path
+
+        name = save.get("main_pokemon_name")
+        if not isinstance(name, str) or name in ("", "N/A"):
+            return None
+        # Summaries made before this was saved have only the name.
+        pokemon_id = (
+            save.get("main_pokemon_id")
+            or search_pokedex(name, "actual_id")
+            or search_pokedex(name, "num")
+        )
+        if not pokemon_id:
+            return None
+        return get_relative_sprite_path(
+            pokemon_id,
+            save.get("main_pokemon_shiny"),
+            save.get("main_pokemon_gender"),
+            name,
+        )
+
     @pyqtSlot(str, result="QVariant")
     def getBackups(self, request_id):
         """Read backup/status files off-thread; correlate the reply with its page."""
@@ -1397,6 +1431,12 @@ class BackupBridge(QObject):
             token = self._context_token()
             worker_manager = copy(manager)
             worker_manager.backups_path = context.backups_path
+            # Developer mode keeps every backup that is recent enough.
+            developer = manager.settings_obj.get("misc.developer_mode")
+            retention = {
+                "count": None if developer else manager.MAX_BACKUPS,
+                "days": manager.MAX_BACKUP_AGE_DAYS,
+            }
         except Exception as error:
             return {"request_id": request_id, "error": str(error)}
         self._status_active = True
@@ -1421,41 +1461,27 @@ class BackupBridge(QObject):
                 status = pending_status["state"]
                 if status != "none":
                     info = pending_status.get("info", {})
-                    messages = {
-                        "pending": (
-                            "This save is prepared for installation at the next full "
-                            "Anki restart. The current session continues using its "
-                            "active save until then. Use Ankimon → Saves & Backups → Cancel "
-                            "Pending Save Import to cancel it."
-                        ),
-                        "installed": (
-                            "This save import has already installed. Only its leftover "
-                            "record remains; use Ankimon → Saves & Backups → Cancel Pending Save "
-                            "Import to clear it. It will not install again."
-                        ),
-                        "unknown": (
-                            "Ankimon could not determine whether this save import has "
-                            "installed. Use Ankimon → Saves & Backups → Cancel Pending Save Import "
-                            "before choosing another save."
-                        ),
-                        "cancelled": (
-                            "This save import was cancelled and will not install."
-                        ),
-                    }
+                    # The page words each state for the player.
                     pending = {
                         "state": status,
                         "target": target.name,
                         "token": info.get("token"),
                         "warning": info.get("warning", ""),
-                        "message": messages[status],
+                        "error": pending_status.get("error", ""),
                     }
-                    if pending_status.get("error"):
-                        pending["message"] += f" Details: {pending_status['error']}"
+            backups = worker_manager.get_backups(
+                include_inactive=False,
+                active_filename=context.source_filename,
+            )
+            current = None
+            if context.target.exists():
+                current = worker_manager._get_db_file_stats(context.target)
+            for save in (*backups, *([current] if current else [])):
+                save["sprite"] = self._lead_sprite(save)
             return {
-                "backups": worker_manager.get_backups(
-                    include_inactive=False,
-                    active_filename=context.source_filename,
-                ),
+                "backups": backups,
+                "current": current,
+                "retention": retention,
                 "path": str(context.backups_path),
                 "context": token,
                 "pending": pending,
@@ -1848,6 +1874,61 @@ class BackupBridge(QObject):
 
         return {"pending": True}
 
+    def _refuse_while_busy(self):
+        """The reply to send while another save operation runs, or None."""
+        from ..save_import import save_operation_busy
+
+        if not (self._action_active or save_operation_busy()):
+            return None
+        return {
+            "ok": False,
+            "error": "Another save operation is already in progress. Please wait.",
+        }
+
+    @pyqtSlot(result="QVariant")
+    def closeAnki(self):
+        """Close Anki, so that a prepared restore installs when it next starts.
+
+        A failure arrives through ``window.onAnkiCloseFailed``.
+        """
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+
+        def close():
+            from ..utils import close_anki
+
+            try:
+                close_anki(raise_on_error=True)
+            except Exception as error:
+                if is_alive(self._w):
+                    self._w.webview_backup.page().runJavaScript(
+                        "if (window.onAnkiCloseFailed) "
+                        f"window.onAnkiCloseFailed({json.dumps(str(error))});"
+                    )
+
+        # Answer first: closing can destroy the page that waits for this reply.
+        QTimer.singleShot(0, close)
+        return {"ok": True}
+
+    @pyqtSlot(result="QVariant")
+    def cancelRestore(self):
+        """Cancel a prepared save, as Cancel Pending Save Import in the menu does.
+
+        The outcome arrives through ``window.showBackupNotice``.
+        """
+        from ..pyobj.save_transfer import cancel_pending_save_import_async
+
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+        try:
+            context = self._manager().capture_context(require_backup_path=False)
+            cancel_pending_save_import_async(context, notify=self._w.show_backup_notice)
+        except Exception as error:
+            return {"ok": False, "error": str(error)}
+        return {"ok": True}
+
     @pyqtSlot(str, result="QVariant")
     def deleteBackup(self, backup_path):
         if not self._begin_action():
@@ -1907,6 +1988,13 @@ class BackupBridge(QObject):
             }
         finally:
             self._end_action(operation)
+
+
+# Qt on Windows, and KDE's Qt plugin on Linux, reset the title bar on these.
+TITLE_BAR_RESETS = {
+    QEvent.Type.ApplicationPaletteChange.value,  # Anki changed its theme
+    210,  # QEvent::ThemeChange, which PyQt6 does not name: Windows changed its own
+}
 
 
 class AnkimonItemsWeb(QDialog):
@@ -1978,7 +2066,9 @@ class AnkimonItemsWeb(QDialog):
         layout.setSpacing(0)
         self.setLayout(layout)
 
+        self.setObjectName("ankimonShell")
         frame = QFrame()
+        frame.setObjectName("ankimonShellFrame")
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setFrameStyle(QFrame.Shape.NoFrame)
         frame.setLayout(QVBoxLayout())
@@ -1986,6 +2076,7 @@ class AnkimonItemsWeb(QDialog):
         layout.addWidget(frame)
 
         self.stack = QStackedWidget()
+        self.stack.setObjectName("ankimonShellStack")
         frame.layout().addWidget(self.stack)
 
         self.webview_items = QWebEngineView()
@@ -2053,6 +2144,7 @@ class AnkimonItemsWeb(QDialog):
 
         self.bridge = ItemsBridge(self)
         self.nav = NavBridge(self)
+        self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
         self.team_bridge = TeamBridge(self)
@@ -2065,6 +2157,7 @@ class AnkimonItemsWeb(QDialog):
         bridges_by_name = {
             "bridge": self.bridge,
             "nav": self.nav,
+            "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
             "team": self.team_bridge,
@@ -2142,10 +2235,13 @@ class AnkimonItemsWeb(QDialog):
 
         # Paint the shell from the first frame. The web views set their own page
         # background, but the surrounding QDialog/QFrame/QStackedWidget would
-        # otherwise briefly show the system palette while a screen loads.
+        # otherwise briefly show the system palette while a screen loads. Select
+        # them by name: message boxes and tooltips opened from here are QDialogs
+        # and QFrames too, and they keep Anki's text color.
         background = web_theme.WINDOW_BACKGROUND[theme]
         self.setStyleSheet(
-            f"QDialog, QFrame, QStackedWidget {{ background-color: {background}; }}"
+            "#ankimonShell, #ankimonShellFrame, #ankimonShellStack "
+            f"{{ background-color: {background}; }}"
         )
         source = web_theme.theme_script(theme)
         self._run_on_page_creation("ankimon-theme", source)
@@ -2153,6 +2249,21 @@ class AnkimonItemsWeb(QDialog):
             view.page().setBackgroundColor(QColor(background))
             if screen in self.loaded_screens:
                 view.page().runJavaScript(source)
+        self._paint_title_bar()
+
+    def _paint_title_bar(self):
+        # Without a native window, winId() would create one too early.
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            paint_title_bar(self, self._theme)
+
+    def event(self, event):
+        handled = super().event(event)
+        kind = event.type()
+        if getattr(kind, "value", kind) in TITLE_BAR_RESETS:
+            self._paint_title_bar()
+            # The reset on KDE waits in Qt's queue and can arrive after our color.
+            QTimer.singleShot(100, self._paint_title_bar)
+        return handled
 
     def _run_on_page_creation(self, name, source):
         """Run ``source`` in pages loaded from now on, before they paint."""
@@ -2561,6 +2672,8 @@ class AnkimonItemsWeb(QDialog):
     def showEvent(self, event):
         # The window outlives a profile or save switch, which can change the theme.
         self.apply_theme()
+        # Reopening makes a new native window, even when the theme is the same.
+        self._paint_title_bar()
         # The first show is fed by the open path (which pushes once the page
         # is ready), so skip the redundant push here — that double render
         # during load is what caused the flash. On later re-shows, refresh in

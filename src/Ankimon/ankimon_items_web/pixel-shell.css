@@ -1,6 +1,6 @@
-/* Page layout for the web shell's pixel UI screens: the sidebar with the screen
- * menu, the title and search, tabs, a scrolling list, and the dialogue box under
- * it or the panel beside it.
+/* Page layout for the web shell's pixel UI screens: the sidebar, the title and
+ * search, tabs, a scrolling list, and the dialogue box under it or the panel
+ * beside it. The title menu in the sidebar has its own nav-switcher.css.
  *
  * Load it after ../web/pixel-ui.css, which has the colors and parts, and before
  * the page's own stylesheet. Settings and Items use it. */
@@ -21,42 +21,14 @@ input { user-select: text; -webkit-user-select: text; }
     clip-path: inset(50%);
 }
 
-/* Sidebar: the screen menu, sections, then actions */
+/* Sidebar: the title menu, sections, then actions */
 .sidebar {
     padding: 0 16px;
     background: var(--bg-side);
     border-color: var(--line-soft, #26303b);
 }
 
-.sidebar-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    min-height: var(--heading-height);
-    padding: 0;
-}
-
-.sidebar .nav-trigger { transition-property: background-color, border-color; }
-.nav-trigger .app-logo { width: 29px; height: 29px; filter: none; }
-.nav-trigger .nav-chevron {
-    width: 7px;
-    height: 7px;
-    flex: none;
-    font-size: 0;
-    border-bottom: 2px solid currentColor;
-    border-right: 2px solid currentColor;
-    transform: rotate(45deg);
-}
-.sidebar .nav-trigger[aria-expanded="true"] .nav-chevron { transform: rotate(225deg); }
-.nav-trigger h1 {
-    font-size: 1.3rem;
-    font-weight: 800;
-    letter-spacing: 0.35px;
-    color: var(--text-bright);
-}
-.sidebar .nav-menu { padding: 0; }
-.sidebar .nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
-.nav-trigger:focus-visible { --line: var(--cursor); }
+.sidebar .sidebar-header { padding: 0; }
 
 .sidebar-nav { padding: 5px 0; scrollbar-width: thin; }
 .sidebar-nav .px-nav { margin-bottom: 3px; }
@@ -175,9 +147,7 @@ input { user-select: text; -webkit-user-select: text; }
 @media (max-width: 950px) {
     :root { --sidebar-width: 195px; }
     .sidebar { padding: 0 11px; }
-    .sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
     .sidebar-nav .px-nav { padding-inline: 11px; gap: 10px; font-size: 0.88rem; }
-    .nav-trigger h1 { font-size: 1.13rem; }
     .sidebar-actions { gap: 4px; padding-inline: 0; }
     .sidebar-actions button { padding-inline: 9px; }
     .page-tabs { gap: 22px; }
@@ -204,9 +174,6 @@ input { user-select: text; -webkit-user-select: text; }
     .sidebar-header { min-width: 0; }
     .sidebar-nav, .page-title { display: none; }
     .page-select { display: block; font-size: 1.06rem; font-weight: 600; max-width: 50%; }
-    .sidebar .nav-trigger { padding: 0; gap: 8px; }
-    .sidebar .nav-menu { width: min(280px, 85vw); }
-    .nav-trigger .app-logo { width: 23px; height: 23px; }
     .sidebar-actions { padding: 0; flex-shrink: 0; }
     .sidebar-actions button { min-height: 34px; }
     .search-container { max-width: 200px; }
@@ -216,7 +183,6 @@ input { user-select: text; -webkit-user-select: text; }
 
 @media (max-width: 535px) {
     :root { --gutter: 13px; }
-    .nav-trigger h1 { font-size: 0.93rem; }
     .sidebar-actions button { font-size: 0.81rem; padding-inline: 7px; }
     .search-container { height: 34px; gap: 6px; padding-inline: 8px; font-size: 0.82rem; }
     .search-container kbd { display: none; }

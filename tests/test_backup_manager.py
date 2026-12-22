@@ -218,6 +218,33 @@ def test_dual_db_summary(mock_env):
     assert summary["trainer_cash"] == 999
 
 
+def test_summary_identifies_the_lead_pokemon(mock_env):
+    bm, *_ = mock_env
+    backup_dir = bm.backups_path / "backup_2026-06-02_10-00-00"
+    backup_dir.mkdir(parents=True)
+    _seed_db(backup_dir / "ankimon.db", "Blue", 999)
+    lead = {"name": "Pikachu", "level": 33, "id": 25, "shiny": True, "gender": "F"}
+    with closing(sqlite3.connect(backup_dir / "ankimon.db")) as conn, conn:
+        conn.execute(
+            "INSERT INTO captured_pokemon (individual_id, data, is_main) VALUES (?, ?, 1)",
+            ("lead", json.dumps(lead)),
+        )
+
+    summary = bm._generate_summary(backup_dir)
+
+    assert {key: summary[f"main_pokemon_{key}"] for key in lead} == lead
+    assert summary["pokemon_count"] == 1
+    assert "unreadable" not in summary
+
+
+def test_damaged_save_is_not_reported_as_empty(mock_env):
+    bm, _db, user_files_dir, _addon_dir = mock_env
+    damaged = user_files_dir / "damaged.db"
+    damaged.write_bytes(b"not a database" * 100)
+
+    assert bm._get_db_file_stats(damaged)["unreadable"] is True
+
+
 def test_get_backups_active_db_filtering(mock_env):
     bm, db, user_files_dir, addon_dir = mock_env
 

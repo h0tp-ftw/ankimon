@@ -415,7 +415,7 @@
 
 .setting-input[type="password"]::placeholder {
     letter-spacing: 0px;
-    font-family: Outfit, sans-serif;
+    font-family: "Pixel UI", sans-serif;
 }
 
 @media (max-height: 755px) { .setting-row { padding-block: 6px; } }

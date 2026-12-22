@@ -1264,6 +1264,19 @@ GMAX = [
     10228,  # toxtricitylowkeygmax      (species=849)
 ]
 
+# The Pokemon that each fossil item brings back. They never appear in the wild.
+FOSSILS = {
+    "helix-fossil": 138,
+    "dome-fossil": 140,
+    "old-amber": 142,
+    "root-fossil": 345,
+    "claw-fossil": 347,
+    "skull-fossil": 408,
+    "armor-fossil": 410,
+    "cover-fossil": 564,
+    "plume-fossil": 566,
+}
+
 UNAVAILABLE = [
     # Fossil Pokemon & Evolutions
     138,
