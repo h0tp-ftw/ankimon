@@ -61,7 +61,7 @@ body {
 .app-logo {
     width: 32px;
     height: 32px;
-    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.2));
+    filter: drop-shadow(0 0 10px rgba(var(--tint-rgb, 255, 255, 255), 0.2));
 }
 
 /* Little summary cards in the sidebar footer (cash, league, etc.) */
@@ -124,9 +124,9 @@ body {
 .btn-primary {
     background: var(--accent-blue);
     border-color: var(--accent-blue);
-    color: #06111f;
+    color: var(--on-accent, #06111f);
 }
-.btn-primary:hover { filter: brightness(1.08); background: var(--accent-blue); }
+.btn-primary:hover { filter: brightness(1.08); background: var(--accent-blue); color: var(--on-accent, var(--text-bright)); }
 .btn-primary:disabled {
     opacity: 0.4;
     cursor: not-allowed;
@@ -245,7 +245,7 @@ body {
 .slot.filled:hover {
     border-color: var(--accent-blue);
     transform: translateY(-2px);
-    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 12px 26px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
 }
 .slot.empty { border-style: dashed; cursor: pointer; }
 .slot.empty:hover { border-color: var(--accent-blue); background: var(--bg-card); }
@@ -267,7 +267,7 @@ body {
     position: absolute; top: 8px; width: 26px; height: 26px;
     display: flex; align-items: center; justify-content: center;
     border-radius: 8px; border: 1px solid var(--border-main);
-    background: rgba(0, 0, 0, 0.35); color: var(--text-muted);
+    background: var(--well, rgba(0, 0, 0, 0.35)); color: var(--text-muted);
     cursor: pointer; font-size: 0.85rem; line-height: 1; transition: var(--transition-fast);
     z-index: 2;
     opacity: 0; pointer-events: none;   /* hidden until the slot is hovered/focused */
@@ -295,7 +295,7 @@ body {
 .slot-sprite-wrap img {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.45));
+    filter: drop-shadow(0 5px 9px rgba(var(--shadow-rgb, 0, 0, 0), 0.45));
 }
 .slot-name {
     font-weight: 800; color: var(--text-bright); text-align: center; font-size: 0.95rem;
@@ -414,12 +414,12 @@ body {
 .xps-card:hover {
     border-color: var(--accent-gold);
     transform: translateY(-2px);
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 10px 22px rgba(var(--shadow-rgb, 0, 0, 0), 0.35);
 }
 .xps-sprite {
     width: 72px; height: 72px; flex-shrink: 0;
     object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
+    filter: drop-shadow(0 4px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.45));
 }
 .xps-name {
     font-weight: 800; color: var(--text-bright); font-size: 0.98rem;
@@ -466,7 +466,7 @@ body {
 /* Roster picker modal */
 .modal-overlay {
     position: fixed; inset: 0;
-    background: rgba(1, 4, 9, 0.72);
+    background: var(--scrim, rgba(1, 4, 9, 0.72));
     display: flex; align-items: center; justify-content: center;
     z-index: 500;
 }
@@ -547,13 +547,13 @@ body {
 }
 .roster-card:hover {
     border-color: var(--accent-blue); background: var(--bg-card);
-    transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+    transform: translateY(-2px); box-shadow: 0 10px 22px rgba(var(--shadow-rgb, 0, 0, 0), 0.35);
 }
 .roster-card.in-team { opacity: 0.4; pointer-events: none; }
 .roster-card.current { border-color: var(--accent-gold); box-shadow: 0 0 0 1px var(--accent-gold) inset; }
 .rc-sprite {
     width: 60px; height: 60px; object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
+    filter: drop-shadow(0 3px 6px rgba(var(--shadow-rgb, 0, 0, 0), 0.4));
 }
 .rc-name {
     font-weight: 800; color: var(--text-bright); font-size: 0.82rem;
@@ -722,7 +722,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
     position: absolute; inset: 0;
     width: 100%; height: 100%;
     object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
+    filter: drop-shadow(0 4px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.4));
 }
 .rail-poke-sprite svg { width: auto; height: 56px; max-height: 70%; }
 .rail-poke-name { font-size: 0.95rem; font-weight: 800; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -830,7 +830,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
 .team-mini.just-caught::after {
     content: 'NEW';
     position: absolute; top: 11px; right: 11px;
-    background: var(--accent-green); color: #06210d;
+    background: var(--accent-green); color: var(--on-accent, #06210d);
     font-size: 0.54rem; font-weight: 800; letter-spacing: 0.5px;
     padding: 2px 6px; border-radius: 999px;
     /* Linger ~4.5s (held visible to 86%, then fades) so the catch is easy to
@@ -879,7 +879,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
 .badge-cell.unlocked {
     background: var(--accent-blue);
     border-color: var(--accent-blue);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(var(--tint-rgb, 255, 255, 255), 0.08);
 }
 .badge-cell img { width: 62%; height: 62%; object-fit: contain; image-rendering: pixelated; }
 .badge-cell.locked img { filter: grayscale(100%) brightness(0.55); }
@@ -943,7 +943,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
     background: linear-gradient(180deg, var(--bg-card), var(--bg-darker));
     border: 1px solid var(--border-main); border-radius: 10px;
     padding: 6px; z-index: 50;
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 14px 32px rgba(var(--shadow-rgb, 0, 0, 0), 0.55);
     display: flex; flex-direction: column; gap: 2px;
     animation: navMenuPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -978,7 +978,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
     width: 110px; height: 110px; margin: 0 0 22px;
     background: url('../user_files/sprites/items/poke-doll.png') no-repeat center;
     background-size: contain;
-    filter: drop-shadow(0 10px 15px rgba(0, 0, 0, 0.3));
+    filter: drop-shadow(0 10px 15px rgba(var(--shadow-rgb, 0, 0, 0), 0.3));
 }
 
 /* ---------------- Toast ---------------- */
@@ -991,7 +991,7 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
     padding: 11px 20px;
     border-radius: 10px;
     font-size: 0.85rem; font-weight: 600;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
     opacity: 0; pointer-events: none;
     transition: opacity 0.2s ease, transform 0.2s ease;
     z-index: 600;

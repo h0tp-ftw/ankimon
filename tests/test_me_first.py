@@ -12,7 +12,8 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
+from Ankimon.poke_engine_hooks import battle as battle_module
 from Ankimon.functions import battle_functions
 from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.objects import Pokemon as EnginePokemon
@@ -53,7 +54,7 @@ def _battler(name, speed, moves, ability="runaway", types=("normal",)):
 
 def _turn(monkeypatch, user_move, enemy_move, enemy_speed=60, state=None, **kwargs):
     """One turn of a speed-150 user against an opponent; returns (battle_info, damage dealt)."""
-    monkeypatch.setattr(bridge, "settings_obj", None)
+    monkeypatch.setattr(battle_module, "settings_obj", None)
     battle_info, _, _, dmg_to_opponent, _, _ = bridge.simulate_battle_with_poke_engine(
         _battler("persian", 150, [user_move]),
         _battler("rattata", enemy_speed, [enemy_move]),

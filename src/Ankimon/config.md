@@ -1,15 +1,18 @@
 # Ankimon settings
 
-Use these settings to customize battles, shortcuts, and the reviewer display. For toggle settings, `true` enables the option and `false` disables it. Some changes, such as background checks, require an Anki restart.
+In **Settings**, point at a row to see what it does. The arrow keys work like a D-pad. In the sidebar, ↑ and ↓ change section and → enters it. On the tabs, ← and → change tab and ↓ goes to the settings. On a setting, ↑ and ↓ move between rows, and ← and → change a choice or turn a switch off and on. Press `/` to search. **Save** applies your edits across all sections.
+
+For toggle settings, `true` enables the option and `false` disables it. Some changes, such as background checks, require an Anki restart.
 
 ## Battles
 
+- **XP Share** (`trainer.xp_share_mode`) is under **Training → XP and rewards**. In Classic mode (`classic`, the default), choose a holder in Team to split XP 50/50 with your active Pokémon. In ORAS mode (`oras`), every teammate gets full XP.
 - `battle.cards_per_round` [number or range]: Cards to review between battle rounds. Use a number such as `2`, or a range such as `"2-4"` for a random interval.
 - `battle.automatic_battle` [0/1/2/3] (default: 0): Choose what happens when a wild Pokémon reaches 0 HP:
     - `0` (Manual) lets you choose **Defeat** or **Catch** on the card or in the Ankimon window. Pokémon on your auto-catch wishlist are still caught automatically.
     - `1`: Catch it automatically.
     - `2`: Defeat it automatically so your main Pokémon gains XP.
-    - `3` (Catch if uncollected) catches missing Pokémon and defeats duplicates. Selecting this mode reveals **What Counts as Collected?** in Battle settings.
+    - `3` (Catch if uncollected) catches missing Pokémon and defeats duplicates. Selecting this mode reveals **What counts as a duplicate** under **Wild Pokémon → Catching**.
 - `battle.auto_catch_scope` controls how mode `3` checks each exact species or form, including in mobile battle estimates and Resolve All.
     - **Current collection (Living Dex)** (`"collection"`, default) counts only forms you own now. For example, evolve your only Shinx into Luxio and the next Shinx will be caught. Further Shinx count as duplicates while you still own one.
     - **Ankidex history** (`"history"`) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
@@ -55,7 +58,7 @@ On the card, these are the default keys for **Show Pokémon Buttons → On**. Th
 - **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Team Rotation** to include at least two team members.
 - **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
 
-To reassign the three battle actions, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
+To reassign the three battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
 
 The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
 
@@ -91,7 +94,7 @@ When many items qualify, the first page makes room for a heal, an escape and dif
 
 ## Reviewer display
 
-Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and key labels independently.
+Open **Ankimon → Settings… → Shortcuts** to change the buttons and key labels independently.
 
 ### Show Pokémon Buttons
 
@@ -114,12 +117,13 @@ Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and 
 
 ### Pokémon and animations
 
-- `gui.show_mainpkmn_in_reviewer` [0/1/2]: Choose the Pokémon layout: `0` shows only the wild Pokémon, `1` shows both Pokémon with their HP bars at the same height, and `2` uses a battle-style layout.
+- **Battle layout** (`gui.show_mainpkmn_in_reviewer`) shows just the wild Pokémon (`0`), both side by side (`1`), or a battle view (`2`). Choose **Hide HUD** (`3`) to hide the display.
 - `gui.reviewer_image_gif` [true/false]: Use animated Pokémon GIFs in the reviewer. This follows `gui.gif_in_collection` unless explicitly overridden when saving settings.
 - `gui.view_main_front` [true/false]: Show your main Pokémon from the front when reviewer GIFs are enabled. Disable it to show the back view.
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
 - `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
+- **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. **Match Anki** (`auto`, default) uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Choose **Dark** (`dark`) or **Light** (`light`) to keep one theme. Saving applies it right away.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -132,7 +136,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
-- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD and Reviewer** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
+- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD & reviewer → Messages** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
@@ -162,7 +166,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_enemy_shiny_indicator` [true/false]: A star for shiny wild Pokémon.
 - `gui.hud_player_shiny_indicator` [true/false]: A star for your shiny main Pokémon.
 
-`gui.hud_status_badge` [true/false]: Show the opponent's status as a badge with Styling on, or plain text with Styling off. In plain text, this also shows stat multipliers and supported conditions such as `*ASLEEP` or `*BADLY POISONED` beside Pokémon details. Your Pokémon's conditions need at least one visible detail: ID, generation, level, or name. Automatic battle hides the plain BATTLING/FAINTED readout, but condition suffixes can still appear.
+`gui.hud_status_badge` [true/false]: Show both Pokémon's status as a badge with Styling on, or plain text with Styling off. Your own badge appears only for a condition or a faint, not for BATTLING. In plain text, this also shows stat multipliers and supported conditions such as `*ASLEEP` or `*BADLY POISONED` beside Pokémon details. Your Pokémon's conditions need at least one visible detail: ID, generation, level, or name. Automatic battle hides the plain BATTLING/FAINTED readout, but condition suffixes can still appear.
 
 `gui.hud_owned_indicator` [true/false] (default: true): Mark wild Pokémon whose exact species or form you have caught before. With Styling on, this setting is called **Pokéball Icon** and shows a Pokéball. With Styling off, it is called **Captured State** and shows `[CAPTURED]` beside the opponent's name or status. The marker remains after you release, evolve, or trade away that Pokémon. New catches and incoming trades update it without a restart.
 

@@ -32,7 +32,7 @@ def in_bounds(state):
 
 
 def sweep():
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+    from Ankimon.poke_engine_hooks import (
         _me_first_can_copy,
         locked_in_moves,
         pending_two_turn_moves,

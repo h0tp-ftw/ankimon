@@ -56,6 +56,7 @@ from ..functions.friendship_evolution import evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
+from .pixel_font_label import PixelFontLabel
 from ..utils import format_move_name, load_custom_font
 from ..resources import (
     icon_path,
@@ -247,8 +248,6 @@ def PokemonCollectionDetailsSplit(
 
         # Custom font
         custom_font = load_custom_font(20, language)
-        namefont = load_custom_font(30, language)
-        namefont.setUnderline(True)
 
         # Resolve species_id for the [No. XXX] display. We use the internal
         # 'name' to look up the species_id because forms share dex numbers.
@@ -363,8 +362,7 @@ def PokemonCollectionDetailsSplit(
             if gender_symbol
             else capitalized_name
         )
-        name_label = QLabel(display_full_name)
-        name_label.setFont(namefont)
+        name_label = PixelFontLabel(display_full_name, 30, language, underline=True)
         description_label = QLabel(description_txt)
         level_label = QLabel(lvl)
         cp_label = QLabel(cp_txt)

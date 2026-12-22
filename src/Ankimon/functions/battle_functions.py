@@ -11,7 +11,7 @@ from ..move_names import format_move_name
 FAINTED = "fainted"
 FIGHTING = "fighting"
 
-# battle_info["move_outcomes"] (see ankimon_hooks_to_poke_engine.MOVE_MISSED and
+# battle_info["move_outcomes"] (see poke_engine_hooks.MOVE_MISSED and
 # friends) to the game's own line for it. The line names the TARGET, which is the
 # wild Pokemon when the player attacked, so each has a plain and a "wild" form,
 # exactly as the games word them.

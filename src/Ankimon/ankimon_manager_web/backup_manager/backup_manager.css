@@ -34,8 +34,8 @@
 */
 
 :root {
-    --backup-accent: #f2cc60;
-    --backup-danger: #f85149;
+    --backup-accent: var(--accent-gold-soft, #f2cc60);
+    --backup-danger: var(--accent-red);
 }
 
 .backup-content {
@@ -86,7 +86,7 @@
 }
 
 .backup-status-warning {
-    color: #ffcc80;
+    color: var(--accent-gold-soft, #ffcc80);
 }
 
 .backup-card {
@@ -163,7 +163,7 @@
     border: 1px solid var(--accent-blue);
     border-radius: 6px;
     padding: 5px 9px;
-    color: #06111e;
+    color: var(--on-accent, #06111e);
     background: var(--accent-blue);
     cursor: pointer;
     font: 600 .72rem 'Outfit', sans-serif;
@@ -173,7 +173,7 @@
 
 .backup-actions button:hover {
     border-color: var(--accent-blue);
-    color: #06111e;
+    color: var(--on-accent, #06111e);
 }
 
 .backup-actions button:disabled,
@@ -186,13 +186,13 @@
 .backup-actions .restore-btn {
     background: var(--accent-blue);
     border-color: var(--accent-blue);
-    color: #06111e;
+    color: var(--on-accent, #06111e);
 }
 
 .backup-actions .delete-btn {
     background: var(--backup-danger);
     border-color: var(--backup-danger);
-    color: #06111e;
+    color: var(--on-accent, #06111e);
 }
 
 #manual-backup-btn,
@@ -212,13 +212,13 @@
 }
 
 .backup-actions .restore-btn:hover {
-    background: #79b8ff;
-    border-color: #79b8ff;
+    background: var(--accent-blue-hover, #79b8ff);
+    border-color: var(--accent-blue-hover, #79b8ff);
 }
 
 .backup-actions .delete-btn:hover {
-    background: #ff6a63;
-    border-color: #ff6a63;
+    background: var(--accent-red-hover, #ff6a63);
+    border-color: var(--accent-red-hover, #ff6a63);
 }
 
 .backup-empty {
@@ -233,7 +233,7 @@
 .backup-error {
     text-align: left;
     border-color: var(--accent-red);
-    color: #ffb4ae;
+    color: var(--accent-red-soft, #ffb4ae);
 }
 
 .backup-error strong {
@@ -264,7 +264,7 @@
     display: grid;
     place-items: center;
     z-index: 20;
-    background: rgba(0, 0, 0, .68);
+    background: var(--scrim, rgba(0, 0, 0, .68));
 }
 
 .backup-modal.hidden {
@@ -279,7 +279,7 @@
     border: 1px solid var(--border-main);
     border-radius: 18px;
     background: var(--bg-card);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
+    box-shadow: 0 24px 70px rgba(var(--shadow-rgb, 0, 0, 0), .55);
 }
 
 .backup-modal-card.error {
@@ -315,7 +315,7 @@
 
 .backup-modal-actions .btn-primary {
     background: var(--accent-blue);
-    color: #06111e;
+    color: var(--on-accent, #06111e);
 }
 
 .backup-modal-actions .btn-secondary {

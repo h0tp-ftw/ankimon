@@ -222,7 +222,7 @@ def test_natural_cure_leaves_its_status_behind(real):
 
 def _start_battle(real, monkeypatch, main, foe):
     from Ankimon import battle_loop
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+    from Ankimon.poke_engine_hooks import prepare_battle_state
 
     state = prepare_battle_state(main, foe, None, 1)
     monkeypatch.setattr(real.module.services, "main_pokemon", main)
@@ -439,7 +439,7 @@ def test_a_stale_saved_status_does_not_cure_a_benched_one(real):
 def test_a_round_that_hits_or_wakes_the_player_restarts_status_rest(
     instructions, interrupts
 ):
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+    from Ankimon.poke_engine_hooks import (
         round_interrupts_status_rest,
     )
 

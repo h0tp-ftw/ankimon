@@ -863,6 +863,7 @@ class Reviewer_Manager:
             if self.settings.get("gui.hud_pokemon_lvl"):
                 main_parts.append(f"LvL: {html_escape(str(self.main_pokemon.level))}")
 
+            main_name_html = ""
             if main_parts:
                 main_name_display_text = " ".join(main_parts)
                 main_condition = plain_condition_suffix(self.main_pokemon, main_hp)
@@ -871,7 +872,35 @@ class Reviewer_Manager:
                         self.main_pokemon, display_neutral_boost=False
                     )
                 main_name_display_text += main_condition
-                main_hud_html += f'<div id="myname-display" class="Ankimon">{main_name_display_text}</div>'
+                main_name_html = f'<div id="myname-display" class="Ankimon">{main_name_display_text}</div>'
+
+            # Styled mode shows the player's status as a badge above its name,
+            # mirroring the enemy. "fighting" (Battling) is the resting state,
+            # so it is left out rather than shown on every review. A faint heals
+            # the Pokémon at once but leaves "fainted" set until the next round,
+            # so that badge follows HP, not the status.
+            main_status_html = ""
+            if hud_styling_enabled and self.settings.get("gui.hud_status_badge"):
+                main_status = (
+                    "fainted"
+                    if main_hp <= 0
+                    else str(self.main_pokemon.battle_status or "").lower()
+                )
+                if main_status in status_colors_html and (
+                    main_hp <= 0 or main_status not in ("fighting", "fainted")
+                ):
+                    main_status_html = create_status_html(
+                        main_status, self.settings, False, addon_package
+                    )
+
+            if main_status_html:
+                main_hud_html += (
+                    '<div id="main-details" class="Ankimon">'
+                    f'<div id="main-status-row" class="Ankimon">{main_status_html}</div>'
+                    f"{main_name_html}</div>"
+                )
+            else:
+                main_hud_html += main_name_html
             if self.settings.get("gui.hud_hp_text"):
                 main_hud_html += f'<div id="myhp-display" class="Ankimon">HP: {main_hp}/{main_max_hp}</div>'
             if hud_styling_enabled and self.settings.get("gui.hud_hp_bars"):
@@ -930,28 +959,78 @@ class Reviewer_Manager:
                 + xp_bar_spacer
                 + self.settings.get("gui.review_hp_bar_thickness") * 4
             )
+            # Same bottom offset create_css_for_reviewer gives #myname-display.
+            main_details_bottom = (
+                25 if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 2 else 15
+            ) + xp_bar_spacer + self.settings.get("gui.review_hp_bar_thickness") * 4
             hud_css += f"""
             #ankimon-hud #enemy-details {{
                 position: fixed;
                 right: 10px;
                 bottom: {enemy_details_bottom}px;
                 z-index: 9999;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 8px;
                 width: max-content;
             }}
-            #ankimon-hud #enemy-status-row.has-captured-icon {{
-                margin-left: 30px;
+            /* The badge is out of flow, so the wrapper is sized by the name
+               row alone and the pill never moves. The badge hugs the pill's
+               inner (left) edge; the row is at least as wide as the pill and
+               grows leftward, so a badge wider than a short pill ends at the
+               pill's right edge rather than overflowing off the screen. */
+            #ankimon-hud #enemy-status-row {{
+                position: absolute;
+                right: 0;
+                bottom: calc(100% + 8px);
+                min-width: 100%;
+                width: max-content;
+                display: flex;
+                justify-content: flex-start;
+                pointer-events: none;
             }}
-            #ankimon-hud #enemy-status-row #pokestatus-container {{
+            /* Skip the captured icon (22px + 8px gap) so the badge lines up
+               with the name pill, not the icon. */
+            #ankimon-hud #enemy-status-row.has-captured-icon {{
+                min-width: calc(100% - 30px);
+            }}
+            #ankimon-hud #main-details {{
+                position: fixed;
+                left: 10px;
+                bottom: {main_details_bottom}px;
+                z-index: 9999;
+                width: max-content;
+                /* Let a long pill wrap in a narrow window, as it does without
+                   the wrapper, so the badge stays on screen. */
+                max-width: calc(100vw - 20px);
+            }}
+            /* The badge is out of flow, so the wrapper is sized by the name
+               pill alone and the pill never moves. Mirroring #enemy-details,
+               the badge hugs the pill's inner (right) edge; the row is at
+               least as wide as the pill and grows rightward, so a badge
+               wider than a short pill starts at the pill's left edge rather
+               than overflowing off the left of the screen. */
+            #ankimon-hud #main-status-row {{
+                position: absolute;
+                left: 0;
+                bottom: calc(100% + 8px);
+                min-width: 100%;
+                width: max-content;
+                display: flex;
+                justify-content: flex-end;
+                pointer-events: none;
+            }}
+            #ankimon-hud #main-details #myname-display {{
+                position: static !important;
+                left: auto !important;
+                bottom: auto !important;
+            }}
+            #ankimon-hud #enemy-status-row #pokestatus-container,
+            #ankimon-hud #main-status-row #pokestatus-container {{
                 position: static !important;
                 right: auto !important;
                 bottom: auto !important;
                 margin: 0 !important;
             }}
-            #ankimon-hud #enemy-status-row #pokestatus {{
+            #ankimon-hud #enemy-status-row #pokestatus,
+            #ankimon-hud #main-status-row #pokestatus {{
                 margin: 0 !important;
             }}
             #ankimon-hud #enemy-name-row {{

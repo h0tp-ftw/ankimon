@@ -11,10 +11,10 @@
          and full CSS application. Skeleton placeholders pulse dimly so
          the main content area shows structure during the load window. -->
     <style>
-        html { background: #0d1117; }
+        html { background: var(--bg-dark, #0d1117); }
         .skeleton {
-            background: #161b22;
-            border: 1px solid #30363d;
+            background: var(--bg-card, #161b22);
+            border: 1px solid var(--border-main, #30363d);
             border-radius: 14px;
             opacity: 0.5;
             animation: skeleton-pulse 1.5s ease-in-out infinite;
@@ -26,8 +26,9 @@
         }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="shop.css?v=20260633">
-    <link rel="stylesheet" href="nav-switcher.css?v=20260633">
+    <link rel="stylesheet" href="shop.css?v=20261222">
+    <link rel="stylesheet" href="nav-switcher.css?v=20261222">
+    <link rel="stylesheet" href="theme.css?v=20261222">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode">

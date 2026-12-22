@@ -18,8 +18,9 @@ import hashlib
 from pathlib import Path
 from copy import copy
 import requests
-from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, mw
-from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile
+from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, gui_hooks, mw
+from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile, QWebEngineScript
+from aqt.theme import theme_manager
 
 try:
     from aqt.operations import QueryOp
@@ -120,6 +121,7 @@ from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
 from ..study_day import study_day_key
 from ..events import events
+from . import web_theme
 from .channel_policy import register_screen_bridges
 
 # NOTE: functions/mobile_sync.py is a later (mobile) unit and is intentionally
@@ -322,6 +324,26 @@ class SettingsBridge(QObject):
             explicit_overrides.update(payload.get("explicit_gif_overrides") or ())
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
+
+    @pyqtSlot(result=bool)
+    def earnTourBadge(self):
+        """Award the hidden arrow-key badge. True only when it is new."""
+        from ..functions.badges_functions import (
+            SETTINGS_TOUR_BADGE,
+            check_for_badge,
+            receive_badge,
+        )
+
+        achievements = services.achievements
+        if services.db is None or achievements is None:
+            return False
+        if check_for_badge(achievements, SETTINGS_TOUR_BADGE):
+            return False
+        receive_badge(SETTINGS_TOUR_BADGE, achievements)
+        earned = bool(check_for_badge(achievements, SETTINGS_TOUR_BADGE))
+        if earned:
+            events.emit("badge", badge=SETTINGS_TOUR_BADGE)
+        return earned
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -1925,14 +1947,6 @@ class AnkimonItemsWeb(QDialog):
         self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
 
-        # Paint the shell dark from the first frame. The web views set their
-        # own page background, but the surrounding QDialog/QFrame/QStackedWidget
-        # would otherwise briefly show the light system palette while a screen
-        # loads — a visible flash on open.
-        self.setStyleSheet(
-            "QDialog, QFrame, QStackedWidget { background-color: #0d1117; }"
-        )
-
         # Disabled WA_TranslucentBackground to prevent heavy window-level repaint
         # flickering under Windows DWM when QWebEngineView re-composes or updates.
         # self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -2047,7 +2061,6 @@ class AnkimonItemsWeb(QDialog):
         # and navigation. This limits what a compromised page can invoke.
         for screen, view in self._views.items():
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-            view.page().setBackgroundColor(QColor("#0d1117"))
             self.stack.addWidget(view)
 
             channel = QWebChannel(view)
@@ -2071,10 +2084,71 @@ class AnkimonItemsWeb(QDialog):
         # The first show() is fed by the open path; later re-shows refresh data.
         self._shown_once = False
 
+        self._theme = None
+        self._subscribe_to_anki_theme()
+        self.apply_theme()
+
         # Boot with Items by default; menu entries can call load_screen()
         # before show() to pick a different initial screen.
         self.load_screen(SCREEN_ITEMS)
         self._restore_geometry()
+
+    # ------------------------------------------------------------------
+    # Theme
+    # ------------------------------------------------------------------
+    def _subscribe_to_anki_theme(self):
+        # The handler is recorded on the services registry so that a rebuilt
+        # window replaces the previous window's handler (see reviewer_obj.py).
+        record = "_web_shell_theme_handler"
+        previous = getattr(services, record, None)
+        if previous is not None:
+            try:
+                gui_hooks.theme_did_change.remove(previous)
+            except (ValueError, AttributeError):
+                pass
+        gui_hooks.theme_did_change.append(self.apply_theme)
+        setattr(services, record, self.apply_theme)
+
+    def apply_theme(self):
+        """Show every screen in the theme chosen in Settings."""
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        choice = (
+            settings_obj.get("gui.web_theme", web_theme.MATCH_ANKI)
+            if settings_obj is not None
+            else web_theme.MATCH_ANKI
+        )
+        theme = web_theme.resolve_theme(choice, theme_manager.night_mode)
+        if theme == self._theme:
+            return
+        self._theme = theme
+
+        # Paint the shell from the first frame. The web views set their own page
+        # background, but the surrounding QDialog/QFrame/QStackedWidget would
+        # otherwise briefly show the system palette while a screen loads.
+        background = web_theme.WINDOW_BACKGROUND[theme]
+        self.setStyleSheet(
+            f"QDialog, QFrame, QStackedWidget {{ background-color: {background}; }}"
+        )
+        source = web_theme.theme_script(theme)
+        self._run_on_page_creation("ankimon-theme", source)
+        for screen, view in self._views.items():
+            view.page().setBackgroundColor(QColor(background))
+            if screen in self.loaded_screens:
+                view.page().runJavaScript(source)
+
+    def _run_on_page_creation(self, name, source):
+        """Run ``source`` in pages loaded from now on, before they paint."""
+        scripts = self.profile.scripts()
+        for script in scripts.find(name):
+            scripts.remove(script)
+        script = QWebEngineScript()
+        script.setName(name)
+        script.setSourceCode(source)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        scripts.insert(script)
 
     # ------------------------------------------------------------------
     # Screen switching
@@ -2469,6 +2543,8 @@ class AnkimonItemsWeb(QDialog):
         super().hideEvent(event)
 
     def showEvent(self, event):
+        # The window outlives a profile or save switch, which can change the theme.
+        self.apply_theme()
         # The first show is fed by the open path (which pushes once the page
         # is ready), so skip the redundant push here — that double render
         # during load is what caused the flash. On later re-shows, refresh in
@@ -3334,11 +3410,6 @@ class AnkimonItemsWeb(QDialog):
                 desc_map,
                 config,
             )
-            # Append a chip-group as one composite setting after the regular
-            # settings — keeps it in the same scroll section.
-            chip_def = group_def.get("chip_group")
-            if chip_def:
-                settings.append(self._serialize_chip_group(chip_def, config))
             group = {
                 "label": group_def["label"],
                 "settings": settings,
@@ -3352,11 +3423,6 @@ class AnkimonItemsWeb(QDialog):
                     desc_map,
                     config,
                 )
-                sub_chip_def = sub.get("chip_group")
-                if sub_chip_def:
-                    sub_settings.append(
-                        self._serialize_chip_group(sub_chip_def, config)
-                    )
                 group["subgroups"].append(
                     {
                         "label": sub["label"],
@@ -3367,7 +3433,7 @@ class AnkimonItemsWeb(QDialog):
         return {"groups": groups, "dev_mode": bool(is_dev_mode())}
 
     @staticmethod
-    def _serialize_chip_group(chip_def, config):
+    def _serialize_chip_group(chip_def, config, desc_map):
         chips = []
         for key, chip_label in chip_def["keys"]:
             val = config.get(key, DEFAULT_CONFIG[key])
@@ -3375,6 +3441,7 @@ class AnkimonItemsWeb(QDialog):
                 {
                     "key": key,
                     "label": chip_label,
+                    "description": desc_map.get(key, ""),
                     "value": bool(val),
                 }
             )
@@ -3394,7 +3461,29 @@ class AnkimonItemsWeb(QDialog):
     ):
         out = []
         for friendly in friendly_names:
-            if isinstance(friendly, dict):
+            if isinstance(friendly, dict) and "heading" in friendly:
+                out.append({"heading": friendly["heading"]})
+            elif isinstance(friendly, dict) and "chip_group" in friendly:
+                out.append(
+                    self._serialize_chip_group(friendly["chip_group"], config, desc_map)
+                )
+            elif isinstance(friendly, dict) and "key_row" in friendly:
+                out.append(
+                    {
+                        "key": "__keys__",
+                        "label": friendly["label"],
+                        "description": friendly["description"],
+                        "type": "keys",
+                        "chips": self._serialize_settings_list(
+                            friendly["key_row"],
+                            key_by_friendly,
+                            name_map,
+                            desc_map,
+                            config,
+                        ),
+                    }
+                )
+            elif isinstance(friendly, dict):
                 key = friendly["key"]
                 if key not in config:
                     continue
@@ -3438,14 +3527,16 @@ class AnkimonItemsWeb(QDialog):
             entry["type"] = "wishlist"
             from ..functions.pokedex_functions import get_pretty_name_for_id
 
+            # QWebChannel stringifies maps with integer keys when Settings
+            # refreshes after a save. Use the same keys as the initial JSON.
             names_dict = {}
             if isinstance(value, list):
                 for pid in value:
                     try:
                         pid_int = int(pid)
-                        names_dict[pid_int] = get_pretty_name_for_id(pid_int)
+                        names_dict[str(pid_int)] = get_pretty_name_for_id(pid_int)
                     except Exception:
-                        names_dict[pid] = f"#{pid}"
+                        names_dict[str(pid)] = f"#{pid}"
             entry["names"] = names_dict
             return entry
 
@@ -3453,9 +3544,20 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key in settings_schema.SELECT_OPTIONS:
+        if key == "audio.volume":
+            # The web slider uses percentages. The native input takes 0–1.
+            entry["type"] = "range"
+            entry["description"] = "Adjust the volume of Ankimon sounds."
+        elif key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
             entry["options"] = settings_schema.SELECT_OPTIONS[key]
+        elif key in settings_schema.WEB_NUMBER_CHOICES:
+            description, choices = settings_schema.WEB_NUMBER_CHOICES[key]
+            entry["type"] = "select"
+            entry["description"] = description
+            entry["options"] = [
+                {"value": code, "label": label} for code, label in choices.items()
+            ]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):
@@ -3530,9 +3632,13 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
-                working_config[key] = self._coerce_incoming(
-                    working_config[key], raw_val
+                # A saved volume of 1 or UTC offset of 0 can come back as
+                # an int. Keep fractional edits like 45% and UTC+5.5.
+                default = DEFAULT_CONFIG.get(key)
+                expected = (
+                    default if isinstance(default, float) else working_config[key]
                 )
+                working_config[key] = self._coerce_incoming(expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 
@@ -3586,6 +3692,7 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
             final_config.get("gui.show_sprites_across_ankimon", True)

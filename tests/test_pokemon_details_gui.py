@@ -173,6 +173,7 @@ def details(qapp, tmp_path):
         "Ankimon.utils",
         "Ankimon.resources",
         "Ankimon.texts",
+        "Ankimon.gui_classes.pixel_font_label",
         "aqt",
         _MODULE_NAME,
     )
@@ -338,6 +339,8 @@ def details(qapp, tmp_path):
     rs.icon_path = tmp_path / "icon.png"
     rs.addon_dir = tmp_path
     rs.pokemon_tm_learnset_path = tmp_path / "tm_learnset.json"
+    # No pkmn_w.ttf here, so PixelFontLabel falls back to a plain QLabel.
+    rs.font_path = tmp_path
     sys.modules["Ankimon.resources"] = rs
 
     tx = types.ModuleType("Ankimon.texts")
@@ -346,6 +349,10 @@ def details(qapp, tmp_path):
     tx.remember_attack_details_window_template = "<table>"
     tx.remember_attack_details_window_template_end = "</table>"
     sys.modules["Ankimon.texts"] = tx
+
+    # pokemon_details imports this real module; drop any copy an earlier test
+    # built against other stubs so it is re-imported against these.
+    sys.modules.pop("Ankimon.gui_classes.pixel_font_label", None)
 
     spec = importlib.util.spec_from_file_location(
         _MODULE_NAME, _SRC / "Ankimon" / "gui_classes" / "pokemon_details.py"
@@ -517,8 +524,7 @@ def test_stats_calculation_is_told_the_species(details):
         **_details_kwargs(name="shedinja", id=292)
     )
     assert details._test_calc_stat_calls == [
-        (stat, 292, "shedinja")
-        for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        (stat, 292, "shedinja") for stat in ("hp", "atk", "def", "spa", "spd", "spe")
     ]
 
 

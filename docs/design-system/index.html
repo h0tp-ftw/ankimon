@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ankimon pixel UI</title>
+    <!-- The same file that ships with the add-on. Never copy its rules here. -->
+    <link rel="stylesheet" href="../../src/Ankimon/web/pixel-ui.css">
+    <style>
+        /* Layout only */
+        body { margin: 0; background: var(--bg-dark); color: var(--text-main); font-size: 16px; line-height: 1.5; }
+        main { width: min(100% - 72px, 920px); margin: 40px auto 72px; }
+        h1 { font-size: 1.7rem; line-height: 1.2; color: var(--text-bright); }
+        section { margin-top: 44px; }
+        section > h2 { margin-bottom: 14px; font-size: 1.15rem; color: var(--text-bright); }
+        section > p { max-width: 68ch; margin: -8px 0 14px; color: var(--text-muted); }
+        .line { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+        .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 14px; }
+        .swatches i { display: block; height: 44px; }
+        .swatches small { display: block; margin-top: 5px; font-size: 0.8rem; }
+        .control { width: 200px; display: flex; justify-content: flex-end; }
+        .info { display: flex; align-items: center; gap: 12px; }
+        .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 2px 14px; margin-left: -8px; }
+        .tiles .px-tile { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 5px 8px; font-weight: 500; }
+        .keys { display: flex; gap: 5px; }
+        .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
+        .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
+        nav.tabs { display: flex; gap: 28px; }
+        .px-heading { margin: 16px 0 3px; }
+        .pop-up { width: min(100%, 440px); }
+        .pop-up > div { padding: 4px 12px 8px; }
+        .pop-up .line { margin-top: 16px; justify-content: flex-end; }
+    </style>
+</head>
+<body class="pixel-ui">
+<main>
+    <h1>Ankimon pixel UI</h1>
+    <div class="px-row" id="theme">
+        <button class="px-name">Light mode</button>
+        <div class="control"><button class="px-switch" role="switch" aria-checked="false" aria-label="Light mode"><span>Off</span></button></div>
+    </div>
+    <p>Every part here comes from <code>src/Ankimon/web/pixel-ui.css</code>. See <a style="color: var(--value)" href="../design-system.md">the guide</a> for when to use each one.</p>
+
+    <section>
+        <h2>Colors</h2>
+        <div class="swatches" id="swatches"></div>
+    </section>
+
+    <section>
+        <h2>Rows, switches and choices</h2>
+        <p>Point at a row, or use Tab. A click anywhere on a row works its control.</p>
+        <div id="rows">
+            <h4 class="px-heading">Turns</h4>
+            <div class="px-row current" data-help="Click a move or press 1–4.|Halves Pokémon and Trainer XP.">
+                <div class="info"><button class="px-name">Choose moves</button><span class="px-badge">Half XP</span></div>
+                <div class="control"><button class="px-switch" role="switch" aria-checked="false" aria-label="Choose moves"><span>Off</span></button></div>
+            </div>
+            <div class="px-row dirty" data-help="Your recent card ratings affect how hard you hit.|The pencil marks an unsaved edit.">
+                <div class="info"><button class="px-name">Review-based damage</button></div>
+                <div class="control"><button class="px-switch" role="switch" aria-checked="true" aria-label="Review-based damage"><span>On</span></button></div>
+            </div>
+            <div class="px-row" data-help="Your active Pokémon and the holder split XP 50/50.|Choose the holder in Team.">
+                <div class="info"><button class="px-name">XP Share</button></div>
+                <div class="control"><div class="px-stepper">
+                    <button class="px-arrow previous" tabindex="-1" aria-label="Previous value for XP Share"></button>
+                    <select aria-label="XP Share"><option>Classic</option><option>ORAS</option></select>
+                    <button class="px-arrow next" tabindex="-1" aria-label="Next value for XP Share"></button>
+                </div></div>
+            </div>
+            <div class="px-row" data-help="Set the sound volume.">
+                <div class="info"><button class="px-name">Volume</button></div>
+                <div class="control"><input class="px-slider" type="range" value="50" style="--level: 50%" aria-label="Volume"></div>
+            </div>
+            <div class="px-row" data-help="The name on your trainer card.">
+                <div class="info"><button class="px-name">Trainer name</button></div>
+                <div class="control"><input class="px-field" type="text" value="Ash" aria-label="Trainer name"></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Dialogue box</h2>
+        <div class="px-box px-dialogue" role="status">
+            <img src="../../src/Ankimon/addon_files/pokeball.png" alt="">
+            <div><p id="help">Click a move or press 1–4.</p><p id="detail">Halves Pokémon and Trainer XP.</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Buttons and fields</h2>
+        <div class="line">
+            <button class="px-button primary">Save (2)</button>
+            <button class="px-button">Discard</button>
+            <button class="px-button primary" disabled>Save changes</button>
+            <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
+            <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
+        </div>
+    </section>
+
+    <section>
+        <h2>Tiles</h2>
+        <p>Small lists and grids. These are the only parts that fill with blue under the mouse.</p>
+        <div class="tiles" id="tiles">
+            <button class="px-tile px-switch" aria-pressed="true">Legendary</button>
+            <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
+            <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Navigation</h2>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <nav class="side" aria-label="Example sections">
+                <button class="px-nav"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">General</button>
+                <button class="px-nav" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Battle</button>
+                <button class="px-nav"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Training</button>
+            </nav>
+            <nav class="tabs" aria-label="Example tabs">
+                <button class="px-tab" aria-current="true">Elements</button>
+                <button class="px-tab">Layout</button>
+                <button class="px-tab">Messages</button>
+            </nav>
+        </div>
+    </section>
+
+    <section>
+        <h2>Keycaps</h2>
+        <div class="keys">
+            <div class="px-key">0</div>
+            <div class="px-key used">5<small>Flee</small></div>
+            <div class="px-key taken">4<small>Easy</small></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Pop-up</h2>
+        <div class="px-box pop-up" role="dialog" aria-label="Unsaved changes"><div>
+            <h3 style="color: var(--text-bright)">Unsaved changes</h3>
+            <p>You have 2 unsaved changes. Save before leaving?</p>
+            <div class="line"><button class="px-button">Discard</button><button class="px-button primary">Save</button></div>
+        </div></div>
+    </section>
+
+    <section>
+        <h2>Custom parts</h2>
+        <p>Give any new part stepped corners with <code>px-notch</code>. Draw its line inside with <code>box-shadow</code>.</p>
+        <div class="px-notch" style="padding: 14px 18px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line)">A custom part with a 2px line</div>
+    </section>
+</main>
+<script>
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'line-hover'];
+    document.getElementById('swatches').innerHTML = colors.map(name =>
+        `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
+    const flip = toggle => {
+        const on = toggle.getAttribute('aria-checked') !== 'true';
+        toggle.setAttribute('aria-checked', on);
+        toggle.firstElementChild.textContent = on ? 'On' : 'Off';
+        return on;
+    };
+    document.getElementById('theme').addEventListener('click', event => {
+        const on = flip(event.currentTarget.querySelector('.px-switch'));
+        document.documentElement.dataset.theme = on ? 'light' : 'dark';
+    });
+    const rows = document.getElementById('rows');
+    const pick = event => {
+        const row = event.target.closest('.px-row');
+        if (!row) return;
+        rows.querySelector('.current')?.classList.remove('current');
+        row.classList.add('current');
+        const [help, detail = ''] = row.dataset.help.split('|');
+        document.getElementById('help').textContent = help;
+        document.getElementById('detail').textContent = detail;
+    };
+    rows.addEventListener('pointermove', pick);
+    rows.addEventListener('focusin', pick);
+    rows.addEventListener('click', event => {
+        const row = event.target.closest('.px-row');
+        if (!row || event.target.matches('input')) return;
+        const toggle = row.querySelector('.px-switch');
+        const select = row.querySelector('select');
+        if (toggle) flip(toggle);
+        else if (select) select.selectedIndex = (select.selectedIndex + 1) % select.length;
+        else row.querySelector('input').focus();
+    });
+    rows.addEventListener('input', event => {
+        if (event.target.matches('.px-slider')) event.target.style.setProperty('--level', event.target.value + '%');
+    });
+    document.getElementById('tiles').addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
+    });
+    for (const nav of document.querySelectorAll('nav')) nav.addEventListener('click', event => {
+        const item = event.target.closest('button');
+        if (!item) return;
+        nav.querySelector('[aria-current]').removeAttribute('aria-current');
+        item.setAttribute('aria-current', 'true');
+    });
+</script>
+</body>
+</html>

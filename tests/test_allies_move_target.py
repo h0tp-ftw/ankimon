@@ -3,23 +3,24 @@
 Howl, Life Dew, Jungle Healing and Lunar Blessing carry Showdown's doubles target
 ``allies``. poke_engine's ``constants.MOVE_TARGET_SELF`` never listed it, so
 ``find_state_instructions`` resolved Howl's boost to the *defender* -- answering a
-card with Howl raised the WILD Pokemon's Attack. ``_patch_engine_constants`` in
-``ankimon_hooks_to_poke_engine`` appends ``allies`` to that list at import.
+card with Howl raised the WILD Pokemon's Attack. The hook registry applies
+``_patch_engine_constants`` to add ``allies`` to that list.
 
-The patch runs inside a bare ``except Exception: pass``, so a regression here would
+The patch runs inside the compatibility-patch registry, so a regression here would
 be silent in production; these checks are what make it loud. Covered:
-  * the constant is patched by the mere act of importing the hooks module,
+  * the patch adds ``allies`` to the self-target constant,
   * Howl's boost instruction lands on ``user``, end to end through the engine,
-  * the append is idempotent (module reload must not duplicate the entry),
+  * the append is idempotent when the registry applies it again,
   * the three ``allies`` healing moves are untouched -- they key on ``heal_target``,
     not on this list, and already recovered the attacker.
 """
 
-import importlib.util
+import importlib
 import sys
 import types
 from collections import defaultdict
-from unittest.mock import MagicMock
+
+import pytest
 
 _src = __import__("pathlib").Path(__file__).parent.parent / "src"
 
@@ -49,60 +50,35 @@ for _name in [n for n in list(sys.modules) if n.startswith("Ankimon.poke_engine"
     if not isinstance(_m, types.ModuleType) or getattr(_m, "__file__", None) is None:
         del sys.modules[_name]
 
-from Ankimon.poke_engine import constants, instruction_generator
+from Ankimon.poke_engine import constants
 from Ankimon.poke_engine.battle import Pokemon as StatePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
 from Ankimon.poke_engine.objects import Pokemon, Side, State, StateMutator
 
-_HOOK_PATH = _src / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
 
-# The module under test imports the services registry and the error dialog at module
-# scope but does not use them in these paths, so they get stubbed for the import.
-# Those stubs are UNDONE afterwards: this file sorts early in the tests/ directory, and
-# leaving MagicMocks under "Ankimon.*" changes what later modules see at COLLECTION
-# time, before conftest's autouse restore fixture can run.
-_STUBBED = ("Ankimon.services", "Ankimon.pyobj.error_handler")
+def _load_registry():
+    """Import the patch registry as production does; importing applies the patches."""
+    return importlib.import_module("Ankimon.poke_engine_hooks.patch_registry")
 
 
-def _load_hook():
-    """Import the hooks module fresh from its file; importing applies the patch.
+@pytest.fixture(autouse=True)
+def _install_and_restore_move_target_patch():
+    """Let the registry itself add ``allies`` to an engine list that lacks it.
 
-    Restores every ``sys.modules`` entry it stubbed, so importing this test module
-    leaves the module table as it found it. The objects the tests assert on (the
-    engine's ``constants`` list, the hook module itself) are held by reference and
-    stay valid regardless.
-
-    Also unwinds the unrelated F37 damage-multiplier monkeypatch that the same import
-    installs. That one is guarded by a "already wrapped" flag on the engine function,
-    so leaving it in place would make a later import of the hooks module skip the
-    wrap -- and skip defining ``_original_get_instructions_from_damage``, which
-    test_review_based_damage_multiplier asserts on. Only the MOVE_TARGET_SELF append
-    under test here is meant to survive this import.
+    Calling ``_patch_engine_constants`` from here would keep these tests green after
+    the registry stopped applying it, which is the silent failure they guard against.
     """
-    saved = {k: sys.modules.get(k) for k in _STUBBED}
-    for name in _STUBBED:
-        sys.modules[name] = MagicMock()
-    spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
-    )
-    mod = importlib.util.module_from_spec(spec)
-    saved[spec.name] = sys.modules.get(spec.name)
-    sys.modules[spec.name] = mod
-    pristine_damage_fn = instruction_generator.get_instructions_from_damage
+    registry = _load_registry()
+    previous_targets = list(constants.MOVE_TARGET_SELF)
+    previous_calc_type = ShowdownConfig.damage_calc_type
+    constants.MOVE_TARGET_SELF[:] = [t for t in previous_targets if t != "allies"]
     try:
-        spec.loader.exec_module(mod)
+        importlib.reload(registry)
+        yield
     finally:
-        instruction_generator.get_instructions_from_damage = pristine_damage_fn
-        for name, previous in saved.items():
-            if previous is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = previous
-    return mod
-
-
-hook = _load_hook()
+        constants.MOVE_TARGET_SELF[:] = previous_targets
+        ShowdownConfig.damage_calc_type = previous_calc_type
 
 
 def _state():
@@ -143,10 +119,7 @@ def _instructions(move):
     ]
 
 
-def test_allies_is_a_self_target_after_import():
-    # Importing the hooks module is the only thing that applies this; nothing else
-    # in the add-on touches MOVE_TARGET_SELF.
-    assert callable(hook._patch_engine_constants)
+def test_allies_is_a_self_target_after_patch_installation():
     assert "allies" in constants.MOVE_TARGET_SELF
 
 
@@ -157,7 +130,7 @@ def test_howl_boosts_the_user_not_the_opponent():
 
 
 def test_patch_is_idempotent_across_reload():
-    _load_hook()
+    importlib.reload(_load_registry())
     assert constants.MOVE_TARGET_SELF.count("allies") == 1
 
 

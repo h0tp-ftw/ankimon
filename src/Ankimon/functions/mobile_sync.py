@@ -298,7 +298,7 @@ def ease_for_multiplier(review, ignore_learning: bool) -> int:
 
 def _mobile_turn_moves(companion, enemy, state, mutator_full_reset, multiplier):
     from ..move_names import normalize_move_id
-    from .ankimon_hooks_to_poke_engine import locked_in_moves, pending_two_turn_moves
+    from ..poke_engine_hooks import locked_in_moves, pending_two_turn_moves
     from .pokedex_functions import _load_moves_cache
     from .ramping_moves import break_hit_streak
 
@@ -969,7 +969,7 @@ def _seed_encounter(all_reviews, index, cards_per_round):
 
 def _simulate_turn(companion, enemy, engine_state, reset, reviews, settings, tracker):
     """Use one engine path for previews and claims. A failed turn earns nothing."""
-    from .ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
+    from ..poke_engine_hooks import simulate_battle_with_poke_engine
     from .condition_evolutions import tracked_move
 
     multiplier = multiplier_from_reviews(reviews, settings)
@@ -2730,7 +2730,7 @@ def refresh_companion(main, record, *, heal=False, active_logger=None):
         main.update_stats(current_hp=record["current_hp"])
         try:
             from ..battle_loop import _state
-            from .ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_hp,
                 sync_active_pokemon_stats,
             )

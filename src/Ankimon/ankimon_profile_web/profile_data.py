@@ -476,7 +476,10 @@ class ProfileData:
         Badge definitions never change at runtime, so the badges.json read is
         cached on the instance — the live refresh re-runs this per gameplay
         event, and re-reading the file each time would be wasteful. Only the
-        unlocked set (cheap, from trainer_card) is recomputed."""
+        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
+        are left out until they are unlocked, so nothing gives them away."""
+        from ..functions.badges_functions import SECRET_BADGES
+
         definitions = getattr(self, "_badge_defs_cache", None)
         if definitions is None:
             try:
@@ -502,6 +505,8 @@ class ProfileData:
             try:
                 bid = int(raw_id)
             except (TypeError, ValueError):
+                continue
+            if bid in SECRET_BADGES and bid not in unlocked:
                 continue
             grid.append({"id": bid, "name": name, "unlocked": bid in unlocked})
         return grid

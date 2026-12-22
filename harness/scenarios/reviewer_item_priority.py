@@ -263,7 +263,7 @@ def check_escape(rank):
 
 def check_exclusions(s, rank):
     from Ankimon.functions import encounter_functions as encounters
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+    from Ankimon.poke_engine_hooks import prepare_battle_state
     from Ankimon.study_day import study_day_key
 
     main, enemy = pokemon(*CHARIZARD), pokemon("Gengar", "shadowball")

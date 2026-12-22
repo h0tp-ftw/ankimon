@@ -1,5 +1,8 @@
 # Ankimon UI design
 
+Start with the [pixel UI design system](design-system.md). Every new interface
+uses it. This page covers the window icon and the details of single screens.
+
 ## Window icon
 
 Use the shared Poké Ball for Ankimon dialogs and top-level windows. Qt takes
@@ -21,6 +24,30 @@ The [item bag](../src/Ankimon/pyobj/item_window.py) and
 Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
+
+## Settings
+
+Settings is the reference for the pixel UI. Its sections and titled blocks live
+in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
+
+The **Elements** page outlines each switch's element on `hud-preview.png`. If
+the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
+
+In **Training → XP and rewards**, compare
+[Classic XP Share](screenshots/settings/classic.png) with
+[ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
+[without sprites](screenshots/settings/no-sprites.png).
+
+## Color theme
+
+Every screen in the web shell follows **Color theme** (`gui.web_theme`) in
+Settings → General. See [light mode](design-system.md#light-mode) for the rules.
+Screens still on the older styles look the same as before in dark mode. When a
+rule there needs a color, write `var(--name, <dark value>)` and give `--name` a
+light value in [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css).
+
+`python -m harness.checks.probe_real_web_theme` switches the theme on every
+screen in a real browser.
 
 ## Reviewer controls
 
@@ -68,3 +95,4 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
+| Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

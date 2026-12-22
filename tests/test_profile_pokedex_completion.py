@@ -191,3 +191,28 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["dex_seen"] == 4
     assert stats["shinies"] == 0
     assert stats["highest_level"] == 60
+
+
+def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
+    """The Profile must not give away an easter egg, even as a locked badge."""
+    badges = _load_module(
+        "Ankimon.functions.badges_functions",
+        _src / "Ankimon" / "functions" / "badges_functions.py",
+        monkeypatch,
+    )
+    profile_env.services.db = profile_env.db
+    monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
+    secret = badges.SETTINGS_TOUR_BADGE
+
+    def grid():
+        card = types.SimpleNamespace(badges=badges.get_achieved_badges())
+        profile = profile_env.ProfileData(_src / "Ankimon", card, None, None)
+        return {badge["id"]: badge["unlocked"] for badge in profile._badge_grid()}
+
+    before = grid()
+    assert secret not in before
+    assert before[1] is False  # Ordinary locked badges are still listed.
+
+    achievements = {}
+    badges.receive_badge(secret, achievements)
+    assert grid() == {**before, secret: True}
