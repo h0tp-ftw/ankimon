@@ -6,6 +6,9 @@
 :is(.content-scroll, .sidebar-nav, .page-panel, .picker-list, .nav-menu) { scrollbar-width: none; }
 :is(.content-scroll, .sidebar-nav, .page-panel, .picker-list, .sidebar .nav-menu)::-webkit-scrollbar { display: none; }
 
+/* The search fields turn blue in use, like everything else that is selected here. */
+:is(.search-container:focus-within, #picker-search:focus) { --line: var(--accent-blue); }
+
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
 .wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
