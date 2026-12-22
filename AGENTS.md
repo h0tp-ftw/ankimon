@@ -170,7 +170,15 @@ python -m pytest tests/
 
 # Run just the integrity test (imports every module)
 python -m pytest tests/test_addon_integrity.py 
+
+# Faster: split the files between processes (needs `pip install pytest-xdist`)
+python -m pytest tests/ -n auto --dist loadfile
 ```
+
+Files can run in any order, in any split, or alone, and so can the tests inside them.
+`tests/conftest.py` gives each file its own `sys.modules`, environment and save folder, and
+undoes what each test changed. Set up what a test needs in the test or a fixture, never by
+relying on an earlier one. See [`tests/README.md`](tests/README.md#keeping-tests-independent).
 
 All tests should pass. The integrity test imports every module in `src/Ankimon` to catch ImportError/AttributeError at load time.
 
