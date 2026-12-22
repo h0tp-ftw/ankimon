@@ -67,8 +67,8 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js runs the page's code")
-def test_matchups_count_the_team():
-    """Runs the shipped chart. Charizard, Wartortle and Pikachu, by their types."""
+def test_arena_places_the_team_and_sorts_the_types():
+    """Runs the shipped chart for Charizard, Wartortle, Pikachu and an empty slot."""
     script = (TEAM / "team.js").read_text(encoding="utf-8")
     chart = script[
         script.index("const TYPES") : script.index("// ---------------- What")
@@ -76,21 +76,29 @@ def test_matchups_count_the_team():
     team = (
         "[{types: ['Fire', 'Flying']}, {types: ['Water']}, null, {types: ['Electric']}]"
     )
-    code = f"const state = {{team: {team}}};{chart}"
+    code = f"""
+        const state = {{team: {team}, foe: null}};{chart}
+        const rows = arenas().map((type) => [type, fighters().map((m) => matchup(m, type))]);
+        console.log(JSON.stringify({{rows, open: currentFoe()}}));
+    """
     result = subprocess.run(
-        ["node", "-e", code + "console.log(JSON.stringify(matchups()))"],
-        capture_output=True,
-        text=True,
-        check=True,
+        ["node", "-e", code], capture_output=True, text=True, check=True
     )
-    rows = {r.pop("type"): list(r.values()) for r in json.loads(result.stdout)}
-    # [strong against, weak to, resists]
-    assert rows["Rock"] == [1, 1, 0]
-    assert rows["Electric"] == [0, 2, 1]
-    assert rows["Water"] == [1, 1, 1]
-    assert rows["Ground"] == [1, 1, 1]  # Flying is immune to it.
-    assert rows["Grass"] == [1, 1, 1]
-    assert "Dragon" not in rows, "a type that affects nobody must be left out"
+    answer = json.loads(result.stdout)
+    rows = dict(answer["rows"])
+    # What each one takes: 4x, 2x, 1x, 1/2, 1/4 and nothing at all.
+    assert [m["takes"] for m in rows["Rock"]] == [4, 1, 1]
+    assert [m["takes"] for m in rows["Electric"]] == [2, 2, 0.5]
+    assert [m["takes"] for m in rows["Grass"]] == [0.25, 2, 1]
+    assert [m["takes"] for m in rows["Ground"]] == [0, 1, 2]
+    # Deep in the ground, in it, level, and one step up for each good thing.
+    assert [m["height"] for m in rows["Rock"]] == [0, 3, 2]
+    assert [m["height"] for m in rows["Electric"]] == [1, 1, 3]
+    assert [m["height"] for m in rows["Grass"]] == [4, 1, 2]
+    # The best arena comes first and opens first, and the worst comes last.
+    worth = [sum(m["height"] - 2 for m in team) for _type, team in answer["rows"]]
+    assert len(worth) == 18 and worth == sorted(worth, reverse=True)
+    assert worth[0] > 0 > worth[-1] and answer["open"] == answer["rows"][0][0]
 
 
 def test_guides_name_the_controls_as_the_page_does():

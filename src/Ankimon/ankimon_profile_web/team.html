@@ -119,15 +119,11 @@
             </section>
 
             <section class="panel hidden" id="matchups" aria-label="Matchups">
-                <table class="px-table matchups">
-                    <thead><tr>
-                        <th scope="col">Type</th>
-                        <th scope="col" class="number" data-tip="Your Pokémon that hit this type for extra damage">Strong</th>
-                        <th scope="col" class="number" data-tip="Your Pokémon that this type hits for extra damage">Weak</th>
-                        <th scope="col" class="number" data-tip="Your Pokémon that take little or no damage from this type">Resists</th>
-                    </tr></thead>
-                    <tbody id="matchup-rows"></tbody>
-                </table>
+                <div class="stage" id="stage">
+                    <div class="wild" id="wild"></div>
+                    <ol class="fighters" id="fighters"></ol>
+                </div>
+                <div class="foes" id="foes" role="radiogroup" aria-label="Type of the wild Pokémon, your best arena first"></div>
             </section>
         </main>
     </div>

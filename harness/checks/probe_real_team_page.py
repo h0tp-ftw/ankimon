@@ -164,6 +164,16 @@ def main() -> int:
         lambda: js("return document.getElementById('picker').matches('.hidden')")
     )
 
+    # Matchups: Snorlax, Eevee, Charizard and Lapras against Rock.
+    click("[data-tab=matchups]")
+    click("#foe-Rock")
+    signs = js(
+        "return [...document.querySelectorAll('.fighter')].map((fighter) =>"
+        " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
+    )
+    assert signs == ["", "", "Takes 4x", "Hits hard,Takes double"], signs
+    click("[data-tab=party]")
+
     # ORAS gives XP to the whole team. It is the same setting as in Settings, and
     # the bridge refuses anything else.
     click("#xp-share-mode")
@@ -177,7 +187,7 @@ def main() -> int:
     )
 
     print(
-        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen)"
+        "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups)"
     )
     window.close()
     return 0

@@ -25,6 +25,7 @@
         spriteMode: 'static',
         roster: null,          // null until it is loaded
         tab: 'party',
+        foe: null,             // The type to meet in Matchups, or null for the team's best
         picker: null,          // { slot } or { xpShare: true } while the picker is open
         type: 'all',
         sort: 'cp',
@@ -102,18 +103,29 @@
     };
     const damage = (attack, defense) => defense.reduce((total, type) => total * (TYPE_FX[attack]?.[type] ?? 1), 1);
 
-    // How many members are strong against each type, weak to it and resist it. A
-    // type that is none of these to anyone is left out.
-    function matchups() {
-        const typed = state.team.filter((m) => m?.types?.length);
-        const count = (test) => typed.filter(test).length;
-        return TYPES.map((type) => ({
-            type,
-            strong: count((m) => m.types.some((own) => damage(own, [type]) > 1)),
-            weak: count((m) => damage(type, m.types) > 1),
-            resists: count((m) => damage(type, m.types) < 1),
-        })).filter((row) => row.strong || row.weak || row.resists);
+    // The wild Pokémon is a shadow, so any will do that has this type and no other.
+    const WILD = {
+        Normal: 143, Fire: 59, Water: 160, Electric: 181, Grass: 254, Ice: 471, Fighting: 68, Poison: 24,
+        Ground: 383, Flying: 641, Psychic: 150, Bug: 127, Rock: 377, Ghost: 477, Dragon: 612, Dark: 571, Steel: 379, Fairy: 700,
+    };
+    const TAKES = { 0: 'Takes none', 0.25: 'Takes 1/4', 0.5: 'Takes half', 2: 'Takes double', 4: 'Takes 4x' };
+    const fighters = () => state.team.filter((m) => m?.types?.length);
+
+    // How high a member stands against a type. 0 and 1 are in the flood, 2 is just
+    // above it, and each of hitting hard and taking less is one step more.
+    function matchup(m, type) {
+        const strong = m.types.some((own) => damage(own, [type]) > 1);
+        const takes = damage(type, m.types);
+        return { strong, takes, height: takes > 2 ? 0 : takes > 1 ? 1 : 2 + strong + (takes < 1) };
     }
+
+    // The arenas, from the one where the team stands highest to the one where it sinks
+    // deepest. Equal ones keep the order of the type chart.
+    function arenas() {
+        const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
+        return [...TYPES].sort((a, b) => score(b) - score(a));
+    }
+    const currentFoe = () => state.foe || arenas()[0];
 
     // ---------------- What each slot is doing ----------------
     // Saving closes gaps, so the rotation counts members and not slots.
@@ -247,7 +259,8 @@
     function slotTile(slot) {
         const m = state.team[slot];
         const id = `slot-${slot}`;
-        const attributes = `class="slot px-tile${slotChanged(slot) ? ' dirty' : ''}" id="${id}" data-part="${id}" data-act="slot" data-slot="${slot}"`;
+        const own = TYPES.find((type) => type === m?.types?.[0]);  // For the ground under the sprite
+        const attributes = `${own ? `style="--ground: var(--type-${own.toLowerCase()})" ` : ''}class="slot px-tile${slotChanged(slot) ? ' dirty' : ''}" id="${id}" data-part="${id}" data-act="slot" data-slot="${slot}"`;
         if (!m) {
             return `
                 <button ${attributes} aria-haspopup="dialog">
@@ -298,11 +311,53 @@
         tip('rotation', state.rotation > 1
             ? `Press ${state.rotationKey} while reviewing to send out the next of your first ${state.rotation} Pokémon.`
             : `The ${state.rotationKey} key does not switch Pokémon.`);
+    }
 
-        const cell = (count) => `<td class="number">${count || '<span class="none">–</span>'}</td>`;
-        $('matchup-rows').innerHTML = matchups().map((row) =>
-            `<tr><td>${typeLabel(row.type)}</td>${cell(row.strong)}${cell(row.weak)}${cell(row.resists)}</tr>`).join('')
-            || '<tr><td colspan="4" class="none">Add a Pokémon first</td></tr>';
+    // The arena: the wild type on the left and the team on the rocks beside it. Each
+    // choice below it shows the same rocks, small.
+    function renderMatchups() {
+        const team = fighters();
+        $('fighters').innerHTML = team.map((m) => `
+            <li class="fighter">
+                <span class="rock px-notch"></span>
+                ${sprite(m)}
+                <span class="caption"><b><span>${nameOf(m)}</span></b><span class="signs"></span></span>
+            </li>`).join('') || '<li class="fighter"><span class="caption"><b>Add&nbsp;a&nbsp;Pokémon&nbsp;first</b></span></li>';
+        $('foes').innerHTML = arenas().map((type) => {
+            const all = team.map((m) => matchup(m, type));
+            const count = (test) => all.filter(test).length;
+            return `
+                <button class="foe px-tile" id="foe-${type}" role="radio" data-act="foe" data-foe="${type}"
+                    aria-label="${type}: ${count((x) => x.strong)} strong, ${count((x) => x.takes > 1)} weak, ${count((x) => x.takes < 1)} resist">
+                    ${typeLabel(type)}
+                    <span class="rocks">${all.map((x) => `<i data-height="${x.height}"></i>`).join('')}</span>
+                </button>`;
+        }).join('');
+        showFoe();
+    }
+
+    function showFoe() {
+        const foe = currentFoe();
+        const team = fighters().map((m) => matchup(m, foe));
+        const signs = (all) => all.filter(Boolean).map((sign) => `<span>${sign}</span>`).join('');
+        $('stage').style.setProperty('--type', `var(--type-${foe.toLowerCase()})`);
+        $('wild').innerHTML = `
+            <img class="sprite" src="../user_files/sprites/front_default/${WILD[foe]}.png" alt="">
+            ${typeLabel(foe)}
+            <span class="signs">${signs([
+                team.length && !team.some((x) => x.strong) && 'Nobody hits hard',
+                team.length && !team.some((x) => x.takes < 1) && 'Nobody resists',
+            ])}</span>`;
+        team.forEach(({ strong, takes, height }, i) => {
+            const fighter = $('fighters').children[i];
+            fighter.dataset.height = height;
+            fighter.querySelector('.signs').innerHTML = signs([strong && 'Hits hard', TAKES[takes]]);
+        });
+        for (const button of $('foes').children) {
+            const chosen = button.dataset.foe === foe;
+            button.setAttribute('aria-checked', chosen);
+            button.tabIndex = chosen ? 0 : -1;
+        }
     }
 
     function render() {
@@ -310,6 +365,7 @@
         const keyboard = focused.matches(':focus-visible');
         $('team-grid').innerHTML = state.team.map((_, slot) => slotTile(slot)).join('');
         renderSummary();
+        renderMatchups();
 
         const changes = changeCount();
         $('save-btn').disabled = !changes;
@@ -551,6 +607,7 @@
     // ---------------- Mouse and keyboard ----------------
     const ACTIONS = {
         tab: ({ tab }) => openTab(tab),
+        foe: ({ foe }) => { state.foe = foe; showFoe(); },
         slot: ({ slot }) => (state.team[slot] ? openCommands(Number(slot)) : openPicker({ slot: Number(slot) })),
         menu: ({ index }) => {
             const { run } = menu.items[index];
@@ -592,10 +649,10 @@
             ? document.activeElement
             : scope.querySelector('button.current, .current :is(button, select)');
         const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) =>
-            control.tabIndex >= 0 && control.checkVisibility({ checkVisibilityCSS: true })
+            (control.tabIndex >= 0 || (from?.matches('.foe') && control.matches('.foe'))) && control.checkVisibility({ checkVisibilityCSS: true })
             // From below, go to the tab that is open.
             && (from?.matches('.px-tab') || control.getAttribute('aria-current') !== 'false'));
-        if (!from) return scope === $('page') ? $('slot-0') : controls[0];
+        if (!from) return scope === $('page') ? $(state.tab === 'party' ? 'slot-0' : `foe-${currentFoe()}`) : controls[0];
         const start = from.getBoundingClientRect();
         let best = null;
         for (const control of controls) {
@@ -611,6 +668,8 @@
             const cost = ahead + aside * 4 + center / 20;
             if (!best || cost < best.cost) best = { control, cost };
         }
+        // Above the arenas is the tab they belong to.
+        if (dy < 0 && from.matches('.foe') && !best?.control.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
         return best?.control;
     }
 
@@ -655,7 +714,7 @@
         event.preventDefault();  // An arrow would change a dropdown.
         const next = step(event.key);
         if (!next) return;
-        if (next.matches('.px-tab') && event.target.matches('.px-tab')) next.click();
+        if (next.matches('.foe') || (next.matches('.px-tab') && event.target.matches('.px-tab'))) next.click();
         next.focus({ preventScroll: true });
         next.scrollIntoView({ block: 'nearest' });
     }
@@ -738,6 +797,7 @@
         state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
         state.saved = { team: state.team, xpShare: state.xpShare };
         state.activeId = data?.companion ?? null;
+        state.foe = null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
         state.rotation = data?.team_cycle_count || 3;
         state.rotationKey = data?.team_cycle_key || '9';

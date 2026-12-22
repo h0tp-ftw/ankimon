@@ -107,14 +107,132 @@ main { flex: 1; min-height: 0; }
 .read-only #xp-share { width: auto; padding: 0; background: none; box-shadow: none; cursor: default; }
 .read-only #xp-share::before, .read-only #xp-share::after, .read-only:not(:has(:focus-visible)) .px-name::before { content: none; }
 
-/* Matchups: one row for each type */
-.matchups { table-layout: fixed; height: 100%; max-height: 640px; font-weight: 600; font-variant-numeric: normal; color: var(--text-bright); }
-.matchups .number { width: 24%; text-align: center; }
-.matchups :is(th, td) { padding-block: 0; }
-.matchups th { height: 34px; }
-.matchups td { height: 24px; }
-.matchups .px-type { display: inline-block; width: 82px; text-align: center; }
-.none { font-weight: 400; color: var(--text-muted); }
+/* Matchups: an arena in the color of the wild type, which floods the ground. The
+   arena and the choices share nine columns, so each Pokémon is over a plate. */
+#matchups {
+    --caption: 108px;
+    --flood: 84px;
+    --rise: clamp(44px, 50vh - 290px, 110px);  /* From one height to the next */
+    --sun: 280px;
+    --sprite: 96px;
+    --gap: 6px;                                /* A choice is this much larger than its plate. */
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+.stage, .foes { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: var(--gap); padding-inline: calc(var(--edge) - var(--gap)); }
+.stage {
+    flex: 1 0 370px;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(
+        color-mix(in srgb, var(--type) 14%, var(--bg-dark)) 0 18%,
+        color-mix(in srgb, var(--type) 21%, var(--bg-dark)) 0 34%,
+        color-mix(in srgb, var(--type) 28%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+}
+/* Hills far away */
+.stage::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 calc(var(--caption) + var(--flood) - 8px);
+    z-index: -1;
+    height: 80px;
+    background: color-mix(in srgb, var(--type) 40%, var(--bg-dark));
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 10V6H3V7H6V5H9V3H12V1H15V2H17V4H20V6H24V7H29V6H32V4H34V3H37V4H40V5H43V2H45V0H48V1H50V3H52V5H56V6H60V10z'/%3E%3C/svg%3E") 50% / 480px 80px;
+}
+/* The flood hides whatever stands in it. */
+.stage::after {
+    --crest: color-mix(in srgb, var(--type) 60%, var(--type-paper));
+    --waves: repeating-linear-gradient(90deg, var(--crest) 0 16px, transparent 0 32px);
+    --below: calc(100% - var(--caption));
+    --top: calc(100% - var(--caption) - var(--flood));
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background:
+        var(--waves) 0 calc(100% - var(--caption) - var(--flood) + 4px) / 100% 4px no-repeat,
+        var(--waves) 0 var(--upper, -4px) / 100% 4px no-repeat,
+        linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
+        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+}
+.wild { grid-column: span 3; position: relative; }
+.wild::before, .wild > * { position: absolute; left: 50%; transform: translateX(-50%); }
+.wild::before {  /* It sets in the flood. */
+    content: "";
+    bottom: calc(var(--caption) + var(--flood) - 8px);
+    width: var(--sun);
+    aspect-ratio: 4 / 3;
+    background: var(--type);
+    clip-path: polygon(30% 0, 70% 0, 70% 6.667%, 80% 6.667%, 80% 13.333%, 90% 13.333%, 90% 26.667%, 95% 26.667%, 95% 40%, 100% 40%, 100% 93.333%, 95% 93.333%, 95% 100%, 5% 100%, 5% 93.333%, 0 93.333%, 0 40%, 5% 40%, 5% 26.667%, 10% 26.667%, 10% 13.333%, 20% 13.333%, 20% 6.667%, 30% 6.667%);
+}
+.wild .sprite { bottom: calc(var(--caption) + var(--flood) - 36px); width: 192px; height: 192px; object-fit: contain; filter: brightness(0); transform: translateX(-50%) scaleX(-1); }  /* It looks at the team. */
+.wild .px-type { --step: 4px; bottom: calc(var(--caption) - 36px); z-index: 3; min-width: 176px; padding: 7px 18px 10px; font-size: 1.9rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.wild .signs { bottom: 0; z-index: 3; width: 100%; }
+.fighters { grid-column: span 6; display: flex; justify-content: center; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.fighter { --y: calc(var(--caption) + var(--flood) + var(--above)); flex: none; width: calc((100% - 5 * var(--gap)) / 6); position: relative; }
+/* In the flood to the chest or to the knees. The art of a sprite starts at most 41 of its
+   96 rows from the top, so something of everyone stays in view. */
+.fighter[data-height="0"] { --above: calc(var(--sprite) / -96 * 50); }
+.fighter[data-height="1"] { --above: calc(var(--sprite) / -96 * 38); }
+.fighter[data-height="2"] { --above: 2px; }
+.fighter[data-height="3"] { --above: calc(2px + var(--rise)); }
+.fighter[data-height="4"] { --above: calc(2px + 2 * var(--rise)); }
+.fighter .sprite { position: absolute; left: 50%; bottom: var(--y); z-index: 1; width: var(--sprite); height: var(--sprite); object-fit: contain; transform: translateX(-50%); }
+/* The feet are 5 to 35px above the lower edge of a sprite. The top of a rock is that deep. */
+.rock {
+    --step: 4px;
+    --depth: calc(var(--sprite) * 0.46);
+    position: absolute;
+    inset: auto var(--gap) 0;
+    height: calc(var(--y) + var(--depth));
+    background: linear-gradient(
+        color-mix(in srgb, var(--type) 78%, var(--type-ink)) 0 var(--depth),
+        color-mix(in srgb, var(--type) 36%, var(--type-ink)) 0 calc(var(--depth) + 4px),
+        color-mix(in srgb, var(--type) 50%, var(--type-ink)) 0);
+}
+.caption { position: absolute; inset: auto 0 0; z-index: 3; height: var(--caption); padding-top: 4px; text-align: center; color: var(--text-bright); }
+.caption b { display: grid; place-content: center; height: 54px; font-size: clamp(0.75rem, 1.53vw, 1rem); font-weight: 600; line-height: 1.1; }  /* Room for three lines */
+.signs { display: block; height: 50px; font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
+.signs span { display: block; }
+.fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
+
+/* Under the arena, each type with the same rocks, small */
+.foes { flex: none; padding-block: 14px 18px; }
+.foe { padding: var(--gap); }
+.foe .px-type { display: block; text-align: center; }
+.foe[aria-checked="true"] { background: var(--tile-on, #22405f); }
+.rocks { display: flex; justify-content: center; gap: 3px; height: 22px; margin-top: 7px; }
+.rocks i { width: 10px; height: 2px; margin-top: 10px; background: var(--text-muted); }
+.rocks [data-height="3"] { height: 7px; margin-top: 5px; background: var(--text-bright); }
+.rocks [data-height="4"] { height: 12px; margin-top: 0; background: var(--text-bright); }
+.rocks [data-height="1"] { height: 7px; background: var(--danger); }
+.rocks [data-height="0"] { height: 12px; background: var(--danger); }
+
+@media (prefers-reduced-motion: no-preference) {
+    .rock, .fighter .sprite { transition: height 180ms steps(4), bottom 180ms steps(4); }
+    .wild .sprite { animation: appear 180ms steps(4); }
+    @keyframes appear { from { margin-bottom: -96px; } }
+}
+
+/* Party touch: each Pokémon stands on ground in the color of its first type. */
+.slot { --ground-left: 58px; --ground-width: 96px; }
+.slot::after {
+    content: "";
+    position: absolute;
+    top: calc(50% + var(--ground-width) / 12);
+    left: var(--ground-left);
+    z-index: -1;
+    width: var(--ground-width);
+    height: calc(var(--ground-width) / 8 * 3);
+    background: color-mix(in srgb, var(--ground, transparent) 34%, var(--plate));
+    clip-path: polygon(0 22.22%, 8.33% 22.22%, 8.33% 11.11%, 16.67% 11.11%, 16.67% 0, 83.33% 0, 83.33% 11.11%, 91.67% 11.11%, 91.67% 22.22%, 100% 22.22%,
+                       100% 77.78%, 91.67% 77.78%, 91.67% 88.89%, 83.33% 88.89%, 83.33% 100%, 16.67% 100%, 16.67% 88.89%, 8.33% 88.89%, 8.33% 77.78%, 0 77.78%);
+}
+.ankimon-sprites-hidden .slot::after { content: none; }
+@media (min-width: 1400px) and (min-height: 860px) { .slot { --ground-width: 192px; } }
+@media (max-width: 950px) { .slot { --ground-left: 40px; } }
 
 .menu { position: fixed; z-index: 600; max-height: min(420px, 100vh - 16px); overflow-y: auto; scrollbar-width: none; }
 .menu .px-nav { min-height: 34px; padding: 5px 26px 5px 20px; white-space: nowrap; }
@@ -187,6 +305,7 @@ main { flex: 1; min-height: 0; }
     :root { --edge: max(var(--gutter), calc(50% - 640px)); }
     .slot .sprite, .plus { width: 192px; height: 192px; }
     .slot .px-name { font-size: 1.5rem; }
+    #matchups { --flood: 124px; --rise: clamp(80px, 50vh - 350px, 130px); --sun: 360px; --sprite: 144px; }  /* As wide as a column, so that nobody overlaps */
 }
 
 @media (max-width: 950px) {
@@ -201,6 +320,8 @@ main { flex: 1; min-height: 0; }
     .fact .px-stepper { width: 116px; }
     .dropdown { width: 108px; }
     #xp-share { width: 186px; }
+    #matchups { --sun: 220px; }
+    .signs { font-size: 0.8rem; }
 }
 
 @media (max-height: 625px) {
@@ -208,6 +329,9 @@ main { flex: 1; min-height: 0; }
     .panel { padding-block: 10px 14px; }
     .team-grid { gap: 8px 12px; }
     .strip { padding-top: 14px; }
+    #matchups { --caption: 98px; }
+    .caption b { height: 44px; }
+    .foes { padding-block: 8px 10px; }
 }
 
 /* One column of small tiles. The tabs get their own line. */
@@ -221,8 +345,24 @@ main { flex: 1; min-height: 0; }
     .strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 0; padding-top: 20px; }
     .strip > .fact { grid-column: span 3; }
     .totals .fact { grid-column: span 2; }
-    .matchups { height: auto; }
-    .matchups td { height: 30px; }
+    /* The wild type and three beside it. The other three stand in a second row with its own ground. */
+    #matchups { --caption: 76px; --sun: 80px; --gap: 3px; }
+    #matchups:has(.fighter:nth-child(4)) { --flood: 42px; --rise: 16px; --sprite: 48px; --row: 50%; --upper: calc(50% - var(--caption) - var(--flood) + 2px); }
+    .stage { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); row-gap: 0; }
+    .stage::before { content: none; }
+    .wild { grid-column: 1; }
+    .wild .sprite { bottom: calc(var(--caption) + var(--flood) - 18px); width: 96px; height: 96px; }
+    .wild .px-type { --step: 2px; bottom: calc(var(--caption) - 26px); min-width: 74px; padding: 3px 6px 5px; font-size: 1rem; }
+    .fighters { display: contents; }
+    .fighter { width: auto; }
+    .fighter:nth-child(3n + 1) { grid-column: 2; }
+    .caption { padding-top: 2px; }
+    .caption b { height: 44px; font-size: 0.8rem; }
+    .signs { height: 30px; font-size: 0.75rem; line-height: 14px; }
+    .foes { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding-block: 6px; }
+    .foe .px-type { padding-inline: 0; }
+    .rocks { gap: 2px; margin-top: 4px; }
+    .rocks i { width: 6px; }
     .picker-tools { flex-wrap: wrap; }
     .picker-tools #picker-search { flex: 1 0 100%; }
     .picker-tools .dropdown { flex: 1; }
