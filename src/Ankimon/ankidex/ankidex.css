@@ -193,11 +193,13 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .dex-tile .marks { grid-area: mark; display: flex; gap: 5px; }
 .dex-tile .marks svg { width: 13px; height: 13px; color: var(--accent-blue); }
 .dex-tile .marks .shiny { color: var(--text-active, white); }
+.dex-tile .marks .fossil { color: var(--text-muted); }
 .dex-tile .marks .locked { color: var(--text-hint, #7e8b9c); }
 
-/* The full-color sprite already says that it's caught. Without sprites, a ball
-   says it instead. Screen readers get the word either way. */
-body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
+/* The full-color sprite already says that it's caught, and the chains that it's
+   locked. Without sprites, a ball or a lock says it instead. Screen readers get the
+   word either way. */
+body:not(.ankimon-sprites-hidden) :is(.caught-mark, .marks .locked) { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); }
 .dex-tile .picture { grid-area: picture; height: 96px; }
 .dex-tile .name { position: relative; z-index: 1; grid-area: name;  /* In front of a tall sprite */ font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; color: var(--text-bright); }
 .dex-tile .types { grid-area: types; justify-content: center; align-self: end; }
@@ -227,6 +229,12 @@ body:not(.ankimon-sprites-hidden) .caught-mark { position: absolute; width: 1px;
 .picture img { width: 100%; height: 100%; object-fit: scale-down; image-rendering: pixelated; }
 /* Shrunk sprites lose whole lines of pixels unless they are smoothed. */
 :is(.list .dex-tile, .evo-node, .mini-tile) .picture img { image-rendering: auto; }
+
+/* Chains or rock over the picture (seals.js) */
+.picture > * { grid-area: 1 / 1; }
+.seal { width: 100%; height: 100%; object-fit: scale-down; image-rendering: pixelated; pointer-events: none; }
+.list .dex-tile .seal { image-rendering: auto; }
+.in-rock:not(.visitor) img, .visitor .seal { visibility: hidden; }
 
 /* A silhouette until the player catches it. Seen ones are lighter. */
 :is(.unseen .picture, .unseen.picture) img { filter: brightness(0) invert(var(--silhouette, 1)); opacity: 0.13; }
@@ -277,8 +285,10 @@ body:not(.details-open) .detail-panel { display: none; }
 #det-id { font-size: 0.88rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 #det-name { margin: 1px 0 9px; font-size: 1.4rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.3px; overflow-wrap: anywhere; color: var(--text-bright); }
 #det-types { min-height: 24px; }
+#det-seal { margin-left: 12px; font-size: 0.88rem; font-weight: 600; color: var(--text-main); }
+#det-seal svg { width: 13px; height: 13px; margin: 0 6px -2px 0; }
 #det-picture { flex-shrink: 0; place-items: center; height: var(--picture-height); }
-#det-picture img { height: auto; object-fit: contain; }
+#det-picture :is(img, .seal) { height: auto; object-fit: contain; }
 
 #det-tabs .px-button { flex: 1 0 auto; padding-inline: 8px; }
 .detail-body { flex: 1; min-height: 0; margin: 0 -8px; padding: 10px 8px 12px; overflow-y: auto; }
@@ -314,6 +324,13 @@ body:not(.details-open) .detail-panel { display: none; }
 #det-evo p { padding: 4px 8px; color: var(--text-muted); }
 .evo-node[aria-current="true"], .mini-tile[aria-current="true"] { background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
 .evo-node:focus-visible, .mini-tile:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
+
+#source-item { display: flex; align-items: center; gap: 12px; font-size: 0.94rem; }
+#source-item:not(:empty) { margin: 8px 0 6px; }
+#source-item img { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; }
+#source-item b { display: block; font-weight: 600; color: var(--text-bright); }
+#source-item small { font-size: 0.82rem; color: var(--text-muted); }
+#source-text { font-size: 0.9rem; line-height: 1.45; color: var(--text-main); }
 
 .mini-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 4px; margin: 0 -8px; }
 .mini-tile { display: grid; justify-items: center; gap: 1px; padding: 5px 5px 8px; font-size: 0.82rem; line-height: 1.25; text-align: center; color: var(--text-bright); }
@@ -401,6 +418,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .ankimon-sprites-hidden.list .dex-tile.current::before { top: 13px; }
 .ankimon-sprites-hidden .discovery-node .name { inset: 50% 5px auto; }
 .ankimon-sprites-hidden #det-tabs { margin-top: 16px; }
+.ankimon-sprites-hidden #source-item img { display: none; }
 
 /* The Pokémon of a rare sighting shows up anyway. On a tile it takes the place of
    the words, so that nothing moves. */
@@ -489,6 +507,7 @@ body:not(.details-open) .detail-panel { display: none; }
     #type-menu { width: min(432px, calc(100vw - 2 * var(--gutter))); }
     .workspace { position: relative; }
     .detail-panel { position: absolute; inset: 0 -8px; z-index: 10; width: auto; padding: 0 8px; background: var(--bg-dark); }
+    .details-open .browser { visibility: hidden; }
     #dex-dialogue { margin-block: 5px 14px; }
 }
 

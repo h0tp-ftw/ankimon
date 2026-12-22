@@ -100,7 +100,7 @@ const document = {
 };
 const STATUS = ['unseen', 'seen', 'caught'], getVisibilityState = () => 2;
 const nameHtml = p => p.name, pictureHtml = () => '', escapeHtml = text => text;
-eval(js.slice(js.indexOf('function renderEvolution('), js.indexOf('function miniTileHtml(')));
+eval(js.slice(js.indexOf('const plainName'), js.indexOf('function miniTileHtml(')));
 renderEvolution(dex.stantler);
 assert.equal(rendered.length, 2);
 assert.ok(rendered[1].includes('Cerbyllin'));

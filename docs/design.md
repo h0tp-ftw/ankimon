@@ -85,17 +85,23 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - A caught Pokémon is in full color and the others are silhouettes, so nothing
   else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
   its shiny sprite and a white star.
-- In the list, a gray lock marks a Pokémon that the player can't catch until they
-  catch others. It shows whenever the **Catch** tab says **Locked** or **In
-  progress**. The map also locks a Pokémon that can't appear for another reason, such
-  as a generation that is turned off in Settings. The list doesn't, because a new
-  player would see locks everywhere.
+- In the list, chains hold every Pokémon that the player can't catch: they have to
+  catch others first, it only comes from events, or it isn't in the game yet. Without
+  sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
+  turned off in Settings. The list doesn't, because the player can turn it on.
+- A fossil is pressed into rock. Its **Catch** tab shows the item that brings it back
+  and how many the player has. Opening one plays a different animation every day, in the
+  order of `FOSSIL_SCENES` in `seals.js`. A new day goes on from the last one that the
+  player saw, so days away skip nothing.
+- The details of a locked Pokémon or a fossil open on the **Catch** tab and say how to
+  get it, unless the Capture Requirements already do. `getSource()` in `ankidex.js` has
+  the reasons, and `seals.js` the pictures.
 - Slowly shifting pixels stand in for a name or number that the player hasn't earned.
   Their length doesn't hint at the real word.
 - The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
   same order.
-- The **Catch** tab replaces the Chain Briefing. A caught Pokémon doesn't have one,
-  because its full-color sprite says enough. It opens first on the Discovery
+- The **Catch** tab replaces the Chain Briefing. For a caught Pokémon it says whether
+  another one can appear now. It opens first on the Discovery
   Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
 - Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
   odds and the animations are in `sightings.js`. They play even while sprites are
@@ -155,5 +161,5 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
-| Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
+| Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
 | Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

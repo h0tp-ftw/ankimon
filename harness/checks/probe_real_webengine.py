@@ -701,26 +701,42 @@ def _check_ankidex(window, settings):
     assert details["number"] == "#0003" and details["needs"] == "2", details
     assert details["dialogue"], details
 
-    # Once it's caught, its full-color sprite says enough.
-    tabs = run(
+    # A fossil says so, and which item brings it back.
+    fossil = run(
         """
         (() => {
-            const look = () => [
-                document.querySelector('[data-tab="catch"]').offsetWidth > 0,
-                document.querySelector('#det-tabs [aria-current]').dataset.tab,
-            ];
-            const before = look();
-            state.collection.owned.add(3);
-            selectPokemon(3);
-            const caught = look();
-            state.collection.owned.delete(3);
-            selectPokemon(3);
-            return [before, caught, look()];
+            selectPokemon(138);
+            return {
+                mark: document.getElementById('det-seal').textContent,
+                tab: document.querySelector('#det-tabs [aria-current]').dataset.tab,
+                item: document.getElementById('source-item').textContent,
+                tile: document.querySelector('.dex-tile[data-id="138"] .seal').dataset.seal,
+            };
         })()
         """
     )
-    assert tabs == [[True, "catch"], [False, "about"], [True, "catch"]], tabs
-    assert (details["status"], details["lock"]) == ("Locked", "Locked"), details
+    assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
+    assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
+
+    # For a caught one, the tab says whether another can appear.
+    statuses = run(
+        """
+        (() => {
+            const look = () => document.querySelector('#catch-facts dd').textContent;
+            const had = [16, 3].filter(id => state.collection.owned.has(id));
+            const seen = [16, 3].map(id => {
+                state.collection.owned.add(id);
+                selectPokemon(id);
+                if (!had.includes(id)) state.collection.owned.delete(id);
+                return look();
+            });
+            selectPokemon(3);
+            return seen;
+        })()
+        """
+    )
+    assert statuses == ["Can appear now", "Can't appear now"], statuses
 
     # The map lights up the whole chain of the chosen Pokémon.
     lines = run(
