@@ -487,17 +487,28 @@ def test_new_encounter_clears_debounce_carryover(make_window, monkeypatch):
     assert win.current_view == "battle"
 
 
-def test_death_screen_survives_missing_pokedex_species_id(make_window, monkeypatch):
-    """``search_pokedex`` returns ``[]`` on an unknown name; the death screen
-    must not crash with ``int([])`` — it falls back to the species id."""
+def test_death_screen_survives_a_name_the_pokedex_does_not_know(make_window):
     win = make_window(enemy=_FakePokemon("nonexistentmon", 6))
-    monkeypatch.setattr(
-        sys.modules[_MODULE_NAME], "search_pokedex", lambda name, var: []
-    )
-    # Should render without raising TypeError.
     win.display_pokemon_death()
     assert win.current_view == "death"
     assert not win.main_label.pixmap().isNull()
+
+
+def test_death_screen_shows_the_same_sprite_as_the_battle(make_window, tmp_path):
+    """Built from the species id, it lost a Spinda's spots and a shiny's colours."""
+    from PyQt6.QtGui import QColor, QImage
+
+    own = tmp_path / "327-of-this-individual.png"
+    image = QImage(96, 96, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#12ab34"))
+    assert image.save(str(own))
+
+    win = make_window(enemy=_FakePokemon("spinda", 327, sprite_path=own))
+    win.display_pokemon_death()
+
+    # The card draws the sprite 230 pixels wide, 15 from its top left corner.
+    card = win.main_label.pixmap().toImage()
+    assert card.pixelColor(130, 130).name() == "#12ab34"
 
 
 def test_death_buttons_route_through_hook_registry_seam(make_window, monkeypatch):
