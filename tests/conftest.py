@@ -5,26 +5,31 @@ imported without triggering Ankimon/__init__.py, which depends on Anki internals
 """
 
 import contextlib
+import os
+import shutil
 import sys
-import types
+import tempfile
 from pathlib import Path
+
+import pytest
+
+import module_isolation
+from module_isolation import install_package_stubs, preserve_state
 
 _src = Path(__file__).parent.parent / "src"
 
-# Stub parent packages so relative imports resolve without loading __init__.py
-for _pkg in (
-    "Ankimon",
-    "Ankimon.functions",
-    "Ankimon.pyobj",
-    "Ankimon.ankimon_items_web",
-):
-    if _pkg not in sys.modules:
-        _mod = types.ModuleType(_pkg)
-        _mod.__path__ = [str(_src / _pkg.replace(".", "/"))]
-        _mod.__package__ = _pkg
-        sys.modules[_pkg] = _mod
+install_package_stubs()
 
-import pytest
+# Everything a test leaves in the temp folder goes in here, child processes
+# included, and is deleted at the end. pytest's own tmp_path stays where it was,
+# so a failed test's files can still be inspected.
+os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
+_temp_root = tempfile.mkdtemp(prefix="ankimon_tests_")
+os.environ["TMPDIR"] = tempfile.tempdir = _temp_root
+
+_worlds = None
+_timers = None
+_tests_left = {}
 
 
 @pytest.fixture
@@ -57,114 +62,117 @@ def pytest_configure(config):
     # The Tier-2 wrapper boots the whole add-on under real Qt, which the
     # harness.yml tier2 job also does. Registering the marker lets a fast run
     # deselect it with -m "not tier2" instead of paying for a second boot.
-    config.addinivalue_line("markers", "tier2: requires the optional real-Qt Tier-2 environment")
+    config.addinivalue_line(
+        "markers", "tier2: requires the optional real-Qt Tier-2 environment"
+    )
+
+
+def pytest_sessionstart(session):
+    # After every plugin has loaded: pytest-qt imports part of PyQt6 itself.
+    global _worlds, _timers
+    _worlds = module_isolation.ModuleWorlds(_temp_root)
+    _timers = module_isolation.TestTimers()
+
+
+def pytest_collection_finish(session):
+    for item in session.items:
+        module = item.getparent(pytest.Module)
+        if module is not None:
+            _tests_left[module.nodeid] = _tests_left.get(module.nodeid, 0) + 1
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(_temp_root, ignore_errors=True)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_make_collect_report(collector):
+    """Import each test file as if it were the only one."""
+    if not isinstance(collector, pytest.Module):
+        return (yield)
+    _worlds.enter(collector.nodeid)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item):
+    """Run each test with the modules its own file imported."""
+    module = item.getparent(pytest.Module)
+    if module is None:
+        return (yield)
+    _worlds.enter(module.nodeid)
+    result = yield
+    _timers.next_test()
+    _tests_left[module.nodeid] -= 1
+    if not _tests_left[module.nodeid]:
+        _timers.stop_windows()
+        _worlds.finish(module.nodeid, module.obj)
+    return result
+
+
+class _NoRealSingletons:
+    """Refuse to import the real ``singletons``, which starts the whole game.
+
+    Production code imports it lazily to reach a window or refresh a screen. If
+    nothing has stubbed it, that import opens a database, replaces everything in
+    ``services`` halfway through the test and builds the Qt windows.
+    """
+
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name == "Ankimon.singletons":
+            raise ImportError("tests must stub Ankimon.singletons to use it")
+        return None
+
+
+def _load_real(name, filename):
+    """Load the real module, keeping the current one if that fails."""
+    import importlib.util
+
+    previous = sys.modules.get(name)
+    spec = importlib.util.spec_from_file_location(name, _src / "Ankimon" / filename)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        # A half-loaded module would break every later import.
+        if previous is not None:
+            sys.modules[name] = previous
+        else:
+            sys.modules.pop(name, None)
+        raise
 
 
 @pytest.fixture(autouse=True)
 def restore_package_stubs():
+    """Start each test from its file's own state, and return to it afterwards.
+
+    A file may leave stand-ins for the add-on's packages, ``resources`` or
+    ``utils`` behind when it is imported; tests get the real ones. A file that
+    needs a stand-in while a test runs installs it from a fixture.
+
+    ``singletons`` is never loaded: see ``_NoRealSingletons``.
+    """
     from unittest.mock import MagicMock
 
-    def do_restore():
-        # After each test, restore the stubs if they were replaced by MagicMock/None/etc.
-        for _pkg in (
-            "Ankimon",
-            "Ankimon.functions",
-            "Ankimon.pyobj",
-            "Ankimon.ankimon_items_web",
-        ):
-            current = sys.modules.get(_pkg)
-            if (
-                current is None
-                or not hasattr(current, "__path__")
-                or not isinstance(current, types.ModuleType)
-                or isinstance(current, MagicMock)
-            ):
-                _mod = types.ModuleType(_pkg)
-                _mod.__path__ = [str(_src / _pkg.replace(".", "/"))]
-                _mod.__package__ = _pkg
-                sys.modules[_pkg] = _mod
+    install_package_stubs()
+    resources = sys.modules.get("Ankimon.resources")
+    pokedex_path = str(getattr(resources, "pokedex_path", ""))
+    if (
+        not isinstance(resources, type(sys))
+        or pokedex_path in ("", "dummy")
+        or not pokedex_path.startswith(str(_src))
+    ):
+        _load_real("Ankimon.resources", "resources.py")
+    utils = sys.modules.get("Ankimon.utils")
+    # Some stubs carry only the one function a test fakes.
+    if isinstance(utils, MagicMock) or not hasattr(utils, "get_ev_spread"):
+        _load_real("Ankimon.utils", "utils.py")
 
-        # Link sub-packages to parent packages so attribute access works
-        if "Ankimon" in sys.modules:
-            for attr in ("functions", "pyobj", "ankimon_items_web"):
-                subpkg = f"Ankimon.{attr}"
-                if subpkg in sys.modules:
-                    setattr(sys.modules["Ankimon"], attr, sys.modules[subpkg])
-
-        # Also restore Ankimon.resources to the real resources module if it was mocked with tmp paths
-        current_res = sys.modules.get("Ankimon.resources")
-        if (
-            current_res is None
-            or not isinstance(current_res, types.ModuleType)
-            or isinstance(current_res, MagicMock)
-            or not hasattr(current_res, "pokedex_path")
-            or "tmp" in str(getattr(current_res, "pokedex_path", ""))
-            or getattr(current_res, "pokedex_path", "") == "dummy"
-        ):
-            import importlib.util
-
-            res_spec = importlib.util.spec_from_file_location(
-                "Ankimon.resources", _src / "Ankimon" / "resources.py"
-            )
-            resources = importlib.util.module_from_spec(res_spec)
-            sys.modules["Ankimon.resources"] = resources
-            try:
-                res_spec.loader.exec_module(resources)
-            except Exception:
-                # Never leave a partially-initialized module in sys.modules —
-                # it would poison every subsequent import.  Put back whatever
-                # was there before (or drop the entry) and surface the error.
-                if current_res is not None:
-                    sys.modules["Ankimon.resources"] = current_res
-                else:
-                    sys.modules.pop("Ankimon.resources", None)
-                raise
-
-        # Also restore Ankimon.utils if it is a MagicMock or a partial stub.
-        # The sentinel-attribute check mirrors the pokedex_path check above:
-        # some tests install a plain types.ModuleType stub carrying only the
-        # one function they fake (e.g. give_item), which would otherwise
-        # leak and break any later test that lazily imports real helpers.
-        current_utils = sys.modules.get("Ankimon.utils")
-        if (
-            current_utils is None
-            or isinstance(current_utils, MagicMock)
-            or not hasattr(current_utils, "get_ev_spread")
-        ):
-            import importlib.util
-
-            utils_spec = importlib.util.spec_from_file_location(
-                "Ankimon.utils", _src / "Ankimon" / "utils.py"
-            )
-            utils_mod = importlib.util.module_from_spec(utils_spec)
-            sys.modules["Ankimon.utils"] = utils_mod
-            try:
-                utils_spec.loader.exec_module(utils_mod)
-            except Exception:
-                # Never leave a partially-initialized module in sys.modules —
-                # it would poison every subsequent import.  Put back whatever
-                # was there before (or drop the entry) and surface the error.
-                if current_utils is not None:
-                    sys.modules["Ankimon.utils"] = current_utils
-                else:
-                    sys.modules.pop("Ankimon.utils", None)
-                raise
-
-        # NOTE (main re-fit): exp additionally re-executed the real
-        # ``Ankimon.singletons`` module here.  On main, singletons.py is the
-        # production Qt/DB composition root: at module level it runs
-        # ``build_core()`` and constructs SettingsWindow / TestWindow /
-        # Reviewer_Manager / EvoWindow / PokemonPC / ... .  Re-exec'ing it in a
-        # headless test session hangs (it blocks constructing Qt windows), which
-        # is exactly why tests/test_addon_integrity.py keeps it pre-stubbed.
-        # Restoring it to the *real* module would require reload-safe singletons
-        # (Stage-B F31/F32), which is not on this branch yet, so we intentionally
-        # do NOT re-exec it here.  A test that mocks singletons simply keeps its
-        # mock; nothing headless imports the real composition root.
-
-    do_restore()
-    yield
-    do_restore()
+    with preserve_state():
+        sys.meta_path.insert(0, _NoRealSingletons)
+        yield
 
 
 # Sentinel for "this parent package had no such attribute before the block".
