@@ -116,14 +116,32 @@
                             <div>
                                 <h3 class="px-section" data-help="Reviews from your phone or AnkiWeb that haven't been battled yet." data-icon="quick-ball">Waiting <span id="pending-count"></span></h3>
                                 <dl class="grades">
-                                    <div><dt>Again</dt><dd id="ease-again">0</dd></div>
-                                    <div><dt>Hard</dt><dd id="ease-hard">0</dd></div>
-                                    <div><dt>Good</dt><dd id="ease-good">0</dd></div>
-                                    <div><dt>Easy</dt><dd id="ease-easy">0</dd></div>
+                                    <div class="px-notch"><dt>Again</dt><dd id="ease-again">0</dd></div>
+                                    <div class="px-notch"><dt>Hard</dt><dd id="ease-hard">0</dd></div>
+                                    <div class="px-notch"><dt>Good</dt><dd id="ease-good">0</dd></div>
+                                    <div class="px-notch"><dt>Easy</dt><dd id="ease-easy">0</dd></div>
                                 </dl>
 
                                 <div id="estimates">
-                                    <h3 class="px-section">Estimated rewards <span id="estimates-note"></span></h3>
+                                    <h3 id="estimates-heading" class="px-section" data-help="" data-icon="max-elixir">If you auto-resolve now <span id="estimates-note"></span></h3>
+                                    <div id="battle-settings">
+                                        <div id="auto-battle-row" class="px-row" data-help="" data-icon="metronome">
+                                            <button class="px-name" type="button">Auto-Battle</button>
+                                            <div class="control px-stepper">
+                                                <button class="px-arrow previous" type="button" tabindex="-1" aria-label="Previous value for Auto-Battle"></button>
+                                                <select id="auto-battle" aria-label="Auto-Battle">
+                                                    <option value="3">Catch new</option>
+                                                    <option value="1">Catch all</option>
+                                                    <option value="2">Defeat all</option>
+                                                </select>
+                                                <button class="px-arrow next" type="button" tabindex="-1" aria-label="Next value for Auto-Battle"></button>
+                                            </div>
+                                        </div>
+                                        <div id="catch-rare-row" class="px-row" data-help="" data-icon="star-piece">
+                                            <button class="px-name" type="button">Always catch rare</button>
+                                            <div class="control"><button id="catch-rare" class="px-switch" type="button" role="switch" aria-label="Always catch rare"><span></span></button></div>
+                                        </div>
+                                    </div>
                                     <div class="px-row" data-help="Wild Pokémon these reviews should meet." data-icon="poke-ball">
                                         <span class="px-name" tabindex="-1">Encounters</span>
                                         <span id="est-encounters" class="value"></span>
@@ -142,7 +160,6 @@
                                         <span class="px-name" tabindex="-1">Cash</span>
                                         <span id="est-cash" class="value"></span>
                                     </div>
-                                    <p id="auto-battle-row" class="note" data-help="" data-icon="metronome">Auto-Battle: <span id="auto-battle-status"></span>. Always catch rare: <span id="rare-catch-status"></span>. <span id="estimate-scope"></span></p>
                                 </div>
                             </div>
 

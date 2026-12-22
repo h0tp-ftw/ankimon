@@ -208,6 +208,8 @@ def test_new_default_config_keys_present(isolated_env):
         "mobile.enabled",
         "mobile.resolution_mode",
         "mobile.inactive_companions",
+        "mobile.automatic_battle",
+        "mobile.auto_catch_rare",
         "trainer.mobile_reviews_resolved_since_payout",
     ):
         assert key in cfg, f"DEFAULT_CONFIG missing new F28 key {key!r}"

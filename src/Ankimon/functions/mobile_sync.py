@@ -681,6 +681,45 @@ def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> 
         return 0
 
 
+RARE_KINDS = ("legendary", "mythical", "ultra", "mega", "gmax", "paradox", "regional")
+
+
+def mobile_auto_battle(settings_obj) -> int:
+    """How Auto-Resolve All treats a wild Pokémon, as in ``battle.automatic_battle``.
+
+    The Mobile & Web Reviews page keeps its own choice, so changing it there
+    never changes desktop battles. Until then it follows the battle setting.
+    """
+    if not settings_obj:
+        return 3
+    own = settings_obj.get("mobile.automatic_battle")
+    if type(own) is int and own in (1, 2, 3):
+        return own
+    try:
+        return int(settings_obj.get("battle.automatic_battle", 3))
+    except (TypeError, ValueError):
+        return 3
+
+
+def mobile_rare_catches(settings_obj) -> set:
+    """The rare kinds that Auto-Resolve All always catches.
+
+    The page has one switch. On means the kinds picked in Settings, or all of
+    them if none is picked there.
+    """
+    if not settings_obj:
+        return set(RARE_KINDS)
+    picked = {
+        kind
+        for kind in RARE_KINDS
+        if settings_obj.get(f"battle.auto_catch_{kind}", True)
+    }
+    own = settings_obj.get("mobile.auto_catch_rare")
+    if own is False:
+        return set()
+    return picked or (set(RARE_KINDS) if own is True else picked)
+
+
 def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> list:
     """
     Load the current team from DB, filter out inactive companions, and return
@@ -1726,35 +1765,17 @@ def _run_mobile_battles_impl(
     encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
     _seed_encounter(all_reviews, encounter_idx, cards_per_round)
 
-    auto_battle_setting = 3
-    if settings_obj:
-        try:
-            auto_battle_setting = int(settings_obj.get("battle.automatic_battle", 3))
-        except Exception:
-            pass
+    auto_battle_setting = mobile_auto_battle(settings_obj)
+    rare_catches = mobile_rare_catches(settings_obj)
 
     wishlist = []
-    auto_catch_legendary = True
-    auto_catch_mythical = True
-    auto_catch_ultra = True
     auto_catch_starter = True
-    auto_catch_mega = True
-    auto_catch_gmax = True
-    auto_catch_paradox = True
-    auto_catch_regional = True
     xp_multiplier = 1.0
     choose_moves_penalty = 1.0
 
     if settings_obj:
         wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
-        auto_catch_legendary = settings_obj.get("battle.auto_catch_legendary", True)
-        auto_catch_mythical = settings_obj.get("battle.auto_catch_mythical", True)
-        auto_catch_ultra = settings_obj.get("battle.auto_catch_ultra", True)
         auto_catch_starter = settings_obj.get("battle.auto_catch_starter", True)
-        auto_catch_mega = settings_obj.get("battle.auto_catch_mega", True)
-        auto_catch_gmax = settings_obj.get("battle.auto_catch_gmax", True)
-        auto_catch_paradox = settings_obj.get("battle.auto_catch_paradox", True)
-        auto_catch_regional = settings_obj.get("battle.auto_catch_regional", True)
         xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
         if settings_obj.get("controls.allow_to_choose_moves", False):
             choose_moves_penalty = 0.5
@@ -2008,27 +2029,27 @@ def _run_mobile_battles_impl(
                     should_catch_always = (
                         (
                             has_tier(current_enemy_pokemon.tier, "Legendary")
-                            and auto_catch_legendary
+                            and "legendary" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Mythical")
-                            and auto_catch_mythical
+                            and "mythical" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Ultra")
-                            and auto_catch_ultra
+                            and "ultra" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Starter")
                             and auto_catch_starter
                         )
-                        or (is_mega and auto_catch_mega)
-                        or (is_gmax and auto_catch_gmax)
+                        or (is_mega and "mega" in rare_catches)
+                        or (is_gmax and "gmax" in rare_catches)
                         or (
                             has_tier(current_enemy_pokemon.tier, "Paradox")
-                            and auto_catch_paradox
+                            and "paradox" in rare_catches
                         )
-                        or (is_regional and auto_catch_regional)
+                        or (is_regional and "regional" in rare_catches)
                         or (current_enemy_pokemon.id in wishlist)
                     )
 

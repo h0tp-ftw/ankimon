@@ -21,7 +21,9 @@
 .top-bar .px-button { flex: none; min-width: 118px; }
 .state-container { display: none; }
 .state-container.active { display: block; }
-.px-section { margin-bottom: 10px; }
+.px-section { margin-bottom: 8px; }
+#estimates .px-section { --rule-at: -370px; }
+.pending-layout > :last-child .px-section { --rule-at: -700px; }
 #pending-count { font-size: 1.1rem; font-weight: 700; color: var(--text-bright); }
 .note { font-size: 0.88rem; line-height: 1.45; }
 /* Read-only, so not in the blue of things that can be changed. */
@@ -81,10 +83,9 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 .pending-layout .px-row { justify-content: flex-start; gap: 14px; min-height: 46px; padding: 5px 0; }
 #show-catches { min-height: 30px; padding: 4px 12px; font-size: 0.85rem; }
 #show-catches[hidden] { display: none; }
-#estimates .note { margin-top: 8px; }
 .pending-layout .px-name { flex: none; }
 .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 32px; text-align: center; }
-.grades div { padding: 9px 4px 11px; background: var(--band, #131a23); box-shadow: inset 0 2px var(--line); }
+.grades div { padding: 9px 4px 11px; background: var(--band, #131a23); --step: 4px; }
 .grades dt { font-size: 0.85rem; color: var(--text-muted); }
 .grades dd { font-size: 1.2rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-bright); }
 
@@ -98,6 +99,11 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     text-align: left;
 }
 .team-card::before { grid-area: switch; }
+#battle-settings { margin-bottom: 10px; }
+#battle-settings .px-row { justify-content: space-between; cursor: pointer; }
+#battle-settings .px-stepper { flex: none; width: 160px; }
+#battle-settings .px-switch { width: auto; }
+#battle-settings :disabled { cursor: default; color: var(--text-disabled, #8c9bad); }
 .team-sprite { grid-area: sprite; justify-self: center; max-width: 100%; height: 66px; object-fit: contain; image-rendering: pixelated; }
 .team-name { grid-area: name; }
 .team-line { grid-area: line; }
@@ -263,8 +269,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 @media (max-height: 755px) {
     #app { padding-block: 8px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 24px; }
-    .pending-layout .px-row { min-height: 42px; }
-    .grades { margin: 12px 0 24px; }
+    .pending-layout .px-row { min-height: 37px; padding-block: 2px; }
+    .grades { margin: 10px 0 20px; }
     .battle-menu { margin-block: 6px 17px; }
     .command .px-name { min-height: 30px; }
     #commands > div { min-height: 90px; }
@@ -277,8 +283,13 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #app { padding-block: 5px; }
     #mobile-handoff:not([hidden]) { margin-bottom: 10px; }
     #mobile-handoff div { padding-block: 5px; }
-    .px-section { margin-bottom: 6px; padding-bottom: 4px; }
-    .pending-layout .px-row { min-height: 32px; padding-block: 1px; }
+    .px-section { margin-bottom: 4px; padding-bottom: 12px; }
+    #battle-settings { margin-bottom: 8px; }
+    .pending-layout .px-row { min-height: 29px; padding-block: 0; }
+    #battle-settings .px-stepper > * { height: 28px; }
+    #battle-settings .px-switch { height: 28px; }
+    #show-catches { min-height: 26px; padding-block: 2px; }
+    .pending-layout .px-name { min-height: 28px; }
     .grades { margin: 6px 0 10px; }
     .grades div { padding-block: 5px 6px; }
     .team-grid { row-gap: 2px; }

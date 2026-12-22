@@ -307,22 +307,64 @@ function fillPending(data) {
     ['again', 'hard', 'good', 'easy'].forEach((name, i) => {
         byId(`ease-${name}`).textContent = Number(grades[i + 1] || 0).toLocaleString();
     });
-    const mode = data.auto_battle_mode || 'Manual';
-    byId('auto-battle-status').textContent = mode;
-    byId('auto-battle-row').dataset.help = (mode.startsWith('Manual')
-        ? 'On Manual, Auto-Resolve All catches species you don’t have and defeats the rest.'
-        : 'Decides which wild Pokémon Auto-Resolve All catches.') + '|Change it in Settings, under Wild Pokémon.';
-    byId('rare-catch-status').textContent = data.rare_catch_active ? 'On' : 'Off';
+    renderBattleSettings(data);
     renderEstimates(data.estimates_loading ? null : data.estimates || {});
     renderTeam((data.team_status && data.team_status.team) || [], Boolean(data.hold));
 }
+
+const AUTO_BATTLE_HELP = {
+    1: 'Catch every wild Pokémon. Catching gives no Pokémon XP.',
+    2: 'Defeat every wild Pokémon for XP, unless it is shiny, rare or on your wishlist.',
+};
+const THIS_PAGE_ONLY = 'Only for mobile and web reviews. Your battle settings stay as they are.';
+
+// Auto-Resolve All has its own two settings, apart from those in Settings.
+function renderBattleSettings(data) {
+    const onHold = Boolean(data.hold);
+    byId('auto-battle').value = data.auto_battle;
+    byId('catch-rare').setAttribute('aria-checked', Boolean(data.catch_rare));
+    byId('catch-rare').firstElementChild.textContent = data.catch_rare ? 'On' : 'Off';
+    document.querySelectorAll('#battle-settings :is(button, select)').forEach(control => { control.disabled = onHold; });
+
+    const missing = data.catch_new_scope === 'collection' ? 'missing from your PC' : 'you have never caught';
+    const paused = 'This can’t change while rewards are paused.';
+    byId('auto-battle-row').dataset.help = onHold ? paused
+        : `${AUTO_BATTLE_HELP[data.auto_battle] || `Catch Pokémon ${missing} and defeat the rest for XP.`}|${THIS_PAGE_ONLY}`;
+    byId('catch-rare-row').dataset.help = onHold ? paused
+        : `${data.catch_rare ? 'Legendary and other rare Pokémon are always caught.' : 'Rare Pokémon follow Auto-Battle like any other.'}|${THIS_PAGE_ONLY}`;
+}
+
+function saveBattleSetting(name, value, save) {
+    if (!mobileBridge || _currentMobileStatus.hold) return;
+    // Show the choice at once, then load what was saved.
+    _currentMobileStatus[name] = value;
+    renderBattleSettings(_currentMobileStatus);
+    renderEstimates(null);
+    Menu.refresh();
+    mobileBridge[save](value, res => {
+        if (!res.success) Menu.alert('Setting not saved', res.error);
+        loadStatus();
+    });
+}
+
+// A click anywhere on a row takes the next choice or flips the switch.
+byId('auto-battle-row').onclick = event => {
+    const choice = byId('auto-battle');
+    const step = event.target.closest('.previous') ? choice.length - 1 : 1;
+    if (event.target !== choice) saveBattleSetting('auto_battle', Number(choice.options[(choice.selectedIndex + step) % choice.length].value), 'setAutoBattle');
+};
+byId('auto-battle').onchange = event => saveBattleSetting('auto_battle', Number(event.target.value), 'setAutoBattle');
+byId('catch-rare-row').onclick = () => saveBattleSetting('catch_rare', !_currentMobileStatus.catch_rare, 'setCatchRare');
 
 const NOT_CAUGHT = 'These Pokémon have not been caught yet, results might differ.';
 
 // `estimates` is null while they are being calculated.
 function renderEstimates(estimates) {
     const ready = estimates && !estimates.error;
-    byId('estimates-note').textContent = ready ? 'Not added yet' : estimates ? 'Unavailable' : 'Calculating…';
+    const partial = ready && estimates.is_truncated;
+    byId('estimates-note').textContent = partial ? 'Partly a guess' : ready ? '' : estimates ? 'Unavailable' : 'Calculating…';
+    byId('estimates-heading').dataset.help = 'What Auto-Resolve All should bring.|'
+        + (partial ? `Only the first ${estimates.simulated_reviews} reviews were tested. The rest is a guess.` : 'Results may differ.');
     const show = (id, text) => { byId(id).textContent = ready ? text : estimates ? '–' : '…'; };
     const {xp, encounters, catches, cash, caught_list: caught = []} = estimates || {};
     show('est-xp', gain(xp));
@@ -333,8 +375,6 @@ function renderEstimates(estimates) {
     // The list opens in a pop-up. It covers the first 100 reviews.
     byId('show-catches').hidden = !(ready && caught.length);
     byId('caught-list').replaceChildren(ready ? caughtTable(caught, '') : '');
-    const partial = ready && estimates.is_truncated;
-    byId('estimate-scope').textContent = partial ? `Past the first ${estimates.simulated_reviews} reviews, this is a guess.` : '';
     byId('truncation-note').textContent = partial
         ? `${NOT_CAUGHT} This list covers the first ${estimates.simulated_reviews} of ${count(estimates.total_reviews, 'review')}.` : NOT_CAUGHT;
 }

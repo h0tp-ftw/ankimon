@@ -125,6 +125,9 @@ DEFAULT_CONFIG = {
     "mobile.enabled": True,
     "mobile.resolution_mode": "manual",
     "mobile.inactive_companions": [],
+    # Chosen on the Mobile & Web Reviews page. None follows the battle setting.
+    "mobile.automatic_battle": None,
+    "mobile.auto_catch_rare": None,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
 }

@@ -104,7 +104,7 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
-| `px-section` | Title with a line, over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge |
+| `px-section` | Title with a cracked pixel line, over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge. Give each title on a page its own `--rule-at`, so that no two lines look the same |
 | `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |

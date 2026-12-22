@@ -129,8 +129,6 @@
     .sidebar-header { min-width: 0; }
     .sidebar .nav-trigger { padding: 0; gap: 8px; }
     .sidebar .nav-menu { width: min(280px, 85vw); }
-    .sidebar .nav-trigger.has-unresolved { padding-right: 13px; }
-    .sidebar .nav-trigger.has-unresolved::after { top: 4px; right: 0; }
     .nav-trigger .app-logo { width: 23px; height: 23px; }
     .page-help { margin-block: 5px 14px; }
 }

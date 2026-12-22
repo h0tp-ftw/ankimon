@@ -15,6 +15,8 @@ Catch. It checks the replay-commit protocol end to end:
   awarded twice and the page leaves the replay, then replays the queue again;
 * Catch saves the catch and the uses; a failed commit saves nothing and lets
   the player click again;
+* Auto-Battle and Always catch rare on the page are saved apart from the battle
+  settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
   after the commit, on the GUI thread, level-up stats included.
 
@@ -419,6 +421,36 @@ def main() -> int:
         print(
             f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)"
         )
+
+        # The page's two Auto-Resolve settings never touch the battle settings.
+        settings = services.settings
+        battle = {
+            key: settings.get(key)
+            for key in ("battle.automatic_battle", "battle.auto_catch_legendary")
+        }
+        assert battle["battle.automatic_battle"] == 2, battle
+        assert settings.get("mobile.automatic_battle") is None
+        js("pauseReplay(); true")
+        if db.get_pending_mobile_count() == 0:
+            queue(4)
+            js("loadStatus(); true")
+        assert _wait_until(
+            lambda: js("document.getElementById('auto-battle').value === '2'")
+        ), "the page does not follow the battle setting until it has its own"
+        js("document.querySelector('#auto-battle-row .next').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.automatic_battle") == 3)
+        js("document.getElementById('catch-rare').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.auto_catch_rare") is False)
+        assert {key: settings.get(key) for key in battle} == battle
+        assert _wait_until(
+            lambda: js(
+                "document.getElementById('auto-battle').value === '3' && "
+                "document.getElementById('catch-rare').getAttribute('aria-checked') === 'false'"
+            )
+        ), "the page forgot its own settings"
+        settings.set("mobile.automatic_battle", None)
+        settings.set("mobile.auto_catch_rare", None)
+        print("PASS: the page keeps its own Auto-Battle and rare-catch settings")
 
         # 6. Resolve All on its worker thread: rewards and uses reach the live
         #    main Pokémon only after the commit, on the GUI thread, and its

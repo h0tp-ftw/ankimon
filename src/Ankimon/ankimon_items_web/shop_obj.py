@@ -544,39 +544,16 @@ class MobileBridge(QObject):
             trainer_card = services.trainer_card
             ankimon_tracker_obj = services.tracker
 
-            # Get descriptive name for auto-battle setting
-            auto_battle_mode_names = {
-                0: "Manual (Auto-Resolve)",
-                1: "Auto-Catch",
-                2: "Auto-Defeat",
-                3: "Catch new Ankidex entries",
-            }
-            auto_battle_val = 0
-            try:
-                auto_battle_val = int(settings_obj.get("battle.automatic_battle", 0))
-            except Exception:
-                pass
-            auto_battle_mode = auto_battle_mode_names.get(auto_battle_val, "Manual")
-            if auto_battle_val == 3:
-                from ..functions.encounter_functions import auto_catch_uses_collection
+            # Auto-Resolve All has its own choices. It can't ask the player, so
+            # Manual catches what was never caught, like "Catch new".
+            from ..functions.encounter_functions import auto_catch_uses_collection
 
-                if auto_catch_uses_collection(settings_obj):
-                    auto_battle_mode = "Catch missing from PC"
-
-            rare_catch_active = False
-            if settings_obj is not None:
-                rare_catch_active = (
-                    settings_obj.get("battle.auto_catch_legendary", True)
-                    or settings_obj.get("battle.auto_catch_mythical", True)
-                    or settings_obj.get("battle.auto_catch_ultra", True)
-                    # Starter is event-exclusive and cannot be toggled off in the
-                    # settings UI, so it must not keep this status stuck ON.
-                    or settings_obj.get("battle.auto_catch_mega", True)
-                    or settings_obj.get("battle.auto_catch_gmax", True)
-                    or settings_obj.get("battle.auto_catch_paradox", True)
-                    or settings_obj.get("battle.auto_catch_regional", True)
-                    or bool(settings_obj.get("battle.auto_catch_wishlist", []))
-                )
+            auto_battle = mobile_sync.mobile_auto_battle(settings_obj)
+            catch_new_scope = (
+                "collection"
+                if auto_battle == 3 and auto_catch_uses_collection(settings_obj)
+                else "history"
+            )
 
             # Main Pokémon info for preview
             main_pokemon_name = None
@@ -678,8 +655,9 @@ class MobileBridge(QObject):
                 "ease_breakdown": ease_breakdown,
                 "estimates": estimates,
                 "estimates_loading": estimates_loading,
-                "auto_battle_mode": auto_battle_mode,
-                "rare_catch_active": rare_catch_active,
+                "auto_battle": auto_battle or 3,
+                "catch_new_scope": catch_new_scope,
+                "catch_rare": bool(mobile_sync.mobile_rare_catches(settings_obj)),
                 "main_pokemon_name": main_pokemon_name,
                 "main_pokemon_level": main_pokemon_level,
                 "main_pokemon_sprite": main_pokemon_sprite,
@@ -1168,6 +1146,28 @@ class MobileBridge(QObject):
             return {"inactive": inactive, "success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    @pyqtSlot(int, result="QVariant")
+    def setAutoBattle(self, mode: int) -> dict:
+        """Save how Auto-Resolve All battles. Desktop battles keep their setting."""
+        if mode not in (1, 2, 3):
+            return {"success": False, "error": "Unknown Auto-Battle choice."}
+        return self._save_mobile_setting("mobile.automatic_battle", mode)
+
+    @pyqtSlot(bool, result="QVariant")
+    def setCatchRare(self, on: bool) -> dict:
+        """Save whether Auto-Resolve All always catches rare Pokémon."""
+        return self._save_mobile_setting("mobile.auto_catch_rare", on)
+
+    def _save_mobile_setting(self, key, value) -> dict:
+        try:
+            from ..functions.mobile_sync import mobile_permission
+
+            mobile_permission(services.db)
+            services.settings.set(key, value)
+            return {"success": True}
+        except Exception as error:
+            return {"success": False, "error": str(error)}
 
     @pyqtSlot(result="QVariant")
     def getTeamStatus(self) -> dict:

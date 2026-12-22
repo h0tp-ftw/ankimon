@@ -41,7 +41,8 @@ In **Training → XP and rewards**, compare
 ## Mobile & Web Reviews
 
 The page keeps three things apart: **Already applied** is the last action, with
-Undo. **Waiting** is the queue. **Estimated rewards** are marked "Not added yet".
+Undo. **Waiting** is the queue. **If you auto-resolve now** is an estimate, under
+the two settings that change it.
 The [battle menu](design-system.md#battle-menu) holds the choices, and turns into
 Catch, Defeat and Pause & Save during a replay.
 
@@ -49,6 +50,9 @@ Catch, Defeat and Pause & Save during a replay.
   reviews, so the page can't work out how many are left.
 - Everything fits at 1180 × 720 without scrolling. Likely catches open in a
   pop-up from **View**, however long the list is.
+- Auto-Battle and Always catch rare on this page are saved apart from the ones in
+  Settings (`mobile.automatic_battle`, `mobile.auto_catch_rare`). They follow
+  Settings until the player changes them here, and never change it.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
   pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.

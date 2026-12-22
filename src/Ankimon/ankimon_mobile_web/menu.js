@@ -128,6 +128,14 @@ const Menu = (() => {
             return place(choices.find(stop => menu?.contains(stop))
                 || choices.find(stop => stop.closest('.content-scroll')) || choices[0]);
         }
+        // Left and right change a setting: a switch moves with the key.
+        const row = arrow[0] && from.closest('.px-row');
+        const toggle = row && row.querySelector('.px-switch');
+        const control = toggle || (row && row.querySelector(arrow[0] > 0 ? '.next' : '.previous'));
+        if (control) {
+            if (!toggle || (toggle.getAttribute('aria-checked') === 'true') !== arrow[0] > 0) control.click();
+            return;
+        }
         const next = closest(from, arrow, choices);
         const list = dialog ? caught : from.closest('.content-scroll');
         const leaves = !next || (!dialog && !list?.contains(next));
@@ -152,7 +160,7 @@ const Menu = (() => {
     document.addEventListener('keydown', event => {
         usingKeys = true;
         if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-        if (!byId('nav-menu').classList.contains('hidden')) return;
+        if (!byId('nav-menu').classList.contains('hidden') || event.target.matches?.('select')) return;
         const dialog = openDialog();
         if (event.key === 'Escape' && dialog) {
             event.preventDefault();
