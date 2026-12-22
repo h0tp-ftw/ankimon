@@ -61,7 +61,40 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
     color: var(--text-muted);
 }
 :is(#state-empty, #history-empty) h3 { font-size: 1.06rem; font-weight: 500; }
-.pokeball-icon { width: 96px; height: 96px; }
+.pokeball-icon { width: 96px; height: 96px; margin-bottom: 14px; overflow: visible; }
+/* A catch, over and over. One pixel of the ball is 1px here. */
+.ball { transform-origin: 50% 100%; animation: ball-drop 0.7s steps(12), ball-rock 5.6s 0.9s steps(1) infinite; }
+.ball-button { fill: var(--bg-dark); animation: ball-light 5.6s 0.9s steps(1) infinite; }
+.ball-shadow { fill: var(--line); opacity: 0.4; animation: ball-shadow 0.7s steps(12); }
+.ball-star { fill: var(--shiny); opacity: 0; animation: ball-star 5.6s 0.9s steps(8) infinite; }
+@keyframes ball-drop {
+    0% { transform: translateY(-26px); opacity: 0; }
+    45% { transform: none; opacity: 1; }
+    62% { transform: translateY(-7px); }
+    78% { transform: none; }
+    88% { transform: translateY(-2px); }
+}
+@keyframes ball-shadow { 0% { opacity: 0; } 45% { opacity: 0.4; } 62% { opacity: 0.15; } 78% { opacity: 0.4; } }
+@keyframes ball-rock {
+    0%, 6%, 12%, 22%, 28%, 34%, 44%, 50%, 56%, 100% { transform: none; }
+    3%, 25%, 47% { transform: translateX(-1px) rotate(-17deg); }
+    9%, 31%, 53% { transform: translateX(1px) rotate(17deg); }
+    66% { transform: scale(1.06, 0.88); }
+    68% { transform: scale(0.97, 1.04); }
+    70% { transform: none; }
+}
+@keyframes ball-light {
+    0%, 12%, 22%, 34%, 44%, 56%, 100% { fill: var(--bg-dark); }
+    3%, 25%, 47% { fill: var(--danger); }
+    66% { fill: var(--shiny); }
+    84% { fill: var(--bg-dark); }
+}
+@keyframes ball-star {
+    0%, 66% { transform: none; opacity: 0; }
+    66.1% { opacity: 1; }
+    76% { transform: translate(var(--x), var(--y)); opacity: 1; }
+    78%, 100% { transform: translate(var(--x), var(--y)); opacity: 0; }
+}
 .ankimon-sprites-hidden .pokeball-icon { display: none; }
 
 /* Waiting reviews and estimates on the left, the team on the right */
@@ -414,4 +447,5 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img { animation: none; transition: none; }
     .attack-dash .sprite-stage { transform: none; }
     .catch-flash { display: none; }
+    .pokeball-icon * { animation: none; }
 }
