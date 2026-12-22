@@ -64,23 +64,32 @@ main { flex: 1; min-height: 0; }
 
 /* Under the tiles. Each label is centered over its control. */
 .strip { display: flex; justify-content: space-between; gap: 12px; flex: none; padding-top: 24px; }
-.fact { display: grid; grid-template-rows: 20px 40px; row-gap: 5px; place-items: center; }
+.fact { display: grid; grid-template-rows: 20px 56px; row-gap: 5px; place-items: center; }
 .fact[data-part] { cursor: pointer; }
 .fact:hover { --line: var(--line-hover); }
 .fact .px-name { min-height: 0; line-height: 20px; }
 .fact .px-stepper { width: 126px; margin-inline: -11px; }
 .fact .px-switch { display: flex; align-items: center; gap: 10px; height: 100%; font-weight: 600; }
 .fact .px-switch[aria-checked="true"] { color: var(--value); }
-.fact :is(.dropdown, .px-field, .px-button) { height: 40px; }
-.dropdown { position: relative; width: 116px; }
-.dropdown select { appearance: none; padding-right: 30px; }
+.fact :is(.dropdown, .px-field, .px-button) { height: 56px; }  /* The tallest picture stays clear of the frame. */
+.dropdown { position: relative; width: 122px; }
+.dropdown select { appearance: none; padding-right: 38px; }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.nav-trigger .nav-chevron, #xp-share::after, .dropdown::after { flex: none; width: 7px; height: 7px; font-size: 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-:is(#xp-share, .dropdown)::after { content: ""; margin-top: -4px; }
-.dropdown::after { position: absolute; top: 50%; right: 13px; margin-top: -6px; color: var(--text-bright); pointer-events: none; }
+.nav-trigger .nav-chevron { flex: none; width: 7px; height: 7px; font-size: 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
+:is(#xp-share, .dropdown)::after {
+    content: "";
+    flex: none;
+    width: 18px;
+    height: 10px;
+    background: var(--text-bright);
+    clip-path: polygon(0 0, 18px 0, 18px 2px, 16px 2px, 16px 4px, 14px 4px, 14px 6px, 12px 6px, 12px 8px, 10px 8px, 10px 10px,
+                       8px 10px, 8px 8px, 6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
+}
+.dropdown::after { position: absolute; inset: 0 13px 0 auto; margin-block: auto; pointer-events: none; }
 .totals { display: contents; }
 .totals dt { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
 .totals dd { margin: 0; font-size: 1.06rem; font-weight: 600; color: var(--text-bright); font-variant-numeric: tabular-nums; }
@@ -183,7 +192,7 @@ main { flex: 1; min-height: 0; }
     .slot .px-name { font-size: 1.06rem; }
     .numbers { gap: 10px; font-size: 0.94rem; }
     .fact .px-stepper { width: 116px; }
-    .dropdown { width: 100px; }
+    .dropdown { width: 108px; }
     #xp-share { width: 186px; }
 }
 
