@@ -193,6 +193,7 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .dex-tile .marks { grid-area: mark; display: flex; gap: 5px; }
 .dex-tile .marks svg { width: 13px; height: 13px; color: var(--accent-blue); }
 .dex-tile .marks .shiny { color: var(--text-active, white); }
+.dex-tile .marks .locked { color: var(--text-hint, #7e8b9c); }
 
 /* The full-color sprite already says that it's caught. Without sprites, a ball
    says it instead. Screen readers get the word either way. */

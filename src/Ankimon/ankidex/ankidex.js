@@ -768,7 +768,8 @@ function tileHtml(p) {
   const visState = getVisibilityState(id);
   const marks =
     (state.collection.shinies.has(id) ? icon("star", "Shiny", "shiny") : "") +
-    (visState === 2 ? icon("ball", "Caught", "caught-mark") : "");
+    (visState === 2 ? icon("ball", "Caught", "caught-mark") : "") +
+    (getRequirementProgress(p, id).isLocked ? icon("lock", "Locked", "locked") : "");
   const current =
     id === state.ui.selectedPokemonId ? ` aria-current="true"` : "";
   return `<button class="dex-tile px-tile ${STATUS[visState]}" data-id="${id}" tabindex="-1"${current}><span class="number">${displayNumber(p)}</span><span class="marks">${marks}</span>${pictureHtml(p)}<span class="name">${nameHtml(p)}</span><span class="types">${visState >= 1 ? typesHtml(p) : ""}</span></button>`;
@@ -1192,26 +1193,32 @@ function listNames(ids, lastWord = "and") {
   return `${names.slice(0, -1).join(", ")} ${lastWord} ${names[names.length - 1]}`;
 }
 
-// What stands between the player and this Pokémon, in words.
-function getCatchInfo(p, id) {
+// How many of its requirements the player has caught. The Catch tab and the lock in
+// the list both use this, so they always agree.
+function getRequirementProgress(p, id) {
   const { ids, any } = getRequirements(p, id);
   const missing = ids.filter((reqId) => !isOwned(reqId));
-  const done = ids.length - missing.length;
   const needed = any ? 1 : ids.length;
-  const info = { ids, any, needed, done: Math.min(done, needed) };
-  const met = any ? done > 0 : missing.length === 0;
+  const done = Math.min(ids.length - missing.length, needed);
+  return { ids, any, missing, needed, done, isLocked: !isOwned(id) && done < needed };
+}
+
+// What stands between the player and this Pokémon, in words.
+function getCatchInfo(p, id) {
+  const { missing, isLocked, ...info } = getRequirementProgress(p, id);
+  const { ids, any, needed, done } = info;
 
   if (isOwned(id)) {
     const unlocks = getUnlocks(id).filter((target) => !isOwned(target));
     info.status = "Caught";
     info.text = `You caught ${formatLoreName(p.name)}.`;
     info.detail = unlocks.length ? `You need it for ${listNames(unlocks)}.` : "";
-  } else if (!met) {
+  } else if (isLocked) {
     info.status = done > 0 ? "In progress" : "Locked";
     info.text = any
       ? `First, catch ${listNames(ids, "or")}.`
       : `First, catch ${listNames(missing)}.`;
-    info.detail = needed > 1 ? `${info.done} of ${needed} caught.` : "";
+    info.detail = needed > 1 ? `${done} of ${needed} caught.` : "";
   } else if (state.collection.encounterable.has(resolveActualId(id))) {
     info.status = "Can appear now";
     info.regions = boostedRegions(p, id);

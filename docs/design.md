@@ -81,6 +81,11 @@ list, and a dialogue box below. `ankidex.css` holds layout only.
 - A caught Pokémon is in full color and the others are silhouettes, so nothing
   else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
   its shiny sprite and a white star.
+- In the list, a gray lock marks a Pokémon that the player can't catch until they
+  catch others. It shows whenever the **Catch** tab says **Locked** or **In
+  progress**. The map also locks a Pokémon that can't appear for another reason, such
+  as a generation that is turned off in Settings. The list doesn't, because a new
+  player would see locks everywhere.
 - Slowly shifting pixels stand in for a name or number that the player hasn't earned.
   Their length doesn't hint at the real word.
 - The **Stats** tab has the same chart as the Pokémon PC, with the stats in the

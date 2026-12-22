@@ -670,12 +670,15 @@ def _check_ankidex(window, settings):
         ({
             number: document.getElementById('det-id').textContent,
             needs: document.querySelector('#requirement-list [data-id]').dataset.id,
+            status: document.querySelector('#catch-facts dd').textContent,
+            lock: document.querySelector('.dex-tile[data-id="3"] .locked')?.getAttribute('aria-label'),
             dialogue: document.getElementById('dialogue-text').textContent,
         })
         """
     )
     assert details["number"] == "#0003" and details["needs"] == "2", details
     assert details["dialogue"], details
+    assert (details["status"], details["lock"]) == ("Locked", "Locked"), details
 
     # The map lights up the whole chain of the chosen Pokémon.
     lines = run(
