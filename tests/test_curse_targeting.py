@@ -32,7 +32,9 @@ def _ensure_pkg(name):
 for _pkg in ("Ankimon", "Ankimon.functions", "Ankimon.pyobj"):
     _ensure_pkg(_pkg)
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
+from Ankimon.poke_engine_hooks import battle as battle_module
+from Ankimon.poke_engine_hooks.patches.conditions import _install_curse_compat
 from Ankimon.poke_engine import constants, find_state_instructions
 from Ankimon.poke_engine.data import all_move_json
 from Ankimon.poke_engine.find_state_instructions import get_all_state_instructions
@@ -262,10 +264,10 @@ class TestCurseTargeting(unittest.TestCase):
             with (
                 self.subTest(hp=hp, multiplier=multiplier),
                 patch.object(
-                    bridge, "settings_obj", {"battle.review_based_damage": True}
+                    battle_module, "settings_obj", {"battle.review_based_damage": True}
                 ),
                 patch.object(
-                    bridge,
+                    battle_module,
                     "ankimon_tracker_obj",
                     types.SimpleNamespace(multiplier=multiplier),
                 ),
@@ -287,9 +289,11 @@ class TestCurseTargeting(unittest.TestCase):
         player = _battler("gengar", ["ghost"])
         wild = _battler("duskull", ["ghost"])
         with (
-            patch.object(bridge, "settings_obj", {"battle.review_based_damage": True}),
             patch.object(
-                bridge, "ankimon_tracker_obj", types.SimpleNamespace(multiplier=2)
+                battle_module, "settings_obj", {"battle.review_based_damage": True}
+            ),
+            patch.object(
+                battle_module, "ankimon_tracker_obj", types.SimpleNamespace(multiplier=2)
             ),
         ):
 
@@ -411,9 +415,9 @@ class TestCurseTargeting(unittest.TestCase):
 
     def test_install_curse_compat_is_idempotent(self):
         first = find_state_instructions.update_attacking_move
-        bridge._install_curse_compat()
+        _install_curse_compat()
         second = find_state_instructions.update_attacking_move
-        bridge._install_curse_compat()
+        _install_curse_compat()
         third = find_state_instructions.update_attacking_move
 
         self.assertIs(first, second)

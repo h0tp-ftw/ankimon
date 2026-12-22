@@ -251,7 +251,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Never modify user data files (anything gitignored).
 - The `__init__.py` is a thin orchestrator — add new logic to the appropriate extracted module, not to init.
 - `singletons.py` / `core.py` instantiate objects — don't add game logic there.
-- Route new battle-engine imports through `functions/ankimon_hooks_to_poke_engine.py`. The `ArdentRoe/poke-engine` submodule must never import Ankimon.
+- Imports from `poke_engine/` should stay within `src/Ankimon/poke_engine_hooks/`, which owns the Ankimon integration. The engine itself has zero ankimon imports.
 - Keep core modules aqt-free: read db/logger/settings/state from `services`, route dialogs/popups through `services.ui`, and guard or lazy-import any `aqt`/`PyQt6` so the modules stay headless-importable.
 - You can validate most logic changes WITHOUT launching Anki via the headless harness (see "Headless agent harness") — much faster than the Anki smoke test.
 

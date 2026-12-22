@@ -40,6 +40,15 @@ def setup_mocks():
     sys.modules["Ankimon.utils"] = MagicMock()
     sys.modules["Ankimon.pyobj"] = MagicMock()
 
+_mock_names = [
+    "aqt", "aqt.qt", "aqt.utils", "aqt.gui_hooks", "aqt.operations",
+    "aqt.reviewer", "aqt.webview", "aqt.main", "aqt.operations.QueryOp",
+    "anki", "anki.hooks", "anki.collection", "anki.models", "anki.notes",
+    "anki.template", "anki.buildinfo",
+    "Ankimon", "Ankimon.resources", "Ankimon.singletons", "Ankimon.utils",
+    "Ankimon.pyobj", "Ankimon.pyobj.database_manager",
+]
+_saved_modules = {name: sys.modules.get(name) for name in _mock_names}
 setup_mocks()
 
 # 2. DYNAMICALLY LOAD DATABASE_MANAGER
@@ -50,6 +59,15 @@ _spec = importlib.util.spec_from_file_location(
 _db_mod = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = _db_mod
 _spec.loader.exec_module(_db_mod)
+
+# Restore the modules replaced above so the stubs do not leak into other tests.
+for _name, _previous in _saved_modules.items():
+    if _previous is None:
+        sys.modules.pop(_name, None)
+    else:
+        sys.modules[_name] = _previous
+# Keep the database_manager module itself importable by the patch() targets below.
+sys.modules["Ankimon.pyobj.database_manager"] = _db_mod
 
 from Ankimon.pyobj.database_manager import AnkimonDB
 

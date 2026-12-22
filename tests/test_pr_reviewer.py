@@ -218,6 +218,13 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(risk, "Critical")
         self.assertEqual(subsystems, ["Database"])
 
+    def test_poke_engine_hook_modules_are_classified_as_bridge(self):
+        risk, subsystems = context.classify_risk(
+            [{"path": "src/Ankimon/poke_engine_hooks/patches/items.py"}]
+        )
+        self.assertEqual(risk, "High")
+        self.assertEqual(subsystems, ["Poke-Engine Bridge"])
+
     def test_remote_filename_with_spaces_is_preserved(self):
         with patch.object(
             context, "run_cmd", return_value="docs/a file with spaces.md\n"

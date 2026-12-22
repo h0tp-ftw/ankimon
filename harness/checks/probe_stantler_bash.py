@@ -34,7 +34,7 @@ class _StantlerProbe(unittest.TestCase):
         )
         self.driver.set_enemy(species="Snorlax", level=80, moves=["splash"])
         from Ankimon import battle_loop
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
         from Ankimon.functions import condition_evolutions
 
         condition_evolutions._unsaved.clear()
