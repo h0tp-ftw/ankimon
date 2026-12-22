@@ -945,7 +945,11 @@ body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
     padding: 6px; z-index: 50;
     box-shadow: 0 14px 32px rgba(var(--shadow-rgb, 0, 0, 0), 0.55);
     display: flex; flex-direction: column; gap: 2px;
-    animation: navMenuPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: fsMenuPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fsMenuPop {
+    0%   { opacity: 0; transform: translateY(-6px) scale(0.97); }
+    100% { opacity: 1; transform: translateY(0)    scale(1); }
 }
 .fs-option {
     display: block; width: 100%; text-align: left;

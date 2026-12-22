@@ -25,6 +25,30 @@ Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
 
+## Title menu
+
+A click on the title in the top left of every web screen opens the menu of
+places. Pointing at it does not, and neither do the arrow keys. It is one shared
+control: `nav-switcher.js` holds the list and builds the menu, and
+`nav-switcher.css` lays it out with pixel UI parts. The places sit two across
+under the title, in the same stepped frame as the dialogue box, over the dimmed
+page. Left and right visit every place, and up and down stay in the column. A
+page only holds the title:
+
+```html
+<div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+```
+
+To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
+`shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
+as part of Mobile & Web Reviews.
+
+![The menu open on Settings](screenshots/menu-selector/open.png)
+
+A page can ask before the player leaves by setting `window.navBeforeLeave`, as
+Settings does for unsaved edits. `python -m harness.checks.probe_real_menu_selector`
+checks the menu on every screen in a real browser.
+
 ## Settings
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
@@ -79,6 +103,55 @@ the two `title-bar-*.colors` files that KDE reads.
 `python -m harness.checks.probe_real_web_theme` switches the theme on every
 screen in a real browser and checks the title bar.
 
+## Ankidex
+
+The Ankidex uses the same frame as Settings: dexes on the left, tabs above the
+list, and a dialogue box below. `ankidex.css` holds layout only.
+
+- The dialogue box shows the entry and the sprite of the Pokémon under the
+  pointer. For one the player hasn't caught, it shows a silhouette and says what
+  to do next. Rotom explains the controls, because it lives in the Pokédex.
+- The details open when the player chooses a Pokémon, and the X or Escape closes
+  them. There is no empty panel, so the list and the map get the whole width. When
+  the list is laid out again, the Pokémon that the player is on stays at the same
+  height.
+- The ball on a progress bar marks how far it has come. It changes in 14 even
+  steps, from a Poké Ball to the Master Ball when the player has caught them all.
+  `BALLS` in `ankidex.js` has the order.
+- Lists have no scroll bar. A cut-off row shows that there are more.
+- A caught Pokémon is in full color and the others are silhouettes, so nothing
+  else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
+  its shiny sprite and a white star.
+- In the list, chains hold every Pokémon that the player can't catch: they have to
+  catch others first, it only comes from events, or it isn't in the game yet. Without
+  sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
+  turned off in Settings. The list doesn't, because the player can turn it on.
+- A fossil is pressed into rock, or has a small shell without sprites. Its **Catch** tab shows the item that brings it back
+  and how many the player has. Opening one plays a different animation every day, in the
+  order of `FOSSIL_SCENES` in `seals.js`. A new day goes on from the last one that the
+  player saw, so days away skip nothing.
+- The details of a locked Pokémon or a fossil open on the **Catch** tab and say how to
+  get it, unless the Capture Requirements already do. `getSource()` in `ankidex.js` has
+  the reasons, and `seals.js` the pictures.
+- Slowly shifting pixels stand in for a name or number that the player hasn't earned.
+  Their length doesn't hint at the real word.
+- The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
+  same order.
+- The **Catch** tab replaces the Chain Briefing. For a caught Pokémon it says whether
+  another one can appear now. It opens first on the Discovery
+  Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
+- Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
+  odds and the animations are in `sightings.js`. They play even while sprites are
+  hidden, and then only the visiting Pokémon shows. Each one has its own idea: Ho-Oh
+  draws a rainbow, Ditto takes the place of the others, Mew makes the tiles float, and
+  Rapidash leads a herd through the page. Every tile ends up where it was.
+- On the map, a link is dashed until the player catches the Pokémon it comes
+  from. Then sparks run along it in the color of that Pokémon's type. Sparks that
+  meet file in one behind the other and go on as one, with a stripe for each. It
+  splits where links do, and grows with every Pokémon on its way. Turning off
+  **Color Map Links by Type** in Settings makes the links blue.
+- Sprites are shown at full size or twice that, so their pixels stay square.
+
 ## Reviewer controls
 
 See the [player guide](reviewer-battle-actions.md) for the default keys and
@@ -126,4 +199,6 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
 | Backup Manager | [Backups](screenshots/backup-manager/backups.png) · [Restore](screenshots/backup-manager/restore.png) · [Delete](screenshots/backup-manager/delete.png) · [Restart screen](screenshots/backup-manager/restart.png) · [840 × 590](screenshots/backup-manager/medium.png) · [420 × 640](screenshots/backup-manager/small.png) · [Sprites hidden](screenshots/backup-manager/no-sprites.png) · [Light mode](screenshots/backup-manager/light.png) |
+| Title menu | [Every screen](screenshots/menu-selector/all-screens.png) · [Closed](screenshots/menu-selector/closed.png) · [Narrow window](screenshots/menu-selector/narrow.png) · [Light mode](screenshots/menu-selector/light.png) · [Sprites hidden](screenshots/menu-selector/no-sprites.png) |
+| Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
 | Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

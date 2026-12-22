@@ -13,34 +13,7 @@
 	background: var(--bg-side);
 	border-color: var(--line-soft, #26303b);
 }
-.sidebar-header {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	align-items: center;
-	flex: none;
-	min-height: var(--heading-height);
-	padding: 0;
-}
-.sidebar .nav-trigger { transition-property: background-color, border-color; }
-.nav-trigger .app-logo { width: 29px; height: 29px; filter: none; }
-.nav-trigger h1 {
-	font-size: 1.3rem;
-	font-weight: 800;
-	letter-spacing: 0.35px;
-	color: var(--text-bright);
-}
-.nav-trigger .nav-chevron {
-	flex: none;
-	width: 7px;
-	height: 7px;
-	border: solid currentColor;
-	border-width: 0 2px 2px 0;
-	transform: rotate(45deg);
-}
-.sidebar .nav-trigger[aria-expanded="true"] .nav-chevron { transform: rotate(225deg); }
-.sidebar .nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
-.nav-trigger:focus-visible { --line: var(--cursor); }
-.sidebar .nav-menu { padding: 0; }
+.sidebar .sidebar-header { padding: 0; }
 
 .top-bar, #backup-list, #backup-status { width: var(--page-width); margin-inline: auto; }
 .top-bar {
@@ -204,8 +177,6 @@
 @media (max-width: 950px) {
 	:root { --sidebar-width: 195px; }
 	.sidebar { padding: 0 11px; }
-	.sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
-	.nav-trigger h1 { font-size: 1.13rem; }
 	#current-save { --inset: 11px; }
 	.backup-row { grid-template-columns: 7.6rem minmax(0, 1.4fr) minmax(0, 1fr) 5.6rem 4.9rem; column-gap: 12px; }
 	.backup-lead { gap: 4px; }
@@ -231,9 +202,6 @@
 	}
 	.sidebar-header { min-width: 0; }
 	#current-save { display: none; }
-	.sidebar .nav-trigger { padding: 0; }
-	.sidebar .nav-menu { width: min(280px, 85vw); }
-	.nav-trigger .app-logo { width: 23px; height: 23px; }
 	.backup-create { margin: 0; padding: 0; }
 	.backup-create button, #open-folder-btn { min-height: 34px; padding-block: 5px; }
 	.top-bar h2 { font-size: 1.3rem; }
@@ -258,7 +226,6 @@
 	[data-kind="restart"] h2 { font-size: 1.4rem; }
 	[data-kind="restart"] .save-card .save-sprite { width: 112px; height: 112px; margin-right: 16px; padding: 8px; }
 	[data-kind="restart"] .primary { min-width: 130px; }
-	.nav-trigger h1 { font-size: 0.93rem; }
 	.current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
 	#backup-status { align-items: flex-start; gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
 	#backup-status img { width: 29px; height: 29px; }
