@@ -207,7 +207,7 @@
 .px-alert { --star: polygon(6px 0, 8px 0, 8px 4px, 10px 4px, 10px 6px, 14px 6px, 14px 8px, 10px 8px, 10px 10px, 8px 10px, 8px 14px, 6px 14px, 6px 10px, 4px 10px, 4px 8px, 0 8px, 0 6px, 4px 6px, 4px 4px, 6px 4px); position: relative; flex: none; width: 14px; height: 14px; }
 .px-alert[hidden] { display: none; }
 .px-alert::before, .px-alert::after { content: ""; position: absolute; width: 14px; height: 14px; background: var(--reward); clip-path: var(--star); }
-.px-alert::after { top: -7px; left: 8px; visibility: hidden; }
+.px-alert::after { top: -7px; left: 8px; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
     .px-alert::before { animation: alert-twinkle 2.6s step-end infinite; }
     .px-alert::after { animation: alert-spark 2.6s step-end infinite; }
@@ -219,10 +219,11 @@
     77% { clip-path: var(--star); background: var(--reward-bright, #fffceb); }
     86% { clip-path: var(--star); background: var(--reward); }
 }
+/* opacity, not visibility: a frame that sets visibility shows through a hidden mark. */
 @keyframes alert-spark {
-    0%, 91%, 100% { visibility: hidden; }
-    77%, 87% { visibility: visible; clip-path: polygon(6px 6px, 8px 6px, 8px 8px, 6px 8px); }
-    81% { visibility: visible; clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
+    0%, 91%, 100% { opacity: 0; }
+    77%, 87% { opacity: 1; clip-path: polygon(6px 6px, 8px 6px, 8px 8px, 6px 8px); }
+    81% { opacity: 1; clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
 }
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and

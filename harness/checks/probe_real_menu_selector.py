@@ -175,6 +175,30 @@ def main() -> int:
             press(Qt.Key.Key_Escape)
             expect("Escape closes", open=False, expanded="false", focus="title")
 
+        # The sparkle on the title hides while the menu shows its own, in every
+        # frame of the twinkle.
+        open_menu()
+        shown = js("""
+            (() => {
+                const mark = document.querySelector('#nav-trigger .px-alert');
+                const moves = document.getAnimations()
+                    .filter(move => move.effect.target === mark);
+                const shown = [];
+                for (let percent = 0; percent < 100; percent += 2) {
+                    for (const move of moves) {
+                        move.currentTime = move.effect.getComputedTiming().duration * percent / 100;
+                    }
+                    for (const part of ['::before', '::after']) {
+                        if (getComputedStyle(mark, part).visibility !== 'hidden') shown.push(part + percent);
+                    }
+                }
+                return shown;
+            })()
+        """)
+        assert not shown, (screen, "the title's sparkle shines through", shown)
+        press(Qt.Key.Key_Escape)
+        expect("Escape closes", open=False)
+
         # Right visits all eight, wraps around and never leaves two cursors. Up
         # and down stay in their column.
         open_menu()
