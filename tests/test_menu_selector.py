@@ -22,7 +22,7 @@ PAGES = {
     "update_manager": "ankimon_manager_web/update_manager/update_manager.html",
     "backup_manager": "ankimon_manager_web/backup_manager/backup_manager.html",
 }
-PLACES = dict(re.findall(r"\{id: '(\w+)', name: '[^']+', icon: '([\w-]+)'", SCRIPT))
+PLACES = dict(re.findall(r"\{id: '(\w+)', name: '[^']+', icon: '([\w-]+)'\}", SCRIPT))
 
 
 def test_menu_lists_every_screen_but_battle_history():
@@ -46,7 +46,7 @@ def test_page_holds_the_title_and_leaves_the_menu_to_the_script(screen, path):
     assert re.search(r'<script src="[./\w]*nav-switcher\.js\?v=', page)
 
     title = re.search(
-        r'<button id="nav-trigger" class="nav-trigger px-notch".*?</button>',
+        r'<button id="nav-trigger" class="nav-trigger px-name".*?</button>',
         page,
         re.DOTALL,
     )

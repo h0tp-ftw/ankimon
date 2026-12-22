@@ -7,8 +7,8 @@ checks that:
   840 x 590 and 420 x 640, and none is cut off;
 * there is one cursor for the mouse and the keys. It starts on the current
   place and stays in view;
-* Escape, Tab, a click elsewhere and the current place close the menu and give
-  the focus back to the title;
+* Escape, Tab, a click on the faded page and the current place close the menu
+  and give the focus back to the title;
 * the page's own shortcuts wait while the menu is open;
 * the pending review mark shows on every screen and can go away again;
 * leaving Settings asks about unsaved edits, leaving Ankidex saves its
@@ -39,7 +39,6 @@ PLACES = [
     "update_manager",
     "backup_manager",
 ]
-HELP = {"team": "Your active 6 Pokémon", "profile": "Card, badges & avatar"}
 SIZES = [(1180, 720), (840, 590), (420, 640)]
 STATE = """
     (() => {
@@ -58,7 +57,6 @@ STATE = """
         const items = [...menu.querySelectorAll('[role="menuitem"]')];
         const places = selector => items.filter(item => item.matches(selector))
             .map(item => item.dataset.screen);
-        const list = menu.querySelector('[role="menu"]');
         return {
             size: [innerWidth, innerHeight],
             open: !menu.classList.contains('hidden'),
@@ -68,11 +66,11 @@ STATE = """
                 ? 'title' : places(':focus')[0] ?? null,
             places: places('*'),
             visible: items.filter(reachable).length,
-            scrolls: list.scrollHeight > list.clientHeight + 1,
+            scrolls: menu.scrollHeight > menu.clientHeight + 1,
             cursor: places('.current'),
             here: places('[aria-current="true"]'),
-            help: find('nav-menu-help').textContent,
-            marks: document.querySelectorAll('#nav-switcher .px-alert:not([hidden])').length,
+            marks: [...document.querySelectorAll('#nav-switcher .px-alert:not([hidden])')]
+                .map(mark => mark.getAttribute('aria-label')),
         };
     })()
 """
@@ -147,7 +145,7 @@ def main() -> int:
         here = "mobile" if screen == "history" else screen
         window.resize(*SIZES[0])
         open_screen(screen)
-        expect("the pending reviews have a mark", marks=2)
+        expect("the pending reviews have a mark", marks=["2 battles are waiting"] * 2)
         for size in SIZES:
             window.resize(*size)
             wait(lambda size=size: js("[innerWidth, innerHeight]") == list(size), size)
@@ -171,7 +169,7 @@ def main() -> int:
             assert state["places"] == PLACES, (screen, state)
             assert state["visible"] == 8 and not state["scrolls"], (screen, state)
             assert state["cursor"] == state["here"] == [here], (screen, state)
-            assert state["focus"] == here and state["help"], (screen, state)
+            assert state["focus"] == here, (screen, state)
             if shots:
                 QTest.qWait(120)
                 window.grab().save(str(directory / f"{name}-open.png"))
@@ -190,7 +188,7 @@ def main() -> int:
         press(Qt.Key.Key_Up)
         expect("Up wraps", focus="backup_manager", cursor=["backup_manager"])
 
-        # The mouse moves the same cursor, and the last line follows it.
+        # The mouse moves the same cursor.
         for place in ("team", "profile"):
             point = QPoint(
                 *js(f"""
@@ -202,8 +200,7 @@ def main() -> int:
             """)
             )
             QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
-            state = expect("the mouse moves the cursor", focus=place, cursor=[place])
-            assert state["help"] == HELP[place], (screen, place, state)
+            expect("the mouse moves the cursor", focus=place, cursor=[place])
         press(Qt.Key.Key_End)
 
         # "/" is a search shortcut on three screens. It must not take the focus.
@@ -226,7 +223,7 @@ def main() -> int:
             assert js("""
                 (() => {
                     const row = document.activeElement.getBoundingClientRect();
-                    const list = document.querySelector('.nav-menu-list').getBoundingClientRect();
+                    const list = document.getElementById('nav-menu').getBoundingClientRect();
                     return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
                         && list.bottom <= innerHeight;
                 })()
@@ -234,14 +231,9 @@ def main() -> int:
         window.resize(*SIZES[0])
         wait(lambda: js("innerWidth") == SIZES[0][0], "resize back")
 
-        # A click on an empty part of the page closes, and so does this place.
-        js(
-            "document.body.insertAdjacentHTML('beforeend', '<div id=\"empty-spot\" "
-            'style="position: fixed; right: 0; bottom: 0; width: 40px; height: 40px; z-index: 9999"></div>\')'
-        )
+        # A click on the faded page closes, and so does the current place.
         click(SIZES[0][0] - 20, SIZES[0][1] - 20)
-        expect("a click elsewhere closes", open=False, focus="title")
-        js("document.getElementById('empty-spot').remove()")
+        expect("a click on the faded page closes", open=False, focus="title")
         open_menu()
         if screen != "history":
             js("window.sameVisit = true")
@@ -258,7 +250,7 @@ def main() -> int:
     db._get_connection().commit()
     assert db.get_pending_mobile_count() == 0
     window._run_live_refresh()
-    expect("no reviews, no mark", marks=0)
+    expect("no reviews, no mark", marks=[])
 
     # A real click travels, and Ankidex keeps its preferences on the way out.
     open_screen("ankidex")

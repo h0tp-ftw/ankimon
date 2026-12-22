@@ -13,27 +13,15 @@
 }
 .nav-switcher { position: relative; }
 
-.nav-trigger {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    width: 100%;
-    height: 42px;
-    padding: 0 9px;
-    text-align: left;
-    color: var(--text-bright);
-}
-.nav-trigger:hover, .nav-trigger[aria-expanded="true"] { background: var(--bg-card); }
-.nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
-.nav-trigger:focus-visible { --line: var(--cursor); }
-.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; filter: none; }
-.nav-trigger h1 {
-    flex: 1;
-    min-width: 0;
-    font-size: 1rem;
-    font-weight: 700;
-    line-height: 1.1;
-}
+/* The sprites and names of the places line up under those of the title. */
+.nav-trigger.nav-trigger, .nav-menu-item.nav-menu-item { gap: 7px; padding: 0 0 0 9px; }
+.nav-trigger .app-logo, .nav-menu-item img { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
+.nav-trigger.nav-trigger::before, .nav-menu-item.current::before { left: -8px; width: 9px; height: 14px; }
+
+.nav-trigger { width: 100%; height: 42px; }
+.nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }
+.nav-trigger[aria-expanded="true"] { z-index: 201; }  /* The title stays lit. */
+.nav-trigger h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.1; }
 
 /* A pixel arrow that points at the menu */
 .nav-chevron {
@@ -45,26 +33,28 @@
                        6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
 }
 .nav-trigger[aria-expanded="true"] .nav-chevron { transform: scaleY(-1); }
+.nav-trigger[aria-expanded="true"] .px-alert { display: none; }  /* The place shows it now. */
 
+/* Page content goes up to z-index 100, and toasts and modals start at 500. The
+   menu starts left of the window, so that the light on the current place comes
+   from the edge. In a short window the rows shrink first and then scroll. */
 .nav-menu {
     position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
+    top: calc(100% + 12px);
+    left: -48px;
     z-index: 200;
     display: flex;
     flex-direction: column;
-    width: max(100%, 278px);
-    max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 76px);
+    width: 348px;
+    max-height: calc(100vh - 80px);
+    padding-left: 48px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
 }
 .nav-menu.hidden { display: none; }
-.nav-menu-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.nav-menu-item { gap: 10px; min-height: 38px; padding: 4px 10px 4px 20px; }
-.nav-menu-item.current::before { width: 9px; height: 14px; }
-.nav-menu-item img { width: 30px; height: 30px; }
-.nav-menu-item:hover:not([aria-current]) { background: none; }
-.nav-menu-item .px-alert { margin-left: auto; }
-#nav-menu-help { flex: none; padding: 10px 8px 2px 20px; font-size: 0.88rem; line-height: 1.35; color: var(--text-detail, #afc4dc); }
+.nav-menu-item.nav-menu-item { flex: 0 1 50px; min-height: 36px; font-size: 1.06rem; font-weight: 500; }
+.nav-menu-item .px-alert { margin-left: 6px; }
 
 .icon-item-sprite { image-rendering: pixelated; object-fit: contain; }
 body.ankimon-sprites-hidden .nav-trigger .app-logo, body.ankimon-sprites-hidden .nav-menu-item img { display: none; }

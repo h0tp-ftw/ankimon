@@ -147,6 +147,9 @@ def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     text = re.sub(r"/\*.*?\*/", "", sheet.read_text("utf-8"), flags=re.DOTALL)
     text = re.sub(r"^:root.*?^\}", "", text, flags=re.DOTALL | re.MULTILINE)
     text = re.sub(r"var\(--[\w-]+, (?:rgba?\([^)]*\)|[^()]*)\)", "", text)
+    text = re.sub(
+        r"rgba\(var\(--[\w-]+-rgb\), [\d.]+\)", "", text
+    )  # A named color, faded
     values = " ".join(re.findall(r":\s([^;{}]+);", text)).replace("white-space", "")
     bare = set(re.findall(rf"rgba?\([^)]*\)|{COLOR}", values)) - same_in_both_themes
     assert not bare, "write var(--name, <dark value>) for: " + ", ".join(sorted(bare))
@@ -193,6 +196,7 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
-    # The cursor and a switch that is off are shapes, not text.
-    for name in ("cursor", "switch-off"):
+    assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current"]) >= 4.5
+    # The cursor, the alert and a switch that is off are shapes, not text.
+    for name in ("cursor", "reward", "switch-off"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

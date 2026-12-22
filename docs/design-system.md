@@ -46,8 +46,11 @@ works this way.
    don't add text that appears and moves the page.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
-7. **Fill only small things with blue.** Tiles, the current section and used
-   keys get a filled highlight. Full-width rows get the cursor alone.
+7. **Prefer light to boxes.** A frame inside a frame makes both matter less. Let
+   the page fade, or line things up, before you draw another box.
+8. **Fill only small things with blue.** Tiles, the current section and used
+   keys get a filled highlight. In a `px-menu` the current place gets light that
+   fades out from the edge. Full-width rows get the cursor alone.
 
 ## Colors
 
@@ -63,7 +66,9 @@ none of these has the right meaning.
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
 | `--cursor` | The cursor and keyboard focus |
 | `--badge` | A cost the player should know first |
+| `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
+| `--fade-rgb` | What the page fades into behind a menu |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 
 ### Light mode
@@ -101,12 +106,13 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
-| `px-alert` | Mark on something that is waiting, such as pending reviews | Give it a label. Never use it for a cost or an error |
+| `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. Never use it for an error or a cost |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
-| `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"`. In a menu, move `current` with the mouse and the arrow keys |
+| `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
+| `px-menu` | Menu that the page fades into | Holds `px-nav` rows and no frame. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
-| `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
+| `px-box` | Large stepped frame | Dialogue boxes and pop-ups. One per screen |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
 
