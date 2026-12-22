@@ -38,6 +38,24 @@ In **Training → XP and rewards**, compare
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
 
+## Update Manager
+
+A list on the left and the chosen entry on the right, in every section. See the
+[player guide](update_manager.md) for what each part does. `update_manager.css`
+holds layout only.
+
+- Three things are always on screen: the installed version in the header, the
+  open tab, and **Notify me about** in the sidebar. Only that control changes the
+  notification channel.
+- The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
+  The dialogue box says the same in words.
+- The dialogue box is the one place for loading, progress, success and failure. A
+  result stays until the player clicks or presses a key.
+- One blue button at a time, beside the entry it installs.
+
+Compare [light mode](screenshots/update-manager/light.png) and
+[a small window without sprites](screenshots/update-manager/small.png).
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in

@@ -529,13 +529,21 @@ def calculate_sprite_diff(
                 "status": "error",
                 "error": "Invalid API response for latest commit.",
             }
+        # The sprite set has no version number, so its date stands in for one.
+        commit = commit_data.get("commit")
+        committer = commit.get("committer") if isinstance(commit, dict) else None
+        remote_date = committer.get("date") if isinstance(committer, dict) else None
         report_progress(20, "Latest sprite revision found.")
 
         # If SHA matches and sprites exist, we are up to date.
         # Bypass this shortcut on manual checks (where ignore_snooze=True) to allow verification/repair.
         if not ignore_snooze and local_sha == remote_sha:
             report_progress(100, "Sprites are already up to date.")
-            return {"status": "up_to_date", "remote_sha": remote_sha}
+            return {
+                "status": "up_to_date",
+                "remote_sha": remote_sha,
+                "remote_date": remote_date,
+            }
 
         # 2. Fetch the current managed sprite set.
         report_progress(30, "Fetching the remote sprite manifest...")
@@ -572,7 +580,11 @@ def calculate_sprite_diff(
 
         if not added and not modified and not deleted:
             report_progress(100, "Sprites are already up to date.")
-            return {"status": "up_to_date", "remote_sha": remote_sha}
+            return {
+                "status": "up_to_date",
+                "remote_sha": remote_sha,
+                "remote_date": remote_date,
+            }
 
         report_progress(100, "Sprite update check complete.")
         return {
@@ -581,6 +593,7 @@ def calculate_sprite_diff(
             "modified": modified,
             "deleted": deleted,
             "remote_sha": remote_sha,
+            "remote_date": remote_date,
         }
     except Exception as e:
         report_progress(100, "Sprite update check failed.")

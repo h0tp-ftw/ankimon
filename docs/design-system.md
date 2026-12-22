@@ -11,10 +11,10 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and the
+  Update Manager, in `src/Ankimon/ankimon_manager_web/update_manager/`.
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to this system when you next change how that screen looks.
 
 ## Start a screen
 
@@ -95,10 +95,12 @@ the example page to compare them.
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
+| `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |
+| `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |

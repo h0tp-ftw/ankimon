@@ -4,25 +4,30 @@
 	let bridge = null;
 	let navBridge = null;
 	let updateData = null;
+	let updateLoadFailed = '';
 	let developerData = null;
 	let developerLoading = false;
 	let developerLoadFailed = false;
 	let developerWarningShown = false;
+	let selectedTab = 'releases';
 	let selectedSourceType = 'pr';
 	let selectedTarget = '';
 	let sourcePage = 0;
 	let releasePage = 0;
 	let selectedRelease = '';
-	let latestRelease = null;
 	let channelSaving = false;
 	let branchCanUpdate = false;
 	let gitPullAllowed = false;
 	let spriteUpdateAvailable = false;
 	let spriteCheckUpToDate = false;
+	let spriteProblem = '';
+	let newestSpriteDate = '';
+	let restartNeeded = false;
 	let selectedBranchView = 'main';
-	let selectedDeveloperView = 'source';
+	let selectedDeveloperView = 'pr';
 	let selectedReleaseView = null;
-	let activeProgressKey = '';
+	// Nobody chose the tab that is open, so the followed channel may replace it.
+	let guessedReleaseView = false;
 	const busyOperations = new Set();
 	let toastTimer = null;
 	let modalArmTimer = null;
@@ -41,30 +46,36 @@
 	let prLookupFailure = null;
 	let prLookupTimer = null;
 	const PR_LOOKUP_DELAY_MS = 350;
-	const RATE_LIMIT_MESSAGE = 'Connection rate limited, pika try again soon!';
-	const DROPDOWN_PAGE_SIZE = 50;
+	const RATE_LIMIT_MESSAGE = 'Connection rate limited, pika try again soon.';
+	const PAGE_SIZE = 50;
+	// The version list gets a search box once it is longer than this.
+	const SEARCH_FROM = 12;
+	const SPRITE_FILES_SHOWN = 200;
 	const CHANNEL_LABELS = { stable: 'Stable', experimental: 'Experimental', main: 'Pre-release' };
 	const HIGH_RISK_UPDATE_MESSAGE = 'These changes haven’t been released yet and may break Ankimon.';
 	const HIGH_RISK_ARM_DELAY_MS = 800;
-	// 'checking' is the spinner shown until the first result; listing it here
-	// means every re-render that clears the tones also clears it.
-	const STATUS_TONES = ['checking', 'success', 'warning', 'error', 'rate-limit', 'neutral', 'high-risk'];
+	// What the dialogue box says while the cursor is on nothing in particular.
+	const VIEW_HELP = {
+		stable: 'The safest choice. Stable is tested the longest.\nNew features arrive later.',
+		experimental: 'New features come here first.\nExperimental can have more bugs than Stable.',
+		'pre-release': 'The riskiest choice. It changes from day to day.\nBack up your save before you try it.',
+		pr: 'Pull requests are changes that wait for review.\nOnly install code you trust.',
+		branch: 'Side branches hold unfinished work.\nOnly install code you trust.',
+		tag: 'Tags mark points in Ankimon’s history.\nMost of them match a release.',
+		current: 'This is the code you are running now.',
+		token: 'A token lets Ankimon ask GitHub more often.\nMake a fine-grained one with public read access.',
+		sprites: 'Compares your pictures with the newest set.\nNothing is downloaded until you install.',
+	};
+	const TAB_ICONS = { releases: 'rare-candy', sprites: 'poke-doll', developer: 'dubious-disc' };
+	// From safest to riskiest. The tabs show the same ones.
+	const RISK_ICONS = { stable: 'grass-gem', experimental: 'electric-gem', 'pre-release': 'fire-gem' };
 	// en-GB pins the "17 Nov 2026, 10:58" shape; the time zone is the viewer's.
-	const SOURCE_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false,
-	});
+	const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
+	const SOURCE_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { ...DAY, hour: '2-digit', minute: '2-digit', hour12: false });
+	const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', DAY);
+	const LONG_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { ...DAY, month: 'long' });
 	const requestCount = new Intl.NumberFormat().format;
 	const resetClock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
-	const accessWarnings = {
-		session: 'Secure storage is unavailable. This token will be forgotten when Anki quits.',
-		rejected: 'GitHub rejected the token. Using anonymous requests until you replace it.',
-		unavailable: 'Could not read the saved token. Using anonymous requests.',
-	};
 
 	const byId = (id) => document.getElementById(id);
 	const accessPanel = byId('github-access');
@@ -75,98 +86,228 @@
 	const isShown = (element) => element.getClientRects().length > 0;
 
 	// Sprites may still be downloading when the updater is first opened.
-	document.querySelectorAll('.sidebar img').forEach((image) => {
+	document.querySelectorAll('.sidebar img, .px-tab img, #operation-status img').forEach((image) => {
 		const hideMissing = () => image.classList.add('hidden');
 		image.addEventListener('error', hideMissing);
 		image.addEventListener('load', () => image.classList.remove('hidden'));
 		if (image.complete && !image.naturalWidth) hideMissing();
 	});
 
-	// The selected sidebar tab is the current page; sub-tabs are toggle buttons.
-	function markSidebarTab(button, active) {
-		button.classList.toggle('active', active);
-		if (active) button.setAttribute('aria-current', 'page');
-		else button.removeAttribute('aria-current');
+	function make(tag, className = '', ...content) {
+		const element = document.createElement(tag);
+		element.className = className;
+		element.append(...content);
+		return element;
 	}
 
-	function markSubtab(button, active) {
-		button.classList.toggle('active', active);
-		button.setAttribute('aria-pressed', String(active));
+	function markCurrent(buttons, isCurrent) {
+		buttons.forEach((button) => button.setAttribute('aria-current', String(isCurrent(button))));
 	}
 
-	// The wheel always scrolls the page; the keyboard moves between tabs.
-	// Arrow keys step through one row (wrapping at the ends), Home/End jump to
-	// its first/last tab, and hidden tabs are skipped. The tab is focused
-	// before it is activated, so a modal it opens hands focus back to it.
-	function wireTabKeys(container, selector, previousKey, nextKey) {
-		container.addEventListener('keydown', (event) => {
-			const current = event.target.closest(selector);
-			if (!current || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			const tabs = [...container.querySelectorAll(selector)]
-				.filter((tab) => !tab.disabled && isShown(tab));
-			const index = tabs.indexOf(current);
-			if (index < 0) return;
-			const target = {
-				[previousKey]: tabs[(index - 1 + tabs.length) % tabs.length],
-				[nextKey]: tabs[(index + 1) % tabs.length],
-				Home: tabs[0],
-				End: tabs[tabs.length - 1],
-			}[event.key];
-			if (!target) return;
-			event.preventDefault();
-			target.focus();
-			if (target !== current || !target.classList.contains('active')) target.click();
-		});
+	function setSwitch(button, on) {
+		button.setAttribute('aria-checked', String(on));
+		button.textContent = on ? 'On' : 'Off';
 	}
 
-	function showToast(message, isError = false) {
+	const isOn = (button) => button.getAttribute('aria-checked') === 'true';
+
+	function formatDate(format, value) {
+		if (value === null || value === undefined || value === '') return '';
+		const date = new Date(value);
+		return Number.isNaN(date.getTime()) ? '' : format.format(date);
+	}
+
+	function showToast(message) {
 		const toast = byId('toast');
 		toast.textContent = message;
-		toast.classList.toggle('error', isError);
-		toast.classList.add('visible');
+		toast.classList.add('visible', 'error');
 		clearTimeout(toastTimer);
 		toastTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
 	}
 
+	// ---- Dialogue box: the one place for progress, results and help ----
+
+	let work = null;  // An install or a check that is running: { text, percent }
+	let notice = null;  // How it ended: { text, detail, percent, failed }
+	let pointed = null;  // The part under the mouse or keyboard that has help
+	let pointTimer = null;
+
+	const WAITING = {
+		'github-token': 'Verifying token with GitHub',
+		load: 'Checking for updates',
+		developer: 'Loading developer options',
+	};
+
+	function currentView() {
+		return { releases: selectedReleaseView, developer: selectedDeveloperView }[selectedTab] || selectedTab;
+	}
+
+	function boxContent() {
+		if (work) return work;
+		if (notice) return notice;
+		const waiting = Object.keys(WAITING).find((kind) => busyOperations.has(kind));
+		if (waiting) return { text: WAITING[waiting], percent: null };
+		const lookup = currentView() === 'pr' && pullRequestLookupNotice();
+		if (lookup?.percent === null) return lookup;
+		const focused = document.activeElement?.closest('[data-help]');
+		let part = pointed?.isConnected ? pointed : focused?.matches(':focus-visible') ? focused : null;
+		// The section that is open says what it shows, or what is wrong with it.
+		if (part?.matches('[aria-current="true"]')) part = null;
+		if (lookup && !part) return lookup;
+		const problem = problemText(viewError());
+		const help = part ? part.dataset.help : problem ||
+			(restartNeeded ? 'Update complete.\nRestart Anki to use the new version.'
+				: selectedTab === 'sprites' && spriteCheckUpToDate ? 'You have the newest pictures.'
+				: VIEW_HELP[currentView()] || '');
+		const [text, detail] = help.split('\n');
+		return { text, detail, icon: part?.closest('[data-icon]')?.dataset.icon };
+	}
+
+	function renderStatus() {
+		const { text, detail = '', percent, failed = false, icon = RISK_ICONS[currentView()] || TAB_ICONS[selectedTab] } = boxContent();
+		const box = byId('operation-status');
+		const set = (id, value) => { if (byId(id).textContent !== value) setText(id, value); };
+		set('help-text', text);
+		set('help-detail', detail);
+		// A running task keeps to one line, so that a long name can't move the page.
+		byId('help-text').title = percent === undefined || failed ? '' : text;
+		const image = box.querySelector('img');
+		const source = `../../user_files/sprites/items/${icon}.png`;
+		if (image.getAttribute('src') !== source) image.setAttribute('src', source);
+		const bar = byId('operation-progress');
+		setVisible(bar, percent !== undefined);
+		if (percent === undefined) return;
+		const progress = bar.querySelector('progress');
+		if (percent === null) progress.removeAttribute('value');
+		else progress.value = percent;
+		progress.classList.toggle('failed', failed);
+		bar.querySelector('output').textContent = percent === null ? '' : `${percent}%`;
+	}
+
+	// Python sends some progress text with trailing dots; none are shown.
+	function showWork(change) {
+		if (change.text) change.text = change.text.replace(/\s*(?:\.{3}|\u2026)$/, '');
+		if ('percent' in change && change.percent !== null) {
+			change.percent = Math.max(0, Math.min(100, Number(change.percent) || 0));
+		}
+		notice = null;
+		work = { text: 'Preparing update', percent: null, ...work, ...change };
+		renderStatus();
+	}
+
+	function endWork(result) {
+		const percent = work?.percent;
+		work = null;
+		notice = result.failed && percent ? { ...result, percent } : result;
+		renderStatus();
+	}
+
+	function pointAt(target) {
+		const part = target.closest?.('[data-help]') || null;
+		clearTimeout(pointTimer);
+		// Crossing the space between two parts doesn't bring the first text back.
+		pointTimer = setTimeout(() => {
+			pointed = part;
+			renderStatus();
+		}, part ? 0 : 150);
+	}
+
+	document.addEventListener('pointerover', (event) => pointAt(event.target));
+	document.addEventListener('focusin', (event) => pointAt(event.target));
+	// A result stays until the player does something else.
+	for (const type of ['pointerdown', 'keydown']) {
+		document.addEventListener(type, () => {
+			if (!notice || modalSession) return;
+			notice = null;
+			renderStatus();
+		}, true);
+	}
+
+	// ---- Problems with GitHub ----
+
+	// The error of the list that is open now: 'rate_limited', 'connection', ...
+	function viewError() {
+		const view = currentView();
+		if (view === 'sprites') return spriteProblem;
+		if (view === 'token') return '';
+		if (['pr', 'branch', 'tag'].includes(view)) {
+			return developerLoadFailed ? 'api_error' : developerData?.errors?.[view] || '';
+		}
+		if (!updateData) return updateLoadFailed && 'load';
+		if (view === 'pre-release') return updateData.main_error || updateData.main_commits_error || '';
+		return (view === 'current' ? updateData.branch_error : updateData.releases_error) || '';
+	}
+
+	function problemText(error) {
+		if (!error) return '';
+		if (error === 'rate_limited') {
+			const reset = byId('github-reset').textContent;
+			const hint = accessPanel.dataset.state === 'anonymous' ? 'A GitHub token raises the limit.' : '';
+			return `${RATE_LIMIT_MESSAGE}\n${reset ? `${reset}. ` : ''}${hint}`;
+		}
+		if (error === 'connection') return 'Could not reach GitHub.\nCheck your connection and try again.';
+		if (error === 'not_found') return 'Could not find this source on GitHub.\nIt may have been renamed or deleted.';
+		if (error === 'load') return `Could not check for updates.\n${updateLoadFailed}`;
+		if (error === 'api_error') return 'GitHub could not answer.\nPlease try again later.';
+		return error;
+	}
+
+	// The way out of a problem. Without a list to show, it takes the whole shelf.
+	function offerFix(shelf, error, empty = true) {
+		const button = shelf.querySelector('.problem-btn');
+		setVisible(button, Boolean(error));
+		shelf.classList.toggle('problem', Boolean(error) && empty);
+		button.classList.toggle('primary', empty);
+		const limited = error === 'rate_limited';
+		button.textContent = !limited ? 'Try again'
+			: accessPanel.dataset.state === 'anonymous' ? 'Add GitHub token' : 'View GitHub limit';
+		button.onclick = () => {
+			if (limited) {
+				if (selectedTab !== 'developer') switchTab('developer');
+				switchDeveloperView('token');
+				tokenInput.focus();
+			} else if (shelf.id === 'developer-view-source') loadDeveloper();
+			else bridge.loadData();
+		};
+	}
+
+	// ---- Pop-ups ----
+
 	// The controls in the modal card a Tab can land on right now; the delayed
 	// confirm button joins once it is armed.
 	function modalControls(card) {
-		return [...card.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+		return [...card.querySelectorAll('a[href], button, input, select, summary, [tabindex]')]
 			.filter((element) => element.tabIndex >= 0 && !element.disabled && isShown(element));
 	}
 
 	// Back to the control that opened the modal; if it has since been
-	// disabled, hidden or removed, to the open panel's active sub-tab, then
-	// the active sidebar tab.
+	// disabled, hidden or removed, to the open sub-tab, then the section.
 	function restoreFocusAfterModal(opener) {
 		const canFocus = (element) => Boolean(element) &&
 			element !== document.body &&
 			element.isConnected &&
 			!element.disabled &&
-			typeof element.focus === 'function' &&
 			isShown(element) &&
 			!element.closest('[inert]');
-		const panel = document.querySelector('.tab-panel.active');
 		const target = [
 			opener,
-			panel && panel.querySelector('.branch-subtab.active'),
-			document.querySelector('.update-tab-link.active'),
+			document.querySelector('.tab-panel.active .px-tab[aria-current="true"]'),
+			document.querySelector('.update-tab-link[aria-current="true"]'),
 		].find(canFocus);
 		if (target) target.focus();
 	}
 
-	function checkboxRow(text, checked = false) {
-		const row = document.createElement('label');
-		row.className = 'check-row';
-		const checkbox = document.createElement('input');
-		checkbox.className = 'custom-checkbox';
-		checkbox.type = 'checkbox';
-		checkbox.checked = checked;
-		const indicator = document.createElement('span');
-		indicator.className = 'checkbox-indicator';
-		indicator.setAttribute('aria-hidden', 'true');
-		row.append(checkbox, indicator, document.createTextNode(text));
-		return { row, checkbox };
+	function switchRow(text, on = false) {
+		const button = make('button', 'px-switch');
+		button.type = 'button';
+		button.setAttribute('role', 'switch');
+		button.setAttribute('aria-label', text);
+		setSwitch(button, on);
+		button.addEventListener('click', () => {
+			setSwitch(button, !isOn(button));
+			button.dispatchEvent(new Event('change'));
+		});
+		return { row: make('div', 'px-row', make('span', 'px-name', text), button), button };
 	}
 
 	function showModal(title, message, confirmLabel, onConfirm, { showCancel = true, requireTrust = false } = {}) {
@@ -182,29 +323,24 @@
 		if (opener && modal.contains(opener)) opener = null;
 		setText('modal-title', title);
 		const messageElement = byId('modal-message');
-		messageElement.replaceChildren();
-		if (message instanceof Node) messageElement.appendChild(message);
-		else messageElement.textContent = message;
+		messageElement.replaceChildren(message instanceof Node ? message : make('p', '', message));
 		setText('modal-confirm', confirmLabel);
 		setVisible(byId('modal-cancel'), showCancel);
 		modal.classList.remove('hidden');
 		const modalCard = modal.querySelector('.update-modal-card');
-		modalCard.scrollTop = 0;
 		messageElement.scrollTop = 0;
 		const confirm = byId('modal-confirm');
 		const cancel = byId('modal-cancel');
-		confirm.classList.toggle('btn-danger', requireTrust);
-		confirm.classList.toggle('btn-primary', !requireTrust);
 		clearTimeout(modalArmTimer);
 		confirm.disabled = requireTrust;
 		if (requireTrust) {
 			// Keep both deliberate actions in one dialog. A fast second click
-			// cannot install the source, even if the box has been checked.
-			const { row, checkbox } = checkboxRow('I trust this source');
+			// cannot install the source, even if the switch is on.
+			const { row, button } = switchRow('I trust this source');
 			messageElement.appendChild(row);
 			let armed = false;
-			const syncTrust = () => { confirm.disabled = !armed || !checkbox.checked; };
-			checkbox.addEventListener('change', syncTrust);
+			const syncTrust = () => { confirm.disabled = !armed || !isOn(button); };
+			button.addEventListener('change', syncTrust);
 			modalArmTimer = setTimeout(() => {
 				armed = true;
 				syncTrust();
@@ -218,16 +354,17 @@
 				close();
 				return;
 			}
-			if (event.key !== 'Tab') return;
-			// Tab and Shift+Tab cycle through the card's controls only; a focus
-			// that strayed outside the card (a click on the backdrop) comes back.
+			const arrow = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+			if (event.key !== 'Tab' && (!arrow || event.target.matches('pre'))) return;
+			// Tab, Shift+Tab and the arrows cycle through the card's controls only; a
+			// focus that strayed outside the card (a click on the backdrop) comes back.
 			event.preventDefault();
 			const controls = modalControls(modalCard);
 			if (!controls.length) return;
 			const index = controls.indexOf(document.activeElement);
-			const step = event.shiftKey ? -1 : 1;
+			const step = arrow || (event.shiftKey ? -1 : 1);
 			const next = index < 0
-				? controls[event.shiftKey ? controls.length - 1 : 0]
+				? controls[step < 0 ? controls.length - 1 : 0]
 				: controls[(index + step + controls.length) % controls.length];
 			next.focus();
 		};
@@ -235,14 +372,12 @@
 			modal.classList.add('hidden');
 			clearTimeout(modalArmTimer);
 			confirm.disabled = false;
-			confirm.classList.remove('btn-danger');
-			confirm.classList.add('btn-primary');
 			confirm.onclick = null;
 			cancel.onclick = null;
 			document.removeEventListener('keydown', onKey);
 			modalSession = null;
 			// Leave inert first: nothing inside an inert page can take focus.
-			if (appContainer) appContainer.removeAttribute('inert');
+			appContainer.removeAttribute('inert');
 			restoreFocusAfterModal(opener);
 		};
 		confirm.onclick = () => {
@@ -256,220 +391,77 @@
 			opener,
 			detach: () => document.removeEventListener('keydown', onKey),
 		};
-		if (appContainer) appContainer.setAttribute('inert', '');
+		appContainer.setAttribute('inert', '');
 		(showCancel ? cancel : confirm).focus();
 	}
 
 	function setCodeError(message, traceback) {
-		setText('code-error-traceback', traceback || message || 'No traceback was provided.');
-		byId('code-error').classList.remove('hidden');
+		if (!work) endWork({ text: 'Something went wrong in Ankimon.', detail: message });
+		const button = byId('code-error');
+		setVisible(button, true);
+		button.onclick = () => {
+			const details = make('pre', 'px-field', traceback || message || 'No traceback was provided.');
+			details.id = 'code-error-traceback';
+			details.tabIndex = 0;
+			showModal('Code error [Traceback]', details, 'Close', null, { showCancel: false });
+		};
 	}
 
-	function setOperationStatus(message, visible = true) {
-		setText('operation-status', message || '');
-		setVisible(byId('operation-status'), visible && Boolean(message));
-	}
-
-	function setProgressMessage(element, message, result = '') {
-		const progressContainer = element.closest('.operation-progress, .sprite-progress');
-		if (progressContainer) progressContainer.dataset.result = result;
-		// Python sends some progress text with trailing dots; none are shown.
-		message = String(message || '').replace(/\s*(?:\.{3}|\u2026)$/, '');
-		element.replaceChildren();
-		element.classList.remove(
-			'progress-message-complete',
-			'progress-message-failure',
-			'progress-message-rate-limit',
-			'progress-message-sprite-success',
-			'progress-message-sprite-warning',
-		);
-		if (result === 'rate-limit') {
-			element.classList.add('progress-message-rate-limit');
-			element.textContent = message;
-			return;
-		}
-		if (result === 'failure') {
-			element.classList.add('progress-message-failure');
-			element.textContent = message;
-			return;
-		}
-		if (result === 'complete') {
-			element.classList.add('progress-message-complete');
-			const match = message.match(/^(Update complete\.)(.*)$/);
-			if (match) {
-				const heading = document.createElement('strong');
-				heading.textContent = match[1];
-				element.append(heading, document.createTextNode(match[2]));
-				return;
-			}
-		}
-		if (result === 'sprite-success') {
-			element.classList.add('progress-message-sprite-success');
-		} else if (result === 'sprite-warning') {
-			element.classList.add('progress-message-sprite-warning');
-		}
-		element.textContent = message || '';
-	}
-
-	function activeProgressContainer() {
-		if (!activeProgressKey) return null;
-		const container = byId(`${activeProgressKey}-progress`);
-		if (!container) throw new Error(`Missing progress container: ${activeProgressKey}`);
-		return container;
-	}
-
-	function setActiveProgressMessage(message, result = '') {
-		const container = activeProgressContainer();
-		if (container) {
-			setProgressMessage(
-				container.querySelector('.progress-label span'),
-				message,
-				result,
-			);
-		}
-	}
-
-	function setOperationProgress(value, visible = true, indeterminate = false) {
-		const container = activeProgressContainer();
-		if (!container) return;
-		const progress = container.querySelector('progress');
-		if (indeterminate) {
-			progress.removeAttribute('value');
-			container.querySelector('output').textContent = '';
-		} else {
-			const percent = Math.max(0, Math.min(100, Number(value) || 0));
-			progress.value = percent;
-			container.querySelector('output').textContent = `${percent}%`;
-		}
-		setVisible(container, visible);
-	}
-
-	function setSpriteProgress(value, message = null, result = '') {
-		const container = byId('sprites-progress');
-		const progress = container.querySelector('progress');
-		const percent = Math.max(0, Math.min(100, Number(value) || 0));
-		progress.value = percent;
-		container.querySelector('output').textContent = `${percent}%`;
-		if (message !== null) {
-			setProgressMessage(byId('sprites-status'), message, result);
-		}
-	}
-
-	// The outcome of a sprite check: one status line and, when the update
-	// changes anything, the New / Changed / Removed counts under it. The
-	// progress block is for work in flight only, so it steps aside. An empty
-	// message clears the outcome (a new check or an install has started).
-	function setSpriteResult(message, tone = '', counts = null) {
-		const statusLine = byId('sprites-result-status');
-		statusLine.classList.remove(...STATUS_TONES);
-		if (tone) statusLine.classList.add(tone);
-		statusLine.textContent = message || '';
-		if (tone === 'rate-limit') offerToken(statusLine);
-		const countList = byId('sprites-counts');
-		let total = 0;
-		countList.querySelectorAll('.sprite-count').forEach((item) => {
-			const value = counts ? Number(counts[item.dataset.count]) || 0 : 0;
-			total += value;
-			item.querySelector('.sprite-count-value').textContent = String(value);
-			item.classList.toggle('is-zero', value === 0);
-		});
-		setVisible(countList, total > 0);
-		setVisible(byId('sprites-result'), Boolean(message));
-		if (message) setVisible(byId('sprites-progress'), false);
-	}
-
-	function beginSpriteCheck() {
-		setSpriteResult('');
-		setSpriteProgress(0, 'Checking for sprite updates');
-		setVisible(byId('sprites-progress'), true);
-	}
-
-	function setDeveloperStatus(message) {
-		setText('developer-status', message || '');
-		setVisible(byId('developer-status'), Boolean(message));
-	}
-
-	function tokenFeedback(message, tone = 'warning') {
-		const line = byId('github-token-feedback');
-		line.textContent = message || '';
-		line.classList.remove(...STATUS_TONES);
-		if (message) line.classList.add(tone);
-		setVisible(line, Boolean(message));
-	}
-
-	function offerToken(line) {
-		const link = document.createElement('button');
-		link.type = 'button';
-		link.className = 'source-link token-link';
-		link.textContent = accessPanel.dataset.state === 'anonymous' ? 'Add GitHub token' : 'View GitHub limit';
-		link.addEventListener('click', () => {
-			if (!byId('panel-developer').classList.contains('active')) switchTab('developer');
-			accessPanel.open = true;
-			tokenInput.focus();
-			accessPanel.scrollIntoView({ block: 'center' });
-		});
-		line.appendChild(link);
-	}
+	// ---- GitHub token ----
 
 	window.onGitHubAccess = ({ state, remaining, limit, reset }) => {
 		const labels = {
-			anonymous: 'Anonymous', saved: 'Saved', session: 'Session only',
-			rejected: 'Token expired or invalid', unavailable: 'Token unavailable',
+			anonymous: 'Without a token, GitHub allows only a few requests an hour.',
+			saved: 'Your token is saved.',
+			session: 'Secure storage is unavailable. This token will be forgotten when Anki quits.',
+			rejected: 'GitHub rejected the token. Using anonymous requests until you replace it.',
+			unavailable: 'Could not read the saved token. Using anonymous requests.',
 		};
-		const previous = accessPanel.dataset.state;
 		accessPanel.dataset.state = state;
 		setText('github-token-state', labels[state]);
 		const resetTime = new Date(reset * 1000);
-		const quota = limit && resetTime > new Date()
-			? `${requestCount(remaining)} of ${requestCount(limit)} requests left · Resets at ${resetClock.format(resetTime)}`
-			: '';
-		setText('github-quota', quota);
-		byId('github-quota').classList.toggle('empty-quota', remaining === 0);
+		const known = limit && resetTime > new Date();
+		setText('github-quota', known
+			? `${requestCount(remaining)} of ${requestCount(limit)} requests left`
+			: state === 'anonymous' ? 'No token' : 'GitHub token');
+		setText('github-reset', known ? `Resets at ${resetClock.format(resetTime)}` : '');
 		const configured = state !== 'anonymous';
 		setVisible(byId('github-token-remove'), configured);
-		tokenInput.placeholder = configured
-			? 'Paste a replacement token'
-			: 'Paste a personal access token';
-		setText('github-token-save', configured ? 'Replace & refresh' : 'Save & refresh');
-		if (previous !== state) {
-			tokenFeedback(accessWarnings[state]);
-			if (accessWarnings[state]) accessPanel.open = true;
-		}
+		tokenInput.placeholder = configured ? 'Paste a new token' : 'Paste a token';
+		setText('github-token-save', configured ? 'Replace' : 'Save');
 	};
 
 	window.onGitHubTokenChanged = ({ error }) => {
 		const messages = {
-			format: 'Paste just the token, without spaces or a prefix such as Bearer.',
-			invalid: 'GitHub rejected this token. Check the value and its expiration date.',
-			denied: 'GitHub blocked verification. Check public read access or try again later.',
-			connection: 'Could not reach GitHub to verify the token. Try again later.',
-			storage: 'Could not update the token. Check your system password manager.',
-			busy: 'Wait for the current update check to finish, then try again.',
+			format: 'Paste just the token.\nLeave out spaces and a prefix such as Bearer.',
+			invalid: 'GitHub rejected this token.\nCheck the value and its expiration date.',
+			denied: 'GitHub blocked verification.\nCheck public read access or try again later.',
+			connection: 'Could not reach GitHub to verify the token.\nTry again later.',
+			storage: 'Could not update the token.\nCheck your system password manager.',
+			busy: 'Wait for the current update check to finish.\nThen try again.',
 		};
 		if (error) {
-			accessPanel.open = true;
-			tokenFeedback(messages[error], 'error');
-			tokenInput.focus();
+			const [text, detail] = messages[error].split('\n');
+			endWork({ text, detail });
+			if (selectedTab === 'developer') switchDeveloperView('token');
+			if (isShown(tokenInput)) tokenInput.focus();
 			return;
 		}
 		const state = accessPanel.dataset.state;
-		tokenFeedback(accessWarnings[state]);
-		if (state !== 'session') {
-			accessPanel.open = false;
-			if (accessPanel.contains(document.activeElement)) accessPanel.querySelector('summary').focus();
-		}
-		showToast(state === 'anonymous' ? 'Token removed' :
-			state === 'session' ? 'Token active for this session' : 'GitHub token saved');
+		endWork(state === 'anonymous' ? { text: 'Token removed.' } : {
+			text: state === 'session' ? 'Token active for this session.' : 'GitHub token saved.',
+			detail: 'Ankimon can check for updates more often now.',
+		});
 		developerData = null;
 		developerLoading = true;
 		if (prLookupFailure) {
 			prLookupFailure = null;
 			byId('pr-search').value = '';
 		}
-		byId('source-target').querySelector('.custom-select-trigger').disabled = true;
-		setDropdownLabel('source-target', 'Refreshing sources…');
-		setVisible(byId('source-rate-limit-status'), false);
-		if (byId('sprites-result-status').classList.contains('rate-limit')) setSpriteResult('');
+		if (spriteProblem === 'rate_limited') setSpriteResult('Not checked yet');
+		renderDeveloperTargets();
+		// The field was disabled meanwhile, which drops the cursor.
+		if (document.activeElement === document.body) focusTab();
 	};
 
 	function clearTokenInput() {
@@ -482,26 +474,21 @@
 		if (event.key === 'Enter') byId('github-token-save').click();
 		if (event.key === 'Escape') {
 			clearTokenInput();
-			accessPanel.open = false;
-			accessPanel.querySelector('summary').focus();
+			focusTab();
 		}
-	});
-	accessPanel.addEventListener('toggle', () => {
-		if (!accessPanel.open) clearTokenInput();
 	});
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) clearTokenInput();
 	});
 	byId('github-token-create').addEventListener('click', () => {
 		if (bridge) bridge.openGitHubTokenPage((opened) => {
-			if (!opened) showToast('Could not open GitHub token settings.', true);
+			if (!opened) showToast('Could not open GitHub token settings.');
 		});
 	});
 	byId('github-token-save').addEventListener('click', () => {
 		if (!bridge || !tokenInput.value.trim()) return;
 		bridge.setGitHubToken(tokenInput.value);
 		clearTokenInput();
-		tokenFeedback('Verifying token with GitHub', 'checking');
 	});
 	byId('github-token-remove').addEventListener('click', () => {
 		if (!bridge) return;
@@ -511,225 +498,54 @@
 		});
 	});
 
-	// One format for every installed-source date, in the viewer's local time:
-	// "17 Nov 2026, 10:58". Returns '' for a missing or unparseable value.
-	function formatSourceDate(value) {
-		if (value === null || value === undefined || value === '') return '';
-		const date = new Date(value);
-		return Number.isNaN(date.getTime()) ? '' : SOURCE_DATE_FORMAT.format(date);
-	}
+	// ---- Lists ----
 
-	// A missing value shows a plain muted placeholder instead.
-	function setSourceDetail(id, value, placeholder) {
-		const element = byId(id);
-		element.textContent = value || placeholder;
-		element.classList.toggle('source-detail-placeholder', !value);
-	}
-
-	function closeDropdown(dropdown) {
-		dropdown.classList.remove('open');
-		dropdown.querySelector('.custom-select-menu').classList.add('hidden');
-		dropdown.querySelector('.custom-select-trigger').setAttribute('aria-expanded', 'false');
-		dropdown.classList.remove('opens-up');
-	}
-
-	// Keep the picker anchored to the field. Only its options scroll, so the
-	// search box and page controls stay in reach in a short window.
-	function syncDropdownScrollSpace() {
-		const dropdown = document.querySelector('.custom-select.open');
-		if (!dropdown) return;
-		const bounds = document.querySelector('.content-scroll').getBoundingClientRect();
-		const field = dropdown.getBoundingClientRect();
-		const above = field.top - bounds.top - 16;
-		const below = bounds.bottom - field.bottom - 16;
-		// Very short windows have room for a picker only if it overlaps its
-		// trigger. Keep both the search field and page controls on screen.
-		const overlap = Math.max(above, below) < 160;
-		const opensUp = !overlap && below < 300 && above > below;
-		const height = overlap ? bounds.height - 16 : opensUp ? above : below;
-		dropdown.classList.toggle('opens-up', opensUp);
-		dropdown.style.setProperty('--menu-height', `${height}px`);
-		if (overlap) dropdown.style.setProperty('--menu-top', `${bounds.top + 8 - field.top}px`);
-		else dropdown.style.removeProperty('--menu-top');
-	}
-
-	function closeDropdowns(except = null) {
-		document.querySelectorAll('.custom-select.open').forEach((dropdown) => {
-			if (dropdown !== except) closeDropdown(dropdown);
-		});
-	}
-
-	function dropdownOptions(dropdown) {
-		return [...dropdown.querySelectorAll('.custom-select-option')];
-	}
-
-	// The keyboard highlight (is-active) is remembered by value, so it
-	// survives the list re-rendering on a search, a page change or a reload.
-	function highlightOption(dropdown, option, scroll = true) {
-		dropdownOptions(dropdown).forEach((item) => {
-			item.classList.toggle('is-active', item === option);
-		});
-		dropdown.dataset.activeValue = option ? option.dataset.value : '';
-		if (option && scroll) option.scrollIntoView({ block: 'nearest' });
-	}
-
-	function restoreHighlight(dropdown) {
-		if (!dropdown.classList.contains('open')) return;
-		const options = dropdownOptions(dropdown);
-		const kept = options.find((option) => option.dataset.value === dropdown.dataset.activeValue);
-		highlightOption(dropdown, kept || options[0] || null, false);
-	}
-
-	function wireDropdown(dropdown, onOpen = null) {
-		const trigger = dropdown.querySelector('.custom-select-trigger');
-		const menu = dropdown.querySelector('.custom-select-menu');
-		const search = menu.querySelector('input[type="search"]');
-		const openDropdown = () => {
-			closeDropdowns(dropdown);
-			dropdown.classList.add('open');
-			menu.classList.remove('hidden');
-			trigger.setAttribute('aria-expanded', 'true');
-			const options = menu.querySelector('.custom-select-options');
-			if (options) options.scrollTop = 0;
-			syncDropdownScrollSpace();
-			if (onOpen) onOpen();
-			const choices = dropdownOptions(dropdown);
-			highlightOption(
-				dropdown,
-				choices.find((option) => option.getAttribute('aria-selected') === 'true') ||
-					choices[0] || null,
-			);
-			if (search && !search.classList.contains('hidden')) search.focus();
-		};
-		trigger.addEventListener('click', (event) => {
-			event.stopPropagation();
-			if (dropdown.classList.contains('open')) {
-				closeDropdown(dropdown);
-				return;
+	// Fills a list with tiles. The chosen tile is the list's one Tab stop, and
+	// its details are beside the list. An entry without a value is only a mark.
+	function renderOptions(list, entries, selectedValue, emptyMessage, onSelect) {
+		const hadFocus = list.contains(document.activeElement);
+		list.replaceChildren(...entries.map((entry) => {
+			const cells = entry.cells.map((text) => make('span', text === 'Installed' ? 'installed' : '', text));
+			if (!entry.value) {
+				const mark = make('div', 'shelf-item mark', ...cells);
+				mark.setAttribute('aria-hidden', 'true');
+				return mark;
 			}
-			openDropdown();
-		});
-		// Closed: ArrowDown, Enter or Space on the trigger opens the menu.
-		// Open: ArrowUp/ArrowDown move the highlight, Home/End jump to the ends,
-		// Enter picks the highlighted option and Escape closes; both return
-		// focus to the trigger. Typing (Space included) still goes to the search
-		// box, and options and page buttons keep their own Enter.
-		dropdown.addEventListener('keydown', (event) => {
-			if (event.altKey || event.ctrlKey || event.metaKey) return;
-			const onTrigger = event.target === trigger;
-			if (!dropdown.classList.contains('open')) {
-				if (onTrigger && ['ArrowDown', 'Enter', ' '].includes(event.key)) {
-					event.preventDefault();
-					openDropdown();
-				}
-				return;
-			}
-			const options = dropdownOptions(dropdown);
-			const current = options.findIndex((option) => option.classList.contains('is-active'));
-			let next = null;
-			if (event.key === 'Escape') {
-				event.preventDefault();
-				closeDropdown(dropdown);
-				trigger.focus();
-				return;
-			} else if (event.key === 'Enter' || event.key === ' ') {
-				const picks = onTrigger || (event.key === 'Enter' && event.target === search);
-				if (!picks) return;
-				event.preventDefault();
-				if (current >= 0) {
-					options[current].click();
-				} else if (onTrigger) {
-					closeDropdown(dropdown);
-				}
-				return;
-			} else if (event.key === 'ArrowDown') {
-				next = options[Math.min(options.length - 1, current + 1)];
-			} else if (event.key === 'ArrowUp') {
-				next = options[Math.max(0, current - 1)];
-			} else if ((event.key === 'Home' || event.key === 'End') && !event.shiftKey) {
-				next = event.key === 'Home' ? options[0] : options[options.length - 1];
-			} else {
-				return;
-			}
-			event.preventDefault();
-			if (!next) return;
-			highlightOption(dropdown, next);
-			// An option reached with Tab keeps the focus moving with the highlight.
-			if (options.includes(event.target)) next.focus();
-		});
-		menu.addEventListener('focusin', (event) => {
-			const option = event.target.closest('.custom-select-option');
-			if (option) highlightOption(dropdown, option, false);
-		});
-		// Tabbing away closes the menu. A click on the menu's empty space moves
-		// focus nowhere (no relatedTarget) and leaves it open.
-		dropdown.addEventListener('focusout', (event) => {
-			if (dropdown.classList.contains('open') && event.relatedTarget &&
-				!dropdown.contains(event.relatedTarget)) {
-				closeDropdown(dropdown);
-			}
-		});
-		menu.addEventListener('click', (event) => {
-			event.stopPropagation();
-			// A page button that just became disabled has dropped focus; keep it
-			// in the menu so the keyboard still works there.
-			const pageButton = event.target.closest('.dropdown-page-controls button');
-			if (pageButton && pageButton.disabled && search) search.focus();
-		});
-		menu.addEventListener('wheel', (event) => {
-			event.stopPropagation();
-			const options = menu.querySelector('.custom-select-options');
-			if (!options || !options.contains(event.target)) {
-				event.preventDefault();
-				return;
-			}
-			const maxScroll = options.scrollHeight - options.clientHeight;
-			const atStart = options.scrollTop <= 0;
-			const atEnd = options.scrollTop >= maxScroll - 1;
-			if (maxScroll <= 0 || (event.deltaY < 0 && atStart) ||
-				(event.deltaY > 0 && atEnd)) {
-				event.preventDefault();
-			}
-		}, { passive: false });
-	}
-
-	function setDropdownLabel(dropdownId, label) {
-		byId(dropdownId).querySelector('.custom-select-value').textContent =
-			label || 'Select an option';
-	}
-
-	function renderOptions(dropdownId, entries, selectedValue, emptyMessage, onSelect) {
-		const dropdown = byId(dropdownId);
-		const options = dropdown.querySelector('.custom-select-options');
-		options.replaceChildren();
-		if (!entries.length) {
-			const empty = document.createElement('div');
-			empty.className = 'custom-select-empty';
-			empty.textContent = emptyMessage;
-			options.appendChild(empty);
-			return;
-		}
-		entries.forEach((entry) => {
-			const option = document.createElement('button');
+			const option = make('button', 'shelf-item px-tile', ...cells);
 			option.type = 'button';
-			option.className = 'custom-select-option';
 			option.setAttribute('role', 'option');
-			option.setAttribute('aria-selected', String(entry.value === selectedValue));
 			option.dataset.value = entry.value;
-			option.textContent = entry.label;
+			if (entry.help) option.dataset.help = entry.help;
+			const choose = (chosen) => {
+				option.setAttribute('aria-selected', String(chosen));
+				option.tabIndex = chosen ? 0 : -1;
+			};
+			choose(entry.value === selectedValue);
 			option.addEventListener('click', () => {
-				// The list is not re-rendered on a pick; mark the new choice now
-				// so the menu reopens on it.
-				options.querySelectorAll('.custom-select-option').forEach((item) => {
-					item.setAttribute('aria-selected', String(item === option));
+				list.querySelectorAll('[aria-selected="true"]').forEach((item) => {
+					item.setAttribute('aria-selected', 'false');
+					item.tabIndex = -1;
 				});
-				onSelect(entry);
-				// A pick hands focus back to the dropdown it was made in.
-				dropdown.querySelector('.custom-select-trigger').focus();
+				choose(true);
+				onSelect(entry.value);
 			});
-			options.appendChild(option);
-		});
-		restoreHighlight(dropdown);
+			return option;
+		}));
+		if (!entries.length) list.append(make('p', 'shelf-empty', emptyMessage));
+		if (hadFocus) focusList();
+	}
+
+	// Fifty tiles a page. Returns the open page's entries.
+	function pageOf(entries, prefix, page) {
+		const pageCount = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
+		page = Math.min(page, pageCount - 1);
+		const first = page * PAGE_SIZE;
+		const shown = entries.slice(first, first + PAGE_SIZE);
+		setVisible(byId(`${prefix}-pagination`), pageCount > 1);
+		setText(`${prefix}-page-summary`, `${first + 1} to ${first + shown.length} of ${entries.length}`);
+		byId(`${prefix}-page-prev`).disabled = page === 0;
+		byId(`${prefix}-page-next`).disabled = page >= pageCount - 1;
+		return [shown, page];
 	}
 
 	function currentBusy() {
@@ -758,41 +574,127 @@
 		tokenInput.disabled = busyOperations.has('github-token');
 		byId('github-token-save').disabled = busy || !tokenInput.value.trim();
 		byId('github-token-remove').disabled = busy;
-		byId('channel-switch').disabled = busy || !updateData || channelSaving;
+		for (const id of ['channel-select', 'channel-previous', 'channel-next']) byId(id).disabled = busy || !updateData;
 		byId('branch-update-btn').disabled = busy || !branchCanUpdate;
 		byId('git-pull-btn').disabled = busy || !gitPullAllowed;
-		byId('latest-release-btn').disabled = busy || !latestRelease || isInstalledRelease(latestRelease);
 		byId('release-install-btn').disabled = busy || !selectedRelease;
 		byId('developer-install-btn').disabled = busy || !developerData || !selectedTarget;
 		byId('sprites-check-btn').disabled = busy || spriteCheckUpToDate;
 		byId('sprites-install-btn').disabled = busy || !spriteUpdateAvailable;
+		document.querySelectorAll('.problem-btn').forEach((button) => { button.disabled = busy; });
+		keepFocus();
+	}
+
+	// ---- Releases ----
+
+	function releaseWord(release) {
+		if (isInstalledRelease(release)) return 'Installed';
+		if (release.latest) return 'Newest';
+		if (release.older) return 'Older';
+		return ['unknown', release.name].includes(updateData.version) ? '' : 'Newer';
+	}
+
+	function releaseHelp(release) {
+		if (isInstalledRelease(release)) return 'You are playing this version now.';
+		if (release.older) return 'Back up your save before you go back.\nBackup Manager is in the menu at the top.';
+		return 'Your save and settings stay in place.\nRestart Anki after installing.';
+	}
+
+	function renderReleases() {
+		const list = channelReleases();
+		if (!list.some((release) => release.name === selectedRelease)) {
+			selectedRelease = (list.find((release) => release.latest) || list[0])?.name || '';
+		}
+		setVisible(byId('release-search-field'), list.length > SEARCH_FROM);
+		renderReleaseOptions();
+	}
+
+	function renderReleaseOptions() {
+		const list = channelReleases();
+		const query = normalizeTagSearch(byId('release-search').value.trim());
+		const found = list.filter((release) => normalizeTagSearch(release.name).includes(query));
+		let shown;
+		[shown, releasePage] = pageOf(found, 'release', releasePage);
+		// The chosen version is always one that the list shows.
+		if (!shown.some((release) => release.name === selectedRelease)) selectedRelease = shown[0]?.name || '';
+		const entries = shown.map((release) => ({
+			value: release.name,
+			cells: [release.name, formatDate(SHORT_DATE_FORMAT, release.published_at), releaseWord(release)],
+			help: releaseHelp(release),
+		}));
+		// A version from the other channel is marked at its place among these.
+		const elsewhere = (updateData?.releases || []).find(isInstalledRelease);
+		if (elsewhere && !query && elsewhere.channel !== viewingChannel()) {
+			const place = found.findIndex((release) => release.older);
+			const at = (place < 0 ? found.length : place) - releasePage * PAGE_SIZE;
+			if (at >= 0 && at <= entries.length) {
+				entries.splice(at, 0, { cells: [elsewhere.name, CHANNEL_LABELS[elsewhere.channel], 'Installed'] });
+			}
+		}
+		renderOptions(
+			byId('release-select'),
+			entries,
+			selectedRelease,
+			list.length ? 'No matching versions'
+				: `No ${CHANNEL_LABELS[viewingChannel()].toLowerCase()} versions are available`,
+			(name) => {
+				selectedRelease = name;
+				renderReleaseDetail();
+			},
+		);
+		renderReleaseDetail();
+	}
+
+	function renderReleaseDetail() {
+		const list = channelReleases();
+		const release = list.find((entry) => entry.name === selectedRelease);
+		const error = viewError();
+		const installed = isInstalledRelease(release);
+		offerFix(byId('release-view-releases'), error, !list.length);
+		setText('release-title', release ? release.name : error ? 'Could not check' : '');
+		setText('release-date', release ? formatDate(LONG_DATE_FORMAT, release.published_at) : '');
+		setVisible(byId('release-notes'), Boolean(release));
+		const latest = list.find((entry) => entry.latest);
+		const yours = list.findIndex(isInstalledRelease);
+		const apart = yours < 0 ? 0 : Math.abs(yours - list.indexOf(release));
+		const than = (word) => `${apart ? `${apart} version${apart > 1 ? 's' : ''} ${word}` : word[0].toUpperCase() + word.slice(1)} than your ${updateData.version}.`;
+		let status = '';
+		if (installed) {
+			status = release.latest ? 'You’re up to date.' : `You have this version. ${latest?.name} is the newest.`;
+		} else if (release?.older) {
+			status = `${than('older')} Newer features and save data may not work in it.`;
+		} else if (release && isMainInstalled(updateData)) {
+			status = 'Takes you from the pre-release back to a published version.';
+		} else if (release) {
+			status = release.name === updateData.version ? 'The published release of the version you have.'
+				: updateData.version === 'unknown' ? 'Available to install.' : than('newer');
+		}
+		setText('release-status', status);
+		const button = byId('release-install-btn');
+		button.textContent = `Install ${selectedRelease}`;
+		if (release) button.dataset.help = releaseHelp(release);
+		setVisible(button, Boolean(release) && !installed);
+		updateButtonStates();
+		renderStatus();
 	}
 
 	function renderCommits(commits, entries) {
-		commits.replaceChildren();
-		entries.forEach((commit) => {
-			const item = document.createElement('li');
+		commits.replaceChildren(...entries.map((commit) => {
 			const sha = String(commit.sha || '');
-			if (/^[\da-f]{7,40}$/i.test(sha)) {
-				const link = document.createElement('a');
-				link.href = '#';
-				link.className = 'commit-link';
-				link.textContent = sha;
-				link.addEventListener('click', (event) => {
-					event.preventDefault();
-					openGitHubTarget(
-						`https://github.com/h0tp-ftw/ankimon/commit/${encodeURIComponent(sha)}`,
-						'Could not open the commit in your browser.',
-					);
-				});
-				item.append(link, document.createTextNode(commit.message || ''));
-			} else {
-				const code = document.createElement('code');
-				code.textContent = sha;
-				item.append(code, document.createTextNode(commit.message || ''));
-			}
-			commits.appendChild(item);
-		});
+			const cells = [make('span', '', commit.message || ''), make('code', '', sha)];
+			if (!/^[\da-f]{7,40}$/i.test(sha)) return make('li', 'shelf-item', ...cells);
+			const link = make('a', 'commit-link shelf-item px-tile', ...cells);
+			link.href = '#';
+			link.dataset.help = 'Opens this change on GitHub.';
+			link.addEventListener('click', (event) => {
+				event.preventDefault();
+				openGitHubTarget(
+					`https://github.com/h0tp-ftw/ankimon/commit/${encodeURIComponent(sha)}`,
+					'Could not open the commit in your browser.',
+				);
+			});
+			return make('li', '', link);
+		}));
 	}
 
 	function isMainInstalled(data) {
@@ -800,142 +702,80 @@
 		return data.state?.source_type === 'branch' && (data.state.source_name || 'main') === 'main';
 	}
 
+	// The commits of main (Pre-release) or of the installed source (Developer).
 	function renderBranch(data) {
-		const state = data.state || {};
-		const gitInfo = data.git_info || {};
-		const active = data.active_branch || 'main';
-		const localSha = typeof data.local_sha === 'string' ? data.local_sha : '';
-		const hasBranchViews = Boolean(data.show_branch_views);
+		const gitInfo = data?.git_info || {};
+		const active = data?.active_branch || 'main';
+		const localSha = typeof data?.local_sha === 'string' ? data.local_sha : '';
 		const inPreRelease = selectedBranchView === 'main';
-		const viewData = inPreRelease
-			? {
-				localSha: data.main_commit_sha || '',
-				remoteSha: data.main_remote_sha || '',
-				error: data.main_error,
-				commits: data.main_commits || [],
-				targetName: 'main',
-			}
-			: {
-				localSha,
-				remoteSha: data.remote_sha || '',
-				error: data.branch_error,
-				commits: data.current_commits || [],
-				targetName: data.query_branch || active,
-			};
-		const remoteSha = viewData.remoteSha;
-		const compareSha = viewData.localSha;
-		const relation = data.relation || state.git_relation || null;
-		const developerSubtabs = byId('developer-subtabs');
-		setVisible(developerSubtabs, hasBranchViews);
-		setVisible(byId('installed-source'), Boolean(state.source_type || data.git_clone));
-		const activeBranchTitle = byId('active-branch-title');
-		activeBranchTitle.replaceChildren('Installed source: ');
-		if (data.source_type && data.source_name && active !== 'detached') {
-			// The developer details identify the actual GitHub ref, including main.
-			activeBranchTitle.append(sourceLink(
-				sourceLinkTarget('installed'),
-				sourceLinkLabel(data.source_type, data.source_name),
-			));
-		} else {
-			activeBranchTitle.append(active);
-		}
-		const mainCommitSha = data.main_commit_sha || (data.source_type === 'branch' &&
-			data.source_name === 'main' ? localSha : '');
-		setText('branch-updates-title', inPreRelease ? 'Recent changes on main' : 'Changes to your installed source');
-		setSourceDetail('installed-commit', localSha.slice(0, 7), 'Unknown');
-		setSourceDetail(
-			'commit-date',
-			typeof data.commit_date === 'string' ? formatSourceDate(data.commit_date) : '',
-			'Unknown',
-		);
-		setVisible(byId('pre-release-source-row'), hasBranchViews);
-		setSourceDetail(
-			'pre-release-commit',
-			hasBranchViews ? mainCommitSha.slice(0, 7) : '',
-			'Unknown',
-		);
-		setSourceDetail(
-			'pre-release-commit-date',
-			hasBranchViews && typeof data.main_commit_date === 'string'
-				? formatSourceDate(data.main_commit_date)
-				: '',
-			'Unknown',
-		);
-		setSourceDetail(
-			'last-update-installed',
-			Number(data.installed_at) > 0
-				? formatSourceDate(Number(data.installed_at) * 1000)
-				: '',
-			'Never',
-		);
+		const remoteSha = (inPreRelease ? data?.main_remote_sha : data?.remote_sha) || '';
+		const compareSha = (inPreRelease ? data?.main_commit_sha : localSha) || '';
+		const entries = (inPreRelease ? data?.main_commits : data?.current_commits) || [];
+		// A missing list of changes doesn't stop an install. A missing commit does.
+		const error = remoteSha ? '' : viewError() || 'api_error';
+		offerFix(byId('branch-update-view'), error || viewError(), Boolean(error) && inPreRelease);
 
 		// A saved main SHA on a release or PR is a comparison point. Even when
 		// that SHA matches the remote, switching to main is still a real action.
-		const switchingToMain = inPreRelease && !isMainInstalled(data);
+		const switchingToMain = inPreRelease && !(data && isMainInstalled(data));
 		const hasChanges = switchingToMain || compareSha !== remoteSha;
+		const relation = data?.relation || data?.state?.git_relation || null;
+		let checkout = '';
 		let blocked = '';
-		if (data.git_clone && active === 'detached') {
-			blocked = 'This checkout is detached. Choose a branch before updating.';
-		} else if (data.git_clone && gitInfo.dirty) {
-			blocked = 'Commit or stash your local changes before updating.';
-		} else if (data.git_clone && !switchingToMain && hasChanges) {
-			if (relation === 'behind') blocked = `Your branch is ahead of ${active} on GitHub.`;
-			if (relation === 'diverged') blocked = `Your branch has diverged from ${active} on GitHub.`;
+		if (data?.git_clone) {
+			if (active === 'detached') checkout = 'This checkout is detached. Choose a branch before updating.';
+			else if (gitInfo.dirty) checkout = 'Commit or stash your local changes before updating.';
+			const apart = localSha === data.remote_sha ? '' : {
+				behind: `Your branch is ahead of ${active} on GitHub.`,
+				diverged: `Your branch has diverged from ${active} on GitHub.`,
+			}[relation] || '';
+			blocked = checkout || (!switchingToMain && hasChanges ? apart : '');
+			byId('git-notice').dataset.help = `A Git checkout gets no notifications.\n${checkout || apart || 'Commit or stash your changes before you switch.'}`;
 		}
+		// A checkout updates its own branch with Fast-forward, in the sidebar.
+		branchCanUpdate = Boolean(data && remoteSha && !blocked && hasChanges && (inPreRelease || !data.git_clone));
 
-		const status = byId('branch-status');
-		status.classList.remove(...STATUS_TONES);
-		const historyError = inPreRelease && data.main_commits_error;
-		const highRisk = inPreRelease ||
-			isHighRiskTarget({ type: data.source_type, name: data.source_name });
-		if (viewData.error === 'rate_limited' || historyError === 'rate_limited') {
-			status.textContent = RATE_LIMIT_MESSAGE;
-			status.classList.add('rate-limit');
-			offerToken(status);
-		} else if (!remoteSha) {
-			if (viewData.error === 'not_found') {
-				const label = inPreRelease ? 'the main branch' :
-					sourceLinkLabel(data.source_type, viewData.targetName);
-				status.textContent = `Could not find ${label} on GitHub.`;
-				status.classList.add('warning');
-			} else if (viewData.error === 'api_error') {
-				status.textContent = 'GitHub could not verify this source. Please try again later.';
-				status.classList.add('warning');
-			} else {
-				status.textContent = viewData.error === 'connection'
-					? 'Could not reach GitHub. Check your connection and try again.'
-					: 'Could not check connection.';
-				status.classList.add('error');
-			}
-		} else if (blocked) {
-			status.textContent = blocked;
-			status.classList.add('warning');
-		} else if (historyError) {
-			status.textContent = 'GitHub could not load recent changes. Please try again later.';
-			status.classList.add('warning');
-		} else if (!hasChanges) {
-			status.textContent = 'Up to date';
-			status.classList.add('success');
-		} else if (highRisk) {
-			status.textContent = HIGH_RISK_UPDATE_MESSAGE;
-			status.classList.add('high-risk');
-		} else {
-			status.textContent = `Update available (${remoteSha.slice(0, 7)})`;
-			status.classList.add('warning');
-		}
+		setText('branch-updates-title', inPreRelease ? 'Recent changes on main' : 'Changes to your installed source');
+		const commits = byId('recent-commits');
+		renderCommits(commits, entries);
+		if (!entries.length) commits.append(make('li', 'shelf-empty', viewError() ? 'Could not load the changes'
+			: hasChanges ? 'See the changes on GitHub' : 'No new changes'));
 
-		branchCanUpdate = Boolean(remoteSha && !blocked && hasChanges);
+		const source = inPreRelease ? { sourceType: 'branch', sourceName: 'main' } : sourceLinkTarget('installed');
+		const changes = `${entries.length || ''} new change${entries.length === 1 ? '' : 's'}`.trim();
+		byId('active-branch-title').classList.toggle('long', source.sourceType === 'branch' && source.sourceName !== 'main');
+		setText('active-branch-title', !inPreRelease ? (active === 'detached' ? 'Detached checkout' : sourceLinkLabel(source.sourceType, source.sourceName))
+			: error ? 'Could not check'
+			: switchingToMain ? 'Newest changes' : hasChanges ? changes[0].toUpperCase() + changes.slice(1) : 'Up to date');
+		byId('branch-ref').replaceChildren(...(data && active !== 'detached' ? [
+			...(inPreRelease && remoteSha ? [`main at ${remoteSha.slice(0, 7)}`] : []),
+			...(!inPreRelease && data.installed_pr ? [data.installed_pr.title] : []),
+			sourceLink(source, 'View on GitHub'),
+		] : []));
+		setText('branch-status', !data || error ? '' : blocked ||
+			(!hasChanges ? 'You have every change so far.'
+				: inPreRelease || isHighRiskTarget({ type: data.source_type, name: data.source_name })
+					? HIGH_RISK_UPDATE_MESSAGE : 'An update is available.'));
 		const branchButton = byId('branch-update-btn');
 		branchButton.textContent = switchingToMain ? 'Switch to pre-release'
 			: inPreRelease ? 'Update now' : 'Update installed source';
 		setVisible(branchButton, branchCanUpdate);
-		const commits = byId('recent-commits');
-		renderCommits(commits, viewData.commits);
-		setVisible(commits, viewData.commits.length > 0);
-		setVisible(byId('git-notice'), data.git_clone);
-		setText('git-info', [active, gitInfo.sha].filter(Boolean).join(' · '));
+
+		// What is installed, on Developer only.
+		const hasBranchViews = Boolean(data?.show_branch_views);
+		const mainCommitSha = data?.main_commit_sha || '';
+		setVisible(byId('installed-source'), !inPreRelease);
+		setText('installed-commit', localSha.slice(0, 7) || 'Unknown');
+		setText('commit-date', formatDate(SOURCE_DATE_FORMAT, data?.commit_date) || 'Unknown');
+		setVisible(byId('pre-release-source-row'), hasBranchViews);
+		setText('pre-release-commit', mainCommitSha.slice(0, 7) || 'Unknown');
+		setText('pre-release-commit-date', formatDate(SOURCE_DATE_FORMAT, data?.main_commit_date) || 'Unknown');
+		setText('last-update-installed', (Number(data?.installed_at) > 0 &&
+			formatDate(SOURCE_DATE_FORMAT, Number(data.installed_at) * 1000)) || 'Never');
+
+		setText('git-info', [active, gitInfo.sha].filter(Boolean).join(' at '));
 		gitPullAllowed = Boolean(
-			data.git_clone &&
+			data?.git_clone &&
 			gitInfo.branch &&
 			gitInfo.branch !== 'HEAD' &&
 			!gitInfo.dirty &&
@@ -944,183 +784,134 @@
 		);
 	}
 
-	function switchDeveloperView(view) {
-		selectedDeveloperView = view === 'current' && updateData?.show_branch_views ? 'current' : 'source';
-		byId('developer-subtabs').querySelectorAll('.branch-subtab').forEach((button) => {
-			markSubtab(button, button.dataset.developerView === selectedDeveloperView);
-		});
-		document.querySelectorAll('#panel-developer .subtab-panel').forEach((panel) => {
-			panel.classList.toggle('active', panel.id === `developer-view-${selectedDeveloperView}`);
-		});
-		if (selectedDeveloperView === 'current') {
-			selectedBranchView = 'current';
-			byId('developer-view-current').prepend(byId('branch-update-view'));
-			renderBranch(updateData);
-		}
-		updateButtonStates();
-	}
-
-	function switchReleaseView(view) {
+	function switchReleaseView(view, guessed = false) {
+		guessedReleaseView = guessed;
 		if (selectedReleaseView !== view) {
 			selectedRelease = '';
 			releasePage = 0;
-			byId('release-select').querySelector('.custom-select-search').value = '';
+			byId('release-search').value = '';
 		}
 		selectedReleaseView = view;
-		byId('release-subtabs').querySelectorAll('.branch-subtab').forEach((button) => {
-			markSubtab(button, button.dataset.releaseView === selectedReleaseView);
-		});
+		markCurrent(document.querySelectorAll('[data-release-view]'), (button) => button.dataset.releaseView === view);
 		const preRelease = view === 'pre-release';
-		byId('release-view-releases').classList.toggle('active', !preRelease);
-		byId('release-view-pre-release').classList.toggle('active', preRelease);
+		setVisible(byId('release-view-releases'), !preRelease);
+		setVisible(byId('release-view-pre-release'), preRelease);
+		if (!updateData && !updateLoadFailed) return;
 		if (preRelease) {
 			byId('release-view-pre-release').prepend(byId('branch-update-view'));
 			selectedBranchView = 'main';
-			if (updateData) renderBranch(updateData);
-		} else if (updateData) {
+			renderBranch(updateData);
+		} else {
 			renderReleases();
 		}
-		if (updateData) renderChannel();
 		updateButtonStates();
+		renderStatus();
 	}
+
+	// ---- Notifications, in the sidebar for every section ----
 
 	// Browsing versions never opts the user into a different update feed.
 	function renderChannel() {
-		setVisible(byId('channel-settings'), !updateData.git_clone);
-		const { channel, state } = updateData;
-		const target = viewingChannel();
+		if (!updateData) return;
+		const { channel, git_clone: git, state, skip_until: skipUntil } = updateData;
 		const branch = state?.source_type === 'branch' && state.source_name;
-		const following = channel === 'main'
-			? branch && branch !== 'main' ? `the ${branch} branch` : 'pre-release changes'
-			: `${CHANNEL_LABELS[channel]} releases`;
-		setText('channel-label', channel === 'main' && !branch && state?.source_type
-			? 'Pre-release notifications resume when you install the main branch.'
-			: `Ankimon checks for ${following}.`);
-		const button = byId('channel-switch');
 		// The startup poll follows an installed branch only.
-		setVisible(button, channel !== target && (target !== 'main' || branch === 'main'));
-		button.textContent = `Switch to ${CHANNEL_LABELS[target]}`;
+		const mainWaits = channel === 'main' && !branch && state?.source_type;
+		const select = byId('channel-select');
+		const main = select.querySelector('[value="main"]');
+		main.disabled = branch !== 'main';
+		main.textContent = branch && branch !== 'main' ? 'Side branch' : CHANNEL_LABELS.main;
+		select.value = channel;
+		const paused = Number(skipUntil) > Date.now() / 1000;
+		const until = paused ? `Paused until ${formatDate(LONG_DATE_FORMAT, skipUntil * 1000)}.` : '';
+		byId('channel-stepper').classList.toggle('waiting', paused || Boolean(mainWaits));
+		byId('channel-stepper').dataset.help = [
+			mainWaits ? 'No news until you switch to the pre-release.'
+				: channel !== 'main' ? `You hear about each new ${CHANNEL_LABELS[channel]} version.`
+				: `You hear about changes to the ${branch || 'main'} branch.`,
+			until || (branch === 'main' ? '' : 'To pick Pre-release, switch to it first.'),
+		].join('\n');
+		const snooze = byId('branch-snooze');
+		setSwitch(snooze, paused);
+		snooze.parentElement.dataset.help = `${until || 'Hides news about updates for a week.'}\nYou can still install updates here.`;
+		setSwitch(byId('sprites-snooze'), Boolean(updateData.sprite_snoozed));
+		const onSprites = selectedTab === 'sprites';
+		setVisible(byId('channel-settings'), !git);
+		setVisible(byId('git-notice'), git);
+		setVisible(snooze.parentElement, !onSprites && !git);
+		setVisible(byId('sprites-snooze').parentElement, onSprites);
+		setText('notify-toggle', onSprites ? (updateData.sprite_snoozed ? 'Sprites paused' : 'Notifications')
+			: git ? 'Git checkout' : paused ? 'Notify: paused' : `Notify: ${select.selectedOptions[0].textContent}`);
 	}
 
-	function showDeveloperWarningIfNeeded(force = false) {
-		if (!bridge || (!force && developerWarningShown)) return;
-		bridge.getDeveloperWarningHidden((hidden) => {
-			if (modalSession) return;
-			if (!force && (hidden || developerWarningShown || !byId('panel-developer').classList.contains('active'))) return;
-			developerWarningShown = true;
-			const content = document.createDocumentFragment();
-			const warning = document.createElement('p');
-			warning.textContent = 'Pull requests and branches are for testing. They can change your save or stop Ankimon from loading. Only install code you trust.';
-			const { row, checkbox } = checkboxRow('Don’t show this again', Boolean(hidden));
-			content.append(warning, row);
-			showModal(
-				'Testing changes in Ankimon',
-				content,
-				'Got it',
-				() => bridge.setDeveloperWarningHidden(checkbox.checked, (saved) => {
-					if (!saved) showToast('Could not save the developer warning setting.', true);
-				}),
-				{ showCancel: false },
-			);
+	function setChannel(target) {
+		if (!bridge || !updateData || channelSaving || currentBusy() || target === updateData.channel) {
+			renderChannel();
+			return;
+		}
+		channelSaving = true;
+		bridge.setChannel(target, (saved) => {
+			channelSaving = false;
+			if (saved) updateData.channel = target;
+			else showToast('Could not save the update channel. Try again.');
+			renderChannel();
+			renderStatus();
 		});
 	}
 
-	function renderReleases() {
-		const list = channelReleases();
-		const channel = CHANNEL_LABELS[viewingChannel()];
-		const error = updateData.releases_error;
-		latestRelease = list.find((release) => release.latest) || null;
-		const latestLabel = byId('latest-release-label');
-		latestLabel.classList.remove(...STATUS_TONES);
-		setText('latest-release-title', latestRelease
-			? `${channel} ${latestRelease.name}` : `${channel} releases`);
-		setVisible(byId('release-meta'), Boolean(latestRelease));
-		if (error === 'rate_limited') {
-			latestLabel.textContent = RATE_LIMIT_MESSAGE;
-			latestLabel.classList.add('rate-limit');
-			offerToken(latestLabel);
-		} else if (!latestRelease) {
-			latestLabel.textContent = error
-				? 'Could not check for updates.'
-				: `No ${channel.toLowerCase()} releases are available.`;
-			latestLabel.classList.add('warning');
-		} else {
-			const date = new Date(latestRelease.published_at || '');
-			setText('release-date', Number.isNaN(date.getTime()) ? '' :
-				date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }));
-			if (isInstalledRelease(latestRelease)) {
-				latestLabel.textContent = 'You’re up to date';
-				latestLabel.classList.add('success');
-			} else if (latestRelease.older) {
-				latestLabel.textContent = `Older than your installed version (${updateData.version})`;
-				latestLabel.classList.add('warning');
-			} else {
-				latestLabel.textContent = latestRelease.name === updateData.version
-					? 'Switch back to the published release' : 'Available to install';
-			}
-		}
-		const latestButton = byId('latest-release-btn');
-		const canInstall = latestRelease && !isInstalledRelease(latestRelease);
-		if (canInstall) latestButton.textContent = `Install ${latestRelease.name}`;
-		setVisible(latestButton, Boolean(canInstall));
-
-		if (!list.some((release) => release.name === selectedRelease)) selectedRelease = '';
-		setVisible(byId('specific-release'), list.length > 1 || isInstalledRelease(latestRelease));
-		renderReleaseOptions();
+	function stepChannel(offset) {
+		const select = byId('channel-select');
+		const choices = [...select.options].filter((option) => !option.disabled);
+		const index = choices.indexOf(select.selectedOptions[0]);
+		const next = index < 0 && offset < 0 ? choices.length - 1 : (index + offset + choices.length) % choices.length;
+		select.value = choices[next].value;
+		setChannel(select.value);
 	}
 
-	function renderReleaseOptions() {
-		const list = channelReleases();
-		const query = byId('release-select').querySelector('.custom-select-search')
-			.value.trim().toLocaleLowerCase();
-		const normalizedQuery = normalizeTagSearch(query);
-		const entries = list
-			.filter((release) => normalizeTagSearch(release.name).includes(normalizedQuery))
-			.map((release) => ({ value: release.name, label: release.name }));
-		const selected = list.find((release) => release.name === selectedRelease);
-		const releaseError = updateData && updateData.releases_error;
-		const noReleasesLabel = releaseError === 'rate_limited'
-			? '-'
-			: releaseError ? 'Could not load releases' : 'No releases found';
-		setDropdownLabel(
-			'release-select',
-			selected ? selected.name : list.length ? 'Choose a version' : noReleasesLabel,
-		);
-		const pagination = byId('release-pagination');
-		const pageCount = Math.max(1, Math.ceil(entries.length / DROPDOWN_PAGE_SIZE));
-		releasePage = Math.min(releasePage, pageCount - 1);
-		const visibleEntries = entries.slice(
-			releasePage * DROPDOWN_PAGE_SIZE,
-			(releasePage + 1) * DROPDOWN_PAGE_SIZE,
-		);
-		pagination.classList.toggle('hidden', list.length <= DROPDOWN_PAGE_SIZE);
-		const first = releasePage * DROPDOWN_PAGE_SIZE + 1;
-		const last = releasePage * DROPDOWN_PAGE_SIZE + visibleEntries.length;
-		setText(
-			'release-page-summary',
-			visibleEntries.length ? `Showing release ${first} to ${last}` : 'No matching releases',
-		);
-		byId('release-page-prev').disabled = releasePage === 0;
-		byId('release-page-next').disabled = releasePage >= pageCount - 1;
-		renderOptions(
-			'release-select',
-			visibleEntries,
-			selectedRelease,
-			list.length ? 'No matching releases' : noReleasesLabel,
-			(entry) => {
-				selectedRelease = entry.value;
-				setDropdownLabel('release-select', entry.label);
-				closeDropdown(byId('release-select'));
-				updateButtonStates();
-			},
-		);
-		syncDropdownScrollSpace();
+	function wireSnooze(id, save, saved) {
+		const button = byId(id);
+		button.addEventListener('click', () => {
+			if (!bridge || !updateData) return;
+			const on = !isOn(button);
+			save(on, (done) => {
+				if (done) saved(on);
+				else showToast('Could not save the pause. Try again.');
+				renderChannel();
+				renderStatus();
+			});
+		});
 	}
+	wireSnooze('branch-snooze', (on, done) => bridge.setBranchSnooze(on, done), (on) => {
+		updateData.skip_until = on ? Date.now() / 1000 + 604800 : 0;
+	});
+	wireSnooze('sprites-snooze', (on, done) => bridge.setSpriteSnooze(on, done), (on) => {
+		updateData.sprite_snoozed = on;
+	});
+
+	// In a narrow window the notifications are a pop-up on this button.
+	function openNotifications(open) {
+		byId('notifications').classList.toggle('open', open);
+		byId('notifications').classList.toggle('px-box', open);
+		byId('notify-toggle').setAttribute('aria-expanded', String(open));
+	}
+	byId('notify-toggle').addEventListener('click', () => {
+		openNotifications(!byId('notifications').classList.contains('open'));
+	});
+	for (const type of ['pointerdown', 'focusin']) {
+		document.addEventListener(type, (event) => {
+			if (!event.target.closest('#notifications, #notify-toggle')) openNotifications(false);
+		});
+	}
+	matchMedia('(max-width: 760px)').addEventListener('change', () => openNotifications(false));
+
+	// ---- Header ----
 
 	function renderVersion(data) {
 		const state = data.state || {};
 		let version = '';
-		if (state.source_type === 'branch' && state.source_name === 'main') {
+		if (data.git_clone) {
+			version = 'Git checkout';
+		} else if (state.source_type === 'branch' && state.source_name === 'main') {
 			version = 'Pre-release';
 		} else if (state.source_type === 'branch') {
 			version = `Branch ${state.source_name}`;
@@ -1132,40 +923,68 @@
 			version = data.experimental_build ? 'Experimental' : 'Stable';
 		}
 		const installed = byId('installed-version');
-		installed.replaceChildren(document.createTextNode(`Installed: ${data.version}`));
-		if (version) {
-			const source = document.createElement('span');
-			source.className = 'installed-source-detail';
-			source.textContent = version;
-			installed.appendChild(source);
-		}
+		installed.replaceChildren('Installed: ', make('strong', '', data.version), ' ', make('span', 'installed-source-detail', version));
+		installed.title = version;
 	}
 
-	function renderSourceTypes() {
-		const types = [
-			{ value: 'pr', label: 'Pull request' },
-			{ value: 'branch', label: 'Side branch' },
-			{ value: 'tag', label: 'Tag' },
-		];
-		const selected = types.find((entry) => entry.value === selectedSourceType) || types[0];
-		setDropdownLabel('source-type-select', selected.label);
-		renderOptions(
-			'source-type-select',
-			types,
-			selectedSourceType,
-			'No source types found',
-			(entry) => {
-				selectedSourceType = entry.value;
-				selectedTarget = '';
-				sourcePage = 0;
-				clearTimeout(prLookupTimer);
-				prLookupFailure = null;
-				byId('pr-search').value = '';
-				setDropdownLabel('source-type-select', entry.label);
-				closeDropdown(byId('source-type-select'));
-				renderDeveloperTargets(true);
-			},
-		);
+	// ---- Developer ----
+
+	function loadDeveloper() {
+		developerLoading = true;
+		developerLoadFailed = false;
+		bridge.loadDeveloperData();
+	}
+
+	function showDeveloperWarningIfNeeded(force = false) {
+		if (!bridge || (!force && developerWarningShown)) return;
+		bridge.getDeveloperWarningHidden((hidden) => {
+			if (modalSession) return;
+			if (!force && (hidden || developerWarningShown || selectedTab !== 'developer')) return;
+			developerWarningShown = true;
+			const { row, button } = switchRow('Don’t show this again', Boolean(hidden));
+			const content = document.createDocumentFragment();
+			content.append(make('p', '', 'Pull requests and branches are for testing. They can change your save or stop Ankimon from loading. Only install code you trust.'), row);
+			showModal(
+				'Testing changes in Ankimon',
+				content,
+				'Got it',
+				() => bridge.setDeveloperWarningHidden(isOn(button), (saved) => {
+					if (!saved) showToast('Could not save the developer warning setting.');
+				}),
+				{ showCancel: false },
+			);
+		});
+	}
+
+	function switchDeveloperView(view) {
+		if (view === 'current' && !hasInstalledSource()) view = 'pr';
+		if (view !== 'token') clearTokenInput();
+		selectedDeveloperView = view;
+		markCurrent(document.querySelectorAll('[data-developer-view]'), (button) => button.dataset.developerView === view);
+		const isList = !['current', 'token'].includes(view);
+		setVisible(byId('developer-view-source'), isList);
+		setVisible(byId('developer-view-current'), view === 'current');
+		setVisible(accessPanel, view === 'token');
+		if (isList && selectedSourceType !== view) {
+			selectedSourceType = view;
+			sourcePage = 0;
+			clearTimeout(prLookupTimer);
+			prLookupFailure = null;
+			byId('pr-search').value = '';
+			renderDeveloperTargets(true);
+		} else if (isList) {
+			renderDeveloperTargets();
+		} else if (view === 'current') {
+			selectedBranchView = 'current';
+			byId('developer-view-current').prepend(byId('branch-update-view'));
+			renderBranch(updateData);
+		}
+		updateButtonStates();
+		renderStatus();
+	}
+
+	function hasInstalledSource() {
+		return Boolean(updateData && (updateData.state?.source_type || updateData.git_clone));
 	}
 
 	function normalizeTagSearch(value) {
@@ -1183,9 +1002,7 @@
 	// number. Found ones come first (newest lookup on top); a loaded entry
 	// wins over a found one, since it was fetched more recently.
 	function pullRequestEntries() {
-		const loaded = developerData && Array.isArray(developerData.prs)
-			? developerData.prs
-			: [];
+		const loaded = Array.isArray(developerData?.prs) ? developerData.prs : [];
 		const loadedNumbers = new Set(loaded.map((entry) => String(entry.number)));
 		const found = [...lookedUpPrs.values()]
 			.filter((entry) => !loadedNumbers.has(String(entry.number)))
@@ -1215,230 +1032,140 @@
 			const number = pullRequestNumberToLookUp();
 			if (!number || prLookupsInFlight.has(number)) return;
 			prLookupsInFlight.add(number);
-			renderDeveloperTargets(false);
+			renderStatus();
 			if (bridge) bridge.lookupPullRequest(number);
 		}, PR_LOOKUP_DELAY_MS);
 	}
 
-	// The status line the search's lookup puts above the options, or null.
+	// What the dialogue box says about the number in the search, or null.
 	function pullRequestLookupNotice() {
-		const number = selectedSourceType === 'pr' ? searchedPullRequestNumber() : '';
+		const number = searchedPullRequestNumber();
 		if (!number || isListedPullRequest(number)) return null;
-		const outcome = prLookupOutcomes.get(number);
-		if (outcome === 'merged') return { text: `#${number} was merged`, tone: 'neutral' };
-		if (outcome === 'closed') return { text: `#${number} is closed`, tone: 'neutral' };
-		if (outcome === 'not_found') return { text: `No pull request #${number}`, tone: 'neutral' };
-		if (prLookupFailure && prLookupFailure.number === number) {
-			if (prLookupFailure.status === 'rate_limited') {
-				return { text: RATE_LIMIT_MESSAGE, tone: 'rate-limit' };
-			}
-			if (prLookupFailure.status === 'connection') {
-				return {
-					text: 'Could not reach GitHub. Check your connection and try again.',
-					tone: 'error',
-				};
-			}
-			return {
-				text: `GitHub could not look up #${number}. Please try again later.`,
-				tone: 'warning',
-			};
+		if (prLookupFailure?.number === number) {
+			const [text, detail] = problemText(prLookupFailure.status).split('\n');
+			return { text, detail };
 		}
-		if (prLookupsInFlight.has(number)) {
-			return { text: `Looking up #${number}`, tone: 'checking' };
-		}
-		return null;
+		if (prLookupsInFlight.has(number)) return { text: `Looking up #${number}`, percent: null };
+		// Matches such as #1055 for "10" stay listed, so say what they are.
+		const matches = byId('source-target').querySelector('[role="option"]');
+		return {
+			merged: { text: `#${number} was merged.`, detail: 'Its changes are already in the pre-release.' },
+			closed: { text: `#${number} is closed.`, detail: 'Only open pull requests can be installed.' },
+			not_found: { text: `No pull request #${number}.`, detail: matches ? `The list shows others that contain ${number}.` : 'Check the number and try again.' },
+		}[prLookupOutcomes.get(number)] || null;
 	}
 
-	// A status line at the top of a dropdown's list, in place of its "no
-	// matches" line. It is not an option, so the keyboard skips it.
-	function showOptionsNotice(dropdown, notice) {
-		const options = dropdown.querySelector('.custom-select-options');
-		const empty = options.querySelector('.custom-select-empty');
-		if (empty) empty.remove();
-		const line = document.createElement('div');
-		line.className = `custom-select-notice status-text ${notice.tone}`;
-		line.textContent = notice.text;
-		options.prepend(line);
+	function sourceEntries() {
+		const entries = {
+			pr: pullRequestEntries(),
+			branch: (developerData?.branches || []).filter((entry) => entry.name !== 'main'),
+			tag: developerData?.tags || [],
+		}[selectedSourceType];
+		return entries.map((entry) => ({ ...entry, value: String(entry.number ?? entry.name) }));
+	}
+
+	function isInstalledSource(value) {
+		const state = updateData?.state || {};
+		return !updateData?.git_clone && state.source_type === selectedSourceType && String(state.source_name) === value;
 	}
 
 	function renderDeveloperTargets(resetSelection = false) {
-		if (!developerData) return;
 		const type = selectedSourceType;
-		const fields = byId('target-fields');
 		const search = byId('pr-search');
-		const label = byId('target-label');
-		const pagination = byId('pr-pagination');
-		const targetMenu = byId('source-target').querySelector('.custom-select-menu');
-		const options = {
-			pr: { label: 'Pull request', entries: pullRequestEntries() },
-			branch: {
-				label: 'Side branch',
-				entries: (developerData.branches || []).filter((entry) => entry.name !== 'main'),
-			},
-			tag: { label: 'Tag', entries: developerData.tags || [] },
-		};
-		targetMenu.classList.remove('paged-menu');
-		fields.classList.remove('hidden');
-		label.textContent = options[type].label;
-		search.placeholder = type === 'pr'
-			? 'Search pull requests by number or title'
-			: `Search ${type === 'branch' ? 'side branches' : 'tags'}`;
-		search.setAttribute('aria-label', type === 'pr'
-			? 'Search pull requests'
-			: `Search ${type === 'branch' ? 'side branches' : 'tags'}`);
+		const list = byId('source-target');
+		const names = { pr: 'pull requests', branch: 'side branches', tag: 'tags' }[type];
+		search.placeholder = type === 'pr' ? 'Search by number or title' : `Search ${names}`;
+		search.setAttribute('aria-label', `Search ${names}`);
+		list.setAttribute('aria-label', names);
+		const all = sourceEntries();
 		const query = search.value.trim().toLocaleLowerCase();
-		const numberQuery = query.startsWith('#') ? query.slice(1) : query;
-		const entries = options[type].entries.filter((entry) => {
-			if (!query) return true;
-			if (type === 'pr') {
-				return String(entry.number).toLocaleLowerCase().includes(numberQuery) ||
-					String(entry.title || '').toLocaleLowerCase().includes(query);
-			}
-			if (type === 'tag') {
-				return normalizeTagSearch(entry.name).includes(normalizeTagSearch(query));
-			}
-			return String(entry.name).toLocaleLowerCase().includes(query);
-		});
-		const pageCount = Math.max(1, Math.ceil(entries.length / DROPDOWN_PAGE_SIZE));
-		sourcePage = Math.min(sourcePage, pageCount - 1);
-		const visibleEntries = type === 'pr' || type === 'tag'
-			? entries.slice(sourcePage * DROPDOWN_PAGE_SIZE, (sourcePage + 1) * DROPDOWN_PAGE_SIZE)
-			: entries;
-		const showPagination = type === 'pr' ||
-			(type === 'tag' && options[type].entries.length > DROPDOWN_PAGE_SIZE);
-		pagination.classList.toggle('hidden', !showPagination);
-		pagination.setAttribute(
-			'aria-label',
-			type === 'tag' ? 'Tag pages' : 'Pull request pages',
-		);
-		targetMenu.classList.toggle('paged-menu', showPagination);
-		// The footer is the two page arrows only; their disabled states are
-		// the page indicator.
-		if (showPagination) {
-			byId('pr-page-prev').setAttribute(
-				'aria-label',
-				type === 'tag' ? 'Previous tag page' : 'Previous pull request page',
-			);
-			byId('pr-page-next').setAttribute(
-				'aria-label',
-				type === 'tag' ? 'Next tag page' : 'Next pull request page',
-			);
-			byId('pr-page-prev').disabled = sourcePage === 0;
-			byId('pr-page-next').disabled = sourcePage >= pageCount - 1;
-		}
-		const valueFor = (entry) => type === 'pr' ? String(entry.number) : entry.name;
-		const labelFor = (entry) => type === 'pr'
-			? `#${entry.number} — ${entry.title}`
-			: entry.name;
+		const numberQuery = query.replace(/^#/, '');
+		const entries = all.filter((entry) => type === 'pr'
+			? entry.value.includes(numberQuery) || String(entry.title || '').toLocaleLowerCase().includes(query)
+			: type === 'tag' ? normalizeTagSearch(entry.name).includes(normalizeTagSearch(query))
+			: entry.name.toLocaleLowerCase().includes(query));
+		let shown;
+		[shown, sourcePage] = pageOf(entries, 'pr', sourcePage);
 		// A pull request found by number is listed first but never becomes
 		// the default pick; the first loaded one stays that.
-		const defaultEntry = (type === 'pr' && (developerData.prs || [])[0]) ||
-			options[type].entries[0];
-		if (resetSelection || !options[type].entries.some((entry) => valueFor(entry) === selectedTarget)) {
-			selectedTarget = defaultEntry ? valueFor(defaultEntry) : '';
+		if (resetSelection || !shown.some((entry) => entry.value === selectedTarget)) {
+			const first = String(developerData?.prs?.[0]?.number);
+			selectedTarget = (shown.find((entry) => !query && entry.value === first) || shown[0])?.value || '';
 		}
-		const selectedEntry = options[type].entries.find((entry) => valueFor(entry) === selectedTarget);
-		const error = developerData.errors && developerData.errors[type];
-		const emptyLabels = {
-			pr: 'No PRs found',
-			branch: 'No branches found',
-			tag: 'No tags found',
-		};
-		const unavailableLabels = {
-			pr: 'Could not load PRs',
-			branch: 'Could not load branches',
-			tag: 'Could not load tags',
-		};
-		const noSources = options[type].entries.length === 0;
-		const rateLimited = noSources && error === 'rate_limited';
-		const emptyLabel = rateLimited
-			? '-'
-			: error ? unavailableLabels[type] : emptyLabels[type];
-		const targetDropdown = byId('source-target');
-		const targetTrigger = targetDropdown.querySelector('.custom-select-trigger');
-		targetTrigger.disabled = noSources;
-		if (noSources) closeDropdown(targetDropdown);
-		setText('source-rate-limit-status', rateLimited ? RATE_LIMIT_MESSAGE : '');
-		setVisible(byId('source-rate-limit-status'), rateLimited);
-		setDropdownLabel(
-			'source-target',
-			selectedEntry ? labelFor(selectedEntry) : noSources ? emptyLabel : '',
-		);
 		renderOptions(
-			'source-target',
-			visibleEntries.map((entry) => ({ value: valueFor(entry), label: labelFor(entry) })),
+			list,
+			shown.map((entry) => ({
+				value: entry.value,
+				cells: [
+					...(type === 'pr' ? [`#${entry.number}`, entry.title] : [entry.name]),
+					isInstalledSource(entry.value) ? 'Installed' : '',
+				],
+			})),
 			selectedTarget,
-			noSources
-				? emptyLabel
-				: type === 'pr' ? 'No matching open pull requests' :
-					(type === 'branch' ? 'No matching side branches' : 'No matching tags'),
-			(entry) => {
-				selectedTarget = entry.value;
-				setDropdownLabel('source-target', entry.label);
-				closeDropdown(byId('source-target'));
-				updateButtonStates();
+			!developerData && !developerLoadFailed ? '' : all.length ? `No matching ${names}` : `No ${names} to show`,
+			(value) => {
+				selectedTarget = value;
+				renderTarget();
 			},
 		);
-		// A search for a pull request number the list lacks: "Looking up",
-		// then why it cannot be listed. An open one is listed as an option.
-		let lookupNotice = type === 'pr' ? pullRequestLookupNotice() : null;
-		// "No pull request #10" would contradict loaded matches such as #1055.
-		if (lookupNotice && lookupNotice.tone === 'neutral' &&
-			!targetDropdown.querySelector('.custom-select-empty')) lookupNotice = null;
-		if (lookupNotice) showOptionsNotice(targetDropdown, lookupNotice);
-		// Screen readers hear the same line, or the option a lookup found;
-		// the list itself is rebuilt on every keystroke and is not a live region.
-		const searchedNumber = type === 'pr' ? searchedPullRequestNumber() : '';
-		const foundEntry = searchedNumber ? lookedUpPrs.get(searchedNumber) : null;
-		const lookupMessage = lookupNotice
-			? lookupNotice.text
-			: foundEntry ? labelFor(foundEntry) : '';
-		const lookupStatus = byId('pr-lookup-status');
-		if (lookupStatus.textContent !== lookupMessage) lookupStatus.textContent = lookupMessage;
-		if (type === 'pr' || type === 'tag') {
-			byId('source-target').querySelector('.custom-select-options').scrollTop = 0;
-		}
-		updateButtonStates();
-		syncDropdownScrollSpace();
+		list.dataset.type = type;
+		if (resetSelection) list.scrollTop = 0;
+		renderTarget();
 	}
 
+	function renderTarget() {
+		const type = selectedSourceType;
+		const entry = sourceEntries().find((item) => item.value === selectedTarget);
+		const error = viewError();
+		const label = entry && sourceLinkLabel(type, entry.value).replace('PR ', '');
+		const title = byId('source-title');
+		offerFix(byId('developer-view-source'), error, !sourceEntries().length);
+		title.textContent = label || (error ? 'Could not check' : '');
+		title.classList.toggle('long', Boolean(entry) && type === 'branch');
+		byId('source-ref').replaceChildren(...(entry ? [
+			...(entry.head_ref ? [entry.head_ref] : []),
+			sourceLink({ sourceType: type, sourceName: entry.value }, 'View on GitHub'),
+		] : []));
+		const release = type === 'tag' && updateData?.releases.some((item) => item.name === entry?.name);
+		setText('source-status', !entry ? '' : entry.title ||
+			(type === 'branch' ? HIGH_RISK_UPDATE_MESSAGE : release ? 'The same code as the release.' : 'This tag doesn’t match a published release.'));
+		const button = byId('developer-install-btn');
+		button.textContent = type === 'branch' ? 'Install this branch' : `Install ${type === 'pr' ? 'PR ' : ''}${label}`;
+		setVisible(button, Boolean(entry));
+		updateButtonStates();
+		renderStatus();
+	}
+
+	// ---- Sections ----
+
 	function switchTab(tab) {
-		closeDropdowns();
-		document.querySelector('.content-scroll').scrollTop = 0;
+		selectedTab = tab;
 		if (tab !== 'developer') clearTokenInput();
-		document.querySelectorAll('.update-tab-link').forEach((button) => {
-			markSidebarTab(button, button.dataset.tab === tab);
-		});
+		markCurrent(document.querySelectorAll('.update-tab-link'), (button) => button.dataset.tab === tab);
 		document.querySelectorAll('.tab-panel').forEach((panel) => {
 			panel.classList.toggle('active', panel.id === `panel-${tab}`);
 		});
-		byId('github-link').classList.toggle('hidden', tab === 'sprites');
-		if (tab === 'developer' && !developerData && !developerLoading && bridge) {
-			developerLoading = true;
-			developerLoadFailed = false;
-			setDeveloperStatus('Loading developer options');
-			bridge.loadDeveloperData();
-		}
+		byId('section-select').value = tab;
+		setText('section-title', byId('section-select').selectedOptions[0].textContent);
+		setVisible(byId('developer-warning-info'), tab === 'developer');
+		renderChannel();
 		if (tab === 'developer') {
+			if (!developerData && !developerLoading && bridge) loadDeveloper();
 			switchDeveloperView(selectedDeveloperView);
 			showDeveloperWarningIfNeeded();
 		} else if (tab === 'releases') {
-			switchReleaseView(selectedReleaseView || 'stable');
+			switchReleaseView(selectedReleaseView || 'stable', guessedReleaseView || !selectedReleaseView);
 		}
+		renderStatus();
 	}
 
-	function startInstall(sourceType, sourceName, progressKey) {
-		activeProgressKey = progressKey;
-		setActiveProgressMessage('Preparing update');
-		setOperationProgress(0, true, true);
-		setOperationStatus('', false);
+	// ---- Installing ----
+
+	function startInstall(sourceType, sourceName) {
+		showWork({ text: 'Preparing update', percent: null });
 		bridge.installUpdate(sourceType, sourceName, (result) => {
 			if (result && result.success === false) {
-				setOperationProgress(0, true);
-				setActiveProgressMessage(
-					result.message || 'Update could not be started.',
-					'failure',
-				);
+				endWork({ text: 'Update could not be started.', detail: result.message, failed: true });
 			}
 		});
 	}
@@ -1453,10 +1180,8 @@
 	}
 
 	function sourceLink(target, label) {
-		const link = document.createElement('a');
+		const link = make('a', 'px-link out', label);
 		link.href = '#';
-		link.className = 'source-link';
-		link.textContent = label;
 		link.addEventListener('click', (event) => {
 			event.preventDefault();
 			openGitHubTarget(
@@ -1468,24 +1193,19 @@
 	}
 
 	function backupAdvice() {
-		const advice = document.createElement('p');
 		if (!navBridge?.openBackupManager) {
-			advice.textContent = 'Back up your save first in Ankimon → Saves & Backups → Backup Manager.';
-			return advice;
+			return make('p', '', 'Back up your save first in Ankimon → Saves & Backups → Backup Manager.');
 		}
-		const link = document.createElement('button');
+		const link = make('button', 'px-link', 'Back up your save');
 		link.type = 'button';
-		link.className = 'source-link';
-		link.textContent = 'Back up your save';
 		link.addEventListener('click', () => {
 			byId('modal-cancel').click();
 			navBridge.openBackupManager();
 		});
-		advice.append(link, ' before installing.');
-		return advice;
+		return make('p', '', link, ' before installing.');
 	}
 
-	function install(sourceType, sourceName, progressKey, prTitle = '') {
+	function install(sourceType, sourceName, prTitle = '') {
 		if (!bridge || !updateData || currentBusy()) return;
 		const target = sourceLinkTarget(sourceType, sourceName);
 		const { sourceType: type, sourceName: name } = target;
@@ -1499,57 +1219,44 @@
 			: type === 'branch' ? `branch ${name}`
 			: type === 'tag' ? `tag ${name}`
 			: sourceLinkLabel(type, name);
-		const content = document.createDocumentFragment();
-		const details = document.createElement('p');
 		const linkText = type === 'pr' ? prTitle || 'View pull request'
 			: type === 'release' ? 'Release notes' : 'View on GitHub';
-		details.append(sourceLink(target, linkText + ' ↗'));
-		content.append(details);
+		const content = document.createDocumentFragment();
+		content.append(make('p', '', sourceLink(target, linkText)));
 
 		const replacing = installedExternalSource();
 		if (replacing && (replacing.sourceType !== type || replacing.sourceName !== name)) {
-			const previous = document.createElement('p');
 			const previousName = replacing.sourceType === 'branch'
 				? `branch ${replacing.sourceName}` : `PR #${replacing.sourceName}`;
-			previous.append('This will replace ', sourceLink(replacing, previousName), '.');
-			content.append(previous);
+			content.append(make('p', '', 'This will replace ', sourceLink(replacing, previousName), '.'));
 		}
 
 		const returning = release && isMainInstalled(updateData);
-		const explanation = document.createElement('p');
+		let explanation = 'Your save and settings stay in place. Restart Anki after installing.';
 		if (requireTrust) {
 			const reason = type === 'pr'
 				? 'This pull request may not have been reviewed yet.'
 				: type === 'tag' ? 'This tag doesn’t match a published release.'
 				: 'This branch contains unreleased changes.';
-			explanation.textContent = `${reason} Its code will run in Anki and could change your save or stop Ankimon from loading.`;
+			explanation = `${reason} Its code will run in Anki and could change your save or stop Ankimon from loading.`;
 		} else if (release?.older) {
-			explanation.textContent = `This version is older than ${updateData.version}. Newer features and save data may not work in it.`;
+			explanation = `This version is older than ${updateData.version}. Newer features and save data may not work in it.`;
 		} else if (returning) {
-			explanation.textContent = 'Changes made since this release won’t be available after you switch back.';
-		} else {
-			explanation.textContent = 'Your save and settings stay in place. Restart Anki after installing.';
+			explanation = 'Changes made since this release won’t be available after you switch back.';
 		}
-		content.append(explanation);
+		content.append(make('p', '', explanation));
 		if (returning && name === updateData.compared_release && updateData.release_lost_commits?.length) {
-			const changes = document.createElement('details');
-			const summary = document.createElement('summary');
-			summary.textContent = 'Changes missing from this release';
-			const list = document.createElement('ul');
-			list.className = 'commit-list lost-commit-list';
+			const list = make('ul', 'commit-list lost-commit-list');
 			renderCommits(list, updateData.release_lost_commits);
-			changes.append(summary, list);
-			content.append(changes);
+			content.append(make('details', '', make('summary', '', 'Changes missing from this release'), list));
 		}
 		if (updateData.git_clone) {
-			const git = document.createElement('p');
-			git.textContent = 'This changes your Git checkout. Your local branches and commits are kept.';
-			content.append(git);
+			content.append(make('p', '', 'This changes your Git checkout. Your local branches and commits are kept.'));
 		}
 		if (requireTrust || release?.older || returning) content.append(backupAdvice());
 		showModal(
 			`${action} ${label}?`, content, action,
-			() => startInstall(sourceType, sourceName, progressKey),
+			() => startInstall(sourceType, sourceName),
 			{ requireTrust },
 		);
 	}
@@ -1563,7 +1270,7 @@
 	function openGitHubTarget(target, errorMessage) {
 		if (!bridge) return;
 		bridge.openGitHubTarget(target, (opened) => {
-			if (!opened) showToast(errorMessage, true);
+			if (!opened) showToast(errorMessage);
 		});
 	}
 
@@ -1589,54 +1296,84 @@
 	}
 
 	function sourceUrl(sourceType, sourceName) {
-		const target = sourceLinkTarget(sourceType, sourceName);
-		const name = target.sourceName;
-		const ref = (name || 'main').split('/').map(encodeURIComponent).join('/');
-		if (target.sourceType === 'pr') return `https://github.com/h0tp-ftw/ankimon/pull/${ref}`;
-		if (target.sourceType === 'release') return `https://github.com/h0tp-ftw/ankimon/releases/tag/${ref}`;
-		if (target.sourceType === 'tag') return `https://github.com/h0tp-ftw/ankimon/tree/${ref}`;
-		return `https://github.com/h0tp-ftw/ankimon/tree/${ref}`;
+		const ref = (sourceName || 'main').split('/').map(encodeURIComponent).join('/');
+		const path = { pr: 'pull', release: 'releases/tag' }[sourceType] || 'tree';
+		return `https://github.com/h0tp-ftw/ankimon/${path}/${ref}`;
 	}
 
 	function installActiveBranch() {
 		if (!updateData || !branchCanUpdate) return;
-		if (selectedBranchView === 'main') {
-			install('branch', 'main', 'pre-release');
-		} else if (updateData.show_branch_views) {
-			install('installed', 'current', 'developer-current', updateData.installed_pr?.title);
-		}
+		if (selectedBranchView === 'main' || isMainInstalled(updateData)) install('branch', 'main');
+		else install('installed', 'current', updateData.installed_pr?.title);
 	}
+
+	// ---- Sprites ----
+
+	// The outcome of a check: a headline beside the New / Changed / Removed
+	// files. Without paths the three groups stay, with a dash for a count.
+	function renderSpriteDates() {
+		setText('sprites-installed-date', updateData
+			? formatDate(SHORT_DATE_FORMAT, updateData.sprites_updated_at * 1000 || '') || 'Unknown' : '');
+		setText('sprites-newest-date', formatDate(SHORT_DATE_FORMAT, newestSpriteDate) ||
+			(spriteCheckUpToDate ? 'Same as yours' : 'Not checked yet'));
+	}
+
+	function setSpriteResult(message, paths = null, problem = '') {
+		spriteProblem = problem;
+		setText('sprites-result-status', message);
+		document.querySelectorAll('#sprites-counts .sprite-count').forEach((group) => {
+			const files = paths ? paths[group.dataset.count] || [] : [];
+			group.querySelector('.sprite-count-value').textContent = paths ? requestCount(files.length) : '–';
+			const items = files.slice(0, SPRITE_FILES_SHOWN).map((path) => {
+				const cut = path.lastIndexOf('/') + 1;
+				return make('li', 'shelf-item', make('span', '', path.slice(cut)), make('span', '', path.slice(0, cut - 1)));
+			});
+			if (files.length > items.length) {
+				items.push(make('li', 'shelf-item', make('span', '', `And ${requestCount(files.length - items.length)} more`)));
+			}
+			group.querySelector('ul').replaceChildren(...items);
+		});
+		const list = byId('sprites-counts');
+		if (paths) list.tabIndex = 0;
+		else list.removeAttribute('tabindex');
+		offerFix(document.querySelector('#panel-sprites .shelf'), problem === 'rate_limited' ? problem : '');
+		setVisible(byId('sprites-install-btn'), spriteUpdateAvailable);
+		setVisible(byId('sprites-check-btn'), !spriteCheckUpToDate);
+		byId('sprites-check-btn').classList.toggle('primary', !spriteUpdateAvailable && problem !== 'rate_limited');
+		renderSpriteDates();
+		updateButtonStates();
+		renderStatus();
+	}
+
+	// ---- Replies from Python ----
 
 	window.onUpdateData = (data) => {
 		updateData = data;
-		if ([data.releases_error, data.main_error, data.branch_error].includes('rate_limited')) {
-			accessPanel.open = true;
-		}
+		updateLoadFailed = '';
 		spriteCheckUpToDate = Boolean(data.sprite_check_up_to_date);
+		if (spriteCheckUpToDate) setSpriteResult('Up to date', {});
 		renderVersion(data);
+		renderChannel();
+		renderSpriteDates();
+		setVisible(document.querySelector('[data-developer-view="current"]'), hasInstalledSource());
 		const initialView = data.channel === 'main' ? 'pre-release' : data.channel;
-		const view = selectedReleaseView || initialView || 'stable';
-		// A refresh can change whether an installed source has updates. Keep
-		// the shared commit list attached to whichever view is visible.
-		if (!data.show_branch_views) switchDeveloperView('source');
-		if (byId('panel-developer').classList.contains('active') && selectedDeveloperView === 'current') {
-			switchDeveloperView('current');
+		if (guessedReleaseView) selectedReleaseView = null;
+		// A refresh keeps the list that is open.
+		if (selectedTab === 'developer') {
+			selectedReleaseView ||= initialView || 'stable';
+			renderBranch(data);
+			switchDeveloperView(selectedDeveloperView);
 		} else {
-			if (view !== 'pre-release') renderBranch(data);
-			switchReleaseView(view);
+			switchReleaseView(selectedReleaseView || initialView || 'stable');
+			if (selectedReleaseView !== 'pre-release') renderBranch(data);
 		}
-		byId('branch-snooze').checked = Number(data.skip_until) > Date.now() / 1000;
-		byId('sprites-snooze').checked = Boolean(data.sprite_snoozed);
 		updateButtonStates();
-		if (developerData) renderDeveloperTargets();
 	};
 
 	window.onDeveloperData = (data) => {
 		developerData = data;
-		if (Object.values(data.errors || {}).includes('rate_limited')) accessPanel.open = true;
 		developerLoading = false;
 		developerLoadFailed = false;
-		setDeveloperStatus('');
 		renderDeveloperTargets();
 	};
 
@@ -1655,31 +1392,26 @@
 		}
 		if (selectedSourceType !== 'pr' || searchedPullRequestNumber() !== number) return;
 		if (!['open', 'closed', 'merged', 'not_found'].includes(status)) {
-			prLookupFailure = { number, status };
+			prLookupFailure = { number, status: ['rate_limited', 'connection'].includes(status) ? status : 'api_error' };
 		}
-		// Enter should pick the pull request that was typed, not a partial
-		// match that held the highlight while the lookup ran.
-		if (status === 'open' && data.pr) byId('source-target').dataset.activeValue = number;
-		renderDeveloperTargets(false);
+		// The pull request that was typed, not a partial match.
+		if (status === 'open' && data.pr) selectedTarget = number;
+		renderDeveloperTargets();
 	};
 
-	window.onDeveloperLoadFailed = (data) => {
+	window.onDeveloperLoadFailed = () => {
 		developerLoading = false;
 		developerLoadFailed = true;
-		if (!developerData) setDropdownLabel('source-target', 'Could not load sources');
-		setDeveloperStatus(`Could not load developer options: ${data.message}`);
+		renderDeveloperTargets();
 	};
 
 	window.onUpdateLoadFailed = (data) => {
-		setOperationStatus(`Could not check for updates: ${data.message}`);
-		// Nothing else will resolve a line still showing the spinner.
-		['latest-release-label', 'branch-status'].forEach((id) => {
-			const line = byId(id);
-			if (!line.classList.contains('checking')) return;
-			line.classList.remove(...STATUS_TONES);
-			line.classList.add('error');
-			line.textContent = 'Could not check for updates';
-		});
+		updateLoadFailed = data.message || 'Please try again later.';
+		if (updateData) endWork({ text: 'Could not check for updates.', detail: updateLoadFailed });
+		else {
+			setText('installed-version', 'Installed: Unknown');
+			switchReleaseView(selectedReleaseView || 'stable', guessedReleaseView || !selectedReleaseView);
+		}
 	};
 
 	window.onUpdateCodeError = (data) => {
@@ -1689,281 +1421,334 @@
 	window.onUpdateOperation = (data) => {
 		if (data.busy) busyOperations.add(data.kind);
 		else busyOperations.delete(data.kind);
-		if (data.busy && data.kind === 'load') setOperationStatus('Checking for updates');
 		if (data.busy && data.kind === 'developer') {
 			developerLoading = true;
 			developerLoadFailed = false;
-			setDeveloperStatus('Loading developer options');
 		}
-		if (!data.busy && data.kind === 'developer' && !developerData && !developerLoadFailed) {
-			developerLoading = false;
-			setDeveloperStatus('');
-		}
-		if (data.busy && data.kind === 'sprites-check') beginSpriteCheck();
-		if (data.busy && data.kind === 'sprites-install') {
-			setSpriteResult('');
-			byId('sprites-progress').classList.remove('hidden');
-			setSpriteProgress(0, 'Updating sprites');
-		}
-		if (!data.busy && data.kind === 'load' && !currentBusy()) setOperationStatus('', false);
+		if (!data.busy && data.kind === 'developer' && !developerData) developerLoading = false;
+		if (data.busy && data.kind === 'sprites-check') showWork({ text: 'Checking for sprite updates', percent: 0 });
+		if (data.busy && data.kind === 'sprites-install') showWork({ text: 'Updating sprites', percent: 0 });
 		updateButtonStates();
+		renderStatus();
 	};
 
 	window.onUpdateInstallStarted = (data) => {
-		setOperationStatus('', false);
-		setActiveProgressMessage(
-			data.label ? `Downloading ${data.label}` : 'Preparing update',
-		);
-		setOperationProgress(0, true, !updateData || !updateData.git_clone);
+		showWork({
+			text: data.label ? `Downloading ${data.label}` : 'Preparing update',
+			percent: updateData?.git_clone ? 0 : null,
+		});
 	};
 
-	window.onUpdateProgress = (data) => setOperationProgress(data.percent, true);
-	window.onUpdateStatus = (data) => {
-		setOperationStatus('', false);
-		setActiveProgressMessage(data.message);
-	};
+	window.onUpdateProgress = (data) => showWork({ percent: data.percent });
+	window.onUpdateStatus = (data) => showWork({ text: data.message });
 	window.onSpritesCheckProgress = (data) => {
-		setSpriteProgress(data.percent, data.message || 'Checking for sprite updates');
+		showWork({ text: data.message || 'Checking for sprite updates', percent: data.percent });
 	};
 
 	window.onUpdateFinished = (data) => {
-		const progressMessage = data.success
-			? `Update complete. ${(data.status || data.message || '')
-				.replace(/^Update complete[.!]?\s*/i, '')}`.trim()
-			: (data.message || 'Update failed.');
-		setActiveProgressMessage(
-			progressMessage,
-			data.success ? 'complete' : 'failure',
-		);
-		setOperationStatus('', false);
-		setOperationProgress(data.success ? 100 : 0, true);
 		if (data.success) {
-			showModal(
-				'Update complete',
-				'Restart Anki to use the new version.',
-				'Close',
-				null,
-				{ showCancel: false },
-			);
-		} else {
-			showModal('Update failed', data.message || 'The update failed.', 'Close', null, { showCancel: false });
+			restartNeeded = true;
+			const detail = (data.status || data.message || '').replace(/^Update complete[.!]?\s*/i, '');
+			endWork({ text: 'Update complete.', detail: detail || 'Restart Anki to use the new version.' });
+			showModal('Update complete', 'Restart Anki to use the new version.', 'Close', null, { showCancel: false });
+			return;
 		}
+		const message = data.message || 'The update failed.';
+		endWork({ text: message, failed: true });
+		showModal('Update failed', message, 'Close', null, { showCancel: false });
 	};
 
 	window.onSpritesChecked = (result) => {
-		if (result.rate_limited) accessPanel.open = true;
-		byId('sprites-install-btn').classList.add('hidden');
+		work = null;
 		spriteUpdateAvailable = result.status === 'update_available';
 		spriteCheckUpToDate = result.status === 'up_to_date';
-		const count = (paths) => (Array.isArray(paths) ? paths.length : 0);
-		if (result.status === 'up_to_date') {
-			setSpriteResult('Sprites are up to date', 'success');
-		} else if (result.status === 'error') {
-			setSpriteResult(
-				result.rate_limited
-					? RATE_LIMIT_MESSAGE
-					: `Error checking updates: ${result.error}`,
-				result.rate_limited ? 'rate-limit' : 'error',
-			);
+		newestSpriteDate = result.remote_date || newestSpriteDate;
+		if (spriteCheckUpToDate) setSpriteResult('Up to date', {});
+		else if (result.status === 'error') {
+			setSpriteResult('Could not check', null, result.rate_limited ? 'rate_limited' : `Could not check for sprites.\n${result.error}`);
 		} else if (spriteUpdateAvailable) {
-			setSpriteResult('Sprite update available', 'warning', {
-				added: count(result.added),
-				modified: count(result.modified),
-				deleted: count(result.deleted),
-			});
-			byId('sprites-install-btn').classList.remove('hidden');
+			const count = ['added', 'modified', 'deleted'].reduce((sum, key) => sum + (result[key]?.length || 0), 0);
+			setSpriteResult(`${requestCount(count)} sprite${count === 1 ? '' : 's'} to update`, result);
 		}
-		updateButtonStates();
 	};
 
 	window.onSpritesCheckFailed = (data) => {
-		const rateLimited = data.rate_limited;
-		setSpriteResult(
-			rateLimited
-				? RATE_LIMIT_MESSAGE
-				: `Error checking sprite updates: ${data.message}`,
-			rateLimited ? 'rate-limit' : 'error',
-		);
-		spriteCheckUpToDate = false;
+		window.onSpritesChecked({ status: 'error', rate_limited: data.rate_limited, error: data.message });
 	};
 
-	window.onSpriteProgress = (data) => {
-		setSpriteProgress(data.percent);
-	};
-
-	window.onSpriteStatus = (data) => {
-		setSpriteProgress(
-			Number(byId('sprites-progress').querySelector('progress').value),
-			data.message,
-		);
-	};
+	window.onSpriteProgress = (data) => showWork({ percent: data.percent });
+	window.onSpriteStatus = (data) => showWork({ text: data.message });
 
 	window.onSpritesFinished = (data) => {
-		spriteUpdateAvailable = false;
-		byId('sprites-install-btn').classList.add('hidden');
-		const message = data.success
-			? `Update complete. ${data.message}`
-			: `Update failed: ${data.message}`;
-		setSpriteProgress(data.success ? 100 : Number(
-			byId('sprites-progress').querySelector('progress').value,
-		), message, data.success ? 'complete' : 'failure');
+		// After a failure the same files can be tried again.
+		spriteUpdateAvailable = !data.success && spriteUpdateAvailable;
+		if (data.success) {
+			if (updateData) updateData.sprites_updated_at = Date.now() / 1000;
+			setSpriteResult('Sprites updated');
+			endWork({ text: 'Update complete.', detail: data.message });
+		} else endWork({ text: `Update failed. ${data.message}`, failed: true });
+		updateButtonStates();
 	};
 
 	window.refreshUpdateManager = () => {
 		if (bridge) bridge.loadData();
 	};
 
+	// ---- Keyboard: sections on the left, tabs above, list, then its details ----
+
+	function focusOn(element) {
+		if (!element || element.disabled || !isShown(element)) return false;
+		element.focus({ preventScroll: true });
+		element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		return true;
+	}
+
+	const shown = (selector, root = document) => [...root.querySelectorAll(selector)]
+		.filter((element) => !element.disabled && isShown(element));
+	const openShelf = () => shown('.shelf')[0];
+	const listItems = () => shown('.shelf-list :is(button, a)', openShelf());
+	const pagerButtons = () => shown('.pager button', openShelf());
+	const detailControls = () => shown(':is(.shelf-detail, .token-editor) :is(button, a)', openShelf());
+	const searchField = () => shown('.search-field input', openShelf())[0];
+
+	// A pressed button is disabled while its work runs, and may be gone after it.
+	// The cursor then goes back to it, or to what is there instead.
+	let lastFocused = null;
+	document.addEventListener('pointerdown', () => { lastFocused = null; }, true);
+	document.addEventListener('focusin', (event) => { lastFocused = event.target; });
+
+	function keepFocus() {
+		const active = document.activeElement;
+		if (!lastFocused || modalSession || currentBusy()) return;
+		if (active !== document.body && !active.disabled && isShown(active)) return;
+		if (!focusOn(lastFocused)) focusDetail() || focusList() || focusSection();
+	}
+
+	// In a narrow window a dropdown stands in for the sections.
+	function focusSection() {
+		return focusOn(document.querySelector('.update-tab-link[aria-current="true"]')) || focusOn(byId('section-select'));
+	}
+
+	const headerControls = () => shown('.top-bar :is(select, button)');
+
+	function focusHeader() {
+		return focusOn(headerControls()[0]);
+	}
+
+	function stepSection() {
+		const select = byId('section-select');
+		select.selectedIndex = (select.selectedIndex + 1) % select.length;
+		switchTab(select.value);
+		focusOn(select);
+	}
+
+	function focusTab() {
+		return focusOn(shown('.px-tab[aria-current="true"]')[0]);
+	}
+
+	// Where the cursor enters the left side: the chosen entry, else the first.
+	function listEntry() {
+		const items = listItems();
+		return items.find((item) => item.getAttribute('aria-selected') === 'true') || items[0] ||
+			shown('#sprites-counts[tabindex], #github-token')[0];
+	}
+
+	function focusList() {
+		return focusOn(listEntry()) || focusDetail();
+	}
+
+	// The one main action, or the first control if there is none.
+	function focusDetail() {
+		const controls = detailControls();
+		return focusOn(controls.find((button) => button.matches('.primary')) || controls[0]);
+	}
+
+	// Returns true if the key moved the cursor.
+	function onArrowKey(key, target) {
+		const offset = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[key];
+		const jump = { Home: 0, End: -1 }[key];
+		if (!offset && jump === undefined) return false;
+		const vertical = !['ArrowLeft', 'ArrowRight'].includes(key);
+		const step = (group) => group[jump === undefined ? group.indexOf(target) + offset : (jump + group.length) % group.length];
+
+		const side = shown('.sidebar :is(.update-tab-link, #channel-select, #git-pull-btn, .px-switch)');
+		if (side.includes(target)) {
+			if (vertical) {
+				const next = step(side) || side[offset > 0 ? 0 : side.length - 1];
+				focusOn(next);
+				if (next.dataset.tab) switchTab(next.dataset.tab);
+			} else if (target.matches('select')) stepChannel(offset);
+			// A switch moves with the key: left is off, right is on.
+			else if (target.matches('.px-switch')) {
+				if (isOn(target) !== offset > 0) target.click();
+			} else return offset > 0 && (focusTab() || focusList());
+			return true;
+		}
+		const header = headerControls();
+		if (header.includes(target)) {
+			if (key === 'ArrowUp') return focusOn(byId('notify-toggle')) || true;
+			if (key === 'ArrowDown') return focusTab() || focusList();
+			return focusOn(step(header)) || (offset < 0 && focusSection()) || true;
+		}
+		if (target.matches('#notify-toggle')) {
+			if (key !== 'ArrowDown') return true;
+			return focusOn(shown('#notifications.open :is(select, #git-pull-btn, .px-switch)')[0]) || focusHeader();
+		}
+		if (target.matches('.px-tab')) {
+			if (key === 'ArrowUp') return focusHeader() || true;
+			if (key === 'ArrowDown') return focusList();
+			const next = step(shown('.px-tab'));
+			if (next) next.click();
+			return next ? focusOn(next) : offset < 0 && focusSection();
+		}
+		if (target.matches('input')) {
+			if (!vertical || !offset) return false;
+			return offset < 0 ? focusTab() || focusHeader() || true : target === tokenInput ? focusDetail() : focusList();
+		}
+		const items = listItems();
+		if (items.includes(target)) {
+			if (!vertical) return offset > 0 ? focusDetail() : focusSection();
+			const next = step(items);
+			if (next) {
+				focusOn(next);
+				if (next.matches('[role="option"]')) next.click();
+				return true;
+			}
+			// Past the ends: up to the search or the tabs, down to the pages or the details.
+			return offset > 0 ? focusOn(pagerButtons().at(-1)) || focusDetail() || true
+				: focusOn(searchField()) || focusTab() || focusHeader() || true;
+		}
+		const pages = pagerButtons();
+		if (pages.includes(target)) {
+			if (key === 'ArrowUp') return focusOn(items.at(-1));
+			return (!vertical && focusOn(step(pages))) || (offset > 0 ? focusDetail() : focusSection()) || true;
+		}
+		if (target.matches('#sprites-counts')) {
+			if (!vertical) return offset > 0 ? focusDetail() : focusSection();
+			return offset < 0 && !target.scrollTop && focusHeader();
+		}
+		const controls = detailControls();
+		if (controls.includes(target)) {
+			const entry = listEntry();
+			if (key === 'ArrowLeft') return focusOn(entry) || focusSection();
+			const next = step(controls);
+			if (next || key !== 'ArrowUp') return focusOn(next) || true;
+			const stacked = entry?.getBoundingClientRect().bottom <= target.getBoundingClientRect().top;
+			return (stacked && focusOn(entry)) || focusTab() || focusHeader() || true;
+		}
+		return target === document.body && vertical && focusList();
+	}
+
+	document.addEventListener('keydown', (event) => {
+		if (event.defaultPrevented || event.isComposing || modalSession ||
+			event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
+			!byId('nav-menu').classList.contains('hidden')) return;
+		const target = document.activeElement;
+		const { key } = event;
+		const field = searchField();
+		if (key === 'Escape' && byId('notifications').classList.contains('open')) {
+			openNotifications(false);
+			byId('notify-toggle').focus();
+		} else if (key === 'Escape' && target === field && field.value) {
+			field.value = '';
+			field.dispatchEvent(new Event('input'));
+		} else if (key === '/' && field && !target.matches('input')) {
+			focusOn(field);
+			field.select();
+		} else if ((key === 'Enter' || key === ' ') && target.matches('#channel-select')) {
+			stepChannel(1);
+		} else if ((key === 'Enter' || key === ' ') && target.matches('#section-select')) {
+			stepSection();
+		} else if ((key === 'Enter' || key === ' ') && target.matches('[role="option"]')) {
+			// The arrows have chosen it already, so this goes on to Install.
+			focusDetail();
+		} else if (key === ' ' && target.matches('a')) {
+			target.click();
+		} else if (!onArrowKey(key, target)) return;
+		event.preventDefault();
+	});
+
+	// ---- Controls ----
+
 	document.querySelectorAll('.update-tab-link').forEach((button) => {
 		button.addEventListener('click', () => switchTab(button.dataset.tab));
 	});
+	byId('section-select').addEventListener('change', (event) => switchTab(event.target.value));
 	byId('developer-warning-info').addEventListener('click', () => {
 		showDeveloperWarningIfNeeded(true);
 	});
-	byId('developer-subtabs').querySelectorAll('[data-developer-view]').forEach((button) => {
+	document.querySelectorAll('[data-developer-view]').forEach((button) => {
 		button.addEventListener('click', () => switchDeveloperView(button.dataset.developerView));
 	});
-	byId('release-subtabs').querySelectorAll('[data-release-view]').forEach((button) => {
+	document.querySelectorAll('[data-release-view]').forEach((button) => {
 		button.addEventListener('click', () => switchReleaseView(button.dataset.releaseView));
 	});
-	wireTabKeys(document.querySelector('.sidebar-nav'), '.update-tab-link', 'ArrowUp', 'ArrowDown');
-	wireTabKeys(byId('release-subtabs'), '.branch-subtab', 'ArrowLeft', 'ArrowRight');
-	wireTabKeys(byId('developer-subtabs'), '.branch-subtab', 'ArrowLeft', 'ArrowRight');
-	// Initial state, before any switch function has run.
-	document.querySelectorAll('.update-tab-link').forEach((button) => {
-		markSidebarTab(button, button.classList.contains('active'));
+	byId('release-search').addEventListener('input', () => {
+		releasePage = 0;
+		renderReleaseOptions();
 	});
-	document.querySelectorAll('.branch-subtab').forEach((button) => {
-		markSubtab(button, button.classList.contains('active'));
-	});
-
-	document.querySelectorAll('.custom-select').forEach((dropdown) => wireDropdown(dropdown));
-	document.addEventListener('click', () => closeDropdowns());
-	document.addEventListener('keydown', (event) => {
-		if (event.key === 'Escape') closeDropdowns();
-	});
-	renderSourceTypes();
-	// Typing starts a new search, so its first match is highlighted rather
-	// than the option kept from before; paging and reloads still keep it.
-	byId('release-select').querySelector('.custom-select-search')
-		.addEventListener('input', () => {
-			releasePage = 0;
-			byId('release-select').dataset.activeValue = '';
-			renderReleaseOptions();
-		});
 	byId('pr-search').addEventListener('input', () => {
 		sourcePage = 0;
-		byId('source-target').dataset.activeValue = '';
 		// A new search retries a lookup that failed (rate limit, offline).
 		prLookupFailure = null;
-		renderDeveloperTargets(false);
+		renderDeveloperTargets();
 		schedulePullRequestLookup();
 	});
-	byId('pr-page-prev').addEventListener('click', () => {
-		if (sourcePage > 0) {
-			sourcePage -= 1;
-			renderDeveloperTargets(false);
-		}
-	});
-	byId('pr-page-next').addEventListener('click', () => {
-		if (!byId('pr-page-next').disabled) {
-			sourcePage += 1;
-			renderDeveloperTargets(false);
-		}
-	});
-	byId('release-page-prev').addEventListener('click', () => {
-		if (releasePage > 0) {
-			releasePage -= 1;
+	for (const [id, offset] of [['page-prev', -1], ['page-next', 1]]) {
+		byId(`release-${id}`).addEventListener('click', () => {
+			releasePage += offset;
 			renderReleaseOptions();
-		}
-	});
-	byId('release-page-next').addEventListener('click', () => {
-		if (!byId('release-page-next').disabled) {
-			releasePage += 1;
-			renderReleaseOptions();
-		}
-	});
-	window.addEventListener('resize', syncDropdownScrollSpace);
+			byId('release-select').scrollTop = 0;
+			if (byId(`release-${id}`).disabled) focusList();
+		});
+		byId(`pr-${id}`).addEventListener('click', () => {
+			sourcePage += offset;
+			renderDeveloperTargets();
+			byId('source-target').scrollTop = 0;
+			if (byId(`pr-${id}`).disabled) focusList();
+		});
+	}
 	byId('github-link').addEventListener('click', () => {
 		if (bridge) {
 			bridge.openGitHub((opened) => {
-				if (!opened) showToast('Could not open Ankimon on GitHub.', true);
+				if (!opened) showToast('Could not open Ankimon on GitHub.');
 			});
 		}
 	});
-
-	byId('channel-switch').addEventListener('click', () => {
-		const target = viewingChannel();
-		if (!bridge || !updateData || channelSaving || currentBusy() || target === updateData.channel) return;
-		channelSaving = true;
-		updateButtonStates();
-		bridge.setChannel(target, (saved) => {
-			channelSaving = false;
-			if (saved) {
-				const returnFocus = document.activeElement === byId('channel-switch');
-				updateData.channel = target;
-				renderChannel();
-				if (returnFocus) byId('release-subtabs').querySelector('.active').focus({ preventScroll: true });
-			} else {
-				showToast('Could not save the update channel. Try again.', true);
-			}
-			updateButtonStates();
-		});
+	byId('channel-select').addEventListener('change', (event) => setChannel(event.target.value));
+	byId('channel-previous').addEventListener('click', () => stepChannel(-1));
+	byId('channel-next').addEventListener('click', () => stepChannel(1));
+	// A click anywhere on a row works its switch. A label does so by itself.
+	document.addEventListener('click', (event) => {
+		if (!event.target.closest('button, label')) event.target.closest('.px-row')?.querySelector('.px-switch').click();
 	});
-
-	byId('branch-snooze').addEventListener('change', (event) => {
-		if (bridge) {
-			bridge.setBranchSnooze(event.target.checked, (saved) => {
-				if (!saved) showToast('Could not save update snooze setting.', true);
-			});
-		}
+	byId('channel-stepper').addEventListener('click', (event) => {
+		if (event.target === event.currentTarget && !byId('channel-select').disabled) stepChannel(1);
 	});
-
-	byId('sprites-snooze').addEventListener('change', (event) => {
-		if (bridge) {
-			bridge.setSpriteSnooze(event.target.checked, (saved) => {
-				if (!saved) showToast('Could not save sprite snooze setting.', true);
-			});
-		}
-	});
-
 	byId('branch-update-btn').addEventListener('click', installActiveBranch);
-	byId('git-pull-btn').addEventListener('click', () => install('current', 'current', 'git'));
+	byId('git-pull-btn').addEventListener('click', () => install('current', 'current'));
 	byId('release-notes').addEventListener('click', () => {
-		if (latestRelease) openGitHubTarget(sourceUrl('release', latestRelease.name), 'Could not open the release notes.');
-	});
-	byId('latest-release-btn').addEventListener('click', () => {
-		if (latestRelease) install('release', latestRelease.name, 'release');
+		openGitHubTarget(sourceUrl('release', selectedRelease), 'Could not open the release notes.');
 	});
 	byId('release-install-btn').addEventListener('click', () => {
 		if (channelReleases().some((release) => release.name === selectedRelease)) {
-			install('release', selectedRelease, 'release');
+			install('release', selectedRelease);
 		}
 	});
-
 	byId('developer-install-btn').addEventListener('click', () => {
-		const source = selectedSourceType;
-		const value = selectedTarget;
-		if (!value || !developerData) return;
-		const entry = source === 'pr'
-			? pullRequestEntries().find((pr) => String(pr.number) === value)
-			: source === 'branch'
-				? (developerData.branches || []).find((branch) => branch.name === value)
-				: (developerData.tags || []).find((tag) => tag.name === value);
-		if (entry) install(source, value, 'developer-source', entry.title);
+		const entry = developerData && sourceEntries().find((item) => item.value === selectedTarget);
+		if (entry) install(selectedSourceType, entry.value, entry.title);
 	});
-
 	byId('sprites-check-btn').addEventListener('click', () => {
 		if (!bridge || spriteCheckUpToDate) return;
 		spriteUpdateAvailable = false;
-		byId('sprites-install-btn').classList.add('hidden');
-		beginSpriteCheck();
+		setSpriteResult('Not checked yet');
 		bridge.checkSprites();
 	});
-
 	byId('sprites-install-btn').addEventListener('click', () => {
 		if (!bridge) return;
 		bridge.installSprites((result) => {
-			if (result && result.success === false) showToast(result.message, true);
+			if (result && result.success === false) endWork({ text: 'Update could not be started.', detail: result.message, failed: true });
 		});
 	});
 

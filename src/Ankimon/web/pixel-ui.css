@@ -132,7 +132,7 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
+.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key, .px-progress,
 .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
@@ -176,6 +176,19 @@
     background: var(--disabled, #131922);
     color: var(--text-disabled, #8c9bad);
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
+}
+
+/* Link. Add `out` if it opens the browser: a pixel arrow says so. */
+.px-link { color: var(--value); text-align: left; text-decoration: none; cursor: pointer; }
+.px-link:hover { color: var(--value-hover, #b6daff); text-decoration: underline; }
+.px-link.out::after {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-left: 7px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h4v1h-4zM3 1h2v1h-2zM2 2h1v1h-1zM4 2h1v1h-1zM1 3h1v1h-1zM4 3h1v1h-1zM0 4h1v1h-1z'/%3E%3C/svg%3E") center/100% no-repeat;
 }
 
 /* Badge: a short cost such as "Half XP" beside a name */
@@ -360,3 +373,24 @@
 }
 .px-dialogue img { width: 43px; height: 43px; flex-shrink: 0; object-fit: contain; }
 .px-dialogue p + p:not(:empty) { margin-top: 3px; font-size: 0.94rem; font-weight: 400; color: var(--text-detail, #afc4dc); }
+
+/* Progress of a download or check. Use a <progress> element. Leave out `value`
+   while the length is unknown, and add `failed` if the work stopped. */
+.px-progress {
+    display: block;
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    padding: 4px;
+    background: var(--bg-darker);
+    box-shadow: inset 0 0 0 2px var(--line);
+}
+.px-progress::-webkit-progress-bar { background: none; }
+.px-progress::-webkit-progress-value { background: var(--accent-blue); }
+.px-progress.failed::-webkit-progress-value { background: var(--danger); }
+.px-progress:indeterminate {
+    background: linear-gradient(var(--accent-blue) 0 0) 0 50%/25% 8px no-repeat content-box, var(--bg-darker);
+    animation: px-progress 1.2s steps(8) infinite alternate;
+}
+@keyframes px-progress { to { background-position: 100% 50%, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .px-progress:indeterminate { animation: none; background-size: 100% 8px, auto; } }

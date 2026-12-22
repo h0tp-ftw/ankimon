@@ -408,6 +408,7 @@ class UpdateManagerBridge(QObject):
                 Path(user_path_sprites).parent / "sprites_update_state.json"
             )
             sprite_snoozed = False
+            sprites_updated_at = None
             if sprite_state_path.exists():
                 try:
                     sprite_state = json.loads(
@@ -418,6 +419,9 @@ class UpdateManagerBridge(QObject):
                         isinstance(snooze_until, (int, float))
                         and time.time() < snooze_until
                     )
+                    updated_at = sprite_state.get("updated_at")
+                    if isinstance(updated_at, (int, float)):
+                        sprites_updated_at = updated_at
                 except Exception:
                     pass
 
@@ -467,6 +471,7 @@ class UpdateManagerBridge(QObject):
                 "main_commit_date": main_commit_date,
                 "installed_at": installed_at,
                 "sprite_snoozed": sprite_snoozed,
+                "sprites_updated_at": sprites_updated_at,
             }
 
         def done(data):

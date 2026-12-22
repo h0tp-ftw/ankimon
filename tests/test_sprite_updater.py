@@ -184,7 +184,10 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
     sha_b_new = hashlib.sha1(b"blob 13\0new_content_b").hexdigest()
     sha_d = hashlib.sha1(b"blob 9\0content_d").hexdigest()
 
-    mock_commits_api = {"sha": "new_remote_sha"}
+    mock_commits_api = {
+        "sha": "new_remote_sha",
+        "commit": {"committer": {"date": "2026-12-20T22:34:40Z"}},
+    }
     current_tree = {
         "tree": [
             {"path": "a.png", "type": "blob", "sha": sha_a},
@@ -224,6 +227,7 @@ def test_sprite_diff_logic(tmp_path, monkeypatch):
 
     assert result["status"] == "update_available"
     assert result["remote_sha"] == "new_remote_sha"
+    assert result["remote_date"] == "2026-12-20T22:34:40Z"
     assert result["added"] == ["d.png"]
     assert result["modified"] == ["b.png"]
     assert result["deleted"] == ["c.png"]
