@@ -25,6 +25,30 @@ Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
 
+## Title menu
+
+A click on the title in the top left of every web screen opens the menu of
+places. Pointing at it does not, and neither do the arrow keys. It is one shared
+control: `nav-switcher.js` holds the list and builds the menu, and
+`nav-switcher.css` lays it out with pixel UI parts. The places sit two across
+under the title, in the same stepped frame as the dialogue box, over the dimmed
+page. Left and right visit every place, and up and down stay in the column. A
+page only holds the title:
+
+```html
+<div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+```
+
+To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
+`shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
+as part of Mobile & Web Reviews.
+
+![The menu open on Settings](screenshots/menu-selector/open.png)
+
+A page can ask before the player leaves by setting `window.navBeforeLeave`, as
+Settings does for unsaved edits. `python -m harness.checks.probe_real_menu_selector`
+checks the menu on every screen in a real browser.
+
 ## Settings
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
@@ -161,5 +185,6 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
+| Title menu | [Every screen](screenshots/menu-selector/all-screens.png) · [Closed](screenshots/menu-selector/closed.png) · [Narrow window](screenshots/menu-selector/narrow.png) · [Light mode](screenshots/menu-selector/light.png) · [Sprites hidden](screenshots/menu-selector/no-sprites.png) |
 | Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
 | Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

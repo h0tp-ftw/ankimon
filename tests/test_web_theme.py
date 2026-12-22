@@ -116,7 +116,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith(("settings.", "ankidex.")):
+        if path.name.startswith(("settings.", "ankidex.", "nav-switcher.")):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -198,6 +198,7 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
-    # The cursor and a switch that is off are shapes, not text.
-    for name in ("cursor", "switch-off"):
+    assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current-from"]) >= 4.5
+    # The cursor, the alert and a switch that is off are shapes, not text.
+    for name in ("cursor", "reward", "switch-off"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

@@ -23,14 +23,7 @@ input { user-select: text; -webkit-user-select: text; }
     border-color: var(--line-soft, #26303b);
 }
 
-.sidebar-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    min-height: var(--heading-height);
-    padding: 0;
-}
-
+.sidebar .sidebar-header { padding: 0; }
 #group-jumps { padding: 5px 0; scrollbar-width: thin; }
 .group-jump { margin-bottom: 3px; }
 
@@ -533,7 +526,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 .setting-input[type="password"]::placeholder {
     letter-spacing: 0px;
-    font-family: Outfit, sans-serif;
+    font-family: "Pixel UI", sans-serif;
 }
 
 @media (max-height: 755px) {

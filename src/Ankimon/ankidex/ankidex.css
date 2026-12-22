@@ -34,12 +34,7 @@ input { user-select: text; -webkit-user-select: text; }
     border-right: 1px solid var(--line-soft, #26303b);
 }
 
-.sidebar-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    min-height: var(--heading-height);
-}
+.sidebar .sidebar-header { padding: 0; }
 
 .sidebar-nav {
     flex: 1;
