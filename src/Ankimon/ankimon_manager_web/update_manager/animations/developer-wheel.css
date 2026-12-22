@@ -1,0 +1,5 @@
+/* Developer: a running wheel in the arrow's place. The script paints all of it on one
+   canvas, two pixels of the page to a cell, from the arrow to the edge of the window. */
+.run-wheel { position: absolute; image-rendering: pixelated; pointer-events: none; }
+/* Only while the wheel or its runner is where the arrow belongs. */
+.pair:has(> .run-wheel.turning) > .pair-arrow { visibility: hidden; animation: none; }

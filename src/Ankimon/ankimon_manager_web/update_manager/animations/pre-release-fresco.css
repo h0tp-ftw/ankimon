@@ -1,0 +1,58 @@
+/* Pre-release: the old master hangs over the icon of the dialogue box, under the panels. A pixel of
+   it is a pixel of the page. For the ending, the same scene is as large as the window. */
+.fresco-stage { --gap: 16px; position: absolute; top: calc(100% + var(--gap)); left: 3px; width: 76px; height: 90px; overflow: hidden; pointer-events: none; }
+.fresco-stage.moved { inset: auto 12px calc(-1 * var(--gap)) auto; }
+.pair:has(> .fresco-stage:not(.moved)) ~ #update-dialogue > img { visibility: hidden; }
+.fresco-stage *, .fresco-wall { position: absolute; image-rendering: pixelated; }
+.fresco-crew { left: var(--x); }
+.fresco-climber { top: var(--y); }
+.fresco-smeargle { width: 24px; height: 34px; scale: var(--side) 1; }
+.fresco-arm { margin-top: var(--reach); }
+.fresco-dot, .fresco-grip, .fresco-front, .fresco-happy, .fresco-linen, .fresco-heap { visibility: hidden; }
+.fresco-stage:not([data-phase="installing"], [data-phase="waiting"], [data-phase="falling"]) > .fresco-crew { display: none; }
+.moved:is([data-phase="idle"], [data-phase="same"], [data-phase="checking"]) { display: none; }
+
+/* Smeargle climbs in, dabs away, and rolls along with its ladder. */
+[data-phase="installing"] :is(.fresco-crew, .fresco-climber) { transition: left 0.24s steps(4), top 0.24s steps(4); }
+[data-phase="installing"] .fresco-crew { animation: fresco-enter 0.5s steps(6); }
+[data-phase="installing"] .fresco-arm { animation: fresco-dab 0.9s step-end infinite; }
+@keyframes fresco-enter { 0% { translate: 0 60px; } }
+@keyframes fresco-dab { 25% { translate: 1px -1px; } 50% { translate: 1px 1px; } 75% { translate: 0 2px; } }
+
+/* The show: grow, step aside, silence, one more dot, very pleased with that, gone. */
+.fresco-show { position: fixed; z-index: 1400; inset: 0; overflow: hidden; pointer-events: none; }
+.fresco-show * { animation: var(--show) 3.4s step-end both; }
+.fresco-show > * { scale: var(--scale); transform-origin: 0 0; }
+.fresco-show > .fresco-stage { inset: 0 auto auto 0; height: 130px; overflow: visible; }
+@keyframes fresco-show-wall { 0% { opacity: 0; animation-timing-function: steps(3); } 14% { opacity: 1; } 90% { opacity: 1; animation-timing-function: steps(3); } 100% { opacity: 0; } }
+@keyframes fresco-show-stage {
+	0%, 100% { translate: var(--from); scale: 1; clip-path: inset(0 0 40px); animation-timing-function: var(--steps); }
+	14%, 88% { translate: var(--to); scale: var(--scale); clip-path: inset(-20px -60px 0); animation-timing-function: var(--steps); }
+}
+@keyframes fresco-show-crew { 0%, 20% { left: var(--x); animation-timing-function: steps(8); } 32%, 58%, 76%, 100% { left: var(--aside-x); animation-timing-function: steps(5); } 64%, 70% { left: 47px; animation-timing-function: steps(5); } }
+@keyframes fresco-show-climber { 0%, 20% { top: var(--y); animation-timing-function: steps(8); } 32%, 58%, 76%, 100% { top: var(--aside-y); animation-timing-function: steps(5); } 64%, 70% { top: 40px; animation-timing-function: steps(5); } }
+@keyframes fresco-show-ladder { 0%, 20% { translate: 0; animation-timing-function: steps(8); } 32%, 58%, 76%, 100% { translate: 0 var(--sink); animation-timing-function: steps(5); } 64%, 70% { translate: 0; animation-timing-function: steps(5); } }
+@keyframes fresco-show-arm { 20%, 100% { margin-top: -7px; } }
+@keyframes fresco-show-smeargle { 33%, 74% { scale: 1 1; } 57% { scale: -1 1; } 78%, 84% { translate: 0 -2px; } 81%, 87% { translate: 0; } }
+@keyframes fresco-show-front { 33% { visibility: visible; } 57%, 100% { visibility: hidden; } }
+@keyframes fresco-show-happy { 74%, 100% { visibility: visible; } }
+@keyframes fresco-show-dot { 67%, 100% { visibility: visible; } }
+
+/* It failed: the ladder goes, Smeargle holds on, and a dust sheet covers and uncovers it all. */
+[data-phase="falling"] * { animation: var(--fall) 2.8s step-end both; }
+[data-phase="falling"] .fresco-arm { display: none; }
+[data-phase="falling"] .fresco-grip { visibility: inherit; }
+@keyframes fresco-fall-ladder { 0% { animation-timing-function: steps(6); } 18%, 100% { translate: -30px 70px; } }
+@keyframes fresco-fall-climber { 0%, 14%, 28%, 40% { top: 21px; left: -1px; } 7%, 21%, 34% { top: 21px; left: 1px; } 56%, 100% { visibility: hidden; } }
+@keyframes fresco-fall-fresh { 56%, 100% { visibility: hidden; } }
+@keyframes fresco-fall-linen {
+	0%, 44% { visibility: visible; translate: 0 -90px; animation-timing-function: steps(8); } 56%, 70% { translate: 0; } 63% { translate: 1px 0; }
+	78% { visibility: visible; translate: 0; animation-timing-function: steps(7); }
+	92%, 100% { visibility: hidden; translate: 0 84px; }
+}
+@keyframes fresco-fall-heap { 0%, 84% { visibility: visible; translate: 0 14px; animation-timing-function: steps(3); } 92%, 100% { visibility: visible; translate: 0; } }
+[data-phase="failed"] > .fresco-heap { visibility: visible; }
+
+@media (max-width: 950px) { .fresco-stage { --gap: 12px; } }
+@media (max-width: 535px) { .fresco-stage { --gap: 20px; } .pair > .fresco-stage:not(.moved) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .fresco-stage * { animation: none !important; transition: none !important; } }

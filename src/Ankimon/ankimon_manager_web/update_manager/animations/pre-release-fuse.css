@@ -1,0 +1,77 @@
+/* Electrode and the fuse around the window, while Pre-release installs. A pixel of the pictures is as
+   large as one of the arrow's. The page itself stays where it is: only copies of it fly. */
+@property --fuse-burnt { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --fuse-swept { syntax: "<number>"; inherits: true; initial-value: 0; }
+.fuse-stage, .electrode { --px: 3; pointer-events: none; }
+.fuse-stage {
+	--flash: white; --flame-1: white; --flame-2: var(--type-electric); --flame-3: var(--type-fire);
+	--smoke-1: var(--bg-card); --smoke-2: var(--line); --smoke-3: var(--line-hover); --smoke-4: var(--text-muted);
+	position: fixed;
+	z-index: 1;
+	inset: 0;
+	overflow: hidden;
+}
+:root[data-theme="light"] .fuse-stage {
+	--flame-1: var(--type-electric); --flame-2: var(--type-fire); --flame-3: var(--type-fighting);
+	--smoke-1: var(--line-hover); --smoke-2: var(--line); --smoke-3: var(--line-soft); --smoke-4: var(--bg-card);
+}
+.fuse-stage > *, .fuse-chunk, .fuse-chunk > * { position: absolute; }
+.fuse-stage canvas { image-rendering: pixelated; }
+.fuse-stage[data-act="over"] { display: none; }
+
+/* The fuse, what is left of it, and what runs along it */
+.fuse-line { inset: 0; width: 100%; height: 100%; transition: --fuse-burnt 0.45s steps(9); }
+.fuse-line > path { fill: none; stroke-width: calc(2px * var(--px)); }
+.cord { stroke: url(#fuse-cord); stroke-dasharray: var(--length) var(--length); stroke-dashoffset: calc(var(--fuse-burnt) * -1px); }
+.ash { stroke: url(#fuse-ash); stroke-dasharray: 0 calc(var(--fuse-swept) * 1px) calc((var(--fuse-burnt) - var(--fuse-swept)) * 1px) var(--length); }
+.spark { offset: var(--way) calc(var(--fuse-burnt) * 1px) 0deg; }
+.broom { visibility: hidden; offset: var(--way) calc(var(--fuse-swept) * 1px); }
+:is(.spark, .broom) > * { scale: var(--px); }
+.star { animation: fuse-star 0.7s steps(1) infinite; }
+.crumb { fill: var(--flame-2); animation: fuse-crumb 0.6s steps(5) infinite; }
+.crumb:nth-child(2n) { fill: var(--flame-3); animation-duration: 0.75s; }
+[data-act="lit"] .cord { animation: fuse-lay 0.6s steps(12); }
+[data-act="rush"] .fuse-line { transition-duration: 0.6s; }
+[data-act="sweep"] .fuse-line { transition: --fuse-swept 1.3s steps(24); }
+[data-act="sweep"] .broom { visibility: visible; }
+:is([data-act="out"], [data-act="sweep"]) .spark, [data-act="bang"] .fuse-line { display: none; }
+@keyframes fuse-lay { from { stroke-dasharray: 0 var(--length); } }
+@keyframes fuse-star { 50% { rotate: 45deg; } }
+@keyframes fuse-crumb { to { translate: var(--to); } }
+
+/* Electrode, in the arrow's place. The closer the spark, the harder it is to sit still. */
+.electrode { position: absolute; grid-area: 1 / 2 / 2 / 3; place-self: center; width: calc(26px * (var(--px) + var(--swell, 0))); overflow: visible; }
+.fuse-stage > .electrode { left: calc(var(--x) - 13px * (var(--px) + var(--swell, 0))); top: calc(var(--y) - 13px * (var(--px) + var(--swell, 0))); }
+.pair:has(.electrode:not([data-face="peek"])) .pair-arrow { visibility: hidden; animation: none; }
+.electrode .body { transform-origin: 13px 13px; }
+:is([data-face="soot"], [data-face="shut"]) .ball { opacity: 0.3; }
+[data-face="smirk"] .body { animation: fuse-hop 1.2s steps(1) infinite; }
+[data-face="grin"] .body { animation: fuse-hop 0.8s steps(1) infinite; }
+[data-face="laugh"] .body { animation: fuse-shake 0.5s steps(1) infinite; }
+[data-face="sad"] .grin { transform-origin: 13px 18px; scale: 1 -1; }
+.pair [data-face="sad"] .grin { animation: fuse-flip 0.3s steps(1); }
+.electrode.up { animation: fuse-up 0.36s steps(3); }
+/* Before the fuse is lit, it looks over the edge of the dialogue box. */
+.electrode[data-face="peek"] { align-self: end; translate: 0 calc(var(--gap, 16px) + 13px * var(--px)); clip-path: inset(-30px 0 calc(13px * var(--px))); }
+@keyframes fuse-hop { 50% { translate: 0 -1px; } }
+@keyframes fuse-shake { 25% { translate: 1px 0; } 75% { translate: -1px 0; } }
+@keyframes fuse-flip { from { scale: 1; } 50% { scale: 1 0.34; } }
+@keyframes fuse-up { from { translate: 0 60px; } 60% { translate: 0 -12px; } }
+
+/* The page in squares */
+.fuse-gone { opacity: 0; }
+.fuse-page { inset: 0; }
+[data-act="bang"] .fuse-page:first-child { background: var(--bg-darker); }
+.fuse-chunk { isolation: isolate; overflow: hidden; box-shadow: 4px 4px var(--line); }
+.fuse-chunk::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--line); }
+
+body:has(#update-modal:not(.hidden)) :is(.electrode, .fuse-stage) * { animation-play-state: paused; }
+@media (max-width: 950px) { .fuse-stage, .electrode { --px: 2; --gap: 12px; } }
+@media (max-width: 535px) {
+	.electrode { grid-area: 2 / 1 / 3 / 2; }
+	.electrode[data-face="peek"] { grid-area: 3 / 1 / 4 / 2; justify-self: end; margin-right: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.electrode *, .fuse-stage * { transition: none !important; animation: none !important; }
+	.crumb { visibility: hidden; }
+}

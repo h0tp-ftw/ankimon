@@ -1,0 +1,59 @@
+/* Developer: the sidebar as a lift shaft. --u is one square of the picture. */
+.sidebar { position: relative; }
+@media (max-width: 535px) { .pair .source-details { column-gap: 9px; } .pair .source-details dd { column-gap: 6px; } }  /* Room for the lift beside them */
+.lift { --side: calc(var(--u) * 3); position: absolute; z-index: 0; inset: 0; pointer-events: none; }
+.lift i { position: absolute; }
+.lift svg { display: block; width: calc(var(--u) * var(--w)); height: calc(var(--u) * var(--h)); overflow: visible; }
+.lift :is(.lift-house, .lift-car) { position: absolute; inset: 0; }
+.lift-view { position: absolute; width: 100%; overflow: hidden; }
+.strip > .lift-view { width: calc(var(--u) * 79); }  /* Just the lift, whoever waits beside it, and an elbow that sticks out */
+.pair > .lift { right: -6px; overflow: hidden; }  /* Whoever falls out of the page does not make it longer. */
+.lift-shaft, .lift-cage { position: absolute; right: var(--side); bottom: 0; width: calc(var(--u) * 50); }
+.lift-shaft {
+	--bolts: repeating-linear-gradient(var(--line) 0 var(--u), transparent 0 calc(var(--u) * 7));
+	height: 200vh;
+	background: var(--bolts) calc(var(--u) * 2) 0/var(--u) 100% no-repeat, var(--bolts) calc(100% - var(--u) * 2) 0/var(--u) 100% no-repeat, var(--bg-darker);
+}
+/* The lift: roof, floor, and a gate on either side */
+.lift-cage { height: calc(var(--u) * 26); }
+.lift-car, .lift-floor { --beam: linear-gradient(var(--light) 50%, var(--line) 0); --light: var(--type-steel); --thick: 100% calc(var(--u) * 2) no-repeat; }
+.lift-car { background: var(--beam) 0 0/var(--thick), var(--beam) 0 100%/var(--thick), repeating-linear-gradient(90deg, transparent 0 calc(var(--u) * 5), var(--bars, var(--bg-card)) 0 calc(var(--u) * 6)), var(--bg-darker); }
+.lift-rope { left: 50%; bottom: 100%; width: var(--u); height: 100vh; background: repeating-linear-gradient(var(--line-hover) 0 calc(var(--u) * 2), var(--line) 0 calc(var(--u) * 4)); }
+.lift-gate { top: calc(var(--u) * 2); left: 0; width: calc(var(--u) * 2); height: calc(var(--u) * 22); background: linear-gradient(90deg, var(--type-steel) 50%, var(--line) 0); transition: height 0.09s steps(3); }
+.lift-gate + .lift-gate { right: 0; left: auto; }
+.lift-gate.open { height: calc(var(--u) * 3); }
+.lift-lamp { right: calc(var(--u) * 5); bottom: 100%; width: calc(var(--u) * 7); height: calc(var(--u) * 3); background: var(--line); }
+.lift-inside { position: absolute; left: calc(var(--u) * 2); bottom: calc(var(--u) * 2); }
+/* The landings, with their numbers on the wall of the shaft, are there while something is on its way. */
+.lift-floor { --light: var(--line-hover); position: absolute; right: calc(var(--side) + var(--u) * 50); left: 0; background: var(--beam) 0 100%/var(--thick), var(--bg-card); }
+.lift-floor b { position: absolute; left: calc(100% + var(--u) * 8); bottom: calc(var(--u) * 6); font-size: calc(var(--u) * 13); font-weight: 800; line-height: 1; color: var(--line); }
+.lift-call { left: calc(100% + var(--u) * 2); bottom: calc(var(--u) * 10); width: calc(var(--u) * 2); height: calc(var(--u) * 2); background: var(--line); }
+.called > .lift-call { background: var(--accent-blue); }
+.lift-spot { position: absolute; left: calc(100% + var(--u) * 2); bottom: calc(var(--u) * 2); }
+:is([data-phase="idle"], [data-phase="same"], [data-phase="checking"]) :is(.lift-floor, .lift-shaft) { display: none; }
+.fresh .lift-floor { animation: lift-floor 0.24s steps(4) calc(var(--i) * 60ms) backwards; }
+@keyframes lift-floor { from { translate: -100% 0; } }
+/* Who is in it. On the landing Onix is a snake, and in the lift a bow. */
+.lift-rider { left: 0; bottom: 0; }
+.lift-inside > .lift-rider { transition: translate 0.18s steps(3); }
+.lift-inside > [data-who="parcel"] { z-index: 6; }
+.lift svg + svg, .lift :is(.up, .sick), [data-mood="up"] .lift-inside .calm:has(~ .up), [data-mood="sick"] .calm { display: none; }
+[data-mood="up"] .lift-inside .up, [data-mood="sick"] .sick { display: inline; }
+[data-mood="sick"] .lift-rider:not([data-who="stunky"]) { --face: var(--type-grass); }
+[data-who="puff"] { --type-steel: var(--type-grass); }
+/* Whoever waits shifts from foot to foot. In the lift there is only room to fidget. */
+.lift-spot svg { animation: lift-wait 1.1s steps(1) calc(var(--i) * -0.3s) infinite; }
+.lift-inside > :not([data-who="parcel"]) svg { animation: lift-fidget 1.9s steps(1) infinite; }
+.lift-inside > :nth-child(2n) svg { animation-duration: 2.7s; }
+:is([data-mood="silent"], [data-mood="sick"]) .lift-inside svg { animation: none; }
+@keyframes lift-wait { 50% { translate: 0 calc(-1 * var(--u)); } }
+@keyframes lift-fidget { 30% { translate: var(--u) 0; } 45% { translate: 0; } 80% { translate: 0 calc(-1 * var(--u)); } 90% { translate: 0; } }
+/* A hint of what is to come */
+.lift-spot > [data-who="stunky"]::after { content: ""; position: absolute; top: 0; left: calc(var(--u) * 3); width: calc(var(--u) * 7); height: calc(var(--u) * 4); animation: lift-smell 1.2s steps(3) infinite;
+	background: conic-gradient(var(--type-grass) 25%, transparent 0 50%, var(--type-grass) 0 75%, transparent 0) 0 0/calc(var(--u) * 2) calc(var(--u) * 2); mask: linear-gradient(90deg, black calc(var(--u) * 2), transparent 0 calc(var(--u) * 5), black 0); }
+@keyframes lift-smell { to { translate: 0 calc(var(--u) * -3); } }
+[data-mood="up"] .lift-car { --bars: var(--danger); }
+[data-mood="up"] .lift-lamp { background: var(--danger); animation: lift-lamp 1.4s steps(1) 6; }
+@keyframes lift-lamp { 50% { background: var(--line); } }
+body:has(#update-modal:not(.hidden)) .lift * { animation-play-state: paused; }
+.still *, .still ::after { animation: none !important; transition: none !important; }

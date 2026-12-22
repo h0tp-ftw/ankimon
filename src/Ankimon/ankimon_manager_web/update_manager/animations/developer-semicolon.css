@@ -1,0 +1,90 @@
+/* Developer: a semicolon looks for a place in the dialogue box's sentence. While it
+   does, larger letters stand in for the sentence. The semicolon is 16 by 15 pixels of
+   its own, each of them --unit wide. data-pose says how it stands and looks. */
+.app-container { transform-origin: 0 0; box-shadow: none; transition: rotate 0.15s steps(2); }
+#update-dialogue { position: relative; }
+.pair:not(:has([aria-expanded="true"])) + .semi-on { z-index: 2; }  /* It flies over the edge of the panels. */
+#update-dialogue.semi-on #update-question { color: transparent; white-space: nowrap; overflow: hidden; }
+.semi-on #update-progress { translate: 0 12px; }
+.semi-on #update-detail { text-align: right; }
+.semi-on:not(.working) #update-detail { visibility: hidden; }
+
+.semi-stage { position: absolute; inset: 0; pointer-events: none; }
+.semi-row { position: absolute; width: 0; height: 0; transform-origin: 0 0; }
+.semi-text { --rim: black; position: absolute; bottom: -0.13em; font-size: var(--size); font-weight: 500; line-height: 1; white-space: pre; color: var(--text-bright); }
+.semi-text > b { position: relative; display: inline-block; font-weight: inherit; transform-origin: 50% 87%; transition: translate 0.12s steps(3); }
+
+/* The eyes of a letter, half shut. --in is the way to the semicolon. */
+.semi-text > b::after {
+	--wide: calc(2 * var(--unit));
+	--look: calc((1 + var(--in)) * var(--unit) / 2);
+	content: "";
+	position: absolute;
+	left: calc(50% - var(--wide) - 3px);
+	bottom: 0.5em;
+	box-sizing: content-box;
+	width: calc(2 * var(--wide) + 2px);
+	height: calc(var(--wide) - 1px);
+	border: 2px solid var(--rim);
+	background: linear-gradient(90deg, transparent var(--look), black 0 calc(var(--look) + var(--unit)), transparent 0) 0 0/calc(var(--wide) + 2px) var(--unit) repeat-x,
+		linear-gradient(90deg, white var(--wide), var(--rim) 0) 0 0/calc(var(--wide) + 2px);
+	visibility: hidden;
+}
+:root[data-theme="light"] .semi-text { --rim: var(--line-hover); }  /* Black letters need another color around them. */
+.semi-text > .tall::after { bottom: 0.68em; }
+.semi-text > .looks::after, [data-pose~="sighs"] + * > .tall::after { visibility: visible; }
+
+.semi { position: absolute; bottom: 0; left: calc(-11 * var(--unit)); width: calc(16 * var(--unit)); height: calc(15 * var(--unit)); }
+.semi svg { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 69% 100%; }
+.semi-ink { fill: var(--type-psychic); }
+.semi-eyes, .semi-dots { fill: white; }
+.semi-pupils { fill: black; }
+.semi-lash { fill: black; opacity: 0.6; }
+.semi-stick { fill: var(--type-normal); }
+.semi-cloth { fill: var(--type-water); }
+.semi-stand, .semi-stride { fill: var(--line-hover); }
+.semi-puff { fill: var(--text-muted); }
+:is(.semi-stride, .semi-lash, .semi-puff), [data-pose~="shut"] .semi-eyes { visibility: hidden; }
+[data-pose~="shut"] .semi-lash { visibility: visible; }
+:is([data-pose~="back"], [data-pose="peeks"]) .semi-pupils { translate: -1px; }
+
+/* Between two letters: they lean on it, and it holds its breath and looks about. */
+[data-pose="in"] svg { animation: semi-stuck 2.4s 0.3s steps(1) infinite; }
+@keyframes semi-stuck { 10%, 60% { scale: 0.85 1.08; } 20%, 70% { scale: 0.75 1.15; } 40%, 90% { scale: 1; } 45% { rotate: -5deg; } 50% { rotate: 0deg; } 95% { rotate: 5deg; } }
+[data-pose="in"] + * > .looks { animation: semi-lean 1.2s 0.3s steps(1) infinite; }
+@keyframes semi-lean { 20% { rotate: calc(var(--in) * 5deg); } 40% { rotate: calc(var(--in) * 9deg); } 80% { rotate: 0deg; } }
+:is([data-pose="in"], [data-pose="waits"], [data-pose~="caught"]) .semi-pupils { animation: semi-look 1.2s steps(1) infinite; }
+@keyframes semi-look { 50% { translate: -1px; } }
+
+/* On its way. In the air, its dot has trouble keeping up. */
+:is([data-pose="flies"], [data-pose~="walks"]) { z-index: 1; }
+[data-pose="flies"] svg { transform-origin: 69% 50%; }
+[data-pose="flies"] .semi-head { translate: 0 1px; }
+[data-pose~="flat"] svg { scale: 1.3 0.55; }
+[data-pose="waits"] .semi-stand { animation: semi-step 0.8s steps(1) infinite; }
+[data-pose~="walks"] :is(.semi-stand, .semi-stride) { animation: semi-step 0.18s steps(1) infinite; }
+[data-pose~="walks"] .semi-stride { animation-delay: -0.09s; }
+@keyframes semi-step { 0% { visibility: hidden; } 50% { visibility: visible; } }
+
+/* Without its legs it is what it always was. Its things lie beside it. */
+[data-pose~="bare"] :is(.semi-stand, .semi-stick) { visibility: hidden; }
+[data-pose~="bare"] :is(.semi-head, .semi-body) { translate: 0 2px; }
+[data-pose~="bare"] .semi-pack { translate: 16px 10px; }
+[data-pose~="sighs"] .semi-puff { animation: semi-sigh 0.6s 0.1s steps(1); }
+@keyframes semi-sigh { 0%, 99% { visibility: visible; } 30% { translate: 2px -1px; } 60%, 99% { translate: 5px -3px; } }
+
+/* In the middle of a word, of all places. They stare until it leaves. */
+:is([data-phase="failed"], [data-phase="leaves"]) .semi-text { color: var(--danger); }
+[data-phase="failed"] * > .looks { rotate: calc(var(--in) * -18deg); }
+[data-phase="failed"] * > .looks::after { height: calc(1.5 * var(--wide)); background-position: 0 50%, 0 0; }
+[data-phase="leaves"] * > .looks::after { visibility: hidden; }
+[data-pose="dusts"] svg { animation: semi-shake 0.25s steps(1) 2; }
+@keyframes semi-shake { 0% { rotate: -8deg; } 50% { rotate: 8deg; } }
+[data-pose="dusts"] .semi-puff { animation: semi-sigh 0.25s steps(1) 2; }
+
+[data-pose="peeks"] { clip-path: inset(-1px -1px 66.7%); }  /* The rest is behind the box. */
+@media (max-width: 535px) {
+	.semi-on #update-progress { translate: 0 2px; }
+	.semi-on #update-detail { translate: 0 46px; }
+}
+@media (prefers-reduced-motion: reduce) { .app-container, .semi-stage * { animation: none !important; transition: none !important; } }

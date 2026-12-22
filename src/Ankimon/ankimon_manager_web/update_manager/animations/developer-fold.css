@@ -1,0 +1,3 @@
+/* Developer: Kartana folds the panel. It is all drawn on one canvas over the panels. */
+.main-content { position: relative; }  /* The canvas is placed in it. */
+.origami { position: absolute; z-index: 2; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }

@@ -1,0 +1,37 @@
+/* Developer: Wigglytuff blows up the Installed panel. developer-bloat.js draws it over the page. */
+.bloat { position: fixed; z-index: 30; inset: 0; pointer-events: none; image-rendering: pixelated; }
+.pair[data-bloat="out"] > :is(.side:not(.offer), .pair-arrow) { opacity: 0; }
+
+/* It never hides the keyboard focus. */
+.px-tab:focus-visible { position: relative; z-index: 31; }
+.pair[data-bloat="out"] > .side:has(:focus-visible) { opacity: 1; }
+body:has(.pair[data-bloat="out"] > .side:not(.offer) :focus-visible) > .bloat { opacity: 0.3; }
+
+/* Until then one thing is odd about the panel: it has something to blow into. */
+.pair[data-bloat="idle"] > .side:first-child::after {
+	content: "";
+	position: absolute;
+	right: -10px;
+	bottom: 44px;
+	width: 12px;
+	height: 14px;
+	background: linear-gradient(var(--line) 0 0) 100% 0/4px 100% no-repeat, linear-gradient(var(--bg-card) 0 0) 0 5px/8px 4px no-repeat, linear-gradient(var(--line) 0 0) 0 3px/8px 8px no-repeat;
+}
+@media (max-width: 535px) { .pair[data-bloat="idle"] > .side:first-child::after { right: 24px; bottom: -11px; rotate: 90deg; } }
+
+/* The string for the knot has found another use: a label with what is installed now. */
+.bloat-label {
+	position: absolute;
+	top: 14px;
+	right: 20px;
+	max-width: 45%;
+	padding: 9px 12px 4px;
+	overflow: hidden;
+	font: 600 0.88rem/18px Outfit, sans-serif;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--value);
+	background: linear-gradient(var(--danger) 0 0) calc(100% - 24px) 2px/6px 4px no-repeat var(--selection);
+	box-shadow: inset 0 0 0 2px var(--selection-line);
+}
+.side:has(> .bloat-label)::after { content: ""; position: absolute; top: 2px; right: 46px; width: 2px; height: 14px; background: var(--danger); }
