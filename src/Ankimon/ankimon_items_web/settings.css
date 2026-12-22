@@ -15,12 +15,15 @@
     --heading-height: 86px;
     --gutter: clamp(24px, 3vw, 48px);
     --page-width: min(calc(100% - 2 * var(--gutter)), 940px);
-    --line: #202833;
+    --line: #3b495c;
     --text-muted: #a1aec0;
     --text-bright: #f1f5fb;
     --selection: #162a41;
     --value: #77baff;
+    --cursor: #ffce63;
     --border: var(--border-main);
+    --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
+    --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
 }
 
 body { font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -48,6 +51,45 @@ input { user-select: text; -webkit-user-select: text; }
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+}
+
+/* Pixel frames. Small controls lose one step from each corner and draw their
+   line inside, so it can change color. The dialogue box and pop-ups use a
+   larger frame with two steps. */
+.setting-input, .setting-control > select, .search-container, .search-container kbd,
+#save-btn, .settings-discard-btn, .wishlist-item, .wishlist-suggestion-card, .shop-toast, .nav-trigger, .nav-menu-item, .group-jump,
+.setting-stepper > *, .setting-chip, .setting-warning, .setting-toggle::before, .setting-chip::before,
+.hud-picture, .keycap, .key-other div, .key-token.ghost {
+    --step: 2px;
+    border: 0;
+    border-radius: 0;
+    clip-path: polygon(
+        0 var(--step), var(--step) var(--step), var(--step) 0,
+        calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step),
+        100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%,
+        var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step))
+    );
+}
+
+.setting-input, .setting-control > select, .search-container, .search-container kbd,
+.settings-discard-btn {
+    background-color: var(--bg-darker);
+    box-shadow: inset 0 0 0 2px var(--line);
+}
+
+:is(.setting-input, .setting-control > select, .search-container, .settings-discard-btn):hover { --line: #7d9ab9; }
+:is(.setting-input, .setting-control > select, .settings-discard-btn, #save-btn):focus-visible, .search-container:focus-within {
+    --line: var(--cursor);
+    outline: none;
+}
+.setting-input[aria-invalid="true"] { --line: #ff8e8e; }
+
+#setting-help, .wishlist-modal-content, .sidebar .nav-menu {
+    border: 12px solid transparent;
+    border-image: var(--frame) 12 fill;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
 }
 
 /* Sections and pending edits */
@@ -86,6 +128,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 #group-jumps { padding: 5px 0; scrollbar-width: thin; }
 .group-jump {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -97,19 +140,18 @@ input { user-select: text; -webkit-user-select: text; }
     min-height: 43px;
     padding: 10px 14px;
     margin-bottom: 3px;
-    border-radius: 8px;
     color: #bbc6d4;
 }
 
-.group-jump img { width: 21px; height: 21px; }
+.group-jump img { width: 21px; height: 21px; object-fit: contain; }
 .group-jump:hover { background: var(--bg-card); color: var(--text-bright); }
-.group-jump:focus-visible { outline-offset: -2px; }
 .group-jump[aria-current="true"] {
     color: var(--value);
     background: #14283f;
     font-weight: 600;
-    box-shadow: inset 3px 0 0 var(--accent-blue);
+    box-shadow: inset 0 0 0 2px #2d527b;
 }
+.group-jump:focus-visible { outline: none; color: white; }
 
 .settings-actions {
     display: flex;
@@ -128,22 +170,25 @@ input { user-select: text; -webkit-user-select: text; }
     flex: 1;
     background: var(--accent-blue);
     color: #081422;
+    box-shadow: inset 0 -3px #2f6fb5, inset 0 2px #a9d2ff;
 }
 
-#save-btn:hover:not(:disabled) { background: #88c1ff; }
+#save-btn:hover:not(:disabled) { background: #7ab8ff; }
+#save-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
 #save-btn:disabled {
     cursor: default;
     background: #131922;
     color: #8c9bad;
-    border: 1px solid #25303d;
+    box-shadow: inset 0 0 0 2px #2a3543;
 }
 
-.settings-discard-btn {
-    border: 1px solid var(--border-main);
-    color: var(--text-main);
-}
-
-.settings-discard-btn:hover { background: var(--bg-card-hover); color: white; }
+.settings-discard-btn { color: var(--text-main); }
+.settings-discard-btn:hover { color: white; }
+.sidebar .nav-menu { padding: 0; }
+.sidebar .nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
+.nav-trigger:focus-visible { --line: var(--cursor); }
+.shop-toast { box-shadow: inset 0 0 0 2px var(--accent-green); }
+.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
 .shop-toast {
     top: 10px;
     bottom: auto;
@@ -180,7 +225,6 @@ input { user-select: text; -webkit-user-select: text; }
     width: min(44%, 270px);
     height: 37px;
     font-size: 0.88rem;
-    border-radius: 9px;
     color: var(--text-muted);
 }
 
@@ -192,8 +236,6 @@ input { user-select: text; -webkit-user-select: text; }
     font-size: 0.75rem;
     line-height: 18px;
     text-align: center;
-    border: 1px solid var(--border-main);
-    border-radius: 4px;
 }
 
 #settings-search:not(:placeholder-shown) + kbd { display: none; }
@@ -205,7 +247,6 @@ input { user-select: text; -webkit-user-select: text; }
     overflow-x: auto;
     flex-shrink: 0;
     scrollbar-width: none;
-    box-shadow: inset 0 -1px 0 var(--border-main);
 }
 
 .section-tab {
@@ -219,12 +260,12 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .section-tab:hover { color: var(--text-bright); }
-.section-tab:focus-visible { outline-offset: -2px; }
 .section-tab[aria-current="true"] {
     color: var(--value);
     font-weight: 600;
     box-shadow: inset 0 -3px 0 var(--accent-blue);
 }
+.section-tab:focus-visible { outline: none; color: white; box-shadow: inset 0 -3px 0 var(--cursor); }
 
 .content-scroll {
     padding: 0;
@@ -240,25 +281,25 @@ input { user-select: text; -webkit-user-select: text; }
     font-weight: 550;
 }
 
-/* Menu rows */
+/* Menu rows, in titled blocks */
+.row-heading { margin: 16px 0 3px; font-size: 0.85rem; font-weight: 600; color: var(--value); }
+.settings-group h3 + .row-heading { margin-top: 8px; }
+.searching .row-heading { display: none; }
+
 .setting-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 20px;
     min-height: clamp(49px, 6.8vh, 60px);
-    padding: 7px 18px 7px 31px;
+    padding: 7px 0;
     scroll-margin-block: 6px;
-    border-bottom: 1px solid var(--line);
 }
 
-.setting-row:last-child { border-bottom-color: transparent; }
-.setting-row.current {
-    background: var(--selection);
-    border-radius: 7px;
-    border-color: transparent;
-    box-shadow: inset 0 0 0 1px #27486c;
-}
+/* The cursor marks the row. Its value brightens under the mouse or keyboard. */
+.setting-row:hover, .setting-row:has(:focus-visible) { --value: #b6daff; --arrow: #b6daff; }
+.setting-row:has(.setting-toggle, .step-next) { cursor: pointer; }
+.setting-row:has(> .setting-control > .setting-input) { cursor: text; }
 
 .setting-info {
     display: flex;
@@ -279,26 +320,33 @@ input { user-select: text; -webkit-user-select: text; }
     min-height: 32px;
 }
 
+/* The row already shows the cursor. */
+.setting-label:focus-visible { outline: none; }
+
 .current .setting-label { font-weight: 600; color: white; }
-.current .setting-label::before {
+/* The pixel cursor marks the current setting, or the section under the keyboard.
+   It hangs in the gutter so that names line up with the page title. */
+.current .setting-label::before, .group-jump:focus-visible::before {
     content: "";
     position: absolute;
     left: -20px;
     width: 9px;
     height: 14px;
-    background: #ffce63;
+    background: var(--cursor);
     clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
                        100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
 }
 
+.group-jump:focus-visible::before { left: 4px; width: 7px; height: 11px; }
+
+/* A pixel pencil marks a setting with an unsaved edit. */
 .dirty .setting-label::after {
     content: "";
-    margin-left: 8px;
-    width: 6px;
-    height: 6px;
-    flex-shrink: 0;
-    border-radius: 50%;
-    background: var(--accent-blue);
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-left: 9px;
+    background: var(--edited);
 }
 
 .setting-key {
@@ -309,11 +357,24 @@ input { user-select: text; -webkit-user-select: text; }
     color: var(--text-muted);
 }
 
-.setting-warning { font-size: 0.82rem; font-weight: 500; color: #f3c66f; }
+/* A chunky plate with stepped corners, like the pixel cursor */
+.setting-warning {
+    --step: 3px;
+    padding: 3px 11px 5px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: #2b1c04;
+    background: #f0bd5b;
+    box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
+}
+
+/* Every control ends at the same right edge. */
 .setting-control {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     width: 184px;
     flex: none;
     max-width: 52%;
@@ -330,14 +391,9 @@ input { user-select: text; -webkit-user-select: text; }
     padding: 7px 11px;
     width: 100%;
     height: 35px;
-    background: var(--bg-darker);
     color: var(--text-bright);
-    border: 1px solid var(--border-main);
-    border-radius: 7px;
 }
 
-.setting-input:hover, .setting-control > select:hover { border-color: var(--text-muted); }
-.setting-input[aria-invalid="true"] { border-color: #ff8e8e; }
 .setting-input.numeric {
     width: 82px;
     text-align: center;
@@ -345,7 +401,15 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .volume-control { display: flex; align-items: center; gap: 12px; width: 100%; }
-.volume-control input { flex: 1; accent-color: var(--accent-blue); }
+.volume-control input {
+    flex: 1;
+    height: 20px;
+    appearance: none;
+    background: linear-gradient(to right, var(--accent-blue) var(--level), var(--line) 0) center/100% 6px no-repeat;
+}
+.volume-control input::-webkit-slider-thumb { appearance: none; width: 10px; height: 20px; background: var(--text-bright); }
+.volume-control input:focus-visible { outline: none; }
+.volume-control input:focus-visible::-webkit-slider-thumb { background: var(--cursor); }
 .volume-control output { width: 45px; text-align: right; font-variant-numeric: tabular-nums; }
 
 .setting-stepper {
@@ -353,14 +417,44 @@ input { user-select: text; -webkit-user-select: text; }
     grid-template-columns: 32px minmax(0, 1fr) 32px;
     align-items: center;
     width: 100%;
+    margin-right: -11px;  /* Puts the arrow, not its padding, on the edge. */
     font-weight: 600;
     color: var(--value);
 }
 
-.setting-stepper > * { height: 34px; }
+.setting-stepper > *, .setting-toggle { height: 34px; }
 .setting-stepper > *:hover { background-color: #26374b; color: white; }
-.setting-toggle[aria-checked="false"] { color: #afbacb; }
+
+/* On/off settings are switches. Arrows mean there are named choices.
+   On is a solid track. Off is hollow, so the two differ without color. */
+.setting-toggle {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    font-weight: 600;
+    color: var(--value);
+}
+
+.setting-toggle::before, .setting-chip::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    width: 34px;
+    height: 18px;
+    background: linear-gradient(#081422 0 0) 20px 4px/10px 10px no-repeat var(--accent-blue);
+}
+
+.setting-toggle[aria-checked="false"] { color: #9aa7b8; }
+:is(.setting-toggle[aria-checked="false"], .setting-chip:not(.active))::before {
+    background: linear-gradient(#7f8da1 0 0) 5px 5px/8px 8px no-repeat;
+    box-shadow: inset 0 0 0 2px #7f8da1;
+}
+.setting-toggle:hover::before { box-shadow: inset 0 0 0 2px white; }
+
 .setting-stepper select {
+    pointer-events: none;  /* A click moves to the next choice, like the row. */
     appearance: none;
     text-align: center;
     text-align-last: center;
@@ -371,7 +465,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 .step-previous, .step-next {
     display: grid;
     place-items: center;
-    color: #8797ad;
+    color: var(--arrow, #8797ad);
 }
 
 .step-previous::before, .step-next::before {
@@ -384,7 +478,6 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 }
 
 .step-next::before { transform: rotate(-45deg); }
-.current .setting-stepper, .current .setting-stepper button { color: #b6daff; }
 
 #setting-help {
     display: flex;
@@ -395,11 +488,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     max-height: 35vh;
     overflow: auto;
     margin-block: 12px 26px;
-    padding: 17px 26px;
-    border: 2px solid #7d9ab9;
-    box-shadow: inset 0 0 0 3px var(--bg-dark), inset 0 0 0 5px #385270;
-    border-radius: 12px;
-    background: #121d2a;
+    padding: 5px 14px;
     color: var(--text-bright);
     font-size: 1.06rem;
     line-height: 1.4;
@@ -407,7 +496,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     overflow-wrap: anywhere;
 }
 
-#setting-help img { width: 43px; height: 43px; flex-shrink: 0; }
+#setting-help img { width: 43px; height: 43px; flex-shrink: 0; object-fit: contain; }
 #help-detail:not(:empty) { margin-top: 3px; color: #afc4dc; font-size: 0.94rem; font-weight: 400; }
 .ankimon-sprites-hidden :is(#setting-help, .group-jump) img { display: none; }
 
@@ -419,54 +508,129 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 }
 .wide .setting-control { max-width: 100%; width: 100%; justify-content: flex-start; }
 
+/* A group is a checklist of the same switches. Only the one under the mouse
+   or keyboard lights up. */
 .setting-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+    gap: 2px 14px;
+    width: 100%;
+    margin-left: -8px;
 }
 
 .setting-chip {
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    color: var(--text-muted);
-    font-family: inherit;
-    font-size: 0.88rem;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 36px;
+    padding: 5px 8px;
+    color: #9aa7b8;
+    font-size: 0.94rem;
     font-weight: 500;
-    padding: 7px 12px;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: 0.15s ease;
-    min-width: 60px;
+    text-align: left;
+}
+
+.setting-chip.active { color: var(--text-bright); }
+.setting-chip:hover, .setting-chip:focus-visible { background: var(--selection); color: white; }
+.setting-chip:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+
+/* Number row for the battle actions */
+.key-row { width: 100%; }
+.keyboard { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
+.keycap, .key-other div {
+    position: relative;
+    height: 92px;
+    padding: 5px 7px;
+    background: #1a2431;
+    box-shadow: inset 0 0 0 2px #33445a, inset 0 -7px #111a25;
+}
+.key-row b { font-size: 0.95rem; font-weight: 600; color: var(--text-bright); }
+.keycap small {
+    position: absolute;
+    inset: auto 4px 15px;
     text-align: center;
+    font-size: 0.74rem;
+    color: #93a2b6;
+}
+.keycap:is(.used, .over) small { display: none; }
+.keycap.taken { background: #11171f; box-shadow: inset 0 0 0 2px #232e3b; }
+.keycap.taken b { color: #7e8b9c; }
+.keycap.pressed { background: #2f537c; }
+
+/* A key with an action lights up. */
+.keycap.used, .key-other div, .key-token.ghost {
+    background: #1a3554;
+    box-shadow: inset 0 0 0 2px #3f78b5, inset 0 -7px #11263d;
+}
+.keycap.used:has(.key-token:hover) { background: #21436a; }
+.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px #11263d; }
+
+.key-token {
+    position: absolute;
+    inset: 24px 2px 9px;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 2px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: white;
+    cursor: grab;
+    touch-action: none;
+}
+.key-token:focus-visible { outline: none; }
+.key-token img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
+.key-token.lifted { opacity: 0.25; }
+.key-token.ghost { position: fixed; z-index: 2000; inset: 0 auto auto 0; height: 62px; cursor: grabbing; pointer-events: none; }
+
+/* While dragging, only the keys that can take the action stay lit. */
+.keyboard.dragging .taken { opacity: 0.35; }
+.keyboard.dragging .keycap:not(.taken) { background: #22364d; }
+.keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
+.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px #ff8e8e; }
+.keyboard .keycap.refused {
+    background: #3a1a20;
+    box-shadow: inset 0 0 0 3px #ff8e8e;
+    animation: key-shake 0.32s steps(2, jump-none);
+}
+@keyframes key-shake {
+    0%, 100% { transform: none; }
+    20%, 60% { transform: translateX(-4px); }
+    40%, 80% { transform: translateX(4px); }
 }
 
-.setting-chip:hover:not(.active) {
-    color: var(--text-bright);
-    border-color: var(--text-muted);
+.key-other { display: flex; gap: 8px; }
+.key-other:not(:empty) { margin-top: 8px; }
+.key-other div { min-width: 96px; }
+@media (max-width: 760px) {
+    .keyboard { gap: 3px; }
+    .keycap { height: 76px; padding: 4px; }
+    .keycap small, .key-token { font-size: 0.65rem; }
 }
+@media (max-width: 535px) { .keyboard { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .keyboard .keycap.refused { animation: none; } }
 
-.setting-chip.active {
-    color: #a9d4ff;
-    background: #14283f;
-    border-color: #2c547f;
+/* HUD picture */
+.hud-picker { width: 100%; }
+.hud-picture {
+    --step: 4px;
+    position: relative;
+    aspect-ratio: 900 / 190;
+    margin-bottom: 8px;
+    background: url("hud-preview.png") 0 0 / 100% 100%;
 }
+.hud-picture i { position: absolute; }
+.hud-picture i.off { background: #2c2c2ce0; }
+.hud-picture i.hot { outline: 3px solid var(--cursor); outline-offset: 2px; }
+.hud-picture.plain { background-image: url("hud-preview-plain.png"); }
+.hud-picture.plain i { display: none; }
+.hud-switches { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); align-items: start; margin-left: 0; }
+.hud-group h4 { margin: 4px 0 1px; font-size: 0.85rem; font-weight: 600; color: var(--value); }
+.hud-group .setting-chip { width: 100%; min-height: 32px; margin-left: -8px; padding-block: 3px; }
 
-.setting-chip.active::before {
-    content: "✓ ";
-}
-
-.setting-chip.active:hover {
-    border-color: #79c0ff;
-}
-
-.setting-chip.unavailable,
-.setting-chip.unavailable:hover,
-.setting-chip.unavailable.active,
-.setting-chip.unavailable.active:hover {
-    background: var(--bg-darker);
-    border-color: var(--border-main);
-    color: var(--text-muted);
-    box-shadow: none;
+.setting-chip.unavailable, .setting-chip.unavailable:hover {
+    background: none;
     cursor: not-allowed;
     opacity: 0.45;
 }
@@ -476,36 +640,17 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     box-shadow: 0 10px 30px rgba(255, 157, 50, 0.25);
 }
 
-/* Event-exclusive chips (Starter) never toggle: clicking only flashes the
- * border light blue, then returns to the normal/hover border colour. */
-.setting-chip.event-exclusive.active,
-.setting-chip.event-exclusive.active:hover {
-    background: var(--bg-darker);
-    border-color: var(--border-main);
-    color: var(--text-muted);
-    box-shadow: none;
-}
-
-/* The flash starts and ends on the chip's current rest border colour, which is
- * the hover colour while the pointer is still over the chip. That keeps the
- * end of the flash from snapping back to grey and then fading to the hover
- * colour. */
-.setting-chip.event-exclusive {
-    --chip-rest-border: var(--border-main);
-}
-
-.setting-chip.event-exclusive:hover {
-    --chip-rest-border: var(--text-muted);
-}
+/* Event-exclusive switches (Starter) never toggle: clicking only flashes the
+ * border light blue. */
+.setting-chip.event-exclusive { cursor: default; opacity: 0.55; }
 
 .setting-chip.event-exclusive.flash {
     animation: chip-border-flash 0.6s ease;
 }
 
 @keyframes chip-border-flash {
-    0%   { border-color: var(--chip-rest-border, var(--border-main)); }
-    35%  { border-color: var(--accent-blue); }
-    100% { border-color: var(--chip-rest-border, var(--border-main)); }
+    0%, 100% { box-shadow: inset 0 0 0 2px transparent; }
+    35%      { box-shadow: inset 0 0 0 2px var(--accent-blue); }
 }
 
 /* Always-visible hint attached below a chip row (info icon + text). */
@@ -565,129 +710,46 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 }
 
 /* ── Wishlist control ──────────────────────────────────────────── */
-.setting-wishlist {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: min(100%, 440px);
-}
-
-.wishlist-search-row {
+.wishlist-items { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
+.wishlist-item, .wishlist-suggestion-card {
     position: relative;
     display: flex;
-    gap: 8px;
-}
-
-.wishlist-add-btn {
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    color: var(--text-bright);
-    padding: 0 16px;
-    border-radius: 8px;
-    font-family: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.15s ease;
-}
-
-.wishlist-add-btn:hover {
-    background: var(--accent-blue);
-    border-color: var(--accent-blue);
-    color: #0d1117;
-}
-
-.wishlist-dropdown {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    z-index: 100;
-    background: var(--bg-card, #1a1f2e);
-    border: 1px solid var(--border, #2d3748);
-    border-radius: 6px;
-    max-height: 200px;
-    overflow-y: auto;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-}
-
-.wishlist-option {
-    padding: 8px 12px;
-    cursor: pointer;
-    font-size: 0.875rem;
-    color: var(--text-primary, #e2e8f0);
-}
-
-.wishlist-option:hover {
-    background: var(--accent-blue, #4a90d9);
-    color: #fff;
-}
-
-.wishlist-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-height: 28px;
-}
-
-.wishlist-empty {
-    font-size: 0.8rem;
-    color: var(--text-muted, #718096);
-    font-style: italic;
-}
-
-.wishlist-chip {
-    display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    background: var(--accent-blue-muted, #2a4a6e);
-    border-radius: 12px;
+    justify-content: flex-end;
+    gap: 2px;
+    padding: 4px 6px 7px;
     font-size: 0.8rem;
-    color: var(--text-primary, #e2e8f0);
+    line-height: 1.25;
+    color: var(--text-bright);
 }
-
-.wishlist-chip-remove {
-    background: none;
-    border: none;
-    color: var(--text-muted, #718096);
-    cursor: pointer;
-    font-size: 1rem;
-    line-height: 1;
-    padding: 0;
-}
-
-.wishlist-chip-remove:hover {
-    color: var(--accent-red, #e53e3e);
-}
-
-/* Choose from Caught button */
-.wishlist-action-row {
-    display: flex;
-    justify-content: flex-start;
-    margin-top: 4px;
-    width: 100%;
-}
-
-.wishlist-choose-btn {
-    width: 100%;
-    text-align: center;
-    background: rgba(74, 144, 217, 0.05);
-    border: 1px solid var(--border);
-    color: var(--accent-blue);
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-family: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: 0.15s ease;
+.wishlist-item { width: 92px; min-height: 84px; }
+.wishlist-item:hover, .wishlist-item:focus-visible { background: var(--selection); }
+.wishlist-item:focus-visible, .wishlist-suggestion-card:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+:is(.wishlist-item, .wishlist-suggestion-card) span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
-
-.wishlist-choose-btn:hover {
-    background: rgba(74, 144, 217, 0.12);
-    border-color: var(--accent-blue);
+.wishlist-sprite { width: 64px; height: 64px; margin-block: -4px; object-fit: contain; image-rendering: pixelated; }
+.ankimon-sprites-hidden .wishlist-sprite { display: none; }
+.wishlist-item:not(.wishlist-add):is(:hover, :focus-visible)::after {
+    content: "×";
+    position: absolute;
+    top: 2px;
+    right: 7px;
+    font-size: 1.1rem;
+    line-height: 1;
+    color: #ff9a9a;
+}
+.wishlist-add { color: var(--value); font-weight: 600; }
+.wishlist-add::before {
+    content: "";
+    width: 20px;
+    height: 20px;
+    margin-bottom: 17px;
+    background: linear-gradient(currentColor 0 0) center/4px 100% no-repeat, linear-gradient(currentColor 0 0) center/100% 4px no-repeat;
 }
 
 /* Wishlist Modal Popup */
@@ -706,25 +768,19 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 }
 
 .wishlist-modal-content {
-    background: var(--bg-card, #1a1f2e);
-    border: 1px solid var(--border, #2d3748);
-    border-radius: 12px;
     width: 90%;
-    max-width: 500px;
+    max-width: 560px;
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
     animation: wishlistSlideUp 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-    overflow: hidden;
 }
 
 .wishlist-modal-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px;
-    border-bottom: 1px solid var(--border, #2d3748);
+    padding: 4px 12px 0;
 }
 
 .wishlist-modal-title {
@@ -750,7 +806,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
 }
 
 .wishlist-modal-body {
-    padding: 16px;
+    padding: 4px 12px 8px;
     overflow-y: auto;
     flex: 1;
 }
@@ -769,41 +825,12 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     padding-bottom: 8px;
 }
 
-.wishlist-suggestions-empty {
-    grid-column: 1 / -1;
-    text-align: center;
-    padding: 24px;
-    color: var(--text-muted, #718096);
-    font-size: 0.9rem;
-    font-style: italic;
-}
-
-/* Suggestion Card */
-.wishlist-suggestion-card {
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border, #2d3748);
-    border-radius: 8px;
-    padding: 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    position: relative;
-    user-select: none;
-}
-
 .wishlist-suggestion-card:hover {
-    transform: translateY(-2px);
-    background: rgba(255, 255, 255, 0.06);
-    border-color: var(--accent-blue, #4a90d9);
-    box-shadow: 0 4px 12px rgba(74, 144, 217, 0.2);
+    background: #1b2b3d;
 }
 
 .wishlist-suggestion-card.in-wishlist {
-    background: rgba(74, 144, 217, 0.15);
-    border-color: var(--accent-blue, #4a90d9);
-    box-shadow: inset 0 0 8px rgba(74, 144, 217, 0.2);
+    background: #22405f;
 }
 
 .wishlist-suggestion-card.in-wishlist::after {
@@ -811,39 +838,12 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     position: absolute;
     top: 2px;
     right: 6px;
-    font-size: 0.75rem;
-    color: var(--accent-blue, #4a90d9);
+    font-size: 0.85rem;
+    color: var(--cursor);
     font-weight: bold;
 }
 
-.wishlist-suggestion-sprite {
-    width: 44px;
-    height: 44px;
-    image-rendering: pixelated;
-    object-fit: contain;
-    margin-bottom: 4px;
-}
-
-.wishlist-suggestion-name {
-    font-size: 0.7rem;
-    text-align: center;
-    color: var(--text-primary, #e2e8f0);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
-    width: 100%;
-}
-
-.wishlist-suggestion-card.in-wishlist .wishlist-suggestion-name {
-    color: var(--text-bright, #ffffff);
-    font-weight: 600;
-}
-
-/* Make search input expand gracefully in its row */
-.setting-wishlist .setting-input {
-    flex: 1;
-    min-width: 0;
-}
+.wishlist-modal-body .setting-input { margin-bottom: 12px; }
 
 /* Animations */
 @keyframes wishlistFadeIn {
@@ -874,14 +874,14 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     .group-jump { min-height: 38px; padding-block: 7px; }
     .setting-row { padding-block: 6px; }
     #settings-content { padding-block: 8px; }
-    #setting-help { min-height: 82px; margin-block: 6px 17px; padding-block: 14px; }
+    #setting-help { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
 }
 
 @media (max-height: 625px) {
     :root { --heading-height: 56px; }
     .setting-row { min-height: 42px; padding-block: 3px; }
     .settings-actions { padding-block: 10px; }
-    #setting-help { min-height: 76px; margin-block: 5px 12px; padding-block: 10px; }
+    #setting-help { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
 }
 
 @media (max-width: 950px) {
@@ -894,7 +894,7 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     .settings-actions button { padding-inline: 9px; }
     .setting-row { gap: 14px; }
     #section-tabs { gap: 22px; }
-    #setting-help { gap: 16px; padding-inline: 19px; font-size: 1rem; }
+    #setting-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
     #help-detail:not(:empty) { font-size: 0.88rem; }
 }
 
@@ -934,15 +934,14 @@ select option { background: var(--bg-card); color: var(--text-bright); }
     .search-container kbd { display: none; }
     #section-tabs { gap: 16px; }
     .section-tab { font-size: 0.85rem; padding-bottom: 11px; }
-    .setting-row { gap: 8px; padding-inline: 21px 6px; }
-    .current .setting-label::before { left: -15px; width: 7px; height: 11px; }
+    .setting-row { gap: 8px; }
+    .current .setting-label::before { left: -11px; width: 7px; height: 11px; }
     .setting-control { width: 135px; font-size: 0.88rem; }
-    .setting-stepper { grid-template-columns: 26px minmax(0, 1fr) 26px; }
+    .setting-stepper { grid-template-columns: 26px minmax(0, 1fr) 26px; margin-right: -6px; }
     .setting-row.long-choice { flex-direction: column; align-items: stretch; }
     .long-choice .setting-control { width: 100%; max-width: 100%; }
-    #setting-help { padding: 13px 15px; gap: 12px; font-size: 0.94rem; align-items: flex-start; }
+    #setting-help { padding: 2px 4px; gap: 12px; font-size: 0.94rem; align-items: flex-start; }
     #setting-help img { width: 29px; height: 29px; }
-    .wishlist-choose-btn { white-space: normal; }
     .wishlist-modal-content button { padding-inline: 7px; }
     .wishlist-modal-body { padding-inline: 10px; }
 }

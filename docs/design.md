@@ -24,13 +24,26 @@ manage its lifetime and focus.
 
 ## Settings
 
-Keep the name and current value on one row. Explain only the highlighted
-choice in the dialogue box below the list. Keep costs such as **Half XP**
+Sections and their titled blocks live in `GROUPS` in `settings_schema.py`. Keep
+the name and current value on one row, and explain only the current choice in
+the dialogue box below the list. Keep costs such as **Half XP** in a badge
 beside the setting so players can see them before they make a change.
 
-In **Battle → Gameplay**, compare [Classic XP Share](screenshots/settings/classic.png)
-with [ORAS in a smaller window](screenshots/settings/oras.png). The same menu
-works [without sprites](screenshots/settings/no-sprites.png).
+Use a switch for on/off settings and arrows for named choices such as Classic
+and ORAS. A click anywhere on a row works its control. A page opens with no
+cursor. The cursor then follows the mouse or the keyboard.
+
+Frames, badges and switches have stepped pixel corners. Leave rows without
+boxes or dividing lines. Names line up with the page title, and controls with
+the search box.
+
+The **Elements** page outlines each switch's element on `hud-preview.png`. If
+the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
+
+In **Training → XP and rewards**, compare
+[Classic XP Share](screenshots/settings/classic.png) with
+[ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
+[without sprites](screenshots/settings/no-sprites.png).
 
 ## Reviewer controls
 

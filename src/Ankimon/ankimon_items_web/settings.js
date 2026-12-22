@@ -12,7 +12,8 @@
         search: '',
         activeGroup: null,
         page: null,
-        activeKey: null,
+        activeKey: null,      // row with the cursor
+        partKey: null,        // switch under the mouse or keyboard in the HUD picture
         settings: new Map(),
         rows: new Map(),
     };
@@ -83,7 +84,7 @@
         'controls.allow_to_choose_moves': 'Choose moves',
         'misc.remove_level_cap': 'Remove level cap',
         'battle.automatic_battle': 'When a wild Pokémon faints',
-        'battle.auto_catch_scope': 'Count as collected',
+        'battle.auto_catch_scope': 'What counts as a duplicate',
         'battle.team_level_gap': 'Team level gap',
         'battle.auto_catch_wishlist': 'Catch wishlist',
         '__chips__always_catch_tiers': 'Always catch',
@@ -91,6 +92,7 @@
         'evolution.count_missed_move_uses': 'Count missed moves',
         'evolution.timezone_auto': 'Use device time zone',
         'evolution.timezone_offset': 'UTC offset',
+        '__keys__': 'Battle keys',
         'controls.defeat_key': 'Flee or defeat',
         'controls.catch_key': 'Items or catch',
         'controls.team_cycle_key': 'Next teammate',
@@ -119,7 +121,6 @@
         'audio.sounds': 'Pokémon cries',
         'audio.battle_sounds': 'Battle cries',
         'battle.daily_average': 'Daily review goal',
-        'battle.card_max_time': 'Answer time goal',
         'trainer.cash_reward_amount': 'Cash per reward',
         'trainer.cash_reward_interval': 'Cards per reward',
         'misc.active_region': 'Active region',
@@ -130,18 +131,100 @@
         'leaderboard.api_key': 'API key',
     };
 
+    // Everyday words for each setting, so players can search for what they want
+    // to happen. Names, descriptions and choices are already searchable.
+    const SEARCH_WORDS = {
+        'trainer.name': 'nickname rename myself player profile who am i',
+        'misc.language': 'translate translation english german french spanish japanese korean chinese italian',
+        'misc.show_tip_on_startup': 'hints help advice launch open popup',
+        'misc.ssh': 'upgrade new version release internet online network connection',
+        'misc.YouShallNotPass_Ankimon_News': 'announcements changelog launch open popup annoying',
+        'misc.developer_mode': 'debug backup save testing',
+        'misc.discord_rich_presence': 'status friends playing streaming privacy',
+        'misc.discord_rich_presence_text': 'status quote message',
+        'trainer.xp_share_mode': 'experience exp split team level up faster holder',
+        'battle.cards_per_round': 'speed pace slower faster turns attack frequency how often reviews interval',
+        'battle.review_based_damage': 'difficulty stronger weaker again hard good easy grades answers buttons',
+        'battle.ignore_learning_cards': 'difficulty new again grades',
+        'battle.heal_on_swap': 'health team restore swap change',
+        'battle.hp_regeneration': 'heal healing health team restore regenerate recover rest dying dead die weak',
+        'controls.allow_to_choose_moves': 'pick select manual attack fight control myself',
+        'misc.remove_level_cap': 'maximum max limit 100 unlimited higher',
+        'battle.automatic_battle': 'auto automatically autocatch autodefeat everything afk hands free kill skip farm grind',
+        'battle.auto_catch_scope': 'duplicates living dex pokedex owned already have',
+        'battle.smart_battle': 'ai automatic automatically fight bot strongest best easier swap',
+        'battle.team_level_gap': 'underleveled overleveled balance grind weak',
+        'battle.auto_catch_wishlist': 'favorite favourite specific hunt shiny never miss list',
+        '__chips__always_catch_tiers': 'auto rare legendaries mythicals special forms never miss',
+        'evolution.friendship_time_enabled': 'evolve happiness day night eevee espeon umbreon',
+        'evolution.count_missed_move_uses': 'evolve accuracy primeape annihilape',
+        'evolution.timezone_auto': 'timezone clock day night location travel daylight savings dst',
+        'evolution.timezone_offset': 'timezone clock hours gmt day night',
+        'controls.defeat_key': 'hotkey keybind keyboard binding run away escape kill',
+        'controls.catch_key': 'hotkey keybind keyboard binding bag ball throw capture potion',
+        'controls.team_cycle_key': 'hotkey keybind keyboard binding swap switch change',
+        'controls.key_for_opening_closing_ankimon': 'hotkey keybind keyboard shortcut binding window',
+        'controls.pokemon_buttons': 'bottom bar remove clutter flee catch',
+        'controls.shortcut_labels': 'hotkey keybind keyboard hints letters clutter',
+        'gui.team_deck_view': 'home main screen party decks',
+        'gui.animate_time': 'shake motion movement damage lag',
+        'gui.gif_in_collection': 'animation moving motion static performance slow lag laggy',
+        'gui.show_sprites_across_ankimon': 'everything pictures images art text only minimal discreet stealth work distracting',
+        'gui.show_mainpkmn_in_reviewer': 'position arrange both only my enemy wild pokemon turn off hud distracting',
+        'gui.hud_hidden_on_startup': 'invisible minimal distracting stealth',
+        'gui.review_hp_bar_thickness': 'health size bigger smaller height thin thick',
+        'gui.reviewer_image_gif': 'animation moving motion static gif lag laggy',
+        'gui.view_main_front': 'back side facing direction flip rotate',
+        'gui.xp_bar_location': 'experience exp progress position move top bottom',
+        'gui.show_reviewer_popups': 'notifications alerts messages distracting annoying spam quiet interrupt interrupted interrupting',
+        'gui.battle_log_position': 'notifications messages text move covering blocking card',
+        'gui.show_missed_and_blocked_attacks': 'notifications messages log',
+        'gui.reviewer_text_message_box_time': 'notifications popup seconds longer shorter disappear fast slow',
+        'gui.pop_up_dialog_message_on_defeat': 'notifications message kill win',
+        'gui.pop_up_dialog_message_on_encounter': 'notifications message legendary spawn appear',
+        'gui.pop_up_dialog_message_on_item': 'notifications message drop loot reward',
+        '__chips__hud_element_toggles': 'hide show remove clutter gender level health interface display overlay',
+        'audio.sound_effects': 'audio noise mute silent quiet loud',
+        'audio.sounds': 'audio noise mute silent quiet loud voice',
+        'audio.battle_sounds': 'audio noise mute silent quiet loud voice',
+        'audio.volume': 'audio noise mute silent quiet loud louder quieter',
+        'battle.daily_average': 'target reviews per day amount encounter chance odds spawn rarity legendary',
+        'trainer.cash_reward_amount': 'money coins currency pokedollars income earn salary rich',
+        'trainer.cash_reward_interval': 'money coins currency pokedollars income earn how often',
+        'misc.active_region': 'kanto johto hoenn sinnoh unova kalos alola galar hisui paldea location area',
+        '__chips__enabled_generations': 'gen gens old new classic only kanto johto hoenn sinnoh unova kalos alola galar paldea',
+        'mobile.enabled': 'phone ios android iphone ipad ankidroid ankiweb tablet sync',
+        'mobile.resolution_mode': 'phone ios android iphone ipad ankidroid ankiweb tablet replay',
+        'misc.leaderboard': 'ranking rank compete compare friends online scores',
+        'leaderboard.username': 'ranking account login name',
+        'leaderboard.api_key': 'ranking account login password token credentials',
+    };
+
+    // Words that carry the question but not the subject.
+    const FILLER = new Set((
+        'a an and am are be can cant change disable do does dont enable for from get getting go have how i if in is it keep keeps '
+        + 'its let lets make many me much my never of off on or please see set setting settings should so stop that the there '
+        + 'this to too turn use want way what when where which why with without would you'
+    ).split(' '));
+
     const ICONS = {
         'General': 'poke-ball',
         'Battle': 'great-ball',
-        'Styling': 'prism-scale',
-        'HUD and Reviewer': 'scope-lens',
+        'Wild Pokémon': 'safari-ball',
+        'Training': 'rare-candy',
+        'HUD & reviewer': 'wide-lens',
+        'Look & sound': 'prism-scale',
         'Sound': 'soothe-bell',
-        'Study': 'red-card',
-        'Generations': 'master-ball',
-        'Mobile Reviews': 'elixir',
-        'Leaderboard': 'amulet-coin',
+        'Shortcuts': 'eject-button',
+        'Online': 'up-grade',
+        'Mobile reviews': 'elixir',
+        'Leaderboard': 'kings-rock',
         'trainer.xp_share_mode': 'exp-share',
-        'battle.cards_per_round': 'red-card',
+        'battle.cards_per_round': 'timer-ball',
+        'battle.daily_average': 'timer-ball',
+        'controls.defeat_key': 'escape-rope',
+        'controls.catch_key': 'potion',
+        'controls.team_cycle_key': 'exp-share',
         'battle.review_based_damage': 'power-bracer',
         'battle.ignore_learning_cards': 'expert-belt',
         'battle.heal_on_swap': 'potion',
@@ -152,7 +235,38 @@
         'battle.auto_catch_wishlist': 'heart-scale',
         'evolution.friendship_time_enabled': 'heart-scale',
         'evolution.timezone_auto': 'dawn-stone',
-        'trainer.cash_reward_amount': 'amulet-coin',
+        'trainer.cash_reward_amount': 'nugget',
+        'trainer.cash_reward_interval': 'nugget',
+    };
+
+    // The HUD picture's switches, with the place of each element in
+    // hud-preview.png as [left, top, width, height] on a 900 by 190 canvas.
+    const HUD_GROUPS = {
+        'On screen': {
+            'gui.hud_player_sprite': [[26, 21, 41, 53]],
+            'gui.hud_enemy_sprite': [[815, 20, 44, 53]],
+            'gui.reviewer_text_message_box': [[360, 66, 180, 34]],
+            'gui.hud_styling': [],
+        },
+        'HP and XP': {
+            'gui.hud_hp_bars': [[652, 142, 243, 8], [5, 142, 351, 8]],
+            'gui.hud_hp_text': [[495, 110, 88, 26], [317, 110, 88, 26]],
+            'gui.hud_xp_bar': [[25, 164, 850, 10]],
+            'gui.hud_xp_values': [[389, 156, 123, 26]],
+        },
+        'Name tag': {
+            'gui.hud_pokemon_name': [[684, 114, 45, 18], [58, 114, 57, 18]],
+            'gui.hud_pokemon_lvl': [[830, 114, 52, 18], [215, 114, 52, 18]],
+            'gui.hud_pokemon_gender': [[734, 114, 12, 18], [119, 114, 12, 18]],
+            'gui.hud_pokemon_id': [[635, 114, 44, 18], [18, 114, 36, 18]],
+            'gui.hud_pokemon_gen': [[771, 114, 54, 18], [156, 114, 54, 18]],
+        },
+        'Markers': {
+            'gui.hud_player_shiny_indicator': [[136, 114, 16, 18]],
+            'gui.hud_enemy_shiny_indicator': [[750, 114, 16, 18]],
+            'gui.hud_owned_indicator': [[597, 112, 22, 22]],
+            'gui.hud_status_badge': [[627, 77, 58, 23]],
+        },
     };
 
     const WARNINGS = {
@@ -174,12 +288,6 @@
         return MENU_LABELS[setting.key] || setting.label;
     }
 
-    function sectionLabel(group) {
-        if (group === 'HUD and Reviewer') return 'HUD & reviewer';
-        if (group === 'Mobile Reviews') return 'Mobile reviews';
-        return group;
-    }
-
     function setIcon(image, name) {
         if (image.dataset.icon === name) return;
         image.dataset.icon = name;
@@ -197,6 +305,13 @@
         return btn;
     }
 
+    function node(tag, className, parent) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        parent?.append(element);
+        return element;
+    }
+
     function pagesFor(group) {
         const pages = group.subgroups || [];
         if (!pages.length) return [{label: '', settings: group.settings}];
@@ -210,6 +325,7 @@
         const groups = state.data.groups || [];
         state.settings.clear();
         state.rows.clear();
+        state.partKey = null;
         const jumps = document.getElementById('group-jumps');
         const select = document.getElementById('section-select');
         const tabs = document.getElementById('section-tabs');
@@ -218,7 +334,7 @@
         tabs.replaceChildren();
         const content = document.createDocumentFragment();
         for (const group of groups) {
-            const title = sectionLabel(group.label);
+            const title = group.label;
             const pages = pagesFor(group);
             const jump = button('group-jump', title, () => openPage(group.label));
             jump.dataset.group = group.label;
@@ -244,6 +360,10 @@
                 heading.textContent = [title, page.label].filter(Boolean).join(' / ');
                 section.appendChild(heading);
                 for (const setting of page.settings || []) {
+                    if (setting.heading) {
+                        node('h4', 'row-heading', section).textContent = setting.heading;
+                        continue;
+                    }
                     state.settings.set(setting.key, setting);
                     for (const chip of setting.chips || []) state.settings.set(chip.key, chip);
                     const row = buildSettingRow(setting);
@@ -267,7 +387,7 @@
         const row = document.createElement('div');
         row.className = 'setting-row';
         row.dataset.key = setting.key;
-        row.classList.toggle('wide', ['chips', 'wishlist'].includes(setting.type));
+        row.classList.toggle('wide', ['chips', 'wishlist', 'keys'].includes(setting.type));
         if (setting.options?.some(o => (o.menu_label || o.label).length > 10)) row.classList.add('long-choice');
         const info = document.createElement('div');
         info.className = 'setting-info';
@@ -295,9 +415,10 @@
         if (setting.note?.html) row.appendChild(buildSettingNote(setting.note));
         row.dataset.search = normalize([
             menuLabel(setting), setting.label, setting.description, WARNINGS[setting.key],
+            SEARCH_WORDS[setting.key],
             state.data.dev_mode ? setting.key : '',
             ...(setting.options || []).map(o => [o.label, o.menu_label, o.description].join(' ')),
-            ...(setting.chips || []).map(c => c.label),
+            ...(setting.chips || []).flatMap(c => [c.label, MENU_LABELS[c.key], SEARCH_WORDS[c.key]]),
         ].join(' '));
         return row;
     }
@@ -315,7 +436,10 @@
             case 'float':
                 return buildNumberInput(setting);
             case 'chips':
-                return buildChipGroup(setting);
+                return setting.key === '__chips__hud_element_toggles'
+                    ? buildHudPicker(setting) : buildChipGroup(setting);
+            case 'keys':
+                return buildKeyRow(setting);
             case 'wishlist':
                 return buildWishlistControl(setting);
             case 'password':
@@ -356,315 +480,139 @@
         return input;
     }
 
+    function pokemonTile(className, id, name) {
+        const tile = button(className, '', () => {});
+        const sprite = node('img', 'wishlist-sprite', tile);
+        sprite.alt = '';
+        sprite.loading = 'lazy';
+        sprite.onerror = () => {
+            sprite.onerror = null;
+            sprite.src = '../user_files/sprites/front_default/0.png';
+        };
+        sprite.src = `../user_files/sprites/front_default/${id}.png`;
+        node('span', '', tile).textContent = name;
+        return tile;
+    }
+
+    // The wishlist is a row of sprites. A click removes one, and Add opens the
+    // picker for more.
     function buildWishlistControl(setting) {
-        if (setting.names) {
-            state._wishlistNames = state._wishlistNames || {};
-            for (const [id, name] of Object.entries(setting.names)) {
-                state._wishlistNames[Number(id)] = name;
-            }
-        }
+        const names = {...setting.names};
+        const list = node('div', 'wishlist-items');
+        const ids = () => (currentValue(setting) || []).map(Number);
 
-        const wrap = document.createElement('div');
-        wrap.className = 'setting-wishlist';
-
-        // Search row: text input + buttons + dropdown
-        const searchRow = document.createElement('div');
-        searchRow.className = 'wishlist-search-row';
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'setting-input';
-        input.placeholder = 'Search Pokémon name…';
-
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button';
-        addBtn.className = 'wishlist-add-btn';
-        addBtn.textContent = 'Add';
-        addBtn.title = 'Add top search result';
-
-        const chooseBtn = document.createElement('button');
-        chooseBtn.type = 'button';
-        chooseBtn.className = 'wishlist-choose-btn';
-        chooseBtn.textContent = 'Choose from Caught…';
-        chooseBtn.title = 'Open dialog to select from caught Pokémon';
-
-        const dropdown = document.createElement('div');
-        dropdown.className = 'wishlist-dropdown hidden';
-
-        searchRow.append(input, addBtn, dropdown);
-
-        // Action row for Choose from Caught button
-        const actionRow = document.createElement('div');
-        actionRow.className = 'wishlist-action-row';
-        actionRow.append(chooseBtn);
-
-        // Chip list showing currently added Pokémon
-        const chipList = document.createElement('div');
-        chipList.className = 'wishlist-chips';
-
-        let activeModalBackdrop = null;
-        let activeModalGrid = null;
-        let caughtPokemon = [];
-
-        function getIds() {
-            return (currentValue(setting) || []).map(Number);
-        }
-
-        function togglePokemon(id, name) {
-            const current = getIds();
-            let next;
-            if (current.includes(id)) {
-                next = current.filter((v) => v !== id);
-            } else {
-                (state._wishlistNames = state._wishlistNames || {})[id] = name;
-                next = [...current, id];
-            }
-            setEdit(setting.key, next);
-            renderChips();
+        function toggle(id, name) {
+            names[id] = name;
+            const current = ids();
+            setEdit(setting.key, current.includes(id) ? current.filter(other => other !== id) : [...current, id]);
+            paint();
             updateDirtyUI();
-
-            if (activeModalGrid) {
-                renderModalGrid(activeModalGrid);
-            }
         }
 
-        function addPokemon(id, name) {
-            const current = getIds();
-            if (!current.includes(id)) {
-                (state._wishlistNames = state._wishlistNames || {})[id] = name;
-                const next = [...current, id];
-                setEdit(setting.key, next);
-                renderChips();
-                updateDirtyUI();
-
-                if (activeModalGrid) {
-                    renderModalGrid(activeModalGrid);
-                }
-            }
-            input.value = '';
-            dropdown.innerHTML = '';
-            dropdown.classList.add('hidden');
-        }
-
-        function renderChips() {
-            chipList.innerHTML = '';
-            const ids = getIds();
-            if (ids.length === 0) {
-                const empty = document.createElement('span');
-                empty.className = 'wishlist-empty';
-                empty.textContent = 'No Pokémon added yet.';
-                chipList.appendChild(empty);
-                return;
-            }
-            ids.forEach((id) => {
-                const chip = document.createElement('span');
-                chip.className = 'wishlist-chip';
-                const cached = (state._wishlistNames = state._wishlistNames || {});
-                chip.textContent = cached[id] ? `${cached[id]} (#${id})` : `#${id}`;
-                const x = document.createElement('button');
-                x.type = 'button';
-                x.textContent = '×';
-                x.className = 'wishlist-chip-remove';
-                x.title = 'Remove';
-                x.addEventListener('click', () => {
-                    const next = getIds().filter((v) => v !== id);
-                    setEdit(setting.key, next);
-                    renderChips();
-                    updateDirtyUI();
-
-                    if (activeModalGrid) {
-                        renderModalGrid(activeModalGrid);
-                    }
+        function paint() {
+            list.replaceChildren();
+            ids().forEach((id, index) => {
+                const name = names[id] || '#' + id;
+                const tile = pokemonTile('wishlist-item', id, name);
+                tile.title = `Remove ${name} (#${id})`;
+                tile.setAttribute('aria-label', tile.title);
+                tile.addEventListener('click', () => {
+                    toggle(id, name);
+                    list.children[index].focus();
                 });
-                chip.appendChild(x);
-                chipList.appendChild(chip);
+                list.append(tile);
             });
+            const add = button('wishlist-item wishlist-add', 'Add', () => {
+                openWishlistPicker(ids, toggle, () => list.lastElementChild.focus());
+            });
+            add.setAttribute('aria-label', 'Add Pokémon to the wishlist');
+            list.append(add);
         }
-        renderChips();
 
-        let lastResults = [];
-        let searchTimer = null;
+        paint();
+        return list;
+    }
 
-        const performSearch = () => {
-            const q = input.value.trim();
-            if (q.length < 2) {
-                dropdown.classList.add('hidden');
-                dropdown.innerHTML = '';
-                lastResults = [];
-                return;
-            }
-            if (!bridge || !bridge.searchPokemon) return;
-            bridge.searchPokemon(q, (res) => {
-                dropdown.innerHTML = '';
-                lastResults = (res && res.results) || [];
-                if (lastResults.length === 0) {
-                    dropdown.classList.add('hidden');
-                    return;
-                }
-                dropdown.classList.remove('hidden');
-                lastResults.forEach((r) => {
-                    const opt = document.createElement('div');
-                    opt.className = 'wishlist-option';
-                    opt.textContent = `${r.name} (#${r.id})`;
-                    opt.addEventListener('click', () => addPokemon(r.id, r.name));
-                    dropdown.appendChild(opt);
-                });
-            });
-        };
+    // Shows the player's caught Pokémon until they search for another one.
+    function openWishlistPicker(ids, toggle, onClose) {
+        const backdrop = node('div', 'wishlist-modal-backdrop', document.body);
+        const content = node('div', 'wishlist-modal-content', backdrop);
+        content.setAttribute('role', 'dialog');
+        content.setAttribute('aria-label', 'Catch wishlist');
+        const header = node('div', 'wishlist-modal-header', content);
+        node('h3', 'wishlist-modal-title', header).textContent = 'Catch wishlist';
+        const body = node('div', 'wishlist-modal-body', content);
+        const input = node('input', 'setting-input', body);
+        input.type = 'text';
+        input.placeholder = 'Search any Pokémon';
+        input.setAttribute('aria-label', input.placeholder);
+        const caption = node('p', 'wishlist-modal-subtitle', body);
+        const grid = node('div', 'wishlist-suggestions-grid', body);
 
-        const handleAddTopResult = () => {
-            const q = input.value.trim();
-            if (q.length < 2) return;
+        let caught = [];
+        let request = 0;
+        let timer = null;
 
-            if (lastResults.length > 0 && lastResults[0].name.toLowerCase().includes(q.toLowerCase())) {
-                addPokemon(lastResults[0].id, lastResults[0].name);
-                return;
-            }
-
-            if (!bridge || !bridge.searchPokemon) return;
-            clearTimeout(searchTimer);
-            bridge.searchPokemon(q, (res) => {
-                const results = (res && res.results) || [];
-                if (results.length > 0) {
-                    addPokemon(results[0].id, results[0].name);
-                }
-            });
-        };
-
-        input.addEventListener('input', () => {
-            clearTimeout(searchTimer);
-            searchTimer = setTimeout(performSearch, 250);
-        });
-
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAddTopResult();
-            }
-        });
-
-        addBtn.addEventListener('click', () => {
-            handleAddTopResult();
-        });
-
-        // Modal Suggestions logic
-        function renderModalGrid(grid) {
-            grid.innerHTML = '';
-            if (caughtPokemon.length === 0) {
-                const empty = document.createElement('div');
-                empty.className = 'wishlist-suggestions-empty';
-                empty.textContent = 'No caught Pokémon found.';
-                grid.appendChild(empty);
-                return;
-            }
-            const activeIds = getIds();
-            caughtPokemon.forEach((p) => {
-                const isInWishlist = activeIds.includes(p.id);
-
-                const card = document.createElement('div');
-                card.className = `wishlist-suggestion-card${isInWishlist ? ' in-wishlist' : ''}`;
-                card.title = `${p.name} (#${p.id})`;
-
-                const img = document.createElement('img');
-                img.className = 'wishlist-suggestion-sprite';
-                img.src = `../user_files/sprites/front_default/${p.id}.png`;
-                img.onerror = () => {
-                    img.onerror = null;
-                    img.src = '../user_files/sprites/front_default/0.png';
+        function show(pokemon, text) {
+            caption.textContent = text;
+            grid.replaceChildren(...pokemon.map(({id, name}) => {
+                const card = pokemonTile('wishlist-suggestion-card', id, name);
+                card.title = `${name} (#${id})`;
+                const paint = () => {
+                    const listed = ids().includes(id);
+                    card.classList.toggle('in-wishlist', listed);
+                    card.setAttribute('aria-pressed', String(listed));
                 };
-
-                const nameLbl = document.createElement('div');
-                nameLbl.className = 'wishlist-suggestion-name';
-                nameLbl.textContent = p.name;
-
-                card.append(img, nameLbl);
-                card.addEventListener('click', () => togglePokemon(p.id, p.name));
-                grid.appendChild(card);
-            });
-        }
-
-        function openCaughtModal() {
-            if (activeModalBackdrop) return;
-
-            const backdrop = document.createElement('div');
-            backdrop.className = 'wishlist-modal-backdrop';
-            activeModalBackdrop = backdrop;
-
-            const content = document.createElement('div');
-            content.className = 'wishlist-modal-content';
-
-            const header = document.createElement('div');
-            header.className = 'wishlist-modal-header';
-
-            const title = document.createElement('h3');
-            title.className = 'wishlist-modal-title';
-            title.textContent = 'Select from Caught Pokémon';
-
-            const closeBtn = document.createElement('button');
-            closeBtn.type = 'button';
-            closeBtn.className = 'wishlist-modal-close';
-            closeBtn.textContent = '×';
-            closeBtn.title = 'Close';
-
-            const close = () => {
-                backdrop.remove();
-                activeModalBackdrop = null;
-                activeModalGrid = null;
-                document.removeEventListener('keydown', handleEsc);
-            };
-
-            const handleEsc = (e) => {
-                if (e.key === 'Escape') {
-                    close();
-                }
-            };
-
-            closeBtn.addEventListener('click', close);
-            backdrop.addEventListener('click', (e) => {
-                if (e.target === backdrop) close();
-            });
-            document.addEventListener('keydown', handleEsc);
-
-            header.append(title, closeBtn);
-
-            const body = document.createElement('div');
-            body.className = 'wishlist-modal-body';
-
-            const subtitle = document.createElement('div');
-            subtitle.className = 'wishlist-modal-subtitle';
-            subtitle.textContent = 'Toggle Pokémon below to add them to your Always-Catch Wishlist:';
-
-            const grid = document.createElement('div');
-            grid.className = 'wishlist-suggestions-grid';
-            activeModalGrid = grid;
-
-            body.append(subtitle, grid);
-            content.append(header, body);
-            backdrop.append(content);
-            document.body.appendChild(backdrop);
-
-            if (bridge && bridge.getCaughtPokemon) {
-                bridge.getCaughtPokemon((res) => {
-                    caughtPokemon = (res && res.results) || [];
-                    renderModalGrid(grid);
+                paint();
+                card.addEventListener('click', () => {
+                    toggle(id, name);
+                    paint();
                 });
-            } else {
-                renderModalGrid(grid);
-            }
+                return card;
+            }));
         }
 
-        chooseBtn.addEventListener('click', openCaughtModal);
-
-        // Keep the input focused until a suggestion receives its click.
-        dropdown.addEventListener('mousedown', e => e.preventDefault());
-        wrap.addEventListener('focusout', (e) => {
-            if (!searchRow.contains(e.relatedTarget)) {
-                dropdown.classList.add('hidden');
+        function refresh() {
+            const query = input.value.trim();
+            const current = ++request;  // Ignore answers to an older search.
+            if (query.length < 2) {
+                show(caught, caught.length ? 'Pokémon you have caught' : 'Search for a Pokémon to add it.');
+                return;
             }
-        });
+            bridge?.searchPokemon?.(query, result => {
+                if (current !== request) return;
+                const found = result?.results || [];
+                show(found, found.length ? 'Search results' : `No Pokémon match “${query}”.`);
+            });
+        }
 
-        wrap.append(searchRow, actionRow, chipList);
-        return wrap;
+        function close() {
+            clearTimeout(timer);
+            request++;
+            backdrop.remove();
+            document.removeEventListener('keydown', onEscape);
+            onClose();
+        }
+        const onEscape = event => { if (event.key === 'Escape') close(); };
+
+        const cross = button('wishlist-modal-close', '×', close);
+        cross.setAttribute('aria-label', 'Close');
+        header.append(cross);
+        backdrop.addEventListener('click', event => { if (event.target === backdrop) close(); });
+        document.addEventListener('keydown', onEscape);
+        input.addEventListener('input', () => {
+            clearTimeout(timer);
+            timer = setTimeout(refresh, 200);
+        });
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && input.value.trim()) grid.firstElementChild?.click();
+        });
+        refresh();
+        input.focus();
+        bridge?.getCaughtPokemon?.(result => {
+            caught = result?.results || [];
+            if (input.value.trim().length < 2) refresh();
+        });
     }
 
     function buildChipGroup(setting) {
@@ -716,6 +664,288 @@
             });
             wrap.appendChild(btn);
         });
+        return wrap;
+    }
+
+    // A picture of the HUD above its switches. Pointing at a switch outlines
+    // that element, and turning it off dims it.
+    function buildHudPicker(setting) {
+        const chips = new Map(Array.from(buildChipGroup(setting).children, chip => [chip.dataset.key, chip]));
+        const wrap = node('div', 'hud-picker');
+        const picture = node('div', 'hud-picture', wrap);
+        picture.setAttribute('aria-hidden', 'true');
+        const switches = node('div', 'setting-chips hud-switches', wrap);
+        for (const [label, parts] of Object.entries(HUD_GROUPS)) {
+            const group = node('div', 'hud-group', switches);
+            node('h4', '', group).textContent = label;
+            for (const [key, places] of Object.entries(parts)) {
+                if (chips.has(key)) group.append(chips.get(key));
+                for (const [left, top, width, height] of places) {
+                    const mark = node('i', '', picture);
+                    mark.dataset.part = key;
+                    mark.style.cssText = `left:${left / 9}%;top:${top / 1.9}%;width:${width / 9}%;height:${height / 1.9}%`;
+                }
+            }
+        }
+        for (const [key, chip] of chips) {
+            if (!chip.isConnected && !switches.contains(chip)) switches.firstChild.append(chip);
+            for (const type of ['pointerenter', 'focus']) chip.addEventListener(type, () => explainPart(key));
+            for (const type of ['pointerleave', 'blur']) chip.addEventListener(type, () => explainPart(null));
+        }
+        return wrap;
+    }
+
+    function explainPart(key) {
+        state.partKey = key;
+        for (const mark of document.querySelectorAll('.hud-picture i')) {
+            mark.classList.toggle('hot', mark.dataset.part === key);
+        }
+        updateHelp();
+    }
+
+    function paintHudPicture() {
+        const picture = document.querySelector('.hud-picture');
+        if (!picture) return;
+        picture.classList.toggle('plain', !getSettingValue('gui.hud_styling'));
+        for (const mark of picture.children) mark.classList.toggle('off', !getSettingValue(mark.dataset.part));
+    }
+
+    const KEY_ROW = '`1234567890-=';
+    const KEY_ACTIONS = {
+        'controls.defeat_key': 'Flee',
+        'controls.catch_key': 'Items',
+        'controls.team_cycle_key': 'Next',
+    };
+    // What a key does now: [label on the key, description].
+    const TAKEN_KEYS = {
+        1: ['Again', 'grades cards Again'],
+        2: ['Hard', 'grades cards Hard'],
+        3: ['Good', 'grades cards Good'],
+        4: ['Easy', 'grades cards Easy'],
+        8: ['HUD', 'shows or hides the HUD'],
+        '-': ['Bury', 'buries the card until tomorrow'],
+        '=': ['Bury', 'buries the whole note until tomorrow'],
+    };
+    // Anki's audio keys. An action replaces the one it lands on.
+    const AUDIO_KEYS = {
+        5: ['Pause', 'pauses card audio in Anki'],
+        6: ['−5 sec', 'goes back 5 seconds in card audio'],
+        7: ['+5 sec', 'skips ahead 5 seconds in card audio'],
+    };
+
+    // The shortcut a key press stands for, or null if Anki can't use it.
+    // Qt calls Command "Ctrl" and Control "Meta" on a Mac.
+    function shortcutFrom(event) {
+        const mac = navigator.platform.startsWith('Mac');
+        // Option types symbols on a Mac, so read the physical key instead.
+        const key = (event.altKey && /^(?:Key|Digit)(.)$/.exec(event.code)?.[1]) || event.key;
+        if (key.length > 1 && !/^F\d+$/.test(key)) return null;
+        const letter = key.toLowerCase() !== key.toUpperCase();
+        const parts = [
+            event.ctrlKey && (mac ? 'Meta' : 'Ctrl'),
+            event.metaKey && (mac ? 'Ctrl' : 'Meta'),
+            event.altKey && 'Alt',
+            event.shiftKey && letter && 'Shift',  // "!" already means Shift+1.
+        ].filter(Boolean);
+        return parts.length ? [...parts, key.toUpperCase()].join('+') : key;
+    }
+
+    // A number row with the battle actions on their keys. Drag an action to
+    // another key, or click it and press one. Used keys swap.
+    function buildKeyRow(setting) {
+        const wrap = node('div', 'key-row');
+        const board = node('div', 'keyboard', wrap);
+        const other = node('div', 'key-other', wrap);  // Actions on any other key
+        const caps = {};
+        let armed = null;  // Action waiting for a key press
+        let held = null;   // Key whose message stays until the mouse leaves it
+
+        const keyOf = action => String(currentValue(action) ?? '');
+        const holder = name => setting.chips.find(action => keyOf(action).toLowerCase() === name.toLowerCase());
+        const dragging = () => board.classList.contains('dragging');
+
+        // Messages use the dialogue box, with the action's icon.
+        function tell(main, detail, action) {
+            document.getElementById('help-text').textContent = main;
+            document.getElementById('help-detail').textContent = detail;
+            if (action) setIcon(document.querySelector('#setting-help img'), ICONS[action.key]);
+        }
+
+        function rest() {
+            if (!held && !armed) explainPart(null);
+        }
+
+        for (const name of KEY_ROW) {
+            const cap = node('div', 'keycap', board);
+            cap.dataset.cap = name;
+            cap.classList.toggle('taken', name in TAKEN_KEYS);
+            node('b', '', cap).textContent = name;
+            const [label, use] = TAKEN_KEYS[name] || AUDIO_KEYS[name] || ['', ''];
+            node('small', '', cap).textContent = label;
+            cap.addEventListener('pointerenter', () => {
+                if (cap === held || armed || dragging() || holder(name)) return;
+                held = null;
+                // Wait for the row to show its own description first.
+                requestAnimationFrame(() => {
+                    if (held || armed || !cap.matches(':hover')) return;
+                    if (!use) tell(`${name} is free.`, 'Drop an action here.');
+                    else tell(`${name} ${use}.`, name in TAKEN_KEYS ? 'Not available for battle actions.' : 'An action here replaces it.');
+                });
+            });
+            cap.addEventListener('pointerleave', () => {
+                if (cap === held && !armed) held = null;
+                rest();
+            });
+            caps[name] = cap;
+        }
+
+        const tokens = setting.chips.map(action => {
+            const token = button('key-token', '', () => {});
+            token.dataset.key = action.key;
+            token.setAttribute('aria-label', menuLabel(action));
+            const icon = node('img', 'icon-item-sprite', token);
+            icon.alt = '';
+            icon.draggable = false;
+            setIcon(icon, ICONS[action.key]);
+            node('span', '', token).textContent = KEY_ACTIONS[action.key];
+            const explain = () => {
+                if (!armed && !dragging() && (!held || token.parentElement !== held)) explainPart(action.key);
+            };
+            token.addEventListener('pointerenter', explain);
+            token.addEventListener('focus', explain);
+            token.addEventListener('pointerleave', rest);
+            token.addEventListener('blur', () => {
+                if (armed === action) disarm();
+                rest();
+            });
+            token.addEventListener('pointerdown', event => startDrag(event, action, token));
+            token.addEventListener('keydown', event => {
+                const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+                if (event.key === 'Enter' || event.key === ' ') arm(action, token);
+                else if (step) {
+                    const free = Array.from(KEY_ROW).filter(name => !(name in TAKEN_KEYS) && (!holder(name) || holder(name) === action));
+                    const next = free[free.indexOf(keyOf(action)) + step];
+                    if (next) assign(action, next);
+                } else return;
+                event.preventDefault();
+                event.stopPropagation();
+                token.focus();
+            });
+            return [action, token];
+        });
+
+        function paint() {
+            other.replaceChildren();
+            for (const [action, token] of tokens) {
+                const cap = caps[keyOf(action)];
+                if (cap && holder(keyOf(action)) === action) cap.append(token);
+                else {
+                    const custom = node('div', '', other);
+                    node('b', '', custom).textContent = keyOf(action) || 'No key';
+                    custom.append(token);
+                }
+            }
+            for (const cap of Object.values(caps)) cap.classList.toggle('used', !!cap.querySelector('.key-token'));
+        }
+
+        function assign(action, name) {
+            const from = keyOf(action);
+            const cap = caps[name];
+            if (name in TAKEN_KEYS) {
+                held = cap;
+                cap.classList.remove('refused');
+                void cap.offsetWidth;  // Restart the shake.
+                cap.classList.add('refused');
+                setTimeout(() => cap.classList.remove('refused'), 900);
+                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`, `${menuLabel(action)} stays on ${from}.`, action);
+                return;
+            }
+            const swapped = holder(name) === action ? null : holder(name);
+            setEdit(action.key, name);
+            if (swapped) setEdit(swapped.key, from);
+            paint();
+            updateDirtyUI();
+            held = cap || other;
+            tell(`${menuLabel(action)} is now on ${name}.`,
+                swapped ? `${menuLabel(swapped)} moved to ${from}.`
+                    : cap && !AUDIO_KEYS[name] ? 'Save to keep it.' : 'It replaces the Anki shortcut on that key, if any.',
+                action);
+        }
+
+        function arm(action, token) {
+            disarm();
+            token.focus();
+            armed = action;
+            held = token.parentElement;
+            token.classList.add('armed');
+            tell(`Press a key for ${menuLabel(action)}.`, 'Esc cancels.', action);
+        }
+
+        function disarm() {
+            armed = null;
+            wrap.querySelector('.armed')?.classList.remove('armed');
+        }
+
+        function startDrag(event, action, token) {
+            if (event.button) return;
+            const {left, top, width} = token.getBoundingClientRect();
+            let ghost = null;
+            let over = null;
+            const move = e => {
+                const [x, y] = [e.clientX - event.clientX, e.clientY - event.clientY];
+                if (!ghost) {
+                    if (Math.hypot(x, y) < 5) return;
+                    disarm();
+                    ghost = token.cloneNode(true);
+                    ghost.classList.add('ghost');
+                    ghost.style.width = width + 'px';
+                    document.body.append(ghost);
+                    token.classList.add('lifted');
+                    board.classList.add('dragging');
+                }
+                ghost.style.transform = `translate(${left + x}px, ${top + y}px)`;
+                over?.classList.remove('over');
+                over = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.keycap'));
+                over?.classList.add('over');
+            };
+            const end = e => {
+                for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(type, type === 'pointermove' ? move : end);
+                over?.classList.remove('over');
+                token.classList.remove('lifted');
+                board.classList.remove('dragging');
+                ghost?.remove();
+                if (e.type !== 'pointerup') return;
+                if (!ghost) arm(action, token);
+                else if (over && over.dataset.cap !== keyOf(action)) assign(action, over.dataset.cap);
+            };
+            for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, type === 'pointermove' ? move : end);
+        }
+
+        // Key presses light up the row, and set the action that was clicked.
+        const onKey = event => {
+            if (!wrap.isConnected) {
+                window.removeEventListener('keydown', onKey, true);
+                return;
+            }
+            const cap = caps[event.key];
+            cap?.classList.add('pressed');
+            setTimeout(() => cap?.classList.remove('pressed'), 160);
+            if (!armed || ['Shift', 'Control', 'Alt', 'Meta', 'Enter', ' ', 'Tab'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const action = armed;
+            const name = shortcutFrom(event);
+            if (event.key !== 'Escape' && !name) {
+                tell("Anki can't use that key.", 'Try a letter, a number or an F key.', action);
+                return;
+            }
+            disarm();
+            held = null;
+            if (event.key === 'Escape') explainPart(action.key);
+            else assign(action, name);
+        };
+        window.addEventListener('keydown', onKey, true);
+        paint();
         return wrap;
     }
 
@@ -789,13 +1019,14 @@
         });
         toggle.setAttribute('role', 'switch');
         toggle.setAttribute('aria-label', menuLabel(setting));
+        toggle.appendChild(document.createElement('span'));
         paintToggle(toggle, currentValue(setting));
-        return stepper(setting, toggle, () => toggle.click());
+        return toggle;
     }
 
     function paintToggle(toggle, value) {
         toggle.setAttribute('aria-checked', String(value));
-        toggle.textContent = value ? 'On' : 'Off';
+        toggle.firstElementChild.textContent = value ? 'On' : 'Off';
     }
 
     function afterChoice(setting) {
@@ -895,9 +1126,13 @@
         slider.max = 100;
         slider.value = Math.round(currentValue(setting) * 100);
         const output = document.createElement('output');
-        output.textContent = slider.value + '%';
-        slider.addEventListener('input', () => {
+        const paint = () => {
             output.textContent = slider.value + '%';
+            slider.style.setProperty('--level', output.textContent);
+        };
+        paint();
+        slider.addEventListener('input', () => {
+            paint();
             setEdit(setting.key, Number(slider.value) / 100);
             updateDirtyUI();
         });
@@ -1011,25 +1246,35 @@
             const changed = key in state.edits || setting.chips?.some(c => c.key in state.edits);
             row.classList.toggle('dirty', !!changed);
         }
+        paintHudPicture();
     }
 
     function selectRow(row) {
         const previous = state.rows.get(state.activeKey);
         if (previous !== row) previous?.classList.remove('current');
-        state.activeKey = row?.dataset.key;
+        state.activeKey = row?.dataset.key ?? null;
+        row?.classList.add('current');
+        updateHelp();
+    }
+
+    // Explain the switch being pointed at, then the row with the cursor.
+    function updateHelp() {
         const help = document.getElementById('setting-help');
-        help.classList.toggle('hidden', !row);
-        if (!row) return;
-        row.classList.add('current');
-        const setting = state.settings.get(state.activeKey);
-        const value = currentValue(setting);
-        const option = setting.options?.find(o => String(o.value) === String(value));
-        const description = option?.description || setting.description || menuLabel(setting);
+        const key = state.partKey ?? state.activeKey;
+        const setting = state.settings.get(key);
+        let description = 'Point at a setting to see what it does.';
+        let {group, page} = {group: state.activeGroup, page: state.page};
+        if (setting) {
+            const value = currentValue(setting);
+            const option = setting.options?.find(o => String(o.value) === String(value));
+            description = option?.description || setting.description || menuLabel(setting);
+            ({group, page} = state.rows.get(state.activeKey)?.closest('.settings-group').dataset ?? {group, page});
+        }
         const [main, detail = ''] = description.split('\n');
         document.getElementById('help-text').textContent = main;
         document.getElementById('help-detail').textContent = detail;
-        const group = row.closest('.settings-group').dataset.group;
-        setIcon(help.querySelector('img'), ICONS[setting.key] || ICONS[group] || 'x-speed');
+        help.classList.remove('hidden');
+        setIcon(help.querySelector('img'), ICONS[key] || ICONS[page] || ICONS[group] || 'x-speed');
     }
 
     function openPage(group, page) {
@@ -1041,13 +1286,64 @@
     }
 
     function normalize(text) {
-        return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[-_.]/g, ' ');
+        return text.toLowerCase().normalize('NFD').replace(/['’\u0300-\u036f]/g, '')
+            .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    }
+
+    // "sounds" and "sound" are the same search. Two letters must start a word,
+    // or "hp" and "id" would match in the middle of unrelated ones.
+    function hasWord(terms, word) {
+        if (word.length < 3) return (' ' + terms).includes(' ' + word);
+        const stem = word.replace(/(ing|ed|es|s)$/, '');
+        return terms.includes(stem.length > 3 ? stem : word);
+    }
+
+    // One slip, or two in a long word. Swapped letters count as one slip.
+    function isTypo(word, term) {
+        const limit = word.length > 7 ? 2 : 1;
+        if (word.length < 4 || word[0] !== term[0] || Math.abs(word.length - term.length) > limit) return false;
+        const cost = Array.from({length: word.length + 1}, (_, i) => [i]);
+        for (let j = 1; j <= term.length; j++) cost[0][j] = j;
+        for (let i = 1; i <= word.length; i++) {
+            for (let j = 1; j <= term.length; j++) {
+                const same = word[i - 1] === term[j - 1];
+                cost[i][j] = Math.min(cost[i - 1][j] + 1, cost[i][j - 1] + 1, cost[i - 1][j - 1] + !same);
+                if (i > 1 && j > 1 && word[i - 1] === term[j - 2] && word[i - 2] === term[j - 1]) {
+                    cost[i][j] = Math.min(cost[i][j], cost[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        return cost[word.length][term.length] <= limit;
+    }
+
+    // Returns the keys that answer a search. Settings with every word win. If
+    // there are none, keep the ones that match the most telling words.
+    function findSettings(text) {
+        const all = text.split(' ');
+        const useful = all.filter(word => !FILLER.has(word));
+        const terms = Array.from(state.rows, ([key, row]) => {
+            const {group, page} = row.closest('.settings-group').dataset;
+            return [key, normalize([row.dataset.search, row.dataset.alias, group, page].join(' '))];
+        });
+        const matches = (useful.length ? useful : all).map(word => {
+            const exact = terms.filter(([, text]) => hasWord(text, word));
+            const found = exact.length ? exact
+                : terms.filter(([, text]) => text.split(' ').some(term => isTypo(word, term)));
+            return new Set(found.map(([key]) => key));
+        });
+        const keys = terms.map(([key]) => key);
+        const complete = keys.filter(key => matches.every(match => match.has(key)));
+        if (complete.length) return new Set(complete);
+        // A word that few settings share says more than a common one.
+        const score = key => matches.reduce((sum, match) => sum + (match.has(key) ? 1 / match.size : 0), 0);
+        const best = Math.max(...keys.map(score));
+        return new Set(best > 0 ? keys.filter(key => score(key) >= best * 0.6) : []);
     }
 
     function setSearch(text) {
         const input = document.getElementById('settings-search');
         if (input.value !== text) input.value = text;
-        state.search = normalize(text.trim());
+        state.search = normalize(text);
         document.getElementById('clear-search').classList.toggle('hidden', !text);
         applySearchFilter(true);
         document.querySelector('.content-scroll').scrollTop = 0;
@@ -1056,7 +1352,8 @@
     function applySearchFilter(resetSelection = false) {
         const search = state.search;
         const group = state.activeGroup;
-        document.getElementById('section-title').textContent = search ? 'Search results' : sectionLabel(group);
+        document.getElementById('settings-content').classList.toggle('searching', !!search);
+        document.getElementById('section-title').textContent = search ? 'Search results' : group;
         document.getElementById('section-select').value = group;
         document.querySelectorAll('.group-jump').forEach(btn => {
             btn.setAttribute('aria-current', String(!search && btn.dataset.group === group));
@@ -1066,14 +1363,12 @@
             tab.setAttribute('aria-current', String(tab.dataset.page === state.page));
         });
 
-        const hits = new Set();
-        const words = search.split(/\s+/);
-        for (const [key, row] of state.rows) {
-            const section = row.closest('.settings-group');
-            const {group: name, page} = section.dataset;
-            const onPage = name === group && page === state.page;
-            const terms = [row.dataset.search, row.dataset.alias, normalize(name + ' ' + page)].join(' ');
-            if (search ? words.every(word => terms.includes(word)) : onPage) hits.add(key);
+        const hits = search ? findSettings(search) : new Set();
+        if (!search) {
+            for (const [key, row] of state.rows) {
+                const {group: name, page} = row.closest('.settings-group').dataset;
+                if (name === group && page === state.page) hits.add(key);
+            }
         }
         for (const [parent, required, child] of DEPENDENCIES) {
             if (!state.rows.has(parent)) continue;
@@ -1089,11 +1384,9 @@
             section.querySelector('h3').classList.toggle('hidden', !search);
         });
         document.getElementById('settings-empty').classList.toggle('hidden', hits.size > 0);
-        // Use document order even if a matching child added its parent later.
-        const active = !resetSelection && hits.has(state.activeKey)
-            ? state.rows.get(state.activeKey)
-            : document.querySelector('.setting-row:not(.hidden)');
-        selectRow(active);
+        // A new page has no cursor until the player picks a row.
+        if (resetSelection) state.partKey = null;
+        selectRow(!resetSelection && hits.has(state.activeKey) ? state.rows.get(state.activeKey) : null);
     }
 
     // ---------- Save ----------
@@ -1266,6 +1559,81 @@
         toast._timer = setTimeout(() => toast.classList.remove('visible'), 2800);
     }
 
+    // Sections opened with the arrow keys. Seeing them all earns a hidden badge.
+    const toured = new Set();
+
+    // Tiles that a row's arrow keys step into.
+    const TILE = '.setting-chip, .wishlist-item, .key-token';
+
+    function focusOn(element) {
+        if (!element?.getClientRects().length) return false;
+        element.focus({preventScroll: true});
+        element.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        return true;
+    }
+
+    function focusSection() {
+        const jumps = Array.from(document.querySelectorAll('.group-jump'));
+        return focusOn(jumps.find(jump => jump.dataset.group === state.activeGroup));
+    }
+
+    function focusTab() {
+        return focusOn(document.querySelector('.section-tab[aria-current="true"]:not(.hidden)'));
+    }
+
+    function focusRow() {
+        const row = state.rows.get(state.activeKey) || document.querySelector('.setting-row:not(.hidden)');
+        return focusOn(row?.querySelector('.setting-label'));
+    }
+
+    function moveSection(offset) {
+        const groups = state.data.groups.map(group => group.label);
+        const index = groups.indexOf(state.activeGroup) + offset;
+        const next = groups[(index + groups.length) % groups.length];
+        toured.add(state.activeGroup).add(next);
+        openPage(next);
+        focusSection();
+        if (toured.size < groups.length || !bridge?.earnTourBadge) return;
+        toured.clear();
+        bridge.earnTourBadge(isNew => {
+            if (isNew) showToast('You found a secret badge! See it in your Profile.');
+        });
+    }
+
+    // Sections are on the left, tabs are above and settings are below, so the
+    // arrow keys move between them like a D-pad. Returns true if the key did so.
+    function onSectionKey(key, target) {
+        const offset = {ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1}[key];
+        if (!offset) return false;
+        const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+        if (target.matches('.group-jump')) {
+            if (vertical) moveSection(offset);
+            else if (key === 'ArrowRight') return focusTab() || focusRow();
+            return true;
+        }
+        if (target.matches('.section-tab')) {
+            if (vertical) return key === 'ArrowDown' && focusRow();
+            const tabs = Array.from(document.querySelectorAll('.section-tab:not(.hidden)'));
+            const next = tabs[tabs.indexOf(target) + offset];
+            next?.click();
+            return next ? focusOn(next) : key === 'ArrowLeft' && focusSection();
+        }
+        if (target.matches('.key-token')) return key === 'ArrowUp' && focusRow();
+        const grid = target.matches('.setting-chip, .wishlist-item') && target.closest('.setting-chips, .wishlist-items');
+        if (grid) {
+            // Step to the closest switch in that direction, whatever the grid.
+            const [along, across] = vertical ? ['top', 'left'] : ['left', 'top'];
+            const from = target.getBoundingClientRect();
+            const steps = Array.from(grid.querySelectorAll('.setting-chip, .wishlist-item'), chip => {
+                const box = chip.getBoundingClientRect();
+                return {chip, ahead: (box[along] - from[along]) * offset, aside: Math.abs(box[across] - from[across])};
+            }).filter(step => step.ahead > 5 && (!vertical || step.aside < 5));
+            steps.sort((a, b) => a.ahead - b.ahead || a.aside - b.aside);
+            return focusOn(steps[0]?.chip) || (offset < 0 && focusRow());
+        }
+        return false;
+    }
+
     // Arrow navigation is local to Settings. Text fields, sliders, long
     // dropdowns and open dialogs keep their own editing/navigation keys.
     function onKeyDown(event) {
@@ -1293,32 +1661,46 @@
             search.select();
             return;
         }
+        if (onSectionKey(event.key, target)) {
+            event.preventDefault();
+            return;
+        }
         if (target.matches('select') && !target.closest('.setting-stepper')) return;
         const focused = target.closest('.setting-row');
         const row = state.rows.get(state.activeKey);
-        if (!row) return;
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             if (!focused && target !== document.body && target !== search) return;
-            event.preventDefault();
             const rows = Array.from(document.querySelectorAll('.setting-row:not(.hidden)'));
+            if (!rows.length) return;
+            event.preventDefault();
             const offset = event.key === 'ArrowUp' ? -1 : 1;
-            const index = target === search ? 0 : (rows.indexOf(row) + offset + rows.length) % rows.length;
+            if (offset < 0 && (!row || row === rows[0]) && focusTab()) return;
+            if (offset > 0 && target.matches('.setting-label') && focusOn(focused.querySelector(TILE))) return;
+            const index = target === search || !row ? 0 : (rows.indexOf(row) + offset + rows.length) % rows.length;
             const next = rows[index];
             selectRow(next);
             next.querySelector('.setting-label').focus({preventScroll: true});
             next.scrollIntoView({block: 'nearest'});
-        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            if ((!focused && target !== document.body) || target.closest('.setting-chips')) return;
-            const arrow = row.querySelector(event.key === 'ArrowLeft' ? '.step-previous' : '.step-next');
-            if (arrow) {
+        } else if (row && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            if ((!focused && target !== document.body) || target.closest('.setting-chips, .wishlist-items')) return;
+            const right = event.key === 'ArrowRight';
+            const toggle = row.querySelector('.setting-toggle');
+            const control = toggle || row.querySelector(right ? '.step-next' : '.step-previous');
+            if (control) {
                 event.preventDefault();
                 if (focused !== row) row.querySelector('.setting-label').focus();
-                arrow.click();
+                // A switch moves with the key: left is off, right is on.
+                if (!toggle || right !== !!getSettingValue(row.dataset.key)) control.click();
+            } else if (right ? focusOn(row.querySelector(TILE)) : focusSection()) {
+                // Step into a group of switches, or out to the sections.
+                event.preventDefault();
             }
-        } else if (event.key === 'Enter' && target.matches('.setting-label')) {
+        } else if ((event.key === 'Enter' || event.key === ' ') && target.matches('.setting-label')) {
+            // Flip a switch or take the next choice. Otherwise start editing.
             event.preventDefault();
-            const primary = focused.querySelector('.setting-toggle, select, input, .setting-chip');
-            primary?.focus();
+            const change = focused.querySelector('.setting-toggle, .step-next');
+            if (change) change.click();
+            else focused.querySelector('select, input, ' + TILE)?.focus();
         }
     }
 
@@ -1334,15 +1716,33 @@
         document.getElementById('discard-btn').addEventListener('click', onDiscard);
         window.navBeforeLeave = guardUnsavedNavigation;
 
+        // The cursor belongs to the list. It leaves with the keyboard.
+        for (const id of ['group-jumps', 'section-tabs']) {
+            document.getElementById(id).addEventListener('focusin', () => selectRow(null));
+        }
         const list = document.getElementById('settings-content');
-        const highlight = e => {
+        const select = e => {
             const row = e.target.closest('.setting-row');
             if (row && row.dataset.key !== state.activeKey) selectRow(row);
         };
-        list.addEventListener('focusin', highlight);
-        list.addEventListener('pointerdown', highlight);
+        list.addEventListener('focusin', select);
+        list.addEventListener('pointerdown', select);
         list.addEventListener('pointermove', e => {
-            if (e.pointerType === 'mouse' && !e.buttons) highlight(e);
+            if (e.pointerType === 'mouse' && !e.buttons) select(e);
+        });
+        // A click anywhere on a row works its control: flip the switch, take the
+        // next choice, or go to the field.
+        list.addEventListener('click', e => {
+            const row = e.target.closest('.setting-row:not(.wide)');
+            if (!row || e.target.closest('.setting-control :is(button, input, select)')) return;
+            const change = row.querySelector('.setting-toggle, .step-next');
+            if (change) {
+                change.click();
+                return;
+            }
+            const field = row.querySelector('input, select');
+            field?.focus();
+            if (field?.matches('.setting-input')) field.setSelectionRange(field.value.length, field.value.length);
         });
         document.addEventListener('keydown', onKeyDown);
     }

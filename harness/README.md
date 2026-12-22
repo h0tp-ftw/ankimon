@@ -216,8 +216,8 @@ The fuller report describes missing HP/XP bars and plain black text aligned
 left. Disabling **Styling** reproduces that presentation: the reviewer emits
 no CSS, the empty bar elements have zero height, and text uses normal flow.
 The probe verifies this state and recovery after enabling Styling again.
-If Styling is disabled, restore the normal display via **Ankimon Settings → HUD and Reviewer →
-HUD Element Toggles**, enable **Styling**, **HP Bars**, and **XP Progress Bar**,
+If Styling is disabled, restore the normal display via **Ankimon Settings → HUD & reviewer →
+Elements**, enable **Styling**, **HP Bars**, and **XP Progress Bar**,
 then save and reopen the reviewer. If those toggles are already enabled, this
 reproduction does not establish the reporter's cause; collect the exact Anki
 and Ankimon versions, a screenshot, and any reviewer console errors.
@@ -385,6 +385,7 @@ for _ in range(50):
 | `dialog` | a move/attack/evolution choice point | dialog, options, chosen |
 | `error` | an exception in the game loop (= Anki's error dialog) | message, exception, traceback |
 | `buy` | shop purchase | item, ok, price/reason |
+| `badge` | the hidden Settings badge is earned | badge |
 
 So: drive an action, scan the returned events for `error` (a real crash), and
 assert invariants from `get_state()` (HP in `[0, max]`, caught-count grows, …).

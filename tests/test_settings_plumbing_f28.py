@@ -575,10 +575,9 @@ def _schema_chip_keys(schema):
     for group in schema.GROUPS:
         containers = [group, *group.get("subgroups", [])]
         for container in containers:
-            chip_def = container.get("chip_group")
-            if not chip_def:
-                continue
-            keys.update(key for key, _label in chip_def["keys"])
+            for setting in container.get("settings", []):
+                if isinstance(setting, dict) and "chip_group" in setting:
+                    keys.update(key for key, _label in setting["chip_group"]["keys"])
     return keys
 
 

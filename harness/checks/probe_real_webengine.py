@@ -25,7 +25,8 @@ os.environ.setdefault(
     "--no-sandbox --disable-gpu --disable-dev-shm-usage",
 )
 
-from PyQt6.QtCore import QEventLoop, QTimer
+from PyQt6.QtCore import QEvent, QEventLoop, QPointF, Qt, QTimer
+from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import QApplication
 
@@ -106,6 +107,10 @@ def _check_settings_menu(page, settings):
         """
         (() => {
             const find = selector => document.querySelector(selector);
+            const open = (group, tab) => {
+                find(`.group-jump[data-group="${group}"]`).click();
+                if (tab) find(`.section-tab[data-page="${tab}"]`).click();
+            };
             const current = () => {
                 const rows = document.querySelectorAll('.setting-row.current');
                 if (rows.length !== 1 || !rows[0].getClientRects().length) return null;
@@ -114,51 +119,363 @@ def _check_settings_menu(page, settings):
             const press = key => document.activeElement.dispatchEvent(
                 new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
             );
-            find('.group-jump[data-group="Battle"]').click();
+            open('Battle');
+            const opened = document.querySelectorAll('.setting-row.current').length;
+            const headings = Array.from(document.querySelectorAll('.row-heading'))
+                .filter(heading => heading.getClientRects().length).map(heading => heading.textContent);
+            document.activeElement.blur();
+            press('ArrowDown');
             const first = current();
+            find('.current').click();
+            const typing = document.activeElement.matches('[data-key="battle.cards_per_round"] input');
+            open('Battle');
+            find('[data-key="battle.review_based_damage"] .setting-label').focus();
+            const damage = find('.current .setting-toggle');
+            const switched = ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].map(key => {
+                press(key);
+                return damage.getAttribute('aria-checked') + ' ' + damage.textContent;
+            });
+            // A click anywhere on the row flips it once.
+            for (const part of ['.setting-label', '.setting-control', '.setting-toggle']) {
+                find('.current ' + part).click();
+                switched.push(damage.textContent);
+            }
+            damage.click();
+            const arrows = Array.from(document.querySelectorAll('.step-next'), arrow =>
+                arrow.closest('.setting-row').querySelectorAll('select').length);
+
+            open('Training', 'XP and rewards');
+            const share = '[data-key="trainer.xp_share_mode"] ';
+            find(share + '.setting-label').focus();
             const classic = find('#help-text').textContent;
-            find('.current .setting-label').focus();
             press('ArrowRight');
             const oras = find('#help-text').textContent;
-            press('ArrowDown');
-            const second = current();
-            find('.section-tab[data-page="Evolution"]').click();
-            const evolution = current();
             const search = find('#settings-search');
             search.value = 'ORAS';
             search.dispatchEvent(new Event('input', {bubbles: true}));
-            const draft = find('.current select').value;
+            const draft = find(share + 'select').value;
             find('#discard-btn').click();
-            const restored = find('.current select').value;
+            const restored = find(share + 'select').value;
             const clean = find('#save-btn').disabled;
-            find('.current .step-next').click();
-            find('.group-jump[data-group="Sound"]').click();
+            // A click on the row moves to the next choice and wraps around.
+            const cycled = ['.setting-label', '.setting-control', '.step-previous'].map(part => {
+                find(share + part).click();
+                return find(share + 'select').value;
+            });
+            open('Look & sound', 'Sound');
             const volume = find('[data-key="audio.volume"] input[type="range"]');
             volume.value = '45';
             volume.dispatchEvent(new Event('input', {bubbles: true}));
-            find('.group-jump[data-group="HUD and Reviewer"]').click();
+            open('HUD & reviewer', 'Layout');
             const layout = find('[data-key="gui.show_mainpkmn_in_reviewer"] select');
             layout.value = '0';
             layout.dispatchEvent(new Event('change', {bubbles: true}));
             find('#save-btn').click();
-            return {first, classic, oras, second, evolution, draft, restored, clean};
+            return {opened, headings, first, typing, switched, arrows, classic, oras, draft, restored, clean, cycled};
         })()
         """,
     )
-    assert result and result["first"] == "trainer.xp_share_mode", result
+    assert result and result["opened"] == 0, result
+    assert result["headings"] == ["Turns", "Damage", "Healing"], result
+    assert result["first"] == "battle.cards_per_round" and result["typing"], result
+    # Left is off, right is on, and Enter or Space flips. Only named choices get arrows.
+    assert result["switched"] == [
+        "false Off",
+        "false Off",
+        "true On",
+        "false Off",
+        "true On",
+        "Off",
+        "On",
+        "Off",
+    ], result
+    assert result["arrows"] and set(result["arrows"]) == {1}, result
     assert "50/50" in result["classic"] and "full XP" in result["oras"], result
-    assert result["second"] == "battle.cards_per_round", result
-    assert result["evolution"] == "evolution.friendship_time_enabled", result
     assert result["draft"] == "oras" and result["restored"] == "classic", result
+    assert result["cycled"] == ["oras", "classic", "oras"], result
     assert result["clean"] and _wait_for_saved(page), result
     config = settings.load_config()
     assert config["trainer.xp_share_mode"] == "oras"
     assert config["audio.volume"] == 0.45, config["audio.volume"]
     assert config["gui.show_mainpkmn_in_reviewer"] == 0
-    wishlist = _run_javascript(
-        page, "document.querySelector('.wishlist-chips').textContent"
+    # A sprite removes itself, and the picker puts it back from a search.
+    wishlist = """
+        Array.from(document.querySelectorAll('.wishlist-item'), tile => tile.title || tile.textContent)
+    """
+    assert _run_javascript(page, wishlist) == [
+        "Remove Pikachu (#25)",
+        "Remove Eevee (#133)",
+        "Add",
+    ]
+    _run_javascript(
+        page,
+        """
+        document.querySelector('.wishlist-item').click();
+        document.querySelector('.wishlist-add').click();
+        const search = document.querySelector('.wishlist-modal-content input');
+        search.value = 'pikachu';
+        search.dispatchEvent(new Event('input', {bubbles: true}));
+        """,
     )
-    assert "Pikachu (#25)" in wishlist and "Eevee (#133)" in wishlist, wishlist
+    assert _run_javascript(page, wishlist) == ["Remove Eevee (#133)", "Add"]
+    pikachu = (
+        "document.querySelector('.wishlist-suggestion-card[title=\"Pikachu (#25)\"]')"
+    )
+    assert _wait_until(lambda: _run_javascript(page, f"Boolean({pikachu})"))
+    _run_javascript(
+        page,
+        f"{pikachu}.click(); document.querySelector('.wishlist-modal-close').click();",
+    )
+    assert _run_javascript(page, wishlist) == [
+        "Remove Eevee (#133)",
+        "Remove Pikachu (#25)",
+        "Add",
+    ]
+    _run_javascript(page, "document.getElementById('discard-btn').click()")
+
+
+def _check_settings_cursor(view):
+    """The cursor and help follow the mouse, and stay on the last row."""
+    page = view.page()
+
+    def move_to(selector):
+        x, y = _run_javascript(
+            page,
+            f"""
+            (() => {{
+                const box = document.querySelector({json.dumps(selector)}).getBoundingClientRect();
+                return [box.x + box.width / 2, box.y + box.height / 2];
+            }})()
+            """,
+        )
+        target = view.focusProxy()
+        position = QPointF(x, y)
+        event = QMouseEvent(
+            QEvent.Type.MouseMove,
+            position,
+            QPointF(target.mapToGlobal(position)),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(target, event)
+
+    def cursor_on(key):
+        return _wait_until(
+            lambda: (
+                _run_javascript(
+                    page,
+                    """
+                    Array.from(document.querySelectorAll('.setting-row.current'), row => row.dataset.key)
+                        .concat(document.getElementById('help-text').textContent.startsWith('Point at'))
+                    """,
+                )
+                == [key, False]
+            ),
+            timeout_seconds=5,
+        )
+
+    _run_javascript(
+        page, "document.querySelector('.group-jump[data-group=\"Battle\"]').click()"
+    )
+    move_to('[data-key="controls.allow_to_choose_moves"] .setting-info')
+    assert cursor_on("controls.allow_to_choose_moves"), "The cursor missed the mouse"
+    move_to("#section-title")
+    assert cursor_on("controls.allow_to_choose_moves"), "The cursor left with the mouse"
+
+
+def _check_settings_hud_picture(page):
+    """Each HUD switch explains, outlines and dims its element in the picture."""
+    result = _run_javascript(
+        page,
+        """
+        (() => {
+            const find = selector => document.querySelector(selector);
+            find('.group-jump[data-group="HUD & reviewer"]').click();
+            const opened = document.querySelectorAll('.setting-row.current').length;
+            const chip = key => find(`.setting-chip[data-key="${key}"]`);
+            const marks = state => Array.from(document.querySelectorAll('.hud-picture i.' + state), mark => mark.dataset.part);
+            const before = marks('off');
+            chip('gui.hud_hp_text').focus();
+            const hot = marks('hot');
+            const help = find('#help-text').textContent;
+            chip('gui.hud_hp_text').click();
+            const dimmed = marks('off').filter(part => !before.includes(part));
+            chip('gui.hud_styling').click();
+            const plain = find('.hud-picture').classList.contains('plain');
+            const grouped = document.querySelectorAll('.hud-group .setting-chip').length;
+            find('#discard-btn').click();
+            return {opened, hot, help, dimmed, plain, grouped, after: marks('off').length === before.length,
+                total: new Set(Array.from(document.querySelectorAll('.hud-picture i'), mark => mark.dataset.part)).size};
+        })()
+        """,
+    )
+    assert result == {
+        "opened": 0,
+        "hot": ["gui.hud_hp_text"] * 2,
+        "help": "Current and full HP as numbers.",
+        "dimmed": ["gui.hud_hp_text"] * 2,
+        "plain": True,
+        "grouped": 17,
+        "after": True,
+        "total": 16,  # Styling has no place of its own.
+    }, result
+    _run_javascript(
+        page,
+        """
+        window.hudImages = ['hud-preview.png', 'hud-preview-plain.png'].map(name => {
+            const image = new Image();
+            image.src = name;
+            return image;
+        });
+        """,
+    )
+    assert _wait_until(
+        lambda: _run_javascript(
+            page, "window.hudImages.every(image => image.naturalWidth === 1800)"
+        )
+    )
+
+
+def _check_settings_key_row(page, settings):
+    """Click an action and press a key. Taken keys refuse, and used keys swap."""
+    script = """
+        (() => {
+            const find = selector => document.querySelector(selector);
+            find('.group-jump[data-group="Shortcuts"]').click();
+            const press = (key, code = '', extra = {}) => document.activeElement.dispatchEvent(
+                new KeyboardEvent('keydown', {key, code, bubbles: true, cancelable: true, ...extra})
+            );
+            const token = action => find(`.key-token[data-key="controls.${action}_key"]`);
+            const keys = () => ['defeat', 'catch', 'team_cycle'].map(action =>
+                token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
+            const put = (action, ...key) => {
+                token(action).focus();
+                press('Enter');
+                press(...key);
+                return [...keys(), find('#help-text').textContent];
+            };
+            return {
+                start: keys(),
+                taken: put('defeat', '4'),
+                swap: put('defeat', '9'),
+                unusable: put('catch', 'ArrowDown'),
+                custom: (press('Escape'), put('catch', 'K', 'KeyK', {shiftKey: true})),
+                free: put('catch', '0'),
+            };
+        })()
+    """
+    result = _run_javascript(page, script)
+    assert result["start"] == ["5", "6", "9"], result
+    assert result["taken"] == [
+        "5",
+        "6",
+        "9",
+        "4 grades cards Easy, so it can't be used.",
+    ], result
+    assert result["swap"][:3] == ["9", "6", "5"], result
+    assert result["unusable"][1] == "6" and "can't use" in result["unusable"][3], result
+    assert result["custom"][1] == "Shift+K" and result["free"][1] == "0", result
+    _run_javascript(page, "document.getElementById('save-btn').click()")
+    assert _wait_for_saved(page)
+    config = settings.load_config()
+    saved = [config[f"controls.{key}_key"] for key in ("defeat", "catch", "team_cycle")]
+    assert saved == ["9", "0", "5"], saved
+
+
+def _check_settings_search(page):
+    """Everyday words, typos and whole questions find the right setting."""
+    found = _run_javascript(
+        page,
+        """
+        (() => {
+            const search = document.getElementById('settings-search');
+            const find = text => {
+                search.value = text;
+                search.dispatchEvent(new Event('input', {bubbles: true}));
+                return Array.from(document.querySelectorAll('.setting-row:not(.hidden)'), row => row.dataset.key);
+            };
+            const queries = ['how do I mute the game?', 'volmue', 'earn more money', 'use on iphone',
+                'the popup covers my card', 'Battle Log Position', 'qqqq'];
+            const found = Object.fromEntries(queries.map(query => [query, find(query)]));
+            find('');
+            return found;
+        })()
+        """,
+    )
+    expected = {
+        "how do I mute the game?": "audio.volume",
+        "volmue": "audio.volume",
+        "earn more money": "trainer.cash_reward_amount",
+        "use on iphone": "mobile.enabled",
+        "the popup covers my card": "gui.battle_log_position",
+    }
+    for query, key in expected.items():
+        assert key in found[query] and len(found[query]) <= 6, (query, found[query])
+    assert found["Battle Log Position"] == ["gui.battle_log_position"], found
+    assert found["qqqq"] == [], found
+
+
+def _check_settings_arrow_keys(page, services):
+    """Arrow keys reach every section, and touring them all earns one badge."""
+    from Ankimon.functions.badges_functions import (
+        SETTINGS_TOUR_BADGE,
+        get_achieved_badges,
+    )
+
+    script = """
+        (() => {
+            const press = key => document.activeElement.dispatchEvent(
+                new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+            );
+            const at = () => {
+                const el = document.activeElement;
+                return el.dataset.page || el.dataset.group
+                    || el.closest('.setting-row')?.dataset.key || el.id;
+            };
+            const go = keys => keys.map(key => {
+                press(key);
+                // The row cursor must follow the keyboard out of the list.
+                const cursor = document.querySelector('.setting-row.current')?.dataset.key;
+                const inList = Boolean(document.activeElement.closest('.setting-row'));
+                return Boolean(cursor) === inList ? at() : 'stray cursor on ' + cursor;
+            });
+            const jumps = Array.from(document.querySelectorAll('.group-jump'));
+            jumps[0].click();
+            jumps[0].focus();
+            const tour = go(jumps.map(() => 'ArrowDown'));
+            const path = go(['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowDown',
+                'ArrowUp', 'ArrowLeft', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowLeft']);
+            return {tour, path, sections: jumps.map(jump => jump.dataset.group)};
+        })()
+    """
+    assert SETTINGS_TOUR_BADGE not in get_achieved_badges()
+    result = _run_javascript(page, script)
+    sections = result["sections"]
+    assert result["tour"] == sections[1:] + sections[:1], result
+    assert result["path"] == [
+        "Battle",
+        "Wild Pokémon",
+        "Catching",
+        "Encounters",
+        "battle.daily_average",
+        "Encounters",
+        "Catching",
+        "Wild Pokémon",
+        "Battle",
+        "battle.cards_per_round",
+        "Battle",
+    ], result
+    toast = "document.getElementById('toast').textContent"
+    assert _wait_until(lambda: "secret badge" in _run_javascript(page, toast))
+    assert get_achieved_badges().count(SETTINGS_TOUR_BADGE) == 1
+    assert services.achievements[str(SETTINGS_TOUR_BADGE)] is True
+
+    # A second tour is not a second discovery.
+    _run_javascript(page, "document.getElementById('toast').textContent = ''")
+    _run_javascript(page, script)
+    assert _run_javascript(page, toast) == ""
+    assert get_achieved_badges().count(SETTINGS_TOUR_BADGE) == 1
 
 
 def _check_auto_catch_scope(page, settings):
@@ -552,6 +869,11 @@ def main() -> int:
     }, cleared_dom
 
     _check_settings_menu(page, session.services.settings)
+    _check_settings_cursor(view)
+    _check_settings_hud_picture(page)
+    _check_settings_key_row(page, session.services.settings)
+    _check_settings_search(page)
+    _check_settings_arrow_keys(page, session.services)
     _check_auto_catch_scope(page, session.services.settings)
     _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)

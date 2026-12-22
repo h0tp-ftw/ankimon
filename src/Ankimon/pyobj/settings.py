@@ -26,7 +26,6 @@ DEFAULT_CONFIG = {
     "battle.auto_catch_wishlist": [25, 133],
     "battle.cards_per_round": 2,
     "battle.daily_average": 100,
-    "battle.card_max_time": 60,
     "battle.review_based_damage": True,
     "battle.ignore_learning_cards": False,
     "battle.heal_on_swap": False,

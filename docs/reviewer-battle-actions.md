@@ -52,7 +52,7 @@ With **Automatic Battle** enabled, open [**More**](screenshots/reviewer-battle-a
 
 ## Change the buttons and shortcuts
 
-Open **Ankimon → Settings… → HUD and Reviewer**. [**Shortcut Labels**](screenshots/reviewer-battle-actions/shortcut-labels.png) controls what you see. All keys stay active.
+Open **Ankimon → Settings… → Shortcuts**. [**Shortcut Labels**](screenshots/reviewer-battle-actions/shortcut-labels.png) controls what you see. All keys stay active.
 
 | [Label setting](screenshots/reviewer-battle-actions/shortcut-options.png) | Card (`5`, `6`, `9`) | Items (`1`–`9`, `0`, `-`, `=`) |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Open **Ankimon → Settings… → HUD and Reviewer**. [**Shortcut Labels**](scr
 
 [**Show Pokémon Buttons**](screenshots/reviewer-battle-actions/button-settings.png) defaults to **On**. **Disabled** hides the buttons and keeps the shortcuts above. **Legacy** keeps Defeat and Catch throughout battle, so `6` no longer opens Items. In any mode, **Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape.
 
-To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. The label setting applies to your new keys too.
+To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. The label setting applies to your new keys too.
 
 If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Team Rotation** to include at least two team members.
 

@@ -1,6 +1,6 @@
 # Ankimon settings
 
-In **Settings**, point to a row or focus it to see what it does. Use ↑ and ↓ to move between rows, ← and → to change a choice, and `/` to search. **Save** applies your edits across all sections.
+In **Settings**, point at a row to see what it does. The arrow keys work like a D-pad. In the sidebar, ↑ and ↓ change section and → enters it. On the tabs, ← and → change tab and ↓ goes to the settings. On a setting, ↑ and ↓ move between rows, and ← and → change a choice or turn a switch off and on. Press `/` to search. **Save** applies your edits across all sections.
 
 For toggle settings, `true` enables the option and `false` disables it. Some changes, such as background checks, require an Anki restart.
 
@@ -58,7 +58,7 @@ On the card, these are the default keys for **Show Pokémon Buttons → On**. Th
 - **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Team Rotation** to include at least two team members.
 - **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
 
-To reassign the three battle actions, open **Ankimon → Settings… → Battle → Fight Hotkeys** and save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
+To reassign the three battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
 
 The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
 
@@ -94,7 +94,7 @@ When many items qualify, the first page makes room for a heal, an escape and dif
 
 ## Reviewer display
 
-Open **Ankimon → Settings… → HUD and Reviewer** to change the buttons and key labels independently.
+Open **Ankimon → Settings… → Shortcuts** to change the buttons and key labels independently.
 
 ### Show Pokémon Buttons
 
@@ -135,7 +135,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
-- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD and Reviewer** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
+- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD & reviewer → Messages** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
 - `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
