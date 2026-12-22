@@ -212,7 +212,7 @@
     const FRIENDS = {
         favorite: {note: () => 'Favorite', help: () => 'Your main Pokémon.', none: 'Your main Pokémon shows up here.'},
         highest: {note: p => `Highest level: ${p.l}`, help: p => `Your highest-level Pokémon, at Level ${p.l}.`, none: 'Your highest-level Pokémon shows up here.'},
-        friendship: {note: () => 'Best friend', help: p => `Your closest friend. Friendship: ${number(p.fr)} of 255.`, none: 'The Pokémon that likes you most shows up here.'},
+        friendship: {note: () => 'Best friend', help: p => `Your closest friend. Friendship: ${number(p.fr)}.`, none: 'The Pokémon that likes you most shows up here.'},
     };
     function renderFriends(data) {
         for (const [key, friend] of Object.entries(FRIENDS)) {
