@@ -141,7 +141,12 @@
                 close();
                 if (screen === here) return;
                 const slot = 'open' + screen.replace(/(?:^|_)(\w)/g, (_, letter) => letter.toUpperCase());
-                const navigate = () => { if (typeof nav[slot] === 'function') nav[slot](); };
+                const navigate = () => {
+                    // The shell keeps this page. On the way back, the arrow
+                    // keys should work the page and not open this menu.
+                    trigger.blur();
+                    if (typeof nav[slot] === 'function') nav[slot]();
+                };
                 // Give the active page a chance to intercept (e.g. Settings
                 // guarding unsaved edits). A guard returns true when it takes
                 // ownership of navigation and will call `navigate` itself.

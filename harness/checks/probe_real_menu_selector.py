@@ -5,7 +5,8 @@ checks that:
 
 * each screen shows the same title and the same eight places at 1180 x 720,
   840 x 590 and 420 x 640, and none is cut off;
-* there is one cursor, it starts on the current place and stays in view;
+* there is one cursor for the mouse and the keys. It starts on the current
+  place and stays in view;
 * Escape, Tab, a click elsewhere and the current place close the menu and give
   the focus back to the title;
 * the page's own shortcuts wait while the menu is open;
@@ -38,6 +39,7 @@ PLACES = [
     "update_manager",
     "backup_manager",
 ]
+HELP = {"team": "Your active 6 Pokémon", "profile": "Card, badges & avatar"}
 SIZES = [(1180, 720), (840, 590), (420, 640)]
 STATE = """
     (() => {
@@ -48,6 +50,11 @@ STATE = """
                 && right <= innerWidth + 0.5 && bottom <= innerHeight + 0.5;
         };
         const menu = find('nav-menu');
+        const reachable = element => {
+            const {left, top, width, height} = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            return box(element) && element.contains(hit);
+        };
         const items = [...menu.querySelectorAll('[role="menuitem"]')];
         const places = selector => items.filter(item => item.matches(selector))
             .map(item => item.dataset.screen);
@@ -56,11 +63,11 @@ STATE = """
             size: [innerWidth, innerHeight],
             open: !menu.classList.contains('hidden'),
             expanded: find('nav-trigger').getAttribute('aria-expanded'),
-            title: box(find('nav-trigger')),
+            title: reachable(find('nav-trigger')),
             focus: document.activeElement === find('nav-trigger')
                 ? 'title' : places(':focus')[0] ?? null,
             places: places('*'),
-            visible: items.filter(box).length,
+            visible: items.filter(reachable).length,
             scrolls: list.scrollHeight > list.clientHeight + 1,
             cursor: places('.current'),
             here: places('[aria-current="true"]'),
@@ -183,6 +190,22 @@ def main() -> int:
         press(Qt.Key.Key_Up)
         expect("Up wraps", focus="backup_manager", cursor=["backup_manager"])
 
+        # The mouse moves the same cursor, and the last line follows it.
+        for place in ("team", "profile"):
+            point = QPoint(
+                *js(f"""
+                (() => {{
+                    const box = document.querySelector('[data-screen="{place}"][role="menuitem"]')
+                        .getBoundingClientRect();
+                    return [Math.round(box.left + 60), Math.round(box.top + 12)];
+                }})()
+            """)
+            )
+            QTest.mouseMove(window.stack.currentWidget().focusProxy(), point)
+            state = expect("the mouse moves the cursor", focus=place, cursor=[place])
+            assert state["help"] == HELP[place], (screen, place, state)
+        press(Qt.Key.Key_End)
+
         # "/" is a search shortcut on three screens. It must not take the focus.
         press(Qt.Key.Key_Slash)
         QTest.qWait(30)
@@ -288,6 +311,14 @@ def main() -> int:
         if answer == "Stay":
             expect("Stay returns to the title", focus="title")
     assert settings.get("trainer.name") != "Red"
+
+    # The shell keeps each page. Back on Settings, the arrow keys move its rows
+    # and don't open the menu that the player left through.
+    open_screen("settings")
+    expect("the title lost the focus on the way out", open=False, focus=None)
+    press(Qt.Key.Key_Down)
+    wait(lambda: js("Boolean(document.querySelector('.setting-row.current'))"), "rows")
+    assert not js(STATE)["open"]
 
     # Leaving Backup Manager cancels its confirmation.
     open_screen("backup_manager")
