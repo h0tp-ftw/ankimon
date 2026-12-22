@@ -116,7 +116,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith("settings."):
+        if path.name.startswith(("settings.", "backup_manager.")):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -139,8 +139,12 @@ def test_fallback_variables_exist():
             SRC / "ankimon_items_web" / "settings.css",
             {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
         ),
+        (
+            SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
+            set(),
+        ),
     ],
-    ids=["pixel-ui.css", "settings.css"],
+    ids=["pixel-ui.css", "settings.css", "backup_manager.css"],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""

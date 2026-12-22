@@ -1378,6 +1378,30 @@ class BackupBridge(QObject):
             raise ValueError("Backup path is not one of the listed backups.")
         return resolved
 
+    @staticmethod
+    def _lead_sprite(save):
+        """Return the web path to the sprite of a save's lead Pokémon, or None."""
+        from ..functions.pokedex_functions import search_pokedex
+        from ..functions.sprite_functions import get_relative_sprite_path
+
+        name = save.get("main_pokemon_name")
+        if not isinstance(name, str) or name in ("", "N/A"):
+            return None
+        # Summaries made before this was saved have only the name.
+        pokemon_id = (
+            save.get("main_pokemon_id")
+            or search_pokedex(name, "actual_id")
+            or search_pokedex(name, "num")
+        )
+        if not pokemon_id:
+            return None
+        return get_relative_sprite_path(
+            pokemon_id,
+            save.get("main_pokemon_shiny"),
+            save.get("main_pokemon_gender"),
+            name,
+        )
+
     @pyqtSlot(str, result="QVariant")
     def getBackups(self, request_id):
         """Read backup/status files off-thread; correlate the reply with its page."""
@@ -1390,6 +1414,12 @@ class BackupBridge(QObject):
             token = self._context_token()
             worker_manager = copy(manager)
             worker_manager.backups_path = context.backups_path
+            # Developer mode keeps every backup that is recent enough.
+            developer = manager.settings_obj.get("misc.developer_mode")
+            retention = {
+                "count": None if developer else manager.MAX_BACKUPS,
+                "days": manager.MAX_BACKUP_AGE_DAYS,
+            }
         except Exception as error:
             return {"request_id": request_id, "error": str(error)}
         self._status_active = True
@@ -1414,41 +1444,27 @@ class BackupBridge(QObject):
                 status = pending_status["state"]
                 if status != "none":
                     info = pending_status.get("info", {})
-                    messages = {
-                        "pending": (
-                            "This save is prepared for installation at the next full "
-                            "Anki restart. The current session continues using its "
-                            "active save until then. Use Ankimon → Saves & Backups → Cancel "
-                            "Pending Save Import to cancel it."
-                        ),
-                        "installed": (
-                            "This save import has already installed. Only its leftover "
-                            "record remains; use Ankimon → Saves & Backups → Cancel Pending Save "
-                            "Import to clear it. It will not install again."
-                        ),
-                        "unknown": (
-                            "Ankimon could not determine whether this save import has "
-                            "installed. Use Ankimon → Saves & Backups → Cancel Pending Save Import "
-                            "before choosing another save."
-                        ),
-                        "cancelled": (
-                            "This save import was cancelled and will not install."
-                        ),
-                    }
+                    # The page words each state for the player.
                     pending = {
                         "state": status,
                         "target": target.name,
                         "token": info.get("token"),
                         "warning": info.get("warning", ""),
-                        "message": messages[status],
+                        "error": pending_status.get("error", ""),
                     }
-                    if pending_status.get("error"):
-                        pending["message"] += f" Details: {pending_status['error']}"
+            backups = worker_manager.get_backups(
+                include_inactive=False,
+                active_filename=context.source_filename,
+            )
+            current = None
+            if context.target.exists():
+                current = worker_manager._get_db_file_stats(context.target)
+            for save in (*backups, *([current] if current else [])):
+                save["sprite"] = self._lead_sprite(save)
             return {
-                "backups": worker_manager.get_backups(
-                    include_inactive=False,
-                    active_filename=context.source_filename,
-                ),
+                "backups": backups,
+                "current": current,
+                "retention": retention,
                 "path": str(context.backups_path),
                 "context": token,
                 "pending": pending,

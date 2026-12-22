@@ -171,6 +171,9 @@
 }
 .px-button.primary:hover { background: var(--accent-blue-hover, #7ab8ff); }
 .px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
+.px-button.danger { color: var(--danger); }
+.px-button.danger:is(:hover, :focus-visible) { background: var(--danger-fill, #3a1a20); }
+.px-button.danger:hover:not(:focus-visible) { --line: var(--danger); }
 .px-button:disabled {
     cursor: default;
     background: var(--disabled, #131922);

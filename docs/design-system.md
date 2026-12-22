@@ -11,7 +11,8 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
+  Backup Manager, in `src/Ankimon/ankimon_manager_web/backup_manager/`.
 
 Settings is the first screen on this system. Move another screen to it when you
 next change how that screen looks.
@@ -94,7 +95,7 @@ the example page to compare them.
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
-| `px-button` | Button | Add `primary` to the one main action |
+| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |

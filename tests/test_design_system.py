@@ -3,15 +3,23 @@
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "src" / "Ankimon"
 CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
-SETTINGS = [
-    (WEB / "ankimon_items_web" / name).read_text(encoding="utf-8")
-    for name in ("settings.html", "settings.js", "settings.css")
-]
+SCREENS = {
+    name: [
+        (WEB / folder / f"{name}.{kind}").read_text(encoding="utf-8")
+        for kind in ("html", "js", "css")
+    ]
+    for name, folder in (
+        ("settings", "ankimon_items_web"),
+        ("backup_manager", "ankimon_manager_web/backup_manager"),
+    )
+}
 
 
 def _classes(text):
@@ -23,23 +31,26 @@ def test_every_part_is_documented_and_shown():
     assert parts, "pixel-ui.css defines no parts"
     assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
     assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
-    used = set().union(*map(_classes, SETTINGS))
-    assert used <= parts, "Settings uses a part that pixel-ui.css does not define"
+    for name, files in SCREENS.items():
+        unknown = set().union(*map(_classes, files)) - parts
+        assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
 
-def test_settings_uses_the_shared_stylesheet():
-    page, _script, layout = SETTINGS
-    assert page.index("../web/pixel-ui.css") < page.index('href="settings.css')
+@pytest.mark.parametrize("name", SCREENS)
+def test_screens_use_the_shared_stylesheet(name):
+    page, _script, layout = SCREENS[name]
+    assert page.index("../web/pixel-ui.css") < page.index(f'href="{name}.css')
     assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
     assert "@font-face" not in layout and "--cursor:" not in layout
 
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
-    for name, text in (("pixel-ui.css", CSS), ("settings.css", SETTINGS[2])):
+    sheets = {name: files[2] for name, files in SCREENS.items()}
+    for name, text in {"pixel-ui": CSS, **sheets}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
-        assert not radii, f"{name} rounds a corner: {radii}"
+        assert not radii, f"{name}.css rounds a corner: {radii}"
         remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
-        assert not remote, f"{name} loads {remote}"
+        assert not remote, f"{name}.css loads {remote}"
 
 
 def test_agents_guide_points_to_the_design_system():
