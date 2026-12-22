@@ -52,15 +52,16 @@ EAR_KEY_POSE = {LEFT: (15, 11, 0, 0, -0.49), RIGHT: (49, 24, 0, 0, 1.19)}
 EAR_ROOT = {LEFT: (-0.6, -0.8, 0), RIGHT: (0.6, -0.8, 0)}  # On the unit head.
 
 # On the static sprite: the point between the eyes, pixels per radian around
-# it, each ear's spot centre, and the direction from there to the ear's root.
+# it, the centre of each ear's spiral, and the direction from there to its root.
 FACE, FACE_SCALE = (43.8, 45.5), 11
 FACE_LON, FACE_LAT = 0.02, 0.24
-EAR_CENTER = {LEFT: (35, 27), RIGHT: (59, 29)}
+EAR_CENTER = {LEFT: (35.7, 28.7), RIGHT: (57.5, 29)}
 EAR_AXIS = {LEFT: (0.32, 0.95), RIGHT: (-0.45, 0.9)}
 
-# Where the animation's spot is on each ear, as longitude and latitude, and the
-# static sprite's pixels per radian across and along the ear.
-EAR_SPOT = {LEFT: (0.65, 0.07), RIGHT: (-0.18, 0.16)}
+# Where the spiral's centre is on each animated ear, as longitude and latitude, and
+# the static sprite's pixels per radian across and along the ear. The spots of the
+# animation are no guide: they are not where the static sprite's spots would be.
+EAR_SPIRAL = {LEFT: (-0.1, -0.2), RIGHT: (0, -0.08)}
 EAR_SCALE = {LEFT: (5.4, 7.5), RIGHT: (5.1, 7.7)}
 
 
@@ -358,11 +359,15 @@ def flatten(point, lon, lat):
 
 def head_coordinates(point):
     x, y = flatten(point, FACE_LON, FACE_LAT)
-    return FACE[0] + FACE_SCALE * x, FACE[1] + FACE_SCALE * y
+    x, y = FACE[0] + FACE_SCALE * x, FACE[1] + FACE_SCALE * y
+    # The crown goes on behind the static sprite's ears, whose spots do not belong
+    # on it: send all above the head's outline there to a corner no spot reaches.
+    crown = y < np.minimum(33 + 3.5 * ((x - 46.5) / 10.5) ** 2, 39)
+    return np.where(crown, 0, x), np.where(crown, 0, y)
 
 
 def ear_coordinates(ear, point):
-    u, v = flatten(point, *EAR_SPOT[ear])
+    u, v = flatten(point, *EAR_SPIRAL[ear])
     u, v = u * EAR_SCALE[ear][0], v * EAR_SCALE[ear][1]
     ax, ay = EAR_AXIS[ear]
     return EAR_CENTER[ear][0] + v * ax + u * ay, EAR_CENTER[ear][1] + v * ay - u * ax
