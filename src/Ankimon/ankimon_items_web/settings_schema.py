@@ -65,11 +65,12 @@ GROUPS = [
                             "note": {
                                 "icon_label": "About Starter encounters",
                                 "html": (
-                                    "Starters only appear in events. Watch #announcements in the "
+                                    "Starters only come from events. In the "
                                     '<a href="https://discord.gg/BDF9XJ2mqa" '
                                     'class="settings-note-link" '
-                                    'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a> '
-                                    "for dates and giveaways."
+                                    'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a>, '
+                                    "watch #announcements for dates and giveaways, or join "
+                                    "#count-to-xxx, which sometimes gives them out."
                                 ),
                             },
                         }

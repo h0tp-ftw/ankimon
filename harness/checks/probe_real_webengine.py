@@ -222,15 +222,26 @@ def _check_settings_menu(page, settings):
         "document.querySelector('.wishlist-suggestion-card[title=\"Pikachu (#25)\"]')"
     )
     assert _wait_until(lambda: _run_javascript(page, f"Boolean({pikachu})"))
-    _run_javascript(
-        page,
-        f"{pikachu}.click(); document.querySelector('.wishlist-modal-close').click();",
-    )
+    _run_javascript(page, f"{pikachu}.click()")
     assert _run_javascript(page, wishlist) == [
         "Remove Eevee (#133)",
         "Remove Pikachu (#25)",
         "Add",
     ]
+    # Enter picks from the new search, not from the results still on screen.
+    _run_javascript(
+        page,
+        """
+        search.value = 'eevee';
+        search.dispatchEvent(new Event('input', {bubbles: true}));
+        search.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        """,
+    )
+    eevee = pikachu.replace("Pikachu (#25)", "Eevee (#133)")
+    assert _wait_until(lambda: _run_javascript(page, f"Boolean({eevee})"))
+    picked = _run_javascript(page, wishlist)
+    assert picked == ["Remove Pikachu (#25)", "Add"], picked
+    _run_javascript(page, "document.querySelector('.wishlist-modal-close').click()")
     _run_javascript(page, "document.getElementById('discard-btn').click()")
 
 

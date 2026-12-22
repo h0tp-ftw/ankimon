@@ -552,6 +552,7 @@
         let caught = [];
         let request = 0;
         let timer = null;
+        let shown = '';  // The search whose results are in the grid.
 
         function show(pokemon, text) {
             caption.textContent = text;
@@ -572,17 +573,20 @@
             }));
         }
 
-        function refresh() {
+        function refresh(pickFirst = false) {
             const query = input.value.trim();
             const current = ++request;  // Ignore answers to an older search.
             if (query.length < 2) {
+                shown = '';
                 show(caught, caught.length ? 'Pokémon you have caught' : 'Search for a Pokémon to add it.');
                 return;
             }
             bridge?.searchPokemon?.(query, result => {
                 if (current !== request) return;
                 const found = result?.results || [];
+                shown = query;
                 show(found, found.length ? 'Search results' : `No Pokémon match “${query}”.`);
+                if (pickFirst) grid.firstElementChild?.click();
             });
         }
 
@@ -602,10 +606,15 @@
         document.addEventListener('keydown', onEscape);
         input.addEventListener('input', () => {
             clearTimeout(timer);
+            request++;
             timer = setTimeout(refresh, 200);
         });
         input.addEventListener('keydown', event => {
-            if (event.key === 'Enter' && input.value.trim()) grid.firstElementChild?.click();
+            if (event.key !== 'Enter') return;
+            clearTimeout(timer);
+            // The grid can still show an older search, so look this one up first.
+            if (shown && shown === input.value.trim()) grid.firstElementChild?.click();
+            else refresh(true);
         });
         refresh();
         input.focus();
