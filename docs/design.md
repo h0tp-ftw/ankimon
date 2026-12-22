@@ -58,10 +58,14 @@ Catch, Defeat and Pause & Save during a replay.
   Settings until the player changes them here, and never change it.
 - `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
   pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
-- A rare wild Pokémon gets an entrance in a replay (`rare.js`). `is_rare_encounter`
-  decides who is rare, as for the desktop pop-up. It plays once for each
+- A rare wild Pokémon gets an entrance in a replay (`rare.js`). `entrance_for`
+  decides who gets one. It plays once for each
   encounter. A click on the scene or Escape skips it, and reduced motion shows
   only the banner.
+- Common rare tiers stop getting an entrance as the trainer levels up. The levels
+  are in `ENTRANCES` in `rare_entrances.py`. After three entrances a hidden menu
+  opens (`entrances.js`), where each kind can be turned off. Diancie, listed as
+  `???`, has its own entrance and a secret badge.
 - Battle text is translated in `MOBILE_I18N` in `mobile.js`.
 
 | State | Reference |

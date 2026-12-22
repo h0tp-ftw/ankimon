@@ -18,6 +18,7 @@ For toggle settings, `true` enables the option and `false` disables it. Some cha
     - **Ankidex history** (`"history"`) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
 
 - `mobile.automatic_battle` (`1` catch all, `2` defeat all, `3` catch new) and `mobile.auto_catch_rare` hold the choices made on the **Mobile & Web Reviews** page. They only affect Auto-Resolve All there. While unset (`null`, default) they follow `battle.automatic_battle` and the `battle.auto_catch_*` tiers, and changing them never changes those.
+- `mobile.entrances_seen` and `mobile.entrances_off` belong to the entrances of rare Pokémon in battle replays: how many were seen, and the kinds turned off in the menu that appears after a few of them.
 
 Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 

@@ -119,7 +119,7 @@ const Menu = (() => {
         const dialog = openDialog();
         const choices = stops(dialog || document);
         const active = document.activeElement;
-        const caught = dialog?.querySelector('.caught-list');
+        const caught = dialog?.querySelector('.scroll-list');
         if (arrow[1] && caught && active === caught && scrollOn(caught, arrow[1])) return;
         const from = [active, document.querySelector('.current .px-name')].find(stop => choices.includes(stop));
         if (!from || (dialog && !dialog.contains(from))) {

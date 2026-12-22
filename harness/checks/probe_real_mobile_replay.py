@@ -445,10 +445,56 @@ def main() -> int:
             )
             wait_for_choices()
             assert js("document.getElementById('rare-banner').hidden") is True
+
+            # The third entrance uncovers the hidden menu once its battle is over.
+            settings = services.settings
+            assert settings.get("mobile.entrances_seen") == 1
+            settings.set("mobile.entrances_seen", 2)
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            click_defeat_twice()
+            opened = "document.getElementById('{}-modal').open"
+            assert _wait_until(lambda: js(opened.format("entrances"))), "no menu"
+            row = "[...document.querySelectorAll('#entrance-list .px-name')]"
+            js(f"{row}.find(r => r.textContent === 'Legendary').click(); true")
+            assert _wait_until(
+                lambda: settings.get("mobile.entrances_off") == ["Legendary"]
+            )
+
+            # Diancie hides at the end of the list and comes with a badge.
+            from Ankimon.functions.badges_functions import (
+                DIANCIE_BADGE,
+                get_achieved_badges,
+            )
+
+            assert DIANCIE_BADGE not in get_achieved_badges()
+            assert js(f"{row}.at(-1).textContent") == "???"
+            js(f"{row}.at(-1).click(); true")
+            assert _wait_until(lambda: DIANCIE_BADGE in get_achieved_badges())
+            assert js(opened.format("secret"))
+            assert "You have found the Diancie" in js(
+                "document.getElementById('secret-text').textContent"
+            )
+            assert settings.get("mobile.entrances_off") == ["Legendary"]
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
+            # Turned off, the next Legendary simply appears.
+            if db.get_pending_mobile_count() == 0:
+                queue(4)
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            assert bridge._current_pending_outcome is not None
+            assert not js(f"{scene}.contains('rare-charge')")
+            assert settings.get("mobile.entrances_seen") == 3
             js("pauseReplay(); true")
         finally:
             mobile_sync._generate_encounter = generate
         print("PASS: a Legendary makes its entrance, then battles as usual")
+        print("PASS: the third entrance uncovers the menu, and Diancie gives a badge")
 
         # The page's two Auto-Resolve settings never touch the battle settings.
         settings = services.settings

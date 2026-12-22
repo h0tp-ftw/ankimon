@@ -295,6 +295,22 @@ class TeamBridge(QObject):
         )
 
 
+def _earn_secret_badge(badge):
+    """Award an Easter egg badge. True only when it is new."""
+    from ..functions.badges_functions import check_for_badge, receive_badge
+
+    achievements = services.achievements
+    if services.db is None or achievements is None:
+        return False
+    if check_for_badge(achievements, badge):
+        return False
+    receive_badge(badge, achievements)
+    earned = bool(check_for_badge(achievements, badge))
+    if earned:
+        events.emit("badge", badge=badge)
+    return earned
+
+
 class SettingsBridge(QObject):
     """Settings-screen actions — only meaningful when Settings is loaded."""
 
@@ -328,22 +344,9 @@ class SettingsBridge(QObject):
     @pyqtSlot(result=bool)
     def earnTourBadge(self):
         """Award the hidden arrow-key badge. True only when it is new."""
-        from ..functions.badges_functions import (
-            SETTINGS_TOUR_BADGE,
-            check_for_badge,
-            receive_badge,
-        )
+        from ..functions.badges_functions import SETTINGS_TOUR_BADGE
 
-        achievements = services.achievements
-        if services.db is None or achievements is None:
-            return False
-        if check_for_badge(achievements, SETTINGS_TOUR_BADGE):
-            return False
-        receive_badge(SETTINGS_TOUR_BADGE, achievements)
-        earned = bool(check_for_badge(achievements, SETTINGS_TOUR_BADGE))
-        if earned:
-            events.emit("badge", badge=SETTINGS_TOUR_BADGE)
-        return earned
+        return _earn_secret_badge(SETTINGS_TOUR_BADGE)
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -501,9 +504,11 @@ class MobileBridge(QObject):
 
             # Read settings for cards_per_round
             from ..functions import mobile_sync, mobile_undo
+            from ..functions.rare_entrances import menu_found
 
             # The page ends a replay that was left open on another save.
             handoff = {
+                "entrances": menu_found(services.settings),
                 "undo": mobile_undo.latest(db),
                 "save": str(hash(db.identity_token())),
             }
@@ -1169,6 +1174,49 @@ class MobileBridge(QObject):
     def setCatchRare(self, on: bool) -> dict:
         """Save whether Auto-Resolve All always catches rare Pokémon."""
         return self._save_mobile_setting("mobile.auto_catch_rare", on)
+
+    # --- Entrances of rare Pokémon in a replay, and their hidden menu ---
+
+    @pyqtSlot(str, result="QVariant")
+    def entrancePlayed(self, kind: str) -> dict:
+        """Count an entrance. The page then shows what the player has found."""
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import DIANCIE, entrance_played
+
+        return {
+            "menu": entrance_played(services.settings),
+            "diancie": kind == DIANCIE
+            and not check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(result="QVariant")
+    def getEntrances(self) -> dict:
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import entrance_choices
+
+        return {
+            "choices": entrance_choices(services.trainer_card, services.settings),
+            "found": check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(str, bool)
+    def setEntrance(self, kind: str, on: bool):
+        from ..functions.rare_entrances import set_entrance
+
+        set_entrance(services.settings, kind, on)
+
+    @pyqtSlot(result=bool)
+    def findDiancie(self) -> bool:
+        """Award the hidden Diancie badge. True only when it is new."""
+        from ..functions.badges_functions import DIANCIE_BADGE
+
+        return _earn_secret_badge(DIANCIE_BADGE)
+
+    @pyqtSlot()
+    def openDiscord(self):
+        from ..functions.url_functions import join_discord_url
+
+        join_discord_url()
 
     def _save_mobile_setting(self, key, value) -> dict:
         try:

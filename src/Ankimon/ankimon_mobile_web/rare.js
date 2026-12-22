@@ -1,6 +1,6 @@
 // The entrance of a rare Pokémon in a battle replay. The lights go out, a white
 // shape gathers light, and a burst reveals it under a banner with its tier. A dim
-// glow stays behind it for the rest of the battle.
+// glow stays behind it for the rest of the battle. Diancie gets jewels instead.
 //
 // The light is drawn on a small canvas that is scaled up, so it is in big pixels.
 const RareEntrance = (() => {
@@ -13,6 +13,7 @@ const RareEntrance = (() => {
     const NIGHT = [8, 11, 18];
     // Dark, middle and bright light for each tier. The scene goes dark in both themes.
     const LIGHT = {
+        Diancie: ['#7a2458', '#ff86c3', '#ffe6f4'],
         Shiny: ['#6b4a00', '#ffb52e', '#fff3b8'],
         Mythical: ['#6a1f5c', '#ff6fb5', '#ffd6ee'],
         Legendary: ['#6b3500', '#ff9a2e', '#ffe58a'],
@@ -22,6 +23,7 @@ const RareEntrance = (() => {
         Ultra: ['#143a86', '#4da3ff', '#cfe8ff'],
         Starter: ['#1f5a22', '#6fd35f', '#dcffc9'],
     };
+    const ICE = ['#1f4f73', '#86dcff', '#ecfaff'].map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
     // Spreads three colors into soft light without any blending.
     const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(n => (n + 0.5) / 16);
 
@@ -30,11 +32,12 @@ const RareEntrance = (() => {
     const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
     let show = null;
 
-    // Colors come from the first tier here that the Pokémon has.
-    function look(tier, shiny) {
-        const tiers = String(tier || '').split(',').map(name => name.trim()).filter(name => LIGHT[name]);
-        const main = shiny ? 'Shiny' : Object.keys(LIGHT).find(name => tiers.includes(name)) || 'Legendary';
-        return {light: LIGHT[main].map(rgb), bright: LIGHT[main][2], label: [shiny && 'Shiny', ...tiers].filter(Boolean).join(' ') || 'Rare'};
+    // `kind` picks the colors. The banner names everything that is special.
+    function look({kind, tier, shiny}) {
+        const jewels = kind === 'Diancie';
+        const tiers = jewels ? [kind] : String(tier || '').split(',').map(name => name.trim()).filter(name => LIGHT[name]);
+        const colors = LIGHT[kind] || LIGHT.Legendary;
+        return {jewels, light: colors.map(rgb), bright: colors[2], label: [shiny && 'Shiny', ...tiers].filter(Boolean).join(' ') || 'Rare'};
     }
 
     // Distance and angle of every pixel from the Pokémon, worked out once.
@@ -47,13 +50,15 @@ const RareEntrance = (() => {
         const cy = stage.width ? (stage.top + stage.height * 0.52 - scene.top) / PIXEL : h * 0.4;
         const far = new Float32Array(w * h);
         const turn = new Float32Array(w * h);
+        const facet = new Float32Array(w * h);  // Distance in the shape of a cut diamond
         for (let y = 0, i = 0; y < h; y++) {
             for (let x = 0; x < w; x++, i++) {
                 far[i] = Math.hypot(x - cx, y - cy);
                 turn[i] = Math.atan2(y - cy, x - cx) / (2 * Math.PI) + 1;
+                facet[i] = Math.abs(x - cx) * 1.3 + Math.abs(y - cy) * (y > cy ? 0.85 : 1.25);
             }
         }
-        return {w, h, cx, cy, far, turn, reach: Math.hypot(w, h) * 0.62};
+        return {w, h, cx, cy, far, turn, facet, reach: Math.hypot(w, h) * 0.62};
     }
 
     // Sparks fly in while the light gathers and out when it bursts.
@@ -62,8 +67,8 @@ const RareEntrance = (() => {
     }));
 
     function draw(time) {
-        const {canvas, field, light} = show;
-        const {w, h, cx, cy, far, turn, reach} = field;
+        const {canvas, field, light, jewels} = show;
+        const {w, h, cx, cy, far, turn, facet, reach} = field;
         const context = canvas.getContext('2d');
         const image = context.createImageData(w, h);
         const data = image.data;
@@ -91,11 +96,16 @@ const RareEntrance = (() => {
         for (let i = 0; i < far.length; i++) {
             const x = i % w;
             const grain = DITHER[((i / w | 0) % 4) * 4 + x % 4];
-            const ray = (turn[i] * RAYS + spin * RAYS) % 1 < 0.5;
+            // Rays turn. Jewels send out bands of pink and ice in the shape of a diamond.
+            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -420 : 520) + 100 : 0;
+            const ray = jewels ? band % 1 < 0.55 : (turn[i] * RAYS + spin * RAYS) % 1 < 0.5;
+            const hues = jewels && !pale && Math.floor(band) % 2 ? ICE : tones;
             const fade = Math.max(1 - far[i] / (reach * (burst < 0 ? 0.35 + gather * 0.65 : 1)), 0);
             let level = Math.floor(strength * (ray ? 1 : 0.3) * fade * 2.6 + grain);
-            if (burst >= 0 && Math.abs(far[i] - wave) < 1.6 && burst < 900) level = 3;
-            const color = level > 0 ? tones[Math.min(level, 3) - 1] : night > grain ? NIGHT : null;
+            if (burst >= 0 && Math.abs((jewels ? facet[i] : far[i]) - wave) < 1.6 && burst < 900) level = 3;
+            // The crystal closes around Diancie before it breaks.
+            if (jewels && burst < 0 && Math.abs(facet[i] - (30 + (1 - gather) * 60)) < 1.3) level = 3;
+            const color = level > 0 ? hues[Math.min(level, 3) - 1] : night > grain ? NIGHT : null;
             if (color) [data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3]] = [...color, 255];
         }
         for (const {angle, speed, late, big} of SPARKS) {
@@ -116,6 +126,7 @@ const RareEntrance = (() => {
             set(x, y, light[2]);
             if (big) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, y + dy, light[1]);
         }
+        if (jewels && burst >= 0) rain(set, w, h, burst, settled, light);
         // Once it has settled, a few stars twinkle in the glow.
         if (burst > PARTY) {
             for (let k = 0; k < 5; k++) {
@@ -129,6 +140,22 @@ const RareEntrance = (() => {
             }
         }
         context.putImageData(image, 0, 0);
+    }
+
+    // Cut jewels fall across the whole scene, then only a few.
+    function rain(set, w, h, burst, settled, light) {
+        for (let k = 0; k < (settled === 1 ? 7 : 26); k++) {
+            const pace = 0.022 + (k * 31 % 17) / 900;
+            const y = (burst * pace + k * 47) % (h + 14) - 7;
+            if (burst * pace < 1 || (settled < 1 && burst * pace + k * 47 < 0)) continue;
+            const x = (k * 71 + 13) % w + Math.sin(burst / 500 + k) * 2;
+            const [dark, middle, bright] = k % 3 ? light : ICE;
+            const size = k % 4 ? 2 : 3;
+            for (let dy = -size; dy <= size; dy++) {
+                const half = size - Math.abs(dy);
+                for (let dx = -half; dx <= half; dx++) set(x + dx, y + dy, dx + dy < -1 ? bright : dx > 0 && dy > 0 ? dark : middle);
+            }
+        }
     }
 
     // 24 pictures a second for the entrance and 8 for the glow, like an old console.
@@ -151,11 +178,11 @@ const RareEntrance = (() => {
         show = null;
     }
 
-    function begin(tier, shiny, skipped) {
+    function begin(pokemon, skipped) {
         stop();
         const canvas = byId('rare-light');
         const now = performance.now();
-        show = {canvas, scene: canvas.parentElement, field: measure(canvas), timers: [], frame: 0, last: 0, start: now - skipped, ...look(tier, shiny)};
+        show = {canvas, scene: canvas.parentElement, field: measure(canvas), timers: [], frame: 0, last: 0, start: now - skipped, ...look(pokemon)};
         byId('rare-banner').textContent = show.label;
         byId('rare-banner').style.setProperty('--rare', show.bright);
         if (calm()) draw(CHARGE + PARTY);
@@ -163,12 +190,12 @@ const RareEntrance = (() => {
     }
 
     // The glow alone, for a battle that goes on.
-    const glow = (tier, shiny) => begin(tier, shiny, CHARGE + PARTY);
+    const glow = pokemon => begin(pokemon, CHARGE + PARTY);
 
     // onReveal runs when the Pokémon can be seen, and onEnd when the battle can start.
-    function play({tier, shiny, onReveal, onEnd}) {
+    function play({onReveal, onEnd, ...pokemon}) {
         const still = calm();
-        begin(tier, shiny, 0);
+        begin(pokemon, 0);
         const {scene, label} = show;
         const reveal = () => {
             if (!show.revealed) onReveal(label);

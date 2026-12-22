@@ -20,7 +20,7 @@
 .top-bar .page-title { flex: 1; }
 .top-bar .px-button { flex: none; }
 #sync-btn { min-width: 118px; }
-#undo-mobile[hidden] { display: none; }
+:is(#undo-mobile, #entrances-btn)[hidden], body:not(.in-replay) #entrances-btn { display: none; }
 .state-container { display: none; }
 .state-container.active { display: block; }
 .px-bar { margin: 7px 0 12px; }
@@ -31,8 +31,8 @@
 small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 
 /* Scrolling works as usual, without a bar. */
-.content-scroll, .caught-list { scrollbar-width: none; }
-:is(.content-scroll, .caught-list)::-webkit-scrollbar { display: none; }
+.content-scroll, .scroll-list { scrollbar-width: none; }
+:is(.content-scroll, .scroll-list)::-webkit-scrollbar { display: none; }
 
 /* Why rewards are paused, or that the shared game is ready */
 #mobile-handoff:not([hidden]) {
@@ -275,7 +275,19 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 .modal .px-section { margin: 20px 0 10px; }
 .modal .px-table { font-size: 0.9rem; }
 .modal .px-table tbody tr:nth-child(even) { background: var(--bg-dark); }
-.modal .caught-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; }
+.modal .scroll-list { flex: 0 1 auto; min-height: 34px; overflow-y: auto; }
+/* The cursor hangs to the left of the rows, inside the pop-up. */
+#entrance-list { margin: 12px 0 0 -20px; padding-left: 20px; }
+#entrance-list:focus-visible { outline: none; }
+#entrance-list .px-row { cursor: pointer; }
+#entrance-list .px-switch { width: auto; }
+#entrance-list .note { margin: 0; }
+.secret { align-items: center; text-align: center; }
+.secret .modal-foot { align-self: stretch; justify-content: center; }
+.secret-art { display: flex; align-items: center; gap: 26px; margin: 6px 0 16px; }
+.secret-art img { height: 104px; image-rendering: pixelated; object-fit: contain; }
+#secret-badge { height: 72px; }
+#secret-text { max-width: 34ch; font-size: 1.08rem; font-weight: 500; color: var(--text-bright); }
 .modal .note + .caught-list { margin-top: 16px; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .modal-foot .px-button { min-width: 108px; min-height: 42px; padding-inline: 18px; }
@@ -310,6 +322,8 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 }
 
 @media (max-height: 625px) {
+    #entrance-list .px-row { min-height: 30px; padding: 0; }
+    #entrance-list :is(.px-name, .px-switch) { min-height: 28px; height: 28px; }
     .battle-menu { margin-block: 5px 12px; }
     .command .px-name { min-height: 27px; }
     #commands > div { min-height: 81px; }

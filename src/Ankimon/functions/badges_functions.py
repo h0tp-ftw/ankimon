@@ -7,8 +7,10 @@ from ..services import services
 
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
+# Earned by finding Diancie in the hidden menu of battle replays, or meeting it.
+DIANCIE_BADGE = 60
 # Easter eggs. The Profile leaves these out until the player earns them.
-SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE})
+SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE, DIANCIE_BADGE})
 
 
 def get_achieved_badges() -> List[int]:

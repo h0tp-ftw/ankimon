@@ -162,6 +162,7 @@ function renderHandoff(status) {
     byId('mobile-handoff').hidden = !(status.hold || status.paired);
     document.body.classList.toggle('on-hold', Boolean(status.hold));
     compare.hidden = !status.compare;
+    byId('entrances-btn').hidden = !status.entrances;
     compare.onclick = () => mobileBridge.compareMobileSaves();
     document.querySelectorAll('.actions-box button').forEach(btn => {
         btn.disabled = Boolean(status.hold);
@@ -714,6 +715,7 @@ function describeReplay(verb) {
 }
 
 function finishReplay() {
+    showDiscovery();
     _replayRunning = false;
     _replayReport = describeReplay('finished');
     loadStatus();
@@ -933,14 +935,16 @@ function renderReplayBattle(result) {
 
     // Another attacker replays the battle, but the entrance plays only once.
     const meeting = `${result.battle_number}:${result.enemy_id}`;
-    if (result.enemy_rare && _rareMet !== meeting) {
+    const kind = result.enemy_entrance;
+    if (kind && _rareMet !== meeting) {
         _rareMet = meeting;
         for (const card of [enemyCard, playerCard]) card.classList.remove('slide-in', 'damaged', 'attack-dash');
         Menu.narrate(mt('rare_near'));
-        RareEntrance.play({tier: result.enemy_tier, shiny: result.enemy_shiny, onReveal: greet, onEnd: start});
+        RareEntrance.play({kind, tier: result.enemy_tier, shiny: result.enemy_shiny, onReveal: greet, onEnd: start});
+        mobileBridge.entrancePlayed(kind, noteDiscovery);
         return;
     }
-    if (result.enemy_rare) RareEntrance.glow(result.enemy_tier, result.enemy_shiny);
+    if (kind) RareEntrance.glow({kind, tier: result.enemy_tier, shiny: result.enemy_shiny});
     else RareEntrance.stop();
     greet();
     start();
@@ -1062,10 +1066,13 @@ function animateResolution(outcome, xp_gained, remaining) {
         }
         nextBtn.disabled = false;
         Menu.follow(nextBtn);
+        // Let the result sink in before showing what this battle uncovered.
+        setTimeout(showDiscovery, 900);
     }
 }
 
 function nextReplayBattle() {
+    if (showDiscovery()) return;
     loadNextBattle();
 }
 
@@ -1075,6 +1082,7 @@ function pauseReplay() {
     _currentReplayResult = null;
     clearReplayTimeouts();
     _replayReport = describeReplay('paused');
+    showDiscovery();
     // Return to pending state (or empty if all resolved)
     loadStatus();
 }

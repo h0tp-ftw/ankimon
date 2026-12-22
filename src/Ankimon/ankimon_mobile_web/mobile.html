@@ -86,6 +86,7 @@
             <header class="top-bar">
                 <h2 id="page-title" class="page-title">Mobile &amp; Web Reviews</h2>
                 <span id="replay-battle-counter"></span>
+                <button id="entrances-btn" class="px-button" type="button" onclick="openEntrances()" hidden>Entrances</button>
                 <button id="undo-mobile" class="px-button" type="button" data-help="" data-icon="quick-claw" hidden>Undo</button>
                 <button id="sync-btn" class="px-button" onclick="refreshStatus()"
                         data-help="Sync with AnkiWeb and look for new reviews." data-icon="up-grade">Sync &amp; Refresh</button>
@@ -253,7 +254,7 @@
         <div class="px-box modal">
             <h3 id="catches-title">Likely catches</h3>
             <p id="truncation-note" class="note"></p>
-            <div id="caught-list" class="caught-list" tabindex="0"></div>
+            <div id="caught-list" class="caught-list scroll-list" tabindex="0"></div>
             <div class="modal-foot"><button class="px-button primary" onclick="byId('catches-modal').close()" autofocus>Done</button></div>
         </div>
     </dialog>
@@ -269,8 +270,32 @@
                 <p class="px-row"><span>Cash</span><span id="modal-summary-cash" class="value"></span></p>
             </div>
             <h4 class="px-section">Caught Pokémon <span id="modal-summary-catches" class="value"></span></h4>
-            <div id="modal-summary-caught-list" class="caught-list" tabindex="0"></div>
+            <div id="modal-summary-caught-list" class="caught-list scroll-list" tabindex="0"></div>
             <div class="modal-foot"><button class="px-button primary" onclick="closeSummaryModal()" autofocus>Done</button></div>
+        </div>
+    </dialog>
+
+    <!-- Found after a few rare entrances in a replay -->
+    <dialog id="entrances-modal" class="modal-overlay" aria-labelledby="entrances-title">
+        <div class="px-box modal">
+            <h3 id="entrances-title">Rare entrances</h3>
+            <p id="entrances-text"></p>
+            <div id="entrance-list" class="scroll-list"></div>
+            <div class="modal-foot"><button class="px-button primary" onclick="byId('entrances-modal').close()">Done</button></div>
+        </div>
+    </dialog>
+
+    <dialog id="secret-modal" class="modal-overlay" aria-label="You have found the Diancie" aria-describedby="secret-text">
+        <div class="px-box modal secret">
+            <div class="secret-art">
+                <img id="secret-sprite" alt="">
+                <img id="secret-badge" alt="Badge" src="../user_files/sprites/badges/60.png">
+            </div>
+            <p id="secret-text">You have found the Diancie, a badge has been given to you, join our discord to figure out why this is here</p>
+            <div class="modal-foot">
+                <button class="px-button" onclick="byId('secret-modal').close()">Close</button>
+                <button class="px-button primary" onclick="mobileBridge.openDiscord()">Join Discord</button>
+            </div>
         </div>
     </dialog>
 
@@ -279,5 +304,6 @@
     <script src="menu.js?v=20261222"></script>
     <script src="rare.js?v=20261222"></script>
     <script src="mobile.js?v=20261222"></script>
+    <script src="entrances.js?v=20261222"></script>
 </body>
 </html>

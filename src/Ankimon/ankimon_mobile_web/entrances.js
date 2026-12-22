@@ -1,0 +1,73 @@
+// The hidden menu for rare entrances, and the secret in it. mobile.js calls
+// noteDiscovery when an entrance plays and showDiscovery when a battle is over.
+const ENTRANCE_NAMES = {Ultra: 'Ultra Beast'};
+
+let _discovery = null;
+
+function noteDiscovery(found) {
+    if (found && (found.menu || found.diancie)) _discovery = found;
+}
+
+// Shows what the last entrance uncovered, once. True if there was something.
+function showDiscovery() {
+    if (!_discovery) return false;
+    const found = _discovery;
+    _discovery = null;
+    if (found.menu) {
+        byId('entrances-btn').hidden = false;
+        openEntrances('You found a hidden menu! Choose which Pokémon make an entrance.');
+    }
+    if (found.diancie) revealDiancie();
+    return true;
+}
+
+function openEntrances(text = 'Choose which Pokémon make an entrance in a replay.') {
+    byId('entrances-text').textContent = text;
+    mobileBridge.getEntrances(({choices, found}) => {
+        const rows = choices.map(choice => entranceRow(choice, found));
+        rows[0].firstElementChild.autofocus = true;
+        byId('entrance-list').replaceChildren(...rows);
+        Menu.show(byId('entrances-modal'), () => byId('entrances-modal').close());
+    });
+}
+
+function entranceRow({kind, on, until}, found) {
+    const row = make('div', 'px-row');
+    const secret = kind === 'Diancie' && !found;
+    const name = row.appendChild(make('button', 'px-name', secret ? '???' : ENTRANCE_NAMES[kind] || kind));
+    name.type = 'button';
+    if (until) {
+        row.appendChild(make('span', 'note', `Ended at trainer level ${until}`));
+        return row;
+    }
+    const toggle = row.appendChild(make('button', 'px-switch'));
+    toggle.type = 'button';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-label', name.textContent);
+    toggle.appendChild(make('span'));
+    const show = value => {
+        toggle.setAttribute('aria-checked', value);
+        toggle.firstElementChild.textContent = value ? 'On' : 'Off';
+    };
+    show(on);
+    row.onclick = () => {
+        // The first touch only finds it.
+        if (secret && name.textContent === '???') {
+            name.textContent = kind;
+            toggle.setAttribute('aria-label', kind);
+            revealDiancie();
+            return;
+        }
+        const value = toggle.getAttribute('aria-checked') !== 'true';
+        show(value);
+        mobileBridge.setEntrance(kind, value);
+    };
+    return row;
+}
+
+function revealDiancie() {
+    mobileBridge.findDiancie(() => {});
+    setSprite(byId('secret-sprite'), '../user_files/sprites/front_default_gif/719.gif');
+    byId('secret-badge').onerror = event => { event.target.hidden = true; };
+    Menu.show(byId('secret-modal'), () => byId('secret-modal').close());
+}
