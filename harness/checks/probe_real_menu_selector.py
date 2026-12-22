@@ -6,7 +6,7 @@ checks that:
 * each screen shows the same title and the same eight places at 1180 x 720,
   840 x 590 and 420 x 640, and neither they nor the menu's frame are cut off;
 * there is one cursor for the mouse and the keys. It starts on the current
-  place and stays in view;
+  place and stays in view, also on the title;
 * Escape, Tab, a click on the dimmed page and the current place close the menu
   and give the focus back to the title;
 * only a click, Enter or Space opens the menu. Pointing at the title and the
@@ -187,6 +187,14 @@ def main() -> int:
                 window.grab().save(str(directory / f"{name}-open.png"))
             press(Qt.Key.Key_Escape)
             expect("Escape closes", open=False, expanded="false", focus="title")
+            assert js("""
+                (() => {
+                    const title = document.getElementById('nav-trigger');
+                    const cursor = getComputedStyle(title, '::before');
+                    return cursor.content !== 'none' &&
+                        title.getBoundingClientRect().left + parseFloat(cursor.left) >= 0;
+                })()
+            """), (screen, size, "the title's cursor is cut off")
 
         # The sparkle on the title hides while the menu shows its own, in every
         # frame of the twinkle.
