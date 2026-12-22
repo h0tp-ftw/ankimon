@@ -65,7 +65,7 @@
     --text-active: #000000;   /* White on dark: the row or button in use */
     --text-nav: #3a424c;
     --text-detail: #45556a;
-    --text-hint: #5b6672;
+    --text-hint: #4f5a66;
     --text-disabled: #6b7580;
 
     /* Meaning */
@@ -91,6 +91,7 @@
     --nav-current: #d9e8fa;
     --tile-hover: #e3eefb;
     --tile-on: #c9def7;
+    --tick: #7d4e00;          /* On --tile-on, where the cursor gold is too light */
     --key: #ffffff;
     --key-line: #a3b1c0;
     --key-shade: #d3dbe4;

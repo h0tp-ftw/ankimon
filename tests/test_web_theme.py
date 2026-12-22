@@ -190,6 +190,9 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
         assert _contrast(PIXEL_LIGHT[f"--text-{text}"], background) >= 4.5, text
     for name in ("value", "value-hover", "danger"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 4.5, name
+    # These sit on highlights rather than on the page.
+    assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
+    assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
     # The cursor and a switch that is off are shapes, not text.
     for name in ("cursor", "switch-off"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

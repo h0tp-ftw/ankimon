@@ -126,7 +126,7 @@ body {
     border-color: var(--accent-blue);
     color: var(--on-accent, #06111f);
 }
-.btn-primary:hover { filter: brightness(1.08); background: var(--accent-blue); }
+.btn-primary:hover { filter: brightness(1.08); background: var(--accent-blue); color: var(--on-accent, var(--text-bright)); }
 .btn-primary:disabled {
     opacity: 0.4;
     cursor: not-allowed;

@@ -528,7 +528,7 @@ input { user-select: text; -webkit-user-select: text; }
     top: 2px;
     right: 6px;
     font-size: 0.85rem;
-    color: var(--cursor);
+    color: var(--tick, var(--cursor));
     font-weight: bold;
 }
 
