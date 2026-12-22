@@ -11,17 +11,28 @@ CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
 MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
+SHELL_CSS = (WEB / "ankimon_items_web" / "pixel-shell.css").read_text(encoding="utf-8")
 # Page, script and layout of every screen on the pixel UI. Add a screen here when
 # it moves to it.
 SCREENS = {
-    name: [
-        (WEB / folder / f"{name}.{suffix}").read_text(encoding="utf-8")
-        for suffix in ("html", "js", "css")
-    ]
-    for name, folder in (
-        ("settings", "ankimon_items_web"),
-        ("ankidex", "ankidex"),
-        ("backup_manager", "ankimon_manager_web/backup_manager"),
+    name: [(WEB / folder / file).read_text(encoding="utf-8") for file in files]
+    for name, folder, *files in (
+        (
+            "settings",
+            "ankimon_items_web",
+            "settings.html",
+            "settings.js",
+            "settings.css",
+        ),
+        ("items", "ankimon_items_web", "shop.html", "shop.js", "items.css"),
+        ("ankidex", "ankidex", "ankidex.html", "ankidex.js", "ankidex.css"),
+        (
+            "backup_manager",
+            "ankimon_manager_web/backup_manager",
+            "backup_manager.html",
+            "backup_manager.js",
+            "backup_manager.css",
+        ),
     )
 }
 
@@ -49,9 +60,16 @@ def test_screens_use_the_shared_stylesheet(name):
     assert "fonts.googleapis" not in page
 
 
+@pytest.mark.parametrize("name", ["settings", "items"])
+def test_shared_layout_loads_between_the_parts_and_the_page(name):
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', SCREENS[name][0])
+    pixel = sheets.index("../web/pixel-ui.css")
+    assert sheets[pixel + 1 : pixel + 3] == ["pixel-shell.css", f"{name}.css"]
+
+
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
-    layouts["nav-switcher.css"] = MENU_CSS
+    layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
     for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"

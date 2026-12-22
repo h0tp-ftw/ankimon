@@ -713,6 +713,20 @@ def _check_ankidex(window, settings):
     )
     assert dragged == [], dragged
 
+    # `current` is where the pointer was last. Only the chosen tile keeps a fill.
+    fill = run(
+        """
+        (() => {
+            const tile = document.querySelector('.dex-tile:not([aria-current])');
+            tile.classList.add('current');
+            const color = getComputedStyle(tile).backgroundColor;
+            tile.classList.remove('current');
+            return color;
+        })()
+        """
+    )
+    assert fill == "rgba(0, 0, 0, 0)", fill
+
     # A fossil says so, and which item brings it back.
     fossil = run(
         """
@@ -819,7 +833,7 @@ def _check_menu_navigation(window):
     )
 
     game = menu_buttons.game_menu
-    active = "document.querySelector('.nav-item.active')?.dataset.filter"
+    active = "document.querySelector('.view[aria-expanded=\"true\"]')?.dataset.view"
     visit(game, "Item Shop", "items", active + " === 'in_shop'")
     page = window.stack.currentWidget().page()
     # Open the confirmation without buying a reroll, even on a new trainer's budget.
@@ -827,7 +841,7 @@ def _check_menu_navigation(window):
         lambda: _run_javascript(
             page,
             """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
-            !document.getElementById('confirm-modal').classList.contains('hidden')""",
+            document.getElementById('confirm-modal').open""",
         )
     )
     visit(
@@ -835,7 +849,7 @@ def _check_menu_navigation(window):
         "Item Bag",
         "items",
         active
-        + " === 'owned' && document.getElementById('confirm-modal').classList.contains('hidden')",
+        + " === 'owned' && !document.getElementById('confirm-modal').open",
     )
 
 

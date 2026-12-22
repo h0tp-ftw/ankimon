@@ -129,6 +129,12 @@
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
+        <p style="margin: 14px 0">The selected one keeps its fill.</p>
+        <div class="tiles" id="pick">
+            <button class="px-tile" aria-current="true">Fire Stone</button>
+            <button class="px-tile">Moon Stone</button>
+            <button class="px-tile">Leaf Stone</button>
+        </div>
     </section>
 
     <section>
@@ -236,6 +242,12 @@
     document.getElementById('tiles').addEventListener('click', event => {
         const tile = event.target.closest('.px-tile');
         tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
+    });
+    document.getElementById('pick').addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        if (!tile) return;
+        document.querySelector('#pick [aria-current]').removeAttribute('aria-current');
+        tile.setAttribute('aria-current', 'true');
     });
     const places = document.getElementById('places');
     const place = event => {

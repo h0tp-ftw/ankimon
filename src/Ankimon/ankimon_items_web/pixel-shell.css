@@ -1,0 +1,193 @@
+/* Page layout for the web shell's pixel UI screens: the sidebar, the title and
+ * search, tabs, a scrolling list, and the dialogue box under it or the panel
+ * beside it. The title menu in the sidebar has its own nav-switcher.css.
+ *
+ * Load it after ../web/pixel-ui.css, which has the colors and parts, and before
+ * the page's own stylesheet. Settings and Items use it. */
+:root {
+    --sidebar-width: clamp(210px, 20.5vw, 248px);
+    --heading-height: 86px;
+    --gutter: clamp(24px, 3vw, 48px);
+    --page-width: min(calc(100% - 2 * var(--gutter)), 940px);
+}
+
+input { user-select: text; -webkit-user-select: text; }
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* Sidebar: the title menu, sections, then actions */
+.sidebar {
+    padding: 0 16px;
+    background: var(--bg-side);
+    border-color: var(--line-soft, #26303b);
+}
+
+.sidebar .sidebar-header { padding: 0; }
+
+.sidebar-nav { padding: 5px 0; scrollbar-width: thin; }
+.sidebar-nav .px-nav { margin-bottom: 3px; }
+
+.sidebar-actions {
+    display: flex;
+    gap: 8px;
+    padding: 18px 2px 22px;
+}
+
+/* The title, tabs and dialogue box stay put while the list scrolls. */
+.top-bar, .page-tabs, .page-content, .page-help {
+    width: var(--page-width);
+    margin-inline: auto;
+}
+
+.top-bar {
+    height: auto;
+    min-height: var(--heading-height);
+    gap: 16px;
+    padding: 0;
+    border: none;
+}
+
+.page-title {
+    color: var(--text-bright);
+    font-size: 1.7rem;
+    letter-spacing: -0.6px;
+    font-weight: 700;
+}
+
+.page-select { display: none; }  /* Replaces the sections in a narrow window. */
+.search-container {
+    padding: 0 11px;
+    gap: 10px;
+    width: min(44%, 270px);
+    height: 37px;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+}
+
+.search-container input { flex: 1; color: var(--text-bright); outline: none; }
+.search-container input::placeholder { color: var(--text-hint, #94a1b3); }
+.search-container kbd {
+    width: 18px;
+    font: inherit;
+    font-size: 0.75rem;
+    line-height: 18px;
+    text-align: center;
+}
+
+.search-container input:not(:placeholder-shown) + kbd, .search-container:focus-within kbd { display: none; }
+/* shop.css takes the frame away from the field while the player types. */
+.search-container:focus-within { background: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
+.search-container button { width: 18px; font-size: 1.35rem; line-height: 1; }
+
+.page-tabs {
+    display: flex;
+    gap: 28px;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scrollbar-width: none;
+}
+
+.content-scroll {
+    padding: 0;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.page-content { padding: 12px 0; }
+
+.page-help {
+    flex-shrink: 0;
+    min-height: 98px;
+    max-height: 35vh;
+    overflow: auto;
+    margin-block: 12px 26px;
+}
+
+.page-panel {
+    flex: none;
+    width: clamp(236px, 25.5vw, 300px);
+    padding: 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    background: var(--bg-side);
+    border-left: 1px solid var(--line-soft, #26303b);
+}
+
+.ankimon-sprites-hidden :is(.page-help, .page-panel, .sidebar-nav) img { display: none; }
+
+.shop-toast { box-shadow: inset 0 0 0 2px var(--accent-green); }
+.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
+.shop-toast {
+    top: 10px;
+    bottom: auto;
+    max-width: 90vw;
+    width: max-content;
+    white-space: pre-line;
+}
+
+@media (max-height: 755px) {
+    :root { --heading-height: 68px; }
+    .sidebar-nav .px-nav { min-height: 38px; padding-block: 7px; }
+    .page-content { padding-block: 8px; }
+    .page-help { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
+}
+
+@media (max-height: 625px) {
+    :root { --heading-height: 56px; }
+    .sidebar-actions { padding-block: 10px; }
+    .page-help { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
+}
+
+@media (max-width: 950px) {
+    :root { --sidebar-width: 195px; }
+    .sidebar { padding: 0 11px; }
+    .sidebar-nav .px-nav { padding-inline: 11px; gap: 10px; font-size: 0.88rem; }
+    .sidebar-actions { gap: 4px; padding-inline: 0; }
+    .sidebar-actions button { padding-inline: 9px; }
+    .page-tabs { gap: 22px; }
+    .page-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
+    .page-panel { padding: 18px 16px; }
+    .page-help p + p:not(:empty) { font-size: 0.88rem; }
+}
+
+/* Fold the sidebar into a section selector but keep the shell menu and
+   the sidebar's actions reachable, even in a very short window. */
+@media (max-width: 760px) {
+    :root { --gutter: 18px; --heading-height: 55px; }
+    .app-container { flex-direction: column; }
+    .sidebar {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding: 0 var(--gutter);
+        border: 0;
+        border-bottom: 1px solid var(--border-main);
+    }
+    .sidebar-header { min-width: 0; }
+    .sidebar-nav, .page-title { display: none; }
+    .page-select { display: block; font-size: 1.06rem; font-weight: 600; max-width: 50%; }
+    .sidebar-actions { padding: 0; flex-shrink: 0; }
+    .sidebar-actions button { min-height: 34px; }
+    .search-container { max-width: 200px; }
+    .page-help { margin-block: 5px 14px; }
+    .page-panel { width: 100%; max-height: 45vh; padding: 14px var(--gutter); border-width: 1px 0 0; }
+}
+
+@media (max-width: 535px) {
+    :root { --gutter: 13px; }
+    .sidebar-actions button { font-size: 0.81rem; padding-inline: 7px; }
+    .search-container { height: 34px; gap: 6px; padding-inline: 8px; font-size: 0.82rem; }
+    .search-container kbd { display: none; }
+    .page-tabs { gap: 16px; }
+    .page-tabs .px-tab { font-size: 0.85rem; padding-bottom: 11px; }
+    .page-help { padding: 2px 4px; gap: 12px; font-size: 0.94rem; align-items: flex-start; }
+    .page-help img { width: 29px; height: 29px; }
+}
