@@ -51,7 +51,7 @@
 
     const isOpen = () => !menu.classList.contains('hidden');
 
-    // One cursor for the mouse and the keyboard: it is always on the focused row.
+    // One cursor for the mouse and the keyboard: it is always on the focused place.
     function moveTo(item) {
         items.forEach(other => other.classList.toggle('current', other === item));
         item.focus({preventScroll: true});
@@ -60,9 +60,7 @@
     function open() {
         menu.classList.remove('hidden');
         trigger.setAttribute('aria-expanded', 'true');
-        const item = items.find(other => other.dataset.screen === section) || items[0];
-        moveTo(item);
-        item.scrollIntoView({block: 'nearest'});
+        moveTo(items.find(item => item.dataset.screen === section) || items[0]);
     }
 
     function close() {
@@ -79,11 +77,14 @@
             open();
         } else {
             const index = items.indexOf(document.activeElement);
-            const next = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: -1}[event.key];
+            // Left and right visit every place, up and down stay in the column.
+            const columns = items.filter(item => item.offsetTop === items[0].offsetTop).length;
+            const next = {
+                ArrowRight: index + 1, ArrowLeft: index - 1, ArrowDown: index + columns, ArrowUp: index - columns,
+                Home: 0, End: -1,
+            }[event.key];
             if (next !== undefined) {
-                const item = items[(next + items.length) % items.length];
-                moveTo(item);
-                item.scrollIntoView({block: 'nearest'});
+                moveTo(items[(next + items.length) % items.length]);
             } else if (event.key === 'Escape' || event.key === 'Tab') {
                 close();
             }
@@ -111,7 +112,7 @@
         trigger.addEventListener('click', () => (isOpen() ? close() : open()));
         switcher.addEventListener('keydown', onKeyDown);
         document.addEventListener('click', event => {
-            // The faded page belongs to the menu element, around its rows.
+            // The dimmed page belongs to the menu element, around its places.
             if (isOpen() && (event.target === menu || !switcher.contains(event.target))) close();
         }, true);
         // The shell keeps each page alive, so don't leave the menu open on it.
@@ -119,7 +120,7 @@
             if (document.hidden && isOpen()) close();
         });
 
-        // Keep the focus on the row when the player clicks beside it.
+        // Keep the focus on the place when the player clicks beside it.
         menu.addEventListener('mousedown', event => event.preventDefault());
         items.forEach(item => {
             item.addEventListener('pointermove', event => {

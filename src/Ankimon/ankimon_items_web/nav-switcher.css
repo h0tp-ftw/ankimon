@@ -13,10 +13,9 @@
 }
 .nav-switcher { position: relative; }
 
-/* The sprites and names of the places line up under those of the title. */
-.nav-trigger.nav-trigger, .nav-menu-item.nav-menu-item { gap: 7px; padding: 0 0 0 9px; }
-.nav-trigger .app-logo, .nav-menu-item img { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
-.nav-trigger.nav-trigger::before, .nav-menu-item.current::before { left: -8px; width: 9px; height: 14px; }
+.nav-trigger.nav-trigger { gap: 7px; padding: 0 0 0 9px; }
+.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
+.nav-trigger.nav-trigger::before { left: -8px; width: 9px; height: 14px; }
 
 .nav-trigger { width: 100%; height: 42px; }
 .nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }
@@ -35,26 +34,24 @@
 .nav-trigger[aria-expanded="true"] .nav-chevron { transform: scaleY(-1); }
 .nav-trigger[aria-expanded="true"] .px-alert { visibility: hidden; }  /* The place shows it now. */
 
-/* Page content goes up to z-index 100, and toasts and modals start at 500. The
-   menu starts left of the window, so that the light on the current place comes
-   from the edge. In a short window the rows shrink first and then scroll. */
+/* Page content goes up to z-index 100, and toasts and modals start at 500. With
+   no `left` and `top`, the panel starts under the title on every screen, and the
+   sprites of the first column line up with the title's. */
 .nav-menu {
-    position: absolute;
-    top: calc(100% + 12px);
-    left: -48px;
+    position: fixed;
     z-index: 200;
-    display: flex;
-    flex-direction: column;
-    width: 348px;
-    max-height: calc(100vh - 80px);
-    padding-left: 48px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    width: 568px;
+    max-width: calc(100vw - 8px);
+    margin: 4px 0 0 -11px;
+    padding: 4px 12px 14px 0;
 }
 .nav-menu.hidden { display: none; }
-.nav-menu-item.nav-menu-item { flex: 0 1 50px; min-height: 36px; font-size: 1.06rem; font-weight: 500; }
-.nav-menu-item .px-alert { margin-left: 6px; }
+.nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 8px 4px 20px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
+.nav-menu-item.current::before { left: 4px; width: 9px; height: 14px; }
+.nav-menu-item img { flex: none; width: 30px; height: 30px; }
 
 .icon-item-sprite { image-rendering: pixelated; object-fit: contain; }
 body.ankimon-sprites-hidden .nav-trigger .app-logo, body.ankimon-sprites-hidden .nav-menu-item img { display: none; }

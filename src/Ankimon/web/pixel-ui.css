@@ -45,7 +45,6 @@
     --danger: #ff8e8e;
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
-    --fade-rgb: 11, 25, 46;   /* What the page fades into behind a menu */
 
     /* Pictures. Both snap to whole pixels. */
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
@@ -88,14 +87,17 @@
     --line: #8a98a8;
     --line-hover: #4f6b8a;
     --line-soft: #ccd5de;
-    --fade-rgb: 240, 246, 253;
 
     /* Parts */
     --disabled: #e3e8ed;
     --switch-off: #6b7787;
     --stepper-hover: #d5e3f3;
     --nav-current: #d9e8fa;
-    --menu-current: #bcd9fa;
+    --menu-from: #ffffff;
+    --menu-to: #ecf3fc;
+    --menu-dim: rgba(240, 246, 253, 0.72);
+    --menu-current-from: #bcd9fa;
+    --menu-current-to: #d3e6fc;
     --tile-hover: #e3eefb;
     --tile-on: #c9def7;
     --tick: #7d4e00;          /* On --tile-on, where the cursor gold is too light */
@@ -353,28 +355,20 @@
 .px-nav:is(:focus-visible, .current) { outline: none; color: var(--text-active, white); }
 .px-nav:is(:focus-visible, .current)::before { left: 4px; width: 7px; height: 11px; }
 
-/* Menu: the page fades out behind it, so the menu needs no frame and its px-nav
-   rows need no boxes. Blue light runs out from the edge on the current place. */
-.px-menu::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(to right,
-        rgba(var(--fade-rgb), 1) 200px, rgba(var(--fade-rgb), 0.994) 280px, rgba(var(--fade-rgb), 0.962) 360px,
-        rgba(var(--fade-rgb), 0.892) 440px, rgba(var(--fade-rgb), 0.790) 520px, rgba(var(--fade-rgb), 0.670) 600px,
-        rgba(var(--fade-rgb), 0.550) 680px, rgba(var(--fade-rgb), 0.448) 760px, rgba(var(--fade-rgb), 0.378) 840px,
-        rgba(var(--fade-rgb), 0.346) 920px, rgba(var(--fade-rgb), 0.340) 1000px);
-}
-.px-menu .px-nav { clip-path: none; box-shadow: none; }
-.px-menu .px-nav, .px-menu .px-nav:hover { background: none; }
-.px-menu .px-nav[aria-current="true"]::after {
-    content: "";
+/* Menu: a panel from the top left corner of the window, over an evenly dimmed page.
+   The current place is the only thing in it with a fill. Both gradients stay
+   subtle: they give depth and never fade out. */
+.px-menu::before, .px-menu::after { content: ""; position: fixed; inset: 0; z-index: -1; }
+.px-menu::before { background: var(--menu-dim, rgba(11, 25, 46, 0.72)); }
+.px-menu::after {
     position: absolute;
-    inset: 0 0 0 -48px;
-    z-index: -1;
-    background: linear-gradient(to right, var(--menu-current, #1d4676), transparent);
+    inset: -90px 0 0 -48px;
+    background: linear-gradient(to bottom right, var(--menu-from, #122a4d), var(--menu-to, #0b1a30) 85%);
+    box-shadow: 2px 2px var(--line-soft, #26364b);
 }
+.px-menu .px-nav { box-shadow: none; }
+.px-menu .px-nav, .px-menu .px-nav:hover { background: none; }
+.px-menu .px-nav[aria-current="true"] { background: linear-gradient(to right, var(--menu-current-from, #1d4676), var(--menu-current-to, #17385f)); }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }

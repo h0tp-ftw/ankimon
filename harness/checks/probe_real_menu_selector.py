@@ -7,7 +7,7 @@ checks that:
   840 x 590 and 420 x 640, and none is cut off;
 * there is one cursor for the mouse and the keys. It starts on the current
   place and stays in view;
-* Escape, Tab, a click on the faded page and the current place close the menu
+* Escape, Tab, a click on the dimmed page and the current place close the menu
   and give the focus back to the title;
 * the page's own shortcuts wait while the menu is open;
 * the pending review mark shows on every screen and can go away again;
@@ -66,7 +66,6 @@ STATE = """
                 ? 'title' : places(':focus')[0] ?? null,
             places: places('*'),
             visible: items.filter(reachable).length,
-            scrolls: menu.scrollHeight > menu.clientHeight + 1,
             cursor: places('.current'),
             here: places('[aria-current="true"]'),
             marks: [...document.querySelectorAll('#nav-switcher .px-alert:not([hidden])')]
@@ -167,7 +166,7 @@ def main() -> int:
                 window.grab().save(str(directory / f"{name}-closed.png"))
             state = open_menu()
             assert state["places"] == PLACES, (screen, state)
-            assert state["visible"] == 8 and not state["scrolls"], (screen, state)
+            assert state["visible"] == 8, (screen, state)
             assert state["cursor"] == state["here"] == [here], (screen, state)
             assert state["focus"] == here, (screen, state)
             if shots:
@@ -176,17 +175,26 @@ def main() -> int:
             press(Qt.Key.Key_Escape)
             expect("Escape closes", open=False, expanded="false", focus="title")
 
-        # Arrow keys visit all eight, wrap around and never leave two cursors.
+        # Right visits all eight, wraps around and never leaves two cursors. Up
+        # and down stay in their column.
         open_menu()
         start = PLACES.index(here)
         for step in range(1, 9):
             place = PLACES[(start + step) % 8]
-            press(Qt.Key.Key_Down)
-            expect("Down moves the cursor", focus=place, cursor=[place])
+            press(Qt.Key.Key_Right)
+            expect("Right moves the cursor", focus=place, cursor=[place])
+        for key, step in (
+            (Qt.Key.Key_Down, 2),
+            (Qt.Key.Key_Up, 0),
+            (Qt.Key.Key_Left, -1),
+        ):
+            place = PLACES[(start + step) % 8]
+            press(key)
+            expect("the arrows move in two directions", focus=place, cursor=[place])
         press(Qt.Key.Key_Home)
         expect("Home", focus="items")
-        press(Qt.Key.Key_Up)
-        expect("Up wraps", focus="backup_manager", cursor=["backup_manager"])
+        press(Qt.Key.Key_Left)
+        expect("Left wraps", focus="backup_manager", cursor=["backup_manager"])
 
         # The mouse moves the same cursor.
         for place in ("team", "profile"):
@@ -210,35 +218,21 @@ def main() -> int:
         press(Qt.Key.Key_Tab)
         expect("Tab closes", open=False)
 
-        # Rows scroll into view in a window too short for all of them.
+        # Even a very short window has room for all of them.
         window.resize(420, 300)
         wait(lambda: js("innerHeight") == 300, "resize")
-        open_menu()
-        for key, place in (
-            (Qt.Key.Key_End, "backup_manager"),
-            (Qt.Key.Key_Home, "items"),
-        ):
-            press(key)
-            expect("short window", focus=place)
-            assert js("""
-                (() => {
-                    const row = document.activeElement.getBoundingClientRect();
-                    const list = document.getElementById('nav-menu').getBoundingClientRect();
-                    return row.top >= list.top - 1 && row.bottom <= list.bottom + 1
-                        && list.bottom <= innerHeight;
-                })()
-            """), (screen, place, "not scrolled into view")
+        assert open_menu()["visible"] == 8, (screen, "cut off in a short window")
         window.resize(*SIZES[0])
         wait(lambda: js("innerWidth") == SIZES[0][0], "resize back")
 
-        # A click on the faded page closes, and so does the current place. The fade
-        # covers the page, so the click can't press anything on it.
+        # A click on the dimmed page closes, and so does the current place. It covers
+        # the page, so the click can't press anything on it.
         assert js("""
             document.elementFromPoint(innerWidth - 20, innerHeight - 20)
                 === document.getElementById('nav-menu')
-        """), (screen, "the fade does not cover the page")
+        """), (screen, "the page is not covered")
         click(SIZES[0][0] - 20, SIZES[0][1] - 20)
-        expect("a click on the faded page closes", open=False, focus="title")
+        expect("a click on the dimmed page closes", open=False, focus="title")
         open_menu()
         if screen != "history":
             js("window.sameVisit = true")

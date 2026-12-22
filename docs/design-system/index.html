@@ -25,11 +25,10 @@
         .keys { display: flex; gap: 5px; }
         .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
         .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
-        .places { contain: layout; position: relative; height: 190px; overflow: hidden; }
-        .places > p { padding: 18px 26px 0 300px; }
-        .places .px-menu { position: absolute; inset: 0 auto 0 -48px; z-index: 1; width: 340px; padding: 20px 0 0 72px; }
-        .places .px-nav { gap: 11px; padding-left: 0; font-weight: 500; }
-        .places .px-nav::before { left: -16px !important; }
+        .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
+        .places > p { padding: 150px 0 0 20px; }
+        .places .px-menu { position: absolute; inset: 0 auto auto 0; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; padding: 12px; }
+        .places .px-nav { gap: 11px; padding: 8px 8px 8px 24px; font-weight: 500; }
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
         .px-heading { margin: 16px 0 3px; }
@@ -131,11 +130,12 @@
 
     <section>
         <h2>Menu</h2>
-        <p>The title menu on every web screen. The page fades into it, so it has no frame. One cursor follows the mouse and the arrow keys, and the sparkle says that something good is waiting.</p>
+        <p>The title menu on every web screen, over the dimmed page. One cursor follows the mouse and the arrow keys, and the sparkle says that something good is waiting.</p>
         <div class="places" id="places">
-            <p>The page stays in view behind the menu and fades out toward its edge. A click on it closes the menu.</p>
+            <p>The page stays in view behind the menu. A click on it closes the menu.</p>
             <div class="px-menu" role="menu" aria-label="Example places">
                 <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Team</button>
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Profile</button>
                 <button class="px-nav current" role="menuitem" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Settings</button>
                 <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Mobile &amp; Web Reviews<span class="px-alert" role="img" aria-label="2 battles are waiting"></span></button>
             </div>
@@ -219,7 +219,7 @@
     places.addEventListener('pointermove', place);
     places.addEventListener('focusin', place);
     places.addEventListener('keydown', event => {
-        const step = {ArrowUp: -1, ArrowDown: 1}[event.key];
+        const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2}[event.key];
         if (!step) return;
         event.preventDefault();
         const items = [...places.querySelectorAll('.px-nav')];
