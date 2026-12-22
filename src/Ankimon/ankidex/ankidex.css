@@ -58,7 +58,7 @@ body {
     background: var(--bg-dark);
     border-radius: 0;
     overflow: hidden;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    box-shadow: 0 20px 50px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
 }
 
 /* Sidebar */
@@ -84,14 +84,14 @@ body {
 .app-logo {
     width: 32px;
     height: 32px;
-    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.2));
+    filter: drop-shadow(0 0 10px rgba(var(--tint-rgb, 255, 255, 255), 0.2));
 }
 
 .pokedex-logo h1 {
     font-size: 1.4rem;
     font-weight: 800;
     letter-spacing: -0.5px;
-    background: linear-gradient(to bottom, #fff, #ccc);
+    background: linear-gradient(to bottom, var(--text-bright), var(--title-fade, #ccc));
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -181,7 +181,7 @@ body {
 .gen-progress-mini {
     width: 100%;
     height: 3px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 2px;
     overflow: hidden;
 }
@@ -391,7 +391,7 @@ body {
 }
 
 .meta-item {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
     padding: 12px;
     border-radius: 8px;
     display: flex;
@@ -545,7 +545,7 @@ body {
     transform: translateY(-4px);
     border-color: var(--accent-blue);
     background: var(--bg-card-hover);
-    box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    box-shadow: 0 10px 25px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
 }
 
 /* State-based card badges removed per user request */
@@ -576,7 +576,7 @@ body {
 }
 
 .pokemon-card.state-seen {
-    border-color: rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .pokemon-card.state-seen .card-sprite img {
@@ -813,7 +813,7 @@ body {
     letter-spacing: 0.5px;
 }
 
-.det-status-pill.caught { background: var(--accent-blue); color: #000; }
+.det-status-pill.caught { background: var(--accent-blue); color: var(--on-accent, #000); }
 .det-status-pill.seen { background: var(--bg-card); color: var(--text-muted); border: 1px solid var(--border-main); }
 .det-status-pill.unseen { background: transparent; color: var(--text-muted); border: 1px dashed var(--border-main); }
 
@@ -861,8 +861,8 @@ body {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     color: var(--text-muted);
     display: flex;
     align-items: center;
@@ -874,7 +874,7 @@ body {
 }
 
 .close-btn:hover {
-    background: rgba(255, 255, 255, 0.15);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.15);
     color: var(--text-bright);
     transform: rotate(90deg);
 }
@@ -1243,7 +1243,7 @@ body {
     margin: 0 0 28px;
     background: url('../user_files/sprites/items/poke-doll.png') no-repeat center;
     background-size: contain;
-    filter: drop-shadow(0 10px 15px rgba(0, 0, 0, 0.3));
+    filter: drop-shadow(0 10px 15px rgba(var(--shadow-rgb, 0, 0, 0), 0.3));
 }
 
 @keyframes fadeIn {
@@ -1271,10 +1271,10 @@ body {
 
 /* Lore / Description */
 .lore-section {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.01) 100%);
+    background: linear-gradient(135deg, rgba(var(--tint-rgb, 255, 255, 255), 0.03) 0%, rgba(var(--tint-rgb, 255, 255, 255), 0.01) 100%);
     border-radius: 16px;
     padding: 24px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     position: relative;
     overflow: hidden;
 }
@@ -1358,7 +1358,7 @@ body {
     line-height: 1.4;
     padding: 10px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.02);
     border-left: 3px solid var(--border-main);
 }
 
@@ -1383,7 +1383,7 @@ body {
 
 .detail-form-item:hover {
     border-color: var(--accent-blue);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .detail-form-item.active {
@@ -1421,10 +1421,10 @@ body {
 }
 
 .ability-item {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);
     border-radius: 12px;
     padding: 12px 16px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -1461,10 +1461,10 @@ body {
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: #05070a; /* Deep tech background */
+    background: var(--map-bg, #05070a); /* Deep tech background */
     overflow: hidden;
     position: relative;
-    color: #e0e6ed;
+    color: var(--map-text, #e0e6ed);
 }
 
 /* ---- Map Controls Overlay ---- */
@@ -1484,7 +1484,7 @@ body {
 .overlay-zoom-btn {
     width: 40px;
     height: 40px;
-    background: rgba(13, 17, 23, 0.95);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.95));
     border: 1px solid var(--border-main);
     color: var(--text-bright);
     border-radius: 8px;
@@ -1496,14 +1496,14 @@ body {
     cursor: pointer;
     pointer-events: auto;
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 12px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 .overlay-zoom-btn:hover {
     background: var(--bg-card-hover);
     border-color: var(--accent-blue);
     transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+    box-shadow: 0 6px 16px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
     color: var(--accent-blue);
 }
 
@@ -1521,12 +1521,12 @@ body {
     top: 24px;
     right: 24px;
     z-index: 1000;
-    background: rgba(13, 17, 23, 0.95);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.95));
     border: 1px solid var(--border-main);
     border-radius: 12px;
     padding: 16px;
     width: 280px;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    box-shadow: 0 10px 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
     pointer-events: auto;
     transform: translateZ(0);
     will-change: transform;
@@ -1551,7 +1551,7 @@ body {
 
 .map-progress-bar {
     height: 6px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 3px;
     overflow: hidden;
     margin-bottom: 12px;
@@ -1590,8 +1590,8 @@ body {
     cursor: grab;
     background: var(--bg-dark);
     background-image: 
-        linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+        linear-gradient(rgba(var(--tint-rgb, 255, 255, 255), 0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(var(--tint-rgb, 255, 255, 255), 0.015) 1px, transparent 1px);
     background-size: 60px 60px;
     contain: paint;
 }
@@ -1639,7 +1639,7 @@ body {
 /* ---- Discovery Nodes ---- */
 .discovery-node {
     position: absolute;
-    background: #12171e;
+    background: var(--node-bg, #12171e);
     border: 1px solid rgba(88, 166, 255, 0.4);
     border-radius: 12px;
     display: flex;
@@ -1653,18 +1653,18 @@ body {
     will-change: transform, border-color;
     backface-visibility: hidden;
     z-index: 11;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    box-shadow: 0 2px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
 }
 
 .discovery-node:hover {
-    border-color: #00f2ff;
-    background: #1a222c;
+    border-color: var(--map-highlight, #00f2ff);
+    background: var(--node-bg-raised, #1a222c);
     box-shadow: 0 0 20px rgba(0, 242, 255, 0.15);
 }
 
 .discovery-node.selected {
-    border-color: #00f2ff;
-    background: #1c2632;
+    border-color: var(--map-highlight, #00f2ff);
+    background: var(--node-bg-raised, #1c2632);
     box-shadow: 0 0 30px rgba(0, 242, 255, 0.25);
     z-index: 20;
 }
@@ -1691,7 +1691,7 @@ body {
     font-size: 2.7rem;
     font-weight: 950;
     color: var(--text-bright);
-    text-shadow: 0 2px 8px rgba(0,0,0,1);
+    text-shadow: 0 2px 8px var(--label-halo, rgba(0,0,0,1));
     text-align: center;
     text-transform: capitalize;
     white-space: nowrap;
@@ -1714,9 +1714,9 @@ body {
 
 /* 1. CAUGHT (vis-2) */
 .discovery-node.vis-2 {
-    border-color: rgba(255, 255, 255, 0.3);
-    background: #1a222c;
-    box-shadow: 0 0 15px rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.3);
+    background: var(--node-bg-raised, #1a222c);
+    box-shadow: 0 0 15px rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .discovery-node.vis-2::after {
@@ -1736,25 +1736,25 @@ body {
     justify-content: center;
     line-height: 18px;
     text-align: center;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    box-shadow: 0 2px 4px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 /* 2. SEEN BUT NOT CAUGHT (vis-1) */
 .discovery-node.vis-1 {
-    border-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.15);
     background: transparent;
 }
 
 /* 3. UNSEEN (vis-0) */
 .discovery-node.vis-0 {
-    border-color: rgba(255, 255, 255, 0.05);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     background: transparent;
 }
 
 /* 4. LOCKED / NOT ENCOUNTERABLE */
 .discovery-node.state-restricted {
     border-style: dashed;
-    border-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
 }
 
 .discovery-node.state-restricted::after {
@@ -1764,7 +1764,7 @@ body {
     right: -6px;
     width: 16px;
     height: 16px;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     color: var(--text-muted);
     border-radius: 50%;
     font-size: 0.6rem;
@@ -1808,7 +1808,7 @@ body {
 
 /* ---- Connection Lines Redesign ---- */
 .discovery-line {
-    stroke: rgba(255, 255, 255, 0.05); /* Blocked / Unavailable / Default structure */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.05); /* Blocked / Unavailable / Default structure */
     stroke-width: 2;
     fill: none;
     transition: all 0.2s ease;
@@ -1816,13 +1816,13 @@ body {
 
 /* Prerequisites that are fulfilled (Source Caught) */
 .discovery-line.line-met {
-    stroke: rgba(255, 255, 255, 0.25); /* Calm, resolved */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.25); /* Calm, resolved */
     stroke-width: 3;
 }
 
 /* Fully completed path (Target Caught) */
 .discovery-line.line-completed {
-    stroke: rgba(255, 255, 255, 0.15); /* Calm */
+    stroke: rgba(var(--tint-rgb, 255, 255, 255), 0.15); /* Calm */
     stroke-width: 3;
 }
 
@@ -1846,7 +1846,7 @@ body {
     position: absolute;
     bottom: 16px;
     right: 16px;
-    background: rgba(13, 17, 23, 0.9);
+    background: var(--overlay-bg, rgba(13, 17, 23, 0.9));
     border: 1px solid var(--border-main);
     border-radius: 8px;
     padding: 8px;
@@ -1866,7 +1866,7 @@ body {
 .mini-map-canvas {
     display: block;
     border-radius: 4px;
-    border: 1px solid rgba(255,255,255,0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .mini-map-viewport {
@@ -1891,7 +1891,7 @@ body {
     flex-direction: column;
     overflow-y: auto;
     position: relative;
-    box-shadow: -10px 0 30px rgba(0,0,0,0.3);
+    box-shadow: -10px 0 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.3);
 }
 
 .detail-placeholder, .briefing-placeholder {
@@ -1986,8 +1986,8 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     align-items: center;
     gap: 10px;
     padding: 6px 14px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.04);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
     border-radius: 24px;
     font-size: 0.8rem;
     font-weight: 600;
@@ -1996,7 +1996,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 }
 
 .insp-context-chip:hover {
-    background: rgba(255,255,255,0.08);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.08);
     border-color: var(--accent-blue);
     transform: translateY(-1px);
 }
@@ -2067,7 +2067,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     width: 16px;
     height: 16px;
     background: var(--accent-green);
-    color: #000;
+    color: var(--on-accent, #000);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2093,7 +2093,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     line-height: 1.4;
     color: var(--text-muted);
     padding-top: 4px;
-    border-top: 1px solid rgba(255, 255, 255, 0.03);
+    border-top: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.03);
     margin-top: 4px;
 }
 
@@ -2121,14 +2121,14 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 
 .panel-mode-btn:hover {
     color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .panel-mode-btn.active {
     background: var(--bg-card);
     border-color: var(--border-main);
     color: var(--text-bright);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    box-shadow: 0 2px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.2);
 }
 
 /* ---- Chain Briefing View ---- */
@@ -2146,7 +2146,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     padding: 20px;
     gap: 16px;
     border-bottom: 1px solid var(--border-main);
-    background: linear-gradient(180deg, rgba(255,255,255,0.02) 0%, transparent 100%);
+    background: linear-gradient(180deg, rgba(var(--tint-rgb, 255, 255, 255), 0.02) 0%, transparent 100%);
 }
 
 #briefing-sprite {
@@ -2154,10 +2154,10 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     height: 60px;
     object-fit: contain;
     image-rendering: pixelated;
-    background: rgba(0,0,0,0.2);
+    background: var(--well, rgba(0,0,0,0.2));
     border-radius: 8px;
     padding: 4px;
-    border: 1px solid rgba(255,255,255,0.05);
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.05);
 }
 
 .briefing-identity {
@@ -2219,7 +2219,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 
 .panel-mode-btn:hover {
     color: var(--text-bright);
-    background: rgba(255,255,255,0.03);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);
 }
 
 .panel-mode-btn.active {
@@ -2228,7 +2228,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     border-color: rgba(88, 166, 255, 0.2);
 }
 
-.state-badge.locked { color: var(--text-muted); border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); }
+.state-badge.locked { color: var(--text-muted); border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.15); background: rgba(var(--tint-rgb, 255, 255, 255), 0.05); }
 .state-badge.available { color: var(--accent-blue); border-color: rgba(88,166,255,0.25); background: rgba(88,166,255,0.1); }
 .state-badge.in-progress { color: var(--accent-gold); border-color: rgba(210,153,34,0.25); background: rgba(210,153,34,0.1); }
 .state-badge.completed { color: var(--accent-green); border-color: rgba(63,185,80,0.25); background: rgba(63,185,80,0.1); }
@@ -2309,7 +2309,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 }
 
 .req-row:hover {
-    border-color: rgba(255,255,255,0.2);
+    border-color: rgba(var(--tint-rgb, 255, 255, 255), 0.2);
     background: var(--bg-card-hover);
 }
 
@@ -2351,9 +2351,9 @@ body.ankimon-sprites-hidden #briefing-placeholder {
     top: 12px;
     right: 12px;
     z-index: 100;
-    background: rgba(0, 0, 0, 0.4);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: white;
+    background: var(--overlay-bg, rgba(0, 0, 0, 0.4));
+    border: 1px solid rgba(var(--tint-rgb, 255, 255, 255), 0.1);
+    color: var(--text-bright);
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -2365,7 +2365,7 @@ body.ankimon-sprites-hidden #briefing-placeholder {
 }
 
 .detail-close-global:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--tint-rgb, 255, 255, 255), 0.1);
     transform: scale(1.1);
 }
 

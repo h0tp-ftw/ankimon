@@ -601,7 +601,7 @@ function dismissAll() {
 function resolveAll() {
     if (!mobileBridge) return;
     const message = 'Resolve all pending battles? Ankimon will recalculate catches and XP using your current collection and settings. Results may differ from the preview.'
-        + '<br/><br/><strong style="color: #ff5555; display: block; text-align: center;">⚠️ To avoid losing progress, wait until auto-resolve finishes before reviewing cards on desktop.</strong>';
+        + '<br/><br/><strong style="color: var(--accent-red-soft, #ff5555); display: block; text-align: center;">⚠️ To avoid losing progress, wait until auto-resolve finishes before reviewing cards on desktop.</strong>';
     showConfirm(message, function() {
         const totalReviews = _currentMobileStatus ? _currentMobileStatus.pending_count : 0;
         runChunkedResolve(totalReviews);

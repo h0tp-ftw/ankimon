@@ -114,7 +114,7 @@ markup or styles, and open `docs/design-system/index.html` to see every part.
 - Use a switch for on/off, arrows for up to four named choices, and a pixel badge for a
   cost such as **Half XP**. A click anywhere on a row works its control.
 - Names line up with the page title, and controls share one right edge.
-- Everything works with the arrow keys, and with sprites hidden.
+- Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
 - Need a part that doesn't exist? Add it to `pixel-ui.css`, the guide and the example page
   together. `tests/test_design_system.py` fails if they drift apart.
 - Don't restyle an older screen as a side effect of other work. Move it to the pixel UI

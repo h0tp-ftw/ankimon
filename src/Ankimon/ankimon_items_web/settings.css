@@ -20,7 +20,7 @@ input { user-select: text; -webkit-user-select: text; }
 .sidebar {
     padding: 0 16px;
     background: var(--bg-side);
-    border-color: #26303b;
+    border-color: var(--line-soft, #26303b);
 }
 
 .sidebar-header {
@@ -105,7 +105,7 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 #settings-search { flex: 1; color: var(--text-bright); outline: none; }
-#settings-search::placeholder { color: #94a1b3; }
+#settings-search::placeholder { color: var(--text-hint, #94a1b3); }
 .search-container kbd {
     width: 18px;
     font: inherit;
@@ -231,7 +231,7 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .setting-chip.active { color: var(--text-bright); }
-.setting-chip.setting-chip:is(:hover, :focus-visible) { color: white; }
+.setting-chip.setting-chip:is(:hover, :focus-visible) { color: var(--text-active, white); }
 
 /* Number row for the battle actions */
 .key-row { width: 100%; }
@@ -247,14 +247,14 @@ input { user-select: text; -webkit-user-select: text; }
     inset: auto 4px 15px;
     text-align: center;
     font-size: 0.74rem;
-    color: #93a2b6;
+    color: var(--text-hint, #93a2b6);
 }
 .keycap:is(.used, .over) small { display: none; }
-.keycap.taken b { color: #7e8b9c; }
-.keycap.pressed { background: #2f537c; }
+.keycap.taken b { color: var(--text-hint, #7e8b9c); }
+.keycap.pressed { background: var(--key-hot, #2f537c); }
 
-.keycap.used:has(.key-token:hover) { background: #21436a; }
-.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px #11263d; }
+.keycap.used:has(.key-token:hover) { background: var(--key-hot, #21436a); }
+.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px var(--key-used-shade, #11263d); }
 
 .key-token {
     position: absolute;
@@ -266,7 +266,7 @@ input { user-select: text; -webkit-user-select: text; }
     font-size: 0.78rem;
     font-weight: 600;
     line-height: 1.2;
-    color: white;
+    color: var(--text-active, white);
     cursor: grab;
     touch-action: none;
 }
@@ -277,11 +277,11 @@ input { user-select: text; -webkit-user-select: text; }
 
 /* While dragging, only the keys that can take the action stay lit. */
 .keyboard.dragging .taken { opacity: 0.35; }
-.keyboard.dragging .keycap:not(.taken) { background: #22364d; }
+.keyboard.dragging .keycap:not(.taken) { background: var(--key-hot, #22364d); }
 .keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
 .keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px var(--danger); }
 .keyboard .keycap.refused {
-    background: #3a1a20;
+    background: var(--danger-fill, #3a1a20);
     box-shadow: inset 0 0 0 3px var(--danger);
     animation: key-shake 0.32s steps(2, jump-none);
 }
@@ -430,7 +430,7 @@ input { user-select: text; -webkit-user-select: text; }
     right: 7px;
     font-size: 1.1rem;
     line-height: 1;
-    color: #ff9a9a;
+    color: var(--accent-red-soft, #ff9a9a);
 }
 .wishlist-add { color: var(--value); font-weight: 600; }
 .wishlist-add::before {
@@ -448,7 +448,7 @@ input { user-select: text; -webkit-user-select: text; }
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(15, 23, 42, 0.85); /* Solid dark slate alpha to replace blur filter (prevents GPU flickering) */
+    background: var(--scrim, rgba(15, 23, 42, 0.85)); /* Solid dark slate alpha to replace blur filter (prevents GPU flickering) */
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -515,11 +515,11 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .wishlist-suggestion-card:hover {
-    background: #1b2b3d;
+    background: var(--tile-hover, #1b2b3d);
 }
 
 .wishlist-suggestion-card.in-wishlist {
-    background: #22405f;
+    background: var(--tile-on, #22405f);
 }
 
 .wishlist-suggestion-card.in-wishlist::after {

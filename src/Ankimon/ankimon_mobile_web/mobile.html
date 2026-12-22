@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../ankimon_items_web/shop.css">
   <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css">
   <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="../ankimon_items_web/theme.css">
 </head>
 <body class="dark-mode shell-mode mobile-reviews-page">
   <div class="app-container">
@@ -374,10 +375,10 @@
         <div id="resolve-progress-encounters" style="font-size: 0.85rem; color: var(--text-muted); text-align: center;">
           Encounters resolved: 0
         </div>
-        <div style="width: 100%; height: 10px; background: rgba(255,255,255,0.08); border-radius: 5px; overflow: hidden; border: 1px solid var(--border-main);">
+        <div style="width: 100%; height: 10px; background: rgba(var(--tint-rgb, 255, 255, 255), 0.08); border-radius: 5px; overflow: hidden; border: 1px solid var(--border-main);">
           <div id="resolve-progress-bar-fill" style="width: 0%; height: 100%; background: var(--accent-green); transition: width 0.1s ease; border-radius: 5px;"></div>
         </div>
-        <div style="font-size: 0.82rem; color: #ff5555; text-align: center; font-weight: 600; margin-top: 5px; line-height: 1.3;">
+        <div style="font-size: 0.82rem; color: var(--accent-red-soft, #ff5555); text-align: center; font-weight: 600; margin-top: 5px; line-height: 1.3;">
           ⚠️ WARNING: Do not review cards on desktop while auto-resolve is active or you risk losing your progress!
         </div>
         <div style="display: flex; gap: 10px; width: 100%; margin-top: 10px;">

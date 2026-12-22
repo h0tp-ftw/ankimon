@@ -32,6 +32,7 @@
     "gui.animate_time": "Animate Pokémon when they take damage.",
     "gui.gif_in_collection": "Use GIFs in the PC Box, reviews and other windows.",
     "gui.show_sprites_across_ankimon": "Turn off to hide sprites, GIFs and HP/XP bars.\nThe Ankimon battle window keeps them.",
+    "gui.web_theme": "Use dark or light mode for Items, Ankidex, Settings and the other menu screens.",
     "gui.hud_styling": "Colors and layout. Off leaves plain text and no bars.",
     "gui.pop_up_dialog_message_on_defeat": "Show a pop-up when you defeat a wild Pokémon.",
     "gui.pop_up_dialog_message_on_encounter": "Show a pop-up for rare or shiny Pokémon.",

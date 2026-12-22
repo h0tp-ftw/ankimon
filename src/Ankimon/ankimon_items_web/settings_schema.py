@@ -13,6 +13,7 @@ GROUPS = [
             {"heading": "You"},
             "Trainer Name",
             "Language",
+            "Color Theme",
             {"heading": "When Anki opens"},
             "Allow Background Checks",
             "Prevent Ankimon News on Startup",
@@ -459,6 +460,23 @@ SELECT_OPTIONS = {
             "label": "Over card (classic)",
             "menu_label": "Over card",
             "description": "Float messages above the HP bars without moving the card.",
+        },
+    ],
+    "gui.web_theme": [
+        {
+            "value": "dark",
+            "label": "Dark",
+            "description": "Show Items, Ankidex, Settings and the other menu screens in dark mode.",
+        },
+        {
+            "value": "light",
+            "label": "Light",
+            "description": "Show Items, Ankidex, Settings and the other menu screens in light mode.",
+        },
+        {
+            "value": "auto",
+            "label": "Match Anki",
+            "description": "Use light or dark mode for the menu screens, whichever Anki is using.",
         },
     ],
     "misc.active_region": ACTIVE_REGION_OPTIONS,

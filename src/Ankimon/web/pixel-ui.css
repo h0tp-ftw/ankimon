@@ -5,6 +5,10 @@
  *
  * To use it, link this file before the page's own stylesheet and put the
  * `pixel-ui` class on <body>. The page's stylesheet should only do layout.
+ *
+ * Dark is the base. The light values are in one block below and apply when
+ * <html> has data-theme="light". A part that needs a one-off color writes
+ * `var(--name, <dark value>)` and gives --name its light value in that block.
  */
 
 /* Qt can block remote fonts on local pages, so the font ships with the add-on. */
@@ -44,12 +48,69 @@
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
 }
 
+:root[data-theme="light"] {
+    /* Surfaces, from the page up */
+    --bg-dark: #f6f8fa;
+    --bg-darker: #eaeef2;
+    --bg-side: #eaeef2;
+    --bg-card: #ffffff;
+    --selection: #d9e8fa;
+    --selection-line: #7fb0e6;
+
+    /* Text */
+    --text-bright: #0b0f14;
+    --text-main: #1f2328;
+    --text-muted: #4b535d;
+    --text-off: #525c68;
+    --text-active: #000000;   /* White on dark: the row or button in use */
+    --text-nav: #3a424c;
+    --text-detail: #45556a;
+    --text-hint: #5b6672;
+    --text-disabled: #6b7580;
+
+    /* Meaning */
+    --value: #0757ba;
+    --value-hover: #0a4796;
+    --accent-blue: #0757ba;
+    --accent-blue-hover: #0a4796;
+    --accent-shade: #053a7d;
+    --accent-shine: #4d8fdd;
+    --on-accent: #ffffff;
+    --cursor: #b87500;        /* A deeper gold, so that it shows on white */
+    --badge: #f0bd5b;
+    --danger: #b91c28;
+    --danger-fill: #fbdcdc;
+    --line: #8a98a8;
+    --line-hover: #4f6b8a;
+    --line-soft: #ccd5de;
+
+    /* Parts */
+    --disabled: #e3e8ed;
+    --switch-off: #6b7787;
+    --stepper-hover: #d5e3f3;
+    --nav-current: #d9e8fa;
+    --tile-hover: #e3eefb;
+    --tile-on: #c9def7;
+    --key: #ffffff;
+    --key-line: #a3b1c0;
+    --key-shade: #d3dbe4;
+    --key-used: #d5e6fb;
+    --key-used-line: #5b94d6;
+    --key-used-shade: #a9c8ec;
+    --key-hot: #bcd7f7;
+    --scrim: rgba(31, 35, 40, 0.5);
+
+    --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
+    --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d9485f' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23323c47' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%232f7ad1' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%230757ba' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23c98a3a' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
+}
+
 .pixel-ui {
     color-scheme: dark;
     font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
 }
+:root[data-theme="light"] .pixel-ui { color-scheme: light; }
 
 :where(.pixel-ui, .pixel-ui *) { box-sizing: border-box; }
 :where(.pixel-ui) :is(h1, h2, h3, h4, p) { margin: 0; }
@@ -101,19 +162,19 @@
 :is(input, select).px-field { width: 100%; height: 35px; padding: 7px 11px; color: var(--text-bright); }
 
 .px-button { min-height: 38px; padding: 8px 12px; font-size: 0.88rem; font-weight: 550; color: var(--text-main); }
-.px-button:hover { color: white; }
+.px-button:hover { color: var(--text-active, white); }
 .px-button.primary {
     background: var(--accent-blue);
-    color: #081422;
-    box-shadow: inset 0 -3px #2f6fb5, inset 0 2px #a9d2ff;
+    color: var(--on-accent, #081422);
+    box-shadow: inset 0 -3px var(--accent-shade, #2f6fb5), inset 0 2px var(--accent-shine, #a9d2ff);
 }
-.px-button.primary:hover { background: #7ab8ff; }
+.px-button.primary:hover { background: var(--accent-blue-hover, #7ab8ff); }
 .px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
 .px-button:disabled {
     cursor: default;
-    background: #131922;
-    color: #8c9bad;
-    box-shadow: inset 0 0 0 2px #2a3543;
+    background: var(--disabled, #131922);
+    color: var(--text-disabled, #8c9bad);
+    box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
 
 /* Badge: a short cost such as "Half XP" beside a name */
@@ -137,12 +198,12 @@
     box-sizing: border-box;
     width: 34px;
     height: 18px;
-    background: linear-gradient(#081422 0 0) 20px 4px/10px 10px no-repeat var(--accent-blue);
+    background: linear-gradient(var(--on-accent, #081422) 0 0) 20px 4px/10px 10px no-repeat var(--accent-blue);
 }
 .px-switch:is([aria-checked="false"], [aria-pressed="false"]) { color: var(--text-off); }
 .px-switch:is([aria-checked="false"], [aria-pressed="false"])::before {
-    background: linear-gradient(#7f8da1 0 0) 5px 5px/8px 8px no-repeat;
-    box-shadow: inset 0 0 0 2px #7f8da1;
+    background: linear-gradient(var(--switch-off, #7f8da1) 0 0) 5px 5px/8px 8px no-repeat;
+    box-shadow: inset 0 0 0 2px var(--switch-off, #7f8da1);
 }
 /* In a row, the word On or Off comes first and the switch sits on the edge. */
 .px-switch:where(.px-row :not(.px-tile)) {
@@ -155,7 +216,7 @@
     font-weight: 600;
     color: var(--value);
 }
-.px-switch:where(.px-row :not(.px-tile)):hover::before { box-shadow: inset 0 0 0 2px white; }
+.px-switch:where(.px-row :not(.px-tile)):hover::before { box-shadow: inset 0 0 0 2px var(--text-active, white); }
 /* A tile draws its own focus line. */
 .px-switch:not(.px-tile):focus-visible { outline: none; }
 .px-switch:not(.px-tile):focus-visible::before { box-shadow: inset 0 0 0 2px var(--cursor); }
@@ -170,7 +231,7 @@
 }
 .px-stepper > * { height: 34px; }
 :where(.px-row) .px-stepper { width: 100%; margin-right: -11px; }  /* Puts the arrow, not its padding, on the edge. */
-.px-stepper > *:hover { background-color: #26374b; color: white; }
+.px-stepper > *:hover { background-color: var(--stepper-hover, #26374b); color: var(--text-active, white); }
 .px-stepper select {
     appearance: none;
     pointer-events: none;  /* A click moves to the next choice, like the row. */
@@ -178,7 +239,7 @@
     text-align: center;
     text-align-last: center;
 }
-.px-arrow { display: grid; place-items: center; color: var(--arrow, #8797ad); }
+.px-arrow { display: grid; place-items: center; color: var(--arrow, var(--switch-off, #8797ad)); }
 .px-arrow::before {
     content: "";
     width: 7px;
@@ -209,7 +270,7 @@
     min-height: clamp(49px, 6.8vh, 60px);
     padding: 7px 0;
 }
-.px-row:hover, .px-row:has(:focus-visible) { --value: #b6daff; --arrow: #b6daff; }
+.px-row:hover, .px-row:has(:focus-visible) { --value: var(--value-hover, #b6daff); --arrow: var(--value-hover, #b6daff); }
 .px-name {
     display: flex;
     align-items: center;
@@ -221,7 +282,7 @@
     color: var(--text-bright);
 }
 .px-name:focus-visible { outline: none; }  /* The cursor already shows it. */
-.current .px-name { font-weight: 600; color: white; }
+.current .px-name { font-weight: 600; color: var(--text-active, white); }
 .dirty .px-name::after {
     content: "";
     flex: none;
@@ -257,32 +318,32 @@
     font-weight: 450;
     line-height: 22px;
     text-align: left;
-    color: #bbc6d4;
+    color: var(--text-nav, #bbc6d4);
 }
 .px-nav img { width: 21px; height: 21px; object-fit: contain; }
 .px-nav:hover { background: var(--bg-card); color: var(--text-bright); }
 .px-nav[aria-current="true"] {
-    background: #14283f;
+    background: var(--nav-current, #14283f);
     box-shadow: inset 0 0 0 2px var(--selection-line);
     font-weight: 600;
     color: var(--value);
 }
-.px-nav:focus-visible { outline: none; color: white; }
+.px-nav:focus-visible { outline: none; color: var(--text-active, white); }
 .px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }
 .px-tab[aria-current="true"] { font-weight: 600; color: var(--value); box-shadow: inset 0 -3px 0 var(--accent-blue); }
-.px-tab:focus-visible { outline: none; color: white; box-shadow: inset 0 -3px 0 var(--cursor); }
+.px-tab:focus-visible { outline: none; color: var(--text-active, white); box-shadow: inset 0 -3px 0 var(--cursor); }
 
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight. */
 .px-tile:hover, .px-tile:focus-visible { background: var(--selection); }
 .px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
 
 /* Keycap. `used` has something on it, `taken` can't be changed. */
-.px-key { background: #1a2431; box-shadow: inset 0 0 0 2px #33445a, inset 0 -7px #111a25; }
-.px-key.used { background: #1a3554; box-shadow: inset 0 0 0 2px #3f78b5, inset 0 -7px #11263d; }
-.px-key.taken { background: #11171f; box-shadow: inset 0 0 0 2px #232e3b; }
+.px-key { background: var(--key, #1a2431); box-shadow: inset 0 0 0 2px var(--key-line, #33445a), inset 0 -7px var(--key-shade, #111a25); }
+.px-key.used { background: var(--key-used, #1a3554); box-shadow: inset 0 0 0 2px var(--key-used-line, #3f78b5), inset 0 -7px var(--key-used-shade, #11263d); }
+.px-key.taken { background: var(--disabled, #11171f); box-shadow: inset 0 0 0 2px var(--line-soft, #232e3b); }
 
 /* Dialogue box: an icon, one sentence and an optional detail */
 .px-dialogue {
@@ -297,4 +358,4 @@
     color: var(--text-bright);
 }
 .px-dialogue img { width: 43px; height: 43px; flex-shrink: 0; object-fit: contain; }
-.px-dialogue p + p:not(:empty) { margin-top: 3px; font-size: 0.94rem; font-weight: 400; color: #afc4dc; }
+.px-dialogue p + p:not(:empty) { margin-top: 3px; font-size: 0.94rem; font-weight: 400; color: var(--text-detail, #afc4dc); }

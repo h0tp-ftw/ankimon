@@ -10,15 +10,15 @@
          while the external CSS + initial dex data load. The first render
          in ankidex.js does pokemon-grid.innerHTML='' which clears them. -->
     <style>
-        html { background: #0d1117; }
+        html { background: var(--bg-dark, #0d1117); }
         .skeleton-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
             gap: 14px;
         }
         .skeleton {
-            background: #161b22;
-            border: 1px solid #30363d;
+            background: var(--bg-card, #161b22);
+            border: 1px solid var(--border-main, #30363d);
             border-radius: 14px;
             height: 160px;
             animation: skeleton-pulse 1.5s ease-in-out infinite;
@@ -29,8 +29,9 @@
         }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ankidex.css?v=20260531">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20260633">
+    <link rel="stylesheet" href="ankidex.css?v=20261222">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222">
+    <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="dark-mode">
@@ -234,7 +235,7 @@
                         <span>Chains Completed</span>
                         <span id="map-chains-percent" style="color: var(--accent-gold);">0%</span>
                     </div>
-                    <div class="map-progress-bar" style="height: 4px; background: rgba(255,255,255,0.03);">
+                    <div class="map-progress-bar" style="height: 4px; background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);">
                         <div id="map-chains-fill" class="map-progress-fill" style="background: linear-gradient(90deg, var(--accent-gold), #ffd700); box-shadow: 0 0 8px rgba(210, 153, 34, 0.3);"></div>
                     </div>
 

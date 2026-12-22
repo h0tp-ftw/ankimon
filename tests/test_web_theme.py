@@ -1,0 +1,195 @@
+"""Light theme of the web shell: palettes, page wiring and the saved choice.
+
+``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
+those of the screens that have not moved to it. Settings loads both.
+"""
+
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "Ankimon"
+SHELL_DIRS = (
+    "ankimon_items_web",
+    "ankidex",
+    "ankimon_mobile_web",
+    "ankimon_profile_web",
+    "ankimon_manager_web",
+)
+PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
+SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
+THEME = SRC / "ankimon_items_web" / "theme.css"
+PIXEL = SRC / "web" / "pixel-ui.css"
+# Fills behind white text: type badges and the Update Manager's danger button.
+SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
+
+COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
+
+
+def _variables(sheet, selector):
+    """The variables that ``selector`` defines in a stylesheet."""
+    text = re.sub(r"/\*.*?\*/", "", sheet.read_text("utf-8"), flags=re.DOTALL)
+    found = {}
+    for block in re.findall(
+        rf"^{re.escape(selector)} \{{(.*?)^\}}", text, re.DOTALL | re.MULTILINE
+    ):
+        found.update(re.findall(r"(--[\w-]+):\s*([^;]+);", block))
+    return found
+
+
+LIGHT = _variables(THEME, ':root[data-theme="light"]')
+PIXEL_LIGHT = _variables(PIXEL, ':root[data-theme="light"]')
+
+
+def _load(name):
+    path = SRC / "ankimon_items_web" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"_web_theme_test_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+web_theme = _load("web_theme")
+
+
+@pytest.mark.parametrize(
+    "choice, night_mode, expected",
+    [
+        ("dark", False, "dark"),
+        ("light", True, "light"),
+        ("auto", True, "dark"),
+        ("auto", False, "light"),
+        ("sepia", False, "dark"),
+        (None, False, "dark"),
+    ],
+)
+def test_saved_choice_resolves_to_a_palette(choice, night_mode, expected):
+    assert web_theme.resolve_theme(choice, night_mode) == expected
+
+
+def test_settings_offer_every_choice():
+    options = _load("settings_schema").SELECT_OPTIONS["gui.web_theme"]
+    assert [o["value"] for o in options] == [
+        web_theme.DARK,
+        web_theme.LIGHT,
+        web_theme.MATCH_ANKI,
+    ]
+
+
+def test_window_background_matches_the_light_palette():
+    assert web_theme.WINDOW_BACKGROUND[web_theme.LIGHT] == LIGHT["--bg-dark"]
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+def test_every_shell_page_loads_the_theme(page):
+    assert re.search(r'href="[./\w]*theme\.css', page.read_text("utf-8")), (
+        "link ankimon_items_web/theme.css, or the page ignores Color Theme"
+    )
+
+
+def test_every_dark_color_has_a_light_value():
+    """A color variable set only for dark would leak into the light theme."""
+    missing = [
+        f"{sheet.name}: {name}"
+        for sheet, light in [(s, LIGHT) for s in SHEETS] + [(PIXEL, PIXEL_LIGHT)]
+        for name, value in _variables(sheet, ":root").items()
+        if re.match(rf"{COLOR}|url", value)
+        and name not in light
+        and not name.startswith(SAME_IN_BOTH_THEMES)
+    ]
+    assert not missing, "add a light value:\n" + "\n".join(missing)
+
+
+def test_both_light_palettes_agree():
+    """Settings loads both, so a shared name must not depend on their order."""
+    shared = LIGHT.keys() & PIXEL_LIGHT.keys()
+    assert "--accent-blue" in shared
+    assert {n: LIGHT[n] for n in shared} == {n: PIXEL_LIGHT[n] for n in shared}
+
+
+def test_fallback_variables_exist():
+    """`var(--name, <dark value>)` with a mistyped name stays dark in light mode."""
+    unknown = []
+    for path in [PIXEL, *(p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*")))]:
+        if path.suffix not in (".css", ".html", ".js"):
+            continue
+        defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
+        if path.name.startswith("settings."):
+            defined |= PIXEL_LIGHT.keys()
+        for sheet in SHEETS:
+            defined |= _variables(sheet, ":root").keys()
+        text = path.read_text("utf-8")
+        # Only colors: lengths such as --menu-height are set from JavaScript.
+        for name in re.findall(rf"var\((--[\w-]+),\s*(?:{COLOR}|\d+, )", text):
+            if name not in defined:
+                unknown.append(f"{path.name}: {name}")
+    assert not unknown, "no light value for:\n" + "\n".join(unknown)
+
+
+@pytest.mark.parametrize(
+    "sheet, same_in_both_themes",
+    [
+        # The gold badge, and its shading.
+        (PIXEL, {"#2b1c04", "#a9721c", "#ffe0a0"}),
+        # The shade over an element that is off in the HUD picture, and the
+        # orange notice about HP bars.
+        (
+            SRC / "ankimon_items_web" / "settings.css",
+            {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
+        ),
+    ],
+    ids=["pixel-ui.css", "settings.css"],
+)
+def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
+    """A bare color in the pixel UI looks the same in both themes."""
+    text = re.sub(r"/\*.*?\*/", "", sheet.read_text("utf-8"), flags=re.DOTALL)
+    text = re.sub(r"^:root.*?^\}", "", text, flags=re.DOTALL | re.MULTILINE)
+    text = re.sub(r"var\(--[\w-]+, (?:rgba?\([^)]*\)|[^()]*)\)", "", text)
+    values = " ".join(re.findall(r":\s([^;{}]+);", text)).replace("white-space", "")
+    bare = set(re.findall(rf"rgba?\([^)]*\)|{COLOR}", values)) - same_in_both_themes
+    assert not bare, "write var(--name, <dark value>) for: " + ", ".join(sorted(bare))
+
+
+def _luminance(color):
+    channels = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    )
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a, b):
+    low, high = sorted((_luminance(a), _luminance(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["text-main", "text-muted", "text-bright"]
+    + [f"accent-{c}" for c in ("blue", "red", "gold", "green", "orange")],
+)
+@pytest.mark.parametrize(
+    "surface", ["bg-darker", "bg-dark", "bg-card", "bg-card-hover"]
+)
+def test_light_text_is_readable_on_every_surface(text, surface):
+    assert _contrast(LIGHT[f"--{text}"], LIGHT[f"--{surface}"]) >= 4.5
+
+
+@pytest.mark.parametrize("color", ["blue", "red", "green"])
+def test_button_text_is_readable_on_accent_fills(color):
+    for fill in (f"--accent-{color}", f"--accent-{color}-hover"):
+        assert _contrast(LIGHT["--on-accent"], LIGHT[fill]) >= 4.5
+
+
+@pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])
+def test_pixel_ui_is_readable_in_light_mode(surface):
+    background = PIXEL_LIGHT[f"--{surface}"]
+    for text in ("main", "muted", "bright", "off", "nav", "detail", "hint"):
+        assert _contrast(PIXEL_LIGHT[f"--text-{text}"], background) >= 4.5, text
+    for name in ("value", "value-hover", "danger"):
+        assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 4.5, name
+    # The cursor and a switch that is off are shapes, not text.
+    for name in ("cursor", "switch-off"):
+        assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

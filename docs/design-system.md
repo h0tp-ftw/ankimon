@@ -1,7 +1,7 @@
 # Ankimon pixel UI
 
-Every Ankimon interface should look like the Settings page: a dark game menu
-with stepped pixel corners, one gold cursor and a dialogue box that explains
+Every Ankimon interface should look like the Settings page: a game menu, dark
+or light, with stepped pixel corners, one gold cursor and a dialogue box that explains
 things. This guide covers web screens, pop-ups, Qt windows, mock-ups and demo
 pages.
 
@@ -60,6 +60,27 @@ none of these has the right meaning.
 | `--badge` | A cost the player should know first |
 | `--danger` | Invalid input or a refused action |
 | `--line`, `--line-hover` | Frames of fields and buttons |
+
+### Light mode
+
+Players pick Dark, Light or Match Anki under **Settings → General → Color
+theme**. Dark is the default. Both palettes have the same variables, so a screen
+built from the variables and `px-*` parts works in both.
+
+- The light values are in the `:root[data-theme="light"]` block of
+  `pixel-ui.css`. When you add a color variable, add its light value there.
+- A part that needs a one-off shade writes `var(--name, <dark value>)` and gives
+  `--name` its light value in the same block.
+- Keep text at 4.5:1 or better in both themes. Accents and the gold cursor are
+  deeper in light mode for this reason.
+- Screens that are not on the pixel UI yet get their light values from
+  [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css). The web shell sets
+  `data-theme` for every page, so a new page needs no script.
+
+`tests/test_web_theme.py` checks both palettes. Use the **Light mode** switch on
+the example page to compare them.
+
+![Every part of the pixel UI in light mode](screenshots/design-system-light.png)
 
 ## Parts
 
@@ -128,6 +149,7 @@ QPushButton:default { background: #58a6ff; color: #081422; border-color: #2f6fb5
 - [ ] The page's own stylesheet has layout only, with no new colors or
       `border-radius`.
 - [ ] It works with the mouse alone and with the keyboard alone.
+- [ ] It works in dark and light mode.
 - [ ] It works at 1180 × 720, 840 × 590 and 420 × 640, and with sprites hidden.
 - [ ] New shared parts are in `pixel-ui.css`, this guide and the example page.
       `tests/test_design_system.py` checks this.

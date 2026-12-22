@@ -18,8 +18,9 @@ import hashlib
 from pathlib import Path
 from copy import copy
 import requests
-from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, mw
-from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile
+from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, gui_hooks, mw
+from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile, QWebEngineScript
+from aqt.theme import theme_manager
 
 try:
     from aqt.operations import QueryOp
@@ -120,6 +121,7 @@ from ..ankimon_profile_web.profile_data import ProfileData
 from ..services import services
 from ..study_day import study_day_key
 from ..events import events
+from . import web_theme
 from .channel_policy import register_screen_bridges
 
 # NOTE: functions/mobile_sync.py is a later (mobile) unit and is intentionally
@@ -1945,14 +1947,6 @@ class AnkimonItemsWeb(QDialog):
         self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
 
-        # Paint the shell dark from the first frame. The web views set their
-        # own page background, but the surrounding QDialog/QFrame/QStackedWidget
-        # would otherwise briefly show the light system palette while a screen
-        # loads — a visible flash on open.
-        self.setStyleSheet(
-            "QDialog, QFrame, QStackedWidget { background-color: #0d1117; }"
-        )
-
         # Disabled WA_TranslucentBackground to prevent heavy window-level repaint
         # flickering under Windows DWM when QWebEngineView re-composes or updates.
         # self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -2067,7 +2061,6 @@ class AnkimonItemsWeb(QDialog):
         # and navigation. This limits what a compromised page can invoke.
         for screen, view in self._views.items():
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-            view.page().setBackgroundColor(QColor("#0d1117"))
             self.stack.addWidget(view)
 
             channel = QWebChannel(view)
@@ -2091,10 +2084,71 @@ class AnkimonItemsWeb(QDialog):
         # The first show() is fed by the open path; later re-shows refresh data.
         self._shown_once = False
 
+        self._theme = None
+        self._subscribe_to_anki_theme()
+        self.apply_theme()
+
         # Boot with Items by default; menu entries can call load_screen()
         # before show() to pick a different initial screen.
         self.load_screen(SCREEN_ITEMS)
         self._restore_geometry()
+
+    # ------------------------------------------------------------------
+    # Theme
+    # ------------------------------------------------------------------
+    def _subscribe_to_anki_theme(self):
+        # The handler is recorded on the services registry so that a rebuilt
+        # window replaces the previous window's handler (see reviewer_obj.py).
+        record = "_web_shell_theme_handler"
+        previous = getattr(services, record, None)
+        if previous is not None:
+            try:
+                gui_hooks.theme_did_change.remove(previous)
+            except (ValueError, AttributeError):
+                pass
+        gui_hooks.theme_did_change.append(self.apply_theme)
+        setattr(services, record, self.apply_theme)
+
+    def apply_theme(self):
+        """Show every screen in the theme chosen in Settings."""
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        choice = (
+            settings_obj.get("gui.web_theme", web_theme.DARK)
+            if settings_obj is not None
+            else web_theme.DARK
+        )
+        theme = web_theme.resolve_theme(choice, theme_manager.night_mode)
+        if theme == self._theme:
+            return
+        self._theme = theme
+
+        # Paint the shell from the first frame. The web views set their own page
+        # background, but the surrounding QDialog/QFrame/QStackedWidget would
+        # otherwise briefly show the system palette while a screen loads.
+        background = web_theme.WINDOW_BACKGROUND[theme]
+        self.setStyleSheet(
+            f"QDialog, QFrame, QStackedWidget {{ background-color: {background}; }}"
+        )
+        source = web_theme.theme_script(theme)
+        self._run_on_page_creation("ankimon-theme", source)
+        for screen, view in self._views.items():
+            view.page().setBackgroundColor(QColor(background))
+            if screen in self.loaded_screens:
+                view.page().runJavaScript(source)
+
+    def _run_on_page_creation(self, name, source):
+        """Run ``source`` in pages loaded from now on, before they paint."""
+        scripts = self.profile.scripts()
+        for script in scripts.find(name):
+            scripts.remove(script)
+        script = QWebEngineScript()
+        script.setName(name)
+        script.setSourceCode(source)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        scripts.insert(script)
 
     # ------------------------------------------------------------------
     # Screen switching
@@ -2489,6 +2543,8 @@ class AnkimonItemsWeb(QDialog):
         super().hideEvent(event)
 
     def showEvent(self, event):
+        # The window outlives a profile or save switch, which can change the theme.
+        self.apply_theme()
         # The first show is fed by the open path (which pushes once the page
         # is ready), so skip the redundant push here — that double render
         # during load is what caused the flash. On later re-shows, refresh in
@@ -3636,6 +3692,7 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
             final_config.get("gui.show_sprites_across_ankimon", True)

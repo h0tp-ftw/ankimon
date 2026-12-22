@@ -69,6 +69,7 @@
     // player guides. Keep them as search terms alongside the menu wording.
     const MENU_LABELS = {
         'trainer.name': 'Trainer name',
+        'gui.web_theme': 'Color theme',
         'misc.show_tip_on_startup': 'Daily tip',
         'misc.ssh': 'Check for updates',
         'misc.YouShallNotPass_Ankimon_News': 'Hide news at startup',
@@ -136,6 +137,7 @@
     const SEARCH_WORDS = {
         'trainer.name': 'nickname rename myself player profile who am i',
         'misc.language': 'translate translation english german french spanish japanese korean chinese italian',
+        'gui.web_theme': 'dark mode light mode night day white black bright appearance look style skin',
         'misc.show_tip_on_startup': 'hints help advice launch open popup',
         'misc.ssh': 'upgrade new version release internet online network connection',
         'misc.YouShallNotPass_Ankimon_News': 'announcements changelog launch open popup annoying',
@@ -219,6 +221,7 @@
         'Online': 'up-grade',
         'Mobile reviews': 'elixir',
         'Leaderboard': 'kings-rock',
+        'gui.web_theme': 'sun-stone',
         'trainer.xp_share_mode': 'exp-share',
         'battle.cards_per_round': 'timer-ball',
         'battle.daily_average': 'timer-ball',

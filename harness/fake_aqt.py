@@ -90,6 +90,9 @@ def _make_webengine_stubs(QWidget):
         def __getattr__(self, _):
             return lambda *a, **k: None
 
+    class _StubWebEngineScript:
+        pass
+
     class _StubWebEngineSettings:
         class WebAttribute:
             JavascriptEnabled = 0
@@ -132,6 +135,7 @@ def _make_webengine_stubs(QWidget):
         _StubWebEnginePage,
         _StubWebEngineSettings,
         _StubWebEngineProfile,
+        _StubWebEngineScript,
     )
 
 
@@ -379,12 +383,15 @@ def install(app, user_path, real_webengine=False):
             from PyQt6.QtWebEngineCore import (
                 QWebEnginePage as web_page,
                 QWebEngineProfile as web_profile,
+                QWebEngineScript as web_script,
                 QWebEngineSettings as web_settings,
             )
         except Exception:
             web_view = web_page = web_settings = web_profile = None
     if web_view is None:
-        web_view, web_page, web_settings, web_profile = _make_webengine_stubs(QWidget)
+        web_view, web_page, web_settings, web_profile, web_script = (
+            _make_webengine_stubs(QWidget)
+        )
 
     # aqt.qt — faithful re-export of real PyQt6 (+ qconnect, sip, webengine stubs).
     qt = ModuleType("aqt.qt")
@@ -398,6 +405,7 @@ def install(app, user_path, real_webengine=False):
     qt.QWebEnginePage = web_page
     qt.QWebEngineSettings = web_settings
     qt.QWebEngineProfile = web_profile
+    qt.QWebEngineScript = web_script
 
     # aqt.utils
     utils = ModuleType("aqt.utils")

@@ -1381,9 +1381,9 @@ function renderBriefing(p, id, visState, displayId) {
     terminal.style.color = "var(--text-muted)";
     terminal.style.fontStyle = "italic";
     terminal.style.padding = "12px";
-    terminal.style.background = "rgba(255,255,255,0.02)";
+    terminal.style.background = "rgba(var(--tint-rgb, 255, 255, 255), 0.02)";
     terminal.style.borderRadius = "8px";
-    terminal.style.border = "1px dashed rgba(255,255,255,0.05)";
+    terminal.style.border = "1px dashed rgba(var(--tint-rgb, 255, 255, 255), 0.05)";
     terminal.textContent =
       "End of Chain: This target does not unlock further encounters.";
     contextList.appendChild(terminal);
