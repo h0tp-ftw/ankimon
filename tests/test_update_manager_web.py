@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import re
 import sys
 import types
@@ -631,3 +632,188 @@ def test_a_lookup_that_breaks_still_answers_the_page(bridge, monkeypatch):
         "onPullRequestLookup",
     ]
     assert _lookup_replies(bridge) == [{"number": 2000, "status": "api_error"}]
+
+
+@pytest.fixture
+def save(monkeypatch):
+    """A save that starts empty. Values go through JSON, as in the database."""
+    saved = {}
+    database = types.SimpleNamespace(
+        get_user_data=lambda key: json.loads(saved.get(key, "null")),
+        set_user_data=lambda key, value: saved.update({key: json.dumps(value)}),
+    )
+    monkeypatch.setattr(web.services, "db", database)
+    monkeypatch.setattr(updater, "read_update_state", lambda: None)
+    return database
+
+
+def _count_install(bridge):
+    steps = bridge._read_pre_release_steps()
+    bridge._save_pre_release_steps({**steps, "installs": steps["installs"] + 1})
+
+
+def test_pre_release_steps_come_once_each_and_four_installs_apart(bridge, save):
+    shown = {}
+    for install in range(1, 21):
+        name = bridge.getPreReleaseStep()
+        if name:
+            shown[install] = name
+            assert bridge.finishPreReleaseStep(name)
+        _count_install(bridge)
+    # Before the first install, then after four and after eight of them.
+    assert list(shown) == [1, 5, 9]
+    assert sorted(shown.values()) == sorted(web._PRE_RELEASE_STEPS)
+
+
+def test_pre_release_steps_come_in_a_random_order(bridge, save):
+    first = {bridge.getPreReleaseStep() for _ in range(200)}
+    assert first == set(web._PRE_RELEASE_STEPS)
+
+
+def test_a_step_that_was_cancelled_or_failed_to_install_is_still_due(bridge, save):
+    assert bridge.getPreReleaseStep() and bridge.getPreReleaseStep()
+    assert bridge.finishPreReleaseStep("coat")
+    assert not bridge.getPreReleaseStep(), "a second try goes straight to installing"
+    assert not bridge.finishPreReleaseStep("coat")
+    assert not bridge.finishPreReleaseStep("unknown")
+
+
+def test_players_already_on_the_pre_release_meet_the_steps_later(
+    bridge, save, monkeypatch
+):
+    monkeypatch.setattr(
+        updater,
+        "read_update_state",
+        lambda: {"source_type": "branch", "source_name": "main"},
+    )
+    due = []
+    for install in range(1, 21):
+        name = bridge.getPreReleaseStep()
+        if name:
+            due.append(install)
+            bridge.finishPreReleaseStep(name)
+        _count_install(bridge)
+    assert due == [5, 9, 13]
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        None,
+        "button",
+        [1, 2],
+        {"installs": -3, "seen": "coat", "last": True},
+        {"installs": "9", "seen": [None, {}, "gone"], "last": 4},
+    ],
+)
+def test_damaged_step_data_counts_as_new(bridge, save, saved):
+    save.set_user_data("pre_release_steps", saved)
+    assert bridge._read_pre_release_steps() == {"installs": 0, "seen": [], "last": 0}
+    assert bridge.getPreReleaseStep()
+
+
+def test_a_save_that_cannot_be_read_never_blocks_an_install(bridge, save, monkeypatch):
+    def broken(*_args):
+        raise OSError("disk full")
+
+    save.get_user_data = save.set_user_data = broken
+    assert bridge.getPreReleaseStep()
+    assert not bridge.finishPreReleaseStep("coat")
+    assert not bridge.getDeveloperWarningHidden()
+    assert not bridge.setDeveloperWarningHidden(True)
+    monkeypatch.setattr(web.services, "db", None)
+    assert not bridge.finishPreReleaseStep("coat")
+
+
+@pytest.mark.parametrize(
+    "source, git, works, counted",
+    [
+        (("branch", "main"), False, True, 1),
+        (("branch", "main"), False, False, 0),
+        (("branch", "main"), True, True, 0),
+        (("release", "2.6.0"), False, True, 0),
+    ],
+)
+def test_only_an_installed_pre_release_counts(
+    bridge, save, monkeypatch, source, git, works, counted
+):
+    entry = {"name": "2.6.0", "zipball_url": "zip", "published_at": None}
+    bridge._releases, bridge._git_clone = [entry], git
+    bridge.loadData = lambda: None
+    for name, value in {
+        "pause_sounds_for_update": None,
+        "resume_sounds_after_update": None,
+        "fetch_branch_sha": "a" * 40,
+        "fetch_source_sha": "a" * 40,
+        "fetch_commit_date": None,
+        "_download_branch_zip": "zip",
+        "_download_zip_to_temp": "zip",
+        "apply_update": (works, "", None),
+        "git_checkout_source": (works, ""),
+    }.items():
+        monkeypatch.setattr(updater, name, lambda *_args, _v=value, **_kw: _v)
+    assert bridge.installUpdate(*source) == {"pending": True}
+    assert dict(bridge.sent)["onUpdateFinished"]["success"] is works
+    assert bridge._read_pre_release_steps()["installs"] == counted
+
+
+def test_the_developer_warning_stays_hidden_once_asked(bridge, save):
+    assert not bridge.getDeveloperWarningHidden()
+    assert bridge.setDeveloperWarningHidden(True)
+    assert bridge.getDeveloperWarningHidden()
+    assert bridge.setDeveloperWarningHidden(False)
+    assert not bridge.getDeveloperWarningHidden()
+
+
+# --- animations ---------------------------------------------------------------
+
+ANIMATION_FILES = UPDATE_PAGE / "animations"
+ANIMATION_NAMES = [name for names in web._ANIMATIONS.values() for name in names]
+
+
+def test_every_animation_has_its_files_and_every_file_is_used():
+    assert len(ANIMATION_NAMES) == len(set(ANIMATION_NAMES))
+    files = {path.name for path in ANIMATION_FILES.iterdir()}
+    assert files == {
+        f"{name}.{kind}" for name in ANIMATION_NAMES for kind in ("js", "css")
+    }
+
+
+@pytest.mark.parametrize("name", ANIMATION_NAMES)
+def test_animation_keeps_to_its_place(name):
+    script, styles = (
+        (ANIMATION_FILES / f"{name}.{kind}").read_text(encoding="utf-8")
+        for kind in ("js", "css")
+    )
+    assert set(re.findall(r"window\.([\w$]+(?:\['[\w-]+'\])?) =", script)) == {
+        f"updateAnimations['{name}']"
+    }
+    # The dialogue box says it in words, so a picture is hidden from screen
+    # readers. The arrow already is.
+    hidden = ("aria-hidden", "ariaHidden", "getElementById('pair-arrow')")
+    assert any(mark in script for mark in hidden)
+    assert "prefers-reduced-motion" in script + styles
+    for text in (script, styles):
+        assert "console." not in text and "bridge" not in text
+        assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", text)
+
+
+def test_animations_take_turns(bridge, monkeypatch):
+    played = []
+    names = web._ANIMATIONS["sprites"]
+    database = types.SimpleNamespace(
+        next_update_animation=lambda section, names: names[len(played) % len(names)],
+        record_update_animation=played.append,
+    )
+    monkeypatch.setattr(web.services, "db", database)
+    assert bridge._next_animation("sprites") == names[0]
+    assert bridge.animationPlayed(names[0]) == names[1]
+    assert played == [names[0]]
+    assert bridge.animationPlayed("unknown") == ""
+    assert played == [names[0]]
+
+
+def test_a_broken_save_still_gets_an_animation(bridge, monkeypatch):
+    monkeypatch.setattr(web.services, "db", None)
+    assert bridge._next_animation("developer") in web._ANIMATIONS["developer"]
+    assert bridge.animationPlayed("sprites-booth") in web._ANIMATIONS["sprites"]

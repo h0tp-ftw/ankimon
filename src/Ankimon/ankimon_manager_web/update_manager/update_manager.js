@@ -194,6 +194,82 @@
 		box.style.minHeight = hold ? `${box.offsetHeight}px` : '';
 	}
 
+	// ---------- Animations ----------
+	// Three sections have several animations each, which take turns. Python keeps
+	// the table of the ones that have played and names the next one. Its two files
+	// are loaded when its section opens: window.updateAnimations[name](state) is
+	// called for every change and tidies up when another view is open.
+	const ANIMATED = { experimental: 'experimental', sprites: 'sprites', source: 'developer', current: 'developer' };
+	const animationFiles = new Map();
+	let animation = null;  // The one on the page: { name, section, play, sheet, played }
+	let animatedState = '';
+	window.updateAnimations = {};
+
+	function loadAnimation(name) {
+		if (!animationFiles.has(name)) {
+			const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `animations/${name}.css` });
+			const script = Object.assign(document.createElement('script'), { src: `animations/${name}.js` });
+			const ready = [sheet, script].map((file) => new Promise((resolve, reject) => {
+				file.onload = resolve;
+				file.onerror = reject;
+			}));
+			// Without its files the page simply stays still.
+			animationFiles.set(name, Promise.all(ready).then(() => sheet, () => null));
+			document.head.append(sheet, script);
+		}
+		return animationFiles.get(name);
+	}
+
+	function animate(state) {
+		const section = ANIMATED[state.view];
+		if (animation && animation.section !== section) {
+			// It sees that its view is gone and clears up. The next visit has the next one.
+			animation.play?.(state);
+			if (animation.sheet) animation.sheet.disabled = true;
+			animation = null;
+		}
+		const name = updateData?.animations?.[section];
+		if (!animation && name) {
+			const mine = animation = { name, section };
+			loadAnimation(name).then((sheet) => {
+				if (animation !== mine || !sheet) return;
+				sheet.disabled = false;
+				Object.assign(mine, { sheet, play: window.updateAnimations[name] });
+				mine.play(JSON.parse(animatedState));
+			});
+			return;
+		}
+		if (!animation) return;
+		animation.play?.(state);
+		if (state.phase === 'installing' && !animation.played) {
+			animation.played = true;
+			bridge.animationPlayed(name, (next) => { updateData.animations[section] = next; });
+		}
+	}
+
+	function animateSection(view, task, asked) {
+		if (!updateData) return;
+		const { state: source = {}, version } = updateData;
+		const running = Boolean(task && !task.result);
+		const state = JSON.stringify({
+			view,
+			phase: task?.result === 'complete' ? 'done' : task?.result === 'failure' ? 'failed'
+				: running ? (task.installing ? 'installing' : 'checking') : asked.same ? 'same' : 'idle',
+			percent: running ? task.percent ?? null : null,
+			detail: running ? task.detail || '' : '',
+			installed: version,
+			offer: {
+				source: { type: selectedSourceType, name: selectedTarget },
+				current: { type: source.source_type, name: String(source.source_name || '') },
+				sprites: { type: 'sprites', name: newestSpriteDate },
+			}[view] || { type: 'release', name: selectedRelease },
+			files: view === 'sprites' ? spriteCheck.files || null : null,
+		});
+		if (state === animatedState) return;
+		animatedState = state;
+		animate(JSON.parse(state));
+	}
+
 	// An operation in progress shows everywhere and says what it is for. Its
 	// result shows only where it began.
 	function renderDialogue() {
@@ -237,6 +313,7 @@
 		const about = running ? operation.view : view;
 		const source = icon.src.replace(/[^/]+$/, `${VIEW_ICONS[about]}.png`);
 		if (icon.src !== source) icon.src = source;
+		animateSection(view, running && operation.view !== view ? null : task, asked);
 		const actions = document.querySelector('.dialogue-actions');
 		actionHadFocus ||= actions.contains(document.activeElement);
 		updateButtonStates();
@@ -399,8 +476,10 @@
 		return { row, checkbox };
 	}
 
-	function showModal(title, message, confirmLabel, onConfirm, { showCancel = true, requireTrust = false } = {}) {
+	function showModal(title, message, confirmLabel, onConfirm, { showCancel = true, requireTrust = false, step = '' } = {}) {
 		const modal = byId('update-modal');
+		const confirm = byId('modal-confirm');
+		const cancel = byId('modal-cancel');
 		// A modal shown while another is open replaces it: drop the old key
 		// handler and keep the first opener, so focus still goes back there.
 		let opener = document.activeElement;
@@ -417,17 +496,19 @@
 			paragraph.textContent = message;
 			message = paragraph;
 		}
+		// A pre-release step may have moved the buttons.
+		modal.querySelector('.modal-actions').append(cancel, confirm);
 		messageElement.replaceChildren(message);
+		setText('modal-cancel', step ? 'Not now' : 'Cancel');
 		setText('modal-confirm', confirmLabel);
-		setVisible(byId('modal-cancel'), showCancel);
+		setVisible(cancel, showCancel);
 		modal.classList.remove('hidden');
 		const modalCard = modal.querySelector('.update-modal-card');
+		modalCard.dataset.step = step;
 		modalCard.scrollTop = 0;
 		messageElement.scrollTop = 0;
-		const confirm = byId('modal-confirm');
-		const cancel = byId('modal-cancel');
 		clearTimeout(modalArmTimer);
-		confirm.disabled = requireTrust;
+		confirm.disabled = requireTrust || Boolean(step);  // The step enables it at its end.
 		if (requireTrust) {
 			// Keep both deliberate actions in one dialog. A fast second click
 			// cannot install the source, even if the switch is on.
@@ -449,17 +530,20 @@
 				close();
 				return;
 			}
-			if (event.key !== 'Tab') return;
+			// In a step the arrow keys move too, and Enter held down counts once.
+			if (step && event.repeat && event.key === 'Enter') event.preventDefault();
+			const arrow = step && !event.defaultPrevented && /^Arrow/.test(event.key);
+			if (event.key !== 'Tab' && !arrow) return;
 			// Tab and Shift+Tab cycle through the card's controls only; a focus
 			// that strayed outside the card (a click on the backdrop) comes back.
 			event.preventDefault();
 			const controls = modalControls(modalCard);
 			if (!controls.length) return;
 			const index = controls.indexOf(document.activeElement);
-			const step = event.shiftKey ? -1 : 1;
+			const back = event.shiftKey || /Up|Left/.test(event.key);
 			const next = index < 0
-				? controls[event.shiftKey ? controls.length - 1 : 0]
-				: controls[(index + step + controls.length) % controls.length];
+				? controls[back ? controls.length - 1 : 0]
+				: controls[(index + (back ? -1 : 1) + controls.length) % controls.length];
 			next.focus();
 		};
 		const close = () => {
@@ -486,7 +570,7 @@
 			detach: () => document.removeEventListener('keydown', onKey),
 		};
 		if (appContainer) appContainer.setAttribute('inert', '');
-		(showCancel ? cancel : confirm).focus();
+		(step ? messageElement.querySelector('button') : showCancel ? cancel : confirm).focus();
 	}
 
 	function setCodeError(message, traceback) {
@@ -1352,6 +1436,21 @@
 		return advice;
 	}
 
+	// Some pre-release installs start with a playful step that says what it is.
+	// Python picks which one, if any, and pre_release_steps.js runs it.
+	function showPreReleaseStep(name, start) {
+		if (!Object.prototype.hasOwnProperty.call(window.preReleaseSteps, name)) return start();
+		const template = byId(`step-${name}`);
+		const action = isMainInstalled(updateData) ? 'Update' : 'Install';
+		showModal(template.title, template.content.cloneNode(true), action, () => {
+			bridge.finishPreReleaseStep(name, () => {});
+			start();
+		}, { step: name });
+		const session = modalSession;
+		const isOpen = () => modalSession === session;
+		window.preReleaseSteps[name]({ root: byId('modal-message'), action, data: updateData, isOpen, byId, setText, backupAdvice });
+	}
+
 	function install(sourceType, sourceName, prTitle = '') {
 		if (!bridge || !updateData || busyOperations.size) return;
 		const target = sourceLinkTarget(sourceType, sourceName);
@@ -1405,9 +1504,13 @@
 			content.append(git);
 		}
 		if (requireTrust || release?.older || returning) content.append(backupAdvice());
+		const start = () => startInstall(sourceType, sourceName, `${action === 'Install' ? 'Installing' : 'Updating'} ${label}`);
+		// Asked now, so that the step follows this pop-up without a gap.
+		let step = '';
+		if (preRelease) bridge.getPreReleaseStep((name) => { step = name; });
 		showModal(
 			`${action} ${label}?`, content, action,
-			() => startInstall(sourceType, sourceName, `${action === 'Install' ? 'Installing' : 'Updating'} ${label}`),
+			() => (preRelease ? showPreReleaseStep(step, start) : start()),
 			{ requireTrust },
 		);
 	}
@@ -1581,6 +1684,8 @@
 		setSpriteCheck({
 			status: result.rate_limited ? 'rate_limited' : result.status,
 			error: result.error,
+			files: result.status === 'update_available'
+				? { added: result.added, modified: result.modified, deleted: result.deleted } : null,
 			counts: result.status === 'update_available' && {
 				added: count(result.added), modified: count(result.modified), deleted: count(result.deleted),
 			},

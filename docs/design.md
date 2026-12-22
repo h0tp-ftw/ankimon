@@ -54,6 +54,23 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - Sprites have no version numbers, so dates stand in for them.
 - In a small window the panels stack and the arrow points down.
 
+**Animations.** Installing plays an animation, and each section has several. They
+take turns: one that has never played comes first, then the one whose last turn is
+the longest ago. The save keeps count in the `update_animations` table, which lists
+every animation, how often it has played and when. It stays on that computer.
+
+To add one, put `<section>-<name>.js` and `.css` in
+`ankimon_manager_web/update_manager/animations/` and the name in `_ANIMATIONS` in
+`update_manager_web.py`. The script sets `window.updateAnimations['<name>']`, a
+function that gets the state of the page for every change: the view, the phase, the
+percentage and what is on offer. When its view is gone, it puts the page back.
+Nothing waits for an animation, it takes no clicks, and it is still under
+`prefers-reduced-motion`. `probe_real_update_manager` plays every one of them.
+
+**Steps before a pre-release.** Three playful steps say what a pre-release is
+(`pre_release_steps.js`). Each player meets each one once, in a random order:
+before the first pre-release install, after four and after eight of them.
+
 Compare [light mode](screenshots/update-manager/light.png) and
 [a small window without sprites](screenshots/update-manager/small.png). The picker
 is in [this picture](screenshots/update-manager/picker.png).

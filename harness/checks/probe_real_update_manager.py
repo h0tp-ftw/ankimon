@@ -4,8 +4,9 @@ Run with python -m harness.checks.probe_real_update_manager. Only local fixtures
 are offered for download. No checkout or installed add-on is ever updated.
 
 It installs, downgrades and fails to install, changes the notification channel,
-checks sprites, looks up a pull request, moves with the arrow keys, and measures
-the page at the three window sizes that docs/design-system.md asks for.
+checks sprites, looks up a pull request, moves with the arrow keys, goes through
+the steps before a pre-release, plays every animation, and measures the page at the
+three window sizes that docs/design-system.md asks for.
 """
 
 import json
@@ -155,6 +156,22 @@ def main():
         window.resize(1180, 720)
         wait("innerWidth === 1180")
 
+    def fits_modal(state):
+        """A step can be seen whole, with its way out, in every window."""
+        for width, height in SIZES:
+            window.resize(width, height)
+            wait(f"innerWidth === {width}")
+            QTest.qWait(60)
+            assert js("""(() => {
+                const card = document.querySelector('.update-modal-card').getBoundingClientRect();
+                const out = document.querySelector('#modal-cancel').getBoundingClientRect();
+                return card.left >= 0 && card.right <= innerWidth && out.height > 20
+                    && out.top >= 0 && out.bottom <= innerHeight
+                    && document.scrollingElement.scrollWidth <= innerWidth;
+            })()"""), (state, width, height)
+        window.resize(1180, 720)
+        wait("innerWidth === 1180")
+
     def rows_stay_put(state):
         """The help of a row never moves the row away from the mouse."""
         for width, height in (*SIZES, (761, 590)):
@@ -188,6 +205,7 @@ def main():
         patch.object(updater, "_api_get", side_effect=responses.get) as api,
         patch.object(updater, "_download_zip_to_temp", return_value=None) as archive,
         patch.object(updater, "_download_pr_zip", return_value=None) as pr,
+        patch.object(updater, "_download_branch_zip", return_value=None) as branch,
         patch.object(updater, "_fetch_gitignore_patterns", return_value=[]),
         patch.object(updater, "_fetch_submodule_sha", return_value=None),
         patch.object(updater, "_download_and_extract_submodule"),
@@ -290,6 +308,56 @@ def main():
         click("#branch-update-btn")
         assert js("document.querySelector('#modal-confirm').disabled")
         click("#modal-cancel")
+
+        # On the way to a pre-release, each playful step shows once.
+        def confirm_pre_release():
+            click("#branch-update-btn")
+            click("#modal-message input")
+            wait("!document.querySelector('#modal-confirm').disabled")
+            click("#modal-confirm")
+
+        step = "document.querySelector('.update-modal-card').dataset.step || ''"
+        go_through = {
+            "button": [".kit-spring", ".kit-cap", ".kit-cap"],
+            "coat": [".poke-figure"] * 3 + ["#modal-confirm"],
+            "parts": [".part-grip"] * 3 + ["#modal-confirm"],
+        }
+        steps_seen = []
+        for name, clicks in go_through.items():
+            db.set_user_data(
+                "pre_release_steps",
+                {"installs": 4 * len(steps_seen), "seen": steps_seen, "last": 0},
+            )
+            with patch.object(web.random, "choice", return_value=name):
+                confirm_pre_release()
+                wait(f"({step}) === {json.dumps(name)}")
+                fits_modal(name)
+                click("#modal-cancel")
+                assert db.get_user_data("pre_release_steps")["seen"] == steps_seen
+                confirm_pre_release()
+                wait(f"({step}) === {json.dumps(name)}")
+            branch.reset_mock()
+            for selector in clicks:
+                wait(
+                    f"document.querySelector({json.dumps(selector)})?.disabled === false"
+                )
+                # A part needs a moment to land before the next one can be used.
+                QTest.qWait(700)
+                branch.assert_not_called()
+                click(selector)
+            assert _wait_until(lambda: branch.called), name
+            steps_seen = [*steps_seen, name]
+            assert set(db.get_user_data("pre_release_steps")["seen"]) == set(steps_seen)
+            wait(
+                "document.querySelector('#modal-title').textContent === 'Update failed'"
+            )
+            assert not js(step), "the next pop-up is an ordinary one again"
+            click("#modal-confirm")
+        branch.reset_mock()
+        confirm_pre_release()
+        assert _wait_until(lambda: branch.called), "no step is left to show"
+        wait("document.querySelector('#modal-title').textContent === 'Update failed'")
+        click("#modal-confirm")
         click('[data-tab="developer"]')
         wait("document.querySelector('#source-target-value').textContent === '#1111'")
         capture("developer")
@@ -514,6 +582,72 @@ def main():
         click("#git-pull-btn")
         assert text("#modal-title") == "Fast-forward branch feature-x?"
         click("#modal-cancel")
+
+        # Every animation plays from start to finish and leaves the page whole.
+        views = {
+            "experimental": "experimental",
+            "pre-release": "pre-release",
+            "sprites": "sprites",
+            "developer": "source",
+        }
+        js("""window.problems = [];
+            addEventListener('error', (event) => problems.push(event.message));
+            addEventListener('unhandledrejection', (event) => problems.push(String(event.reason)));""")
+        whole = """(() => {
+            const parts = document.querySelectorAll('.app-container *');
+            const boxes = [...document.querySelectorAll('.pair, .side, #update-dialogue, .group, .top-bar, .sidebar')]
+                .map((part) => {
+                    const box = part.getBoundingClientRect();
+                    const style = getComputedStyle(part);
+                    return [box.x, box.y, box.width, box.height].map(Math.round)
+                        + [style.transform, style.opacity, style.visibility];
+                });
+            return JSON.stringify([parts.length, document.body.children.length, boxes]);
+        })()"""
+        receive()
+        click('[data-tab="releases"]')
+        click('[data-release-view="stable"]')
+        QTest.qWait(80)
+        before = js(whole)
+        for section, names in web._ANIMATIONS.items():
+            for name in names:
+                receive(animations={section: name})
+                click(
+                    f'[data-release-view="{section}"]'
+                    if section in ("experimental", "pre-release")
+                    else f'[data-tab="{section}"]'
+                )
+                wait(f"Boolean(window.updateAnimations[{json.dumps(name)}])")
+                QTest.qWait(40)
+                for phase, percent in (
+                    ("checking", 30),
+                    ("installing", None),
+                    ("installing", 35),
+                    ("installing", 100),
+                    ("done", None),
+                    ("failed", None),
+                ):
+                    state = {
+                        "view": views[section],
+                        "phase": phase,
+                        "percent": percent,
+                        "detail": "Extracting files",
+                        "installed": "2.5.1-E",
+                        "offer": {"type": "release", "name": "2.5.2-E"},
+                        "files": {
+                            "added": ["items/a.png"],
+                            "modified": [],
+                            "deleted": [],
+                        },
+                    }
+                    js(f"updateAnimations[{json.dumps(name)}]({json.dumps(state)})")
+                    QTest.qWait(30)
+                assert shown("#update-question"), name
+                click('[data-tab="releases"]')
+                click('[data-release-view="stable"]')
+                QTest.qWait(40)
+                assert js(whole) == before, (name, "left something behind")
+                assert js("window.problems") == [], (name, js("window.problems"))
 
         # With a side branch followed, the right arrow starts at Stable.
         session.services.settings.set(key, "experimental")

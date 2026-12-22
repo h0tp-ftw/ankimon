@@ -1642,6 +1642,18 @@ class AnkimonDB:
             )
         """)
 
+        # Which animations of the Update Manager have played. A row with
+        # times_used 0 has not been used yet. Stays on this computer: save sync
+        # copies only the tables it names.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS update_animations (
+                name       TEXT PRIMARY KEY,
+                section    TEXT NOT NULL,
+                times_used INTEGER NOT NULL DEFAULT 0,
+                last_used  INTEGER
+            )
+        """)
+
         conn.commit()
         self._log("info", "AnkimonDB: Database schema initialized.")
         try:
@@ -3799,6 +3811,36 @@ class AnkimonDB:
                 )
             except Exception:
                 pass
+
+    def next_update_animation(self, section: str, names: tuple[str, ...]) -> str:
+        """The animation of ``names`` to show next in a section of the updater.
+
+        One that has never played comes first, at random. After that it is the
+        one whose last turn is the longest ago, so they go round in a circle.
+        """
+        with self._get_connection() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO update_animations (name, section) VALUES (?, ?)",
+                [(name, section) for name in names],
+            )
+        row = self.execute(
+            f"""SELECT name FROM update_animations
+                WHERE name IN ({",".join("?" * len(names))})
+                ORDER BY last_used IS NOT NULL, last_used, RANDOM() LIMIT 1""",
+            names,
+        ).fetchone()
+        return row["name"]
+
+    def record_update_animation(self, name: str) -> None:
+        """Count a turn. The time only moves forward, even if the clock doesn't."""
+        with self._get_connection() as conn:
+            conn.execute(
+                """UPDATE update_animations SET times_used = times_used + 1,
+                       last_used = MAX(?, 1 + (
+                           SELECT COALESCE(MAX(last_used), 0) FROM update_animations))
+                   WHERE name = ?""",
+                (int(time.time()), name),
+            )
 
     def record_desktop_processed_review(
         self, revlog_id: int, card_id: Optional[int] = None

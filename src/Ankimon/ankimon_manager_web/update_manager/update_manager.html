@@ -8,7 +8,8 @@
 	<link rel="stylesheet" href="../../ankimon_items_web/shop.css?v=20261222">
 	<link rel="stylesheet" href="../../ankimon_items_web/theme.css?v=20261222">
 	<link rel="stylesheet" href="../../web/pixel-ui.css?v=20261222.3">
-	<link rel="stylesheet" href="update_manager.css?v=20261222.4">
+	<link rel="stylesheet" href="update_manager.css?v=20261223">
+	<link rel="stylesheet" href="pre_release_steps.css?v=20261223">
 	<link rel="stylesheet" href="../../ankimon_items_web/nav-switcher.css?v=20261222">
 	<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
@@ -266,8 +267,79 @@
 			</div>
 		</div>
 	</div>
+	<!-- The playful steps before some pre-release installs. pre_release_steps.js runs them. -->
+	<template id="step-button" title="This button isn’t finished yet">
+		<div class="kit">
+			<div class="kit-text" role="status" aria-atomic="true"><div class="kit-fact"></div><p class="kit-hint"></p></div>
+			<div class="kit-bench">
+				<i class="kit-ghost" aria-hidden="true"></i>
+				<button class="kit-part kit-spring" type="button" aria-label="Put in the spring">
+					<svg viewBox="0 0 12 13" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
+						<path class="kit-edge" d="M11 1h1v1h-1zM11 2h1v1h-1zM0 4h1v1h-1zM11 5h1v1h-1zM0 7h1v1h-1zM11 8h1v1h-1zM0 10h1v1h-1zM11 11h1v1h-1z"/>
+						<path class="kit-coil" d="M1 0h10v1h-10zM0 1h1v1h-1zM0 2h2v1h-2zM1 3h10v1h-10zM10 4h2v1h-2zM0 5h2v1h-2zM1 6h10v1h-10zM10 7h2v1h-2zM0 8h2v1h-2zM1 9h10v1h-10zM10 10h2v1h-2zM0 11h2v1h-2zM1 12h10v1h-10z"/>
+					</svg>
+				</button>
+				<button class="kit-part kit-cap" type="button"><span class="px-button primary"></span></button>
+				<div class="kit-base" aria-hidden="true">
+					<svg viewBox="0 0 34 18" shape-rendering="crispEdges">
+						<path class="kit-edge" d="M4 0h26v4h2v1h1v1h1v10h-1v1h-1v1H2v-1H1v-1H0V6h1V5h1V4h2z"/>
+						<path class="kit-body" d="M5 1h24v3H5zM3 5h28v1h1v1h1v8h-1v1h-1v1H3v-1H2v-1H1V7h1V6h1z"/>
+						<path class="kit-well" d="M3 8h28v7H3z"/>
+						<path class="kit-trace" pathLength="10" d="M17.500 8v3.500H26"/>
+						<path class="kit-lamp" d="M26 10h3v3h-3z"/>
+					</svg>
+					<span class="kit-commit"></span>
+				</div>
+			</div>
+		</div>
+	</template>
+	<template id="step-coat" title="The pre-release is at the door">
+		<div class="poke-step">
+			<p>Poke it to see if it holds together.</p>
+			<button class="poke-figure" type="button" aria-label="Poke the pre-release">
+				<svg viewBox="0 -2 36 48" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+					<g class="family"></g>
+					<g class="disguise lean-4">
+						<path class="edge" d="M12 9h12v1h-1v1h-4v-1h-2v1h-4v-1h-1z"/>
+						<path class="paper" d="M14 9h1v1h-1zM20 9h1v1h-1zM14 11h8v1h1v1h-3v-1h-4v1h-3v-1h1z"/>
+					</g>
+					<g class="hat lean-4"><g>
+						<path class="edge" d="M13-1h10v1h1v4h3v3H9V4h3V0h1z"/>
+						<path class="cloth" d="M13 0h10v2H13zM10 5h16v1H10z"/>
+						<path class="fold" d="M13 2h10v2H13z"/>
+					</g></g>
+					<g class="coat">
+						<g class="lean-4"><g class="flap left"><path class="edge" d="M9 14h9v9H7v-7h1v-1h1z"/><path class="cloth" d="M9 15h3v1h1v1h1v1h1v1h1v1h1v3H8v-7h1z"/><path class="fold" d="M12 15h4v1h1v3h-1v-1h-1v-1h-1v-1h-2zM10 19h1v4h-1z"/></g>
+							<g class="flap right"><path class="edge" d="M18 14h9v1h1v1h1v7H18z"/><path class="cloth" d="M24 15h3v1h1v7h-9v-3h1v-1h1v-1h1v-1h1v-1h1z"/><path class="fold" d="M20 15h4v1h-2v1h-1v1h-1v1h-1v-3h1zM25 19h1v4h-1z"/></g></g>
+						<g class="lean-2"><g class="flap left"><path class="edge" d="M7 23h11v9H7z"/><path class="cloth" d="M8 23h9v6H8z"/><path class="fold" d="M10 23h1v6h-1zM8 30h9v2H8z"/></g>
+							<g class="flap right"><path class="edge" d="M18 23h11v9H18z"/><path class="cloth" d="M19 23h9v6h-9z"/><path class="fold" d="M25 23h1v6h-1zM19 30h9v2h-9z"/></g></g>
+						<g><g class="flap left"><path class="edge" d="M7 32h11v11H6v-6h1z"/><path class="cloth" d="M8 33h9v9H7v-5h1z"/><path class="fold" d="M9 35h5v1H9zM12 38h1v4h-1z"/></g>
+							<g class="flap right"><path class="edge" d="M18 32h11v5h1v6H18z"/><path class="cloth" d="M19 33h9v4h1v5H19z"/><path class="fold" d="M22 35h5v1h-5zM23 38h1v4h-1z"/></g></g>
+					</g>
+					<path class="edge" d="M13 43h4v2h-5v-1h1zM19 43h4v1h1v1h-5z"/>
+					<g class="heap"><path class="edge" d="M4 41h4v-1h5v2h10v-2h5v1h4v2h1v3H3v-3h1z"/><path class="cloth" d="M5 42h4v-1h3v2h12v-2h3v1h4v1h1v2H4v-2h1z"/><path class="fold" d="M8 43h1v1h5v1H8zM20 44h6v-1h2v1h-1v1h-7z"/></g>
+					<g class="buttons"><path d="M19 20h3v3h-3z"/><path d="M19 26h3v3h-3z"/><path d="M19 34h3v3h-3z"/></g>
+					<path class="poke-cursor" d="M0 21h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1z"/>
+				</svg>
+			</button>
+			<div class="poke-notes" role="status" aria-atomic="false"><p></p><p></p><p></p></div>
+		</div>
+	</template>
+	<template id="step-parts" title="Some assembly required">
+		<p class="part part-top" role="status"></p>
+		<div class="part part-left loose">The pre-release isn’t finished and can break.<button class="part-grip" type="button"></button></div>
+		<div class="part part-right loose">You can go back to Stable or Experimental at any time.<button class="part-grip" type="button"></button></div>
+		<div class="part part-exit"></div>
+		<div class="part part-install loose"><button class="part-grip" type="button"></button></div>
+		<svg class="spare-screw" viewBox="0 0 14 7" shape-rendering="crispEdges" aria-hidden="true">
+			<path d="M1 0h2v7h-2zM0 1h3v5h-3zM3 2h10v3h-10zM5 1h1v5h-1zM8 1h1v5h-1zM11 1h1v5h-1zM13 3h1v1h-1z"/>
+			<path class="shade" d="M0 3h2v1h-2zM1 6h2v1h-2zM3 4h10v1h-10zM5 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1z"/>
+			<path class="shine" d="M1 0h2v1h-2zM3 2h9v1h-9z"/>
+		</svg>
+	</template>
 	<div id="toast" class="shop-toast px-notch" role="status"></div>
 	<script src="../../ankimon_items_web/nav-switcher.js?v=20260634"></script>
-	<script src="update_manager.js?v=20261222.4"></script>
+	<script src="pre_release_steps.js?v=20261223"></script>
+	<script src="update_manager.js?v=20261223"></script>
 </body>
 </html>

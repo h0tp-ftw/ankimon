@@ -46,6 +46,8 @@ def test_screens_use_the_shared_stylesheet(name):
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
+    layouts.update({path.name: path.read_text(encoding="utf-8") for path in parts})
     for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"

@@ -1,4 +1,5 @@
 import json
+import random
 import re
 import time
 import traceback
@@ -21,6 +22,69 @@ _sprite_check_up_to_date = False
 _PR_NUMBER_RE = re.compile(r"#?(\d{1,12})")
 # fetch_pull_request's lookup errors that the page words on its own.
 _PR_LOOKUP_ERRORS = {"rate_limited", "not_found", "connection"}
+
+
+# Installing the pre-release starts with a playful step that says what it is: the
+# first time, and twice more later on. Each player gets all of them once, in a
+# random order. The page draws them (see showPreReleaseStep in update_manager.js).
+_PRE_RELEASE_STEPS = ("button", "coat", "parts")
+_INSTALLS_BETWEEN_STEPS = 4
+
+
+# Every tab of the Update Manager has several animations for its work. The save
+# keeps a table of the ones that have played, so that they take turns. Each one
+# is a pair of files in ankimon_manager_web/update_manager/animations.
+_ANIMATIONS = {
+    "experimental": (
+        "experimental-gem",
+        "experimental-beaker",
+        "experimental-apple",
+        "experimental-weather",
+        "experimental-trade",
+        "experimental-copy",
+    ),
+    "sprites": ("sprites-squares", "sprites-booth", "sprites-album"),
+    "developer": (
+        "developer-tracks",
+        "developer-stitches",
+        "developer-signs",
+        "developer-wiring",
+        "developer-tape",
+        "developer-patches",
+        "developer-author",
+    ),
+}
+
+
+def _checked_pre_release_steps(saved):
+    """What the save knows about the steps. Anything unusable counts as new.
+
+    ``installs`` counts the pre-releases installed here, ``seen`` names the steps
+    the player went through, and ``last`` is the count at the latest of them.
+    """
+    saved = saved if isinstance(saved, dict) else {}
+    installs, last = (
+        value if type(value) is int and value >= 0 else 0
+        for value in (saved.get("installs"), saved.get("last"))
+    )
+    seen = saved.get("seen") if isinstance(saved.get("seen"), list) else []
+    return {
+        "installs": installs,
+        "seen": [name for name in _PRE_RELEASE_STEPS if name in seen],
+        "last": min(last, installs),
+    }
+
+
+def _due_pre_release_step(steps, on_main):
+    """A random step that the player has not seen, if it is time for one.
+
+    The first one is for whoever switches to the pre-release. Someone who was
+    on it already meets it later, like the others.
+    """
+    unseen = [name for name in _PRE_RELEASE_STEPS if name not in steps["seen"]]
+    waited = steps["installs"] - steps["last"] >= _INSTALLS_BETWEEN_STEPS
+    first = not steps["seen"] and not on_main
+    return random.choice(unseen) if unseen and (waited or first) else ""
 
 
 def _release_options(releases, version):
@@ -505,6 +569,10 @@ class UpdateManagerBridge(QObject):
                     ),
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
+                    "animations": {
+                        section: self._next_animation(section)
+                        for section in _ANIMATIONS
+                    },
                 },
             )
             if refresh_developer:
@@ -626,34 +694,93 @@ class UpdateManagerBridge(QObject):
         self._start_query(f"pr-lookup:{number}", worker, done, failed, announce=False)
         return {"pending": True}
 
-    @pyqtSlot(result=bool)
-    def getDeveloperWarningHidden(self):
+    def _read_flag(self, key):
+        """A yes or no that the player's save remembers. A missing one is no."""
         database = services.db
         if database is None:
-            self._log_error(
-                "Could not read the developer warning preference: Ankimon database is unavailable."
-            )
+            self._log_error(f"Could not read {key}: Ankimon database is unavailable.")
             return False
         try:
-            value = database.get_user_data("hide_developer_warning")
-            if value is None:
-                database.set_user_data("hide_developer_warning", 0)
-                return False
-            return value in (1, True, "1", "true")
+            return database.get_user_data(key) in (1, True, "1", "true")
         except Exception as error:
             self._report_code_error(error)
             return False
 
-    @pyqtSlot(bool, result=bool)
-    def setDeveloperWarningHidden(self, hidden):
+    def _save_flag(self, key, value):
         database = services.db
         if database is None:
-            self._log_error(
-                "Could not save the developer warning preference: Ankimon database is unavailable."
-            )
+            self._log_error(f"Could not save {key}: Ankimon database is unavailable.")
             return False
         try:
-            database.set_user_data("hide_developer_warning", 1 if hidden else 0)
+            database.set_user_data(key, 1 if value else 0)
+        except Exception as error:
+            self._report_code_error(error)
+            return False
+        return True
+
+    @pyqtSlot(result=bool)
+    def getDeveloperWarningHidden(self):
+        return self._read_flag("hide_developer_warning")
+
+    @pyqtSlot(bool, result=bool)
+    def setDeveloperWarningHidden(self, hidden):
+        return self._save_flag("hide_developer_warning", hidden)
+
+    def _next_animation(self, section):
+        names = _ANIMATIONS[section]
+        try:
+            return services.db.next_update_animation(section, names)
+        except Exception as error:
+            # An animation is never worth an error message to the player.
+            self._log_error(f"Could not read the update animations: {error}")
+            return random.choice(names)
+
+    @pyqtSlot(str, result=str)
+    def animationPlayed(self, name):
+        """Count a turn of an animation and name the next one of its section."""
+        section = next((key for key, names in _ANIMATIONS.items() if name in names), "")
+        if not section:
+            return ""
+        try:
+            services.db.record_update_animation(name)
+        except Exception as error:
+            self._log_error(f"Could not save the update animations: {error}")
+        return self._next_animation(section)
+
+    @pyqtSlot(result=str)
+    def getPreReleaseStep(self):
+        """The playful step to show before this pre-release install, or ""."""
+        state = updater.read_update_state() or {}
+        on_main = (state.get("source_type"), state.get("source_name")) == (
+            "branch",
+            "main",
+        )
+        return _due_pre_release_step(self._read_pre_release_steps(), on_main)
+
+    @pyqtSlot(str, result=bool)
+    def finishPreReleaseStep(self, name):
+        """The player went through a step, so it never shows again."""
+        steps = self._read_pre_release_steps()
+        if name not in _PRE_RELEASE_STEPS or name in steps["seen"]:
+            return False
+        return self._save_pre_release_steps(
+            {**steps, "seen": [*steps["seen"], name], "last": steps["installs"]}
+        )
+
+    def _read_pre_release_steps(self):
+        saved = None
+        if services.db is not None:
+            try:
+                saved = services.db.get_user_data("pre_release_steps")
+            except Exception as error:
+                self._report_code_error(error)
+        return _checked_pre_release_steps(saved)
+
+    def _save_pre_release_steps(self, steps):
+        if services.db is None:
+            return False
+        try:
+            services.db.set_user_data("pre_release_steps", steps)
         except Exception as error:
             self._report_code_error(error)
             return False
@@ -965,6 +1092,15 @@ class UpdateManagerBridge(QObject):
             success, message, messages, pending_mod = result
             if success and pending_mod:
                 updater.stamp_addon_mod(pending_mod)
+            if (
+                success
+                and not self._git_clone
+                and (source["source_type"], source["source_name"]) == ("branch", "main")
+            ):
+                steps = self._read_pre_release_steps()
+                self._save_pre_release_steps(
+                    {**steps, "installs": steps["installs"] + 1}
+                )
             self._send(
                 "onUpdateFinished",
                 {

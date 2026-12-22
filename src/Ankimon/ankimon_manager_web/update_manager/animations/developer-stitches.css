@@ -1,0 +1,31 @@
+/* Developer: Sewaddle sews the two panels together. It is all drawn on their frames
+   and under what they contain, so it never covers a word or the cursor. */
+.seam { position: absolute; z-index: -1; pointer-events: none; }
+.seam > svg { position: absolute; overflow: visible; }
+.sewing .pair-arrow { visibility: hidden; }
+/* Sewaddle waits only while there is something to install. */
+.update-content:not(:has(#developer-install-btn:not(.hidden), #branch-update-btn:not(.hidden))) .seam[data-phase="idle"] { display: none; }
+
+/* The thread has the color of the Dubious Disc, and is darker under the panels. */
+.seam { --thread: var(--type-fairy); --shade: var(--type-poison); }
+:root[data-theme="light"] .seam { --thread: var(--type-poison); --shade: var(--type-fairy); }
+.seam :is(.yarn, .bow) { fill: var(--thread); }
+.seam .twist { fill: var(--shade); fill-opacity: 0.45; }
+.seam .over { fill: url(#seam-yarn); }
+.seam .under { fill: var(--shade); }
+.seam .holes { fill: var(--line-hover); }
+.seam[data-phase="idle"] > svg, .seam:not([data-phase="done"]) .bow { visibility: hidden; }
+
+.tailor { position: absolute; left: 0; top: 0; }
+/* Puts the middle of what is drawn, not of the file, on the spot. */
+.tailor img { position: absolute; left: -46px; top: -46px; width: 96px; height: 96px; max-width: none; transform-origin: 46px 46px; image-rendering: pixelated; }
+.tailor.right > * { transform: scaleX(-1); }
+.seam[data-phase="failed"] img { transform: rotate(90deg); }
+.needle { position: absolute; left: calc(-6 * var(--unit)); top: calc(-4 * var(--unit)); width: calc(12 * var(--unit)); height: calc(9 * var(--unit)); fill: var(--text-bright); }
+.seam:not(.plain, .ankimon-sprites-hidden *) .needle, .seam:not([data-phase="installing"]) .needle { display: none; }
+:is(.plain, .ankimon-sprites-hidden .seam) img { display: none; }
+
+/* A small tug on the thread until the next stitch is ready. */
+.seam[data-phase="installing"] .tailor > * { animation: seam-tug 0.8s steps(1) infinite; }
+@keyframes seam-tug { 50% { translate: 0 calc(-1 * var(--unit)); } }
+@media (prefers-reduced-motion: reduce) { .seam[data-phase] .tailor > * { animation: none; } }
