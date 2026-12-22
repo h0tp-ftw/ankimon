@@ -3,12 +3,12 @@
 import os
 
 import pytest
+from conftest import isolated_modules
 
 from Ankimon.functions import spinda
 from Ankimon.functions import sprite_functions as sf
 from Ankimon.functions.encryption_constant import encryption_constant
 from Ankimon.services import services
-from conftest import isolated_modules
 
 FUR, FUR_SHADE = 0xFFE6D5A4, 0xFFCDA473
 SPOT, SPOT_SHADE = 0xFFEE524A, 0xFFBD4A31

@@ -527,7 +527,7 @@ def test_constant_decides_evolution_on_both_paths():
         "            current_attacks=record['attacks'], gender=record['gender'])\n"
         "        pairs.add((prompt, evolution_readiness(record)['evo_id']))\n"
         "    offers[species] = sorted(pairs)\n"
-        "print(%r + json.dumps(offers))" % _MARKER
+        f"print({_MARKER!r} + json.dumps(offers))"
     )
     assert result == {
         "265": [[266, 266], [268, 268]],

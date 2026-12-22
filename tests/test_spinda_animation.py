@@ -10,12 +10,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import isolated_modules
 
 from Ankimon import background_ops
 from Ankimon.functions import spinda, spinda_sprites
 from Ankimon.functions import sprite_functions as sf
 from Ankimon.functions.encryption_constant import encryption_constant
-from conftest import isolated_modules
 
 # Not from Ankimon.resources: other test files replace that with temporary paths.
 SPOT_MAP = (

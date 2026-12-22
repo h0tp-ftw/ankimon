@@ -36,7 +36,7 @@ def _run_jobs():
             job = _jobs.popleft()
             try:
                 job()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - one bad job must not stop the queue
                 services.logger.log("error", f"Spinda sprite job failed: {e}")
 
 
@@ -48,7 +48,7 @@ def _submit(job, on_done=None):
 
         run_in_background(_run_jobs, on_done)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - no Anki, or it is shutting down
         try:
             _jobs.remove(job)
         except ValueError:
@@ -84,7 +84,7 @@ def request_gif(source, target, constant, shiny, wait=False):
     if wait:
         try:
             paint()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the plain sprite is still shown
             services.logger.log("error", f"Spinda sprite job failed: {e}")
     elif not _submit(paint, lambda _future: _show_painted(constant)):
         _requested.discard(target)
@@ -112,7 +112,7 @@ def _show_painted(constant):
         box = services.pokemon_pc
         if not _requested and is_alive(box) and box.isVisible():
             box.refresh_pokemon_grid()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - cosmetic, must not break a review
         services.logger.log("error", f"Could not show Spinda's spots: {e}")
 
 

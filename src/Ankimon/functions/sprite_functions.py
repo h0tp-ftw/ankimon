@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 from collections import OrderedDict
 from threading import Lock
@@ -241,7 +243,7 @@ def _resolve_sprite_path(
     id: int,
     shiny: bool,
     gender: str,
-    pokemon_name: str = None,
+    pokemon_name: str | None = None,
 ):
     """Return the path to the sprite of the Pokémon with robust fallbacks.
 
