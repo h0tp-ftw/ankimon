@@ -11,10 +11,10 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
+  (`settings.html` and `shop.html`).
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to this system when you next change how that screen looks.
 
 ## Start a screen
 
@@ -26,6 +26,17 @@ next change how that screen looks.
 
 If the page also needs `shop.css`, load that first. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
+
+A screen in the web shell also links
+[`pixel-shell.css`](../src/Ankimon/ankimon_items_web/pixel-shell.css) between the
+two. It lays out what the screens share:
+
+| Class | What it holds |
+| --- | --- |
+| `sidebar-nav`, `sidebar-actions` | Sections in the sidebar, and the buttons under them |
+| `page-title`, `page-select` | The open section. The select replaces the sidebar in a narrow window |
+| `page-tabs`, `page-content` | Tabs, and the list that scrolls under them |
+| `page-help` | The dialogue box under the list |
 
 ## Rules
 
@@ -96,7 +107,7 @@ the example page to compare them.
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
 | `px-button` | Button | Add `primary` to the one main action |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
-| `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
+| `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Add `current` to the one that the dialogue box explains |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |

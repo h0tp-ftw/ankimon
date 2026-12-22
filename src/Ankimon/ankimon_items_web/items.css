@@ -1,0 +1,131 @@
+/* Layout of the Items page. Colors and shared parts are in ../web/pixel-ui.css
+ * and the layout that screens share is in pixel-shell.css. */
+
+/* Wallet and reroll */
+.sidebar-actions { flex-direction: column; gap: 10px; }
+.wallet { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-inline: 12px; }
+.wallet output { font-size: 1.2rem; font-weight: 650; color: var(--text-bright); }
+#reroll-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+output, .count, .figures, .tile-figure, #reroll-cost { font-variant-numeric: tabular-nums; }
+
+.count { font-size: 0.85rem; font-weight: 450; color: var(--text-muted); }
+.sidebar-nav .count { margin-left: auto; }
+
+/* Tiles: a picture and a name over a figure and a note */
+#items-grid section + section:not(.hidden) { margin-top: 18px; }
+#items-grid .px-heading { margin-block: 4px 6px; }
+.item-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    gap: 4px;
+    margin-inline: -8px;
+}
+.item-tile {
+    display: grid;
+    grid-template: auto auto / 48px auto minmax(0, 1fr);
+    align-content: center;
+    gap: 1px 12px;
+    min-height: 66px;
+    padding: 8px;
+    font-size: 0.88rem;
+    line-height: 1.3;
+    text-align: left;
+    color: var(--text-muted);
+    scroll-margin-block: 34px 8px;
+}
+.item-tile img { grid-row: 1 / 3; align-self: center; width: 48px; height: 48px; object-fit: scale-down; }
+/* TM discs are 30px pixel art. Twice that size keeps them sharp. */
+:is(.item-tile, #item-help) > img[src*="Bag_TM"] { width: 60px; height: 60px; margin: -6px; object-fit: contain; image-rendering: pixelated; }
+.tile-name { grid-column: 2 / 4; align-self: end; font-size: 0.94rem; font-weight: 500; color: var(--text-bright); }
+.tile-figure { font-weight: 600; color: var(--value); }
+.item-tile.short img { opacity: 0.45; }
+.item-tile.short :is(.tile-name, .tile-figure) { font-weight: 400; color: var(--text-muted); }
+.ankimon-sprites-hidden .item-tile { grid-template-columns: auto minmax(0, 1fr); min-height: 54px; }
+.ankimon-sprites-hidden .item-tile img { display: none; }
+.ankimon-sprites-hidden .tile-name { grid-column: 1 / 3; }
+
+#empty-state, #picker-empty { padding-block: 24px; color: var(--text-muted); }
+
+/* The dialogue box keeps its height when another item is selected. */
+#item-help { min-height: 156px; }
+#item-help > img { width: 64px; height: 64px; object-fit: scale-down; }
+.item-text { flex: 1; min-width: 0; font-size: 1rem; }
+.item-text h3 { margin-bottom: 2px; font-size: 1.12rem; font-weight: 650; }
+.item-text small { margin-left: 6px; font-size: 0.82rem; font-weight: 450; color: var(--text-detail, #afc4dc); }
+#item-side { display: grid; gap: 10px; flex: none; min-width: 200px; max-width: 48%; }
+
+.figures { display: grid; gap: 1px 14px; font-size: 0.94rem; }
+.figures div { display: flex; justify-content: space-between; gap: 20px; }
+.figures dt { color: var(--text-detail, #afc4dc); }
+.figures dd { font-weight: 600; text-align: right; color: var(--text-bright); }
+.figures .short dd { color: var(--danger); }
+
+.button-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.button-row .primary { order: 1; min-width: 84px; }  /* The main action is always on the right. */
+
+/* Pop-ups. The dialog itself is the shade behind the box. */
+.pop-up {
+    width: 100vw;
+    max-width: none;
+    height: 100vh;
+    max-height: none;
+    padding: 12px;
+    border: 0;
+    color: inherit;
+    background: var(--scrim, rgba(4, 7, 11, 0.78));
+}
+.pop-up[open] { display: flex; align-items: center; justify-content: center; }
+.pop-up .px-box { display: flex; flex-direction: column; width: min(100%, 400px); max-height: 100%; padding: 4px 12px 8px; }
+.pop-up h3 { font-size: 1.12rem; color: var(--text-bright); }
+#confirm-modal .figures { margin-block: 14px 8px; }
+#confirm-skip { display: flex; align-items: center; gap: 11px; min-height: 36px; margin: 0 -8px 14px; padding: 5px 8px; }
+
+#picker-modal .px-box { width: min(100%, 760px); }
+#picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
+#picker-subtitle { color: var(--text-detail, #afc4dc); }
+#picker-search { flex: none; margin-block: 12px 6px; }
+.picker-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; margin-inline: -8px; padding: 2px 8px; }
+
+/* Pokémon sprites are 96px with a wide empty edge, so they overlap the padding. */
+#picker-grid { grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); }
+#picker-grid .item-tile { grid-template: auto auto minmax(1.3em, auto) / 64px minmax(0, 1fr); min-height: 78px; }
+#picker-grid img { grid-row: 1 / 4; width: 96px; height: 96px; margin: -16px; image-rendering: pixelated; }
+#picker-grid :is(.tile-name, .tile-figure, .tile-note) { grid-column: 2; }
+.ankimon-sprites-hidden #picker-grid .item-tile { grid-template-columns: minmax(0, 1fr); }
+.ankimon-sprites-hidden #picker-grid span { grid-column: 1; }
+#picker-modal .button-row { padding-top: 12px; }
+#picker-count { flex: 1; font-size: 0.88rem; color: var(--text-muted); }
+
+@media (max-height: 625px) {
+    #item-help { min-height: 148px; }
+    .item-tile { min-height: 60px; }
+}
+
+@media (max-width: 950px) {
+    #item-help > img { width: 48px; height: 48px; }
+    #item-side { min-width: 180px; }
+    .wallet { padding-inline: 9px; }
+}
+
+@media (max-width: 760px) {
+    .sidebar-actions { flex-direction: row; align-items: center; }
+    .wallet { padding: 0; }
+    .wallet span { display: none; }
+    .wallet output { font-size: 1.06rem; }
+    .shop-toast { top: calc(var(--heading-height) + 6px); }  /* Below the wallet */
+}
+
+/* The figures become one line and the buttons get the full width. */
+@media (max-width: 600px) {
+    .item-tiles { grid-template-columns: repeat(auto-fill, minmax(166px, 1fr)); }
+    .item-tile { column-gap: 9px; grid-template-columns: 40px auto minmax(0, 1fr); }
+    .item-tile img { width: 40px; height: 40px; }
+    #item-help { flex-wrap: wrap; align-content: flex-start; min-height: 196px; max-height: 45vh; gap: 8px 12px; }
+    #item-help > img { width: 40px; height: 40px; }
+    .item-text { flex-basis: 60%; font-size: 0.94rem; }
+    #item-side { flex-basis: 100%; max-width: none; }
+    #item-side .figures { grid-auto-flow: column; justify-content: space-between; }
+    #item-side .figures div { display: block; min-width: 0; }
+    #item-side .figures dd { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+    #item-side .button-row button { flex: 1; }
+}

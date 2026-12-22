@@ -1,137 +1,7 @@
-/* Layout of the Settings page. Colors and shared parts are in ../web/pixel-ui.css. */
-:root {
-    --sidebar-width: clamp(210px, 20.5vw, 248px);
-    --heading-height: 86px;
-    --gutter: clamp(24px, 3vw, 48px);
-    --page-width: min(calc(100% - 2 * var(--gutter)), 940px);
-}
-
-input { user-select: text; -webkit-user-select: text; }
-
-.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-}
-
-/* Sections and pending edits */
-.sidebar {
-    padding: 0 16px;
-    background: var(--bg-side);
-    border-color: var(--line-soft, #26303b);
-}
-
-.sidebar-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: center;
-    min-height: var(--heading-height);
-    padding: 0;
-}
-
-.sidebar .nav-trigger { transition-property: background-color, border-color; }
-.nav-trigger .app-logo { width: 29px; height: 29px; filter: none; }
-.nav-trigger .nav-chevron {
-    width: 7px;
-    height: 7px;
-    flex: none;
-    font-size: 0;
-    border-bottom: 2px solid currentColor;
-    border-right: 2px solid currentColor;
-    transform: rotate(45deg);
-}
-.sidebar .nav-trigger[aria-expanded="true"] .nav-chevron { transform: rotate(225deg); }
-.nav-trigger h1 {
-    font-size: 1.3rem;
-    font-weight: 800;
-    letter-spacing: 0.35px;
-    color: var(--text-bright);
-}
-
-#group-jumps { padding: 5px 0; scrollbar-width: thin; }
-.group-jump { margin-bottom: 3px; }
-
-.settings-actions {
-    display: flex;
-    gap: 8px;
-    padding: 18px 2px 22px;
-}
-
+/* Layout of the Settings page. Colors and shared parts are in ../web/pixel-ui.css
+ * and the layout that screens share is in pixel-shell.css. */
 #save-btn { flex: 1; }
-.sidebar .nav-menu { padding: 0; }
-.sidebar .nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
-.nav-trigger:focus-visible { --line: var(--cursor); }
-.shop-toast { box-shadow: inset 0 0 0 2px var(--accent-green); }
-.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
-.shop-toast {
-    top: 10px;
-    bottom: auto;
-    max-width: 90vw;
-    width: max-content;
-    white-space: pre-line;
-}
 
-/* The section header, tabs and dialogue stay put while the list scrolls. */
-.top-bar, #section-tabs, #settings-content, #setting-help {
-    width: var(--page-width);
-    margin-inline: auto;
-}
-
-.top-bar {
-    height: auto;
-    min-height: var(--heading-height);
-    gap: 16px;
-    padding: 0;
-    border: none;
-}
-
-#section-title {
-    color: var(--text-bright);
-    font-size: 1.7rem;
-    letter-spacing: -0.6px;
-    font-weight: 700;
-}
-
-#section-select { display: none; }
-.search-container {
-    padding: 0 11px;
-    gap: 10px;
-    width: min(44%, 270px);
-    height: 37px;
-    font-size: 0.88rem;
-    color: var(--text-muted);
-}
-
-#settings-search { flex: 1; color: var(--text-bright); outline: none; }
-#settings-search::placeholder { color: var(--text-hint, #94a1b3); }
-.search-container kbd {
-    width: 18px;
-    font: inherit;
-    font-size: 0.75rem;
-    line-height: 18px;
-    text-align: center;
-}
-
-#settings-search:not(:placeholder-shown) + kbd { display: none; }
-#clear-search { width: 18px; font-size: 1.35rem; line-height: 1; }
-
-#section-tabs {
-    display: flex;
-    gap: 28px;
-    overflow-x: auto;
-    flex-shrink: 0;
-    scrollbar-width: none;
-}
-
-.content-scroll {
-    padding: 0;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-}
-
-#settings-content { padding: 12px 0; }
 .settings-group h3 {
     margin: 14px 0 5px;
     font-size: 1rem;
@@ -190,16 +60,6 @@ input { user-select: text; -webkit-user-select: text; }
 .volume-control { display: flex; align-items: center; gap: 12px; width: 100%; }
 .volume-control input { flex: 1; }
 .volume-control output { width: 45px; text-align: right; font-variant-numeric: tabular-nums; }
-
-#setting-help {
-    flex-shrink: 0;
-    min-height: 98px;
-    max-height: 35vh;
-    overflow: auto;
-    margin-block: 12px 26px;
-}
-
-.ankimon-sprites-hidden :is(#setting-help, .group-jump) img { display: none; }
 
 .setting-row.wide {
     flex-direction: column;
@@ -558,79 +418,18 @@ input { user-select: text; -webkit-user-select: text; }
     font-family: Outfit, sans-serif;
 }
 
-@media (max-height: 755px) {
-    :root { --heading-height: 68px; }
-    .group-jump { min-height: 38px; padding-block: 7px; }
-    .setting-row { padding-block: 6px; }
-    #settings-content { padding-block: 8px; }
-    #setting-help { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
-}
-
-@media (max-height: 625px) {
-    :root { --heading-height: 56px; }
-    .setting-row { min-height: 42px; padding-block: 3px; }
-    .settings-actions { padding-block: 10px; }
-    #setting-help { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
-}
-
-@media (max-width: 950px) {
-    :root { --sidebar-width: 195px; }
-    .sidebar { padding: 0 11px; }
-    .sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
-    .group-jump { padding-inline: 11px; gap: 10px; font-size: 0.88rem; }
-    .nav-trigger h1 { font-size: 1.13rem; }
-    .settings-actions { gap: 4px; padding-inline: 0; }
-    .settings-actions button { padding-inline: 9px; }
-    .setting-row { gap: 14px; }
-    #section-tabs { gap: 22px; }
-    #setting-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
-    #help-detail:not(:empty) { font-size: 0.88rem; }
-}
-
-/* Fold the sidebar into a section selector but keep the shell menu and
-   save actions reachable, even in a very short window. */
-@media (max-width: 760px) {
-    :root { --gutter: 18px; --heading-height: 55px; }
-    .app-container { flex-direction: column; }
-    .sidebar {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        width: 100%;
-        padding: 0 var(--gutter);
-        border: 0;
-        border-bottom: 1px solid var(--border-main);
-    }
-    .sidebar-header { min-width: 0; }
-    #group-jumps, #section-title { display: none; }
-    #section-select { display: block; font-size: 1.06rem; font-weight: 600; max-width: 50%; }
-    .sidebar .nav-trigger { padding: 0; gap: 8px; }
-    .sidebar .nav-menu { width: min(280px, 85vw); }
-    .nav-trigger .app-logo { width: 23px; height: 23px; }
-    .settings-actions { padding: 0; flex-shrink: 0; }
-    .settings-actions button { min-height: 34px; }
-    .search-container { max-width: 200px; }
-    .setting-label { font-size: 0.94rem; }
-    #setting-help { margin-block: 5px 14px; }
-}
+@media (max-height: 755px) { .setting-row { padding-block: 6px; } }
+@media (max-height: 625px) { .setting-row { min-height: 42px; padding-block: 3px; } }
+@media (max-width: 950px) { .setting-row { gap: 14px; } }
+@media (max-width: 760px) { .setting-label { font-size: 0.94rem; } }
 
 @media (max-width: 535px) {
-    :root { --gutter: 13px; }
-    .nav-trigger h1 { font-size: 0.93rem; }
-    .settings-actions button { font-size: 0.81rem; padding-inline: 7px; }
-    .search-container { height: 34px; gap: 6px; padding-inline: 8px; font-size: 0.82rem; }
-    .search-container kbd { display: none; }
-    #section-tabs { gap: 16px; }
-    .section-tab { font-size: 0.85rem; padding-bottom: 11px; }
     .setting-row { gap: 8px; }
     .current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
     .setting-control { width: 135px; font-size: 0.88rem; }
     .setting-stepper { grid-template-columns: 26px minmax(0, 1fr) 26px; margin-right: -6px; }
     .setting-row.long-choice { flex-direction: column; align-items: stretch; }
     .long-choice .setting-control { width: 100%; max-width: 100%; }
-    #setting-help { padding: 2px 4px; gap: 12px; font-size: 0.94rem; align-items: flex-start; }
-    #setting-help img { width: 29px; height: 29px; }
     .wishlist-modal-content button { padding-inline: 7px; }
     .wishlist-modal-body { padding-inline: 10px; }
 }

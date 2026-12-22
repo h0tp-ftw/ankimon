@@ -109,13 +109,13 @@ def _run(directory):
 
     try:
         assert _wait_until(lambda: js(
-            "Boolean(document.querySelector('.nav-item[data-filter=\"owned\"]'))"
+            "Boolean(document.querySelector('.px-tab[data-filter=\"owned\"]'))"
             " && !!window.bridge"
         )), "Items WebChannel did not connect"
-        click('.nav-item[data-filter="owned"]')
+        click('.px-tab[data-filter="owned"]')
         for name, url in expected.items():
             card = f'[data-item-name="{name}"]'
-            selector = card + " .shop-card-sprite img"
+            selector = card + " img"
             assert _wait_until(lambda: loaded(selector, url)), (name, "grid", url)
             click(card)
             assert _wait_until(lambda: loaded("#det-sprite", url)), (name, "detail", url)

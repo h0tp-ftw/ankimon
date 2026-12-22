@@ -682,7 +682,7 @@ def _check_menu_navigation(window):
     )
 
     game = menu_buttons.game_menu
-    active = "document.querySelector('.nav-item.active')?.dataset.filter"
+    active = "document.querySelector('.px-tab[aria-current=\"true\"]')?.dataset.filter"
     visit(game, "Item Shop", "items", active + " === 'in_shop'")
     page = window.stack.currentWidget().page()
     # Open the confirmation without buying a reroll, even on a new trainer's budget.
@@ -690,7 +690,7 @@ def _check_menu_navigation(window):
         lambda: _run_javascript(
             page,
             """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
-            !document.getElementById('confirm-modal').classList.contains('hidden')""",
+            document.getElementById('confirm-modal').open""",
         )
     )
     visit(
@@ -698,7 +698,7 @@ def _check_menu_navigation(window):
         "Item Bag",
         "items",
         active
-        + " === 'owned' && document.getElementById('confirm-modal').classList.contains('hidden')",
+        + " === 'owned' && !document.getElementById('confirm-modal').open",
     )
 
 
