@@ -88,7 +88,7 @@ def main():
     session = start_real_session(webengine=True, require_webengine=True)
     from Ankimon.ankimon_items_web import shop_obj
     from Ankimon.singletons import get_items_window
-    from Ankimon import save_import
+    from Ankimon import save_import, utils
     from Ankimon.pyobj import save_transfer
     import aqt.operations
 
@@ -234,7 +234,7 @@ def main():
         (Qt.Key.Key_Left, "backup-date px-name"),
         (Qt.Key.Key_Left, "px-button primarymanual-backup-btn"),
         (Qt.Key.Key_Right, "backup-date px-name"),
-        (Qt.Key.Key_Up, "px-buttonopen-folder-btn"),
+        (Qt.Key.Key_Up, "px-button jaggedopen-folder-btn"),
         (Qt.Key.Key_Down, "backup-date px-name"),
     ):
         press(key)
@@ -242,7 +242,7 @@ def main():
     assert js("document.querySelectorAll('.backup-row.current').length") == 1
 
     # Every way out of a prompt leaves the saves alone. Each prompt names its
-    # backup, and only the restore prompt speaks of replacing the current save.
+    # backup, and the restore prompt shows the save that it replaces too.
     def modal_hidden():
         return js(
             "document.getElementById('backup-modal').classList.contains('hidden')"
@@ -253,7 +253,7 @@ def main():
 
     untouched = saves()
     for button, words in (
-        (".restore-btn", ("replaces your current save", "fully restart Anki")),
+        (".restore-btn", ("Restore this backup?", "Current save")),
         (".delete-btn", ("undo",)),
         ("#manual-backup-btn", ("copy of your game",)),
     ):
@@ -557,6 +557,120 @@ def main():
         ),
         "Warning not displayed",
     )
+
+    # Nothing but its own buttons leaves the restart screen, which names the
+    # backup. Its warning arrived after it opened.
+    def modal_kind():
+        return js(
+            "document.getElementById('backup-modal').matches('.hidden') ? ''"
+            " : document.getElementById('backup-modal').dataset.kind"
+        )
+
+    # Check each way out before a refresh could bring the screen back.
+    js(
+        "window.probeKeys = 0; document.addEventListener('keydown', () => { window.probeKeys += 1; })"
+    )
+    press(Qt.Key.Key_Escape)
+    wait(lambda: js("window.probeKeys") == 1, "Escape did not reach the page")
+    assert modal_kind() == "restart"
+    js("document.getElementById('backup-modal').click()")
+    assert modal_kind() == "restart"
+    js("window.dispatchEvent(new Event('focus'))")
+    QTest.qWait(300)
+    wait(lambda: not WorkerQueryOp.active, "Restart refresh did not finish")
+    assert modal_kind() == "restart"
+    with patch.object(type(manager), "get_backups", side_effect=OSError("Locked")):
+        js("window.refreshBackups()")
+        wait(
+            lambda: js("document.querySelector('.backup-error') !== null"),
+            "The failed refresh was not shown",
+        )
+        wait(lambda: not WorkerQueryOp.active, "Failed refresh did not finish")
+    assert modal_kind() == "restart"
+    js("window.refreshBackups()")
+    wait(
+        lambda: js("document.querySelectorAll('.backup-row').length") >= 1,
+        "The backups did not come back after a failed refresh",
+    )
+    wait(lambda: not WorkerQueryOp.active, "Refresh after a failure did not finish")
+    assert js("document.querySelector('.app-container').inert")
+    text = js("document.getElementById('backup-modal').textContent")
+    assert "W" * 24 in text and "Damaged save" in text, text
+
+    # While another save operation runs, both buttons say so in front of the screen,
+    # and the button that was pressed keeps the focus.
+    operation = save_import.reserve_save_operation()
+    try:
+        for button in ("backup-modal-confirm", "backup-modal-cancel"):
+            js("document.getElementById('toast').classList.remove('visible')")
+            js(
+                f"document.getElementById('{button}').focus(); document.getElementById('{button}').click()"
+            )
+            wait(
+                lambda: js(
+                    "document.getElementById('toast').matches('.visible.error')"
+                ),
+                f"{button} did not say why it was refused",
+            )
+            assert js("document.activeElement.id") == button
+            assert modal_kind() == "restart"
+        assert js(
+            "Number(getComputedStyle(document.getElementById('toast')).zIndex)"
+            " > Number(getComputedStyle(document.getElementById('backup-modal')).zIndex)"
+        )
+    finally:
+        operation.release()
+    assert save_import.pending_import_info(db.db_path)["token"] == pending["token"]
+
+    # Close Anki asks Anki itself. If that fails, the screen says so and stays.
+    with patch.object(utils, "close_anki") as closed:
+        js("document.getElementById('backup-modal-confirm').click()")
+        wait(lambda: closed.called, "Close Anki did not reach Anki")
+    assert modal_kind() == "restart"
+    with patch.object(utils, "close_anki", side_effect=OSError("Simulated refusal")):
+        assert window.backup_bridge.closeAnki() == {"ok": True}
+        wait(
+            lambda: (
+                "Simulated refusal"
+                in js("document.getElementById('backup-modal-message').textContent")
+            ),
+            "The failure to close Anki was not shown",
+        )
+    js("window.refreshBackups()")
+    QTest.qWait(300)
+    wait(lambda: not WorkerQueryOp.active, "Refresh after refusal did not finish")
+    assert modal_kind() == "restart"
+    assert not js("document.getElementById('backup-modal-confirm').disabled")
+    assert save_import.pending_import_info(db.db_path)["token"] == pending["token"]
+
+    # Cancel restore, on a fresh restart screen, removes the prepared save.
+    js("window.beforeReload = true; location.reload()")
+    wait(
+        lambda: (
+            js(
+                "!window.beforeReload && document.getElementById('backup-modal')?.dataset.kind"
+            )
+            == "restart"
+        ),
+        "The restart screen did not come back",
+    )
+    wait(lambda: not WorkerQueryOp.active, "Reload refresh did not finish")
+    js("document.getElementById('backup-modal-cancel').click()")
+    wait(lambda: modal_kind() == "prompt", "Cancel restore did not report its outcome")
+    assert save_import.pending_import_info(db.db_path) is None
+    js("document.getElementById('backup-modal-confirm').click()")
+    wait(lambda: not WorkerQueryOp.active, "Cancel restore did not finish")
+    wait(
+        lambda: js("!document.querySelector('.restore-btn').disabled"),
+        "Restore controls stayed disabled after Cancel restore",
+    )
+    js(
+        "document.querySelector('.restore-btn').click(); document.getElementById('backup-modal-confirm').click()"
+    )
+    wait(lambda: modal_kind() == "restart", "The second restore was not prepared")
+    wait(lambda: not WorkerQueryOp.active, "Second restore did not finish")
+    pending = save_import.pending_import_info(db.db_path)
+
     before = js("document.getElementById('backup-status').textContent")
     cards = js("document.querySelectorAll('.backup-row').length")
 
@@ -615,18 +729,14 @@ def main():
             )
             assert js("document.getElementById('manual-backup-btn').disabled")
             js("document.querySelector('.restore-btn').click()")
-            assert js(
-                "document.getElementById('backup-modal').classList.contains('hidden')"
-            )
+            assert modal_kind() == "restart"
         finally:
             allow_cancel.set()
         wait(lambda: not WorkerQueryOp.active, "Cancellation did not complete")
     assert not save_import.save_operation_busy()
     assert save_import.pending_import_info(db.db_path) is None
     wait(
-        lambda: js(
-            "!document.getElementById('backup-modal').classList.contains('hidden')"
-        ),
+        lambda: modal_kind() == "prompt",
         "Native cancellation did not report its outcome",
     )
     js(

@@ -95,7 +95,7 @@ the example page to compare them.
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
-| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone |
+| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |

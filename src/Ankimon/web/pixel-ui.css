@@ -169,7 +169,7 @@
     color: var(--on-accent, #081422);
     box-shadow: inset 0 -3px var(--accent-shade, #2f6fb5), inset 0 2px var(--accent-shine, #a9d2ff);
 }
-.px-button.primary:hover { background: var(--accent-blue-hover, #7ab8ff); }
+.px-button.primary:hover:not(:disabled) { background: var(--accent-blue-hover, #7ab8ff); }
 .px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
 .px-button.danger { color: var(--danger); }
 .px-button.danger:is(:hover, :focus-visible) { background: var(--danger-fill, #3a1a20); }
@@ -180,6 +180,26 @@
     color: var(--text-disabled, #8c9bad);
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
+/* Two steps on each corner, like the large frame. The button itself is the line,
+   so that the line follows the steps, and a plate covers the inside. */
+.px-button.jagged {
+    --step: 3px;
+    --deep: calc(2 * var(--step));
+    position: relative;
+    isolation: isolate;
+    padding-inline: 16px;
+    background: var(--line);
+    box-shadow: none;
+    clip-path: polygon(
+        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
+        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
+        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
+        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
+    );
+}
+.px-button.jagged::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-darker); clip-path: inherit; }
+.px-button.jagged:disabled { --line: var(--line-soft, #2a3543); }
+.px-button.jagged:disabled::before { background: var(--disabled, #131922); }
 
 /* Badge: a short cost such as "Half XP" beside a name */
 .px-badge {

@@ -4,7 +4,8 @@
  *
  * Python's side is BackupBridge in ankimon_items_web/shop_obj.py. Slow calls
  * answer later through the window.onBackup… functions. Restoring only prepares a
- * backup: it replaces the current save at the next full Anki restart.
+ * backup: it replaces the current save when Anki next starts. The restart screen
+ * covers the page until then.
  */
 
 (function () {
@@ -21,7 +22,9 @@
 
 	let backupBridge;
 	let modalAction = null;
+	let modalCancel = null;
 	let modalOpener = null;
+	let modalKind = ''; // 'saving' and 'restart' can't be dismissed.
 	let restoreResultHandler = null;
 	let createResultHandler = null;
 	let contextToken = null;
@@ -34,6 +37,9 @@
 	let currentSave = null;
 	let retention = null;
 	let pendingImport = null;
+	let restartShown = null; // What the restart screen is about.
+	let releasedImport = null; // Could not be cancelled, so it lets the player use the page.
+	let releaseTimer = null;
 	let cursorRow = null;
 	let cursorOnNewest = false;
 	let explained = null;
@@ -80,7 +86,7 @@
 	function factsOf(save) {
 		const lead = node('div', 'backup-lead');
 		if (save.sprite) {
-			const sprite = node('img', 'save-sprite', lead);
+			const sprite = node('img', 'save-sprite px-notch', lead);
 			sprite.alt = '';
 			sprite.onerror = () => sprite.remove();
 			sprite.src = `../${save.sprite}`;
@@ -135,7 +141,7 @@
 		// The day is part of it, or "Today" would outlive midnight.
 		const snapshot = JSON.stringify([data.context, backups, data.current, new Date().toDateString()]);
 		if (snapshot !== renderedSnapshot) {
-			if (modalAction) closeModal();
+			closePrompt();
 			renderedSnapshot = snapshot;
 			currentSave = data.current || null;
 			retention = data.retention || null;
@@ -189,14 +195,12 @@
 	}
 
 	function renderPendingStatus(pending) {
-		// The token names the import, so an older note never marks a new one.
-		const source = pending && pending.state === 'pending' && recall('source', pending.token);
-		for (const [row, backup] of shown) {
-			const prepared = Boolean(source) && backup.path === source;
-			if (prepared === row.classList.contains('prepared')) continue;
-			row.classList.toggle('prepared', prepared);
-			if (prepared) row.querySelector('.backup-actions').prepend(node('span', 'px-badge', null, 'Restart Anki'));
-			else row.querySelector('.px-badge').remove();
+		const waiting = pending && pending.state === 'pending' && pending.token !== releasedImport;
+		const about = waiting && `${pending.token} ${pending.warning || recall('warning', pending.token)}`;
+		if (modalKind === 'restart' && about !== restartShown) closeModal();
+		if (waiting && !modalKind) {
+			restartShown = about;
+			askRestart(pending);
 		}
 		if (!pending && !pendingImport) return;
 		pendingImport = pending;
@@ -229,7 +233,7 @@
 	}
 
 	function renderError(message) {
-		if (modalAction) closeModal();
+		closePrompt();
 		contextToken = null;
 		renderedSnapshot = null;
 		cursorRow = null;
@@ -263,7 +267,7 @@
 		const rule = retention && `Ankimon makes one each time you close Anki. It keeps ${retention.count ? `the newest ${retention.count}` : 'them'} for up to ${retention.days} days.`;
 		if (topic === 'restore') {
 			const maker = { true: 'by you ', false: 'automatically ' }[backup.manual] || '';
-			say('max-revive', 'Go back to this save the next time you restart Anki.', `Made ${maker}on ${backup.when.full}.`);
+			say('dubious-disc', 'Go back to this save the next time you restart Anki.', `Made ${maker}on ${backup.when.full}.`);
 		} else if (topic === 'delete') {
 			say('red-card', 'Delete this backup for good.', 'Your current save stays as it is.');
 		} else if (topic === 'create') {
@@ -271,7 +275,7 @@
 		} else if (topic === 'files') {
 			say('scope-lens', 'Open the folder with your backups.', retention && `Copy one somewhere else to keep it longer than ${retention.days} days.`);
 		} else {
-			say('skull-fossil', shown.size ? 'Pick a backup to go back to it.' : 'Make your first backup, or just keep playing.', rule);
+			say('dubious-disc', shown.size ? 'Pick a backup to go back to it.' : 'Make your first backup, or just keep playing.', rule);
 		}
 	}
 
@@ -307,6 +311,7 @@
 	/** Make one bridge call at a time and report how it went. */
 	function run(call, onSuccess, failure) {
 		if (actionInProgress || bridgeActionBusy) {
+			if (modalKind === 'saving') closeModal();
 			showToast('Another backup action is already in progress.', true);
 			return;
 		}
@@ -318,6 +323,7 @@
 			completed = true;
 			actionInProgress = false;
 			setActionBusy(bridgeActionBusy);
+			if (modalKind === 'saving') closeModal();
 			if (result && result.ok) {
 				onSuccess(result);
 				return;
@@ -376,13 +382,20 @@
 	function askRestore(backup) {
 		const context = confirmedContext();
 		if (!context) return;
+		// The backup flows into the save that it replaces.
 		const saves = [backupCard(backup)];
-		if (currentSave) saves.unshift(saveCard('Current save', currentSave), node('span', 'save-arrow'));
+		if (currentSave) {
+			const flow = node('span', 'save-flow');
+			flow.role = 'img';
+			flow.ariaLabel = 'replaces';
+			for (let i = 0; i < 3; i += 1) node('i', '', flow);
+			saves.push(flow, saveCard('Current save', currentSave));
+		}
 		ask({
 			title: 'Restore this backup?',
 			saves,
-			message: 'It replaces your current save the next time you fully restart Anki. Until then, you keep playing your current save.',
-			confirm: 'Prepare restore',
+			confirm: 'Restore',
+			saving: 'Restoring…',
 			action: () => run((reply) => {
 				restoreResultHandler = (result) => {
 					reply(result);
@@ -393,8 +406,50 @@
 				remember('source', result.pending_token, backup.path);
 				remember('warning', result.pending_token, result.warning);
 				renderPendingStatus({ state: 'pending', token: result.pending_token, warning: result.warning });
-				showToast('Restore prepared. Restart Anki to finish it.');
 			}, 'Could not prepare the restore.'),
+		});
+	}
+
+	/** Cover the page until Anki restarts, because the restore waits for that and
+	 * replaces whatever the player does before it. */
+	function askRestart(pending, problem = '') {
+		// The token names the import, so an older note never describes a new one.
+		const source = recall('source', pending.token);
+		const backup = [...shown.values()].find(({ path }) => path === source);
+		const warning = pending.warning || recall('warning', pending.token);
+		openModal({
+			kind: 'restart',
+			title: 'Restart Anki to finish',
+			saves: backup ? [backupCard(backup)] : [],
+			message: `${problem || `${backup ? 'Your backup is ready to restore' : 'Your save is ready to load'}, close and reopen Anki.`}${warning ? `\n\n${warning}` : ''}`,
+			cancel: backup ? 'Cancel restore' : 'Cancel import',
+			confirm: 'Close Anki',
+			action: () => leaveRestart('Closing Anki…', (reply) => backupBridge.closeAnki(reply)),
+			onCancel: () => leaveRestart('Cancelling…', (reply) => backupBridge.cancelRestore(reply)),
+		});
+	}
+
+	/** Anki closes, or the outcome arrives through onAnkiCloseFailed or
+	 * showBackupNotice. If nothing happens, as when the player keeps an unsaved note
+	 * open, the buttons come back. */
+	function leaveRestart(progress, call) {
+		const pressed = document.activeElement;
+		const label = byId('backup-modal-confirm').textContent;
+		clearTimeout(releaseTimer);
+		setModalBusy(true, progress);
+		const release = () => {
+			if (modalKind !== 'restart') return;
+			setModalBusy(false, label);
+			// Disabling a button takes its focus away, so give it back.
+			if (document.activeElement === document.body) pressed.focus();
+		};
+		call((result) => {
+			if (result && result.ok) {
+				releaseTimer = setTimeout(release, 5000);
+				return;
+			}
+			release();
+			showToast((result && result.error) || 'Ankimon could not do that. Try again.', true);
 		});
 	}
 
@@ -419,35 +474,79 @@
 	}
 
 	function ask(prompt) {
-		if (!actionInProgress && !bridgeActionBusy && !modalAction) openModal(prompt);
+		if (!actionInProgress && !bridgeActionBusy && !modalKind) openModal(prompt);
 	}
 
-	/** Without an action, the prompt only tells the player something. */
-	function openModal({ title, saves = [], message, confirm, danger = false, action = null }) {
-		modalOpener = document.activeElement;
-		modalAction = action;
+	/** Without an action, the prompt only tells the player something. With `saving`,
+	 * it stays open and says so until the action is done. */
+	function openModal({ kind = 'prompt', title, saves = [], message = '', cancel = 'Cancel', confirm, danger = false, saving = '', action = null, onCancel = closeModal }) {
+		if (!modalKind) modalOpener = document.activeElement;
+		modalKind = kind;
+		modalCancel = onCancel;
+		modalAction = action && (() => {
+			if (kind === 'restart') {
+				action();
+				return;
+			}
+			if (saving) {
+				modalKind = 'saving';
+				modalAction = null;
+				setModalBusy(true, saving);
+			} else {
+				closeModal();
+			}
+			action();
+		});
+		byId('backup-modal').dataset.kind = kind;
+		setModalBusy(false, confirm);
 		document.querySelector('.app-container').inert = true;
 		byId('backup-modal-title').textContent = title;
 		byId('backup-modal-saves').replaceChildren(...saves);
 		byId('backup-modal-message').textContent = message;
 		const confirmButton = byId('backup-modal-confirm');
-		confirmButton.textContent = confirm;
 		confirmButton.classList.toggle('primary', !danger);
 		confirmButton.classList.toggle('danger', danger);
+		byId('backup-modal-cancel').textContent = cancel;
 		byId('backup-modal-cancel').classList.toggle('hidden', !action);
 		byId('backup-modal').classList.remove('hidden');
-		(action ? byId('backup-modal-cancel') : confirmButton).focus();
+		(action && kind !== 'restart' ? byId('backup-modal-cancel') : confirmButton).focus();
+	}
+
+	/** Close a question whose answer is out of date. Notices and the restart screen stay. */
+	function closePrompt() {
+		if (modalAction && modalKind === 'prompt') closeModal();
+	}
+
+	function setModalBusy(busy, label) {
+		byId('backup-modal').classList.toggle('busy', busy);
+		byId('backup-modal-confirm').textContent = label;
+		for (const id of ['backup-modal-cancel', 'backup-modal-confirm']) byId(id).disabled = busy;
 	}
 
 	function closeModal() {
 		modalAction = null;
+		modalCancel = null;
+		modalKind = '';
+		clearTimeout(releaseTimer);
 		document.querySelector('.app-container').inert = false;
 		byId('backup-modal').classList.add('hidden');
 		if (modalOpener && modalOpener.isConnected) modalOpener.focus({ preventScroll: true });
 		modalOpener = null;
 	}
 
+	/** Escape or a click outside. A save that is running or waiting stays put. */
+	function dismissModal() {
+		if (modalKind === 'prompt') closeModal();
+	}
+
+	window.onAnkiCloseFailed = (error) => {
+		if (modalKind !== 'restart') return;
+		clearTimeout(releaseTimer);
+		askRestart(pendingImport, `Anki could not close: ${error}. Quit Anki yourself, then open it again.`);
+	};
+
 	window.showBackupNotice = (message, isError) => {
+		if (isError && pendingImport) releasedImport = pendingImport.token;
 		closeModal();
 		refresh();
 		openModal({ title: isError ? 'Save import not cancelled' : 'Save import', message, confirm: 'OK' });
@@ -456,6 +555,7 @@
 	window.retireBackupConfirmation = () => {
 		closeModal();
 		contextToken = null;
+		releasedImport = null; // The restart screen is back on the next visit.
 		++listRequest;
 		clearTimeout(refreshTimer);
 	};
@@ -486,13 +586,13 @@
 		if (!modal.classList.contains('hidden')) {
 			if (event.key === 'Escape') {
 				event.preventDefault();
-				closeModal();
+				dismissModal();
 			} else if (event.key === 'Tab' || isArrow) {
-				const buttons = [...modal.querySelectorAll('button:not(.hidden)')];
+				const buttons = [...modal.querySelectorAll('button:not(.hidden, :disabled)')];
 				const back = event.shiftKey || event.key === 'ArrowLeft' || event.key === 'ArrowUp';
 				const index = buttons.indexOf(document.activeElement) + (back ? -1 : 1);
 				event.preventDefault();
-				buttons[(index + buttons.length) % buttons.length].focus();
+				if (buttons.length) buttons[(index + buttons.length) % buttons.length].focus();
 			}
 			return;
 		}
@@ -535,14 +635,10 @@
 		});
 		byId('manual-backup-btn').addEventListener('click', askCreate);
 		byId('open-folder-btn').addEventListener('click', openFolder);
-		byId('backup-modal-cancel').addEventListener('click', closeModal);
-		byId('backup-modal-confirm').addEventListener('click', () => {
-			const action = modalAction;
-			closeModal();
-			if (action) action();
-		});
+		byId('backup-modal-cancel').addEventListener('click', () => (modalCancel || closeModal)());
+		byId('backup-modal-confirm').addEventListener('click', () => (modalAction || closeModal)());
 		byId('backup-modal').addEventListener('click', (event) => {
-			if (event.target.id === 'backup-modal') closeModal();
+			if (event.target.id === 'backup-modal') dismissModal();
 		});
 		document.addEventListener('keydown', onKeyDown);
 		new QWebChannel(qt.webChannelTransport, (channel) => {

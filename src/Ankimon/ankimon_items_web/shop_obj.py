@@ -1857,6 +1857,61 @@ class BackupBridge(QObject):
 
         return {"pending": True}
 
+    def _refuse_while_busy(self):
+        """The reply to send while another save operation runs, or None."""
+        from ..save_import import save_operation_busy
+
+        if not (self._action_active or save_operation_busy()):
+            return None
+        return {
+            "ok": False,
+            "error": "Another save operation is already in progress. Please wait.",
+        }
+
+    @pyqtSlot(result="QVariant")
+    def closeAnki(self):
+        """Close Anki, so that a prepared restore installs when it next starts.
+
+        A failure arrives through ``window.onAnkiCloseFailed``.
+        """
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+
+        def close():
+            from ..utils import close_anki
+
+            try:
+                close_anki(raise_on_error=True)
+            except Exception as error:
+                if is_alive(self._w):
+                    self._w.webview_backup.page().runJavaScript(
+                        "if (window.onAnkiCloseFailed) "
+                        f"window.onAnkiCloseFailed({json.dumps(str(error))});"
+                    )
+
+        # Answer first: closing can destroy the page that waits for this reply.
+        QTimer.singleShot(0, close)
+        return {"ok": True}
+
+    @pyqtSlot(result="QVariant")
+    def cancelRestore(self):
+        """Cancel a prepared save, as Cancel Pending Save Import in the menu does.
+
+        The outcome arrives through ``window.showBackupNotice``.
+        """
+        from ..pyobj.save_transfer import cancel_pending_save_import_async
+
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+        try:
+            context = self._manager().capture_context(require_backup_path=False)
+            cancel_pending_save_import_async(context, notify=self._w.show_backup_notice)
+        except Exception as error:
+            return {"ok": False, "error": str(error)}
+        return {"ok": True}
+
     @pyqtSlot(str, result="QVariant")
     def deleteBackup(self, backup_path):
         if not self._begin_action():

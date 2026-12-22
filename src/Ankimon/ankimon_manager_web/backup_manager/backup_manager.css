@@ -69,6 +69,7 @@
 	bottom: auto;
 	width: max-content;
 	max-width: 90vw;
+	z-index: 1600;  /* Above the prompts and the restart screen */
 	white-space: pre-line;
 	box-shadow: inset 0 0 0 2px var(--accent-green);
 }
@@ -81,14 +82,20 @@
 .save-pair span { font-size: 0.88rem; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .save-sprite { flex: none; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
 
-/* The save being played, beside the ones it can go back to */
-#current-save { flex: 1; min-height: 0; overflow: hidden auto; padding: 6px 14px; scrollbar-width: thin; }
-#current-save h3 { margin-bottom: 7px; }
-#current-save .save-pair { margin-bottom: 13px; }
+/* The save being played, beside the ones it can go back to. Its portrait has the
+   button's edges, and its text starts under the title. */
+#current-save { --inset: 14px; flex: 1; min-height: 0; overflow: hidden auto; padding-top: 6px; scrollbar-width: thin; }
+#current-save :is(h3, .save-pair) { margin-inline: var(--inset); }
+#current-save h3 { margin-bottom: 10px; }
 #current-save .backup-lead { display: block; }
-#current-save .save-sprite { display: block; margin: 4px 0 4px -12px; }
+#current-save .save-pair { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; margin-bottom: 11px; }
 
-.backup-create { margin-top: auto; padding: 18px 2px 22px; }
+/* The empty border around a sprite is a different size for every Pokémon. On a
+   tile it reads as part of the picture, so the gaps around it stay even. */
+#current-save .save-sprite, .save-card .save-sprite { display: block; width: 112px; height: 112px; padding: 8px; background: var(--bg-card); }
+#current-save .save-sprite { width: 100%; margin-bottom: 14px; }
+
+.backup-create { margin-top: auto; padding: 18px 0 22px; }
 .backup-create button { width: 100%; }
 
 /* Backups */
@@ -111,7 +118,6 @@
 /* A backup without a summary has only this to say. */
 .backup-lead:nth-last-child(2) { grid-column: 2 / -2; }
 .backup-actions .px-button { min-height: 34px; padding-block: 6px; }
-.prepared .restore-btn { display: none; }
 .backup-error { padding: 14px 0; color: var(--danger); }
 
 /* Prompts */
@@ -125,28 +131,61 @@
 	background: var(--scrim, rgba(8, 10, 12, 0.7));
 }
 .backup-modal-card { width: min(100%, 480px); max-height: 100%; overflow: auto; }
+.backup-modal-card:has(.save-flow) { width: auto; min-width: min(100%, 380px); max-width: min(100%, 560px); }
 .backup-modal-card > * { margin-inline: 14px; }
 .backup-modal-card h2 { margin-top: 4px; font-size: 1.25rem; font-weight: 600; color: var(--text-bright); }
-.backup-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block: 18px 6px; }
+.backup-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block: 24px 8px; }
+#backup-modal-message { white-space: pre-line; }
+#backup-modal-message:empty { display: none; }
 
-#backup-modal-saves { display: flex; align-items: flex-end; gap: 22px; }
-#backup-modal-saves:not(:empty) { margin-block: 14px 12px; }
-.save-card { flex: 1; min-width: 0; }
+#backup-modal-saves { display: flex; }
+#backup-modal-saves:not(:empty) { margin-block: 20px 18px; }
+.save-card { min-width: 0; }
+.save-card h3 { margin-bottom: 10px; }
 .save-card .backup-lead { display: contents; }
-.save-card .save-sprite { display: block; margin: 0 0 2px -12px; }
-.save-card .save-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; line-height: 1.5; }
-.save-card:only-child { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.save-card .save-sprite { margin-bottom: 12px; background: var(--bg-darker); }
+.save-card .save-pair + .save-pair, .save-card .backup-lead + .save-pair { margin-top: 13px; }
+.save-card:only-child { display: grid; flex: 1; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 .save-card:only-child > *, .save-card:only-child .save-pair { grid-column: 2; }
-.save-card:only-child .save-sprite { grid-area: 1 / 1 / span 4; margin: 0 12px 0 -12px; }
-.save-arrow {
-	flex: none;
-	align-self: center;
+.save-card:only-child .save-sprite { grid-area: 1 / 1 / span 4; margin: 0 20px 0 0; }
+
+/* Three arrows that light up in turn, so that one save flows into the other */
+#backup-modal-saves:has(.save-flow) { display: grid; grid-template-columns: repeat(3, auto); gap: 0; }
+.save-flow { align-self: center; display: flex; gap: 7px; margin: 0 28px; }
+/* With portraits, the arrows are centered between them. The first save's text can
+   be wider than its portrait, so it runs over and under the arrows. */
+@media (min-height: 481px) {
+	body:not(.ankimon-sprites-hidden) #backup-modal-saves:has(.save-card:first-child .save-sprite):has(.save-flow) { grid-template-columns: 112px auto auto; align-items: start; }
+	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite):has(+ .save-flow) { grid-area: 1 / 1 / 2 / 3; padding-right: 24px; }
+	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite) + .save-flow { grid-area: 1 / 2; place-self: start center; margin-top: 72px; }
+}
+.save-flow i {
 	width: 15px;
 	height: 24px;
 	background: var(--line-hover);
 	clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
 	                   100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
 }
+@media (prefers-reduced-motion: no-preference) {
+	.save-flow i { animation: save-flow 1.5s steps(4) infinite both; }
+	.save-flow i:nth-child(2) { animation-delay: 0.2s; }
+	.save-flow i:nth-child(3) { animation-delay: 0.4s; }
+	.busy .save-flow i { animation-duration: 0.9s; background: var(--accent-blue); }
+}
+@keyframes save-flow {
+	0%, 65%, 100% { opacity: 0.2; transform: translateX(-4px); }
+	20%, 40% { opacity: 1; transform: none; }
+}
+
+/* A restore waits for a restart, so this one is a screen, not a prompt. */
+#backup-modal[data-kind="restart"] { background: var(--bg-dark); }
+[data-kind="restart"] .backup-modal-card { width: min(100%, 640px); }
+[data-kind="restart"] .backup-modal-card > * { margin-inline: 22px; }
+[data-kind="restart"] h2 { margin-top: 14px; font-size: 1.7rem; font-weight: 700; letter-spacing: -0.6px; }
+[data-kind="restart"] .save-card .save-sprite { width: 192px; height: 192px; margin-right: 28px; padding: 0; }
+[data-kind="restart"] #backup-modal-message { font-size: 1.06rem; color: var(--text-bright); }
+[data-kind="restart"] .backup-modal-actions { justify-content: space-between; margin-block: 28px 14px; }
+[data-kind="restart"] .primary { min-width: 160px; min-height: 44px; font-size: 1rem; }
 
 .ankimon-sprites-hidden :is(#backup-status img, .save-sprite) { display: none; }
 
@@ -167,8 +206,7 @@
 	.sidebar { padding: 0 11px; }
 	.sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
 	.nav-trigger h1 { font-size: 1.13rem; }
-	#current-save { padding-inline: 11px; }
-	.backup-create { padding-inline: 0; }
+	#current-save { --inset: 11px; }
 	.backup-row { grid-template-columns: 7.6rem minmax(0, 1.4fr) minmax(0, 1fr) 5.6rem 4.9rem; column-gap: 12px; }
 	.backup-lead { gap: 4px; }
 	.backup-row .save-sprite { margin-left: -8px; }
@@ -207,15 +245,30 @@
 	.backup-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 4.9rem; row-gap: 2px; padding-block: 9px; }
 	.backup-date { grid-area: 1 / 1; }
 	.backup-row .backup-lead { grid-area: 1 / 2; }
-	.backup-trainer { grid-area: 2 / 1; }
-	.backup-collection { grid-area: 2 / 2; }
+	.backup-row .backup-trainer { grid-area: 2 / 1; }
+	.backup-row .backup-collection { grid-area: 2 / 2; }
 	.backup-actions { grid-area: 1 / 3 / span 2; gap: 6px; }
 }
 
 @media (max-width: 535px) {
 	:root { --gutter: 13px; }
+	.save-flow { gap: 4px; margin-inline: 14px; }
+	.save-flow i { width: 9px; height: 14px; }
+	[data-kind="restart"] .backup-modal-card > * { margin-inline: 8px; }
+	[data-kind="restart"] h2 { font-size: 1.4rem; }
+	[data-kind="restart"] .save-card .save-sprite { width: 112px; height: 112px; margin-right: 16px; padding: 8px; }
+	[data-kind="restart"] .primary { min-width: 130px; }
 	.nav-trigger h1 { font-size: 0.93rem; }
 	.current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
 	#backup-status { align-items: flex-start; gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
 	#backup-status img { width: 29px; height: 29px; }
+}
+
+/* Too low for a name over its detail in the prompts */
+@media (max-height: 480px) {
+	.save-card .save-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; }
+	.save-card .save-pair + .save-pair, .save-card .backup-lead + .save-pair { margin-top: 5px; }
+	.save-card .save-sprite, [data-kind="restart"] .save-card .save-sprite { width: 64px; height: 64px; padding: 0; }
+	#backup-modal-saves:not(:empty) { margin-block: 10px; }
+	.backup-modal-card .backup-modal-actions { margin-block: 14px 4px; }
 }
