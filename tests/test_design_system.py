@@ -18,7 +18,11 @@ SCREENS = {
         (WEB / folder / f"{name}.{suffix}").read_text(encoding="utf-8")
         for suffix in ("html", "js", "css")
     ]
-    for name, folder in (("settings", "ankimon_items_web"), ("ankidex", "ankidex"))
+    for name, folder in (
+        ("settings", "ankimon_items_web"),
+        ("ankidex", "ankidex"),
+        ("backup_manager", "ankimon_manager_web/backup_manager"),
+    )
 }
 
 

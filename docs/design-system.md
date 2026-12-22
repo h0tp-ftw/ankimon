@@ -11,8 +11,9 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
-  the Ankidex, in `src/Ankimon/ankidex/ankidex.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`,
+  the Ankidex, in `src/Ankimon/ankidex/ankidex.html`, and Backup Manager, in
+  `src/Ankimon/ankimon_manager_web/backup_manager/`.
 
 Move another screen to it when you next change how that screen looks. Then add
 the screen to `SCREENS` in `tests/test_design_system.py`.
@@ -110,7 +111,7 @@ the example page to compare them.
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red |
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded` |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. Don't use a `select`: the system draws its list |
-| `px-button` | Button | Add `primary` to the one main action. For a few views or filters side by side, mark the open one with `aria-current="true"` |
+| `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. For a few views or filters side by side, mark the open one with `aria-current="true"`. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |

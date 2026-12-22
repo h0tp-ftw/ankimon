@@ -62,6 +62,19 @@ In **Training → XP and rewards**, compare
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
 
+## Backup Manager
+
+Each row shows when a backup was made, its lead Pokémon, trainer, cash and
+collection. The save being played sits beside the list, so the player can compare
+them. A row's name and detail come from `pair()` in `backup_manager.js`.
+
+- **Restore** shows the backup flowing into the current save, and stays open while
+  Ankimon prepares it.
+- **Delete** is red, shows only the backup it removes and can't be undone.
+- A prepared restore installs when Anki next starts, and replaces anything played
+  before that. So the restart screen covers the page. Its only ways out are
+  **Close Anki** and **Cancel restore**.
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in
@@ -185,6 +198,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
+| Backup Manager | [Backups](screenshots/backup-manager/backups.png) · [Restore](screenshots/backup-manager/restore.png) · [Delete](screenshots/backup-manager/delete.png) · [Restart screen](screenshots/backup-manager/restart.png) · [840 × 590](screenshots/backup-manager/medium.png) · [420 × 640](screenshots/backup-manager/small.png) · [Sprites hidden](screenshots/backup-manager/no-sprites.png) · [Light mode](screenshots/backup-manager/light.png) |
 | Title menu | [Every screen](screenshots/menu-selector/all-screens.png) · [Closed](screenshots/menu-selector/closed.png) · [Narrow window](screenshots/menu-selector/narrow.png) · [Light mode](screenshots/menu-selector/light.png) · [Sprites hidden](screenshots/menu-selector/no-sprites.png) |
 | Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
 | Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

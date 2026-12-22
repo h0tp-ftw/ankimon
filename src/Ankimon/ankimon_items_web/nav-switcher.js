@@ -25,7 +25,7 @@
         {id: 'settings', name: 'Settings', icon: 'x-speed'},
         {id: 'mobile', name: 'Mobile & Web Reviews', icon: 'elixir'},
         {id: 'update_manager', name: 'Update Manager', icon: 'up-grade'},
-        {id: 'backup_manager', name: 'Backup Manager', icon: 'skull-fossil'},
+        {id: 'backup_manager', name: 'Backup Manager', icon: 'dubious-disc'},
     ];
     const SPRITES = new URL('../user_files/sprites/items/', document.currentScript.src).href;
     const ALERT = '<span class="px-alert" role="img" hidden></span>';
