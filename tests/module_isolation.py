@@ -65,11 +65,12 @@ def _in_repository(module):
             location = next(iter(module.__path__))
         except Exception:
             return False
-    path = Path(os.path.abspath(str(location)))
+    # ROOT is resolved too: the checkout may have been opened through a symlink.
+    path = Path(os.path.realpath(str(location)))
     # A virtual environment is often kept inside the checkout.
     return (
         ROOT in path.parents
-        and Path(sys.prefix).absolute() not in path.parents
+        and Path(sys.prefix).resolve() not in path.parents
         and "site-packages" not in path.parts
     )
 
@@ -265,6 +266,9 @@ class TestTimers:
     Windows animate by queueing ``QTimer.singleShot`` calls. One that is still
     waiting when its test ends would fire inside a later test, against a dead
     window and that test's stand-ins, and fail it or crash the process.
+
+    Each callback is connected to a signal of its own, so Qt still decides what a
+    valid one is, and still skips a method whose object has gone.
     """
 
     __test__ = False
@@ -272,30 +276,29 @@ class TestTimers:
     def __init__(self):
         self._waiting = {}
         self._qt = sys.modules.get("PyQt6.QtCore")
-        self._sip = sys.modules.get("PyQt6.sip")
         self._widgets = sys.modules.get("PyQt6.QtWidgets")
         if self._qt is not None:
+
+            class Relay(self._qt.QObject):
+                fired = self._qt.pyqtSignal()
+
+            self._relay = Relay
             self._single_shot = self._qt.QTimer.singleShot
             self._qt.QTimer.singleShot = staticmethod(self._confined_single_shot)
 
     def _confined_single_shot(self, msec, *args):
         *timer_type, slot = args
         key = object()
-        fire = getattr(slot, "emit", slot)
-        receiver = getattr(slot, "__self__", None)
-        sip = self._sip
+        relay = self._relay()
+        relay.fired.connect(slot)
 
         def run():
-            fire, receiver = self._waiting.pop(key, (None, None))
-            if fire is None:
-                return
-            # Qt itself skips a method whose object has been deleted.
-            if isinstance(receiver, sip.simplewrapper) and sip.isdeleted(receiver):
-                return
-            fire()
+            relay = self._waiting.pop(key, None)
+            if relay is not None:
+                relay.fired.emit()
 
-        self._waiting[key] = fire, receiver
         self._single_shot(msec, *timer_type, run)
+        self._waiting[key] = relay
 
     def next_test(self):
         """Make every timer queued so far do nothing, and let go of its callback."""
@@ -319,7 +322,13 @@ def preserve_state():
     libraries it imported for the first time stay loaded.
     """
     modules = dict(sys.modules)
-    packages = [(sys.modules[n], dict(vars(sys.modules[n]))) for n in STUB_PACKAGES]
+    packages = [
+        (module, dict(vars(module)))
+        for name, module in modules.items()
+        if name.partition(".")[0] == "Ankimon"
+        and type(module) is types.ModuleType
+        and hasattr(module, "__path__")
+    ]
     registry = getattr(sys.modules.get("Ankimon.services"), "services", None)
     services = dict(vars(registry)) if hasattr(registry, "__dict__") else None
     environ, path, meta_path, cwd = (
@@ -335,6 +344,7 @@ def preserve_state():
             if name not in modules and (
                 name.partition(".")[0] in ISOLATED_PACKAGES
                 or _is_stand_in(name, module)
+                or _in_repository(module)
             ):
                 del sys.modules[name]
         sys.modules.update(modules)

@@ -61,7 +61,9 @@ def pytest_configure(config):
     names = ("TMPDIR", "PYTEST_DEBUG_TEMPROOT")
     _temp_before = (tempfile.tempdir, {name: os.environ.get(name) for name in names})
     os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", tempfile.gettempdir())
-    _temp_root = tempfile.mkdtemp(prefix="ankimon_tests_")
+    # Resolved, because macOS keeps its temp folder behind a symlink and the add-on
+    # compares real paths.
+    _temp_root = os.path.realpath(tempfile.mkdtemp(prefix="ankimon_tests_"))
     os.environ["TMPDIR"] = tempfile.tempdir = _temp_root
 
     # The Tier-2 wrapper boots the whole add-on under real Qt, which the

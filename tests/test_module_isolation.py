@@ -1,5 +1,7 @@
 """The suite's own guarantee: files and tests cannot see each other's state."""
 
+import gc
+import importlib
 import json
 import os
 import subprocess
@@ -10,7 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from module_isolation import ModuleWorlds, preserve_state
+from module_isolation import ModuleWorlds, _in_repository, preserve_state
 
 
 @pytest.fixture
@@ -115,6 +117,49 @@ def test_a_test_cannot_leave_state_for_the_next_one(tmp_path):
     assert os.getcwd() == cwd
 
 
+def test_a_module_imported_by_one_test_is_new_in_the_next():
+    """In every package of the add-on, not only the ones stubbed for all files."""
+    import Ankimon.poke_engine  # noqa: F401
+
+    name = "Ankimon.poke_engine.instruction_generator"
+    assert name not in sys.modules
+    seen = []
+    for _ in range(2):
+        with preserve_state():
+            from Ankimon.poke_engine import instruction_generator
+
+            assert instruction_generator is importlib.import_module(name)
+            seen.append(instruction_generator)
+    assert seen[0] is not seen[1]
+
+
+def test_a_helper_file_goes_with_the_addon_module_it_uses():
+    name = "test_save_transfer"
+    assert name not in sys.modules
+    for _ in range(2):
+        with preserve_state():
+            helper = importlib.import_module(name)
+            assert helper.st is importlib.import_module(helper.st.__name__)
+    assert name not in sys.modules
+
+
+def test_a_checkout_opened_through_a_symlink_is_still_this_repository(tmp_path):
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(Path(__file__).parent, target_is_directory=True)
+    except OSError:
+        pytest.skip("this account cannot make symlinks")
+    module = types.ModuleType("test_a")
+    module.__file__ = str(link / "test_a.py")
+    assert _in_repository(module)
+
+
+def test_the_save_folder_has_no_symlink_in_its_path():
+    """macOS keeps its temp folder behind one, and the add-on compares real paths."""
+    user_dir = os.environ["ANKIMON_USER_PATH"]
+    assert user_dir == os.path.realpath(user_dir)
+
+
 def test_the_developers_save_and_the_real_game_are_out_of_reach():
     from Ankimon import resources
 
@@ -165,6 +210,44 @@ def test_a_timer_does_not_fire_in_a_later_test(request):
     conftest._timers.next_test()
     QTest.qWait(20)
     assert fired == ["same test"]
+
+
+def test_a_timer_treats_its_callback_as_qt_does(request):
+    pytest.importorskip("PyQt6.QtTest")
+    request.getfixturevalue("qapp")
+    from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
+    from PyQt6.QtTest import QTest
+
+    fired = []
+
+    class Window(QObject):
+        closed = pyqtSignal()
+
+        def refresh(self):
+            fired.append("method")
+
+    for not_callable in (None, 5):
+        with pytest.raises(TypeError):
+            QTimer.singleShot(0, not_callable)
+
+    window, fake = Window(), MagicMock()
+    window.closed.connect(lambda: fired.append("signal"))
+    QTimer.singleShot(0, window.refresh)
+    QTimer.singleShot(0, window.closed)
+    QTimer.singleShot(0, Qt.TimerType.PreciseTimer, lambda: fired.append("lambda"))
+    QTimer.singleShot(0, fake.refresh)
+    QTest.qWait(20)
+    assert sorted(fired) == ["lambda", "method", "signal"]
+    fake.refresh.assert_called_once_with()
+
+    # Nothing else holds the window, so Qt never makes these two calls.
+    fired.clear()
+    QTimer.singleShot(0, window.refresh)
+    QTimer.singleShot(0, window.closed)
+    del window
+    gc.collect()
+    QTest.qWait(20)
+    assert fired == []
 
 
 def _run_python(tmp_path, code):
