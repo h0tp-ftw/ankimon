@@ -11,10 +11,11 @@ pages.
   ships with the add-on and is the only place for shared colors and parts.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
-- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`.
+- **In use:** Settings, in `src/Ankimon/ankimon_items_web/settings.html`, and
+  the Ankidex, in `src/Ankimon/ankidex/ankidex.html`.
 
-Settings is the first screen on this system. Move another screen to it when you
-next change how that screen looks.
+Move another screen to it when you next change how that screen looks. Then add
+the screen to `SCREENS` in `tests/test_design_system.py`.
 
 ## Start a screen
 
@@ -26,6 +27,11 @@ next change how that screen looks.
 
 If the page also needs `shop.css`, load that first. For a mock-up outside the
 repo, paste `pixel-ui.css` into the page so that it looks the same.
+
+An older screen can use one part without changing the rest of the page. Link
+`pixel-ui.css` before the page's own stylesheet and put `class="pixel-ui"` on
+the part's container instead of `<body>`. The [title menu](design.md#title-menu)
+works this way.
 
 ## Rules
 
@@ -41,8 +47,12 @@ repo, paste `pixel-ui.css` into the page so that it looks the same.
    don't add text that appears and moves the page.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
-7. **Fill only small things with blue.** Tiles, the current section and used
+7. **Use few boxes.** A frame inside a frame makes both matter less. Line things
+   up or dim the page before you draw another box.
+8. **Fill only small things with blue.** Tiles, the current section and used
    keys get a filled highlight. Full-width rows get the cursor alone.
+9. **Keep gradients subtle.** They may give a menu some depth, from one shade to
+   the next. They never fade out, and other parts stay flat.
 
 ## Colors
 
@@ -58,8 +68,10 @@ none of these has the right meaning.
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
 | `--cursor` | The cursor and keyboard focus |
 | `--badge` | A cost the player should know first |
+| `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
 | `--line`, `--line-hover` | Frames of fields and buttons |
+| `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 
 ### Light mode
 
@@ -71,6 +83,8 @@ built from the variables and `px-*` parts works in both.
   `pixel-ui.css`. When you add a color variable, add its light value there.
 - A part that needs a one-off shade writes `var(--name, <dark value>)` and gives
   `--name` its light value in the same block.
+- For a silhouette, use `filter: brightness(0) invert(var(--silhouette, 1))`. It is
+  white on dark and black on light.
 - Keep text at 4.5:1 or better in both themes. Accents and the gold cursor are
   deeper in light mode for this reason.
 - Screens that are not on the pixel UI yet get their light values from
@@ -93,20 +107,28 @@ the example page to compare them.
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
-| `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
-| `px-button` | Button | Add `primary` to the one main action |
+| `px-field` | Text field or search box | `aria-invalid="true"` turns it red |
+| `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded` |
+| `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. Don't use a `select`: the system draws its list |
+| `px-button` | Button | Add `primary` to the one main action. For a few views or filters side by side, mark the open one with `aria-current="true"` |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
+| `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
+| `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse |
-| `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
+| `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
+| `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
-| `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
+| `px-box` | Large stepped frame | Dialogue boxes, pop-ups and open dropdowns. At most one of each per screen |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
 
 For icons, use the item sprites that players already have in
 `user_files/sprites/items`. Pick one whose visible part is centered. Dark parts
-disappear on the background, as the Amulet Coin's cord does. Everything must
+disappear on the background, as the Amulet Coin's cord does. When the subject is a
+Pokémon, show that Pokémon instead. Don't show the same picture twice for two
+different things. Everything must
 still make sense when the player hides sprites.
 
 ## Keyboard and access

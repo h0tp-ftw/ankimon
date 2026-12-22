@@ -6,6 +6,7 @@
 const state = {
   allPokemon: [], // Raw data from pokedex.json
   speciesMap: {}, // actual_id -> species object
+  fullSpeciesMap: {}, // actual_id -> all species objects
   i18n: {}, // localized text overlay for the current language (see initializeAnkidex)
   collection: {
     owned: new Set(),
@@ -15,47 +16,50 @@ const state = {
   },
   collectionHash: "",
   ui: {
+    mode: "collection", // 'collection' or 'discovery' (the map)
     currentScope: "national", // 'national' or number for generation
-    activeFilter: "all", // 'all', 'caught', 'uncaught', 'shiny'
+    activeFilter: "all", // 'all', 'caught', 'seen', 'uncaught', 'shiny'
     selectedTypes: new Set(),
     searchQuery: "",
     sortMode: "id-asc",
     viewMode: "grid",
     spriteMode: "static", // 'static' or 'animated'
     selectedPokemonId: null,
-    activeMode: "collection", // 'collection' or 'discovery'
-    panelMode: "briefing", // 'details' or 'briefing'
-    zoomLevel: 1, // Map zoom level
+    tabs: { collection: "about", discovery: "catch" }, // Open details tab in each mode
+    fossilScene: "", // The fossil animation that played last (seals.js), and its day
+    fossilDay: "",
+    tabForOne: "", // Open for the chosen Pokémon only, until the player picks a tab
+    typeColors: true, // Color the links on the map by type
   },
   visibleIds: [], // Currently filtered and sorted IDs
-  counts: {
-    total: 0,
-    caught: 0,
-  },
+  totalSpecies: 0,
   evolutionNote: "", // Note from Python
   abilities: {}, // ability_id -> description
+  flavor: {}, // species_id -> Ankidex entry
   prerequisites: {}, // target_id -> [required_ids]
+  sources: { fossils: {}, events: new Set(), unavailable: new Set() }, // Never wild
   regionalData: {
     boosts: {},
     forms: {},
   },
-  fullSpeciesMap: {}, // actual_id -> all species objects
-  mapDirty: false, // Flag to force map refresh
+  mapDirty: true, // The map needs drawing again
   isInitializing: false, // Guard against concurrent initializations
-  mapRendered: false, // Track if map has been rendered at least once
+  today: "", // Anki's day, from Python
+  sighting: null, // The rare sighting that is playing (sightings.js)
 };
 
 // Configuration
+// The mascot is the starter in the dialogue box.
 const GEN_RANGES = [
-  { id: 1, name: "Gen I", start: 1, end: 151 },
-  { id: 2, name: "Gen II", start: 152, end: 251 },
-  { id: 3, name: "Gen III", start: 252, end: 386 },
-  { id: 4, name: "Gen IV", start: 387, end: 493 },
-  { id: 5, name: "Gen V", start: 494, end: 649 },
-  { id: 6, name: "Gen VI", start: 650, end: 721 },
-  { id: 7, name: "Gen VII", start: 722, end: 809 },
-  { id: 8, name: "Gen VIII", start: 810, end: 905 },
-  { id: 9, name: "Gen IX", start: 906, end: 1025 },
+  { id: 1, name: "Gen I", start: 1, end: 151, mascot: 1 },
+  { id: 2, name: "Gen II", start: 152, end: 251, mascot: 155 },
+  { id: 3, name: "Gen III", start: 252, end: 386, mascot: 258 },
+  { id: 4, name: "Gen IV", start: 387, end: 493, mascot: 393 },
+  { id: 5, name: "Gen V", start: 494, end: 649, mascot: 495 },
+  { id: 6, name: "Gen VI", start: 650, end: 721, mascot: 656 },
+  { id: 7, name: "Gen VII", start: 722, end: 809, mascot: 722 },
+  { id: 8, name: "Gen VIII", start: 810, end: 905, mascot: 810 },
+  { id: 9, name: "Gen IX", start: 906, end: 1025, mascot: 906 },
 ];
 
 const TYPES = [
@@ -79,6 +83,70 @@ const TYPES = [
   "Fairy",
 ];
 
+// White is easier to read than black on these.
+const DARK_TYPES = ["Fighting", "Poison", "Ghost", "Dragon", "Dark"];
+
+// Pokémon in the dialogue box when the subject isn't one itself
+const ROTOM = 479; // Lives in the Pokédex, so it explains the controls.
+const DITTO = 132; // Can be any of them: All Pokémon.
+const MEW = 151; // Starts the first chain on the Discovery Map.
+const TYPE_POKEMON = {
+  Normal: 133,
+  Fire: 4,
+  Water: 7,
+  Grass: 1,
+  Electric: 25,
+  Ice: 471,
+  Fighting: 447,
+  Poison: 23,
+  Ground: 27,
+  Flying: 16,
+  Psychic: 63,
+  Bug: 10,
+  Rock: 74,
+  Ghost: 92,
+  Dragon: 147,
+  Dark: 197,
+  Steel: 304,
+  Fairy: 35,
+};
+
+const ALL_POKEMON = "All Pokémon";
+
+const STATS = {
+  hp: "HP",
+  atk: "Attack",
+  def: "Defense",
+  spa: "Sp. Atk",
+  spd: "Sp. Def",
+  spe: "Speed",
+};
+
+// Clockwise from the top, as in the Pokémon PC
+const CHART_ORDER = ["hp", "atk", "def", "spe", "spd", "spa"];
+
+const SORTS = {
+  "id-asc": "Lowest number",
+  "id-desc": "Highest number",
+  "name-asc": "Name A–Z",
+  "name-desc": "Name Z–A",
+  "stat-desc": "Highest stats",
+};
+
+// Index with getVisibilityState()
+const STATUS = ["unseen", "seen", "caught"];
+
+const byId = (id) => document.getElementById(id);
+
+const escapeHtml = (text) =>
+  String(text).replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
+
+const icon = (name, label, className = "") =>
+  `<svg class="${className}" role="img" aria-label="${label}"><title>${label}</title><use href="#icon-${name}"/></svg>`;
+
 // Entry point called from Python
 window.initializeAnkidex = async function (data) {
   state.collection.owned = new Set(data.owned);
@@ -94,14 +162,25 @@ window.initializeAnkidex = async function (data) {
     Object.assign(state.flavor, state.i18n.flavor || {});
   }
   state.evolutionNote = data.evolutionNote || "";
+  state.today = data.today || "";
   state.prerequisites = data.prerequisites || {};
   state.regionalData = data.regional_data || { boosts: {}, forms: {} };
+  const { fossils = {}, events = [], unavailable = [] } = data.sources || {};
+  state.sources = {
+    fossils,
+    events: new Set(events),
+    unavailable: new Set(unavailable),
+  };
   // Apply Preferences
   if (data.prefs) {
     state.ui.viewMode = data.prefs.viewMode || "grid";
     state.ui.sortMode = data.prefs.sortMode || "id-asc";
     state.ui.spriteMode = data.prefs.spriteMode || "static";
     state.ui.countMissedMoveUses = !!data.prefs.countMissedMoveUses;
+    state.ui.typeColors = data.prefs.typeColors !== false;
+    // One that has played since the page opened isn't saved yet.
+    state.ui.fossilScene = state.ui.fossilScene || data.prefs.fossilScene || "";
+    state.ui.fossilDay = state.ui.fossilDay || data.prefs.fossilDay || "";
   }
 
   // Update collection hash to detect status changes
@@ -121,13 +200,17 @@ window.initializeAnkidex = async function (data) {
     await loadSpeciesData();
     await loadFlavorData();
     await loadAbilityData();
+    drawHiddenWord();
+    renderTypeMenu();
+    byId("sort-menu").innerHTML = optionsHtml("sort", Object.entries(SORTS));
     setupEventListeners();
-    applyInitialUIState();
   }
+  if (collectionChanged) state.mapDirty = true;
 
-  renderSidebarFilters();
-  updateGlobalProgress();
+  renderDexNav();
   applyFiltersAndRender(collectionChanged);
+  if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
+  showHelp(null);
   state.isInitializing = false;
 };
 
@@ -216,7 +299,6 @@ function getVisibilityState(id) {
   return 0; // NOT SEEN
 }
 
-
 async function loadAbilityData() {
   try {
     const response = await fetch("abilities.json");
@@ -236,37 +318,13 @@ async function loadFlavorData() {
   }
 }
 
-function applyInitialUIState() {
-  // Sync View Mode
-  const grid = document.getElementById("pokemon-grid");
-  const viewBtn = document.querySelector(
-    `.view-btn[data-view="${state.ui.viewMode}"]`,
-  );
-  if (viewBtn) {
-    document
-      .querySelectorAll(".view-btn")
-      .forEach((b) => b.classList.remove("active"));
-    viewBtn.classList.add("active");
-    if (state.ui.viewMode === "list") grid.classList.add("list-view");
-    else grid.classList.remove("list-view");
-  }
-
-  // Sync Sort Mode
-  document.getElementById("sort-mode").value = state.ui.sortMode;
-
-  // Sync Sprite Mode
-  const spriteToggleText = document.getElementById("sprite-toggle-text");
-  if (spriteToggleText) {
-    spriteToggleText.textContent =
-      state.ui.spriteMode === "static" ? "Static" : "Animated";
-  }
-}
-
 window.getAnkidexState = function () {
   return {
     viewMode: state.ui.viewMode,
     sortMode: state.ui.sortMode,
     spriteMode: state.ui.spriteMode,
+    fossilScene: state.ui.fossilScene,
+    fossilDay: state.ui.fossilDay,
   };
 };
 
@@ -326,582 +384,11 @@ async function loadSpeciesData() {
     });
     applyI18nToSpecies();
 
-    const uniqueSpecies = new Set(state.allPokemon.map((p) => p.species_id));
-    state.counts.total = uniqueSpecies.size;
+    state.totalSpecies = new Set(
+      state.allPokemon.map((p) => p.species_id),
+    ).size;
   } catch (err) {
     console.error("Failed to load species data:", err);
-  }
-}
-
-function setupEventListeners() {
-  const searchInput = document.getElementById("pokemon-search");
-  const clearBtn = document.getElementById("clear-search");
-
-  searchInput.addEventListener("input", (e) => {
-    state.ui.searchQuery = e.target.value.toLowerCase().trim();
-    if (state.ui.searchQuery) clearBtn.classList.remove("hidden");
-    else clearBtn.classList.add("hidden");
-    applyFiltersAndRender();
-  });
-
-  clearBtn.addEventListener("click", () => {
-    searchInput.value = "";
-    state.ui.searchQuery = "";
-    clearBtn.classList.add("hidden");
-    applyFiltersAndRender();
-    searchInput.focus();
-  });
-
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const scope = btn.dataset.scope;
-      const filter = btn.dataset.filter;
-      const mode = btn.dataset.mode;
-
-      if (mode) {
-        switchMode(mode);
-        document
-          .querySelectorAll(".nav-item[data-mode]")
-          .forEach((b) => b.classList.remove("active"));
-      }
-      if (scope) {
-        state.ui.currentScope =
-          scope === "national" ? "national" : parseInt(scope);
-        document
-          .querySelectorAll(".nav-item[data-scope]")
-          .forEach((b) => b.classList.remove("active"));
-      }
-      if (filter) {
-        state.ui.activeFilter = filter;
-        document
-          .querySelectorAll(".nav-item[data-filter]")
-          .forEach((b) => b.classList.remove("active"));
-      }
-      btn.classList.add("active");
-      applyFiltersAndRender();
-    });
-  });
-
-  document.getElementById("sort-mode").addEventListener("change", (e) => {
-    state.ui.sortMode = e.target.value;
-    applyFiltersAndRender();
-  });
-
-  document.querySelectorAll(".view-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const view = btn.dataset.view;
-      state.ui.viewMode = view;
-      document
-        .querySelectorAll(".view-btn")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const grid = document.getElementById("pokemon-grid");
-      if (view === "list") grid.classList.add("list-view");
-      else grid.classList.remove("list-view");
-    });
-  });
-
-  document.getElementById("sprite-toggle").addEventListener("click", () => {
-    state.ui.spriteMode =
-      state.ui.spriteMode === "static" ? "animated" : "static";
-    const text = document.getElementById("sprite-toggle-text");
-    text.textContent = state.ui.spriteMode === "static" ? "Static" : "Animated";
-    state.mapDirty = true;
-    applyFiltersAndRender();
-    if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
-  });
-
-  document.getElementById("clear-filters").addEventListener("click", () => {
-    state.ui.searchQuery = "";
-    state.ui.selectedTypes.clear();
-    state.ui.activeFilter = "all";
-    state.ui.currentScope = "national";
-    searchInput.value = "";
-    document.getElementById("sort-mode").value = "id-asc";
-    document
-      .querySelectorAll(".nav-item")
-      .forEach((b) => b.classList.remove("active"));
-    document
-      .querySelector('.nav-item[data-scope="national"]')
-      .classList.add("active");
-    document
-      .querySelector('.nav-item[data-filter="all"]')
-      .classList.add("active");
-    const activeModeBtn = document.querySelector(
-      `.nav-item[data-mode="${state.ui.activeMode}"]`,
-    );
-    if (activeModeBtn) activeModeBtn.classList.add("active");
-    document
-      .querySelectorAll(".type-filter")
-      .forEach((b) => b.classList.remove("active"));
-    applyFiltersAndRender();
-  });
-
-  document.getElementById("close-detail").addEventListener("click", () => {
-    document.getElementById("detail-content").classList.add("hidden");
-    document.getElementById("briefing-content").classList.add("hidden");
-    updatePanelVisibility(); // show the correct placeholder
-    document
-      .querySelectorAll(".pokemon-card.selected")
-      .forEach((c) => c.classList.remove("selected"));
-    document
-      .querySelectorAll(".discovery-node.selected")
-      .forEach((c) => c.classList.remove("selected"));
-    state.ui.selectedPokemonId = null;
-  });
-
-  document.querySelectorAll(".panel-mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.dataset.panelMode;
-      if (mode === state.ui.panelMode) return;
-      state.ui.panelMode = mode;
-      document
-        .querySelectorAll(".panel-mode-btn")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      updatePanelVisibility();
-    });
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") document.getElementById("close-detail").click();
-    if (e.key === "/" && document.activeElement !== searchInput) {
-      e.preventDefault();
-      searchInput.focus();
-    }
-  });
-
-  // Disable right-click context menu
-  document.addEventListener("contextmenu", (e) => e.preventDefault());
-
-  setupMapDragging();
-  // setupZoomControls(); // REMOVED per user request
-}
-
-// ============================================================
-// MAP INTERACTION — pan, zoom, keyboard
-// ============================================================
-const mapState = {
-  zoom: 1,
-  panX: 0,
-  panY: 0,
-  isDragging: false,
-  dragStartX: 0,
-  dragStartY: 0,
-  panStartX: 0,
-  panStartY: 0,
-  collapseCompleted: false,
-  activeMapFilter: "all",
-  lineElements: [], // Cache for performance
-};
-
-// Zooming features removed per user request
-function setupZoomControls() {
-  const resetBtn = document.getElementById("map-btn-reset");
-  const centerBtn = document.getElementById("map-btn-center");
-  const collapseBtn = document.getElementById("map-btn-collapse");
-
-  if (resetBtn) resetBtn.addEventListener("click", resetMapView);
-  if (centerBtn) centerBtn.addEventListener("click", centerOnSelected);
-  if (collapseBtn)
-    collapseBtn.addEventListener("click", toggleCollapseCompleted);
-
-  // Filter chips
-  document.querySelectorAll(".filter-chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document
-        .querySelectorAll(".filter-chip")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      mapState.activeMapFilter = btn.dataset.mapFilter;
-      applyMapFilter();
-    });
-  });
-}
-
-function setMapZoom(z, cx, cy) {
-  // Zooming disabled per user request
-  mapState.zoom = 1;
-  const content = document.getElementById("discovery-map-content");
-  if (content) {
-    content.style.transform = `scale(1)`;
-    content.style.transformOrigin = "0 0";
-  }
-}
-function applyZoom() {}
-
-function setupMapDragging() {
-  const canvas = document.getElementById("map-canvas-area");
-
-  canvas.addEventListener("mousedown", (e) => {
-    if (
-      e.target.closest(".discovery-node") ||
-      e.target.closest(".map-toolbar") ||
-      e.target.closest(".mini-map-container")
-    )
-      return;
-    mapState.isDragging = true;
-    mapState.dragStartX = e.clientX;
-    mapState.dragStartY = e.clientY;
-    mapState.panStartX = canvas.scrollLeft;
-    mapState.panStartY = canvas.scrollTop;
-    canvas.style.cursor = "grabbing";
-
-    // Disable pointer events on nodes while dragging to boost performance
-    const nodesContainer = document.getElementById("discovery-nodes");
-    if (nodesContainer) nodesContainer.style.pointerEvents = "none";
-  });
-  window.addEventListener("mouseup", () => {
-    mapState.isDragging = false;
-    canvas.style.cursor = "";
-
-    // Re-enable pointer events
-    const nodesContainer = document.getElementById("discovery-nodes");
-    if (nodesContainer) nodesContainer.style.pointerEvents = "auto";
-  });
-  canvas.addEventListener("mousemove", (e) => {
-    if (!mapState.isDragging) return;
-    e.preventDefault();
-    canvas.scrollLeft = mapState.panStartX - (e.clientX - mapState.dragStartX);
-    canvas.scrollTop = mapState.panStartY - (e.clientY - mapState.dragStartY);
-  });
-
-  // Wheel scroll only
-  canvas.addEventListener(
-    "wheel",
-    (e) => {
-      if (state.ui.activeMode !== "discovery") return;
-      // Natural scroll behavior
-      if (e.shiftKey) {
-        canvas.scrollLeft += e.deltaY;
-      } else {
-        canvas.scrollTop += e.deltaY;
-      }
-    },
-    { passive: true },
-  );
-
-  // Keyboard nav
-  document.addEventListener("keydown", (e) => {
-    if (state.ui.activeMode !== "discovery") return;
-    const step = 80;
-    if (e.key === "ArrowLeft") canvas.scrollLeft -= step;
-    if (e.key === "ArrowRight") canvas.scrollLeft += step;
-    if (e.key === "ArrowUp") canvas.scrollTop -= step;
-    if (e.key === "ArrowDown") canvas.scrollTop += step;
-  });
-}
-
-function resetMapView() {
-  const canvas = document.getElementById("map-canvas-area");
-  mapState.zoom = 1;
-  const content = document.getElementById("discovery-map-content");
-  content.style.transform = `scale(1)`;
-  content.style.transformOrigin = "0 0";
-  canvas.scrollLeft = 0;
-  canvas.scrollTop = 0;
-}
-
-function centerOnSelected() {
-  if (!state.ui.selectedPokemonId) return;
-  const node = document.querySelector(
-    `.discovery-node[data-id="${state.ui.selectedPokemonId}"]`,
-  );
-  if (!node) return;
-  const canvas = document.getElementById("map-canvas-area");
-  const x = parseInt(node.style.left) * mapState.zoom - canvas.clientWidth / 2;
-  const y = parseInt(node.style.top) * mapState.zoom - canvas.clientHeight / 2;
-  canvas.scrollLeft = x;
-  canvas.scrollTop = y;
-}
-
-function toggleCollapseCompleted() {
-  mapState.collapseCompleted = !mapState.collapseCompleted;
-  const btn = document.getElementById("map-btn-collapse");
-  btn.classList.toggle("active", mapState.collapseCompleted);
-  applyMapFilter();
-}
-
-function applyMapFilter() {
-  const filter = mapState.activeMapFilter;
-  document.querySelectorAll(".discovery-node").forEach((node) => {
-    const id = parseInt(node.dataset.id);
-    const ns = getNodeState(id);
-    let show = true;
-    if (filter === "available" && ns !== "available") show = false;
-    if (filter === "in-progress" && ns !== "in-progress") show = false;
-    if (filter === "completed" && ns !== "caught") show = false;
-    if (filter === "legendaries") {
-      const tierIdx = parseInt(node.dataset.tier || 0);
-      if (tierIdx < 2) show = false;
-    }
-    if (
-      mapState.collapseCompleted &&
-      ns === "caught" &&
-      filter !== "completed"
-    ) {
-      node.classList.add("state-collapsed");
-    } else {
-      node.classList.remove("state-collapsed");
-    }
-    node.classList.toggle("map-filtered-out", !show);
-  });
-  document.querySelectorAll(".discovery-line").forEach((line) => {
-    line.style.opacity = "";
-  });
-}
-
-function renderSidebarFilters() {
-  const genContainer = document.getElementById("gen-filters");
-  genContainer.innerHTML = "";
-  GEN_RANGES.forEach((gen) => {
-    const btn = document.createElement("button");
-    btn.className = "nav-item";
-    btn.dataset.scope = gen.id;
-    const genPokemon = state.allPokemon.filter(
-      (p) => p.species_id >= gen.start && p.species_id <= gen.end,
-    );
-    const uniqueInGen = new Set(genPokemon.map((p) => p.species_id));
-    const totalInGen = uniqueInGen.size;
-    const caughtInGen = new Set();
-    state.collection.owned.forEach((id) => {
-      const p = state.speciesMap[id];
-      if (p && p.species_id >= gen.start && p.species_id <= gen.end)
-        caughtInGen.add(p.species_id);
-    });
-    const caughtCount = caughtInGen.size;
-    const progressPercent =
-      totalInGen > 0 ? (caughtCount / totalInGen) * 100 : 0;
-    btn.innerHTML = `
-            <div class="gen-info-row">
-                <span>${gen.name}</span>
-                <span class="gen-count-mini">${caughtCount}/${totalInGen}</span>
-            </div>
-            <div class="gen-progress-mini">
-                <div class="gen-progress-mini-fill" style="width: ${progressPercent}%"></div>
-            </div>
-        `;
-    if (state.ui.currentScope === gen.id) btn.classList.add("active");
-    btn.onclick = () => {
-      state.ui.currentScope = gen.id;
-      document
-        .querySelectorAll(".nav-item[data-scope]")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      applyFiltersAndRender();
-    };
-    genContainer.appendChild(btn);
-  });
-
-  const typeContainer = document.getElementById("type-filters");
-  typeContainer.innerHTML = "";
-  TYPES.forEach((type) => {
-    const btn = document.createElement("div");
-    btn.className = "type-filter";
-    btn.style.backgroundColor = `var(--type-${type.toLowerCase()})`;
-    btn.textContent = type.substring(0, 3);
-    btn.title = type;
-    btn.onclick = () => {
-      if (state.ui.selectedTypes.has(type)) {
-        state.ui.selectedTypes.delete(type);
-        btn.classList.remove("active");
-      } else {
-        state.ui.selectedTypes.add(type);
-        btn.classList.add("active");
-      }
-      applyFiltersAndRender();
-    };
-    typeContainer.appendChild(btn);
-  });
-}
-
-let lastGlobalPct = -1;
-let lastGlobalCaught = -1;
-let lastGlobalSeen = -1;
-
-function updateGlobalProgress() {
-  const total = state.counts.total;
-  const caughtSpecies = new Set();
-  const seenSpecies = new Set();
-  state.collection.owned.forEach((id) => {
-    const p = state.speciesMap[id];
-    if (p) caughtSpecies.add(p.species_id);
-  });
-  state.collection.seen.forEach((id) => {
-    const p = state.allPokemon.find((x) => x.actual_id === id);
-    if (p) seenSpecies.add(p.species_id);
-  });
-  const caughtCount = caughtSpecies.size;
-  const seenCount = seenSpecies.size;
-  const percent = total > 0 ? Math.round((caughtCount / total) * 100) : 0;
-  if (
-    percent === lastGlobalPct &&
-    caughtCount === lastGlobalCaught &&
-    seenCount === lastGlobalSeen
-  )
-    return;
-  lastGlobalPct = percent;
-  lastGlobalCaught = caughtCount;
-  lastGlobalSeen = seenCount;
-
-  document.getElementById("global-progress-percent").textContent =
-    `${percent}%`;
-  const fillEl = document.getElementById("global-progress-fill");
-  if (fillEl && fillEl.getAttribute("data-last-pct") !== percent.toString()) {
-    fillEl.style.width = `${percent}%`;
-    fillEl.setAttribute("data-last-pct", percent.toString());
-  }
-  document.getElementById("global-progress-count").textContent =
-    `${caughtCount} / ${total} Caught`;
-  const seenEl = document.getElementById("global-seen-count");
-  if (seenEl) seenEl.textContent = `(${seenCount} Seen)`;
-}
-
-function applyFiltersAndRender(forceAll = false) {
-  const seenSpecies = new Set();
-  let filtered = state.allPokemon.filter((p) => {
-    if (state.ui.currentScope !== "national") {
-      const gen = GEN_RANGES.find((g) => g.id === state.ui.currentScope);
-      if (p.species_id < gen.start || p.species_id > gen.end) return false;
-    }
-    if (seenSpecies.has(p.species_id)) return false;
-    const visState = getVisibilityState(p.actual_id);
-    if (state.ui.activeFilter === "caught" && visState !== 2) return false;
-    if (state.ui.activeFilter === "seen" && visState !== 1) return false;
-    if (state.ui.activeFilter === "uncaught" && visState !== 0) return false;
-    if (
-      state.ui.activeFilter === "shiny" &&
-      !state.collection.shinies.has(p.actual_id)
-    )
-      return false;
-    if (state.ui.searchQuery) {
-      const nameMatch = p.name.toLowerCase().includes(state.ui.searchQuery);
-      const displayId = getDisplayId(p);
-      const idMatch = displayId.toString() === state.ui.searchQuery;
-      if (!nameMatch && !idMatch) return false;
-    }
-    if (state.ui.selectedTypes.size > 0) {
-      if (!p.types.some((t) => state.ui.selectedTypes.has(t))) return false;
-    }
-    seenSpecies.add(p.species_id);
-    return true;
-  });
-
-  filtered.sort((a, b) => {
-    const idA = getDisplayId(a);
-    const idB = getDisplayId(b);
-    switch (state.ui.sortMode) {
-      case "id-asc":
-        return idA - idB;
-      case "id-desc":
-        return idB - idA;
-      case "name-asc":
-        return a.name.localeCompare(b.name);
-      case "name-desc":
-        return b.name.localeCompare(a.name);
-      case "stat-desc": {
-        const totalA = Object.values(a.baseStats).reduce((s, v) => s + v, 0);
-        const totalB = Object.values(b.baseStats).reduce((s, v) => s + v, 0);
-        return totalB - totalA;
-      }
-      default:
-        return 0;
-    }
-  });
-
-  const newVisibleIds = filtered.map((p) => p.actual_id);
-  const currentRenderState = `${state.ui.spriteMode}-${state.ui.sortMode}`;
-  const needsRender =
-    forceAll ||
-    newVisibleIds.join(",") !== state.visibleIds.join(",") ||
-    state.lastRenderState !== currentRenderState ||
-    document.getElementById("pokemon-grid").children.length === 0;
-
-  state.visibleIds = newVisibleIds;
-  state.lastRenderState = currentRenderState;
-
-  closeDrawer();
-
-  if (state.ui.activeMode === "collection") {
-    document.querySelector(".content-scroll").classList.remove("hidden");
-    document.getElementById("discovery-view").classList.add("hidden");
-    document.getElementById("collection-filters").classList.remove("hidden");
-    document.getElementById("detail-panel").classList.remove("hidden");
-    if (needsRender) {
-      renderGrid();
-    }
-  } else {
-    document.querySelector(".content-scroll").classList.add("hidden");
-    document.getElementById("discovery-view").classList.remove("hidden");
-    document.getElementById("collection-filters").classList.add("hidden");
-    document.getElementById("detail-panel").classList.remove("hidden");
-    if (
-      forceAll ||
-      state.mapDirty ||
-      document.getElementById("discovery-nodes").children.length === 0
-    ) {
-      renderDiscoveryMap();
-      state.mapDirty = false;
-    }
-  }
-
-  updatePanelVisibility();
-}
-
-function updatePanelVisibility() {
-  const isMap = state.ui.activeMode === "discovery";
-  const switcher = document.getElementById("panel-mode-switcher");
-
-  if (isMap) {
-    switcher.classList.remove("hidden");
-  } else {
-    switcher.classList.add("hidden");
-    // Force details mode in collection view visually
-  }
-
-  const effectiveMode = isMap ? state.ui.panelMode : "details";
-
-  const detailContent = document.getElementById("detail-content");
-  const briefingContent = document.getElementById("briefing-content");
-  const detailPlaceholder = document.getElementById("detail-placeholder");
-  const briefingPlaceholder = document.getElementById("briefing-placeholder");
-
-  const closeBtn = document.getElementById("close-detail");
-
-  // Hide all first
-  detailContent.classList.add("hidden");
-  briefingContent.classList.add("hidden");
-  detailPlaceholder.classList.add("hidden");
-  briefingPlaceholder.classList.add("hidden");
-  closeBtn.classList.add("hidden");
-
-  if (state.ui.selectedPokemonId) {
-    // Show content
-    closeBtn.classList.remove("hidden");
-    if (effectiveMode === "details") detailContent.classList.remove("hidden");
-    else briefingContent.classList.remove("hidden");
-  } else {
-    // Show placeholder
-    if (effectiveMode === "details")
-      detailPlaceholder.classList.remove("hidden");
-    else briefingPlaceholder.classList.remove("hidden");
-  }
-}
-
-function switchMode(mode) {
-  state.ui.activeMode = mode;
-  // The other mode's DOM was not re-rendered while it was hidden, so mark both
-  // views stale to reflect any collection changes applied in the meantime.
-  state.mapDirty = true;
-  state.lastRenderState = null;
-  if (mode === "discovery") {
-    state.ui.selectedPokemonId = null;
-    document
-      .querySelectorAll(".pokemon-card.selected")
-      .forEach((c) => c.classList.remove("selected"));
-    document
-      .querySelectorAll(".discovery-node.selected")
-      .forEach((c) => c.classList.remove("selected"));
   }
 }
 
@@ -918,13 +405,19 @@ function getDisplayId(p) {
 const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
 
 function getSpritePath(id, mode = state.ui.spriteMode) {
+  // A player who owns the shiny sees it in place of the normal one.
+  const folder = state.collection.shinies.has(Number(id)) ? "shiny/" : "";
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${GIF_NAMES[id] || id}.gif`;
-  return `../user_files/sprites/front_default/${id}.png`;
+    return `../user_files/sprites/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
+  return `../user_files/sprites/front_default/${folder}${id}.png`;
 }
 
 function handleSpriteError(img, id, speciesId) {
   if (img.src.endsWith(".gif")) {
+    img.src = getSpritePath(id, "static");
+    return;
+  }
+  if (img.src.includes("/shiny/")) {
     img.src = `../user_files/sprites/front_default/${id}.png`;
     return;
   }
@@ -932,563 +425,707 @@ function handleSpriteError(img, id, speciesId) {
     img.src = `../user_files/sprites/front_default/${speciesId}.png`;
     return;
   }
-  if (!img.src.endsWith("0.png"))
+  if (!img.src.endsWith("/0.png"))
     img.src = "../user_files/sprites/front_default/0.png";
 }
 
-function renderGrid() {
-  const container = document.getElementById("pokemon-grid");
-  const emptyState = document.getElementById("empty-state");
-  const template = document.getElementById("card-template");
-  container.innerHTML = "";
-
-  if (state.visibleIds.length === 0) {
-    emptyState.classList.remove("hidden");
-    return;
-  }
-  emptyState.classList.add("hidden");
-
-  const isSpecialSort = ["name-asc", "name-desc", "stat-desc"].includes(
-    state.ui.sortMode,
-  );
-  const groups = [];
-
-  if (isSpecialSort) {
-    // Flat list for special sorts
-    groups.push({ name: "", ids: state.visibleIds, hideHeader: true });
-  } else {
-    // Group by generation for ID sorts
-    GEN_RANGES.forEach((gen) => {
-      const ids = state.visibleIds.filter((id) => {
-        const p = state.speciesMap[id];
-        return p && p.species_id >= gen.start && p.species_id <= gen.end;
-      });
-      if (ids.length > 0) groups.push({ name: gen.name, ids });
-    });
-
-    const matchedIds = new Set(groups.flatMap((g) => g.ids));
-    const otherIds = state.visibleIds.filter((id) => !matchedIds.has(id));
-    if (otherIds.length > 0) groups.push({ name: "Other", ids: otherIds });
-  }
-
-  const fragment = document.createDocumentFragment();
-  groups.forEach((group) => {
-    const section = document.createElement("div");
-    section.className = "gen-section";
-
-    if (!group.hideHeader) {
-      const header = document.createElement("div");
-      header.className = "gen-header";
-      header.innerHTML = `<h3>${group.name}</h3><span>${group.ids.length} pokemon</span>`;
-      section.appendChild(header);
-    }
-
-    const grid = document.createElement("div");
-    grid.className = "gen-grid";
-
-    group.ids.forEach((id) => {
-      const p = state.speciesMap[id];
-      const clone = template.content.cloneNode(true);
-      const card = clone.querySelector(".pokemon-card");
-      const visState = getVisibilityState(id);
-
-      card.dataset.id = id;
-      if (visState === 0) card.classList.add("state-unseen");
-      else if (visState === 1) card.classList.add("state-seen");
-      else card.classList.add("state-caught");
-
-      if (state.ui.selectedPokemonId === id) card.classList.add("selected");
-
-      const displayId = getDisplayId(p);
-      card.querySelector(".card-id").textContent =
-        `#${displayId.toString().padStart(4, "0")}`;
-      card.querySelector(".card-name").textContent =
-        visState >= 1 ? formatLoreName(p.name) : "???";
-
-      const sprite = card.querySelector(".card-sprite img");
-      sprite.src = getSpritePath(id);
-      sprite.onerror = () => handleSpriteError(sprite, id, p.species_id);
-
-      if (state.collection.shinies.has(id))
-        card.querySelector(".shiny-badge").classList.remove("hidden");
-
-      const typeContainer = card.querySelector(".card-types");
-      if (visState >= 1) {
-        p.types.forEach((t, i) => {
-          const badge = document.createElement("span");
-          badge.className = "mini-type";
-          badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-          badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-          typeContainer.appendChild(badge);
-        });
-      }
-
-      card.addEventListener("click", () => {
-        selectPokemon(id, card);
-        toggleDrawer(id, card);
-      });
-      grid.appendChild(card);
-    });
-
-    section.appendChild(grid);
-    fragment.appendChild(section);
-  });
-  container.appendChild(fragment);
+// Slowly shifting pixels in place of a word that the player hasn't earned yet. The
+// length comes from the seed, so that it says nothing about the real word.
+function hiddenHtml(seed, letters = 4 + (seed % 3)) {
+  return `<i class="hidden-word" role="img" aria-label="Unknown" style="--letters: ${letters}; --shift: ${seed % 16}; animation-delay: -${(seed * 7) % 16}s"></i>`;
 }
 
-function selectPokemon(id, cardElement = null) {
-  state.ui.selectedPokemonId = id;
-  document
-    .querySelectorAll(".pokemon-card.selected")
-    .forEach((c) => c.classList.remove("selected"));
-  if (cardElement) cardElement.classList.add("selected");
-  else {
-    const el = document.querySelector(`.pokemon-card[data-id="${id}"]`);
-    if (el) el.classList.add("selected");
+// Eight frames of scrambled letters, one above the other. Each letter is 5 × 7
+// pixels with a gap of 1. Half of the pixels never change and the others change
+// for a few frames, so that the word shimmers and doesn't flicker. It is a mask, and
+// the stylesheet has the color.
+function drawHiddenWord() {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  canvas.width = 16 * 6;
+  canvas.height = 8 * 7;
+  const pick = (count) => Math.floor(Math.random() * count);
+  const shade = () => [0, 0.18, 0.45, 0.9][pick(4)];
+  for (let y = 0; y < 7; y++)
+    for (let x = 0; x < canvas.width; x++) {
+      if (x % 6 === 5) continue;
+      const usual = shade();
+      const other = pick(2) ? shade() : usual;
+      const from = pick(8);
+      for (let frame = 0; frame < 8; frame++) {
+        context.globalAlpha = (frame - from + 8) % 8 < 3 ? other : usual;
+        context.fillRect(x, y + frame * 7, 1, 1);
+      }
+    }
+  document.documentElement.style.setProperty(
+    "--hidden-word",
+    `url(${canvas.toDataURL()})`,
+  );
+}
+
+// The name, once the player has met it
+function nameHtml(p, id = p.actual_id) {
+  return getVisibilityState(id) >= 1
+    ? escapeHtml(formatLoreName(p.name))
+    : hiddenHtml(id);
+}
+
+function displayNumber(p) {
+  return `#${getDisplayId(p).toString().padStart(4, "0")}`;
+}
+
+// What keeps a Pokémon from being caught. seals.js draws it over the picture.
+const SEAL_MARKS = {
+  locked: ["lock", "Locked", "locked"],
+  fossil: ["fossil", "Fossil", "fossil"],
+};
+
+function pictureHtml(p, mode, seal = "") {
+  const id = p.actual_id;
+  const canvas = seal
+    ? `<canvas class="seal" width="96" height="96" data-seal="${seal}" data-of="${id}" aria-hidden="true"></canvas>`
+    : "";
+  return `<span class="picture"><img src="${getSpritePath(id, mode)}" data-sprite="${id}" data-species="${p.species_id}" alt="" loading="lazy">${canvas}</span>`;
+}
+
+// The ball on a progress bar gets better in even steps as the bar fills. The last
+// one needs every Pokémon.
+const BALLS = [
+  "Poké",
+  "Premier",
+  "Heal",
+  "Nest",
+  "Net",
+  "Safari",
+  "Great",
+  "Dive",
+  "Repeat",
+  "Quick",
+  "Timer",
+  "Dusk",
+  "Ultra",
+  "Luxury",
+  "Master",
+];
+const LAST_BALL = BALLS.length - 1;
+
+function ballLevel(done, total) {
+  return total ? Math.floor((LAST_BALL * done) / total) : 0;
+}
+
+function ballSrc(done, total) {
+  const name = BALLS[ballLevel(done, total)].toLowerCase().replace("é", "e");
+  return `../user_files/sprites/items/${name}-ball.png`;
+}
+
+function nextBallText(done, total) {
+  const next = ballLevel(done, total) + 1;
+  if (next > LAST_BALL) return "You caught them all!";
+  const more = Math.ceil((next * total) / LAST_BALL) - done;
+  const article = next === LAST_BALL ? "the" : BALLS[next] === "Ultra" ? "an" : "a";
+  return `${more} more for ${article} ${BALLS[next]} Ball.`;
+}
+
+function dexLinkHtml({ dex, name, mascot, help, detail = "", bar = "" }) {
+  return `<button class="dex-link ${bar ? "gen" : "main"} px-nav" data-dex="${dex}" data-pokemon="${mascot}" data-help="${help}" data-detail="${detail}"><span class="name">${name}</span>${bar}</button>`;
+}
+
+function typesHtml(p) {
+  return (Array.isArray(p.types) ? p.types : [])
+    .map((type, i) => typeHtml(type, localTypeLabel(p, type, i)))
+    .join("");
+}
+
+function typeHtml(type, label) {
+  const light = DARK_TYPES.includes(type) ? " light" : "";
+  return `<span class="px-type${light}" style="--type: var(--type-${type.toLowerCase()})">${escapeHtml(label)}</span>`;
+}
+
+// ============================================================
+// SIDEBAR AND FILTERS
+// ============================================================
+
+function caughtSpeciesIn(start, end) {
+  const caught = new Set();
+  state.collection.owned.forEach((id) => {
+    const p = state.speciesMap[id];
+    if (p && p.species_id >= start && p.species_id <= end)
+      caught.add(p.species_id);
+  });
+  return caught.size;
+}
+
+function renderDexNav() {
+  const total = state.totalSpecies;
+  const caught = caughtSpeciesIn(1, Infinity);
+  const dexes = GEN_RANGES.map((gen) => {
+    const inGen = new Set(
+      state.allPokemon
+        .map((p) => p.species_id)
+        .filter((id) => id >= gen.start && id <= gen.end),
+    ).size;
+    return { ...gen, caught: caughtSpeciesIn(gen.start, gen.end), total: inGen };
+  });
+
+  byId("dex-nav").innerHTML = [
+    {
+      dex: "national",
+      name: ALL_POKEMON,
+      mascot: DITTO,
+      help: "Every Pokémon, from Gen I to Gen IX.",
+    },
+    ...dexes.map(({ id, name, mascot, caught: done, total: all }) => ({
+      dex: id,
+      name,
+      mascot,
+      help: `You have caught ${done} of the ${all} Pokémon in ${name}.`,
+      detail: nextBallText(done, all),
+      bar: `<span class="count">${done}/${all}</span><span class="progress" style="--level: ${(100 * done) / (all || 1)}%"><i class="px-meter"></i><img src="${ballSrc(done, all)}" alt=""></span>`,
+    })),
+    {
+      dex: "discovery",
+      name: "Discovery Map",
+      mascot: MEW,
+      help: "See which Pokémon you need before a Legendary can appear.",
+    },
+  ]
+    .map(dexLinkHtml)
+    .join("");
+
+  byId("dex-menu").innerHTML = optionsHtml("dex", [
+    ["national", ALL_POKEMON],
+    ...dexes.map((gen) => [gen.id, gen.name]),
+    ["discovery", "Discovery Map"],
+  ]);
+
+  state.registry = { caught, total };
+}
+
+function showProgress(label, done, total, text) {
+  const percent = total > 0 ? Math.round((done / total) * 100) : 0;
+  byId("progress-label").textContent = label;
+  byId("progress-percent").textContent = `${percent}%`;
+  byId("progress-bar").style.setProperty("--level", `${percent}%`);
+  byId("progress-ball").src = ballSrc(done, total);
+  byId("progress-count").textContent = text;
+}
+
+function renderTypeMenu() {
+  byId("type-menu").innerHTML = TYPES.map((type) => {
+    const label = (state.i18n.types && state.i18n.types[type]) || type;
+    return `<button class="type-choice px-tile px-switch" data-type="${type}" aria-pressed="false" data-pokemon="${TYPE_POKEMON[type]}" data-help="Show ${escapeHtml(label)} Pokémon.">${typeHtml(type, label)}</button>`;
+  }).join("");
+}
+
+function optionsHtml(kind, options) {
+  return options
+    .map(
+      ([value, label]) =>
+        `<button role="option" data-${kind}="${value}">${label}</button>`,
+    )
+    .join("");
+}
+
+// Open one dropdown and close the others. Without a picker, close them all.
+function openMenu(picker) {
+  document.querySelectorAll(".picker").forEach((el) => {
+    const isOpen = el === picker;
+    el.querySelector(".picker-menu").classList.toggle("hidden", !isOpen);
+    el.querySelector("[aria-haspopup]").setAttribute("aria-expanded", isOpen);
+  });
+  const choice = picker && picker.querySelector('[aria-selected="true"]');
+  if (choice) choice.focus({ preventScroll: true });
+}
+
+function getOpenPicker() {
+  const button = document.querySelector('.picker > [aria-expanded="true"]');
+  return button && button.parentElement;
+}
+
+// Make every control match state.ui.
+function syncControls() {
+  const ui = state.ui;
+  const dex = ui.mode === "discovery" ? "discovery" : String(ui.currentScope);
+  const mark = (selector, isCurrent) =>
+    document.querySelectorAll(selector).forEach((el) => {
+      if (isCurrent(el)) el.setAttribute("aria-current", "true");
+      else el.removeAttribute("aria-current");
+    });
+  const press = (selector, isPressed) =>
+    document
+      .querySelectorAll(selector)
+      .forEach((el) => el.setAttribute("aria-pressed", isPressed(el)));
+
+  document.body.classList.toggle("collection", ui.mode === "collection");
+  document.body.classList.toggle("discovery", ui.mode === "discovery");
+  document.body.classList.toggle("list", ui.viewMode === "list");
+  document.body.classList.toggle("type-colors", ui.typeColors);
+
+  mark(".dex-link", (el) => el.dataset.dex === dex);
+  mark("#status-tabs .px-button", (el) => el.dataset.filter === ui.activeFilter);
+  mark("#det-tabs .px-button", (el) => el.dataset.tab === getOpenTab());
+  press(".view-button[data-view]", (el) => el.dataset.view === ui.viewMode);
+  press(".type-choice", (el) => ui.selectedTypes.has(el.dataset.type));
+
+  const animated = ui.spriteMode === "animated";
+  const spriteToggle = byId("sprite-toggle");
+  spriteToggle.setAttribute("aria-pressed", animated);
+  spriteToggle.dataset.help = animated
+    ? "Sprites move. Click to hold them still."
+    : "Sprites stand still. Click to make them move.";
+
+  const choose = (menu, isChosen) =>
+    byId(menu)
+      .querySelectorAll("button")
+      .forEach((el) => el.setAttribute("aria-selected", isChosen(el)));
+  choose("dex-menu", (el) => el.dataset.dex === dex);
+  choose("sort-menu", (el) => el.dataset.sort === ui.sortMode);
+  const title = byId("dex-menu").querySelector('[aria-selected="true"]');
+  byId("page-title").textContent = title.textContent;
+  byId("dex-button").textContent = title.textContent;
+  const order = SORTS[ui.sortMode] || SORTS["id-asc"];
+  byId("sort-button").textContent = order;
+  byId("sort-button").setAttribute("aria-label", `Sort by: ${order}`);
+  byId("clear-search").classList.toggle("hidden", !byId("pokemon-search").value);
+  byId("type-swatches").innerHTML = [...ui.selectedTypes]
+    .map((type) => `<i style="--type: var(--type-${type.toLowerCase()})"></i>`)
+    .join("");
+  byId("clear-filters").classList.toggle(
+    "idle",
+    ui.activeFilter === "all" &&
+      ui.currentScope === "national" &&
+      !ui.searchQuery &&
+      !ui.selectedTypes.size,
+  );
+}
+
+function clearFilters() {
+  state.ui.searchQuery = "";
+  state.ui.selectedTypes.clear();
+  state.ui.activeFilter = "all";
+  state.ui.currentScope = "national";
+  byId("pokemon-search").value = "";
+  applyFiltersAndRender();
+}
+
+function openDex(dex) {
+  const mode = dex === "discovery" ? "discovery" : "collection";
+  if (mode !== state.ui.mode) {
+    state.ui.mode = mode;
+    closeDetails();
   }
+  if (mode === "collection")
+    state.ui.currentScope = dex === "national" ? dex : parseInt(dex);
+  applyFiltersAndRender();
+  if (mode === "collection") byId("pokemon-grid").scrollTop = 0;
+  showHelp(null);
+}
+
+function applyFiltersAndRender(forceAll = false) {
+  const seenSpecies = new Set();
+  const { currentScope, activeFilter, searchQuery, selectedTypes } = state.ui;
+  const gen = GEN_RANGES.find((g) => g.id === currentScope);
+  const filtered = state.allPokemon.filter((p) => {
+    if (gen && (p.species_id < gen.start || p.species_id > gen.end))
+      return false;
+    if (seenSpecies.has(p.species_id)) return false;
+    const visState = getVisibilityState(p.actual_id);
+    if (activeFilter === "caught" && visState !== 2) return false;
+    if (activeFilter === "seen" && visState !== 1) return false;
+    if (activeFilter === "uncaught" && visState !== 0) return false;
+    if (activeFilter === "shiny" && !state.collection.shinies.has(p.actual_id))
+      return false;
+    if (searchQuery) {
+      const nameMatch = p.name.toLowerCase().includes(searchQuery);
+      const number = searchQuery.replace(/^#?0*/, "");
+      if (!nameMatch && getDisplayId(p).toString() !== number) return false;
+    }
+    if (selectedTypes.size > 0 && !p.types.some((t) => selectedTypes.has(t)))
+      return false;
+    seenSpecies.add(p.species_id);
+    return true;
+  });
+
+  const statTotal = (p) =>
+    Object.values(p.baseStats).reduce((sum, value) => sum + value, 0);
+  const order = {
+    "id-asc": (a, b) => getDisplayId(a) - getDisplayId(b),
+    "id-desc": (a, b) => getDisplayId(b) - getDisplayId(a),
+    "name-asc": (a, b) => a.name.localeCompare(b.name),
+    "name-desc": (a, b) => b.name.localeCompare(a.name),
+    "stat-desc": (a, b) => statTotal(b) - statTotal(a),
+  }[state.ui.sortMode];
+  if (order) filtered.sort(order);
+
+  const newVisibleIds = filtered.map((p) => p.actual_id);
+  const renderState = `${state.ui.spriteMode}-${state.ui.sortMode}`;
+  const needsRender =
+    forceAll ||
+    newVisibleIds.join(",") !== state.visibleIds.join(",") ||
+    state.lastRenderState !== renderState;
+  state.visibleIds = newVisibleIds;
+  state.lastRenderState = renderState;
+
+  syncControls();
+  if (needsRender) renderGrid();
+  if (state.ui.mode === "discovery") {
+    if (state.mapDirty) renderDiscoveryMap();
+    else fitMap();
+    showProgress(
+      "Map completion",
+      state.mapProgress.caught,
+      state.mapProgress.total,
+      `${state.mapProgress.caught}/${state.mapProgress.total} caught\n${state.mapProgress.chainsDone}/${state.mapProgress.chains} chains done`,
+    );
+  } else {
+    const { caught, total } = state.registry;
+    showProgress(
+      "Total Progress",
+      caught,
+      total,
+      `${caught}/${total} caught`,
+    );
+  }
+}
+
+// ============================================================
+// LIST OF POKÉMON
+// ============================================================
+
+function tileHtml(p) {
+  const id = p.actual_id;
+  const visState = getVisibilityState(id);
+  const seal = getSeal(p, id);
+  const marks =
+    (state.collection.shinies.has(id) ? icon("star", "Shiny", "shiny") : "") +
+    (visState === 2 ? icon("ball", "Caught", "caught-mark") : "") +
+    (seal ? icon(...SEAL_MARKS[seal]) : "");
+  const current =
+    id === state.ui.selectedPokemonId ? ` aria-current="true"` : "";
+  return `<button class="dex-tile px-tile ${STATUS[visState]}" data-id="${id}" tabindex="-1"${current}><span class="number">${displayNumber(p)}</span><span class="marks">${marks}</span>${pictureHtml(p, undefined, seal)}<span class="name">${nameHtml(p)}</span><span class="types">${visState >= 1 ? typesHtml(p) : ""}</span></button>`;
+}
+
+function renderGrid() {
+  const byNumber = state.ui.sortMode.startsWith("id-");
+  const groups = [];
+  state.visibleIds.forEach((id) => {
+    const p = state.speciesMap[id];
+    // Numbers are grouped by generation. Other orders are one long list.
+    const gen =
+      byNumber &&
+      GEN_RANGES.find((g) => p.species_id >= g.start && p.species_id <= g.end);
+    const name = gen ? gen.name : byNumber ? "Other" : "";
+    let group = groups.find((g) => g.name === name);
+    if (!group) groups.push((group = { name, tiles: [] }));
+    group.tiles.push(tileHtml(p));
+  });
+
+  // The page of one generation has its name at the top already.
+  const isWholeDex = state.ui.currentScope === "national";
+  const grid = byId("pokemon-grid");
+  grid.innerHTML = groups
+    .map(
+      ({ name, tiles }) =>
+        `<div class="dex-group">${name ? `<h3>${isWholeDex ? name : ""}<span>${tiles.length} Pokémon</span></h3>` : ""}<div class="dex-tiles">${tiles.join("")}</div></div>`,
+    )
+    .join("");
+  grid.classList.toggle("hidden", !groups.length);
+  byId("empty-state").classList.toggle("hidden", groups.length > 0);
+  drawSeals(grid);
+  setTabStop(
+    grid.querySelector(`[data-id="${state.ui.selectedPokemonId}"]`) ||
+      grid.querySelector(".dex-tile"),
+  );
+}
+
+// Tab reaches the list once. The arrow keys move inside it.
+function setTabStop(tile) {
+  document
+    .querySelectorAll('.dex-tile[tabindex="0"]')
+    .forEach((el) => el.setAttribute("tabindex", "-1"));
+  if (tile) tile.setAttribute("tabindex", "0");
+}
+
+// ============================================================
+// DETAILS OF THE CHOSEN POKÉMON
+// ============================================================
+
+function selectPokemon(id) {
   const p = state.fullSpeciesMap[id] || state.speciesMap[id];
   if (!p) {
     console.warn("Could not find data for Pokémon ID:", id);
     return;
   }
+  const changed = state.ui.selectedPokemonId !== id;
+  state.ui.selectedPokemonId = id;
+  showDetails(true);
+  markSelected();
 
   const visState = getVisibilityState(id);
+  byId("det-id").textContent = displayNumber(p);
+  byId("det-name").innerHTML = nameHtml(p, id);
+  byId("det-types").innerHTML = visState >= 1 ? typesHtml(p) : "";
 
-  updatePanelVisibility();
+  const seal = getSeal(p, id);
+  const [mark, label] = SEAL_MARKS[seal] || [];
+  byId("det-seal").innerHTML = seal ? icon(mark, "") + label : "";
+  const sealArt = byId("det-seal-art");
+  Object.assign(sealArt.dataset, { seal, of: p.actual_id });
+  if (changed) {
+    // The way to get it comes first.
+    state.ui.tabForOne = seal ? "catch" : "";
+    playSeal(sealArt);
+  } else if (!playing.has(sealArt)) restSeal(sealArt);
 
-  // Auto-scroll details to top
-  const scrollArea = document.querySelector(".detail-body");
-  if (scrollArea) scrollArea.scrollTop = 0;
-  const displayId = getDisplayId(p);
-  document.getElementById("det-id").textContent =
-    `#${displayId.toString().padStart(4, "0")}`;
-  document.getElementById("det-name").textContent =
-    visState >= 1 ? formatLoreName(p.name) : "???";
-  const sprite = document.getElementById("det-sprite");
-  sprite.src = getSpritePath(id);
-  sprite.onerror = () => handleSpriteError(sprite, id, p.species_id);
+  byId("det-picture").className = `picture ${STATUS[visState]}`;
+  const sprite = byId("det-sprite");
+  sprite.dataset.sprite = p.actual_id;
+  sprite.dataset.species = p.species_id;
+  sprite.src = getSpritePath(p.actual_id);
+
+  renderFacts(p, visState);
   renderAbilities(p, visState);
-  if (visState === 0)
-    sprite.style.filter = "brightness(0) invert(1) brightness(0.15)";
-  else if (visState === 1)
-    sprite.style.filter = "brightness(0) invert(1) brightness(0.4)";
-  else sprite.style.filter = "none";
-  const types = Array.isArray(p.types) ? p.types : [];
-  const primaryType = (types[0] || "normal").toLowerCase();
-  document.getElementById("det-glow").style.background =
-    `radial-gradient(circle, var(--type-${primaryType}) 0%, transparent 70%)`;
-  document.getElementById("det-glow").style.opacity =
-    visState >= 1 ? "0.2" : "0";
-  const typeContainer = document.getElementById("det-types");
-  typeContainer.innerHTML = "";
-  if (visState >= 1) {
-    types.forEach((t, i) => {
-      const badge = document.createElement("span");
-      badge.className = "mini-type";
-      badge.style.backgroundColor = `var(--type-${t.toLowerCase()})`;
-      badge.textContent = localTypeLabel(p, t, i).substring(0, 3);
-      typeContainer.appendChild(badge);
-    });
-  }
-  const statsContainer = document.getElementById("det-stats");
-  statsContainer.innerHTML = "";
-  let total = 0;
-  const statNames = {
-    hp: "HP",
-    atk: "ATK",
-    def: "DEF",
-    spa: "SPA",
-    spd: "SPD",
-    spe: "SPE",
+  renderStats(p, visState);
+  renderEvolution(p);
+  renderForms(p);
+  renderCatch(p, id);
+  showTab();
+  if (changed) document.querySelector(".detail-body").scrollTop = 0;
+}
+
+// The panel takes its space from the list, so the list is laid out again. The
+// Pokémon that the player is on stays at the same height.
+function showDetails(isOpen) {
+  if (document.body.classList.contains("details-open") === isOpen) return;
+  const grid = byId("pokemon-grid");
+  const anchor = getAnchor(isOpen);
+  const top = anchor && anchor.getBoundingClientRect().top;
+  const wasInList = document.activeElement.closest(".browser");
+  document.body.classList.toggle("details-open", isOpen);
+  if (wasInList && isListCovered()) byId("close-detail").focus({ preventScroll: true });
+  restingPointer = lastPointer;
+  if (anchor) grid.scrollTop += anchor.getBoundingClientRect().top - top;
+  if (state.ui.mode !== "discovery") return;
+  fitMap();
+  const node = findTile(state.ui.selectedPokemonId);
+  if (isOpen && node) node.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// In a narrow window, the open details take the place of the list.
+const isListCovered = () =>
+  getComputedStyle(document.querySelector(".browser")).visibility === "hidden";
+
+// The chosen tile, the one with the focus, or else one that is on the screen. The
+// player may have moved on since choosing, so closing starts with the focus.
+function getAnchor(isOpening) {
+  const edges = byId("pokemon-grid").getBoundingClientRect();
+  if (state.ui.mode === "discovery" || !edges.height) return null;
+  const isIn = (el) => {
+    if (!el || !el.matches(".dex-tile")) return false;
+    const box = el.getBoundingClientRect();
+    return box.bottom > edges.top && box.top < edges.bottom;
   };
-  Object.entries(p.baseStats || {}).forEach(([key, val]) => {
-    total += val;
-    const item = document.createElement("div");
-    item.className = "stat-item";
-    const percent = Math.min(100, (val / 200) * 100);
-    item.innerHTML = `<div class="stat-label"><span>${statNames[key]}</span><span>${visState === 2 ? val : "???"}</span></div><div class="stat-bar-bg"><div class="stat-bar-fill" style="width: ${visState === 2 ? percent : 0}%; background-color: var(--type-${primaryType})"></div></div>`;
-    statsContainer.appendChild(item);
-  });
-  document.getElementById("det-stat-total").textContent =
-    visState === 2 ? total : "???";
-  document.getElementById("det-height").textContent =
-    visState === 2 ? `${p.heightm}m` : "???";
-  document.getElementById("det-weight").textContent =
-    visState === 2 ? `${p.weightkg}kg` : "???";
-  const genInfo = GEN_RANGES.find(
+  const middle = document.elementFromPoint(edges.left + 60, edges.top + edges.height / 2);
+  const tiles = [document.activeElement, findTile(state.ui.selectedPokemonId)];
+  if (isOpening) tiles.reverse();
+  return [...tiles, middle && middle.closest(".dex-tile")].find(isIn);
+}
+
+function findTile(id) {
+  const tile = state.ui.mode === "discovery" ? ".discovery-node" : ".dex-tile";
+  return document.querySelector(`${tile}[data-id="${id}"]`);
+}
+
+function closeDetails() {
+  showDetails(false);
+  state.ui.selectedPokemonId = null;
+  markSelected();
+}
+
+// Close them with the X or Escape. The focus goes back to the Pokémon, or to one on
+// the screen if the player has scrolled away. Nothing scrolls.
+function leaveDetails() {
+  const id = state.ui.selectedPokemonId;
+  const isInside = byId("detail-panel").contains(document.activeElement);
+  const anchor = getAnchor(false);
+  closeDetails();
+  showHelp(null);
+  const tile = anchor || findTile(id) || getStart();
+  if (isInside && tile) tile.focus({ preventScroll: true });
+}
+
+function markSelected() {
+  const id = String(state.ui.selectedPokemonId);
+  document
+    .querySelectorAll(".dex-tile[aria-current], .discovery-node[aria-current]")
+    .forEach((el) => el.removeAttribute("aria-current"));
+  document
+    .querySelectorAll(
+      `.dex-tile[data-id="${id}"], .discovery-node[data-id="${id}"]`,
+    )
+    .forEach((el) => {
+      el.setAttribute("aria-current", "true");
+      if (el.matches(".dex-tile")) setTabStop(el);
+    });
+  highlightChain(state.ui.selectedPokemonId);
+}
+
+const getOpenTab = () => state.ui.tabForOne || state.ui.tabs[state.ui.mode];
+
+function showTab() {
+  const tab = getOpenTab();
+  document
+    .querySelectorAll("[data-panel]")
+    .forEach((el) => el.classList.toggle("hidden", el.dataset.panel !== tab));
+  syncControls();
+}
+
+// Pixel art looks right at whole sizes only: twice as large, or as it is.
+function fitSprite() {
+  const sprite = byId("det-sprite");
+  const box = byId("det-picture");
+  const { naturalWidth: width, naturalHeight: height } = sprite;
+  if (!width || !box.clientWidth) return;
+  // Still sprites have an empty edge, so they may reach past the box.
+  const spare = width === 96 ? 1.05 : 1;
+  const scale =
+    2 * height <= box.clientHeight * spare && 2 * width <= box.clientWidth
+      ? 2
+      : Math.min(1, box.clientHeight / height, box.clientWidth / width);
+  sprite.style.width = `${width * scale}px`;
+  byId("det-seal-art").style.width = `${96 * (box.clientHeight * 1.05 >= 192 ? 2 : 1)}px`;
+}
+
+function factsHtml(facts) {
+  return facts
+    .map(
+      ([name, value]) =>
+        `<div><dt>${name}</dt><dd>${value}</dd></div>`,
+    )
+    .join("");
+}
+
+function generationOf(p) {
+  return GEN_RANGES.find(
     (g) => p.species_id >= g.start && p.species_id <= g.end,
   );
-  document.getElementById("det-gen").textContent = genInfo
-    ? genInfo.name
-    : "Unknown";
-  document.getElementById("det-category").textContent =
-    visState === 2 ? p.color || "Unknown" : "???";
-  renderForms(p);
-  renderEvolution(p);
-  renderRequirements(p);
-  const descEl = document.getElementById("det-description");
-  if (visState === 2) {
-    if (state.flavor[p.actual_id]) {
-      descEl.textContent = state.flavor[p.actual_id];
-    } else if (
-      p.forme &&
-      (p.forme.includes("Mega") || p.forme.includes("Gmax"))
-    ) {
-      const formType = p.forme.includes("Mega")
-        ? "Mega Evolution"
-        : "Gigantamaxing";
-      descEl.textContent = `${p.name} Research: The energy of ${formType} has surged through this Pokémon, drastically enhancing its natural power and altering its physiological structure for peak combat performance.`;
-    } else {
-      descEl.textContent =
-        state.flavor[p.species_id] ||
-        "Behavioral data is still being compiled.";
-    }
-    descEl.style.opacity = "1";
-  } else if (visState === 1) {
-    descEl.textContent = "Data restricted until Pokémon is captured.";
-    descEl.style.opacity = "0.5";
-  } else {
-    descEl.textContent = "No data available.";
-    descEl.style.opacity = "0.3";
-  }
-  document.getElementById("evo-note").textContent = state.evolutionNote;
-
-  renderBriefing(p, id, visState, displayId);
 }
 
-function renderBriefing(p, id, visState, displayId) {
-  document.getElementById("briefing-id").textContent =
-    `#${displayId.toString().padStart(4, "0")}`;
-  document.getElementById("briefing-name").textContent =
-    visState >= 1 ? formatLoreName(p.name) : "???";
-
-  const sprite = document.getElementById("briefing-sprite");
-  sprite.src = getSpritePath(id);
-  sprite.onerror = () => handleSpriteError(sprite, id, p.species_id);
-  if (visState === 0)
-    sprite.style.filter = "brightness(0) invert(1) brightness(0.15)";
-  else if (visState === 1)
-    sprite.style.filter = "brightness(0) invert(1) brightness(0.4)";
-  else sprite.style.filter = "none";
-
-  // 1. Determine Chain State & Requirements
-  let reqs = state.prerequisites[id] || [];
-  let isOR = false;
-  if (Array.isArray(reqs) && reqs[0] === "OR") {
-    isOR = true;
-    reqs = reqs[1];
-  } else if (!Array.isArray(reqs)) {
-    reqs = [reqs];
-  }
-
-  const isEncounterable = state.collection.encounterable.has(resolveActualId(id));
-  const isOwned = state.collection.owned.has(resolveActualId(id));
-
-  let caughtCount = 0;
-  reqs.forEach((reqId) => {
-    if (state.collection.owned.has(resolveActualId(reqId))) caughtCount++;
-  });
-
-  const totalReqs = isOR ? 1 : reqs.length;
-  const displayCaught = Math.min(caughtCount, totalReqs);
-  const reqsMet = isOR ? caughtCount > 0 : caughtCount === totalReqs;
-
-  // Badges & Status Summary & Next Step
-  const badgeEl = document.getElementById("briefing-state-badge");
-  const summaryEl = document.getElementById("briefing-status-summary");
-  const nextStepEl = document.getElementById("briefing-next-step");
-
-  badgeEl.className = "state-badge";
-
-  if (isOwned) {
-    badgeEl.textContent = "Completed";
-    badgeEl.classList.add("completed");
-    summaryEl.textContent = "This target has been successfully captured.";
-    nextStepEl.textContent = "This chain is complete.";
-  } else if (reqsMet && isEncounterable) {
-    badgeEl.textContent = "Available";
-    badgeEl.classList.add("available");
-    summaryEl.textContent =
-      "All requirements met. This target is unlocked and ready for encounter.";
-    const targetName = visState >= 1 ? formatLoreName(p.name) : "???";
-    nextStepEl.textContent = `Encounter and catch ${targetName}.`;
-  } else if (caughtCount > 0) {
-    badgeEl.textContent = "In Progress";
-    badgeEl.classList.add("in-progress");
-    summaryEl.textContent = `${displayCaught} of ${totalReqs} requirements caught.`;
-
-    const missingReqs = reqs.filter((rId) => !state.collection.owned.has(resolveActualId(rId)));
-    if (isOR) {
-      nextStepEl.textContent = `Catch any one of the alternative requirements.`;
-    } else if (missingReqs.length === 1) {
-      const mId = missingReqs[0];
-      const m = state.fullSpeciesMap[mId];
-      const mVis = getVisibilityState(mId);
-      const mName = m && mVis >= 1 ? formatLoreName(m.name) : "???";
-      nextStepEl.textContent = `Catch ${mName} next.`;
-    } else {
-      nextStepEl.textContent = `Catch ${missingReqs.length} more requirements.`;
-    }
-  } else if (reqs.length > 0) {
-    badgeEl.textContent = "Locked";
-    badgeEl.classList.add("locked");
-    summaryEl.textContent = "Requirements have not been met yet.";
-
-    const firstMissing = reqs[0];
-    const mId = firstMissing;
-    const m = state.fullSpeciesMap[mId];
-    const mVis = getVisibilityState(mId);
-    const mName = m && mVis >= 1 ? formatLoreName(m.name) : "???";
-
-    if (isOR) {
-      nextStepEl.textContent = `Catch any one of the alternative requirements to unlock.`;
-    } else {
-      nextStepEl.textContent = `Start by catching ${mName}.`;
-    }
-  } else {
-    // No reqs defined
-    badgeEl.textContent = isEncounterable ? "Available" : "Locked";
-    badgeEl.classList.add(isEncounterable ? "available" : "locked");
-    summaryEl.textContent = isEncounterable
-      ? "No requirements. This target is available."
-      : "This target is currently restricted by level or region progress.";
-    nextStepEl.textContent = isEncounterable
-      ? `Find ${formatLoreName(p.name)} in the wild.`
-      : "Continue your journey.";
-  }
-
-  if (reqsMet && !isEncounterable && !isOwned && reqs.length > 0) {
-    badgeEl.textContent = "Locked";
-    badgeEl.className = "state-badge locked";
-    summaryEl.textContent =
-      "Requirements appear met, but target is restricted by level or other conditions.";
-    nextStepEl.textContent = "Level up your team or progress further.";
-  }
-
-  // 2. Render Requirements List
-  const reqsListEl = document.getElementById("briefing-reqs-list");
-  reqsListEl.innerHTML = "";
-  document.getElementById("briefing-reqs-count").textContent =
-    reqs.length > 0 ? `${displayCaught} / ${totalReqs}` : "None";
-
-  if (reqs.length > 0) {
-    reqs.forEach((reqId) => {
-      const rp = state.fullSpeciesMap[reqId];
-      if (!rp) return;
-      const rVisState = getVisibilityState(reqId);
-      const rOwned = state.collection.owned.has(reqId);
-
-      const row = document.createElement("div");
-      row.className = "req-row";
-
-      let rFilter = "";
-      if (rVisState === 0)
-        rFilter = "filter: brightness(0) invert(1) brightness(0.15)";
-      else if (rVisState === 1)
-        rFilter = "filter: brightness(0) invert(1) brightness(0.4)";
-
-      let statusText = "Missing";
-      let statusClass = "missing";
-      if (rOwned) {
-        statusText = "Caught";
-        statusClass = "caught";
-      } else if (rVisState === 1) {
-        statusText = "Seen";
-        statusClass = "seen";
-      } else if (rVisState === 0) {
-        statusText = "Locked";
-        statusClass = "locked";
-      }
-
-      row.innerHTML = `
-                <img id="briefing-req-sprite-${reqId}" class="req-sprite" style="${rFilter}">
-                <div class="req-name">${rVisState >= 1 ? formatLoreName(rp.name) : "???"}</div>
-                <div class="req-status ${statusClass}">${statusText}</div>
-            `;
-      const reqImg = row.querySelector(".req-sprite");
-      reqImg.src = getSpritePath(reqId);
-      reqImg.onerror = () => handleSpriteError(reqImg, reqId, rp.species_id);
-
-      row.onclick = () => selectPokemon(reqId);
-      reqsListEl.appendChild(row);
-    });
-  } else {
-    reqsListEl.innerHTML =
-      '<div style="font-size:0.8rem; color:var(--text-muted);">No requirements.</div>';
-  }
-
-  // 3. Render Context (Leads to)
-  const contextList = document.getElementById("briefing-context-list");
-  contextList.innerHTML = "";
-
-  let leadsTo = [];
-  Object.entries(state.prerequisites).forEach(([tId, tReqs]) => {
-    let rList =
-      Array.isArray(tReqs) && tReqs[0] === "OR"
-        ? tReqs[1]
-        : Array.isArray(tReqs)
-          ? tReqs
-          : [tReqs];
-    if (rList.includes(id)) leadsTo.push(parseInt(tId));
-  });
-
-  const contextSection = document.getElementById("briefing-context-section");
-  contextSection.classList.remove("hidden");
-
-  if (leadsTo.length > 0) {
-    const text = document.createElement("div");
-    text.style.fontSize = "0.85rem";
-    text.style.color = "var(--text-main)";
-    text.textContent = `Required to unlock ${leadsTo.length} further target(s):`;
-    contextList.appendChild(text);
-
-    const row = document.createElement("div");
-    row.style.display = "flex";
-    row.style.gap = "8px";
-    row.style.marginTop = "4px";
-
-    leadsTo.slice(0, 5).forEach((lId) => {
-      const lp = state.fullSpeciesMap[lId];
-      if (!lp) return;
-      const lVisState = getVisibilityState(lId);
-      const img = document.createElement("img");
-      img.src = getSpritePath(lId);
-      img.onerror = () => handleSpriteError(img, lId, lp.species_id);
-      img.style.width = "36px";
-      img.style.height = "36px";
-      img.style.objectFit = "contain";
-      img.style.imageRendering = "pixelated";
-      img.title = lVisState >= 1 ? lp.name : "???";
-
-      if (lVisState === 0)
-        img.style.filter = "brightness(0) invert(1) brightness(0.15)";
-      else if (lVisState === 1)
-        img.style.filter = "brightness(0) invert(1) brightness(0.4)";
-
-      img.style.cursor = "pointer";
-      img.onclick = () => selectPokemon(lId);
-      row.appendChild(img);
-    });
-
-    if (leadsTo.length > 5) {
-      const more = document.createElement("div");
-      more.textContent = `+${leadsTo.length - 5}`;
-      more.style.fontSize = "0.7rem";
-      more.style.alignSelf = "center";
-      row.appendChild(more);
-    }
-    contextList.appendChild(row);
-  } else {
-    const terminal = document.createElement("div");
-    terminal.style.fontSize = "0.85rem";
-    terminal.style.color = "var(--text-muted)";
-    terminal.style.fontStyle = "italic";
-    terminal.style.padding = "12px";
-    terminal.style.background = "rgba(var(--tint-rgb, 255, 255, 255), 0.02)";
-    terminal.style.borderRadius = "8px";
-    terminal.style.border = "1px dashed rgba(var(--tint-rgb, 255, 255, 255), 0.05)";
-    terminal.textContent =
-      "End of Chain: This target does not unlock further encounters.";
-    contextList.appendChild(terminal);
-  }
-
-  // 4. Render Encounter Hints
-  const hintsSection = document.getElementById("briefing-hints-section");
-  const hintTextEl = document.getElementById("briefing-hint-text");
-
-  if (reqsMet && isEncounterable) {
-    const boostedRegions = [];
-
-    // Find generation
-    const genInfo = GEN_RANGES.find(
-      (g) => p.species_id >= g.start && p.species_id <= g.end,
-    );
-    const genId = genInfo ? genInfo.id : null;
-
-    // Check regional form boost
-    const formRegion = state.regionalData.forms[id];
-    if (formRegion) boostedRegions.push(formRegion);
-
-    // Check generation boosts
-    if (genId) {
-      Object.entries(state.regionalData.boosts).forEach(([region, gens]) => {
-        if (gens.includes(genId) && !boostedRegions.includes(region)) {
-          boostedRegions.push(region);
-        }
-      });
-    }
-
-    if (boostedRegions.length > 0) {
-      const regionTags = boostedRegions
-        .map((r) => `<span class="hint-region-tag">${r}</span>`)
-        .join(" or ");
-      let hintHtml = `Field reports indicate higher encounter rates in ${regionTags}.`;
-      if (!isOwned) {
-        hintHtml += ` Consider traveling there to capture this Pokémon.`;
-      }
-      hintTextEl.innerHTML = hintHtml;
-      hintsSection.classList.remove("hidden");
-    } else {
-      hintsSection.classList.add("hidden");
-    }
-  } else {
-    hintsSection.classList.add("hidden");
-  }
+function renderFacts(p, visState) {
+  const known = (value, seed) =>
+    visState === 2 ? escapeHtml(value) : hiddenHtml(p.actual_id + seed, 3);
+  const gen = generationOf(p);
+  byId("det-facts").innerHTML = factsHtml([
+    ["Height", known(`${p.heightm} m`, 1)],
+    ["Weight", known(`${p.weightkg} kg`, 2)],
+    ["Color", known(p.color || "Unknown", 3)],
+    ["Introduced in", gen ? gen.name : "Unknown"],
+  ]);
 }
 
-function renderForms(p) {
-  const formsContainer = document.getElementById("det-forms");
-  const formsSection = document.getElementById("det-forms-section");
-  formsContainer.innerHTML = "";
-  const forms = state.allPokemon.filter(
-    (x) =>
-      x.species_id === p.species_id &&
-      (state.collection.encounterable.has(x.actual_id) ||
-        state.collection.owned.has(x.actual_id) ||
-        (x.forme &&
-          ["Alola", "Galar", "Hisui", "Paldea"].some((r) =>
-            x.forme.includes(r),
-          ))),
-  );
-  if (forms.length <= 1) {
-    formsSection.classList.add("hidden");
+function renderAbilities(p, visState) {
+  const container = byId("det-abilities");
+  if (visState === 0) {
+    container.innerHTML = factsHtml([[hiddenHtml(p.actual_id, 6), ""]]);
     return;
   }
-  formsSection.classList.remove("hidden");
-  forms.forEach((form) => {
-    const btn = document.createElement("div");
-    const visState = getVisibilityState(form.actual_id);
-    btn.className = `detail-form-item ${form.actual_id === state.ui.selectedPokemonId ? "active" : ""}`;
-    const isBase = !form.forme || form.forme.toLowerCase() === "base";
-    const formLabel = isBase || visState >= 1 ? form.forme || "Base" : "???";
-    let filter = "";
-    if (visState === 0)
-      filter = "filter: brightness(0) invert(1) opacity(0.03)";
-    else if (visState === 1)
-      filter = "filter: brightness(0) invert(1) opacity(0.15)";
-    btn.innerHTML = `<img src="../user_files/sprites/front_default/${form.actual_id}.png" onerror="this.src='../user_files/sprites/front_default/0.png'" style="${filter}"><span>${formLabel}</span>`;
-    btn.onclick = () => selectPokemon(form.actual_id);
-    formsContainer.appendChild(btn);
-  });
+  container.innerHTML = Object.entries(p.abilities || {})
+    .map(([key, name]) => {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const label = (state.i18n.abilities && state.i18n.abilities[slug]) || name;
+      const description =
+        visState < 2
+          ? "Catch this Pokémon to learn what its Ability does."
+          : (state.i18n.abilityDesc && state.i18n.abilityDesc[slug]) ||
+            state.abilities[slug] ||
+            "Nobody has written down what this Ability does yet.";
+      return `<div class="detail-row px-row" data-pokemon="${p.actual_id}" data-help="${escapeHtml(description)}"><button class="px-name">${escapeHtml(label)}</button>${key === "H" ? "<small>Hidden</small>" : ""}</div>`;
+    })
+    .join("");
+}
+
+// The chart from the Pokémon PC (RadarChart in pokemon_details.py), with the
+// stats in the same places. It is as large as the panel allows.
+function renderStats(p, visState) {
+  const stats = p.baseStats || {};
+  const known = visState === 2;
+  const total = Object.values(stats).reduce((sum, value) => sum + value, 0);
+  const body = document.querySelector(".detail-body");
+  const width = body.clientWidth - 16;
+  const height = Math.max(184, Math.min(width * 0.92, body.clientHeight - 32));
+  const totalHtml = `Total<b>${known ? total : hiddenHtml(p.actual_id, 3)}</b>`;
+  byId("det-stats").innerHTML = statChartHtml(
+    stats,
+    known,
+    width,
+    Math.floor(height),
+    totalHtml,
+  );
+}
+
+function statChartHtml(stats, known, width, height, totalHtml) {
+  const [cx, cy] = [Math.round(width / 2), Math.round(height / 2)];
+  const radius = Math.floor(Math.min(cy - 22, (cx - 58) / 0.866));
+  // Few stats pass 150. A higher one makes the whole chart fit it.
+  const max = Math.max(150, ...Object.values(stats));
+  const corner = (i, r) => {
+    const angle = ((i * 60 - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)].map(Math.round);
+  };
+  const hexagon = (size) =>
+    CHART_ORDER.map((key, i) => corner(i, radius * size(key)).join()).join(" ");
+
+  const rings = [0.25, 0.5, 0.75, 1]
+    .map((size) => `<polygon class="ring" points="${hexagon(() => size)}"/>`)
+    .join("");
+  const spokes = CHART_ORDER.map((key, i) => {
+    const [x, y] = corner(i, radius);
+    return `<line class="ring" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`;
+  }).join("");
+  const share = (key) => (stats[key] || 0) / max;
+  const points = CHART_ORDER.map((key, i) => {
+    const [x, y] = corner(i, radius * share(key));
+    return `<rect x="${x - 3}" y="${y - 3}" width="6" height="6"/>`;
+  }).join("");
+  const labels = CHART_ORDER.map((key, i) => {
+    const [x, y] = corner(i, radius);
+    const value = known ? `<tspan class="value">${stats[key]}</tspan>` : "";
+    if (i % 3 === 0)
+      return `<text x="${cx}" y="${i ? y + 17 : y - 8}" text-anchor="middle">${STATS[key]} ${value}</text>`;
+    const [side, anchor] = i < 3 ? [x + 9, "start"] : [x - 9, "end"];
+    const below = value.replace("<tspan", `<tspan x="${side}" dy="17"`);
+    return `<text x="${side}" y="${y + (known ? -3 : 4)}" text-anchor="${anchor}">${STATS[key]}${below}</text>`;
+  }).join("");
+  const shape = known ? `<polygon class="shape" points="${hexagon(share)}"/>${points}` : "";
+  // The total is on the same line as the label at the top.
+  return `<div class="chart-total" style="--line-y: ${cy - radius - 8}px">${totalHtml}</div><svg class="stat-chart" width="${width}" height="${height}" role="img" aria-label="Chart of the base stats">${rings}${spokes}${shape}${labels}</svg>`;
+}
+
+const plainName = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// By its English name, as the evolutions have it
+function findByName(name) {
+  if (findByName.list !== state.allPokemon) {
+    findByName.list = state.allPokemon;
+    findByName.names = new Map();
+    state.allPokemon.forEach((p) => {
+      const key = plainName(p._enName || p.name);
+      if (!findByName.names.has(key)) findByName.names.set(key, p);
+    });
+  }
+  return findByName.names.get(plainName(name));
+}
+
+function getFirstForm(p) {
+  const prevo = p.prevo && findByName(p.prevo);
+  return prevo ? getFirstForm(prevo) : p;
 }
 
 function renderEvolution(p) {
   const evoContainer = document.getElementById("det-evo");
   evoContainer.innerHTML = "";
-  let root = p;
-  const findNode = (name) => {
-    const norm = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return state.allPokemon.find(
-      (x) => (x._enName || x.name).toLowerCase().replace(/[^a-z0-9]/g, "") === norm,
-    );
-  };
-  while (root.prevo) {
-    const prevo = findNode(root.prevo);
-    if (prevo) root = prevo;
-    else break;
-  }
   const chain = [];
-  const queue = [root];
+  const queue = [getFirstForm(p)];
   const visited = new Set();
   while (queue.length > 0) {
     const current = queue.shift();
@@ -1497,23 +1134,28 @@ function renderEvolution(p) {
     chain.push(current);
     if (current.evos)
       current.evos.forEach((evoName) => {
-        const evo = findNode(evoName);
+        const evo = findByName(evoName);
         if (evo) queue.push(evo);
       });
   }
+  if (chain.length <= 1) {
+    evoContainer.innerHTML = "<p>It doesn't evolve.</p>";
+    return;
+  }
   chain.forEach((node) => {
-    const el = document.createElement("div");
-    el.className = "evo-node";
+    const el = document.createElement("button");
     const visState = getVisibilityState(node.actual_id);
-    const displayId = getDisplayId(node);
-    const formattedId = "#" + displayId.toString().padStart(4, "0");
+    el.className = `evo-node px-tile ${STATUS[visState]}`;
+    el.dataset.id = node.actual_id;
+    if (node.actual_id === state.ui.selectedPokemonId)
+      el.setAttribute("aria-current", "true");
     let evoCondition = "";
     if (node.prevo) {
       let conds = [];
       if (node.evoLevel) {
         conds.push(`Lv. ${node.evoLevel}`);
       }
-      
+
       if (node.evoType) {
         switch (node.evoType) {
           case "levelFriendship":
@@ -1539,66 +1181,35 @@ function renderEvolution(p) {
             break;
         }
       }
-      
+
       if (node.evoCondition) {
         conds.push(`(${node.evoCondition})`);
       }
-      
+
       if (node.evoRegion) {
         conds.push(node.evoMoveUses > 0
           ? `· Set Active Region to ${node.evoRegion}`
           : `in ${node.evoRegion}`);
       }
-      
-      let text = conds.join(" ");
-      if (!text) text = "Special";
-      
-      evoCondition = `<span class="evo-condition" title="Evolution: ${text}">${text}</span>`;
+
+      const text = conds.join(" ") || "Special";
+      evoCondition = `<span class="evo-condition">${escapeHtml(text)}</span>`;
     }
-    let filter = "";
-    if (visState === 0)
-      filter = "filter: brightness(0) invert(1) opacity(0.03)";
-    else if (visState === 1)
-      filter = "filter: brightness(0) invert(1) opacity(0.15)";
-
-    el.innerHTML = `
-            <img class="evo-sprite" style="${filter}">
-            <div class="evo-info">
-                <span class="evo-name">${visState >= 1 ? formatLoreName(node.name) : "???"}</span>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <span class="evo-id">${formattedId}</span>
-                    ${evoCondition}
-                </div>
-            </div>
-        `;
-    const evoImg = el.querySelector(".evo-sprite");
-    evoImg.src = getSpritePath(node.actual_id);
-    evoImg.onerror = () =>
-      handleSpriteError(evoImg, node.actual_id, node.species_id);
-
-    el.onclick = () => {
-      selectPokemon(node.actual_id);
-    };
+    el.innerHTML = `${pictureHtml(node)}<span class="evo-info"><span class="evo-name">${nameHtml(node)}</span>${evoCondition}</span>`;
     evoContainer.appendChild(el);
   });
-  if (chain.length <= 1)
-    evoContainer.innerHTML =
-      '<p style="font-size: 0.8rem; color: var(--text-muted)">No evolution chain</p>';
 }
 
-function toggleDrawer(id, cardElement) {
-  if (
-    document.querySelector(".expansion-drawer") &&
-    cardElement.classList.contains("has-drawer")
-  ) {
-    closeDrawer();
-    return;
-  }
-  closeDrawer();
-  const speciesId = state.speciesMap[id].species_id;
+function miniTileHtml(p, id, label, caption = "") {
+  const current =
+    id === state.ui.selectedPokemonId ? ` aria-current="true"` : "";
+  return `<button class="mini-tile px-tile ${STATUS[getVisibilityState(id)]}" data-id="${id}"${current}>${pictureHtml(p, "static")}<span>${label}</span>${caption}</button>`;
+}
+
+function renderForms(p) {
   const forms = state.allPokemon.filter(
     (x) =>
-      x.species_id === speciesId &&
+      x.species_id === p.species_id &&
       (state.collection.encounterable.has(x.actual_id) ||
         state.collection.owned.has(x.actual_id) ||
         (x.forme &&
@@ -1606,170 +1217,250 @@ function toggleDrawer(id, cardElement) {
             x.forme.includes(r),
           ))),
   );
-  if (forms.length <= 1) return;
-  const template = document.getElementById("drawer-template");
-  const clone = template.content.cloneNode(true);
-  const drawer = clone.querySelector(".expansion-drawer");
-  const formsList = drawer.querySelector(".drawer-forms-list");
-  forms.forEach((form) => {
-    const visState = getVisibilityState(form.actual_id);
-    const isBase = !form.forme || form.forme.toLowerCase() === "base";
-    const label = isBase || visState >= 1 ? form.forme || "Base" : "???";
-    const chip = document.createElement("div");
-    chip.className = `form-chip ${form.actual_id === id ? "active" : ""}`;
-    let filter = "";
-    if (visState === 0)
-      filter = "filter: brightness(0) invert(1) brightness(0.15)";
-    else if (visState === 1)
-      filter = "filter: brightness(0) invert(1) brightness(0.4)";
-    chip.innerHTML = `<img src="${getSpritePath(form.actual_id)}" onerror="handleSpriteError(this, ${form.actual_id}, ${form.species_id})" style="${filter}"><span>${label}</span>`;
-    chip.onclick = (e) => {
-      e.stopPropagation();
-      selectPokemon(form.actual_id);
-      document
-        .querySelectorAll(".drawer-forms-list .form-chip")
-        .forEach((c) => c.classList.remove("active"));
-      chip.classList.add("active");
-    };
-    formsList.appendChild(chip);
-  });
-  drawer.querySelector(".close-drawer").onclick = closeDrawer;
-  const grid = cardElement.closest(".gen-grid");
-  if (!grid) return;
-  const cards = Array.from(grid.querySelectorAll(".pokemon-card"));
-  const cardIndex = cards.indexOf(cardElement);
-  const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-  const rowIndex = Math.floor(cardIndex / columns);
-  const lastIndexInRow = Math.min(
-    cards.length - 1,
-    (rowIndex + 1) * columns - 1,
+  byId("det-forms-section").classList.toggle("hidden", forms.length <= 1);
+  byId("det-forms").innerHTML = forms
+    .map((form) => {
+      const isBase = !form.forme || form.forme.toLowerCase() === "base";
+      const known = isBase || getVisibilityState(form.actual_id) >= 1;
+      const label = known
+        ? escapeHtml(form.forme || "Base")
+        : hiddenHtml(form.actual_id);
+      return miniTileHtml(form, form.actual_id, label);
+    })
+    .join("");
+}
+
+// ============================================================
+// HOW TO CATCH IT
+// ============================================================
+
+const isOwned = (id) => state.collection.owned.has(resolveActualId(id));
+
+function asRequirements(reqs) {
+  if (!reqs) return { ids: [], any: false };
+  if (Array.isArray(reqs) && reqs[0] === "OR") return { ids: reqs[1], any: true };
+  return { ids: Array.isArray(reqs) ? reqs : [reqs], any: false };
+}
+
+// The game checks a form's own requirements first, then its species'
+// (_meets_prerequisites in encounter_functions.py).
+function getRequirements(p, id) {
+  const forme = (p.forme || "").toLowerCase();
+  const isMegaGmax = forme.includes("mega") || forme.includes("gmax");
+  if (isMegaGmax && p.actual_id !== p.species_id)
+    return { ids: [p.species_id], any: false };
+  return asRequirements(
+    state.prerequisites[id] || state.prerequisites[p.species_id],
   );
-  grid.insertBefore(drawer, cards[lastIndexInRow].nextSibling);
-  cardElement.classList.add("has-drawer");
 }
 
-function renderAbilities(p, visState) {
-  const container = document.getElementById("det-abilities");
-  const section = document.getElementById("det-abilities-container");
-  container.innerHTML = "";
-  if (visState === 0) {
-    section.classList.add("hidden");
-    return;
-  }
-  section.classList.remove("hidden");
-  if (!p.abilities) return;
+function getUnlocks(id) {
+  return Object.entries(state.prerequisites)
+    .filter(([, reqs]) => asRequirements(reqs).ids.includes(id))
+    .map(([target]) => parseInt(target))
+    .filter((target) => state.fullSpeciesMap[target]);
+}
 
-  Object.entries(p.abilities).forEach(([key, name]) => {
-    const item = document.createElement("div");
-    item.className = "ability-item";
-
-    const nameRow = document.createElement("div");
-    nameRow.className = "ability-name-row";
-
-    const abilitySlug = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const nameEl = document.createElement("span");
-    nameEl.className = "ability-name";
-    nameEl.textContent =
-      (state.i18n.abilities && state.i18n.abilities[abilitySlug]) || name;
-    nameRow.appendChild(nameEl);
-
-    if (key === "H") {
-      const tag = document.createElement("span");
-      tag.className = "ability-tag";
-      tag.textContent = "Hidden";
-      nameRow.appendChild(tag);
-    }
-
-    item.appendChild(nameRow);
-
-    const abilityId = abilitySlug;
-    const description =
-      (state.i18n.abilityDesc && state.i18n.abilityDesc[abilityId]) ||
-      state.abilities[abilityId] ||
-      "Detailed research data unavailable.";
-
-    if (visState === 2) {
-      const descEl = document.createElement("div");
-      descEl.className = "ability-desc";
-      descEl.textContent = description;
-      item.appendChild(descEl);
-    } else {
-      const descEl = document.createElement("div");
-      descEl.className = "ability-desc";
-      descEl.textContent = "Detailed data restricted to captured Pokémon.";
-      descEl.style.opacity = "0.5";
-      item.appendChild(descEl);
-    }
-
-    container.appendChild(item);
+function boostedRegions(p, id) {
+  const gen = generationOf(p);
+  const regions = [];
+  if (state.regionalData.forms[id]) regions.push(state.regionalData.forms[id]);
+  Object.entries(state.regionalData.boosts).forEach(([region, gens]) => {
+    if (gen && gens.includes(gen.id) && !regions.includes(region))
+      regions.push(region);
   });
+  return regions.map((r) => r[0].toUpperCase() + r.slice(1));
 }
 
-function closeDrawer() {
-  const d = document.querySelector(".expansion-drawer");
-  if (d) d.remove();
-  document
-    .querySelectorAll(".pokemon-card.has-drawer")
-    .forEach((c) => c.classList.remove("has-drawer"));
-}
-
-function renderRequirements(p) {
-  const container = document.getElementById("det-prereqs");
-  const section = document.getElementById("det-prereqs-section");
-  container.innerHTML = "";
-
-  let reqs = null;
-
-  const formeLower = (p.forme || "").toLowerCase();
-  const isMegaGmax = formeLower.includes("mega") || formeLower.includes("gmax");
-  const isActuallyForm = p.actual_id !== p.species_id;
-
-  if (isMegaGmax && isActuallyForm) {
-    reqs = [p.species_id];
-  } else {
-    reqs =
-      state.prerequisites[p.species_id] || state.prerequisites[p.actual_id];
-  }
-
-  if (!reqs) {
-    section.classList.add("hidden");
-    return;
-  }
-
-  section.classList.remove("hidden");
-
-  let idsToDisplay = [];
-  if (Array.isArray(reqs) && reqs[0] === "OR") {
-    idsToDisplay = reqs[1];
-  } else {
-    idsToDisplay = reqs;
-  }
-
-  idsToDisplay.forEach((reqId) => {
-    const item = document.createElement("div");
-    const isCaught = state.collection.owned.has(resolveActualId(reqId));
-    item.className = `prereq-item ${isCaught ? "caught" : "locked"}`;
-
-    const reqPokemon = state.fullSpeciesMap[reqId];
-    const name = reqPokemon ? formatLoreName(reqPokemon.name) : "???";
-    const formattedId = "#" + reqId.toString().padStart(4, "0");
-    item.title = isCaught ? name : "Requirement Locked";
-
-    const filter = isCaught ? "" : "brightness(0)";
-    const displayLabel = formattedId;
-
-    item.innerHTML = `
-            <img src="../user_files/sprites/front_default/${reqId}.png" onerror="this.src='../user_files/sprites/front_default/0.png'" style="filter: ${filter}">
-            <div class="prereq-id">${displayLabel}</div>
-        `;
-    item.onclick = () => selectPokemon(reqId);
-    container.appendChild(item);
+// "Uxie, Azelf and 1 you haven't met"
+function listNames(ids, lastWord = "and") {
+  const names = [];
+  let unknown = 0;
+  ids.forEach((id) => {
+    const p = state.fullSpeciesMap[id];
+    if (p && getVisibilityState(id) >= 1) names.push(formatLoreName(p.name));
+    else unknown++;
   });
+  if (unknown)
+    names.push(
+      names.length
+        ? `${unknown} more you haven't met`
+        : unknown === 1
+          ? "a Pokémon you haven't met"
+          : `${unknown} Pokémon you haven't met`,
+    );
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} ${lastWord} ${names[names.length - 1]}`;
+}
+
+// How the player gets a Pokémon that is never in the wild, whatever the settings are:
+// from a "fossil", at an "event", by "evolving" one they have had, or not "yet".
+function getSource(p) {
+  const { fossils, events, unavailable } = state.sources;
+  const id = p.species_id;
+  if (p.actual_id !== id || !(events.has(id) || unavailable.has(id))) return null;
+  const prevo = p.prevo && findByName(p.prevo);
+  if (prevo && isOwned(prevo.actual_id)) return { kind: "evolving", prevo };
+  if (events.has(id)) return { kind: "event" };
+  const fossil = fossils[getFirstForm(p).species_id];
+  return fossil ? { kind: "fossil", ...fossil, prevo } : { kind: "yet" };
+}
+
+// "locked" or "fossil", for the picture and the mark of one that isn't caught
+function getSeal(p, id) {
+  if (isOwned(id)) return "";
+  const { kind } = getSource(p) || {};
+  if (kind === "fossil") return kind;
+  const { isLocked } = getRequirementProgress(p, id);
+  return isLocked || kind === "event" || kind === "yet" ? "locked" : "";
+}
+
+const itemName = (item) =>
+  item.replace(/(^|-)(\w)/g, (_, dash, letter) => (dash && " ") + letter.toUpperCase());
+
+function getSourceInfo({ kind, item, owned, prevo }) {
+  if (kind === "evolving")
+    return {
+      status: "By evolving",
+      text: `Evolve ${formatLoreName(prevo.name)} to get it.`,
+      detail: "",
+    };
+  if (kind === "event")
+    return {
+      status: "Events only",
+      text: "It never appears in the wild.",
+      detail: "Starters only come from events. The Ankimon Discord announces them.",
+    };
+  if (kind === "yet")
+    return {
+      status: "Not found yet",
+      text: "It died out long ago, and nobody has found its fossil yet.",
+      detail: "It can't be caught in this version of Ankimon.",
+    };
+  const name = itemName(item);
+  const an = /^[AEIOU]/.test(name) ? "an" : "a";
+  return {
+    status: "Fossil",
+    text: prevo
+      ? `It died out long ago. It evolves from a Pokémon that ${an} ${name} brings back.`
+      : `It died out long ago. Only ${an} ${name} can bring it back.`,
+    detail: owned
+      ? `You have ${owned === 1 ? "one" : owned}. Use it in your Bag.`
+      : "Look for one in the Mart, or earn one while you review.",
+  };
+}
+
+// How many of its requirements the player has caught. The Catch tab and the lock in
+// the list both use this, so they always agree.
+function getRequirementProgress(p, id) {
+  const { ids, any } = getRequirements(p, id);
+  const missing = ids.filter((reqId) => !isOwned(reqId));
+  const needed = any ? 1 : ids.length;
+  const done = Math.min(ids.length - missing.length, needed);
+  return { ids, any, missing, needed, done, isLocked: !isOwned(id) && done < needed };
+}
+
+// Whether the wild has it right now, or where else it comes from
+function getWildInfo(p, id) {
+  const source = getSource(p);
+  if (source) return getSourceInfo(source);
+  if (state.collection.encounterable.has(resolveActualId(id))) {
+    const regions = boostedRegions(p, id);
+    return {
+      status: "Can appear now",
+      regions,
+      text: "It can appear in the wild now.",
+      detail: regions.length
+        ? `It's more common while you are in ${regions.join(" or ")}.`
+        : "",
+    };
+  }
+  const gen = generationOf(p);
+  const genIsOn =
+    gen &&
+    [...state.collection.encounterable].some(
+      (x) => x >= gen.start && x <= gen.end,
+    );
+  return {
+    status: "Can't appear now",
+    text: "It can't appear in the wild right now.",
+    detail: gen && !genIsOn ? `${gen.name} is turned off in Settings.` : "",
+  };
+}
+
+// What stands between the player and this Pokémon, in words.
+function getCatchInfo(p, id) {
+  const { missing, isLocked, ...info } = getRequirementProgress(p, id);
+  const { ids, any, needed, done } = info;
+
+  if (isOwned(id)) {
+    const unlocks = getUnlocks(id).filter((target) => !isOwned(target));
+    info.status = "Caught";
+    info.text = `You caught ${formatLoreName(p.name)}.`;
+    info.detail = unlocks.length ? `You need it for ${listNames(unlocks)}.` : "";
+  } else if (isLocked) {
+    info.status = done > 0 ? "In progress" : "Locked";
+    info.text = any
+      ? `First, catch ${listNames(ids, "or")}.`
+      : `First, catch ${listNames(missing)}.`;
+    info.detail = needed > 1 ? `${done} of ${needed} caught.` : "";
+  } else Object.assign(info, getWildInfo(p, id));
+  return info;
+}
+
+function renderCatch(p, id) {
+  const info = getCatchInfo(p, id);
+  // Its picture says that it's caught, so say whether another one can appear.
+  if (isOwned(id)) {
+    Object.assign(info, getWildInfo(p, id));
+    if (info.done < info.needed) info.status = "Can't appear now";
+  }
+  const facts = [["Status", info.status]];
+  if (info.regions && info.regions.length)
+    facts.push(["More common in", info.regions.join(", ")]);
+  byId("catch-facts").innerHTML = factsHtml(facts);
+
+  const source = getSource(p);
+  // The requirements below say it already.
+  const isExplained = !source || info.done < info.needed;
+  byId("catch-source").classList.toggle("hidden", isExplained);
+  if (!isExplained) {
+    const { item, owned } = source;
+    byId("source-item").innerHTML = item
+      ? `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`
+      : "";
+    byId("source-text").textContent = `${info.text} ${info.detail}`.trim();
+  }
+
+  const caption = (reqId) =>
+    isOwned(reqId)
+      ? "<small>Caught</small>"
+      : `<small>${getVisibilityState(reqId) === 1 ? "Seen" : "Not met"}</small>`;
+  const tiles = (ids) =>
+    ids
+      .filter((reqId) => state.fullSpeciesMap[reqId])
+      .map((reqId) => {
+        const target = state.fullSpeciesMap[reqId];
+        return miniTileHtml(target, reqId, nameHtml(target, reqId), caption(reqId));
+      })
+      .join("");
+
+  byId("catch-requirements").classList.toggle("hidden", !info.ids.length);
+  byId("requirement-count").textContent = info.any
+    ? "Any one"
+    : `${info.done} of ${info.needed}`;
+  byId("requirement-list").innerHTML = tiles(info.ids);
+
+  const unlocks = getUnlocks(id);
+  byId("catch-unlocks").classList.toggle("hidden", !unlocks.length);
+  byId("unlock-list").innerHTML = tiles(unlocks);
 }
 
 // ============================================================
 // DISCOVERY MAP — tiered layout engine
 // ============================================================
+
+const MAP_EDGE = 54; // From the side of the map to the middle of a Pokémon
 
 const APEX_IDS = new Set([493, 890, 1024, 1025, 800, 905]);
 const TARGET_IDS = new Set([
@@ -1780,7 +1471,7 @@ const LEGENDARY_PREREQUISITE_IDS = new Set([
   640, 638, 639, 716, 717, 791, 792, 888, 889, 1014, 1015, 1016, 489, 898,
 ]);
 
-function buildMapNodes() {
+function buildMapNodes(tierGap) {
   const nodes = {};
   const allIds = new Set();
 
@@ -1961,10 +1652,11 @@ function buildMapNodes() {
     return maxA - maxB;
   });
 
-  const TIER_GAP = 180;
-  const TIER_X = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => 100 + i * TIER_GAP);
-  const NODE_SPACING = 120;
-  const CHAIN_GAP = 140;
+  const TIER_X = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+    (i) => MAP_EDGE + i * tierGap,
+  );
+  const NODE_SPACING = 128;
+  const CHAIN_GAP = 44;
 
   let totalContentHeight = 0;
   sortedGroupKeys.forEach((gk) => {
@@ -1982,8 +1674,7 @@ function buildMapNodes() {
     totalContentHeight += maxNodesInGroupTier * NODE_SPACING + CHAIN_GAP;
   });
 
-  const MAP_HEIGHT = Math.max(2000, totalContentHeight + 400);
-  let currentYOffset = (MAP_HEIGHT - totalContentHeight) / 2;
+  let currentYOffset = NODE_SPACING / 2 + 4;
 
   sortedGroupKeys.forEach((gk) => {
     const groupIds = chains[gk].ids;
@@ -2049,212 +1740,347 @@ function buildMapNodes() {
     currentYOffset += groupHeight + CHAIN_GAP;
   });
 
-  const maxY = MAP_HEIGHT;
-  return { nodes, maxY, tierX: TIER_X, chains, finalTargets: apexKeys };
+  return { nodes, height: totalContentHeight, chains };
+}
+
+// ============================================================
+// LINKS AND SPARKS ON THE MAP
+// ============================================================
+
+// Every Pokémon sends one spark in this time, wherever it is on the map. So
+// sparks can join one behind the other, and split again.
+const FLOW_SECONDS = 4; // The same in ankidex.css
+const FLOW_SPEED = 32; // Pixels a second, up to a junction
+
+// Pokémon that are needed for the same ones share a junction.
+function getJunctions(nodes) {
+  const junctions = new Map();
+  Object.entries(state.prerequisites).forEach(([target, reqs]) => {
+    if (!nodes[target]) return;
+    const from = asRequirements(reqs)
+      .ids.filter((id) => nodes[id])
+      .sort((a, b) => nodes[a].y - nodes[b].y);
+    if (!from.length) return;
+    const key = from.join();
+    if (!junctions.has(key)) junctions.set(key, { from, to: [] });
+    junctions.get(key).to.push(parseInt(target));
+  });
+  return [...junctions.values()].map((junction) => {
+    const { from, to } = junction;
+    const ys = to.map((id) => Math.round(nodes[id].y));
+    const left = Math.max(...from.map((id) => nodes[id].x)) + 50;
+    const right = Math.min(...to.map((id) => nodes[id].x)) - 50;
+    // When many lead to many, they share a stretch between joining and forking.
+    const shared = from.length > 1 && to.length > 1 ? (right - left) / 6 : 0;
+    const middle = (left + right) / 2;
+    const y = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
+    // Meet a Pokémon that is almost level, so that the line has no small step.
+    const level = from.find((id) => Math.abs(nodes[id].y - y) <= 4);
+    return {
+      ...junction,
+      y: level ? Math.round(nodes[level].y) : y,
+      joinX: Math.round(middle - shared),
+      forkX: Math.round(middle + shared),
+      caught: from.filter(isOwned),
+    };
+  });
+}
+
+// The stretches of line at a junction. Each is drawn once, and `from` says whose
+// sparks are on it.
+function getStretches({ from, to, y, joinX, forkX }, nodes) {
+  const stretches = [];
+  const at = (id) => [nodes[id].x, Math.round(nodes[id].y)];
+  const above = from.filter((id) => at(id)[1] < y);
+  const below = from.filter((id) => at(id)[1] > y).reverse();
+  [above, below].forEach((side) =>
+    side.forEach((id, i) => {
+      const [x, srcY] = at(id);
+      const next = i + 1 < side.length ? at(side[i + 1])[1] : y;
+      const corner = [joinX, srcY];
+      if (i === 0) {
+        stretches.push({ from: [id], to, points: [[x, srcY], corner, [joinX, next]] });
+        return;
+      }
+      stretches.push({ from: [id], to, points: [[x, srcY], corner] });
+      // In the order in which they file in
+      const joined = from.filter((other) => side.indexOf(other) >= 0 && side.indexOf(other) <= i);
+      stretches.push({ from: joined, to, points: [corner, [joinX, next]] });
+    }),
+  );
+  from
+    .filter((id) => at(id)[1] === y)
+    .forEach((id) => stretches.push({ from: [id], to, points: [at(id), [joinX, y]] }));
+  if (forkX > joinX)
+    stretches.push({ from, to, isJoined: true, points: [[joinX, y], [forkX, y]] });
+  to.forEach((id) => {
+    const [x, idY] = at(id);
+    const dstY = Math.abs(idY - y) <= 4 ? y : idY;
+    stretches.push({
+      from,
+      to: [id],
+      isJoined: true,
+      share: 1 / to.length,
+      points: [[forkX, y], [forkX, dstY], [x, dstY]],
+    });
+  });
+  stretches.forEach((stretch) => {
+    stretch.length = stretch.points
+      .slice(1)
+      .reduce((sum, [px, py], i) => {
+        const [qx, qy] = stretch.points[i];
+        return sum + Math.abs(px - qx) + Math.abs(py - qy);
+      }, 0);
+  });
+  return stretches;
+}
+
+function linksHtml(nodes) {
+  const junctions = getJunctions(nodes);
+  const lines = [];
+  const sparks = [];
+
+  // When a spark gets to a Pokémon, and how many first ones it is made of. It
+  // comes out on the other side with one more: that Pokémon's own.
+  const arrival = {};
+  const load = {};
+  const loadOf = (id) => (load[id] || 0) + 1;
+  const visited = new Set();
+  const visit = (junction, i) => {
+    if (visited.has(junction)) return;
+    visited.add(junction);
+    const { from, to, caught, y, joinX, forkX } = junction;
+    from.forEach((id) => {
+      const before = junctions.findIndex((other) => other.to.includes(id));
+      if (before >= 0) visit(junctions[before], before);
+    });
+    const travel = (id) =>
+      (joinX - nodes[id].x + Math.abs(Math.round(nodes[id].y) - y)) / FLOW_SPEED;
+    // The sparks file in, so that none of them collide. Each one gets there when
+    // the one before it has gone through.
+    const passing = caught.map((id) => {
+      const { size, tail } = sparkSize(loadOf(id));
+      return Math.min(0.75, (size + tail + 4) / FLOW_SPEED);
+    });
+    const all = passing.reduce((sum, seconds) => sum + seconds, 0);
+    const squeeze = Math.min(1, 2 / all);
+    junction.turns = {};
+    let after = 0;
+    caught.forEach((id, n) => {
+      const seconds = passing[n] * squeeze;
+      junction.turns[id] = { after, seconds };
+      after += seconds;
+    });
+    // The first Pokémon in a tree send theirs early enough, and trees don't beat
+    // in time with each other.
+    const waiting = caught.filter((id) => arrival[id] !== undefined);
+    junction.time = waiting.length
+      ? Math.max(
+          ...waiting.map(
+            (id) => arrival[id] + travel(id) - junction.turns[id].after,
+          ),
+        )
+      : (i * 1.3) % FLOW_SECONDS;
+    junction.boost = Math.min(2, 0.5 + caught.length / 2);
+    if (!caught.length) return;
+    to.forEach((id) => {
+      const distance =
+        nodes[id].x - joinX + Math.abs(Math.round(nodes[id].y) - y);
+      arrival[id] = junction.time + distance / (FLOW_SPEED * junction.boost);
+      load[id] = caught.reduce((sum, src) => sum + loadOf(src), 0) / to.length;
+    });
+  };
+  junctions.forEach(visit);
+
+  junctions.forEach((junction) => {
+    const { caught, y, joinX, forkX, time, boost, turns } = junction;
+    getStretches(junction, nodes).forEach((stretch) => {
+      const { from, to, points, length, isJoined, share = 1 } = stretch;
+      const riders = from.filter((id) => caught.includes(id));
+      const ends = `data-from="${from.join(" ")}" data-to="${to.join(" ")}"`;
+      const d = `M${points.map((p) => p.join(" ")).join("L")}`;
+      // Dashes go on from one stretch to the next.
+      const [endX, endY] = points[points.length - 1];
+      const left = isJoined ? 0 : Math.abs(endY - y) + joinX - endX;
+      if (!riders.length) {
+        lines.push(
+          `<path class="discovery-line" style="--from: ${-length - left}px" ${ends} d="${d}"/>`,
+        );
+        return;
+      }
+      lines.push(
+        `<path class="discovery-line line-met" style="--type: ${linkColor(riders, to)}" ${ends} d="${d}"/>`,
+      );
+      // When the head of a spark is at the start of this stretch
+      const speed = isJoined ? FLOW_SPEED * boost : FLOW_SPEED;
+      const start = !isJoined
+        ? time - (length + left) / FLOW_SPEED
+        : points[0][0] === joinX
+          ? time
+          : time + (forkX - joinX) / speed;
+      sparks.push(
+        ...sparkHtml(
+          riders.map((id) => ({ id, load: loadOf(id) * share, ...turns[id] })),
+          speed,
+          start,
+          `${ends} d="${d}"`,
+        ),
+      );
+    });
+  });
+  return `<g>${lines.join("")}</g><g>${sparks.join("")}</g>`;
+}
+
+const typeOf = (id) => {
+  const p = state.fullSpeciesMap[id];
+  return p && p.types ? p.types[0].toLowerCase() : "normal";
+};
+
+// A link has the color of the Pokémon it comes from. Where different ones have
+// joined, it has the color of the one they lead to, once the player has met it.
+function linkColor(riders, to) {
+  const types = new Set(riders.map(typeOf));
+  if (types.size === 1) return `var(--type-${[...types][0]})`;
+  if (getVisibilityState(to[0]) === 0) return "var(--accent-blue)";
+  return `var(--type-${typeOf(to[0])})`;
+}
+
+// The size of a spark on its first leg. The more Pokémon it carries, the longer
+// and thicker it is.
+function sparkSize(load) {
+  const specks = load < 2 ? 1 : load < 5 ? 2 : 3;
+  return {
+    size: Math.min(40, 2 * Math.round(4 * load)),
+    tail: 8 * specks,
+    width: load < 2 ? 4 : load < 5 ? 6 : 8,
+  };
+}
+
+// A pixel comet. Those that have joined fly as one, with a stripe for each that
+// is as long as the time it took to file in. At a fork both halves stay as long
+// and get thinner, so that nothing is lost.
+function sparkHtml(riders, speed, start, attributes) {
+  const gap = speed * FLOW_SECONDS;
+  const all = sparkSize(riders.reduce((sum, rider) => sum + rider.load, 0));
+  return riders.map(({ id, load, after, seconds }, i) => {
+    const isJoined = riders.length > 1;
+    const own = isJoined ? seconds * speed : sparkSize(load).size;
+    // A stripe reaches the next one, without a seam.
+    const size = 2 * Math.ceil(own / 2);
+    const tail = i === riders.length - 1 ? all.tail : 0;
+    const dashes = [...Array(tail / 4).fill(4), size];
+    const from = tail + size + speed * (start + after);
+    return `<path class="discovery-spark" style="--type: var(--type-${typeOf(id)}); --width: ${all.width}px; --gap: ${gap}px; --from: ${from.toFixed(1)}px" stroke-dasharray="${dashes.join(" ")} ${gap - tail - size}" ${attributes}/>`;
+  });
+}
+
+const mapState = {
+  isDragging: false,
+  lineElements: [], // Cache for performance
+  width: 0, // Of the page when the map was drawn
+};
+
+function fitMap() {
+  if (byId("map-canvas-area").clientWidth !== mapState.width) renderDiscoveryMap();
 }
 
 function renderDiscoveryMap() {
-  const container = document.getElementById("discovery-nodes");
-  const svg = document.getElementById("discovery-svg");
-  if (!container || !svg) return;
+  const canvas = byId("map-canvas-area");
+  if (!canvas.clientWidth) return; // Hidden, so it stays dirty.
+  state.mapDirty = false;
+  mapState.width = canvas.clientWidth;
+  const focused = document.activeElement.closest(".discovery-node");
 
-  const nodesFragment = document.createDocumentFragment();
-  const svgFragment = document.createDocumentFragment();
-
-  const { nodes, maxY, tierX, chains, finalTargets } = buildMapNodes();
-
-  const canvasW = 1280;
-  const canvasH = Math.max(maxY, 600);
-  const content = document.getElementById("discovery-map-content");
-  content.style.width = canvasW + "px";
-  content.style.height = canvasH + "px";
-  svg.setAttribute("viewBox", `0 0 ${canvasW} ${canvasH}`);
-  svg.setAttribute("width", canvasW);
-  svg.setAttribute("height", canvasH);
-
-  Object.entries(state.prerequisites).forEach(([tId, reqs]) => {
-    const targetId = parseInt(tId);
-    if (!nodes[targetId]) return;
-    let srcIds =
-      Array.isArray(reqs) && reqs[0] === "OR"
-        ? reqs[1]
-        : Array.isArray(reqs)
-          ? reqs
-          : [reqs];
-    srcIds.forEach((reqId) => {
-      if (!nodes[reqId]) return;
-      const src = nodes[reqId];
-      const dst = nodes[targetId];
-      const srcCaught = state.collection.owned.has(resolveActualId(reqId));
-      const dstCaught = state.collection.owned.has(resolveActualId(targetId));
-      let lineClass = "discovery-line";
-      if (srcCaught) lineClass += " line-met";
-      if (dstCaught) lineClass += " line-completed";
-
-      const midX = src.x + (dst.x - src.x) * 0.5;
-      const d = `M ${src.x} ${src.y} L ${midX} ${src.y} L ${midX} ${dst.y} L ${dst.x} ${dst.y}`;
-
-      const path = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "path",
-      );
-      path.setAttribute("d", d);
-      path.setAttribute("fill", "none");
-      path.setAttribute("class", lineClass);
-      path.dataset.src = reqId;
-      path.dataset.dst = targetId;
-      svgFragment.appendChild(path);
-    });
-  });
-
-  Object.entries(nodes).forEach(([idStr, pos]) => {
-    const id = parseInt(idStr);
-    const p = state.fullSpeciesMap[id];
-    if (!p) return;
-    const ns = getNodeState(id);
-    const visState = getVisibilityState(id);
-    const el = document.createElement("div");
-    el.className = `discovery-node tier-${pos.tier} state-${ns} vis-${visState}`;
-    const isNodeOwned = state.collection.owned.has(resolveActualId(id));
-    if (!isNodeOwned && (ns === "locked" || ns === "in-progress")) {
-      el.classList.add("state-restricted");
-    }
-    el.dataset.id = id;
-    el.dataset.tier = pos.tier;
-    if (id === state.ui.selectedPokemonId) el.classList.add("selected");
-    el.style.left = pos.x + "px";
-    el.style.top = pos.y + "px";
-    el.style.width = "95px";
-    el.style.height = "95px";
-
-    let spriteFilter = "";
-    if (visState === 0)
-      spriteFilter = "brightness(0) invert(1) brightness(0.15)";
-    else if (visState === 1)
-      spriteFilter = "brightness(0) invert(1) brightness(0.4)";
-
-    const label = visState >= 1 ? p.name : "???";
-
-    el.innerHTML = `
-            <div class="node-inner">
-                <img src="${getSpritePath(id)}"
-                     onerror="handleSpriteError(this, ${id}, ${p.species_id})"
-                     style="filter:${spriteFilter}" class="node-sprite">
-                <div class="node-label">${label}</div>
-            </div>`;
-
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      document
-        .querySelectorAll(".discovery-node.selected")
-        .forEach((n) => n.classList.remove("selected"));
-      el.classList.add("selected");
-      state.ui.selectedPokemonId = id;
-      selectPokemon(id);
-      highlightChain(id);
-    });
-    el.addEventListener("mouseenter", () => previewChain(id));
-    el.addEventListener("mouseleave", clearChainPreview);
-    nodesFragment.appendChild(el);
-  });
-
-  // Atomic update using replaceChildren to eliminate "white flash"
-  container.replaceChildren(nodesFragment);
-  svg.replaceChildren(svgFragment);
-
-  updateMapProgress(nodes, chains, finalTargets);
-
-  // Only reset view on the very first render to preserve scroll/zoom
-  if (!state.mapRendered) {
-    resetMapView();
-    state.mapRendered = true;
-  }
-  applyMapFilter();
-
-  // Cache line elements for hover performance
-  mapState.lineElements = Array.from(
-    document.querySelectorAll(".discovery-line"),
+  // Four columns fill the width, and a narrow window scrolls.
+  const gap = Math.max(
+    128,
+    Math.min(260, Math.floor((canvas.clientWidth - 2 * MAP_EDGE - 12) / 3)),
   );
+  const { nodes, height, chains } = buildMapNodes(gap);
+  const width = 2 * MAP_EDGE + 3 * gap;
+  const content = byId("discovery-map-content");
+  content.style.width = `${width}px`;
+  content.style.height = `${height}px`;
+  const svg = byId("discovery-svg");
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height);
+
+  svg.innerHTML = linksHtml(nodes);
+  mapState.lineElements = Array.from(svg.querySelectorAll("path"));
+
+  byId("discovery-nodes").innerHTML = Object.entries(nodes)
+    .filter(([id]) => state.fullSpeciesMap[id])
+    .sort(([, a], [, b]) => a.y - b.y || a.x - b.x)
+    .map(([key, pos]) => {
+      const id = parseInt(key);
+      const p = state.fullSpeciesMap[id];
+      const visState = getVisibilityState(id);
+      let nodeState = getNodeState(id);
+      if (
+        nodeState === "available" &&
+        !state.collection.encounterable.has(resolveActualId(id))
+      )
+        nodeState = "locked";
+      const mark = {
+        caught: icon("ball", "Caught", "mark caught-mark"),
+        available: "",
+      }[nodeState];
+      return `<button class="discovery-node px-notch ${STATUS[visState]} state-${nodeState}" data-id="${id}" style="left: ${pos.x}px; top: ${Math.round(pos.y)}px">${pictureHtml(p)}<span class="name">${nameHtml(p, id)}</span>${mark === undefined ? icon("lock", "Locked", "mark") : mark}</button>`;
+    })
+    .join("");
+
+  const ids = Object.keys(nodes).map(Number);
+  const groups = Object.values(chains);
+  state.mapProgress = {
+    caught: ids.filter(isOwned).length,
+    total: ids.length,
+    chains: groups.length,
+    // A chain is done once one of its targets is caught.
+    chainsDone: groups.filter((chain) =>
+      chain.ids.some(
+        (id) => (APEX_IDS.has(id) || TARGET_IDS.has(id)) && isOwned(id),
+      ),
+    ).length,
+  };
+  markSelected();
+  if (focused) focusOn(findTile(focused.dataset.id));
 }
 
-let lastMapPct = -1;
-let lastChainPct = -1;
-let lastMapCaught = -1;
-
-function updateMapProgress(nodes, chains, finalTargets) {
-  let totalNodes = 0;
-  let caughtNodes = 0;
-
-  // 1. Calculate node-based completion (the bar)
-  Object.keys(nodes).forEach((idStr) => {
-    const id = parseInt(idStr);
-    totalNodes++;
-    if (state.collection.owned.has(resolveActualId(id))) caughtNodes++;
-  });
-
-  // 2. Calculate visual chain completion (the counter)
-  // We count the actual number of visual groups created by the layout engine.
-  // This reliably gives us the 17 distinct chains visible on the map.
-  const visualChains = Object.keys(chains).filter((gk) => gk !== "independent");
-  const totalChains = 17;
-
-  // For completion, we count how many of these groups have their target caught.
-  let completedChains = 0;
-  visualChains.forEach((gk) => {
-    const groupIds = chains[gk].ids;
-    const isDone = groupIds.some(
-      (id) =>
-        (APEX_IDS.has(id) || TARGET_IDS.has(id)) &&
-        state.collection.owned.has(resolveActualId(id)),
+function highlightChain(id) {
+  if (mapState.isDragging) return;
+  const chainIds = id ? getChainIds(id) : new Set();
+  byId("discovery-svg").classList.toggle("has-active", chainIds.size > 0);
+  const isInChain = (ids) =>
+    ids.split(" ").some((other) => chainIds.has(parseInt(other)));
+  mapState.lineElements.forEach((line) => {
+    // Only highlight if both ends are part of the connected chain
+    line.classList.toggle(
+      "line-active",
+      isInChain(line.dataset.from) && isInChain(line.dataset.to),
     );
-    if (isDone) completedChains++;
   });
+}
 
-  if (totalNodes === 0) return; // Prevent flicker on empty/loading state
-
-  const percent = Math.round((caughtNodes / totalNodes) * 100);
-  const chainsPercent =
-    totalChains > 0 ? Math.round((completedChains / totalChains) * 100) : 0;
-
-  const dataChanged =
-    percent !== lastMapPct ||
-    chainsPercent !== lastChainPct ||
-    caughtNodes !== lastMapCaught;
-  if (!dataChanged) return;
-
-  lastMapPct = percent;
-  lastChainPct = chainsPercent;
-  lastMapCaught = caughtNodes;
-
-  const pctEl = document.getElementById("map-progress-percent");
-  const fillEl = document.getElementById("map-progress-fill");
-  const caughtEl = document.getElementById("map-caught-count");
-
-  const chainPctEl = document.getElementById("map-chains-percent");
-  const chainFillEl = document.getElementById("map-chains-fill");
-  const chainsEl = document.getElementById("map-chains-count");
-
-  if (pctEl) pctEl.textContent = `${percent}%`;
-  if (fillEl) {
-    // Only set width if it actually changed to avoid transition flicker
-    if (fillEl.getAttribute("data-last-pct") !== percent.toString()) {
-      fillEl.style.width = `${percent}%`;
-      fillEl.setAttribute("data-last-pct", percent.toString());
-    }
-  }
-  if (caughtEl) caughtEl.textContent = `${caughtNodes} / ${totalNodes} Caught`;
-
-  if (chainPctEl) chainPctEl.textContent = `${chainsPercent}%`;
-  if (chainFillEl) {
-    if (
-      chainFillEl.getAttribute("data-last-pct") !== chainsPercent.toString()
-    ) {
-      chainFillEl.style.width = `${chainsPercent}%`;
-      chainFillEl.setAttribute("data-last-pct", chainsPercent.toString());
-    }
-  }
-  if (chainsEl)
-    chainsEl.textContent = `${completedChains} / ${totalChains} Chains`;
+function setupMapDragging() {
+  const canvas = byId("map-canvas-area");
+  let start = null;
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || e.target.closest(".discovery-node")) return;
+    mapState.isDragging = true;
+    start = {
+      x: e.clientX + canvas.scrollLeft,
+      y: e.clientY + canvas.scrollTop,
+    };
+    canvas.classList.add("dragging");
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!mapState.isDragging) return;
+    canvas.scrollTo(start.x - e.clientX, start.y - e.clientY);
+  });
+  window.addEventListener("mouseup", () => {
+    mapState.isDragging = false;
+    canvas.classList.remove("dragging");
+  });
 }
 
 function getChainIds(id) {
@@ -2300,50 +2126,6 @@ function getChainIds(id) {
   return ids;
 }
 
-function highlightChain(id) {
-  if (mapState.isDragging) return;
-  const chainIds = getChainIds(id);
-  mapState.lineElements.forEach((line) => {
-    const src = parseInt(line.dataset.src);
-    const dst = parseInt(line.dataset.dst);
-    // Only highlight if both ends are part of the connected chain
-    if (chainIds.has(src) && chainIds.has(dst)) {
-      line.classList.add("line-active");
-    } else {
-      line.classList.remove("line-active");
-    }
-  });
-}
-
-function previewChain(id) {
-  if (mapState.isDragging) return;
-  const chainIds = getChainIds(id);
-  mapState.lineElements.forEach((line) => {
-    const src = parseInt(line.dataset.src);
-    const dst = parseInt(line.dataset.dst);
-    if (chainIds.has(src) && chainIds.has(dst)) {
-      line.classList.add("line-active");
-    }
-  });
-}
-
-function clearChainPreview() {
-  const selectedId = state.ui.selectedPokemonId;
-  const selectedChain = selectedId ? getChainIds(selectedId) : new Set();
-
-  mapState.lineElements.forEach((line) => {
-    const src = parseInt(line.dataset.src);
-    const dst = parseInt(line.dataset.dst);
-    if (!selectedChain.has(src) || !selectedChain.has(dst)) {
-      line.classList.remove("line-active");
-    }
-  });
-}
-
-// ============================================================
-// MINI MAP
-// ============================================================
-
 function getNodeState(id) {
   if (state.collection.owned.has(resolveActualId(id))) return "caught";
   const reqs = state.prerequisites[id];
@@ -2367,4 +2149,386 @@ function getNodeState(id) {
     if (metCount > 0) return "in-progress";
     return "locked";
   }
+}
+
+// ============================================================
+// DIALOGUE BOX
+// ============================================================
+
+function entryText(p) {
+  const forme = p.forme || "";
+  if (state.flavor[p.actual_id]) return state.flavor[p.actual_id];
+  if (forme.includes("Mega"))
+    return "Mega Evolution has filled it with energy, changing its body and making it far stronger.";
+  if (forme.includes("Gmax"))
+    return "Gigantamaxing has made it enormous, changing its body and making it far stronger.";
+  return state.flavor[p.species_id] || "Its entry hasn't been written yet.";
+}
+
+function describePokemon(id) {
+  const p = state.fullSpeciesMap[id] || state.speciesMap[id];
+  const visState = getVisibilityState(id);
+  const info = getCatchInfo(p, id);
+  const pokemon = p.actual_id;
+  if (state.ui.mode === "discovery")
+    return { text: info.text, detail: info.detail, pokemon };
+  if (visState === 2) return { text: entryText(p), pokemon };
+  if (getSource(p) && !getRequirementProgress(p, id).isLocked)
+    return { text: info.text, detail: info.detail, pokemon };
+  return {
+    text:
+      visState === 1
+        ? `You have seen ${formatLoreName(p.name)}. Catch it to read its entry.`
+        : "You haven't met this Pokémon yet.",
+    detail: `${info.text} ${info.detail}`.trim(),
+    pokemon,
+  };
+}
+
+const HELP = "[data-help], [data-id], [data-tab]";
+
+const TAB_HELP = {
+  about: "Its size, color and Abilities.",
+  stats: "Its base stats, before level and training.",
+  catch: "Where it appears, and what you need to catch first.",
+};
+
+// What to say about it, and which Pokémon to show. `status` is only for one that
+// stands for something else, so that it isn't drawn as the player's own.
+function helpFor(element) {
+  if (element && element.dataset.tab)
+    return {
+      text: TAB_HELP[element.dataset.tab] || state.evolutionNote,
+      pokemon: byId("det-sprite").dataset.sprite,
+    };
+  if (element && element.dataset.help) {
+    const { help, detail, pokemon = ROTOM, status = "caught" } = element.dataset;
+    const isOwn = element.matches(".detail-row");
+    return { text: help, detail, pokemon, status: isOwn ? "" : status };
+  }
+  const id = element ? element.dataset.id : state.ui.selectedPokemonId;
+  if (id) return describePokemon(parseInt(id));
+  if (state.ui.mode === "discovery")
+    return {
+      text: "Some Legendary Pokémon only appear after you catch others.",
+      detail: "Each one you catch makes the stream stronger. Drag to move the map.",
+      pokemon: ROTOM,
+      status: "caught",
+    };
+  return {
+    text: "Point at a Pokémon to read its entry.",
+    detail: "Click it for its stats, evolutions and how to catch it.",
+    pokemon: ROTOM,
+    status: "caught",
+  };
+}
+
+// `status` is for a Pokémon that isn't shown as the player's own.
+function tell(text, detail = "", pokemon = ROTOM, status = "") {
+  byId("dialogue-text").textContent = text;
+  byId("dialogue-detail").textContent = detail;
+  byId("dialogue-words").scrollTop = 0;
+  const known = status || STATUS[getVisibilityState(parseInt(pokemon))];
+  byId("dialogue-picture").className = `picture ${known}`;
+  const sprite = byId("dialogue-sprite");
+  if (sprite.dataset.sprite !== String(pokemon)) {
+    const p = state.speciesMap[pokemon] || state.fullSpeciesMap[pokemon];
+    sprite.dataset.sprite = pokemon;
+    sprite.dataset.species = p ? p.species_id : pokemon;
+    sprite.src = getSpritePath(pokemon, "static");
+  }
+}
+
+// Explain the element, or the chosen Pokémon when there is none.
+function showHelp(element) {
+  clearTimeout(showHelp.timer);
+  // During a rare sighting, the box has its own story to tell.
+  if (!state.sighting) {
+    const { text, detail, pokemon, status } = helpFor(element);
+    tell(text, detail, pokemon, status);
+  }
+
+  // The gold cursor, in the places that use one
+  document
+    .querySelectorAll(".dex-tile.current, .detail-row.current")
+    .forEach((el) => el.classList.remove("current"));
+  if (element && element.matches(".dex-tile, .detail-row"))
+    element.classList.add("current");
+  playTileSeal(element);
+  highlightChain(
+    element && element.matches(".discovery-node")
+      ? parseInt(element.dataset.id)
+      : state.ui.selectedPokemonId,
+  );
+}
+
+// ============================================================
+// MOUSE AND KEYBOARD
+// ============================================================
+
+const FOCUSABLE = "button, input";
+
+// When the list is laid out again, another Pokémon can end up under a mouse that
+// didn't move. The player isn't pointing at that one.
+let lastPointer = null;
+let restingPointer = null;
+
+function focusOn(element) {
+  if (!element) return false;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  return true;
+}
+
+// The closest control in the direction of the arrow key
+function closestInDirection(from, candidates, dx, dy, mustLineUp) {
+  const a = from.getBoundingClientRect();
+  let best = null;
+  let bestScore = Infinity;
+  candidates.forEach((el) => {
+    if (el === from) return;
+    const b = el.getBoundingClientRect();
+    if (!b.width) return;
+    const ahead = dx
+      ? dx * ((b.left + b.right) / 2 - (a.left + a.right) / 2)
+      : dy * ((b.top + b.bottom) / 2 - (a.top + a.bottom) / 2);
+    if (ahead < 5) return;
+    const aside = dx
+      ? Math.max(0, b.top - a.bottom, a.top - b.bottom)
+      : Math.max(0, b.left - a.right, a.left - b.right);
+    if (mustLineUp && aside > 0) return;
+    const off = dx
+      ? Math.abs(b.top - a.top)
+      : Math.abs(b.left - a.left);
+    const score = ahead + 3 * aside + off / 4;
+    if (score < bestScore) [best, bestScore] = [el, score];
+  });
+  return best;
+}
+
+// Where the keyboard starts
+function getStart() {
+  if (isListCovered()) return byId("close-detail");
+  return state.ui.mode === "discovery"
+    ? document.querySelector(".discovery-node[aria-current]") ||
+        document.querySelector(".discovery-node")
+    : document.querySelector('.dex-tile[tabindex="0"]');
+}
+
+// The arrow keys work like a D-pad, first inside a part of the page and then
+// into the next part.
+function moveFocus(dx, dy) {
+  const from = document.activeElement;
+  const zone = from && from.closest("[data-zone]");
+  if (!zone || from === zone) return focusOn(getStart());
+
+  // An open dropdown keeps the cursor until the player picks or leaves.
+  const menu = from.closest(".picker-menu");
+  let inside = Array.from((menu || zone).querySelectorAll(FOCUSABLE));
+  if (from.matches(".dex-tile")) {
+    // There can be a thousand tiles, so only measure the ones nearby.
+    const index = inside.indexOf(from);
+    inside = inside.slice(Math.max(0, index - 40), index + 41);
+  }
+  // On the map, the next Pokémon in a chain can be higher or lower.
+  const mustLineUp = dx !== 0 && !from.matches(".discovery-node");
+  const next = closestInDirection(from, inside, dx, dy, mustLineUp);
+  if (next || menu) return focusOn(next) || true;
+
+  const outside = [];
+  document.querySelectorAll("[data-zone]").forEach((other) => {
+    if (other === zone) return;
+    const box = other.getBoundingClientRect();
+    if (!box.width || (other.closest(".browser") && isListCovered())) return;
+    // Tiles share one tab stop, but any that is on screen can be reached.
+    other.querySelectorAll(FOCUSABLE).forEach((el) => {
+      const b = el.getBoundingClientRect();
+      const y = (b.top + b.bottom) / 2;
+      if (b.width && y > box.top && y < box.bottom) outside.push(el);
+    });
+  });
+  return focusOn(closestInDirection(from, outside, dx, dy, false));
+}
+
+function onKeyDown(e) {
+  if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey)
+    return;
+  if (!byId("nav-menu").classList.contains("hidden")) return;
+  const search = byId("pokemon-search");
+  const target = document.activeElement;
+
+  if (e.key === "Escape") {
+    const picker = getOpenPicker();
+    if (picker) {
+      openMenu(null);
+      picker.querySelector("[aria-haspopup]").focus();
+    } else if (state.ui.searchQuery && target === search) setSearch("");
+    else if (state.ui.selectedPokemonId) leaveDetails();
+    return;
+  }
+  if (
+    e.key === "/" &&
+    target !== search &&
+    state.ui.mode === "collection"
+  ) {
+    e.preventDefault();
+    search.focus();
+    search.select();
+    return;
+  }
+  const [dx, dy] =
+    {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }[e.key] || [];
+  if (dx === undefined) return;
+  // The search field keeps the keys it needs.
+  if (target === search && e.key !== "ArrowDown") return;
+  if (target.matches(".picker > [aria-expanded=true]") && dy > 0) {
+    // Step from the button into its open list.
+    e.preventDefault();
+    focusOn(target.parentElement.querySelector(".picker-menu button"));
+    return;
+  }
+  if (moveFocus(dx, dy)) e.preventDefault();
+}
+
+function setSearch(text) {
+  byId("pokemon-search").value = text;
+  state.ui.searchQuery = text.toLowerCase().trim();
+  applyFiltersAndRender();
+}
+
+function onClick(e) {
+  const el = e.target.closest("button, .detail-row");
+  const picker = e.target.closest(".picker");
+  if (el && el.matches(".picker > [aria-haspopup]")) {
+    openMenu(picker === getOpenPicker() ? null : picker);
+    return;
+  }
+  if (!picker) openMenu(null);
+  if (!el) return;
+  if (el.closest(".px-menu")) {
+    // One choice, so the dropdown is done.
+    openMenu(null);
+    picker.querySelector("[aria-haspopup]").focus();
+  }
+  const { id, dex, filter, view, tab, type, sort } = el.dataset;
+  if (sort) {
+    state.ui.sortMode = sort;
+    applyFiltersAndRender();
+    byId("pokemon-grid").scrollTop = 0;
+  } else if (id) {
+    selectPokemon(parseInt(id));
+    showHelp(el.isConnected ? el : null);
+  } else if (dex) openDex(dex);
+  else if (filter) {
+    state.ui.activeFilter = filter;
+    applyFiltersAndRender();
+  } else if (view) {
+    state.ui.viewMode = view;
+    syncControls();
+  } else if (tab) {
+    state.ui.tabs[state.ui.mode] = tab;
+    state.ui.tabForOne = "";
+    showTab();
+  } else if (type) {
+    const types = state.ui.selectedTypes;
+    if (!types.delete(type)) types.add(type);
+    applyFiltersAndRender();
+  }
+}
+
+function setupEventListeners() {
+  const search = byId("pokemon-search");
+  search.addEventListener("input", () => setSearch(search.value));
+  byId("clear-search").addEventListener("click", () => {
+    setSearch("");
+    search.focus();
+  });
+  byId("clear-filters").addEventListener("click", clearFilters);
+  byId("empty-clear").addEventListener("click", clearFilters);
+  byId("sprite-toggle").addEventListener("click", (e) => {
+    state.ui.spriteMode =
+      state.ui.spriteMode === "static" ? "animated" : "static";
+    state.mapDirty = true;
+    applyFiltersAndRender();
+    if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
+    showHelp(e.currentTarget);
+  });
+  byId("close-detail").addEventListener("click", leaveDetails);
+
+  document.addEventListener("click", onClick);
+  document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // The dialogue box follows the pointer and the keyboard. Between two parts its
+  // words wait a moment, so that they don't blink. Links go dark right away.
+  let pointed = null;
+  const follow = (e) => {
+    if (mapState.isDragging || e.pointerType === "touch") return;
+    const choice = e.target.closest(".px-menu button");
+    if (choice) choice.focus({ preventScroll: true });
+    const element = e.target.closest(HELP);
+    if (element === pointed) return;
+    pointed = element;
+    rollForSighting(element);
+    if (element) showHelp(element);
+    else {
+      clearTimeout(showHelp.timer);
+      showHelp.timer = setTimeout(() => showHelp(null), 100);
+      highlightChain(state.ui.selectedPokemonId);
+    }
+  };
+  const isResting = ({ clientX: x, clientY: y }) =>
+    restingPointer &&
+    Math.hypot(x - restingPointer.x, y - restingPointer.y) < 1;
+  document.addEventListener("pointerover", (e) => isResting(e) || follow(e));
+  document.addEventListener("pointermove", (e) => {
+    lastPointer = { x: e.clientX, y: e.clientY };
+    if (!restingPointer || isResting(e)) return;
+    restingPointer = null;
+    follow(e);
+  });
+  document.addEventListener("wheel", () => (restingPointer = null), { passive: true });
+  document.documentElement.addEventListener("pointerleave", () => {
+    pointed = null;
+    showHelp(null);
+  });
+  document.addEventListener("focusin", (e) => {
+    const element = e.target.closest(HELP);
+    if (element && e.target.matches(":focus-visible")) {
+      rollForSighting(element);
+      showHelp(element);
+    }
+    if (e.target.matches(".dex-tile")) setTabStop(e.target);
+  });
+
+  // Image events don't bubble, so catch them on the way down.
+  document.addEventListener(
+    "error",
+    (e) => {
+      const { sprite, species } = e.target.dataset || {};
+      if (sprite)
+        handleSpriteError(e.target, parseInt(sprite), parseInt(species));
+    },
+    true,
+  );
+  byId("det-sprite").addEventListener("load", fitSprite);
+
+  let resizing;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizing);
+    resizing = setTimeout(() => {
+      fitSprite();
+      if (state.ui.selectedPokemonId)
+        selectPokemon(state.ui.selectedPokemonId);
+      state.mapDirty = true;
+      if (state.ui.mode === "discovery") applyFiltersAndRender();
+    }, 120);
+  });
+
+  setupMapDragging();
 }

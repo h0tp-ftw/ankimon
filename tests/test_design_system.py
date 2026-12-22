@@ -3,15 +3,23 @@
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "src" / "Ankimon"
 CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
-SETTINGS = [
-    (WEB / "ankimon_items_web" / name).read_text(encoding="utf-8")
-    for name in ("settings.html", "settings.js", "settings.css")
-]
+MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
+# Page, script and layout of every screen on the pixel UI. Add a screen here when
+# it moves to it.
+SCREENS = {
+    name: [
+        (WEB / folder / f"{name}.{suffix}").read_text(encoding="utf-8")
+        for suffix in ("html", "js", "css")
+    ]
+    for name, folder in (("settings", "ankimon_items_web"), ("ankidex", "ankidex"))
+}
 
 
 def _classes(text):
@@ -23,23 +31,51 @@ def test_every_part_is_documented_and_shown():
     assert parts, "pixel-ui.css defines no parts"
     assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
     assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
-    used = set().union(*map(_classes, SETTINGS))
-    assert used <= parts, "Settings uses a part that pixel-ui.css does not define"
+    for name, files in SCREENS.items():
+        unknown = set().union(*map(_classes, files)) - parts
+        assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
 
-def test_settings_uses_the_shared_stylesheet():
-    page, _script, layout = SETTINGS
-    assert page.index("../web/pixel-ui.css") < page.index('href="settings.css')
+@pytest.mark.parametrize("name", SCREENS)
+def test_screens_use_the_shared_stylesheet(name):
+    page, _script, layout = SCREENS[name]
+    assert page.index("../web/pixel-ui.css") < page.index(f'href="{name}.css')
     assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
     assert "@font-face" not in layout and "--cursor:" not in layout
+    assert "fonts.googleapis" not in page
 
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
-    for name, text in (("pixel-ui.css", CSS), ("settings.css", SETTINGS[2])):
+    layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    layouts["nav-switcher.css"] = MENU_CSS
+    for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"
         remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
         assert not remote, f"{name} loads {remote}"
+
+
+def test_menu_and_dialogue_box_share_one_frame():
+    """The menu's frame only adds a gradient, so both keep one outline and color."""
+    outlines = {
+        name: [
+            (
+                re.search(r"fill='(%23\w{6})'", image)[1],
+                re.findall(r" d='([^']+)'", image),
+            )
+            for image in re.findall(rf"^    {name}: url\((.+)\);$", CSS, re.MULTILINE)
+        ]
+        for name in ("--frame", "--menu-frame")
+    }
+    assert len(outlines["--frame"]) == 2, "one frame for dark and one for light"
+    assert outlines["--frame"] == outlines["--menu-frame"]
+    assert ".px-box.px-box, .px-places::after {" in CSS
+
+
+def test_shared_parts_hold_still_for_players_who_reduce_motion():
+    allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
+    moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)
+    assert "animation:" not in moving and "transition:" not in moving
 
 
 def test_agents_guide_points_to_the_design_system():

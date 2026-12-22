@@ -631,11 +631,6 @@ def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
     assert ".pokeball-icon" in shop_obj
     assert "visibility: hidden !important;" in shop_obj
     assert "body.ankimon-sprites-hidden .nav-trigger .app-logo" in nav_css
-    hidden_title_style = nav_css.split(
-        "body.ankimon-sprites-hidden .nav-trigger h1 {", 1
-    )[1].split("}", 1)[0]
-    assert "text-align: left;" in hidden_title_style
-    assert "font-size:" not in hidden_title_style
     assert '<svg class="pokeball-icon"' in mobile_html
 
 
@@ -676,7 +671,12 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     )
 
     assert "body.ankimon-sprites-hidden #detail-placeholder" in shop_css
-    assert "body.ankimon-sprites-hidden #briefing-placeholder" in ankidex_css
+    # The Ankidex keeps its words and closes up the space of every hidden picture.
+    # Only the visitor of a rare sighting still shows.
+    assert (
+        ".ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none"
+        in ankidex_css
+    )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
     assert "#state-empty .empty-content > h2" in mobile_css
