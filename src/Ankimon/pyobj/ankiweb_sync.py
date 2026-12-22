@@ -515,10 +515,11 @@ class SaveSync:
                     "Type the six words from your other computer. "
                     "You compare both games before anything changes.",
                 ],
-                note="Any device that syncs media on your Anki account can read your "
-                "progress, trainer and Pokémon names, battle history and review IDs. "
-                "Passwords and device settings stay here. Pairing adds one random "
-                "value to your collection settings.",
+                note="Once paired, Anki loads newer progress when it starts. You can "
+                "turn that off here later. Any device that syncs media on your Anki "
+                "account can read your progress, trainer and Pokémon names, battle "
+                "history and review IDs. Passwords and device settings stay here. "
+                "Pairing adds one random value to your collection settings.",
             )
             if index == 0:
                 self._show_code(store, store.new_code(), create=True)

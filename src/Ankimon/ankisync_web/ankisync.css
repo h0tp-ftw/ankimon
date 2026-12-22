@@ -440,3 +440,7 @@ footer { grid-row: 4; display: flex; align-items: stretch; gap: 14px; padding: 1
     [data-step] #dialogue { min-height: 0; max-height: 34vh; overflow: auto; scrollbar-width: thin; }
     [data-step] #help { min-height: 0; }
 }
+/* A compact question is only the dialogue box and its buttons. */
+[data-size="none"] #dialogue { flex: 1; max-height: none; }
+[data-size="none"] footer { grid-row: 3 / 5; }
+[data-size="none"] main { display: none; }

@@ -112,7 +112,7 @@ sync again. Anki keeps your answers and card schedule.
 
 ![Undo remains available after the 12 reviews are resolved](screenshots/ankisync/mobile-undo.png)
 
-![Undo confirmation with Cancel selected](screenshots/ankisync/confirm-undo.png)
+![Undo asks before it returns the reviews to the queue](screenshots/ankisync/confirm-undo.png)
 
 Each new mobile action replaces the previous Undo. Undo checks the affected
 Pokémon, XP, cash, items, badges, moves and history before restoring anything.

@@ -164,6 +164,7 @@
             const same = a && b && a.text === b.text;
             const value = (own, other, side) => el('span', side, ...(own ? [el('small', '', more(own, other)), el('b', '', own.text)] : []));
             const cells = [value(a, b, 'mine'), el('span', 'fact-name', fact.name), value(b, a, 'theirs')];
+            if (!right) cells.unshift(cells.splice(1, 1)[0]);  // Read "Level 11", not "11 Level". The grid keeps its places.
             for (const cell of cells) cell.style.gridRow = index + 2;
             link.append(el('div', `fact${same ? ' same' : ''}${index ? '' : ' trainer'}`, ...cells));
         });
@@ -357,7 +358,10 @@
 
         ask() {
             const danger = step.tone === 'danger';
-            drawLink('scene', {}, {}, { state: danger ? 'unplug' : '' });
+            // Another screen can ask something that has nothing to do with two computers.
+            link.hidden = !!step.compact;
+            if (step.compact) document.body.dataset.size = 'none';
+            else drawLink('scene', {}, {}, { state: danger ? 'unplug' : '' });
             if (step.path) content.append(filePath('Folder on this computer'));
             button('main', step.options[0], () => answer(0));
             $('main').classList.toggle('danger', danger);
@@ -561,6 +565,7 @@
         document.body.dataset.step = step.step;
         content.replaceChildren();
         link.removeAttribute('role');
+        link.hidden = false;
         content.paste = null;
         for (const id of ['extra', 'main']) $(id).hidden = true;
         $('main').classList.remove('danger');

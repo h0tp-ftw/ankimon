@@ -107,7 +107,7 @@ def main(folder=None):
     # The harness turns modal dialogs off at boot. This check needs them.
     QDialog.exec = lambda dialog: native_exec(dialog)
     ui = QtPresenter()
-    windows, failures = [], []
+    windows, failures, sizes = [], [], []
 
     def during(act, ask):
         """Run ``act`` on the pop-up that ``ask`` opens, and return its answer."""
@@ -138,11 +138,11 @@ def main(folder=None):
             raise failures[0]
         return answer
 
-    def compare(**details):
+    def compare(options=("Use this game", "Keep this computer’s game"), **details):
         return ui.choose_sync(
             "Merge Conflict",
             "You played on both computers, and progress can’t be combined.",
-            ["Use this game", "Keep this computer’s game"],
+            options,
             **{
                 "step": "compare",
                 "reason": "conflict",
@@ -193,6 +193,88 @@ def main(folder=None):
 
     assert during(pick("Other computer:", "conflict"), compare) == 0
     assert during(pick("This computer:"), compare) == 1
+
+    # With several saves, the row that was picked is the answer. The last option
+    # keeps this computer's game.
+    several = [
+        dict(SAVE, id=f"0000000{i}", cash=i, main=dict(SAVE["main"], level=30 + i))
+        for i in range(8)
+    ]
+    for index, name in ((0, "Lv 30:"), (6, "Lv 36:"), (8, "This computer:")):
+        picked = during(
+            pick(name),
+            lambda: compare(saves=several, options=["Use this game"] * 8 + ["Keep"]),
+        )
+        assert picked == index, (name, picked)
+
+    # A row of Earlier saves answers at once, and so does the button above them.
+    def history():
+        return ui.choose_sync(
+            "Earlier saves",
+            "Pick a save to go back to.",
+            ["Use this game"] * 8 + ["Move older saves off sync…"],
+            step="history",
+            detail="It loads when you restart Anki.",
+            local=LOCAL,
+            saves=several,
+            archive=True,
+        )
+
+    for index, name in ((5, "Lv 35:"), (8, "Move older saves")):
+        assert during(lambda popup: popup.click(name), history) == index
+
+    # Every other question names its one action, and Escape leaves it.
+    def setup():
+        return ui.choose_sync(
+            "Set up AnkiSync",
+            "Play one game.",
+            ["Share this game", "Join a shared game"],
+            step="setup",
+            help=["Get six words.", "Type six words."],
+            note="Any device can read your progress.",
+        )
+
+    def share(popup):
+        assert popup.has("Any device can read your progress."), "No privacy note"
+        popup.click("Join a shared game")
+
+    assert during(share, setup) == 1
+
+    def ready():
+        return ui.choose_sync(
+            "Restart Anki to finish",
+            "If you play here first, it won’t load.",
+            ["Quit Anki now"],
+            step="ready",
+            save=SAVE,
+            path="/recovery/ankimon.db",
+        )
+
+    def ask(**details):
+        return ui.choose_sync("Are you sure?", "It stops.", ["Do it"], **details)
+
+    def read_then(name, *texts):
+        def act(popup):
+            for text in texts:
+                assert popup.has(text), f"{text} is missing"
+            popup.click(name) if name else popup.press(Key.Key_Escape)
+
+        return act
+
+    path = "/recovery/ankimon.db"
+    for name, answer in (("Quit Anki now", 0), (None, None)):
+        assert during(read_then(name, "won’t load", path), ready) == answer
+    for name, answer in (("Do it", 0), (None, None)):
+        danger = during(read_then(name, "Other computer"), lambda: ask(tone="danger"))
+        assert danger == answer
+        # A question from another screen has nothing to do with two computers.
+        compact = read_then(name, "It stops.")
+        alone = during(
+            lambda popup: (compact(popup), sizes.append(popup.window.height())),
+            lambda: ask(compact=True),
+        )
+        assert alone == answer
+    assert not any(height > 360 for height in sizes), sizes
 
     # Two steps in a row share one window. It goes away afterwards.
     first = len(windows)

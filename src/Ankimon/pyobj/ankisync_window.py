@@ -21,6 +21,7 @@ from ..sync_code import check_pairing_code
 
 PAGE = addon_dir / "ankisync_web" / "ankisync.html"
 SIZE = (840, 590)
+COMPACT = (560, 300)  # A question without the picture of the two computers
 
 
 class SyncBridge(QObject):
@@ -64,11 +65,7 @@ class AnkiSyncWindow(QDialog):
         self.step = {}
         self._answer = None
         self._ready = False
-        available = self.screen().availableGeometry()
-        self.setMinimumSize(360, 360)
-        self.resize(
-            min(SIZE[0], available.width() - 32), min(SIZE[1], available.height() - 48)
-        )
+        self._size = None
 
         theme = web_theme.resolve_theme(
             services.settings.get("gui.web_theme", web_theme.MATCH_ANKI),
@@ -103,12 +100,26 @@ class AnkiSyncWindow(QDialog):
         """Show ``step`` and return the chosen index, the typed code or None."""
         self.step = step
         self._answer = None
-        self.setWindowTitle("AnkiSync")
+        compact = step.get("compact", False)
+        self.setWindowTitle("Ankimon" if compact else "AnkiSync")
+        self._fit(COMPACT if compact else SIZE)
         self._show_step()
         self._view.setFocus()
         self.exec()
         self.step = {}
         return self._answer
+
+    def _fit(self, size):
+        """Resize for another kind of step, but keep a size that the player set."""
+        if size == self._size:
+            return
+        self._size = size
+        width, height = size
+        available = self.screen().availableGeometry()
+        self.setMinimumSize(360, min(height, 360))
+        self.resize(
+            min(width, available.width() - 32), min(height, available.height() - 48)
+        )
 
     def page_ready(self):
         self._ready = True
