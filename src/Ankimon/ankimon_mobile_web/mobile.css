@@ -218,7 +218,8 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 :is(.rare-charge, .rare-burst) .sprite-stage { background: none; }
 .rare-charge #replay-enemy-sprite { filter: brightness(0) invert(1); animation: rise 1s steps(12); }
 .rare-burst #replay-enemy-sprite { animation: reveal 0.42s steps(6); }
-.rare-burst { animation: quake 0.4s steps(8); }
+/* The light stays still. If it shook too, its stripes would flash dangerously fast. */
+.rare-burst .battle-side { animation: quake 0.4s steps(8); }
 .rare-banner {
     position: absolute;
     inset: auto 0 14%;
@@ -236,7 +237,7 @@ small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums;
 .ankimon-sprites-hidden .rare-banner { font-size: clamp(1.5rem, 5vw, 1.9rem); }
 @keyframes rise { from { translate: 0 34px; scale: 0.5; opacity: 0; } 30% { opacity: 1; } 80% { translate: 0 0; scale: 1; } 86%, 94% { translate: -4px 0; } 90%, 98% { translate: 4px 0; } }
 @keyframes reveal { from { scale: 1.5; filter: brightness(3); } }
-@keyframes quake { 0%, 100% { transform: none; } 20%, 60% { transform: translate(-6px, 4px); } 40%, 80% { transform: translate(6px, -4px); } }
+@keyframes quake { 0%, 100% { transform: none; } 25% { transform: translate(-10px, 6px); } 60% { transform: translate(5px, -3px); } }
 @keyframes unroll { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes slam { from { font-size: 6rem; } }
 
@@ -452,7 +453,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 @media (max-width: 400px) { #history-table .when { white-space: normal; } }
 
 @media (prefers-reduced-motion: reduce) {
-    .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img, .rare-burst #replay-enemy-sprite { animation: none; transition: none; }
+    .battle-scene, .rare-banner, .battle-scene .sprite-stage, .battle-scene img, .rare-burst .battle-side, .rare-burst #replay-enemy-sprite { animation: none; transition: none; }
     .attack-dash .sprite-stage { transform: none; }
     .catch-flash { display: none; }
     .pokeball-icon * { animation: none; }

@@ -10,7 +10,8 @@ const RareEntrance = (() => {
     const CHARGE = 1000;   // Milliseconds of gathering light, then of celebration
     const PARTY = 1700;
     // Safety: light and dark may pass a point at most 3 times a second, or the rays
-    // could trigger a seizure. Keep RAYS times the turns a second well under that.
+    // could trigger a seizure. Keep RAYS times the turns a second well under that,
+    // because the burst, its ring and the sparks count too.
     const RAYS = 13;
     const NIGHT = [8, 11, 18];
     // Dark, middle and bright light for each tier. The scene goes dark in both themes.
@@ -85,11 +86,11 @@ const RareEntrance = (() => {
         const gather = Math.min(time / CHARGE, 1);
         const settled = Math.min(Math.max(burst - PARTY + 500, 0) / 500, 1);
         // One bright instant at the burst, then full light that settles into the glow.
-        const strength = burst < 0 ? 0.12 + gather * gather * 0.75
+        const strength = burst < 0 ? 0.12 + gather * 0.55
             : 1.15 + Math.max(1 - burst / 170, 0) * 1.7 - settled * 0.82;
         // The dark falls and lifts in steps, by leaving out more and more pixels.
         const night = burst < 0 ? Math.min(time / 260, 1) : 1 - settled;
-        const spin = time * 0.00014;
+        const spin = time * 0.000085;
         const wave = burst * 0.16;
         // On a light page the glow that stays is pale, or it would look like dirt.
         const pale = settled === 1 && document.documentElement.dataset.theme === 'light';
@@ -99,7 +100,7 @@ const RareEntrance = (() => {
             const x = i % w;
             const grain = DITHER[((i / w | 0) % 4) * 4 + x % 4];
             // Rays turn. Jewels send out bands of pink and ice in the shape of a diamond.
-            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -640 : 760) + 100 : 0;
+            const band = jewels ? facet[i] / 11 - time / (burst < 0 ? -1200 : 1200) + 100 : 0;
             const ray = jewels ? band % 1 < 0.55 : (turn[i] * RAYS + spin * RAYS) % 1 < 0.5;
             const hues = jewels && !pale && Math.floor(band) % 2 ? ICE : tones;
             const fade = Math.max(1 - far[i] / (reach * (burst < 0 ? 0.35 + gather * 0.65 : 1)), 0);
@@ -114,12 +115,12 @@ const RareEntrance = (() => {
             let away;
             let drop = 0;
             if (burst < 0) {
-                const trip = (time / 620 + late) % 1;
-                if (trip > gather + 0.25) continue;
+                const trip = time / CHARGE + late * 0.6 - 0.4;
+                if (trip < 0 || trip > 1) continue;
                 away = (1 - trip) * 46 * speed + 5;
             } else {
                 const life = burst / (900 + late * 700);
-                if (life > 1 || (life > 0.7 && Math.floor(burst / 70) % 2)) continue;
+                if (life > 1) continue;
                 away = 8 + (1 - (1 - life) ** 2) * 78 * speed;
                 drop = life * life * 26;
             }
