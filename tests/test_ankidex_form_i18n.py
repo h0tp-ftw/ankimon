@@ -96,11 +96,11 @@ dex.wyrdeer.name = 'Cerbyllin';
 const rendered = [];
 const document = {
   getElementById: () => ({appendChild: el => rendered.push(el.innerHTML)}),
-  createElement: () => ({querySelector: () => ({})}),
+  createElement: () => ({dataset: {}}),
 };
-const getVisibilityState = () => 2, getDisplayId = p => p.actual_id;
-const formatLoreName = name => name, getSpritePath = () => '';
-eval(js.slice(js.indexOf('function renderEvolution('), js.indexOf('function toggleDrawer(')));
+const STATUS = ['unseen', 'seen', 'caught'], getVisibilityState = () => 2;
+const nameHtml = p => p.name, pictureHtml = () => '', escapeHtml = text => text;
+eval(js.slice(js.indexOf('function renderEvolution('), js.indexOf('function miniTileHtml(')));
 renderEvolution(dex.stantler);
 assert.equal(rendered.length, 2);
 assert.ok(rendered[1].includes('Cerbyllin'));

@@ -649,6 +649,70 @@ def _check_mobile_companion_names(window, db):
     }, labels
 
 
+def _check_ankidex(window, settings):
+    """The Ankidex lists, explains and maps Pokémon, and keeps its view choices."""
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_ANKIDEX, SCREEN_ITEMS
+
+    window.load_screen(SCREEN_ANKIDEX)
+    assert _wait_until(lambda: SCREEN_ANKIDEX in window.ready_screens)
+    page = window.webview_ankidex.page()
+
+    def run(script):
+        return _run_javascript(page, script)
+
+    assert _wait_until(
+        lambda: run("document.querySelectorAll('.dex-tile').length > 1000")
+    )
+    details = run(
+        """
+        document.querySelector('.dex-tile[data-id="3"]').click();
+        document.querySelector('[data-tab="catch"]').click();
+        ({
+            number: document.getElementById('det-id').textContent,
+            needs: document.querySelector('#requirement-list [data-id]').dataset.id,
+            dialogue: document.getElementById('dialogue-text').textContent,
+        })
+        """
+    )
+    assert details["number"] == "#0003" and details["needs"] == "2", details
+    assert details["dialogue"], details
+
+    # The map lights up the whole chain of the chosen Pokémon.
+    lines = run(
+        """
+        document.querySelector('[data-dex="discovery"]').click();
+        document.querySelector('.discovery-node[data-id="249"]').click();
+        [...new Set(Array.from(document.querySelectorAll('.discovery-line.line-active'), line => line.dataset.from).join(' ').split(' '))].sort()
+        """
+    )
+    assert lines == ["144", "145", "146"], lines
+
+    # A rare sighting awards its secret badges once, and nothing else can be earned.
+    def record(kind):
+        run(
+            f"window.newBadges = null; dexBridge.recordSighting('{kind}', n => {{ window.newBadges = n; }}); 1"
+        )
+        assert _wait_until(lambda: run("window.newBadges") is not None), kind
+        return run("window.newBadges")
+
+    assert [record(kind) for kind in ("mew", "hooh", "hooh", "ditto", "1")] == [
+        1,
+        1,
+        0,
+        1,
+        0,
+    ]
+
+    run(
+        """
+        document.querySelector('[data-dex="national"]').click();
+        document.querySelector('[data-view="list"]').click();
+        """
+    )
+    window.load_screen(SCREEN_ITEMS)
+    assert _wait_until(lambda: settings.get("ankidex.viewMode") == "list")
+
+
 def _check_menu_navigation(window):
     """Menu actions should reveal their target even when the shell is already open."""
     from Ankimon import menu_buttons
@@ -889,6 +953,7 @@ def main() -> int:
     _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
+    _check_ankidex(window, session.services.settings)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "

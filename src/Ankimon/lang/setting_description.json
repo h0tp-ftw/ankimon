@@ -30,6 +30,7 @@
     "controls.key_for_opening_closing_ankimon": "Enter the full shortcut, like Ctrl+Shift+P (⇧⌘P on Mac). Restart Anki to apply.",
     "controls.allow_to_choose_moves": "Click a move or press 1–4.\nHalves Pokémon and Trainer XP. Smart Battle won’t halve it again.",
     "gui.animate_time": "Animate Pokémon when they take damage.",
+    "gui.ankidex_type_colors": "Color the links on the Discovery Map by Pokémon type.\nWhen off, they are all blue.",
     "gui.gif_in_collection": "Use GIFs in the PC Box, reviews and other windows.",
     "gui.show_sprites_across_ankimon": "Turn off to hide sprites, GIFs and HP/XP bars.\nThe Ankimon battle window keeps them.",
     "gui.web_theme": "Use dark or light mode for Items, Ankidex, Settings and the other menu screens.",

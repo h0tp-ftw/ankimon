@@ -66,6 +66,36 @@ the two `title-bar-*.colors` files that KDE reads.
 `python -m harness.checks.probe_real_web_theme` switches the theme on every
 screen in a real browser and checks the title bar.
 
+## Ankidex
+
+The Ankidex uses the same frame as Settings: dexes on the left, tabs above the
+list, and a dialogue box below. `ankidex.css` holds layout only.
+
+- The dialogue box shows the entry and the sprite of the Pokémon under the
+  pointer. For one the player hasn't caught, it shows a silhouette and says what
+  to do next. Rotom explains the controls, because it lives in the Pokédex.
+- The ball on a progress bar marks how far it has come. It changes in 14 even
+  steps, from a Poké Ball to the Master Ball when the player has caught them all.
+  `BALLS` in `ankidex.js` has the order.
+- Lists have no scroll bar. A cut-off row shows that there are more.
+- A caught Pokémon is in full color and the others are silhouettes, so nothing
+  else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
+  its shiny sprite and a white star.
+- Slowly shifting pixels stand in for a name or number that the player hasn't earned.
+  Their length doesn't hint at the real word.
+- The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
+  same order.
+- The **Catch** tab replaces the Chain Briefing. It opens first on the Discovery
+  Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
+- Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
+  odds and the animations are in `sightings.js`. None play while sprites are hidden.
+- On the map, a link is dashed until the player catches the Pokémon it comes
+  from. Then sparks run along it in the color of that Pokémon's type. Sparks that
+  meet file in one behind the other and go on as one, with a stripe for each. It
+  splits where links do, and grows with every Pokémon on its way. Turning off
+  **Color Map Links by Type** in Settings makes the links blue.
+- Sprites are shown at full size or twice that, so their pixels stay square.
+
 ## Reviewer controls
 
 See the [player guide](reviewer-battle-actions.md) for the default keys and
@@ -112,4 +142,5 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
+| Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
 | Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

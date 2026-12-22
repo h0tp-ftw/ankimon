@@ -159,11 +159,13 @@ def _prefs(settings):
             "sortMode": "id-asc",
             "spriteMode": "static",
             "countMissedMoveUses": False,
+            "typeColors": True,
         }
     return {
         "countMissedMoveUses": bool(
             settings.get("evolution.count_missed_move_uses", False)
         ),
+        "typeColors": bool(settings.get("gui.ankidex_type_colors", True)),
         "viewMode": settings.get(
             "ankidex.viewMode", settings.get("pokedex_v2.viewMode", "grid")
         ),
