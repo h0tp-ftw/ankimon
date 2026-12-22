@@ -682,7 +682,7 @@ def _check_menu_navigation(window):
     )
 
     game = menu_buttons.game_menu
-    active = "document.querySelector('.px-tab[aria-current=\"true\"]')?.dataset.filter"
+    active = "document.querySelector('#views button[aria-current=\"true\"]')?.dataset.filter"
     visit(game, "Item Shop", "items", active + " === 'in_shop'")
     page = window.stack.currentWidget().page()
     # Open the confirmation without buying a reroll, even on a new trainer's budget.

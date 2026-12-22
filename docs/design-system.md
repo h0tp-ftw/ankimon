@@ -108,13 +108,13 @@ the example page to compare them.
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field, long dropdown or search box | `aria-invalid="true"` turns it red |
-| `px-button` | Button | Add `primary` to the one main action |
+| `px-button` | Button | Add `primary` to the one main action. For two or three views side by side, mark the open one with `aria-current="true"` |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Add `current` to the selected one |
-| `px-cursor` | The gold cursor in a tile | Put it on the tile's name, 10px or more from the picture |
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
+| `px-scroll` | Pixel scroll bar | Put it on the part that scrolls. It takes 12px on the right |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |

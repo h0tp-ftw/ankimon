@@ -199,7 +199,7 @@ def _run(directory):
         assert (cash(), owned("thunder-stone")) == (10000 - price, 2)
 
         # Keyboard: Enter on a tile goes to Buy, and Enter there buys one.
-        js("document.querySelector('.px-tab').focus()")
+        js("document.querySelector('#views button').focus()")
         press(Qt.Key.Key_Down)
         assert js("document.activeElement.matches('.item-tile')")
         js(f"document.querySelector({json.dumps(tile('swordsdance'))}).focus()")
@@ -291,7 +291,7 @@ def _run(directory):
         assert cash() == 700
 
         # Nobody can use the stone: say so, and keep it.
-        click('.px-tab[data-filter="owned"]')
+        click('#views button[data-filter="owned"]')
         click(tile("dawn-stone"))
         click("#use-btn")
         wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")
@@ -363,7 +363,7 @@ def _run(directory):
         db.set_user_data("todays_shop", stock)
         window.handle_set_skip_reroll_confirm(False)
         window.update_ui_data()
-        click('.px-tab[data-filter="in_shop"]')
+        click('#views button[data-filter="in_shop"]')
 
         def inside(selector):
             return js(
@@ -386,7 +386,7 @@ def _run(directory):
 
                 # The same item stays in view when the other tab lists it further down.
                 click(tile("thunder-stone"))
-                click('.px-tab[data-filter="owned"]')
+                click('#views button[data-filter="owned"]')
                 assert text("#det-name") == "Thunder Stone"
                 assert js(LAYOUT)["current"], (width, height, show)
                 press(Qt.Key.Key_Down)  # From the tab to the tile, then to its action
@@ -402,7 +402,7 @@ def _run(directory):
                 press(Qt.Key.Key_Return)
                 assert closed() and owned("thunder-stone") == 3
 
-                click('.px-tab[data-filter="in_shop"]')
+                click('#views button[data-filter="in_shop"]')
                 click("#reroll-btn")
                 assert inside("#confirm-ok") and inside("#confirm-cancel"), (width, height)
                 press(Qt.Key.Key_Left)

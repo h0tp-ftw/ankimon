@@ -135,7 +135,7 @@
         $('reroll-btn').disabled = cash < rerollCost;
         $('reroll-cost').textContent = cash < rerollCost ? money(rerollCost - cash) + ' short' : money(rerollCost);
 
-        for (const tab of document.querySelectorAll('.px-tab')) {
+        for (const tab of document.querySelectorAll('#views button')) {
             tab.setAttribute('aria-current', String(tab.dataset.filter === state.view));
         }
         for (const jump of document.querySelectorAll('.px-nav')) {
@@ -223,7 +223,7 @@
         const image = element('img');
         image.alt = '';
         image.decoding = 'sync';
-        tile.append(image, element('span', 'tile-name px-cursor'), element('span', 'tile-figure'), element('span', 'tile-note'));
+        tile.append(image, element('span', 'tile-name'), element('span', 'tile-figure'), element('span', 'tile-note'));
         return tile;
     }
 
@@ -544,7 +544,7 @@
 
     const currentTile = () => document.querySelector('#items-grid .item-tile.current');
     const focusTile = () => focusOn(document.querySelector('#items-grid .item-tile[tabindex="0"]'));
-    const focusTab = () => focusOn(document.querySelector('.px-tab[aria-current="true"]'));
+    const focusTab = () => focusOn(document.querySelector('#views button[aria-current="true"]'));
     const focusCategory = () => focusOn(document.querySelector('.px-nav[aria-current="true"]'));
     const actionButtons = () => Array.from(document.querySelectorAll('#det-actions button:enabled:not(.hidden)'));
     const focusMainAction = () => focusOn(actionButtons().find((button) => button.matches('.primary')));
@@ -591,7 +591,7 @@
         if (target.id === 'reroll-btn') {
             return key === 'ArrowUp' ? focusCategory() : key === 'ArrowRight' && focusTile();
         }
-        if (target.matches('.px-tab')) {
+        if (target.matches('#views button')) {
             if (vertical) return step > 0 && focusTile();
             const tab = step > 0 ? target.nextElementSibling : target.previousElementSibling;
             if (!tab) return step < 0 && focusCategory();
@@ -661,7 +661,7 @@
     }
 
     function bindUI() {
-        for (const tab of document.querySelectorAll('.px-tab')) {
+        for (const tab of document.querySelectorAll('#views button')) {
             tab.addEventListener('click', () => {
                 setView(tab.dataset.filter);
                 render();

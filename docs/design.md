@@ -43,7 +43,8 @@ In **Training → XP and rewards**, compare
 
 ![Today's shop with an item selected](screenshots/items/shop.png)
 
-Today's shop and the bag are two tabs over the same categories, search and tiles.
+Two buttons switch between today's shop and the bag. Both use the same categories,
+search and tiles.
 
 - The panel on the right shows the selected item and its actions, as in the
   Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
@@ -57,7 +58,6 @@ Today's shop and the bag are two tabs over the same categories, search and tiles
   arrow shows that it leads back.
 - Descriptions use the newest game's text. The oldest writes names in capitals,
   such as POKéMON. In English, a healing item says only what it restores here.
-- The lists scroll without a bar.
 - An action never moves the selection to another item, and Enter on a tile only
   goes to the main action. Pressing it again after the last purchase you can
   afford doesn't use the item. Holding Enter acts once.

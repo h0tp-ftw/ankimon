@@ -106,11 +106,11 @@
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
-        <p style="margin: 14px 0">The cursor beside a name marks the selected one.</p>
+        <p style="margin: 14px 0">The selected one keeps its fill.</p>
         <div class="tiles" id="pick">
-            <button class="px-tile current" style="padding-left: 18px"><span class="px-cursor">Fire Stone</span></button>
-            <button class="px-tile" style="padding-left: 18px"><span class="px-cursor">Moon Stone</span></button>
-            <button class="px-tile" style="padding-left: 18px"><span class="px-cursor">Leaf Stone</span></button>
+            <button class="px-tile current">Fire Stone</button>
+            <button class="px-tile">Moon Stone</button>
+            <button class="px-tile">Leaf Stone</button>
         </div>
     </section>
 
@@ -127,6 +127,10 @@
                 <button class="px-tab">Layout</button>
                 <button class="px-tab">Messages</button>
             </nav>
+            <nav class="line" aria-label="Example views" style="gap: 8px">
+                <button class="px-button" aria-current="true">In Shop Today</button>
+                <button class="px-button">In Your Bag</button>
+            </nav>
         </div>
     </section>
 
@@ -137,6 +141,11 @@
             <div class="px-key used">5<small>Flee</small></div>
             <div class="px-key taken">4<small>Easy</small></div>
         </div>
+    </section>
+
+    <section>
+        <h2>Scroll bar</h2>
+        <div class="px-scroll" id="scroll" style="height: 132px; max-width: 320px; overflow-y: auto"></div>
     </section>
 
     <section>
@@ -158,6 +167,8 @@
     const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
+    document.getElementById('scroll').innerHTML = ['Potion', 'Super Potion', 'Hyper Potion', 'Max Potion', 'Full Restore', 'Revive', 'Max Revive', 'Fresh Water'].map(name =>
+        `<button class="px-tile" style="display: block; width: calc(100% - 12px); padding: 7px 8px; text-align: left">${name}</button>`).join('');
     const flip = toggle => {
         const on = toggle.getAttribute('aria-checked') !== 'true';
         toggle.setAttribute('aria-checked', on);

@@ -183,7 +183,7 @@ def _run(directory, fixtures):
     def open_picker(item):
         """Select an owned item and open its populated evolution picker."""
         # Bag view includes the Oval Stone, which need not be in today's stock.
-        click('.px-tab[data-filter="owned"]')
+        click('#views button[data-filter="owned"]')
         assert _wait_until(
             lambda: js(
                 f"Boolean(document.querySelector('[data-item-name=\"{item}\"]'))"
@@ -345,7 +345,7 @@ def _run(directory, fixtures):
     for item in (*unavailable, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
         assert db.add_item(item, 1)
     window.update_ui_data()
-    click('.px-tab[data-filter="owned"]')
+    click('#views button[data-filter="owned"]')
     target_id = records[0][0]["individual_id"]
     for item in unavailable:
         selector = f'[data-item-name="{item}"]'

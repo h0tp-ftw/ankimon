@@ -171,6 +171,8 @@
 }
 .px-button.primary:hover { background: var(--accent-blue-hover, #7ab8ff); }
 .px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
+/* Two or three views side by side. The open one looks like the open section. */
+.px-button[aria-current="true"] { --line: var(--selection-line); background: var(--nav-current, #14283f); font-weight: 600; color: var(--value); }
 .px-button:disabled {
     cursor: default;
     background: var(--disabled, #131922);
@@ -295,7 +297,7 @@
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-nav:focus-visible::before, .px-tile:is(.current, :focus-visible) .px-cursor::before {
+.current .px-name::before, .px-nav:focus-visible::before {
     content: "";
     position: absolute;
     left: -20px;
@@ -331,7 +333,6 @@
 }
 .px-nav:focus-visible { outline: none; color: var(--text-active, white); }
 .px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
-.px-tile .px-cursor.px-cursor::before { left: -10px; top: calc(0.65em - 5px); width: 7px; height: 11px; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }
@@ -341,17 +342,25 @@
 /* Tile: one item in a small list or grid. Only tiles get a filled highlight.
    Add `current` to the selected one. */
 .px-tile:is(:hover, :focus-visible, .current) { background: var(--selection); }
-.px-tile:focus-visible { outline: none; }
-.px-tile:focus-visible:not(:has(.px-cursor)) { box-shadow: inset 0 0 0 2px var(--cursor); }
-/* A tile with a name can show the pixel cursor beside it instead of a frame. The
-   cursor leaves the selected tile while the keyboard is in the navigation or a field. */
-.px-cursor { position: relative; }
-.pixel-ui:has(.px-nav:focus-visible, .px-tab:focus-visible, .px-field:focus-within) .px-tile.current:not(:focus-visible) .px-cursor::before { display: none; }
+.px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+.px-tile.current:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-blue); }  /* Only for the keyboard */
 
 /* Keycap. `used` has something on it, `taken` can't be changed. */
 .px-key { background: var(--key, #1a2431); box-shadow: inset 0 0 0 2px var(--key-line, #33445a), inset 0 -7px var(--key-shade, #111a25); }
 .px-key.used { background: var(--key-used, #1a3554); box-shadow: inset 0 0 0 2px var(--key-used-line, #3f78b5), inset 0 -7px var(--key-used-shade, #11263d); }
 .px-key.taken { background: var(--disabled, #11171f); box-shadow: inset 0 0 0 2px var(--line-soft, #232e3b); }
+
+/* Scroll bar: put it on anything that scrolls. The bar is 12px wide. The class is
+   doubled to win over `scrollbar-width`, which turns this bar off. */
+.px-scroll.px-scroll { scrollbar-width: auto; }
+.px-scroll::-webkit-scrollbar { width: 12px; }
+.px-scroll::-webkit-scrollbar-track { background: linear-gradient(var(--line-soft, #26303b) 0 0) center/2px 100% no-repeat; }
+.px-scroll::-webkit-scrollbar-thumb {
+    --bar: linear-gradient(var(--line-hover) 0 0) no-repeat center;
+    min-height: 40px;
+    background: var(--bar) / 4px 100%, var(--bar) / 8px calc(100% - 4px);  /* Stepped ends */
+}
+.px-scroll::-webkit-scrollbar-thumb:hover { --bar: linear-gradient(var(--accent-blue) 0 0) no-repeat center; }
 
 /* Dialogue box: an icon, one sentence and an optional detail */
 .px-dialogue {
