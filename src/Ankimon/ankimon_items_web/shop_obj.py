@@ -304,6 +304,17 @@ class TeamBridge(QObject):
         )
 
 
+class DexBridge(QObject):
+    """The one thing the Ankidex may change: the badges for its rare sightings."""
+
+    @pyqtSlot(str, result=int)
+    def recordSighting(self, kind):
+        """Award the badges of a sighting and return how many are new."""
+        from ..functions.badges_functions import SIGHTING_BADGES, earn_secret_badge
+
+        return sum(earn_secret_badge(badge) for badge in SIGHTING_BADGES.get(kind, ()))
+
+
 class SettingsBridge(QObject):
     """Settings-screen actions — only meaningful when Settings is loaded."""
 
@@ -339,20 +350,10 @@ class SettingsBridge(QObject):
         """Award the hidden arrow-key badge. True only when it is new."""
         from ..functions.badges_functions import (
             SETTINGS_TOUR_BADGE,
-            check_for_badge,
-            receive_badge,
+            earn_secret_badge,
         )
 
-        achievements = services.achievements
-        if services.db is None or achievements is None:
-            return False
-        if check_for_badge(achievements, SETTINGS_TOUR_BADGE):
-            return False
-        receive_badge(SETTINGS_TOUR_BADGE, achievements)
-        earned = bool(check_for_badge(achievements, SETTINGS_TOUR_BADGE))
-        if earned:
-            events.emit("badge", badge=SETTINGS_TOUR_BADGE)
-        return earned
+        return earn_secret_badge(SETTINGS_TOUR_BADGE)
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -2056,6 +2057,7 @@ class AnkimonItemsWeb(QDialog):
 
         self.bridge = ItemsBridge(self)
         self.nav = NavBridge(self)
+        self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
         self.team_bridge = TeamBridge(self)
@@ -2068,6 +2070,7 @@ class AnkimonItemsWeb(QDialog):
         bridges_by_name = {
             "bridge": self.bridge,
             "nav": self.nav,
+            "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
             "team": self.team_bridge,

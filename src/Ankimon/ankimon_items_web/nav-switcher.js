@@ -104,10 +104,12 @@
     // For pages that have NO QWebChannel of their own (e.g. Ankidex): build the
     // single channel here and wire from it. Pages that create their own channel
     // must NOT call this — they call wireNavSwitcher(nav) from their callback.
-    window.initNavSwitcher = function () {
+    // `onReady` gets the page's own bridges.
+    window.initNavSwitcher = function (onReady) {
         if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
         new QWebChannel(qt.webChannelTransport, function (channel) {
             window.wireNavSwitcher(channel.objects && channel.objects.nav);
+            if (onReady) onReady(channel.objects || {});
         });
     };
 })();

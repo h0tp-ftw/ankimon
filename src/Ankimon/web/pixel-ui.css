@@ -43,6 +43,15 @@
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
+    /* Pokémon types, for px-type and the links on the Discovery Map. Both themes
+       share them. */
+    --type-normal: #a8a77a; --type-fire: #ee8130; --type-water: #6390f0;
+    --type-electric: #f7d02c; --type-grass: #7ac74c; --type-ice: #96d9d6;
+    --type-fighting: #c22e28; --type-poison: #a33ea1; --type-ground: #e2bf65;
+    --type-flying: #a98ff3; --type-psychic: #f95587; --type-bug: #a6b91a;
+    --type-rock: #b6a136; --type-ghost: #735797; --type-dragon: #6f35fc;
+    --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
+
     /* Pictures. Both snap to whole pixels. */
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
@@ -85,6 +94,7 @@
     --line-soft: #ccd5de;
 
     /* Parts */
+    --silhouette: 0;          /* 1 on dark: silhouettes are white there and black here */
     --disabled: #e3e8ed;
     --switch-off: #6b7787;
     --stepper-hover: #d5e3f3;
@@ -132,7 +142,7 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-field, .px-button, .px-badge, .px-tile, .px-nav, .px-key,
+.px-notch, .px-field, .px-button, .px-badge, .px-type, .px-tile, .px-nav, .px-key,
 .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
@@ -164,6 +174,9 @@
 
 .px-button { min-height: 38px; padding: 8px 12px; font-size: 0.88rem; font-weight: 550; color: var(--text-main); }
 .px-button:hover { color: var(--text-active, white); }
+/* One of a few views or filters, side by side. The frame shows that it's a choice. */
+.px-button[aria-current="true"] { --line: var(--selection-line); background: var(--selection); font-weight: 600; color: var(--value); }
+.px-button[aria-current="true"]:focus-visible { --line: var(--cursor); }
 .px-button.primary {
     background: var(--accent-blue);
     color: var(--on-accent, #081422);
@@ -178,6 +191,46 @@
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
 
+/* Dropdown: a px-select button and a px-menu inside a px-box. A `select` would
+   open the system's own list, which doesn't look like the game. The cursor
+   follows the focus, so focus the choice under the mouse. */
+.px-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 13px 7px 11px;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--text-bright);
+}
+.px-select::after {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: -4px;
+    border: solid var(--text-muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.px-select[aria-expanded="true"]::after { margin-top: 4px; transform: rotate(225deg); }
+.px-menu button {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 14px 6px 24px;
+    font-size: 0.94rem;
+    font-weight: 500;
+    line-height: 22px;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--text-main);
+}
+.px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
+.px-menu button:focus { outline: none; color: var(--text-active, white); }
+
 /* Badge: a short cost such as "Half XP" beside a name */
 .px-badge {
     --step: 3px;
@@ -189,6 +242,29 @@
     color: #2b1c04;
     background: var(--badge);
     box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
+}
+
+/* Pokémon type. Set --type to one of the type colors. Dark types need `light`
+   so that the word stays readable. The same in both themes. */
+.px-type {
+    display: inline-block;
+    padding: 2px 9px 3px;
+    font-size: 0.8rem;
+    font-weight: 650;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: #0c1118;
+    background: var(--type);
+    box-shadow: inset 0 -2px rgba(0, 0, 0, 0.28);
+}
+.px-type.light { color: #fff; }
+
+/* Meter: how much of something is done. Set --level to the percentage. It says
+   nothing by itself, so always put the number beside it. */
+.px-meter {
+    display: block;
+    height: 6px;
+    background: linear-gradient(to right, var(--accent-blue) var(--level, 0%), var(--line-soft, #26303b) 0);
 }
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
@@ -295,7 +371,7 @@
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. */
-.current .px-name::before, .px-nav:focus-visible::before {
+.current .px-name::before, .px-nav:focus-visible::before, .px-menu button:focus::before {
     content: "";
     position: absolute;
     left: -20px;
@@ -331,6 +407,7 @@
 }
 .px-nav:focus-visible { outline: none; color: var(--text-active, white); }
 .px-nav:focus-visible::before { left: 4px; width: 7px; height: 11px; }
+.px-menu button:focus::before { left: 6px; top: 10px; }
 
 .px-tab { padding: 5px 0 14px; font-size: 0.94rem; font-weight: 500; line-height: 20px; white-space: nowrap; color: var(--text-muted); }
 .px-tab:hover { color: var(--text-bright); }

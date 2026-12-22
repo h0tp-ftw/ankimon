@@ -4,472 +4,234 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ankidex</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Inline dark bg + skeleton placeholders so the user sees structure
-         while the external CSS + initial dex data load. The first render
-         in ankidex.js does pokemon-grid.innerHTML='' which clears them. -->
-    <style>
-        html { background: var(--bg-dark, #0d1117); }
-        .skeleton-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-            gap: 14px;
-        }
-        .skeleton {
-            background: var(--bg-card, #161b22);
-            border: 1px solid var(--border-main, #30363d);
-            border-radius: 14px;
-            height: 160px;
-            animation: skeleton-pulse 1.5s ease-in-out infinite;
-        }
-        @keyframes skeleton-pulse {
-            0%, 100% { opacity: 0.35; }
-            50%      { opacity: 0.6; }
-        }
-    </style>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="ankidex.css?v=20261222">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222">
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.3">
+    <link rel="stylesheet" href="ankidex.css?v=20261223.5">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222.3">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body class="dark-mode">
+<body class="pixel-ui">
+    <!-- Drawn here, not loaded as pictures, so they stay when sprites are hidden. -->
+    <svg class="hidden" aria-hidden="true">
+        <symbol id="icon-ball" viewBox="0 0 13 13"><path d="M4 0h5v1h-5zM2 1h9v1h-9zM1 2h11v1h-11zM1 3h11v1h-11zM0 4h4v1h-4zM9 4h4v1h-4zM0 5h4v1h-4zM5 5h3v1h-3zM9 5h4v1h-4zM5 6h3v1h-3zM0 7h4v1h-4zM5 7h3v1h-3zM9 7h4v1h-4zM0 8h2v1h-2zM11 8h2v1h-2zM1 9h2v1h-2zM10 9h2v1h-2zM1 10h3v1h-3zM9 10h3v1h-3zM2 11h9v1h-9zM4 12h5v1h-5z"/></symbol>
+        <symbol id="icon-star" viewBox="0 0 13 13"><path d="M6 0h1v1h-1zM6 1h1v1h-1zM5 2h3v1h-3zM5 3h3v1h-3zM4 4h5v1h-5zM2 5h9v1h-9zM0 6h13v1h-13zM2 7h9v1h-9zM4 8h5v1h-5zM5 9h3v1h-3zM5 10h3v1h-3zM6 11h1v1h-1zM6 12h1v1h-1z"/></symbol>
+        <symbol id="icon-lock" viewBox="0 0 13 13"><path d="M4 0h5v1h-5zM3 1h7v1h-7zM3 2h2v1h-2zM8 2h2v1h-2zM3 3h2v1h-2zM8 3h2v1h-2zM3 4h2v1h-2zM8 4h2v1h-2zM1 5h11v1h-11zM1 6h11v1h-11zM1 7h4v1h-4zM8 7h4v1h-4zM1 8h5v1h-5zM7 8h5v1h-5zM1 9h5v1h-5zM7 9h5v1h-5zM1 10h11v1h-11zM1 11h11v1h-11z"/></symbol>
+        <symbol id="icon-fossil" viewBox="0 0 13 13"><path d="M3 0h5v1h-5zM2 1h8v1h-8zM1 2h3v1h-3zM8 2h3v1h-3zM0 3h2v1h-2zM4 3h4v1h-4zM10 3h2v1h-2zM0 4h2v1h-2zM3 4h6v1h-6zM10 4h2v1h-2zM0 5h2v1h-2zM3 5h2v1h-2zM7 5h2v1h-2zM10 5h2v1h-2zM0 6h2v1h-2zM3 6h2v1h-2zM6 6h3v1h-3zM10 6h2v1h-2zM0 7h2v1h-2zM3 7h2v1h-2zM9 7h3v1h-3zM1 8h2v1h-2zM4 8h8v1h-8zM1 9h3v1h-3zM5 9h6v1h-6zM2 10h3v1h-3zM11 10h2v1h-2zM3 11h10v1h-10zM5 12h6v1h-6z"/></symbol>
+        <symbol id="icon-grid" viewBox="0 0 7 7"><path d="M0 0h3v1h-3zM4 0h3v1h-3zM0 1h3v1h-3zM4 1h3v1h-3zM0 2h3v1h-3zM4 2h3v1h-3zM0 4h3v1h-3zM4 4h3v1h-3zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h3v1h-3zM4 6h3v1h-3z"/></symbol>
+        <symbol id="icon-list" viewBox="0 0 7 7"><path d="M0 0h1v1h-1zM2 0h5v1h-5zM0 3h1v1h-1zM2 3h5v1h-5zM0 6h1v1h-1zM2 6h5v1h-5z"/></symbol>
+        <symbol id="icon-play" viewBox="0 0 7 7"><path d="M1 0h2v1h-2zM1 1h4v1h-4zM1 2h5v1h-5zM1 3h6v1h-6zM1 4h5v1h-5zM1 5h4v1h-4zM1 6h2v1h-2z"/></symbol>
+        <symbol id="icon-close" viewBox="0 0 7 7"><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h3v1h-3zM4 1h3v1h-3zM1 2h5v1h-5zM2 3h3v1h-3zM1 4h5v1h-5zM0 5h3v1h-3zM4 5h3v1h-3zM0 6h2v1h-2zM5 6h2v1h-2z"/></symbol>
+    </svg>
+
     <div class="app-container">
-        <!-- Sidebar Navigation -->
-        <aside class="sidebar">
+        <aside class="sidebar" data-zone>
             <div class="sidebar-header">
                 <div id="nav-switcher" class="nav-switcher">
-                    <button id="nav-trigger" class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">
-                        <img src="../user_files/sprites/items/poke-ball.png" class="app-logo">
+                    <button id="nav-trigger" class="nav-trigger px-notch" type="button" aria-haspopup="true" aria-expanded="false">
+                        <img src="../user_files/sprites/items/poke-ball.png" class="app-logo icon-item-sprite" alt="">
                         <h1>ANKIDEX</h1>
-                        <span class="nav-chevron">▾</span>
+                        <span class="nav-chevron" aria-hidden="true"></span>
                     </button>
-                    <div id="nav-menu" class="nav-menu hidden" role="menu">
-                        <button class="nav-menu-item" role="menuitem" data-screen="items">
+                    <div id="nav-menu" class="nav-menu px-box hidden" role="menu">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="items">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Items</span>
                                 <span class="nav-menu-desc">Your inventory and today's Mart</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item active" role="menuitem" data-screen="ankidex">
+                        <button class="nav-menu-item px-notch active" role="menuitem" data-screen="ankidex">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Ankidex</span>
                                 <span class="nav-menu-desc">Browse caught Pokémon</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="team">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="team">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Team</span>
                                 <span class="nav-menu-desc">Your active 6 Pokémon</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="profile">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="profile">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Profile</span>
                                 <span class="nav-menu-desc">Card, badges &amp; avatar</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="settings">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="settings">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Settings</span>
                                 <span class="nav-menu-desc">Configure Ankimon</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="mobile">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="mobile">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text">
                                 <span class="nav-menu-title">Mobile & Web Reviews</span>
                                 <span class="nav-menu-desc">Pending mobile/web battles</span>
                             </div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="update_manager">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="update_manager">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
                         </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="backup_manager">
+                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="backup_manager">
                             <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
                             <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
                         </button>
                     </div>
                 </div>
             </div>
-            
-            <nav class="sidebar-nav">
-                <div class="nav-group">
-                    <label>Mode</label>
-                    <button class="nav-item active" data-mode="collection">
-                         Collection
-                    </button>
-                    <button class="nav-item" data-mode="discovery">
-                         Discovery Map
-                    </button>
-                </div>
 
-                <div class="nav-group">
-                    <label>Scope</label>
-                    <button class="nav-item active" data-scope="national">
-                        <img src="../user_files/sprites/items/poke-ball.png" class="nav-item-icon"> National Dex
-                    </button>
-                    <div id="gen-filters" class="sub-nav">
-                        <!-- Gen items will be injected here -->
-                    </div>
-                </div>
+            <nav id="dex-nav" class="sidebar-nav" aria-label="Generations"></nav>
 
-                <div id="collection-filters">
-                    <div class="nav-group">
-                        <label>Collection</label>
-                        <button class="nav-item active" data-filter="all">All Pokémon</button>
-                        <button class="nav-item" data-filter="caught">Caught</button>
-                        <button class="nav-item" data-filter="seen">Seen</button>
-                        <button class="nav-item" data-filter="uncaught">Unseen</button>
-                        <button class="nav-item" data-filter="shiny">Shiny Owned</button>
-                    </div>
-
-                    <div class="nav-group">
-                        <label>Types</label>
-                        <div id="type-filters" class="type-grid">
-                            <!-- Type icons will be injected here -->
-                        </div>
-                    </div>
+            <div class="registry">
+                <div class="registry-line">
+                    <span id="progress-label">Total Progress</span>
+                    <b id="progress-percent">0%</b>
                 </div>
-            </nav>
-
-            <div class="sidebar-footer">
-                <div class="progress-card">
-                    <div class="progress-info">
-                        <span>Registry Progress</span>
-                        <span id="global-progress-percent">0%</span>
-                    </div>
-                    <div class="progress-bar">
-                        <div id="global-progress-fill" class="progress-fill"></div>
-                    </div>
-                    <div class="progress-stats">
-                        <span id="global-progress-count">0 / 0 Caught</span>
-                        <span id="global-seen-count" style="font-size: 0.7rem; color: var(--text-muted); opacity: 0.8;">(0 Seen)</span>
-                    </div>
-                </div>
+                <span id="progress-bar" class="progress"><i class="px-meter"></i><img id="progress-ball" src="data:," alt=""></span>
+                <p id="progress-count"></p>
             </div>
         </aside>
 
-        <!-- Main Content Area -->
         <main class="main-content">
-            <header class="top-bar">
-                <div class="search-container">
-                    <span class="search-icon"></span>
-                    <div class="search-input-wrapper">
-                        <input type="text" id="pokemon-search" placeholder="Search by name or #ID... (Press /)">
-                        <button id="clear-search" class="clear-btn hidden" title="Clear search">×</button>
-                    </div>
+            <header class="top-bar" data-zone>
+                <h2 id="page-title">All Pokémon</h2>
+                <div id="dex-picker" class="picker">
+                    <button id="dex-button" class="px-select" aria-haspopup="listbox" aria-expanded="false" aria-label="Generation"></button>
+                    <div id="dex-menu" class="picker-menu px-box px-menu hidden" role="listbox" aria-label="Generation"></div>
                 </div>
-                
-                <div class="top-actions">
-                    <div class="sort-control">
-                        <label>Sort:</label>
-                        <select id="sort-mode">
-                            <option value="id-asc">Number (Asc)</option>
-                            <option value="id-desc">Number (Desc)</option>
-                            <option value="name-asc">Name (A-Z)</option>
-                            <option value="name-desc">Name (Z-A)</option>
-                            <option value="stat-desc">Base Stat Total</option>
-                        </select>
+                <div class="tools">
+                    <div class="picker collection-only">
+                        <button id="type-button" class="px-button" aria-haspopup="true" aria-expanded="false"
+                                data-help="Show only the types you pick.">
+                            Types<span id="type-swatches"></span>
+                        </button>
+                        <div id="type-menu" class="picker-menu px-box hidden" role="group" aria-label="Types"></div>
                     </div>
-                    
-                    <button id="clear-filters" class="btn btn-secondary" title="Clear all filters">
-                        Clear Filters
-                    </button>
-                    
-                    <div class="view-toggle">
-                        <button class="view-btn active" data-view="grid" title="Grid View">田</button>
-                        <button class="view-btn" data-view="list" title="List View">≡</button>
+                    <div class="picker collection-only" data-help="Choose the order of the Pokémon.">
+                        <button id="sort-button" class="px-field px-select" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort by"></button>
+                        <div id="sort-menu" class="picker-menu px-box px-menu hidden" role="listbox" aria-label="Sort by"></div>
                     </div>
-
-                    <button id="sprite-toggle" class="btn btn-secondary" title="Toggle Static/Animated Sprites">
-                        <span id="sprite-toggle-text">Static</span>
-                    </button>
+                    <div class="view-buttons">
+                        <button class="view-button px-notch collection-only" data-view="grid" aria-label="Grid"
+                                data-help="Show large sprites in a grid."><svg><use href="#icon-grid"/></svg></button>
+                        <button class="view-button px-notch collection-only" data-view="list" aria-label="List"
+                                data-help="Show one Pokémon on each line."><svg><use href="#icon-list"/></svg></button>
+                        <button id="sprite-toggle" class="view-button px-notch" aria-label="Animated sprites" aria-pressed="false"><svg><use href="#icon-play"/></svg></button>
+                    </div>
+                    <div class="search-container px-field collection-only">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                        </svg>
+                        <input id="pokemon-search" type="text" placeholder="Name or number" aria-label="Search by name or number" aria-keyshortcuts="/" autocomplete="off">
+                        <kbd class="px-field" aria-hidden="true">/</kbd>
+                        <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
+                    </div>
                 </div>
             </header>
 
-            <div class="content-scroll">
-                <div id="pokemon-grid" class="pokemon-grid">
-                    <!-- Skeleton placeholders wrapped in a grid (the real
-                         .pokemon-grid is display:block, sub-grids handle
-                         the layout). innerHTML='' on first render clears
-                         the whole wrapper. -->
-                    <div class="skeleton-grid">
-                        <div class="skeleton"></div><div class="skeleton"></div>
-                        <div class="skeleton"></div><div class="skeleton"></div>
-                        <div class="skeleton"></div><div class="skeleton"></div>
-                        <div class="skeleton"></div><div class="skeleton"></div>
-                        <div class="skeleton"></div><div class="skeleton"></div>
-                        <div class="skeleton"></div><div class="skeleton"></div>
+            <div class="workspace">
+                <section class="browser">
+                    <div class="status-bar collection-only" data-zone>
+                        <nav id="status-tabs" class="choices" aria-label="Collection">
+                            <button class="px-button" data-filter="all" data-help="Every Pokémon, caught or not.">All</button>
+                            <button class="px-button" data-filter="caught" data-pokemon="25" data-help="Pokémon you have caught, even if you released them.">Caught</button>
+                            <button class="px-button" data-filter="seen" data-pokemon="25" data-status="seen" data-help="Pokémon you have met but not caught.">Seen</button>
+                            <button class="px-button" data-filter="uncaught" data-pokemon="25" data-status="unseen" data-help="Pokémon you haven't met yet.">Unseen</button>
+                            <button class="px-button" data-filter="shiny" data-help="Pokémon you own as a shiny.">Shiny</button>
+                        </nav>
+                        <button id="clear-filters" class="px-button" aria-label="Clear filters" data-help="Go back to all Pokémon.">Clear<span> filters</span></button>
                     </div>
-                </div>
-
-                <!-- Empty State -->
-                <div id="empty-state" class="empty-state hidden">
-                    <div class="empty-icon"></div>
-                    <h2>No Pokémon found</h2>
-                    <p>Try adjusting your search or filters.</p>
-                    <button onclick="document.getElementById('clear-filters').click()" class="btn btn-primary">Clear all filters</button>
-                </div>
-            </div>
-
-            <!-- Discovery Map View -->
-            <div id="discovery-view" class="discovery-view hidden">
-                <div class="map-progress-overlay">
-                    <div class="map-progress-header">
-                        <span>Map Completion</span>
-                        <span id="map-progress-percent" style="color: var(--accent-blue);">0%</span>
+                    <div id="pokemon-grid" class="content-scroll collection-only" data-zone tabindex="-1"></div>
+                    <div id="empty-state" class="empty-state collection-only hidden" role="status">
+                        <p>No Pokémon match.</p>
+                        <button id="empty-clear" class="px-button">Clear filters</button>
                     </div>
-                    <div class="map-progress-bar">
-                        <div id="map-progress-fill" class="map-progress-fill"></div>
-                    </div>
-                    
-                    <div class="map-progress-header" style="margin-top: 12px;">
-                        <span>Chains Completed</span>
-                        <span id="map-chains-percent" style="color: var(--accent-gold);">0%</span>
-                    </div>
-                    <div class="map-progress-bar" style="height: 4px; background: rgba(var(--tint-rgb, 255, 255, 255), 0.03);">
-                        <div id="map-chains-fill" class="map-progress-fill" style="background: linear-gradient(90deg, var(--accent-gold), #ffd700); box-shadow: 0 0 8px rgba(210, 153, 34, 0.3);"></div>
-                    </div>
-
-                    <div class="map-progress-stats" style="margin-top: 12px;">
-                        <span id="map-caught-count" style="color: var(--accent-blue); opacity: 0.9;">0 / 0 Caught</span>
-                        <span id="map-chains-count" style="color: var(--accent-gold); opacity: 0.9;">0 / 17 Chains</span>
-                    </div>
-                </div>
-
-                <!-- Two-panel layout -->
-                <div class="map-body">
-                    <!-- Canvas Area -->
-                    <div class="map-canvas-area" id="map-canvas-area">
-                        <div id="discovery-map-content" class="discovery-map-content">
-                            <svg id="discovery-svg" class="discovery-svg"></svg>
-                            <div id="discovery-nodes" class="discovery-nodes"></div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-            </div>
-            </main>
-
-            <!-- Detail Panel -->
-            <section class="detail-panel" id="detail-panel">
-            
-            <button id="close-detail" class="close-btn detail-close-global" title="Close Panel">✕</button>
-
-            <!-- Panel Mode Switcher (Discovery Map Only) -->
-            <div id="panel-mode-switcher" class="panel-mode-switcher hidden">
-                <button class="panel-mode-btn" data-panel-mode="details">Details</button>
-                <button class="panel-mode-btn active" data-panel-mode="briefing">Chain Briefing</button>
-            </div>
-
-            <!-- Details Placeholder -->
-            <div id="detail-placeholder" class="detail-placeholder">
-                <div class="placeholder-icon"></div>
-                <h3>Registry Database</h3>
-                <p>Select a Pokémon from the field log to access its detailed research dossier.</p>
-            </div>
-
-            <!-- Briefing Placeholder -->
-            <div id="briefing-placeholder" class="detail-placeholder hidden">
-                <div class="placeholder-icon" style="background-image: none; display: flex; align-items: center; justify-content: center; font-size: 2rem;">🎯</div>
-                <h3>Target Inspector</h3>
-                <p>Select a Pokémon in the Discovery Map to inspect its chain and requirements.</p>
-            </div>
-            
-            <!-- Detail View -->
-            <div id="detail-content" class="detail-content hidden">
-                <div class="detail-header-fixed">
-                    <!-- Close button moved -->
-                </div>
-
-                <div class="detail-body">
-                    <!-- Hero Section (Now Scrollable) -->
-                    <div class="detail-hero-scroll">
-                        <div id="det-glow" class="detail-glow"></div>
-                        <span id="det-id" class="det-id-badge">#0000</span>
-                        <h2 id="det-name" class="det-name-main">Pokémon Name</h2>
-                        
-                        <div class="det-status-row">
-                            <div id="det-types" class="detail-types"></div>
-                        </div>
-
-                        <div class="detail-sprite">
-                            <img id="det-sprite" src="" alt="">
+                    <div id="map-canvas-area" class="map-only" data-zone>
+                        <div id="discovery-map-content">
+                            <svg id="discovery-svg" aria-hidden="true"></svg>
+                            <div id="discovery-nodes"></div>
                         </div>
                     </div>
+                </section>
 
-                    <!-- Description Section -->
-                    <div class="det-section">
-                        <div class="det-section-label">Ankidex Entry</div>
-                        <div id="det-description-container" class="lore-section">
-                            <p id="det-description" class="dex-entry-text"></p>
+                <section id="detail-panel" class="detail-panel" aria-label="Pokémon details" data-zone>
+                    <header class="detail-header">
+                        <div>
+                            <span id="det-id"></span><span id="det-seal"></span>
+                            <h3 id="det-name"></h3>
+                            <div id="det-types" class="types"></div>
                         </div>
-                    </div>
-
-                    <!-- Stats Section -->
-                    <div class="det-section">
-                        <div class="det-section-label">Base Stats</div>
-                        <div id="det-stats" class="stats-grid"></div>
-                        <div class="stat-total">
-                            <span>Total</span>
-                            <span id="det-stat-total">0</span>
+                        <button id="close-detail" class="view-button px-notch" aria-label="Close" data-help="Close these details."><svg><use href="#icon-close"/></svg></button>
+                    </header>
+                    <div id="det-picture" class="picture"><img id="det-sprite" src="data:," alt=""><canvas id="det-seal-art" class="seal" width="96" height="96" aria-hidden="true"></canvas></div>
+                    <nav id="det-tabs" class="choices" aria-label="Details">
+                        <button class="px-button" data-tab="about">About</button>
+                        <button class="px-button" data-tab="stats">Stats</button>
+                        <button class="px-button" data-tab="evolution">Evolution</button>
+                        <button class="px-button" data-tab="catch">Catch</button>
+                    </nav>
+                    <div class="detail-body">
+                        <div data-panel="about">
+                            <dl id="det-facts" class="facts"></dl>
+                            <h4 class="px-heading">Abilities</h4>
+                            <div id="det-abilities"></div>
                         </div>
-                    </div>
-
-                    <!-- Abilities Section (Moved Here) -->
-                    <div id="det-abilities-container" class="det-section">
-                        <div class="det-section-label">Abilities</div>
-                        <div id="det-abilities" class="abilities-list"></div>
-                    </div>
-
-                        <!-- Evolution Section -->
-                        <div id="det-evo-section" class="det-section">
-                            <div class="det-section-label">Evolution Chain</div>
-                            <div id="det-evo" class="evo-chain"></div>
-                            <div id="evo-note" class="evo-disclaimer"></div>
+                        <div data-panel="stats">
+                            <div id="det-stats"></div>
                         </div>
-
-                        <!-- Forms Section -->
-                        <div id="det-forms-section" class="det-section">
-                            <div class="det-section-label">Available Forms</div>
-                            <div id="det-forms" class="detail-forms-list"></div>
+                        <div data-panel="evolution">
+                            <div id="det-evo"></div>
+                            <div id="det-forms-section">
+                                <h4 class="px-heading">Forms</h4>
+                                <div id="det-forms" class="mini-tiles"></div>
+                            </div>
                         </div>
-
-                        <!-- Prerequisites Section -->
-                        <div id="det-prereqs-section" class="det-section hidden">
-                            <div class="det-section-label">Capture Requirements</div>
-                            <div id="det-prereqs" class="prereqs-list"></div>
-                        </div>
-
-                        <!-- Metadata Section -->
-                        <div class="det-section">
-                            <div class="det-section-label">Technical Data</div>
-                            <div class="meta-grid">
-                                <div class="meta-item">
-                                    <span class="meta-label">Height</span>
-                                    <span id="det-height" class="meta-value">0.0m</span>
-                                </div>
-                                <div class="meta-item">
-                                    <span class="meta-label">Weight</span>
-                                    <span id="det-weight" class="meta-value">0.0kg</span>
-                                </div>
-                                <div class="meta-item">
-                                    <span class="meta-label">Generation</span>
-                                    <span id="det-gen" class="meta-value">I</span>
-                                </div>
-                                <div class="meta-item">
-                                    <span class="meta-label">Category</span>
-                                    <span id="det-category" class="meta-value">Seed</span>
-                                </div>
+                        <div data-panel="catch">
+                            <dl id="catch-facts" class="facts"></dl>
+                            <div id="catch-source">
+                                <h4 class="px-heading">How to get it</h4>
+                                <div id="source-item"></div>
+                                <p id="source-text"></p>
+                            </div>
+                            <div id="catch-requirements">
+                                <h4 class="px-heading">Capture Requirements<span id="requirement-count"></span></h4>
+                                <div id="requirement-list" class="mini-tiles"></div>
+                            </div>
+                            <div id="catch-unlocks">
+                                <h4 class="px-heading">Needed for</h4>
+                                <div id="unlock-list" class="mini-tiles"></div>
                             </div>
                         </div>
                     </div>
-                </div>
+                </section>
+            </div>
 
-            <!-- Chain Briefing View -->
-            <div id="briefing-content" class="briefing-content hidden">
-                <!-- Briefing Header -->
-                <div class="briefing-header">
-                    <img id="briefing-sprite" src="" alt="">
-                    <div class="briefing-identity">
-                        <span id="briefing-id">#0000</span>
-                        <h2 id="briefing-name">Pokémon</h2>
-                    </div>
-                    <div id="briefing-state-badge" class="state-badge">Locked</div>
-                </div>
-
-                <div class="briefing-scroll-area">
-                    <!-- Chain Status -->
-                    <div class="briefing-section">
-                        <p id="briefing-status-summary" class="briefing-summary">Status summary goes here.</p>
-                    </div>
-
-                    <!-- Next Step Callout -->
-                    <div class="briefing-section">
-                        <div class="briefing-callout">
-                            <div class="callout-header">Next Step</div>
-                            <div id="briefing-next-step" class="callout-body">Instruction goes here.</div>
-                        </div>
-                    </div>
-
-                    <!-- Encounter Hints -->
-                    <div id="briefing-hints-section" class="briefing-section hidden">
-                        <div class="briefing-hint-card">
-                            <div class="hint-header">Research Tip</div>
-                            <div id="briefing-hint-text" class="hint-body">Travel info goes here.</div>
-                        </div>
-                    </div>
-
-                    <!-- Requirements List -->
-                    <div id="briefing-reqs-section" class="briefing-section">
-                        <div class="briefing-section-label">
-                            <span>Capture Requirements</span>
-                            <span id="briefing-reqs-count" class="reqs-count">0 / 0</span>
-                        </div>
-                        <div id="briefing-reqs-list" class="briefing-reqs-list">
-                            <!-- JS injected rows -->
-                        </div>
-                    </div>
-
-                    <!-- Chain Context -->
-                    <div id="briefing-context-section" class="briefing-section">
-                        <div class="briefing-section-label">Chain Context</div>
-                        <div id="briefing-context-list" class="briefing-context-list">
-                            <!-- JS injected rows -->
-                        </div>
-                    </div>
+            <div id="dex-dialogue" class="px-box px-dialogue" role="status" aria-atomic="true">
+                <span id="dialogue-picture" class="picture"><img id="dialogue-sprite" src="data:," alt=""></span>
+                <div id="dialogue-words">
+                    <p id="dialogue-text"></p>
+                    <p id="dialogue-detail"></p>
                 </div>
             </div>
-            </section>
+        </main>
     </div>
 
-    <!-- Templates -->
-    <template id="card-template">
-        <div class="pokemon-card">
-            <div class="card-badges">
-                <span class="shiny-badge hidden">✨</span>
-                <span class="favorite-badge hidden">⭐</span>
-            </div>
-            <div class="card-id">#000</div>
-            <div class="card-sprite">
-                <img src="" alt="" loading="lazy">
-            </div>
-            <div class="card-info">
-                <span class="card-name">???</span>
-                <div class="card-types"></div>
-            </div>
-        </div>
-    </template>
-
-    <template id="drawer-template">
-        <div class="expansion-drawer">
-            <div class="drawer-content">
-                <div class="drawer-forms">
-                    <h4>Available Forms</h4>
-                    <div class="drawer-forms-list"></div>
-                </div>
-                <div class="drawer-quick-stats">
-                    <!-- Stats will be injected here -->
-                </div>
-                <button class="close-drawer">×</button>
-            </div>
-        </div>
-    </template>
-
-    <script src="ankidex.js"></script>
-    <!-- Ankidex has no QWebChannel of its own, so let the shared switcher build
+    <script src="ankidex.js?v=20261223.4"></script>
+    <script src="sightings.js?v=20261223.4"></script>
+    <script src="seals.js?v=20261223.4"></script>
+    <!-- The Ankidex needs little from its QWebChannel, so let the shared switcher build
          the single channel and wire the dropdown from it. -->
-    <script src="../ankimon_items_web/nav-switcher.js?v=20260633"></script>
-    <script>window.initNavSwitcher && window.initNavSwitcher();</script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261222"></script>
+    <script>
+        window.initNavSwitcher && window.initNavSwitcher(bridges => { window.dexBridge = bridges.dex; });
+    </script>
 </body>
 </html>
