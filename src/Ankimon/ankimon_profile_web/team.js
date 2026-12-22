@@ -157,7 +157,14 @@
         render();
     }
 
-    async function save() {
+    // One save at a time. An edit made while it runs stays marked as unsaved.
+    let saving = null;
+    function save() {
+        saving ||= store().finally(() => { saving = null; });
+        return saving;
+    }
+
+    async function store() {
         if (!changeCount()) return true;
         const { team, xpShare, saved } = state;
         const members = team.filter(Boolean);
@@ -285,7 +292,7 @@
         $('xp-share').setAttribute('aria-disabled', state.wholeTeamXp);
         tip('xp-share', state.wholeTeamXp
             ? 'Set XP Share to Classic to choose one holder.'
-            : `${holder ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
+            : `${holder?.l ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
         $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('rare-candy')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
         $('rotation').value = String(state.rotation);
         tip('rotation', state.rotation > 1
@@ -562,7 +569,12 @@
         discard,
         stay: closeUnsaved,
         'leave-discard': () => { const go = leave; closeUnsaved(); discard(); go(); },
-        'leave-save': async () => { const go = leave; closeUnsaved(); if (await save()) go(); },
+        'leave-save': async () => {
+            const go = leave;
+            closeUnsaved();
+            // Ask again if something was edited while the save was running.
+            if (await save() && !window.navBeforeLeave(go)) go();
+        },
     };
 
     function stepSort(offset) {
@@ -722,7 +734,8 @@
         closePicker();
         const members = data?.team || [];
         state.team = Array.from({ length: data?.max_size || 6 }, (_, slot) => members[slot] || null);
-        state.xpShare = data?.xp_share_info || null;
+        // A holder that cannot be looked up right now must not get lost in the next save.
+        state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
         state.saved = { team: state.team, xpShare: state.xpShare };
         state.activeId = data?.companion ?? null;
         state.wholeTeamXp = data?.xp_share_mode === 'oras';
