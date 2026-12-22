@@ -1,10 +1,10 @@
 /* Layout of the Items page. Colors and shared parts are in ../web/pixel-ui.css
  * and the layout that screens share is in pixel-shell.css. */
 
-/* The list keeps lining up with the title and search above it: it takes back the
-   width of the scroll bar and moves by half of that. */
-:is(.content-scroll, .picker-list).px-scroll { scrollbar-gutter: stable; }
-#items-grid { position: relative; left: 6px; width: min(calc(100% + 12px - 2 * var(--gutter)), 940px); }
+/* Room for the scroll bar. The list has it in its margin. */
+.page-panel.scrolls { padding-right: 24px; }
+@media (min-width: 951px) { .main-content { --bar-inset: 4px; } }
+.sidebar-nav.scrolls { margin-right: -11px; padding-right: 14px; }
 
 /* Wallet and reroll */
 .sidebar-actions { flex-direction: column; gap: 10px; padding-inline: 0; }
@@ -116,7 +116,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #picker-modal .px-box:has(#picker-search:not(.hidden)) { height: min(100%, 580px); }
 #picker-subtitle { color: var(--text-detail, #afc4dc); }
 #picker-search { flex: none; margin-block: 14px 8px; }
-.picker-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; margin: 0 -14px 0 -8px; padding: 2px 2px 2px 8px; }
+.picker-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; margin: 0 -18px 0 -8px; padding: 2px 18px 2px 8px; }
 
 /* Pokémon sprites are 96px with a wide empty edge, so they overlap the padding. */
 #picker-grid { margin-right: 0; grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); }

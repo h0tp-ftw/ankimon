@@ -138,6 +138,7 @@
         $('reroll-btn').disabled = cash < rerollCost;
         $('reroll-cost').textContent = cash < rerollCost ? money(rerollCost - cash) + ' short' : money(rerollCost);
 
+        const focused = document.activeElement;  // Moving its row takes the focus away.
         for (const row of document.querySelectorAll('#categories .px-nav')) {
             const {view = state.view, category = 'all'} = row.dataset;
             const isOpen = view === state.view;
@@ -150,7 +151,6 @@
         $('category-title').textContent = openPlace().label;
         $('category-select').value = state.view + ' ' + state.category;
 
-        const focused = document.activeElement;
         const visible = items.filter((item) => matches(item, state.view, state.category));
         const groups = [visible.filter((item) => !item.is_tm), visible.filter((item) => item.is_tm)];
         const titled = groups.every((group) => group.length);
@@ -178,6 +178,7 @@
             state.list = list;
             $('items-grid').parentElement.scrollTop = 0;
             showSelected();
+            document.querySelector('#categories [aria-current="true"]').scrollIntoView({block: 'nearest'});
         }
         keepFocus(focused, item);
     }
@@ -195,7 +196,7 @@
     // An action can remove the tile or turn off the button that has the focus.
     // Never move on to another item: a second press would use that one instead.
     function keepFocus(focused, item) {
-        if (!focused.matches('.item-tile, #det-actions button, #reroll-btn')) return;
+        if (!focused.matches('.item-tile, #det-actions button, #reroll-btn, #categories .px-nav')) return;
         if (focused.isConnected && !focused.disabled && focused.getClientRects().length) {
             focused.focus({preventScroll: true});
         } else if (!focusOn(state.tiles.get(item?.name))) {

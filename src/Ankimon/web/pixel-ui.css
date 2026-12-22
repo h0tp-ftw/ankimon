@@ -43,9 +43,10 @@
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
-    /* Pictures. Both snap to whole pixels. */
+    /* Pictures. All snap to whole pixels. */
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%237d9ab9' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23121d2a' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23ff9aa8' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%2377baff' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%233f83cf' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23ffd9a0' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
+    --ball: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill='%233a4657' d='M3 0h4v1h-4zM1 1h2v1h-2zM7 1h2v1h-2zM1 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM4 4h2v1h-2zM9 4h1v1h-1zM0 5h4v1h-4zM6 5h4v1h-4zM0 6h1v1h-1zM4 6h2v1h-2zM9 6h1v1h-1zM1 7h1v1h-1zM8 7h1v1h-1zM1 8h2v1h-2zM7 8h2v1h-2zM3 9h4v1h-4z'/%3E%3Cpath fill='%23e5484d' d='M3 1h4v1h-4zM2 2h1v1h-1zM4 2h4v1h-4zM1 3h1v1h-1zM3 3h5v1h-5zM1 4h3v1h-3zM6 4h2v1h-2z'/%3E%3Cpath fill='%23ffb3b0' d='M3 2h1v1h-1zM2 3h1v1h-1z'/%3E%3Cpath fill='%23b4303a' d='M8 3h1v1h-1zM8 4h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M4 5h2v1h-2zM1 6h3v1h-3zM6 6h2v1h-2zM2 7h5v1h-5zM3 8h2v1h-2z'/%3E%3Cpath fill='%23b9c4d3' d='M8 6h1v1h-1zM7 7h1v1h-1zM5 8h2v1h-2z'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="light"] {
@@ -103,6 +104,7 @@
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --edited: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23d9485f' d='M6 0h1v1h-1zM7 0h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1z'/%3E%3Cpath fill='%23323c47' d='M5 1h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM0 7h1v1h-1z'/%3E%3Cpath fill='%232f7ad1' d='M4 2h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM1 5h1v1h-1zM2 5h1v1h-1z'/%3E%3Cpath fill='%230757ba' d='M5 3h1v1h-1zM4 4h1v1h-1zM3 5h1v1h-1zM2 6h1v1h-1z'/%3E%3Cpath fill='%23c98a3a' d='M0 6h1v1h-1zM1 6h1v1h-1zM1 7h1v1h-1z'/%3E%3C/svg%3E");
+    --ball: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill='%231f2328' d='M3 0h4v1h-4zM1 1h2v1h-2zM7 1h2v1h-2zM1 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM9 3h1v1h-1zM0 4h1v1h-1zM4 4h2v1h-2zM9 4h1v1h-1zM0 5h4v1h-4zM6 5h4v1h-4zM0 6h1v1h-1zM4 6h2v1h-2zM9 6h1v1h-1zM1 7h1v1h-1zM8 7h1v1h-1zM1 8h2v1h-2zM7 8h2v1h-2zM3 9h4v1h-4z'/%3E%3Cpath fill='%23e5484d' d='M3 1h4v1h-4zM2 2h1v1h-1zM4 2h4v1h-4zM1 3h1v1h-1zM3 3h5v1h-5zM1 4h3v1h-3zM6 4h2v1h-2z'/%3E%3Cpath fill='%23ffb3b0' d='M3 2h1v1h-1zM2 3h1v1h-1z'/%3E%3Cpath fill='%23b4303a' d='M8 3h1v1h-1zM8 4h1v1h-1z'/%3E%3Cpath fill='%23f1f5fb' d='M4 5h2v1h-2zM1 6h3v1h-3zM6 6h2v1h-2zM2 7h5v1h-5zM3 8h2v1h-2z'/%3E%3Cpath fill='%23b9c4d3' d='M8 6h1v1h-1zM7 7h1v1h-1zM5 8h2v1h-2z'/%3E%3C/svg%3E");
 }
 
 .pixel-ui {
@@ -348,17 +350,25 @@
 .px-key.used { background: var(--key-used, #1a3554); box-shadow: inset 0 0 0 2px var(--key-used-line, #3f78b5), inset 0 -7px var(--key-used-shade, #11263d); }
 .px-key.taken { background: var(--disabled, #11171f); box-shadow: inset 0 0 0 2px var(--line-soft, #232e3b); }
 
-/* Scroll bar: put it on anything that scrolls. The bar is 12px wide. The class is
-   doubled to win over `scrollbar-width`, which turns this bar off. */
-.px-scroll.px-scroll { scrollbar-width: auto; }
-.px-scroll::-webkit-scrollbar { width: 12px; }
-.px-scroll::-webkit-scrollbar-track { background: linear-gradient(var(--line-soft, #26303b) 0 0) center/2px 100% no-repeat; }
-.px-scroll::-webkit-scrollbar-thumb {
-    --bar: linear-gradient(var(--line-hover) 0 0) no-repeat center;
-    min-height: 40px;
-    background: var(--bar) / 4px 100%, var(--bar) / 8px calc(100% - 4px);  /* Stepped ends */
+/* Scroll bar: a thin track with a Poké Ball to drag. Put `px-scroll` on the part
+   that scrolls and load pixel-scroll.js, which draws the bar beside it. The class
+   is doubled to win over a page's own `scrollbar-width`. */
+.px-scroll.px-scroll { scrollbar-width: none; }
+.px-scroll::-webkit-scrollbar { display: none; }  /* Older Qt versions */
+.scroll-bar {
+    position: absolute;
+    z-index: 1;
+    width: 20px;
+    margin-left: calc(-1 * var(--bar-inset, 0px));  /* Set on the parent to move the bar in from the edge */
+    cursor: grab;
+    touch-action: none;
+    background: linear-gradient(var(--line-soft, #26303b) 0 0) center/2px 100% no-repeat;
 }
-.px-scroll::-webkit-scrollbar-thumb:hover { --bar: linear-gradient(var(--accent-blue) 0 0) no-repeat center; }
+.scroll-bar[hidden] { display: none; }
+.scroll-bar:active { cursor: grabbing; }
+.scroll-bar i { display: block; width: 20px; height: 20px; background: var(--ball); }
+/* Without sprites the handle is a plain block. */
+.ankimon-sprites-hidden .scroll-bar i { background: linear-gradient(var(--line-hover) 0 0) center/8px 100% no-repeat; }
 
 /* Dialogue box: an icon, one sentence and an optional detail */
 .px-dialogue {

@@ -114,7 +114,7 @@ the example page to compare them.
 | `px-nav` | Section in a sidebar | Mark the open one with `aria-current="true"` |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
-| `px-scroll` | Pixel scroll bar | Put it on the part that scrolls. It takes 12px on the right |
+| `px-scroll` | Scroll bar with a Poké Ball | Put it on the part that scrolls and load [`pixel-scroll.js`](../src/Ankimon/web/pixel-scroll.js). It covers 20px on the right |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and menus |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |

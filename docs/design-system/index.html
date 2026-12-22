@@ -164,7 +164,7 @@
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
     document.getElementById('scroll').innerHTML = ['Potion', 'Super Potion', 'Hyper Potion', 'Max Potion', 'Full Restore', 'Revive', 'Max Revive', 'Fresh Water'].map(name =>
-        `<button class="px-tile" style="display: block; width: calc(100% - 12px); padding: 7px 8px; text-align: left">${name}</button>`).join('');
+        `<button class="px-tile" style="display: block; width: calc(100% - 24px); padding: 7px 8px; text-align: left">${name}</button>`).join('');
     const flip = toggle => {
         const on = toggle.getAttribute('aria-checked') !== 'true';
         toggle.setAttribute('aria-checked', on);
@@ -216,5 +216,6 @@
         item.setAttribute('aria-current', 'true');
     });
 </script>
+<script src="../../src/Ankimon/web/pixel-scroll.js"></script>
 </body>
 </html>
