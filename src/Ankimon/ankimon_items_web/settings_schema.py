@@ -476,7 +476,10 @@ SELECT_OPTIONS = {
         {
             "value": "auto",
             "label": "Match Anki",
-            "description": "Use light or dark mode for the menu screens, whichever Anki is using.",
+            "description": (
+                "Use the same theme as Anki for the menu screens.\n"
+                "If Anki follows your system, they do too."
+            ),
         },
     ],
     "misc.active_region": ACTIVE_REGION_OPTIONS,

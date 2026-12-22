@@ -123,7 +123,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
 - `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
-- **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. Choose **Dark** (`dark`, default), **Light** (`light`) or **Match Anki** (`auto`), which follows Anki's own theme. Saving applies it right away.
+- **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. Choose **Dark** (`dark`, default), **Light** (`light`) or **Match Anki** (`auto`), which uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Saving applies it right away.
 
 <!-- coderabbit-ai-generated:v1 -->
 
