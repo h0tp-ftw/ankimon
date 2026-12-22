@@ -13,10 +13,10 @@ WINDOW_BACKGROUND = {DARK: "#0d1117", LIGHT: "#f6f8fa"}
 
 
 def resolve_theme(choice, anki_night_mode):
-    """The palette to show for a saved choice. Unknown choices mean dark."""
-    if choice == MATCH_ANKI:
-        return DARK if anki_night_mode else LIGHT
-    return LIGHT if choice == LIGHT else DARK
+    """The palette to show for a saved choice. Unknown choices match Anki."""
+    if choice in (DARK, LIGHT):
+        return choice
+    return DARK if anki_night_mode else LIGHT
 
 
 def theme_script(theme):

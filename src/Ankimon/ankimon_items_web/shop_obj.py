@@ -2115,9 +2115,9 @@ class AnkimonItemsWeb(QDialog):
             self.shop_manager.settings_obj if self.shop_manager is not None else None
         )
         choice = (
-            settings_obj.get("gui.web_theme", web_theme.DARK)
+            settings_obj.get("gui.web_theme", web_theme.MATCH_ANKI)
             if settings_obj is not None
-            else web_theme.DARK
+            else web_theme.MATCH_ANKI
         )
         theme = web_theme.resolve_theme(choice, theme_manager.night_mode)
         if theme == self._theme:

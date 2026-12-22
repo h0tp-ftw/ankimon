@@ -64,7 +64,7 @@ none of these has the right meaning.
 ### Light mode
 
 Players pick Dark, Light or Match Anki under **Settings → General → Color
-theme**. Dark is the default. Both palettes have the same variables, so a screen
+theme**. Match Anki is the default, so expect both. Both palettes have the same variables, so a screen
 built from the variables and `px-*` parts works in both.
 
 - The light values are in the `:root[data-theme="light"]` block of

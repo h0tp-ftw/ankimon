@@ -1,6 +1,7 @@
 """Tier-2 WebEngine probe: Color Theme on every screen of the real web shell.
 
-Picks Light in the real Settings page and saves, then checks that:
+Starts on the default, Match Anki, with Anki in dark mode. Then it picks Light in
+the real Settings page, saves, and checks that:
 
 * screens that are already open change at once, without a reload;
 * a screen opened later starts in the saved theme;
@@ -76,7 +77,10 @@ def main() -> int:
         background = window._views["items"].page().backgroundColor().name()
         assert background in window.styleSheet(), (background, window.styleSheet())
 
-    assert settings.get(KEY) == "dark", "Dark must stay the default"
+    # Match Anki is the default, so the first screen opens in Anki's theme.
+    assert settings.get(KEY) == "auto", "Match Anki must stay the default"
+    theme_manager.night_mode = True
+    session.gui_hooks.theme_did_change()
     open_screen("items")
     open_screen("settings")
     check("dark", ["items", "settings"])

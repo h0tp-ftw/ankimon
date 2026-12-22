@@ -61,8 +61,8 @@ web_theme = _load("web_theme")
         ("light", True, "light"),
         ("auto", True, "dark"),
         ("auto", False, "light"),
-        ("sepia", False, "dark"),
-        (None, False, "dark"),
+        ("sepia", True, "dark"),
+        (None, False, "light"),
     ],
 )
 def test_saved_choice_resolves_to_a_palette(choice, night_mode, expected):
