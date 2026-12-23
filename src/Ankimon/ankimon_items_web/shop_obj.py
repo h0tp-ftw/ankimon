@@ -299,6 +299,11 @@ class TeamBridge(QObject):
     def saveCycleCount(self, count):
         services.settings.set("controls.team_cycle_count", count)
 
+    @pyqtSlot(str)
+    def saveXpShareMode(self, mode):
+        if mode in ("classic", "oras"):
+            services.settings.set("trainer.xp_share_mode", mode)
+
     @pyqtSlot(str, result=int)
     def getCp(self, individual_id):
         return self._w.profile_data._calc_cp(individual_id)

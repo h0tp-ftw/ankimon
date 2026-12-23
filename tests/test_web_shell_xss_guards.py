@@ -91,17 +91,23 @@ def test_profile_escapes_every_dynamic_image_path():
     assert 'data-val="${esc(val)}"' in source
 
 
-def test_team_escapes_every_dynamic_image_path():
+def test_team_escapes_every_value_from_the_save():
     source = TEAM_JS.read_text(encoding="utf-8")
 
-    assert source.count('src="${esc(spriteUrl(m))}"') == 2
-    assert source.count('src="${esc(spriteUrl(c))}"') == 1
-    assert 'src="${spriteUrl(m)}"' not in source
-    assert 'src="${spriteUrl(c)}"' not in source
-
-    assert source.count('alt="${esc(m.n)}"') == 2
-    assert source.count('alt="${esc(c.n)}"') == 1
-    assert 'data-val="${esc(val)}"' in source
+    assert 'src="${esc(spriteUrl(m))}"' in source
+    # A name, level, id or localized type label in a template must go through
+    # esc(). Text set with textContent, such as the dialogue box, needs nothing.
+    templates = re.findall(r"`[^`]*<[^`]*`", source)
+    assert templates
+    raw = [
+        value
+        for template in templates
+        for value in re.findall(r"\$\{([^{}]*)\}", template)
+        if re.search(r"\.(n|l|id|ti|types|sprite)\b", value) and "esc(" not in value
+    ]
+    assert not raw, f"escape these values: {raw}"
+    assert "${esc(label || type)}" in source  # A localized type
+    assert 'data-pick="${esc(' in source  # A sentence with the name in it
 
 
 def test_history_builds_untrusted_rows_with_dom_text_nodes():

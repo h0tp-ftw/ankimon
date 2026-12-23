@@ -119,6 +119,36 @@ them. A row's name and detail come from `pair()` in `backup_manager.js`.
   before that. So the restart screen covers the page. Its only ways out are
   **Close Anki** and **Cancel restore**.
 
+## Team
+
+Team works like the party screen in the games. A click on a Pokémon opens a menu
+of commands on its tile, and an empty slot opens the picker.
+
+- Everything in a tile sits on its middle line, and each label under the tiles is
+  centered over its control. Tags say who is in battle, who is in the rotation
+  and who gets XP Share. The name of a shiny Pokémon is gold.
+- Matchups is an arena in the color of the type you choose. A Pokémon stands one
+  step higher for hitting that type hard and one for resisting it, and it sinks
+  into the ground if it is weak to it. The small blocks under each type show the
+  same heights. The types run from the team's best arena to its worst. The names
+  are in the ground and what each Pokémon does there is below it. With sprites hidden,
+  the team stays in its Poké Balls.
+- `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
+  because the system would draw its own list for a `<select>`.
+- There is no dialogue box. `data-tip` gives a control a tip, which holds the
+  rules of XP Share and the rotation. The page draws tips itself, because the
+  system would draw a `title` its own way.
+- Slots and the XP Share holder wait for **Save Team**. The XP Share mode, the
+  rotation and the sprite style are saved at once.
+
+See the [party](screenshots/team/party.png), the
+[commands](screenshots/team/commands.png), the
+[matchups](screenshots/team/matchups.png), the
+[picker](screenshots/team/picker.png), [light mode](screenshots/team/light.png)
+and [small windows](screenshots/team/small.png).
+`python -m harness.checks.probe_real_team_page` edits and saves a team in a real
+browser.
+
 ## Color theme
 
 Every screen in the web shell follows **Color theme** (`gui.web_theme`) in

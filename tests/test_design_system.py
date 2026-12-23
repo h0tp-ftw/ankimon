@@ -33,6 +33,7 @@ SCREENS = {
             "backup_manager.js",
             "backup_manager.css",
         ),
+        ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
     )
 }
 
