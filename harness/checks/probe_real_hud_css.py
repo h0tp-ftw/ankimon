@@ -637,6 +637,8 @@ def _check_bottom_actions(session, view):
     mw.state = "review"
     mw.bottomWeb = SimpleNamespace(eval=page.runJavaScript)
     s = session.services
+    # FakeMW has no card to show the messages about Flee on.
+    s.settings.set("gui.reviewer_text_message_box", False)
     enemy = s.enemy_pokemon
     enemy.hp = 1
     enemy.ability = "Keen Eye"
