@@ -44,18 +44,25 @@ def _dispatches_nothing(holder_at, foe_at):
     return wrap
 
 
-def _doubles_blunder_policy(outcomes, acting, first_added, attacker, striker, holder):
+def _doubles_blunder_policy(mutator, outcomes, acting, first_added, attacker, striker, holder):
     """Simple doubles the Speed Blunder Policy raises on a miss.
 
-    The engine writes that stage change itself instead of resolving it as one.
+    The engine writes that stage change itself instead of resolving it as one,
+    so its stage cap does not apply: keep the doubled raise within the stages
+    the striker had left before it activated.
     """
     if (
         effective_item(striker, holder) != BLUNDER_POLICY
         or effective_ability(striker, holder) != SIMPLE
     ):
         return
+    mutator.apply(acting.instructions)
+    try:
+        room = constants.MAX_BOOSTS - striker.get_boost_from_boost_string(constants.SPEED)
+    finally:
+        mutator.reverse(acting.instructions)
     raised = (constants.MUTATOR_BOOST, attacker, constants.SPEED, 2)
-    doubled = (*raised[:3], 4)
+    doubled = (constants.MUTATOR_BOOST, attacker, constants.SPEED, min(4, room))
     for outcome in outcomes:
         if outcome is not acting:
             outcome.instructions[first_added:] = [
@@ -75,7 +82,9 @@ def _strike(original):
                 mutator, defender, damage, accuracy, attacking_move, instruction
             )
         if start is not None:
-            _doubles_blunder_policy(results, instruction, start, attacker, striker, holder)
+            _doubles_blunder_policy(
+                mutator, results, instruction, start, attacker, striker, holder
+            )
         return results
 
     return get_instructions_from_damage
@@ -91,7 +100,9 @@ def _status(original):
         with itemless(striker, holder):
             results = original(mutator, defender, status, accuracy, instruction)
         if start is not None:
-            _doubles_blunder_policy(results, instruction, start, attacker, striker, holder)
+            _doubles_blunder_policy(
+                mutator, results, instruction, start, attacker, striker, holder
+            )
         return results
 
     return get_instructions_from_status_effects

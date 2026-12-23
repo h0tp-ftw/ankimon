@@ -8,29 +8,44 @@ the ones that receive the weather as an argument are covered in
 ``suppression.install``.
 """
 
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 
 from ...poke_engine import instruction_generator
 from .layering import layer
-from .suppression import effective_weather, shown_as, weatherless
+from .suppression import SteppedMutator, effective_weather, weatherless
 
 
 @contextmanager
 def _as_at_end_of_turn(mutator, instruction):
-    """The weather the engine may act on at the end of the turn this branch leaves.
+    """The weather the engine may act on for the end of the turn this branch leaves.
 
-    An earlier hit this turn decides who is still conscious to hold it off.
+    Applied first, and carried on the mutator the engine hands back: the branch
+    itself can still start the weather (Sandstorm this turn), and the engine
+    reads it only after its own apply of that branch — so the view is
+    re-installed after every step the engine takes. The actual weather is put
+    back when the call ends.
     """
-    with ExitStack() as stack:
-        mutator.apply(instruction.instructions)
-        try:
-            state = mutator.state
-            seen = effective_weather(state.user.active, state.opponent.active, state.weather)
-        finally:
-            mutator.reverse(instruction.instructions)
-        if seen != state.weather:
-            stack.enter_context(shown_as(state, weather=seen))
-        yield
+    mutator.apply(instruction.instructions)
+    try:
+        state = mutator.state
+        applied = state.weather
+        seen = effective_weather(state.user.active, state.opponent.active, applied)
+    finally:
+        mutator.reverse(instruction.instructions)
+    if seen == applied:
+        yield mutator
+        return
+
+    real = state.weather
+
+    def reinstall():
+        state.weather = seen
+
+    reinstall()
+    try:
+        yield SteppedMutator(mutator, reinstall)
+    finally:
+        state.weather = real
 
 
 def _switch_in(original):
@@ -65,8 +80,10 @@ def _end_of_turn(original):
     def get_end_of_turn_instructions(
         mutator, instruction, bot_move, opponent_move, bot_moves_first
     ):
-        with _as_at_end_of_turn(mutator, instruction):
-            return original(mutator, instruction, bot_move, opponent_move, bot_moves_first)
+        with _as_at_end_of_turn(mutator, instruction) as stepped:
+            return original(
+                stepped, instruction, bot_move, opponent_move, bot_moves_first
+            )
 
     return get_end_of_turn_instructions
 

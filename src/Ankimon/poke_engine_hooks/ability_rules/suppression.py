@@ -33,11 +33,16 @@ _NO_ABILITY = (None, "", "none")
 # probe_smart_ohko_scoring pins that a mold breaker still leaves a full-HP holder
 # on 1 HP. Its immunity to OHKO moves is bypassed in moves.py.
 _MOLD_BREAKER_EXEMPT = frozenset({"sturdy"})
-# Volatile statuses that exist only to carry an ability's effect.
+# Volatile statuses that exist only to carry an ability's effect. The engine
+# names the Paradox ones after the stat they raise (items.on_switch_in).
 _CARRIED_VOLATILES = {
-    "flashfire": ("flashfire",),
-    "protosynthesis": ("protosynthesis",),
-    "quarkdrive": ("quarkdrive",),
+    "flashfire": frozenset({"flashfire"}),
+    "protosynthesis": frozenset(
+        {f"protosynthesis{suffix}" for suffix in ("atk", "def", "spa", "spd", "spe")}
+    ),
+    "quarkdrive": frozenset(
+        {f"quarkdrive{suffix}" for suffix in ("atk", "def", "spa", "spd", "spe")}
+    ),
 }
 
 
@@ -126,22 +131,74 @@ def shown_as(obj, **changes):
             setattr(obj, name, value)
 
 
-@contextmanager
 def without_volatiles(pokemon, names):
     """Hide volatile statuses ``names`` from the engine until the block ends.
 
     In place, so a list the engine is editing meanwhile stays the same list.
+    The statuses to hide are decided now, so a context built on one state and
+    entered on another hides what the first showed.
     Only for statuses the engine does not remove during the block.
     """
     hidden = pokemon.volatile_status.intersection(names)
-    if not hidden:
-        yield
-        return
-    pokemon.volatile_status.difference_update(hidden)
-    try:
-        yield
-    finally:
-        pokemon.volatile_status.update(hidden)
+
+    @contextmanager
+    def hide():
+        if not hidden:
+            yield
+            return
+        pokemon.volatile_status.difference_update(hidden)
+        try:
+            yield
+        finally:
+            pokemon.volatile_status.update(hidden)
+
+    return hide()
+
+
+def _changes(pokemon, foe, user=None, items=False):
+    """The attributes to mask on ``pokemon`` for one engine call, and the volatile
+    statuses its (hidden) ability carries.
+
+    Reads the traits as they are now: call it on the state that call will act
+    on — the turn so far applied — even if the masks land later.
+    """
+    held_ability = pokemon.ability
+    ability = effective_ability(pokemon, foe, move_user=user)
+    if ability == NEUTRALIZING_GAS and foe is not None and foe.item == ABILITY_SHIELD:
+        # The engine's own dispatchers skip a battler's ability whenever the
+        # other side has the gas, and know nothing of the shield.
+        ability = None
+    changes = {} if ability == held_ability else {"ability": ability}
+    if items and effective_item(pokemon, foe) != pokemon.item:
+        changes["item"] = None
+    carried = (
+        _CARRIED_VOLATILES[held_ability]
+        if ability is None and held_ability in _CARRIED_VOLATILES
+        else frozenset()
+    )
+    return changes, carried
+
+
+def _masks(first, second, *, attacking=True, items=False):
+    """The contexts that show the engine both battlers' switched-off traits as absent.
+
+    The traits are read as they are now, while the attribute changes land when
+    each context is entered — which may be after the state the call acts on was
+    put back.
+    """
+    masks = []
+    for pokemon, foe, user in (
+        (first, second, None),
+        (second, first, first if attacking else None),
+    ):
+        if pokemon is None:
+            continue
+        changes, carried = _changes(pokemon, foe, user, items)
+        if changes:
+            masks.append(shown_as(pokemon, **changes))
+        if carried:
+            masks.append(without_volatiles(pokemon, carried))
+    return masks
 
 
 @contextmanager
@@ -154,27 +211,86 @@ def show_engine(attacker, defender, *, attacking=True, items=False):
     item is held at all, as Knock Off, Trick, Poltergeist and Acrobatics do.
     """
     with ExitStack() as stack:
-        for pokemon, foe, user in (
-            (attacker, defender, None),
-            (defender, attacker, attacker if attacking else None),
-        ):
+        for mask in _masks(attacker, defender, attacking=attacking, items=items):
+            stack.enter_context(mask)
+        yield
+
+
+class SteppedMutator:
+    """A mutator that re-installs a view after every step the engine takes.
+
+    The engine reads some views only after its own apply of the branch — which
+    can undo them (a Sandstorm the branch started overwrites a cleared
+    weather) — and its phases move the state between reads (weather chip can
+    faint the Neutralizing Gas holder before burn resolves). Hand it this
+    instead of the mutator, with the callback that re-decides what it sees.
+    """
+
+    def __init__(self, mutator, reinstall):
+        self._mutator = mutator
+        self._reinstall = reinstall
+
+    def __getattr__(self, name):
+        return getattr(self._mutator, name)
+
+    def apply_one(self, instruction):
+        self._mutator.apply_one(instruction)
+        self._reinstall()
+
+    def apply(self, instructions):
+        self._mutator.apply(instructions)
+        self._reinstall()
+
+    def reverse(self, instructions):
+        self._mutator.reverse(instructions)
+        self._reinstall()
+
+
+@contextmanager
+def refreshing(first, second, *, items=True):
+    """``show_engine`` for a call the engine resolves in phases.
+
+    Decides the mask now — call it on the state that call will act on — and
+    yields the callback that re-decides it. Give the callback to a
+    ``SteppedMutator``: the engine's phases move the state between reads, and
+    what faints midway stops suppressing at once. Only what the mask wrote is
+    put back when the call ends — the engine's own phases change the same
+    traits (a Booster Energy spent on a weather change), and those changes stay.
+    """
+    pairs = ((first, second, None), (second, first, None))
+    # What the mask replaced, so what it never wrote is left untouched.
+    replaced = {p: {} for p in (first, second) if p is not None}
+    hidden = {p: frozenset() for p in replaced}
+
+    def reinstall():
+        for p, taken in replaced.items():  # undo the mask, read the real traits
+            for name, value in taken.items():
+                setattr(p, name, value)
+            p.volatile_status |= hidden[p]
+            taken.clear()
+            hidden[p] = frozenset()
+        for pokemon, foe, user in pairs:
             if pokemon is None:
                 continue
-            ability = effective_ability(pokemon, foe, move_user=user)
-            if ability == NEUTRALIZING_GAS and foe is not None and foe.item == ABILITY_SHIELD:
-                # The engine's own dispatchers skip a battler's ability whenever the
-                # other side has the gas, and know nothing of the shield.
-                ability = None
-            changes = {} if ability == pokemon.ability else {"ability": ability}
-            if items and effective_item(pokemon, foe) != pokemon.item:
-                changes["item"] = None
-            if changes:
-                stack.enter_context(shown_as(pokemon, **changes))
-            if ability is None and pokemon.ability in _CARRIED_VOLATILES:
-                stack.enter_context(
-                    without_volatiles(pokemon, _CARRIED_VOLATILES[pokemon.ability])
-                )
-        yield
+            changes, carried = _changes(pokemon, foe, user, items)
+            for name, value in changes.items():
+                taken = replaced[pokemon]
+                if name not in taken:
+                    taken[name] = getattr(pokemon, name)
+                setattr(pokemon, name, value)
+            shown = carried & pokemon.volatile_status
+            if shown:
+                pokemon.volatile_status.difference_update(shown)
+                hidden[pokemon] = shown
+
+    reinstall()
+    try:
+        yield reinstall
+    finally:
+        for p, taken in replaced.items():
+            for name, value in taken.items():
+                setattr(p, name, value)
+            p.volatile_status |= hidden[p]
 
 
 def weatherless(state):
@@ -202,13 +318,20 @@ def _action(original):
                 first_move,
                 instructions,
             )
-        # An earlier hit this turn decides who is still conscious to suppress others.
+        # An earlier hit this turn decides who is still conscious to suppress
+        # others: decide the mask on the state the resolver is about to act on,
+        # the same one its own ``mutator.apply`` reads — with that turn
+        # reversed, a fainted Neutralizing Gas holder would stand up again and
+        # a knocked-off Ability Shield would be back in hand.
         mutator.apply(instructions.instructions)
         try:
             pair = _actives(mutator.state, attacker, defender)
+            masks = _masks(*pair)
         finally:
             mutator.reverse(instructions.instructions)
-        with show_engine(*pair):
+        with ExitStack() as stack:
+            for mask in masks:
+                stack.enter_context(mask)
             return original(
                 mutator,
                 attacking_move,

@@ -160,18 +160,20 @@ def _with_gains(mutator, outcome, gains):
     return branches
 
 
-def _after_hit(mutator, holder, damage, attacking_move, results, landed):
+def _after_hit(mutator, holder, damage, attacking_move, results, landed, guard):
     """Add the holder's reaction to ``landed``, the outcome where the strike
     reached it.
 
     Every other outcome is a copy on which the attacker did not act or the
-    move missed.
+    move missed. ``guard`` is what stood in front of the holder before the
+    strike: a Substitute this hit breaks is removed by the strike itself, and
+    the reaction must still know it was up.
     """
     out = []
     for outcome in results:
         if outcome is not landed:
             out.append(outcome)
-        elif _defender_guard(mutator, holder, attacking_move, outcome):
+        elif guard:
             # Protect or a Substitute stopped the move before any ability could act on it.
             out.append(outcome)
         else:
@@ -193,6 +195,9 @@ def _after_move(mutator, defender, attacking_move, outcomes, landed, start):
         if (
             status
             and outcome is landed
+            # A frozen branch is a move that never ran: an attacker flinched or
+            # is too feeble to move, and its aim turns nothing away.
+            and not outcome.frozen
             and not _defender_guard(mutator, defender, attacking_move, outcome)
         ):
             gains += _in_state(
@@ -215,9 +220,19 @@ def _damage(original):
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
         acting = strike_start(instruction) is not None
+        # What stands in front of the defender before the strike: the engine
+        # adds a broken Substitute's removal to the outcome, which would hide
+        # it from the reaction below.
+        guard = (
+            _defender_guard(mutator, defender, attacking_move, instruction)
+            if acting
+            else None
+        )
         results = original(mutator, defender, damage, accuracy, attacking_move, instruction)
         if acting and damage is not None:
-            results = _after_hit(mutator, defender, damage, attacking_move, results, instruction)
+            results = _after_hit(
+                mutator, defender, damage, attacking_move, results, instruction, guard
+            )
         return results
 
     return get_instructions_from_damage

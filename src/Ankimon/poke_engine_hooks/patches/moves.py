@@ -128,6 +128,7 @@ def _resolve_endure_at_one_hp(
     resolve_damage, mutator, defender, accuracy, move, instruction
 ):
     """Keep the engine's hit and miss branches when Endure prevents all HP loss."""
+    attacker = instruction_generator.opposite_side[defender]
     start = len(instruction.instructions)
     move = {**move, constants.DRAIN: None, constants.RECOIL: None}
     results = resolve_damage(mutator, defender, 1, accuracy, move, instruction)
@@ -137,9 +138,23 @@ def _resolve_endure_at_one_hp(
         added = outcome.instructions[start:]
         if added and added[0][:2] == (constants.MUTATOR_DAMAGE, defender):
             end = start + 1
-            # The engine raises the attacker's best stat for a Beast Boost knockout;
-            # a drop in that slot is a reaction to the hit (ability_rules.on_hit).
-            if len(added) > 1 and added[1][:1] == (constants.MUTATOR_BOOST,) and added[1][3] > 0:
+            # The engine raises the attacker's best stat for a Beast Boost
+            # knockout; the synthetic hit was endured, so that bookkeeping goes
+            # with the damage. Any other raise in the slot is a reaction to the
+            # hit (ability_rules.on_hit) and stays.
+            mutator.apply(outcome.instructions)
+            try:
+                striker = instruction_generator.get_side_from_state(
+                    mutator.state, attacker
+                ).active
+                knockout_raise = (
+                    (constants.MUTATOR_BOOST, attacker, striker.get_highest_stat(), 1)
+                    if striker.ability == "beastboost"
+                    else None
+                )
+            finally:
+                mutator.reverse(outcome.instructions)
+            if len(added) > 1 and added[1] == knockout_raise:
                 end += 1
             del outcome.instructions[start:end]
     return results

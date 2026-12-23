@@ -171,6 +171,11 @@ def _boosts(original):
             kept, reflected, hide = _for_holder(holder, striker, boosts)
         finally:
             mutator.reverse(instruction.instructions)
+        if not kept and reflected:
+            # A drop that is only reflected still lands or misses by the
+            # move's accuracy: hand the engine one no-op stage so it splits
+            # both branches for the reflection to follow.
+            kept = {next(iter(reflected)): 0}
         with shown_as(holder, **hide) if hide else nullcontext():
             results = original(mutator, side_string, kept, accuracy, instruction)
         if reflected:

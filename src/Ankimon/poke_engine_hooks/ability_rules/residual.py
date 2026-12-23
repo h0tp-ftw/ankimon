@@ -10,14 +10,21 @@ the ability straight off the Pokémon, so they are shown a switched-off ability
 as absent.
 """
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 
-from ...poke_engine import constants, instruction_generator
+from ...poke_engine import constants, damage_calculator, instruction_generator
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
 from ...poke_engine.special_effects.items import modify_attack_being_used as items_being_used
 from .layering import layer, strike_start
 from .shields_down import in_meteor_form
-from .suppression import effective_ability, show_engine, shown_as, without_volatiles
+from .suppression import (
+    SteppedMutator,
+    effective_ability,
+    refreshing,
+    shown_as,
+    without_volatiles,
+)
 
 MAGIC_GUARD = "magicguard"
 OVERCOAT = "overcoat"
@@ -30,6 +37,10 @@ _WEATHER_PROOF_TYPES = ("ice", "rock")
 _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
 
+#: The types each battler really has, while the synthetic weather-proof types
+#: stand in for them.
+_real_types = ContextVar("ankimon_residual_real_types", default=None)
+
 
 def guards_indirect(pokemon, foe):
     """Whether ``pokemon``'s working ability keeps out damage that no attack dealt."""
@@ -41,12 +52,50 @@ def safe_from_weather(pokemon, foe):
     return effective_ability(pokemon, foe) == OVERCOAT or in_meteor_form(pokemon, foe)
 
 
-def _residual_view(state):
+@contextmanager
+def weather_proof(pokemon):
+    """Show the engine ``pokemon`` with the types no weather hurts.
+
+    The engine decides weather chip by type. The synthetic types must stay out
+    of the damage formula — a Rock type added during a sandstorm earns the
+    calculator's Special Defence bonus — so ``_delayed`` puts the real types
+    back for Future Sight, the one hit the end of a turn calculates.
+    """
+    real = _real_types.get() or {}
+    token = _real_types.set(
+        real if pokemon in real else {**real, pokemon: pokemon.types}
+    )
+    try:
+        with shown_as(pokemon, types=[*pokemon.types, *_WEATHER_PROOF_TYPES]):
+            yield
+    finally:
+        _real_types.reset(token)
+
+
+def _delayed(original):
+    """``calculate_futuresight_damage``, with the real types back in place."""
+    def calculate_futuresight_damage(state, *args):
+        with ExitStack() as stack:
+            for pokemon, types in (_real_types.get() or {}).items():
+                stack.enter_context(shown_as(pokemon, types=types))
+            return original(state, *args)
+
+    return calculate_futuresight_damage
+
+
+def _residual_view(mutator):
     """``suppression.show_engine`` for an end of turn, extended by this module's rules.
 
     The engine has no check for a binding move or Salt Cure: it reads the
-    volatile status. And it decides weather damage by type.
+    volatile status. And it decides weather damage by type. The suppression
+    mask itself is re-decided after every phase the engine works through —
+    ``_end_of_turn`` hands it a mutator that calls ``remask`` — because weather
+    chip can faint the Neutralizing Gas holder before burn resolves, and the
+    other battler's Magic Guard must then keep the burn out after all.
+
+    Returns the contexts to enter and the callback that re-decides the mask.
     """
+    state = mutator.state
     first = state.user.active
     second = state.opponent.active
     stack = ExitStack()
@@ -56,11 +105,9 @@ def _residual_view(state):
         if guards_indirect(pokemon, foe):
             stack.enter_context(without_volatiles(pokemon, _UNCHECKED_VOLATILES))
         if safe_from_weather(pokemon, foe):
-            stack.enter_context(
-                shown_as(pokemon, types=[*pokemon.types, *_WEATHER_PROOF_TYPES])
-            )
-    stack.enter_context(show_engine(first, second, attacking=False, items=True))
-    return stack
+            stack.enter_context(weather_proof(pokemon))
+    remask = stack.enter_context(refreshing(first, second, items=True))
+    return stack, remask
 
 
 def _end_of_turn(original):
@@ -70,11 +117,17 @@ def _end_of_turn(original):
         # What each Pokémon is left with this turn decides what can hurt it.
         mutator.apply(instruction.instructions)
         try:
-            view = _residual_view(mutator.state)
+            view, remask = _residual_view(mutator)
         finally:
             mutator.reverse(instruction.instructions)
         with view:
-            return original(mutator, instruction, bot_move, opponent_move, bot_moves_first)
+            return original(
+                SteppedMutator(mutator, remask),
+                instruction,
+                bot_move,
+                opponent_move,
+                bot_moves_first,
+            )
 
     return get_end_of_turn_instructions
 
@@ -142,3 +195,9 @@ def install():
     layer(items_being_used, LIFE_ORB, "residual.life_orb", _life_orb_without_cost)
     layer(instruction_generator, "get_instructions_from_damage", "residual", _damage)
     layer(instruction_generator, "get_end_of_turn_instructions", "residual", _end_of_turn)
+    layer(
+        damage_calculator,
+        "calculate_futuresight_damage",
+        "residual.futuresight",
+        _delayed,
+    )
