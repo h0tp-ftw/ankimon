@@ -161,6 +161,12 @@ looking at. See the [player guide](update_manager.md) for what each part does.
   changes the notification channel.
 - The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
 - Sprites have no version numbers, so dates stand in for them.
+- New sprites never open anything. They get a `px-alert` sparkle on the title, on the
+  Update Manager in the menu and on **Sprites**, and a number in Ankimon's menu. A new
+  version is marked the same way ([picture](screenshots/update-manager/waiting.png)).
+  `update_notice.py` keeps what is waiting.
+- Installing any version brings new sprites along, in the last tenth of the bar. A
+  picture that the player replaced with their own stays.
 - In a small window the panels stack and the arrow points down.
 
 **Animations.** Installing plays an animation, and each section has several. They take
