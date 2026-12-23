@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} HP {amount}",
   "battle_item_escape": "すぐに逃げる",
   "battle_item_use": "使う",
+  "battle_item_again_equip": "もう一度で持たせる",
+  "battle_item_again_use": "もう一度で使う",
   "battle_item_cancel": "キャンセル",
   "battle_items_empty": "バッグは空です。",
   "battle_item_search": "どうぐを検索",

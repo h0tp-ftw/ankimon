@@ -258,7 +258,9 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - By default, **Shortcut Labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
-- A queued Flee has a check mark.
+- A queued Flee has a check mark and the blue of the item box's main button. The button
+  says enough, so the message about it only shows the first three times on a computer
+  (`first_times`), or always if the buttons are hidden.
 - A click on an Ankimon button gives the focus back to the card, because the card's
   page reads `8`.
 
@@ -271,7 +273,8 @@ the cursor, but only a click, a key or **Use** chooses.
 
 - Keep picker shortcuts local to the dialog. The search field of the Items picker has
   the focus from the start. Letters filter by name, a digit moves the cursor to that
-  row, and `-` and `+` turn the page. Return focus to the card when the picker closes.
+  row, and `-` and `+` turn the page. The same digit or click again uses the item. A
+  sign in the footer says so after the first one. A key that is held down doesn't count. Return focus to the card when the picker closes.
 - The Items picker isn't modal, because the system swallows clicks beside a modal
   window. A shade over Anki takes those clicks and closes the picker.
 - Rank items when the picker opens. Search preserves the relative order of

@@ -439,6 +439,7 @@ def check_flee_from_game_menu(d, app, db, pc, pool):
 
 def check_reviewer_shortcuts(d, app, db, pc, pool):
     """One set of installed shortcuts follows the mode and the current encounter."""
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from aqt.reviewer import Reviewer
@@ -461,7 +462,13 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
         assert len(menu.actions()) == 4
         return menu
 
+    said, hints = [], {}
     with (
+        patch.object(d.aqt.mw, "pm", SimpleNamespace(meta=hints), create=True),
+        patch(
+            "Ankimon.functions.drawing_utils.tooltipWithColour",
+            lambda message, color: said.append(message),
+        ),
         patch.object(d.aqt.mw, "state", "review", create=True),
         patch.object(d.aqt.mw, "bottomWeb", None, create=True),
         patch.dict(s.settings.config, {"battle.automatic_battle": 2}),
@@ -476,6 +483,16 @@ def check_reviewer_shortcuts(d, app, db, pc, pool):
             keys["6"]()
             assert get_auto_battle_override() is None
         assert items.call_count == 2
+        # The Flee button shows that it is queued, so the message is only for the
+        # first times on a computer. Without the button, it always shows.
+        for mode, count in (("on", 3), ("legacy", 3), ("disabled", 6)):
+            said.clear()
+            hints.clear()
+            ui.setup_reviewer_ui("6", "5", mode)
+            for _ in range(6):
+                ui.flee_menu_function()
+            assert len(said) == count, (mode, said)
+        assert not s.tracker.flee_requested
         menu = more()
         defeat, catch = menu.actions()[-2:]
         assert [defeat.text(), catch.text()] == ["Defeat at 0 HP", "Catch at 0 HP"]
@@ -623,7 +640,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
     from unittest.mock import patch
 
     from PyQt6.QtCore import QEvent, QPointF, Qt
-    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtGui import QKeyEvent, QMouseEvent
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QPushButton
     from Ankimon.functions.hp_recovery import HEAL_ITEMS
@@ -723,7 +740,26 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         press(dialog, Qt.Key.Key_0)
         assert dialog.isVisible() and tree.currentItem() is tree.topLevelItem(9)
         assert dialog.search.text() == ""
-        press(dialog, Qt.Key.Key_Return)
+        # The same number again uses the item, but not if it is only held down,
+        # and not after the cursor went somewhere else.
+        again = dialog.again
+        assert again.width() and (again.key, again.text) == (
+            "0",
+            dialog.tr_text("battle_item_again_use"),
+        )
+        held = QKeyEvent(
+            QEvent.Type.KeyPress,
+            Qt.Key.Key_0,
+            Qt.KeyboardModifier.NoModifier,
+            "0",
+            True,
+        )
+        app.sendEvent(dialog.search, held)
+        press(dialog, Qt.Key.Key_Up)
+        assert not again.width()
+        press(dialog, Qt.Key.Key_0)
+        assert dialog.isVisible() and again.width()
+        press(dialog, Qt.Key.Key_0)
         assert not dialog.isVisible()
         assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
         assert db.get_main_pokemon()["current_hp"] == min(main.max_hp, 1 + tenth.heal)
@@ -793,7 +829,15 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         dialog = open_picker()
         assert dialog.use.isDefault()
         search(dialog, "flame plate")
-        press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
+        # Two slow clicks, on different parts of the row
+        place = dialog.items.visualItemRect(dialog.items.topLevelItem(0)).center()
+        for x in (60, 300):
+            assert dialog.isVisible()
+            place.setX(x)
+            QTest.mouseClick(
+                dialog.items.viewport(), Qt.MouseButton.LeftButton, pos=place
+            )
+            QTest.qWait(app.doubleClickInterval() + 50)
         assert not dialog.isVisible()
         assert main.held_item == db.get_main_pokemon()["held_item"] == "flame-plate"
         assert db.get_item("flame-plate")["quantity"] == 1

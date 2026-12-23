@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} {amount} PS",
   "battle_item_escape": "Huir ahora",
   "battle_item_use": "Usar",
+  "battle_item_again_equip": "Otra vez para equipar",
+  "battle_item_again_use": "Otra vez para usar",
   "battle_item_cancel": "Cancelar",
   "battle_items_empty": "Tu mochila está vacía.",
   "battle_item_search": "Buscar objetos",

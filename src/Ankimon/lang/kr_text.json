@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} HP {amount}",
   "battle_item_escape": "바로 도망가기",
   "battle_item_use": "사용",
+  "battle_item_again_equip": "한 번 더 눌러 지니기",
+  "battle_item_again_use": "한 번 더 눌러 사용",
   "battle_item_cancel": "취소",
   "battle_items_empty": "가방이 비어 있습니다.",
   "battle_item_search": "도구 검색",

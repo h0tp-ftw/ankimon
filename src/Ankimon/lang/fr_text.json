@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} {amount} PV",
   "battle_item_escape": "Fuite immédiate",
   "battle_item_use": "Utiliser",
+  "battle_item_again_equip": "Encore pour donner",
+  "battle_item_again_use": "Encore pour utiliser",
   "battle_item_cancel": "Annuler",
   "battle_items_empty": "Ton Sac est vide.",
   "battle_item_search": "Rechercher un objet",

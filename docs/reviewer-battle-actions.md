@@ -10,21 +10,21 @@ The first two buttons change when the **wild Pokémon** faints. Their keys work 
 
 ![Flee is checked while an escape is queued. Items and Cycle Team are beside it.](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png)
 
-The checkmark beside **Flee** means your escape is queued. A round can take several cards. To leave immediately, spend a **Flee now** item such as a Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
+A blue **Flee** button with a checkmark means your escape is queued. A message says so too, but only the first three times on each computer. A round can take several cards. To leave immediately, spend a **Flee now** item such as a Smoke Ball. If [Shadow Tag blocks Flee](screenshots/reviewer-battle-actions/trapped.png), escape items move to the top of the list.
 
 ## Use an item without grading the card
 
-Open **Items** and start typing a name, or press a number to jump to that row. `Return` uses it. The reviewer shortcuts resume when the box closes.
+Open **Items** and start typing a name, or press a number to pick that row. The same number again uses the item and closes the box, so `6` `1` `1` uses the first one. The reviewer shortcuts resume when the box closes.
 
 | To do this | Use these keys |
 | --- | --- |
 | Find an item on any page | Type its name |
-| Jump to a row | `1`–`9`, `0` for row ten, or `↑` and `↓` |
-| Use or equip the item on that row | `Return` |
+| Pick a row | `1`–`9`, `0` for row ten, `↑` and `↓`, or a click |
+| Use or equip the item on that row | The same number or click again, or `Return` |
 | Move to the previous or next page | `-` or `+` (`=` works too) |
 | Go back to the card without using anything | `Esc`, or click outside the box |
 
-For example, type `plate` to see the [matching rows](screenshots/reviewer-battle-actions/item-search.png), press `2` for the second one and `Return` to equip it. Equipping it returns the previous held item to your bag.
+For example, type `plate` to see the [matching rows](screenshots/reviewer-battle-actions/item-search.png), press `2` for the second one and `2` again to equip it. Equipping it returns the previous held item to your bag.
 
 The text under the list explains the row you are on. [Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Berries and gems show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
 

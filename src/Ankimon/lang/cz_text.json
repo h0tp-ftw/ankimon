@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} {amount} HP",
   "battle_item_escape": "Ihned utéct",
   "battle_item_use": "Použít",
+  "battle_item_again_equip": "Znovu: dát",
+  "battle_item_again_use": "Znovu: použít",
   "battle_item_cancel": "Zrušit",
   "battle_items_empty": "Tvůj batoh je prázdný.",
   "battle_item_search": "Hledat předměty",

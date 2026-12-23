@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} {amount} KP",
   "battle_item_escape": "Sofort fliehen",
   "battle_item_use": "Einsetzen",
+  "battle_item_again_equip": "Nochmal: geben",
+  "battle_item_again_use": "Nochmal: einsetzen",
   "battle_item_cancel": "Abbrechen",
   "battle_items_empty": "Dein Beutel ist leer.",
   "battle_item_search": "Items suchen",

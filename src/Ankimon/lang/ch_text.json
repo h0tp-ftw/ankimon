@@ -41,6 +41,8 @@
   "battle_hp_change": "{pokemon_name} HP {amount}",
   "battle_item_escape": "立即逃跑",
   "battle_item_use": "使用",
+  "battle_item_again_equip": "再按一次携带",
+  "battle_item_again_use": "再按一次使用",
   "battle_item_cancel": "取消",
   "battle_items_empty": "背包是空的。",
   "battle_item_search": "搜索道具",

@@ -8,6 +8,11 @@ _bottomHTML_template = """
                 margin-inline-start: 6px;
                 opacity: 0.72;
             }
+            /* You will flee on the next turn. The item box's main button has this blue. */
+            #ankimon-flee[aria-pressed="true"] {
+                border-color: #3b82f6;
+                box-shadow: inset 0 0 0 1px #3b82f6, inset 0 0 0 2em rgba(59, 130, 246, 0.16);
+            }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
             #ankimon-extra-row button { margin-top: 0; }
             /* Closer together, so that they fit beside Anki's in a smaller window. */

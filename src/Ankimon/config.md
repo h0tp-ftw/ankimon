@@ -72,7 +72,7 @@ While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP
 
 Open **Items** during a fight. Using an item closes the picker and returns to the same card. Equipping an item returns the previous held item to your bag.
 
-- **`1`–`9`, `0`** jump to the corresponding row. `0` is row ten. `Return` uses or equips the item on that row. While the item box is open, these keys act on items, even if you normally use them to grade cards or switch Pokémon.
+- **`1`–`9`, `0`** pick the corresponding row. `0` is row ten. The same number again, or `Return`, uses or equips the item on that row. While the item box is open, these keys act on items, even if you normally use them to grade cards or switch Pokémon.
 - **`-` and `+`** (or `=`) go to the previous and next pages.
 - **Letters** search the whole bag by name. You can start typing right away.
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.

@@ -196,6 +196,48 @@ class _ItemList(QTreeWidget):
         draw_text(painter, rest, row.text(2), "text-muted" if usable else ink)
 
 
+class _AgainHint(QWidget):
+    """ "① Press again to equip", with the number in a circle like the buttons."""
+
+    BADGE, GAP = 18, 6
+
+    def __init__(self, show_key):
+        super().__init__()
+        self.show_key = show_key
+        self.setFixedHeight(RoundButton.HEIGHT + 3)
+        self.clear()
+
+    def clear(self):
+        self.key = self.text = ""
+        self.setAccessibleName("")
+        self.setFixedWidth(0)
+
+    def show_for(self, key, text):
+        self.key, self.text = key if self.show_key else "", text
+        self.setAccessibleName(text)
+        badge = self.BADGE + self.GAP if self.key else 0
+        text_width = QFontMetrics(pixel_font(12)).horizontalAdvance(text) + 2
+        self.setFixedWidth(min(150, badge + text_width))
+        self.update()
+
+    def paintEvent(self, event):
+        if not self.text:
+            return
+        painter = QPainter(self)
+        rest = self.rect()
+        if self.key:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            badge = QRectF(0, (self.height() - self.BADGE) / 2, self.BADGE, self.BADGE)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(RoundButton.FOCUS))
+            painter.drawEllipse(badge)
+            painter.setPen(QColor("#ffffff"))
+            painter.setFont(pixel_font(12, bold=True))
+            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, self.key)
+            rest.setLeft(self.BADGE + self.GAP)
+        draw_text(painter, rest, self.text, "text-muted", size=12)
+
+
 class _Shade(QWidget):
     """Dims Anki behind the item box. A click on it closes the box."""
 
@@ -285,6 +327,9 @@ class BattleItemsDialog(PixelDialog):
         for part in (self.previous, self.page_label, self.next):
             footer.addWidget(part)
         footer.addStretch()
+        self.again = _AgainHint(show_keys)
+        footer.addWidget(self.again)
+        footer.addSpacing(4)
         footer.addWidget(cancel)
         self.use = RoundButton(self.tr_text("battle_item_equip"))
         equip_width = self.use.sizeHint().width()
@@ -298,6 +343,8 @@ class BattleItemsDialog(PixelDialog):
         self.use.setDefault(True)
         self.items.currentItemChanged.connect(self._selection_changed)
         self.items.itemActivated.connect(self._use_selected)
+        self.items.itemClicked.connect(self._pick)
+        self.picked = None  # The row that was chosen once. Again uses it.
         self.use.clicked.connect(self._use_selected)
         self.search.textChanged.connect(self._filter)
         self._shortcut(QKeySequence.StandardKey.Find, self._find)
@@ -373,13 +420,30 @@ class BattleItemsDialog(PixelDialog):
         self.search.selectAll()
 
     def _press(self, key):
-        """A number moves the cursor to that row, and − and + turn the page."""
+        """A number picks that row, and − and + turn the page."""
         if key in _TYPED:
             self._turn_page(_TYPED[key])
             return
         row = self.items.topLevelItem(_PAGE_KEYS.index(key))
         if row is not None and row.data(0, Qt.ItemDataRole.UserRole):
-            self.items.point_at(row)
+            self._pick(row)
+
+    def _pick(self, row):
+        """The first number or click moves the cursor to the row. The same one again
+        uses the item, which closes the box."""
+        if row is self.picked:
+            self._use_selected()
+            return
+        self.items.point_at(row)
+        choice = row.data(0, Qt.ItemDataRole.UserRole)
+        if choice and choice.usable:
+            self.picked = row
+            equip = "equip" if choice.action == "equip" else "use"
+            self.again.show_for(row.text(0), self.tr_text(f"battle_item_again_{equip}"))
+
+    def _forget_pick(self):
+        self.picked = None
+        self.again.clear()
 
     def eventFilter(self, watched, event):
         # The player types into the search field, but the keys of the list work there
@@ -389,7 +453,9 @@ class BattleItemsDialog(PixelDialog):
                 self.items.keyPressEvent(event)
                 return True
             if event.text() in _TYPED or event.text() in tuple(_PAGE_KEYS):
-                self._press(event.text())
+                # Holding a number down must not use the item.
+                if not event.isAutoRepeat():
+                    self._press(event.text())
                 return True
         return super().eventFilter(watched, event)
 
@@ -470,6 +536,8 @@ class BattleItemsDialog(PixelDialog):
         )
 
     def _selection_changed(self, row, previous):
+        if row is not self.picked:  # Another column of the same row also counts.
+            self._forget_pick()
         choice = row and row.data(0, Qt.ItemDataRole.UserRole)
         usable = bool(choice and choice.usable)
         if not usable and self.use.hasFocus():

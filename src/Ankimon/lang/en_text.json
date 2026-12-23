@@ -42,6 +42,8 @@
   "battle_hp_change": "{pokemon_name} {amount} HP",
   "battle_item_escape": "Flee now",
   "battle_item_use": "Use",
+  "battle_item_again_equip": "Press again to equip",
+  "battle_item_again_use": "Press again to use",
   "battle_item_cancel": "Cancel",
   "battle_items_empty": "Your bag is empty.",
   "battle_item_search": "Search items",
