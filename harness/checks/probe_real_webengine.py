@@ -823,7 +823,8 @@ def _check_menu_navigation(window):
         "Achievements",
         "profile",
         hidden
-        + " && document.getElementById('badges-section').getBoundingClientRect().top < innerHeight",
+        + " && document.querySelector('.badge').getBoundingClientRect().height > 0"
+        + " && document.querySelector('.badge').getBoundingClientRect().bottom < innerHeight",
     )
     visit(
         profile,

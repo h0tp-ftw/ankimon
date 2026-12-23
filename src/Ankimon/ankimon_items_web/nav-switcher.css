@@ -15,7 +15,7 @@
 
 .nav-trigger.nav-trigger { gap: 7px; padding: 0 0 0 9px; }
 .nav-trigger .app-logo { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
-.nav-trigger.nav-trigger::before { left: -8px; width: 9px; height: 14px; }
+.nav-trigger.nav-trigger:focus-visible::before { left: -8px; }
 
 .nav-trigger { width: 100%; height: 42px; }
 .nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }

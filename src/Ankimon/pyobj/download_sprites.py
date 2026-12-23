@@ -10,6 +10,7 @@ from ..resources import user_path_sprites
 from ..services import services
 from ..gui_entities import AgreementDialog
 from .github_api import get_sprite_metadata
+from .sprite_updater import mark_sprites_unverified
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
@@ -401,6 +402,7 @@ class DownloadThread(QThread):
                 manifest_path.unlink()
         except OSError:
             pass
+        mark_sprites_unverified(self.dest_dir_path)
 
         self.download_finished_signal.emit(
             True, "Sprites download and extraction complete!"

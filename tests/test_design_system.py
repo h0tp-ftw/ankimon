@@ -27,6 +27,13 @@ SCREENS = {
         ("items", "ankimon_items_web", "shop.html", "shop.js", "items.css"),
         ("ankidex", "ankidex", "ankidex.html", "ankidex.js", "ankidex.css"),
         (
+            "profile",
+            "ankimon_profile_web",
+            "profile.html",
+            "profile.js",
+            "profile.css",
+        ),
+        (
             "backup_manager",
             "ankimon_manager_web/backup_manager",
             "backup_manager.html",
@@ -40,6 +47,7 @@ SCREENS = {
             "update_manager.js",
             "update_manager.css",
         ),
+        ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
     )
 }
 
@@ -74,6 +82,25 @@ def test_shared_layout_loads_between_the_parts_and_the_page(name):
     assert sheets[pixel + 1 : pixel + 3] == ["pixel-shell.css", f"{name}.css"]
 
 
+@pytest.mark.parametrize("name", SCREENS)
+def test_dropdowns_open_the_pixel_menu(name):
+    """Without the script, a dropdown opens the system's own menu."""
+    page, script, _layout = SCREENS[name]
+    if "<select" in page or "createElement('select')" in script:
+        # Team opens its lists with the menu that holds a Pokémon's commands.
+        assert "../web/pixel-menu.js" in page or "function openMenu(" in script
+    menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in menu, "a choice can be a name from a save"
+
+
+def test_shell_menu_needs_no_other_stylesheet():
+    """Its colors must exist on a screen that loads only the pixel UI."""
+    missing = set(re.findall(r"var\((--[\w-]+)\)", MENU_CSS)) - set(
+        re.findall(r"^\s*(--[\w-]+):", CSS, flags=re.M)
+    )
+    assert not missing, f"add a fallback in nav-switcher.css: {missing}"
+
+
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
     parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
@@ -84,6 +111,14 @@ def test_corners_are_stepped_and_nothing_loads_from_the_internet():
         assert not radii, f"{name} rounds a corner: {radii}"
         remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
         assert not remote, f"{name} loads {remote}"
+
+
+def test_exported_card_uses_the_font_that_ships():
+    """A canvas falls back to a system font without a word if the name is wrong."""
+    card = (WEB / "ankimon_profile_web" / "trainer-card.js").read_text(encoding="utf-8")
+    [family] = re.findall(r'@font-face \{\s*font-family: "([^"]+)"', CSS)
+    fonts = re.findall(r"px (?:\"([^\"]+)\"|(\w+))[^`]*`", card)
+    assert len(fonts) == 2 and {quoted for quoted, _bare in fonts} == {family}, fonts
 
 
 def test_menu_and_dialogue_box_share_one_frame():

@@ -165,7 +165,7 @@ class TestWindow(QWidget):
             self.main_label.setPixmap(scaled_pixmap)
 
         self.setStyleSheet("background-color: rgb(44,44,44);")
-        self._reset_window_title()
+        self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
         # Pin the width to the battle scenes' own width (the art is 556x371 with
         # the dialog box, 555x258 without) and let the layout own the height.
@@ -1031,7 +1031,8 @@ class TestWindow(QWidget):
             with open(badges_list_path, "r", encoding="utf-8") as json_file:
                 badges = json.load(json_file)
 
-            message_box_text2 = f"{badges[str(badge_number)]}!"
+            # The pixel font has no "é".
+            message_box_text2 = f"{badges[str(badge_number)]}!".replace("é", "e")
 
             # Draw the text on top of the image
             # Adjust the font size as needed
@@ -1070,10 +1071,6 @@ class TestWindow(QWidget):
 
         # Create the dialog
         lang_name = self._get_display_name(self.enemy_pokemon)
-
-        self.setWindowTitle(
-            f"{self.translator.translate('catch_or_free', enemy_pokemon_name=lang_name.capitalize())}"
-        )
 
         # The same picture as in the battle, so that a Spinda keeps its spots, a
         # shiny its colours and a form its looks while the player decides.
@@ -1141,7 +1138,7 @@ class TestWindow(QWidget):
         # catch_button.setFixedWidth(150)
         qconnect(
             catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         kill_button = QPushButton(self.translator.translate("defeat_button"))
@@ -1153,7 +1150,7 @@ class TestWindow(QWidget):
         # kill_button.setFixedWidth(150)
         qconnect(
             kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
 
         # Set the merged image as the pixmap for the QLabel
@@ -1335,6 +1332,7 @@ class TestWindow(QWidget):
 
     def rate_display_item(self, item):
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1355,6 +1353,7 @@ class TestWindow(QWidget):
             return
 
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1398,11 +1397,11 @@ class TestWindow(QWidget):
             pass  # nothing was connected yet
         qconnect(
             self.kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
         qconnect(
             self.catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         self.button_widget.show()
@@ -1423,8 +1422,3 @@ class TestWindow(QWidget):
         # — and leaves the offsets frozen for the next time it is reopened.
         self._cancel_shakes()
         self.pkmn_window = False
-
-    def _reset_window_title(self, callback_func=None):
-        self.setWindowTitle("Ankimon Window")
-        if callback_func:
-            callback_func()

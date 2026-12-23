@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "Objevil se divoký {enemy_pokemon_name}!",
   "received_an_item": "Obdrželi jste předmět: {item_name}",
   "received_a_badge": "Obdrželi jste odznak",
-  "catch_or_free": "Chcete propustit nebo chytit divokého {enemy_pokemon_name}?",
   "choose_nickname": "Vyberte přezdívku",
   "enemy_attack_announcement": "{pokemon_name} použil {attack_name}!",
   "player_attack_announcement": "{pokemon_name} použil {attack_name}!",

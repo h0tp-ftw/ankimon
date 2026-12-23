@@ -308,6 +308,8 @@ class UpdateManagerBridge(QObject):
                 if source_name == "HEAD":
                     source_name = "main"
                 state = dict(state, commit_sha=local_sha)
+                # "git pull" moves the checkout without telling the updater.
+                updater.recheck_source("branch", source_name)
             else:
                 local_sha = state.get("commit_sha")
 
@@ -374,7 +376,10 @@ class UpdateManagerBridge(QObject):
                 and current_remote_sha != local_sha
             ):
                 try:
-                    relation = updater.fetch_branch_relation(local_sha, source_name)
+                    # By commit, so that the list of commits below is the same request.
+                    relation = updater.fetch_branch_relation(
+                        local_sha, current_remote_sha
+                    )
                 except Exception:
                     relation = None
                 state["git_relation"] = relation

@@ -665,8 +665,4 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     assert "mobile-history-page" in history_html
     assert "#state-empty .empty-content > h2" in mobile_css
     assert ".mobile-history-page .top-bar-titles > h2" in mobile_css
-    assert "body.ankimon-sprites-hidden .rail-avatar img" in profile_css
-    assert (
-        "body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }"
-        in profile_css
-    )
+    assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css
