@@ -99,7 +99,7 @@ def _battle_items(bag, main, enemy, battle=None):
             continue
         if entry["type"] == "TM":
             choices.append(
-                BattleItemChoice(key, f"TM · {move_name(key)}", quantity, "tm")
+                BattleItemChoice(key, f"TM {move_name(key)}", quantity, "tm")
             )
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
@@ -676,12 +676,11 @@ class BattleItemsDialog(PixelDialog):
         action = choice.action
         if action == "heal":
             return self.tr_text("battle_item_heal", amount=choice.heal)
-        effect = self.tr_text(
+        if choice.match:
+            return self._equipment_hint(choice)  # The button says "Equip".
+        return self.tr_text(
             "battle_item_bag" if action == "tm" else f"battle_item_{action}"
         )
-        if choice.match:
-            effect = f"{effect} · {self._equipment_hint(choice)}"
-        return effect
 
     def _show_page(self):
         self.items.clear()

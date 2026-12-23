@@ -109,7 +109,7 @@ _bottomHTML_template = """
                     if (keys[binding]) button.dataset.key = keys[binding];
                     else delete button.dataset.key;
                     const shortcut = titles ? titles[binding] : button.title;
-                    button.title = hint ? hint + " · " + shortcut : shortcut;
+                    button.title = hint ? hint + " (" + shortcut + ")" : shortcut;
                 }
                 tooLong = 0;  // Shorter keys may fit again.
                 moveActions();

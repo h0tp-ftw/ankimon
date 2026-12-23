@@ -1170,8 +1170,8 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         ):
             dialog = BattleItemsDialog(bag, d.aqt.mw)
             for key, hint in (
-                ("choice-specs", "Equip · ↑ Sp. Atk"),
-                ("twisted-spoon", "Equip · ↑ Psychic"),
+                ("choice-specs", "↑ Sp. Atk"),
+                ("twisted-spoon", "↑ Psychic"),
             ):
                 dialog.search.setText(key)
                 row = dialog.items.topLevelItem(0)
