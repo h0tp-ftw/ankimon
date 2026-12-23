@@ -88,6 +88,8 @@ sprites](screenshots/profile/no-sprites.png).
   because names can come from an imported save.
 - Mark anything the arrow keys should reach with `data-stop`, and give it its
   dialogue text with `describe()`.
+- Gold frames only **Manage**, because it leads to another page. Everything else shows
+  the keyboard the way it shows the mouse, in blue.
 - A live update rebuilds a list only if it changed, so that it never takes the
   cursor away or interrupts a rename.
 - **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
