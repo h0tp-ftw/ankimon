@@ -631,6 +631,7 @@ def _check_bottom_actions(session, view):
     from types import SimpleNamespace
     from aqt.reviewer import Reviewer
     from Ankimon import reviewer_ui
+    from Ankimon.pyobj.battle_items import _BUTTON
 
     mw = session.aqt.mw
     page = view.page()
@@ -678,6 +679,16 @@ def _check_bottom_actions(session, view):
     live = ["ankimon_flee", "ankimon_items", "team_cycle"]
     assert visible_actions() == live
     assert visible_keys() == []
+    # The Items menu finds its button here, to open above it.
+    spot = _run_javascript(page, _BUTTON)
+    assert spot and spot == _run_javascript(
+        page,
+        """(() => {
+            const button = document.querySelector('#ankimon-actions [onclick*="ankimon_items"]');
+            const box = button.getBoundingClientRect();
+            return [box.left + box.width / 2, box.top];
+        })()""",
+    ), spot
     # They share Anki's line as long as everything fits, and More is never cut off.
     for width, rows in ((584, 2), (860, 1), (584, 2), (1000, 1)):
         view.resize(width, 100)

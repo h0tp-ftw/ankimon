@@ -30,6 +30,7 @@ def _team_data(monkeypatch, settings):
             "oras",
             "8",
         ),
+        ({"controls.team_cycle_key": ""}, "classic", ""),
     ],
 )
 def test_page_knows_the_xp_share_mode_and_the_rotation_key(
