@@ -419,9 +419,11 @@ class SettingsWindow(QMainWindow):
             "Styling": {
                 "settings": [
                     "Team Overview in Deck Overview",
+                    "Color Map Links by Type",
                     "Animate Time",
                     "Show GIFs Across Ankimon",
                     "Show Sprites Across Ankimon",
+                    "Color Theme",
                 ]
             },
             "HUD and Reviewer": {
@@ -456,7 +458,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
-                            "Show Status Badge",
+                            "Show Status",
                             "Show Pokéball Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",
@@ -477,7 +479,6 @@ class SettingsWindow(QMainWindow):
             "Study": {
                 "settings": [
                     "Goal of Daily Average Cards",
-                    "Card Max Time",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
                 ]
@@ -652,6 +653,7 @@ class SettingsWindow(QMainWindow):
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):
+                items_web.apply_theme()
                 show_sprites = self.config.get("gui.show_sprites_across_ankimon", True)
                 # The web shell exposes refresh_content() to rebuild its UI
                 # based on the current sprite setting.

@@ -7,12 +7,18 @@ Catch. It checks the replay-commit protocol end to end:
 * the click commits the battle once (a second click while saving does not),
   with its XP and its Psyshield Bash uses (Stantler -> Wyrdeer), and the page
   shows the result and the Next button;
+* the reviews left on the page match the queue after every battle, and after
+  pausing and resuming, although one battle can use several rounds of reviews;
+* the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
 * a battle resolved behind the page's back is refused as stale: nothing is
   awarded twice and the page leaves the replay, then replays the queue again;
 * Catch saves the catch and the uses; a failed commit saves nothing and lets
   the player click again;
+* a rare wild Pokémon gets its entrance once, then the battle starts as usual;
+* Auto-Battle and Always catch rare on the page are saved apart from the battle
+  settings;
 * Resolve All on its worker thread publishes to the live main Pokémon only
   after the commit, on the GUI thread, level-up stats included.
 
@@ -184,13 +190,16 @@ def main() -> int:
             """Click OK on every notification the page raised; their text."""
             return js(
                 """(() => {
-                    const alerts = Array.from(document.querySelectorAll('.modal-overlay'))
-                        .filter(overlay => overlay.textContent.includes('Notification'));
+                    const alerts = Array.from(document.querySelectorAll('dialog[data-kind="alert"]'));
                     const text = alerts.map(overlay => overlay.textContent).join(' | ');
                     alerts.forEach(overlay => overlay.querySelector('.modal-foot button').click());
                     return text;
                 })()"""
             )
+
+        def reviews_left():
+            label = js("document.getElementById('replay-battle-counter').textContent")
+            return int("".join(filter(str.isdigit, label)))
 
         def next_battle():
             if db.get_pending_mobile_count() == 0:
@@ -203,6 +212,61 @@ def main() -> int:
 
         def captured():
             return db.execute("SELECT COUNT(*) FROM captured_pokemon").fetchone()[0]
+
+        def check_health():
+            """The plates end on the HP of the real battle, down to the last point."""
+            wild_mon = bridge._current_pending_outcome["enemy_pokemon"]
+            wild_hp = [max(0, wild_mon.hp), wild_mon.max_hp]
+
+            def plates():
+                return js(
+                    """(() => ['enemy', 'player'].map(side => {
+                        const bar = document.getElementById(`replay-${side}-hp`);
+                        const fill = parseFloat(getComputedStyle(bar, '::before').width);
+                        return [document.getElementById(`replay-${side}-hp-text`).textContent,
+                            [Number(bar.ariaValueNow), Number(bar.ariaValueMax)],
+                            fill / bar.getBoundingClientRect().width];
+                    }))()"""
+                )
+
+            def settled():
+                return all(
+                    (fill > 0) == (hp > 0) and (not hp or abs(fill - hp / most) < 0.03)
+                    for _text, (hp, most), fill in plates()
+                )
+
+            assert _wait_until(settled), plates()
+            (wild_text, wild, _), (text, mine, _) = plates()
+            left = js("_currentReplayResult.turns.at(-1).comp_hp")
+            assert wild == wild_hp and mine == [left, main.max_hp], (plates(), left)
+            assert wild_text == "{}/{} HP".format(*wild), wild_text
+            assert text == "HP {}/{}".format(*mine), text
+            print(f"PASS: the replay ends on the real HP: {wild_text}, {text}")
+
+            # A wild Pokémon that hits first and then faints still did its damage.
+            js(
+                """renderReplayBattle({..._currentReplayResult, turns: [
+                    {..._currentReplayResult.turns.at(-1), comp_hp: 1, enemy_hp: 0}]}); true"""
+            )
+            wait_for_choices()
+            assert _wait_until(settled), plates()
+            assert [hp for _text, (hp, _most), _fill in plates()] == [0, 1], plates()
+            print("PASS: damage taken in the last turn shows, down to 1 HP")
+
+            # A shorter number must not move up beside a long name during a battle.
+            jumps = js(
+                """(() => {
+                    const plate = document.querySelector('.player-side .battle-plate');
+                    const height = hp => { setHp('player', hp, 1714); return plate.offsetHeight; };
+                    return Array.from({length: 24}, (_, i) => 'm'.repeat(i + 1)).filter(name => {
+                        document.getElementById('replay-player-name').textContent = name;
+                        const full = height(1714);
+                        return [857, 99, 1, 0].some(hp => height(hp) !== full);
+                    });
+                })()"""
+            )
+            assert jumps == [], jumps
+            print("PASS: the plates keep their size during a battle")
 
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
@@ -221,6 +285,7 @@ def main() -> int:
                 after,
             )
             assert after["history"] == before["history"] + 1
+            assert reviews_left() == after["pending"], (reviews_left(), after)
             # The live main shows the committed count once the commit lands.
             assert services.main_pokemon.evo_condition == after["uses"], (
                 services.main_pokemon.evo_condition
@@ -238,6 +303,7 @@ def main() -> int:
         outcome = bridge._current_pending_outcome
         before = saved()
         assert outcome["move_uses"], outcome  # the seeded battle lands Bash
+        check_health()
         order.clear()
         click_defeat_twice()
         wait_for_result()
@@ -245,6 +311,19 @@ def main() -> int:
         counted = check_committed(before, outcome)
         print(
             f"PASS: synchronous commit saved once: {counted} Bash uses, XP and history"
+        )
+
+        # A pause saves nothing more, and the next replay starts from the queue.
+        paused = saved()
+        if not paused["pending"]:
+            queue(4)
+            paused = saved()
+        js("pauseReplay(); true")
+        start_replay()
+        assert saved() == paused, (paused, saved())
+        assert reviews_left() == paused["pending"], (reviews_left(), paused)
+        print(
+            f"PASS: a resumed replay starts from the {paused['pending']} reviews left"
         )
 
         # 2. A real worker thread: the reply arrives first, the result later.
@@ -400,6 +479,123 @@ def main() -> int:
         print(
             f"PASS: a failed commit saves nothing, re-enables the choice and retries once ({counted} uses)"
         )
+
+        # A Legendary makes an entrance, once, before the battle starts by itself.
+        if db.get_pending_mobile_count() == 0:
+            queue(4)
+        rare_wild = _species_data(
+            {"species": "Mewtwo", "level": 5, "moves": ["splash"]}
+        )
+        rare_wild["tier"] = "Legendary"
+        generate = mobile_sync._generate_encounter
+        mobile_sync._generate_encounter = lambda *args, **kwargs: dict(rare_wild)
+        try:
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            scene = "document.querySelector('.battle-scene').classList"
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-charge')")), (
+                "a Legendary appeared without its entrance"
+            )
+            assert _wait_until(lambda: js(f"{scene}.contains('rare-burst')"))
+            assert js("document.getElementById('rare-banner').textContent") == (
+                "Legendary"
+            )
+            wait_for_choices()
+            assert js("document.getElementById('rare-banner').hidden") is True
+
+            # The third entrance uncovers the hidden menu once its battle is over.
+            settings = services.settings
+            assert settings.get("mobile.entrances_seen") == 1
+            settings.set("mobile.entrances_seen", 2)
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            click_defeat_twice()
+            opened = "document.getElementById('{}-modal').open"
+            assert _wait_until(lambda: js(opened.format("entrances"))), "no menu"
+            row = "[...document.querySelectorAll('#entrance-list .px-name')]"
+            js(f"{row}.find(r => r.textContent === 'Legendary').click(); true")
+            assert _wait_until(
+                lambda: settings.get("mobile.entrances_off") == ["Legendary"]
+            )
+
+            # Diancie hides at the end of the list and comes with a badge.
+            from Ankimon.functions.badges_functions import (
+                DIANCIE_BADGE,
+                get_achieved_badges,
+            )
+
+            assert DIANCIE_BADGE not in get_achieved_badges()
+            assert js(f"{row}.at(-1).textContent") == "???"
+            js(f"{row}.at(-1).click(); true")
+            assert _wait_until(lambda: DIANCIE_BADGE in get_achieved_badges())
+            assert js(opened.format("secret"))
+            assert "You have found the Diancie" in js(
+                "document.getElementById('secret-text').textContent"
+            )
+            assert settings.get("mobile.entrances_off") == ["Legendary"]
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
+            # A Diancie as the third entrance finds both at once. The message is the
+            # pop-up in sight, so it has to be the one that takes the click.
+            js("noteDiscovery({menu: true, diancie: true}); showDiscovery(); true")
+            assert _wait_until(lambda: js(opened.format("secret")))
+            assert js(opened.format("entrances"))
+            assert js(
+                "(() => { const b = document.querySelector('#secret-modal .px-button'),"
+                " r = b.getBoundingClientRect(); return b.contains(document"
+                ".elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()"
+            ), "the Diancie message cannot be clicked"
+            js(
+                "document.querySelectorAll('dialog[open]').forEach(d => d.close()); true"
+            )
+
+            # Turned off, the next Legendary simply appears.
+            if db.get_pending_mobile_count() == 0:
+                queue(4)
+            js("pauseReplay(); true")
+            js("startReplay(); true")
+            wait_for_choices()
+            assert bridge._current_pending_outcome is not None
+            assert not js(f"{scene}.contains('rare-charge')")
+            assert settings.get("mobile.entrances_seen") == 3
+            js("pauseReplay(); true")
+        finally:
+            mobile_sync._generate_encounter = generate
+        print("PASS: a Legendary makes its entrance, then battles as usual")
+        print("PASS: the third entrance uncovers the menu, and Diancie gives a badge")
+
+        # The page's two Auto-Resolve settings never touch the battle settings.
+        settings = services.settings
+        battle = {
+            key: settings.get(key)
+            for key in ("battle.automatic_battle", "battle.auto_catch_legendary")
+        }
+        assert battle["battle.automatic_battle"] == 2, battle
+        assert settings.get("mobile.automatic_battle") is None
+        js("pauseReplay(); true")
+        if db.get_pending_mobile_count() == 0:
+            queue(4)
+            js("loadStatus(); true")
+        assert _wait_until(
+            lambda: js("document.getElementById('auto-battle').value === '2'")
+        ), "the page does not follow the battle setting until it has its own"
+        js("document.querySelector('#auto-battle-row .next').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.automatic_battle") == 3)
+        js("document.getElementById('catch-rare').click(); true")
+        assert _wait_until(lambda: settings.get("mobile.auto_catch_rare") is False)
+        assert {key: settings.get(key) for key in battle} == battle
+        assert _wait_until(
+            lambda: js(
+                "document.getElementById('auto-battle').value === '3' && "
+                "document.getElementById('catch-rare').getAttribute('aria-checked') === 'false'"
+            )
+        ), "the page forgot its own settings"
+        settings.set("mobile.automatic_battle", None)
+        settings.set("mobile.auto_catch_rare", None)
+        print("PASS: the page keeps its own Auto-Battle and rare-catch settings")
 
         # 6. Resolve All on its worker thread: rewards and uses reach the live
         #    main Pokémon only after the commit, on the GUI thread, and its

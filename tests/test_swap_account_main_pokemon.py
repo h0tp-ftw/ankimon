@@ -243,3 +243,15 @@ def test_swap_aborts_while_mobile_resolution_holds_lock(swap_env):
     swap_env.tooltip.assert_called_once_with(
         "Cannot switch accounts while mobile battles are resolving."
     )
+
+
+def test_swap_repaints_the_open_web_shell_in_the_new_accounts_theme(swap_env):
+    swap_env.update_main_pokemon.return_value = (swap_env.main_pokemon, False)
+    shell = MagicMock()
+    shell.isVisible.return_value = True
+    swap_env.singletons._items_web_window = shell
+
+    swap_env.singletons.swap_ankimon_account()
+
+    refreshes = [call[0] for call in shell.method_calls if call[0] != "isVisible"]
+    assert refreshes[-2:] == ["apply_theme", "update_ui_data"]

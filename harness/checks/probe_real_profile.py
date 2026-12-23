@@ -1,0 +1,419 @@
+"""Tier-2 WebEngine probe: the Profile screen in the real web shell.
+
+Starts on a new trainer's save and drives the real page with real key presses:
+
+* a new profile shows zeros and no placeholder text;
+* Enter saves a new name, Escape cancels, and a hostile name stays plain text;
+* the sprite chooser searches, filters through the pixel menu, cancels and saves;
+* both changes are still there after the page is loaded again;
+* a catch, XP, cash and a badge reach the open page, even during a rename;
+* Export card copies and saves a picture and awards its badge once;
+* long names never push a panel or a name past its edge, at five window widths;
+* Manage opens Team, and the arrow keys reach every part at three window sizes;
+* the desktop menu opens the trainer card, the sprite chooser and the badges.
+
+Run (Tier-2 environment; xvfb-run on Linux):
+    python -m harness.checks.probe_real_profile [screenshot.png]
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sys
+import tempfile
+
+# WebEngine must be configured and imported before QApplication is constructed.
+os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+os.environ.setdefault(
+    "QTWEBENGINE_CHROMIUM_FLAGS",
+    "--no-sandbox --disable-gpu --disable-dev-shm-usage",
+)
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+from PyQt6.QtWidgets import QApplication
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+
+from harness.checks.probe_real_webengine import _run_javascript, _wait_until
+from harness.real_env import start_real_session
+
+# Window sizes, and the tabs that replace the single page when it can't fit.
+SIZES = {
+    (1180, 720): [],
+    (840, 590): ["Overview", "Badges"],
+    (420, 640): ["Stats", "Team", "Catches", "Badges"],
+}
+HOSTILE = "<img src=x onerror=a=1>"
+
+
+def _pokemon(name, dex, level, **extra):
+    """The parts of a saved Pokémon that the Profile reads."""
+    return {
+        "individual_id": f"probe-{name}",
+        "id": dex,
+        "name": name,
+        "level": level,
+        "gender": "N",
+        "shiny": False,
+        "friendship": 70,
+        "captured_date": f"2026-12-22 10:00:{dex % 60:02d}",
+        **extra,
+    }
+
+
+class ProfilePage:
+    def __init__(self, window):
+        self.window = window
+        self.view = window.webview_profile
+        self.page = self.view.page()
+
+    def js(self, script):
+        return _run_javascript(self.page, script)
+
+    def wait(self, condition, message):
+        assert _wait_until(lambda: self.js(condition), 8), message
+
+    def text(self, selector):
+        return self.js(f"document.querySelector({json.dumps(selector)})?.textContent")
+
+    def wait_for_text(self, selector, expected):
+        assert _wait_until(lambda: self.text(selector) == expected, 8), (
+            f"{selector}: expected {expected!r}, got {self.text(selector)!r}"
+        )
+
+    def click(self, selector):
+        self.js(f"document.querySelector({json.dumps(selector)}).click()")
+
+    def press(self, *keys):
+        self.view.setFocus()
+        for key in keys:
+            target = self.view.focusProxy()
+            if isinstance(key, str):
+                QTest.keyClicks(target, key)
+            else:
+                QTest.keyClick(target, key)
+        # The page gets the keys a moment later, so wait() for what they do.
+        self.js("0")
+
+    def open(self):
+        """Load the page from scratch, as after a restart."""
+        from Ankimon.ankimon_items_web.shop_obj import SCREEN_PROFILE
+
+        self.window.ready_screens.discard(SCREEN_PROFILE)
+        self.window.loaded_screens.discard(SCREEN_PROFILE)
+        self.window.load_screen(SCREEN_PROFILE)
+        assert _wait_until(lambda: SCREEN_PROFILE in self.window.ready_screens)
+        self.wait("Boolean(document.querySelector('.trainer-name'))", "never filled in")
+
+
+def _check_new_profile(profile):
+    page_text = profile.text(".app-container")
+    for placeholder in ("Restart", "undefined", "null", "NaN"):
+        assert placeholder not in page_text, placeholder
+    profile.wait_for_text("[data-stat=cash]", "0 ¥")
+    profile.wait_for_text("[data-stat=caught]", "0")
+    profile.wait_for_text("[data-stat=rate]", "—")
+    profile.wait_for_text("[data-part=team-count]", "0 of 6")
+    profile.wait_for_text("#badge-summary", "0 of 21 earned")
+    assert (
+        profile.js("document.querySelectorAll('[data-part=unearned] .badge').length")
+        == 21
+    )
+
+
+def _check_name(profile, settings):
+    original = settings.get("trainer.name")
+    profile.click(".trainer-name")
+    profile.press("Nope", Qt.Key.Key_Escape)
+    profile.wait_for_text(".trainer-name", original)
+    assert settings.get("trainer.name") == original, "Escape saved the name"
+
+    profile.click("[data-action=rename]")
+    profile.press(Qt.Key.Key_Backspace, Qt.Key.Key_Return)
+    profile.wait(
+        "document.activeElement.getAttribute('aria-invalid') === 'true'",
+        "an empty name was accepted",
+    )
+    profile.press(HOSTILE, Qt.Key.Key_Return)
+    assert _wait_until(lambda: settings.get("trainer.name") == HOSTILE)
+    profile.wait_for_text(".trainer-name", HOSTILE)
+    assert profile.js("!document.querySelector('img[src=x]') && !window.a"), (
+        "the name was read as HTML"
+    )
+
+    profile.click(".trainer-name")
+    profile.press("Rowan", Qt.Key.Key_Return)
+    assert _wait_until(lambda: settings.get("trainer.name") == "Rowan")
+
+
+def _check_sprite_chooser(profile, settings):
+    before = settings.get("trainer.sprite")
+    shown = "document.querySelectorAll('.sprite:not(.hidden)').length"
+    closed = "document.getElementById('sprite-modal').classList.contains('hidden')"
+
+    profile.click(".portrait")
+    profile.wait(f"{shown} > 1000", "the chooser did not list the sprites")
+    everything = profile.js(shown)
+    profile.press("misty")
+    profile.wait(f"{shown} > 0 && {shown} < 20", "search did not narrow the list")
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(closed, "Escape did not close the chooser")
+    assert settings.get("trainer.sprite") == before, "cancelling changed the sprite"
+
+    profile.click("[data-action=sprite]")
+    assert profile.js(shown) == everything, "the old search is still there"
+    # The filters open a pixel menu, not the system's own. Escape closes only that.
+    menu_is_open = "Boolean(document.querySelector('.px-menu'))"
+    profile.js("document.getElementById('sprite-gen').focus()")
+    profile.press(Qt.Key.Key_Down)
+    profile.wait(menu_is_open, "the dropdown did not open its menu")
+    profile.press(Qt.Key.Key_Escape)
+    profile.wait(f"!{menu_is_open}", "Escape did not close the menu")
+    assert not profile.js(closed), "Escape closed the chooser as well"
+    profile.press(Qt.Key.Key_Space)
+    profile.wait(menu_is_open, "Space did not open the menu")
+    profile.press("gen 4", Qt.Key.Key_Return)
+    profile.wait(f"{shown} < {everything}", "the menu did not filter the sprites")
+    generations = profile.js(
+        """
+        [...new Set(Array.from(
+            document.querySelectorAll('.sprite:not(.hidden)'), tile => tile.sprite.gen))]
+        """
+    )
+    assert generations == ["4"], generations
+    profile.click("#sprite-cancel")
+    profile.wait(closed, "Cancel did not close the chooser")
+
+    profile.click("[data-action=sprite]")
+    profile.press("misty", Qt.Key.Key_Down)
+    profile.wait(
+        "Boolean(document.activeElement.sprite)", "Down did not reach the list"
+    )
+    chosen = profile.js("document.activeElement.sprite.name")
+    assert chosen and chosen.startswith("misty"), chosen
+    profile.press(Qt.Key.Key_Return)
+    assert _wait_until(lambda: settings.get("trainer.sprite") == chosen)
+    profile.wait(closed, "choosing did not close the chooser")
+    return chosen
+
+
+def _check_live_updates(profile, session):
+    """Change the save the way gameplay does while the page is open."""
+    from Ankimon.functions.badges_functions import receive_badge
+    from Ankimon.singletons import notify_stats_changed
+
+    services = session.services
+    profile.click(".trainer-name")
+    profile.press("Half-typed")
+    profile.wait(
+        "document.activeElement.value === 'Half-typed'", "the name field is gone"
+    )
+    services.db.save_main_pokemon(_pokemon("pikachu", 25, 12))
+    services.db.save_pokemon(_pokemon("charmander", 4, 9, shiny=True))
+    services.db.save_team([{"individual_id": "probe-pikachu"}])
+    services.settings.set("trainer.cash", 4860)
+    services.settings.set("trainer.level", 3)
+    receive_badge(7, services.achievements)
+    services.trainer_card.refresh()
+    services.trainer_card.gain_xp("legendary")
+    notify_stats_changed()
+
+    profile.wait_for_text("[data-stat=cash]", "4,860 ¥")
+    profile.wait_for_text("[data-stat=caught]", "2")
+    profile.wait_for_text("[data-stat=dex]", "2")
+    profile.wait_for_text("[data-stat=shinies]", "1")
+    profile.wait_for_text("[data-stat=rate]", "1 in 2")
+    profile.wait_for_text("[data-stat=total]", "120")
+    profile.wait_for_text("[data-part=level]", "Level 3")
+    profile.wait_for_text("[data-part=team-count]", "1 of 6")
+    profile.wait_for_text("#badge-summary", "1 of 21 earned")
+    assert profile.js("document.activeElement.value") == "Half-typed", (
+        "a live update interrupted the rename"
+    )
+    profile.press(Qt.Key.Key_Escape)
+    names = profile.js(
+        "Array.from(document.querySelectorAll('[data-part=recent] b'), b => b.textContent)"
+    )
+    assert names == ["Pikachu", "Charmander"], names
+
+
+def _check_export(profile, session):
+    """The button copies a picture, saves it, says so and awards a badge once."""
+    from Ankimon.ankimon_profile_web import card_export
+    from Ankimon.functions.badges_functions import SHOW_OFF_BADGE, get_achieved_badges
+
+    folder = pathlib.Path(tempfile.mkdtemp()) / "Ankimon"
+    card_export.pictures_folder = lambda: folder  # Not the real Pictures folder.
+    clipboard = QApplication.clipboard()
+    message = "document.getElementById('help-text').textContent"
+    copied = f"{message}.startsWith('Copied to your clipboard.')"
+    detail = "document.getElementById('help-detail').textContent"
+
+    assert SHOW_OFF_BADGE not in get_achieved_badges()
+    for count in (1, 2):
+        clipboard.clear()
+        profile.click("#export-card")
+        assert _wait_until(lambda: len(list(folder.glob("*.png"))) == count, 15), (
+            f"export {count} was not saved: {profile.js(message)}"
+        )
+        profile.wait(copied, "the page did not say that it copied the card")
+        image = clipboard.image()
+        assert (image.width(), image.height()) == (1920, 1200)
+        # Something is drawn: the trainer, text and the frame need many colors.
+        colors = {
+            image.pixel(x, y) for x in range(0, 1920, 8) for y in range(0, 1200, 8)
+        }
+        assert len(colors) > 12, f"the card is almost empty: {len(colors)} colors"
+        assert ("New badge" in profile.js(detail)) == (count == 1)
+        assert get_achieved_badges().count(SHOW_OFF_BADGE) == 1
+        profile.js(f"{message[:-12]}.textContent = ''")
+    profile.wait_for_text("#badge-summary", "2 of 21 earned")
+
+
+def _check_arrow_keys(profile, window):
+    """Follow every arrow from every stop. Nothing may be out of reach or covered."""
+    walk = """
+        (() => {
+            const visible = selector => Array.from(document.querySelectorAll(selector))
+                .filter(element => element.getClientRects().length);
+            const tabs = visible('.px-tab');
+            const open = tab => { if (tab && !tab.hasAttribute('aria-current')) tab.click(); };
+            const all = new Set();
+            for (const tab of tabs.length ? tabs : [null]) {
+                open(tab);
+                visible('.app-container [data-stop]').forEach(stop => all.add(stop));
+            }
+            open(tabs[0]);
+            const stops = Array.from(all);
+            const covered = new Set();
+            const reached = new Map([[stops[0], tabs[0]]]);  // And the tab each one is on
+            const queue = [stops[0]];
+            while (queue.length) {
+                const from = queue.shift();
+                for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+                    open(reached.get(from));
+                    from.focus();
+                    document.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+                    const next = document.activeElement;
+                    const box = next.getBoundingClientRect();
+                    const top = document.elementFromPoint(box.x + box.width / 2, box.bottom - 3);
+                    if (!next.contains(top)) covered.add(next.textContent);
+                    if (!reached.has(next)) {
+                        reached.set(next, tabs.find(tab => tab.hasAttribute('aria-current')));
+                        queue.push(next);
+                    }
+                }
+            }
+            document.activeElement.blur();
+            open(tabs[0]);
+            return {
+                tabs: tabs.map(tab => tab.textContent),
+                covered: Array.from(covered),
+                missed: stops.filter(stop => !reached.has(stop)).map(stop => stop.textContent),
+                wide: document.documentElement.scrollWidth > innerWidth,
+            };
+        })()
+    """
+    for (width, height), tabs in SIZES.items():
+        window.resize(width, height)
+        profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
+        result = profile.js(walk)
+        expected = {"tabs": tabs, "covered": [], "missed": [], "wide": False}
+        assert result == expected, (width, result)
+    window.resize(*next(iter(SIZES)))
+
+
+def _check_long_names(profile, window):
+    """Panels keep to the page and cut nothing off. Too wide for one page means tabs."""
+    # The first team is almost too wide for one page, the second far too wide.
+    teams = [
+        json.dumps(
+            [
+                {"id": f"long-{name}", "n": name, "l": 100, "s": n % 2, "sprite": ""}
+                for n, name in enumerate(names.split())
+            ]
+        )
+        for names in (
+            "Typhlosion Feraligatr Corviknight Centiskorch Lucario Garchomp",
+            "Crabominable Polteageist Barraskewda Pikachu Eevee Corviknight",
+        )
+    ]
+    outside = """
+        (() => {
+            const past = (inner, outer) => inner.getBoundingClientRect().right
+                > outer.getBoundingClientRect().right + 0.5;
+            const shown = selector => Array.from(document.querySelectorAll(selector))
+                .filter(element => element.getClientRects().length);
+            const found = [];
+            const tabs = shown('.px-tab');
+            for (const tab of tabs.length ? tabs : [null]) {
+                tab?.click();
+                for (const panel of shown('.page .px-panel')) {
+                    if (past(panel, document.querySelector('.page'))) found.push(panel.id);
+                    for (const label of panel.querySelectorAll('.label')) {
+                        if (label.getClientRects().length && past(label, panel)) found.push(label.textContent);
+                    }
+                }
+            }
+            tabs[0]?.click();
+            return found;
+        })()
+    """
+    profile.js("trainer.getProfile().then(data => { window.saved = data; }); 0")
+    profile.wait("Boolean(window.saved)", "the page could not ask for its data")
+    for width, height in ((1180, 720), (1120, 720), (840, 590), (536, 640), (420, 640)):
+        window.resize(width, height)
+        profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
+        for team in teams:
+            profile.js(
+                f"liveRefreshProfile({{...saved, team: {team}, recent: {team}}}); 0"
+            )
+            assert profile.js(outside) == [], f"past its edge at {width} px"
+    profile.js("initializeProfile(saved); 0")
+    window.resize(*next(iter(SIZES)))
+
+
+def main() -> int:
+    session = start_real_session(first_run=True, webengine=True, require_webengine=True)
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_TEAM
+    from Ankimon.singletons import get_items_window
+
+    settings = session.services.settings
+    window = get_items_window()
+    window.show()
+    profile = ProfilePage(window)
+    profile.open()
+
+    _check_new_profile(profile)
+    _check_name(profile, settings)
+    sprite = _check_sprite_chooser(profile, settings)
+
+    profile.open()
+    profile.wait_for_text(".trainer-name", "Rowan")
+    assert profile.js(
+        f"document.querySelector('.portrait img').src.endsWith('/{sprite}.png')"
+    )
+
+    _check_live_updates(profile, session)
+    _check_export(profile, session)
+    _check_long_names(profile, window)
+    _check_arrow_keys(profile, window)
+    if len(sys.argv) > 1:
+        profile.wait("innerWidth === 1180", "the window did not return to its size")
+        _wait_until(lambda: False, 1)  # Let the page paint at its new size.
+        assert window.grab().save(sys.argv[1])
+
+    profile.click("#manage-team")
+    assert _wait_until(lambda: window.current_screen == SCREEN_TEAM), "Manage"
+
+    print(f"probe_real_profile: OK (saved name and sprite {sprite!r}, live updates)")
+    window.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

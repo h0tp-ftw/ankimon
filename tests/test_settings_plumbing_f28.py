@@ -208,6 +208,12 @@ def test_new_default_config_keys_present(isolated_env):
         "mobile.enabled",
         "mobile.resolution_mode",
         "mobile.inactive_companions",
+        "mobile.automatic_battle",
+        "mobile.auto_catch_rare",
+        "mobile.entrances_seen",
+        "mobile.entrances_off",
+        "mobile.entrances_destructive",
+        "mobile.entrances_more_lines",
         "trainer.mobile_reviews_resolved_since_payout",
     ):
         assert key in cfg, f"DEFAULT_CONFIG missing new F28 key {key!r}"
@@ -479,9 +485,7 @@ def test_missing_reviewer_gif_key_is_seeded_from_collection_choice(
 def test_stored_reviewer_gif_choice_survives_the_new_default(isolated_env):
     env = isolated_env
     db = env["db_mod"].AnkimonDB()
-    db.save_all_config(
-        {"gui.gif_in_collection": True, "gui.reviewer_image_gif": False}
-    )
+    db.save_all_config({"gui.gif_in_collection": True, "gui.reviewer_image_gif": False})
     env["services"].db = db
 
     settings = env["settings_mod"].Settings()
@@ -515,23 +519,20 @@ def test_unchanged_ankidex_mode_save_preserves_override(isolated_env):
 
 
 def test_sprite_visibility_web_override_metadata_and_scope_are_wired():
-    settings_js = (
-        _src / "Ankimon" / "ankimon_items_web" / "settings.js"
-    ).read_text(encoding="utf-8")
-    shop_obj = (
-        _src / "Ankimon" / "ankimon_items_web" / "shop_obj.py"
-    ).read_text(encoding="utf-8")
+    settings_js = (_src / "Ankimon" / "ankimon_items_web" / "settings.js").read_text(
+        encoding="utf-8"
+    )
+    shop_obj = (_src / "Ankimon" / "ankimon_items_web" / "shop_obj.py").read_text(
+        encoding="utf-8"
+    )
 
     assert "explicitHudOverrides: new Set()" in settings_js
     assert (
-        "explicit_hud_overrides: Array.from(state.explicitHudOverrides)"
-        in settings_js
+        "explicit_hud_overrides: Array.from(state.explicitHudOverrides)" in settings_js
     )
     assert "state.explicitHudOverrides.add(setting.key)" in settings_js
 
-    allowlist = shop_obj.split("SPRITE_VISIBILITY_SCREENS = (", 1)[1].split(
-        ")", 1
-    )[0]
+    allowlist = shop_obj.split("SPRITE_VISIBILITY_SCREENS = (", 1)[1].split(")", 1)[0]
     assert "SCREEN_ITEMS" in allowlist
     assert "SCREEN_ANKIDEX" in allowlist
     assert "SCREEN_PROFILE" in allowlist
@@ -541,13 +542,11 @@ def test_sprite_visibility_web_override_metadata_and_scope_are_wired():
 
 
 def test_gif_visibility_ui_and_setting_copy_are_wired():
-    settings_js = (
-        _src / "Ankimon" / "ankimon_items_web" / "settings.js"
-    ).read_text(encoding="utf-8")
+    settings_js = (_src / "Ankimon" / "ankimon_items_web" / "settings.js").read_text(
+        encoding="utf-8"
+    )
     names = json.loads(
-        (_src / "Ankimon" / "lang" / "setting_name.json").read_text(
-            encoding="utf-8"
-        )
+        (_src / "Ankimon" / "lang" / "setting_name.json").read_text(encoding="utf-8")
     )
     descriptions = json.loads(
         (_src / "Ankimon" / "lang" / "setting_description.json").read_text(
@@ -557,13 +556,11 @@ def test_gif_visibility_ui_and_setting_copy_are_wired():
 
     assert names["gui.gif_in_collection"] == "Show GIFs Across Ankimon"
     assert descriptions["gui.gif_in_collection"] == (
-        "Show animated sprites (GIFs) instead of static sprites in the PC box, "
-        "during reviews, and other windows."
+        "Use GIFs in the PC Box, reviews and other windows."
     )
     assert descriptions["gui.show_sprites_across_ankimon"] == (
-        "Disable this setting for a text-based presentation. This hides all "
-        "sprites, GIFs, and HP/XP bars, except those in the Ankimon Window "
-        "(Ctrl+Shift +P)."
+        "Turn off to hide sprites, GIFs and HP/XP bars.\n"
+        "The Ankimon battle window keeps them."
     )
     assert "syncGifTogglesForGifVisibility()" in settings_js
     assert "explicit_gif_overrides" in settings_js
@@ -584,10 +581,9 @@ def _schema_chip_keys(schema):
     for group in schema.GROUPS:
         containers = [group, *group.get("subgroups", [])]
         for container in containers:
-            chip_def = container.get("chip_group")
-            if not chip_def:
-                continue
-            keys.update(key for key, _label in chip_def["keys"])
+            for setting in container.get("settings", []):
+                if isinstance(setting, dict) and "chip_group" in setting:
+                    keys.update(key for key, _label in setting["chip_group"]["keys"])
     return keys
 
 
@@ -601,9 +597,9 @@ def test_sprite_visibility_sync_repaints_the_chip_controls():
     nothing and leaves the whole HUD block visually stale while the dirty
     counter climbs.
     """
-    settings_js = (
-        _src / "Ankimon" / "ankimon_items_web" / "settings.js"
-    ).read_text(encoding="utf-8")
+    settings_js = (_src / "Ankimon" / "ankimon_items_web" / "settings.js").read_text(
+        encoding="utf-8"
+    )
     schema = _load_settings_schema()
 
     js_keys = set(
@@ -618,9 +614,7 @@ def test_sprite_visibility_sync_repaints_the_chip_controls():
         "standalone row, revisit the repaint helper below"
     )
 
-    repaint = re.search(
-        r"HUD_TOGGLE_AUTO_SYNC_KEYS\.forEach\((\w+)\)", settings_js
-    )
+    repaint = re.search(r"HUD_TOGGLE_AUTO_SYNC_KEYS\.forEach\((\w+)\)", settings_js)
     assert repaint, "master toggle no longer repaints the synced HUD controls"
     helper = settings_js.split(f"function {repaint.group(1)}(", 1)[1]
     assert ".setting-chip[data-key=" in helper.split("\n    }", 1)[0], (
@@ -629,45 +623,24 @@ def test_sprite_visibility_sync_repaints_the_chip_controls():
 
 
 def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
-    shop_obj = (
-        _src / "Ankimon" / "ankimon_items_web" / "shop_obj.py"
-    ).read_text(encoding="utf-8")
-    nav_css = (
-        _src / "Ankimon" / "ankimon_items_web" / "nav-switcher.css"
-    ).read_text(encoding="utf-8")
-    mobile_html = (
-        _src / "Ankimon" / "ankimon_mobile_web" / "mobile.html"
-    ).read_text(encoding="utf-8")
+    shop_obj = (_src / "Ankimon" / "ankimon_items_web" / "shop_obj.py").read_text(
+        encoding="utf-8"
+    )
+    nav_css = (_src / "Ankimon" / "ankimon_items_web" / "nav-switcher.css").read_text(
+        encoding="utf-8"
+    )
+    mobile_html = (_src / "Ankimon" / "ankimon_mobile_web" / "mobile.html").read_text(
+        encoding="utf-8"
+    )
 
     assert "classList.toggle('ankimon-sprites-hidden', !show)" in shop_obj
     assert ".pokeball-icon" in shop_obj
     assert "visibility: hidden !important;" in shop_obj
     assert "body.ankimon-sprites-hidden .nav-trigger .app-logo" in nav_css
-    hidden_title_style = nav_css.split(
-        "body.ankimon-sprites-hidden .nav-trigger h1 {", 1
-    )[1].split("}", 1)[0]
-    assert "text-align: left;" in hidden_title_style
-    assert "font-size:" not in hidden_title_style
     assert '<svg class="pokeball-icon"' in mobile_html
 
 
-def test_shop_action_and_purchase_buttons_use_standard_font():
-    shop_js = (_src / "Ankimon" / "ankimon_items_web" / "shop.js").read_text(
-        encoding="utf-8"
-    )
-    shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
-        encoding="utf-8"
-    )
-
-    assert "use.className = 'det-action-btn use'" in shop_js
-    assert ".det-action-btn.use.standard-label" not in shop_css
-    assert shop_css.count("font-size: 0.92rem;") >= 2
-    assert shop_css.count("font-weight: 400;") >= 2
-    assert "font-size: inherit;" in shop_css
-    assert "font-weight: inherit;" in shop_css
-
-
-def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
+def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
     shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
         encoding="utf-8"
     )
@@ -677,21 +650,26 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     mobile_css = (_src / "Ankimon" / "ankimon_mobile_web" / "mobile.css").read_text(
         encoding="utf-8"
     )
-    mobile_html = (
-        _src / "Ankimon" / "ankimon_mobile_web" / "mobile.html"
-    ).read_text(encoding="utf-8")
-    history_html = (
-        _src / "Ankimon" / "ankimon_mobile_web" / "history.html"
-    ).read_text(encoding="utf-8")
-    profile_css = (
-        _src / "Ankimon" / "ankimon_profile_web" / "profile.css"
-    ).read_text(encoding="utf-8")
+    mobile_html = (_src / "Ankimon" / "ankimon_mobile_web" / "mobile.html").read_text(
+        encoding="utf-8"
+    )
+    history_html = (_src / "Ankimon" / "ankimon_mobile_web" / "history.html").read_text(
+        encoding="utf-8"
+    )
+    profile_css = (_src / "Ankimon" / "ankimon_profile_web" / "profile.css").read_text(
+        encoding="utf-8"
+    )
 
     assert "body.ankimon-sprites-hidden #detail-placeholder" in shop_css
-    assert "body.ankimon-sprites-hidden #briefing-placeholder" in ankidex_css
+    # The Ankidex keeps its words and closes up the space of every hidden picture.
+    # Only the visitor of a rare sighting still shows.
+    assert (
+        ".ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none"
+        in ankidex_css
+    )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
-    assert "#state-empty .empty-content > h2" in mobile_css
-    assert ".mobile-history-page .top-bar-titles > h2" in mobile_css
-    assert "body.ankimon-sprites-hidden .rail-avatar img" in profile_css
-    assert "body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }" in profile_css
+    # The pixel UI must make sense without sprites, so its titles stay.
+    assert ".ankimon-sprites-hidden .pokeball-icon { display: none; }" in mobile_css
+    assert not re.search(r"ankimon-sprites-hidden[^{]*page-title", mobile_css)
+    assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css

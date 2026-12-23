@@ -681,6 +681,62 @@ def process_mobile_reviews_after_sync(col, ankimon_db, settings_obj, logger) -> 
         return 0
 
 
+def unused_grades(col, counts, *, days=30) -> list:
+    """Hard (2) and Easy (4), if the player leaves them out.
+
+    Some players only press Again and Good. A grade counts as unused if none
+    wait in the queue (``counts``) and Anki's log has none in the last ``days``.
+    With no recent reviews there is nothing to judge by, so none is unused.
+    """
+    absent = [ease for ease in (2, 4) if not counts.get(str(ease))]
+    if not absent:
+        return []
+    since = int((time.time() - days * 86400) * 1000)
+    recent = set(
+        col.db.list("SELECT DISTINCT ease FROM revlog WHERE id > ? AND ease > 0", since)
+    )
+    return [ease for ease in absent if recent and ease not in recent]
+
+
+RARE_KINDS = ("legendary", "mythical", "ultra", "mega", "gmax", "paradox", "regional")
+
+
+def mobile_auto_battle(settings_obj) -> int:
+    """How Auto-Resolve All treats a wild Pokémon, as in ``battle.automatic_battle``.
+
+    The Mobile & Web Reviews page keeps its own choice, so changing it there
+    never changes desktop battles. Until then it follows the battle setting.
+    """
+    if not settings_obj:
+        return 3
+    own = settings_obj.get("mobile.automatic_battle")
+    if type(own) is int and own in (1, 2, 3):
+        return own
+    try:
+        return int(settings_obj.get("battle.automatic_battle", 3))
+    except (TypeError, ValueError):
+        return 3
+
+
+def mobile_rare_catches(settings_obj) -> set:
+    """The rare kinds that Auto-Resolve All always catches.
+
+    The page has one switch. On means the kinds picked in Settings, or all of
+    them if none is picked there.
+    """
+    if not settings_obj:
+        return set(RARE_KINDS)
+    picked = {
+        kind
+        for kind in RARE_KINDS
+        if settings_obj.get(f"battle.auto_catch_{kind}", True)
+    }
+    own = settings_obj.get("mobile.auto_catch_rare")
+    if own is False:
+        return set()
+    return picked or (set(RARE_KINDS) if own is True else picked)
+
+
 def load_active_team_clones(ankimon_db, settings_obj, main_pokemon_fallback) -> list:
     """
     Load the current team from DB, filter out inactive companions, and return
@@ -1585,8 +1641,8 @@ def _run_mobile_battles_impl(
                 {
                     "user_attack": format_move_name(user_attack),
                     "enemy_attack": format_move_name(enemy_attack),
-                    "comp_hp_pct": int((comp_hp_after * 100) / companion_max_hp),
-                    "enemy_hp_pct": int((enemy_hp_after * 100) / enemy_max_hp),
+                    "comp_hp": comp_hp_after,
+                    "enemy_hp": enemy_hp_after,
                 }
             )
 
@@ -1625,6 +1681,7 @@ def _run_mobile_battles_impl(
 
             gained_cash = 0
 
+        from .rare_entrances import entrance_effects, entrance_for
         from .sprite_functions import get_relative_sprite_path
 
         # Mobile replays obey the master GIF setting, not the AnkiDex
@@ -1643,12 +1700,17 @@ def _run_mobile_battles_impl(
             "enemy_level": current_enemy_pokemon.level,
             "enemy_shiny": current_enemy_pokemon.shiny,
             "enemy_tier": current_enemy_pokemon.tier,
+            "enemy_entrance": entrance_for(
+                current_enemy_pokemon, trainer_card, settings_obj
+            ),
+            "entrance_effects": entrance_effects(settings_obj),
             "enemy_sprite": get_relative_sprite_path(
                 current_enemy_pokemon.id,
                 current_enemy_pokemon.shiny,
                 getattr(current_enemy_pokemon, "gender", "N") or "N",
                 current_enemy_pokemon.name,
                 sprite_format,
+                current_enemy_pokemon,
             ),
             "ease": first_review.get("ease", 3),
             **companion_details,
@@ -1658,7 +1720,10 @@ def _run_mobile_battles_impl(
                 (getattr(main_pokemon_clone, "gender", "N") or "N"),
                 main_pokemon_clone.name,
                 sprite_format,
+                main_pokemon_clone,
             ),
+            "companion_max_hp": companion_max_hp,
+            "enemy_max_hp": enemy_max_hp,
             "xp_gained": battle_xp,
             "turns": turns_log,
             "language": _mobile_battle_language(),
@@ -1726,35 +1791,17 @@ def _run_mobile_battles_impl(
     encounter_idx = _encounter_count(db, cards_per_round, resolved_count)
     _seed_encounter(all_reviews, encounter_idx, cards_per_round)
 
-    auto_battle_setting = 3
-    if settings_obj:
-        try:
-            auto_battle_setting = int(settings_obj.get("battle.automatic_battle", 3))
-        except Exception:
-            pass
+    auto_battle_setting = mobile_auto_battle(settings_obj)
+    rare_catches = mobile_rare_catches(settings_obj)
 
     wishlist = []
-    auto_catch_legendary = True
-    auto_catch_mythical = True
-    auto_catch_ultra = True
     auto_catch_starter = True
-    auto_catch_mega = True
-    auto_catch_gmax = True
-    auto_catch_paradox = True
-    auto_catch_regional = True
     xp_multiplier = 1.0
     choose_moves_penalty = 1.0
 
     if settings_obj:
         wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
-        auto_catch_legendary = settings_obj.get("battle.auto_catch_legendary", True)
-        auto_catch_mythical = settings_obj.get("battle.auto_catch_mythical", True)
-        auto_catch_ultra = settings_obj.get("battle.auto_catch_ultra", True)
         auto_catch_starter = settings_obj.get("battle.auto_catch_starter", True)
-        auto_catch_mega = settings_obj.get("battle.auto_catch_mega", True)
-        auto_catch_gmax = settings_obj.get("battle.auto_catch_gmax", True)
-        auto_catch_paradox = settings_obj.get("battle.auto_catch_paradox", True)
-        auto_catch_regional = settings_obj.get("battle.auto_catch_regional", True)
         xp_multiplier = settings_obj.get("battle.xp_multiplier", 1.0)
         if settings_obj.get("controls.allow_to_choose_moves", False):
             choose_moves_penalty = 0.5
@@ -2008,27 +2055,27 @@ def _run_mobile_battles_impl(
                     should_catch_always = (
                         (
                             has_tier(current_enemy_pokemon.tier, "Legendary")
-                            and auto_catch_legendary
+                            and "legendary" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Mythical")
-                            and auto_catch_mythical
+                            and "mythical" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Ultra")
-                            and auto_catch_ultra
+                            and "ultra" in rare_catches
                         )
                         or (
                             has_tier(current_enemy_pokemon.tier, "Starter")
                             and auto_catch_starter
                         )
-                        or (is_mega and auto_catch_mega)
-                        or (is_gmax and auto_catch_gmax)
+                        or (is_mega and "mega" in rare_catches)
+                        or (is_gmax and "gmax" in rare_catches)
                         or (
                             has_tier(current_enemy_pokemon.tier, "Paradox")
-                            and auto_catch_paradox
+                            and "paradox" in rare_catches
                         )
-                        or (is_regional and auto_catch_regional)
+                        or (is_regional and "regional" in rare_catches)
                         or (current_enemy_pokemon.id in wishlist)
                     )
 

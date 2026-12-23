@@ -14,7 +14,6 @@
     "battle.auto_catch_wishlist": [25, 133],
     "battle.cards_per_round": 2,
     "battle.daily_average": 100,
-    "battle.card_max_time": 60,
 
     "controls.pokemon_buttons": "on",
     "controls.shortcut_labels": "hide_reviewer",
@@ -25,6 +24,7 @@
     "controls.allow_to_choose_moves": false,
 
     "gui.animate_time": true,
+    "gui.ankidex_type_colors": true,
     "gui.gif_in_collection": true,
     "gui.gif_mode_override": false,
     "gui.show_sprites_across_ankimon": true,

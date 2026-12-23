@@ -379,17 +379,6 @@ def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     assert result["cleared_hp"] == result["cleared_max"], result
 
 
-if __name__ == "__main__":
-    test_play_session_runs_without_errors()
-    test_state_snapshot_and_single_answer()
-    test_auto_battle_mode_cycles()
-    test_battle_loop_survives_dead_windows()
-    test_victory_path_move_gate_sees_moves_learned_at_level_up()
-    test_amulet_coin_doubles_cash_reward_interval()
-    test_faint_persists_healed_hp_without_dropping_moves_or_is_main()
-    print("headless harness tests: OK")
-
-
 def test_victory_path_seeds_the_moveset_from_the_stored_record():
     """The victory-time gate should not need its own DB read on a healthy save.
 
@@ -526,3 +515,56 @@ def test_toxel_evolves_by_nature_on_level_up():
     assert result["modest"] == [10184]
     assert result["adamant"] == [849]
     assert result["xp_share_modest"] == [10184]
+
+
+def test_constant_decides_evolution_on_both_paths():
+    """The level-up prompt and "Evolve now" offer an individual the same form."""
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Pikachu', 'level': 50}})\n"
+        "from Ankimon.functions.pokedex_functions import check_evolution_for_pokemon\n"
+        "from Ankimon.functions.friendship_evolution import evolution_readiness\n"
+        "db = d.services.db\n"
+        "base = db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "class _Window:\n"
+        "    def ask_pokemon_evo(self, *args):\n"
+        "        pass\n"
+        "chance = random.Random(0)\n"
+        "offers = {}\n"
+        "for species in (265, 206, 924):\n"
+        "    pairs = set()\n"
+        "    for _ in range(600):\n"
+        "        record = {**base, 'id': species, 'level': 50, 'everstone': False,\n"
+        "                  'attacks': ['hyperdrill'], 'gender': chance.choice('MF'),\n"
+        "                  'nature': chance.choice(['Hardy', 'Lonely']),\n"
+        "                  'iv': {s: chance.randrange(32) for s in base['iv']}}\n"
+        "        db.save_pokemon(record)\n"
+        "        prompt = check_evolution_for_pokemon(\n"
+        "            record['individual_id'], species, 50, _Window(),\n"
+        "            current_attacks=record['attacks'], gender=record['gender'])\n"
+        "        pairs.add((prompt, evolution_readiness(record)['evo_id']))\n"
+        "    offers[species] = sorted(pairs)\n"
+        f"print({_MARKER!r} + json.dumps(offers))"
+    )
+    assert result == {
+        "265": [[266, 266], [268, 268]],
+        "206": [[982, 982], [10255, 10255]],
+        "924": [[925, 925], [10257, 10257]],
+    }
+
+
+if __name__ == "__main__":
+    test_play_session_runs_without_errors()
+    test_state_snapshot_and_single_answer()
+    test_auto_battle_mode_cycles()
+    test_battle_loop_survives_dead_windows()
+    test_victory_path_move_gate_sees_moves_learned_at_level_up()
+    test_amulet_coin_doubles_cash_reward_interval()
+    test_item_picker_suggests_cell_battery_from_an_empty_hand()
+    test_faint_persists_healed_hp_without_dropping_moves_or_is_main()
+    test_victory_path_seeds_the_moveset_from_the_stored_record()
+    test_victory_path_still_consults_the_store_when_there_is_no_main_record()
+    test_toxel_evolves_by_nature_on_level_up()
+    test_constant_decides_evolution_on_both_paths()
+    print("headless harness tests: OK")

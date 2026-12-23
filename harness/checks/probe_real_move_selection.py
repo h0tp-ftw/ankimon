@@ -14,8 +14,8 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6 import sip
-from PyQt6.QtCore import QCoreApplication, QEvent, Qt, QTimer
-from PyQt6.QtGui import QKeyEvent, QShortcut
+from PyQt6.QtCore import QCoreApplication, QEvent, QPointF, Qt, QTimer
+from PyQt6.QtGui import QKeyEvent, QMouseEvent, QShortcut
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QLineEdit, QVBoxLayout
 
@@ -133,8 +133,8 @@ class MoveSelectionTests(unittest.TestCase):
                 with self.subTest(moves=len(moves), how=name):
                     dialog = self.dialog(moves)
                     self.assertEqual(len(dialog.move_labels), len(moves) + 1)
-                    self.assertTrue(dialog.move_labels[-1].text().startswith(
-                        f"{len(moves) + 1}. Flee"))
+                    self.assertEqual(dialog.move_labels[-1].accessibleName(),
+                                     f"{len(moves) + 1}. Flee")
                     choose(dialog)
                     QTest.qWait(80)
                     self.assertEqual(dialog.selected_move, FLEE_CHOICE)
@@ -277,6 +277,40 @@ class MoveSelectionTests(unittest.TestCase):
         QTest.qWait(80)
         self.assertEqual(dialog.selected_move, "scratch")
         self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+
+    def test_pointing_at_a_row_explains_it_without_choosing(self):
+        dialog = self.dialog()
+        self.assertEqual(dialog.about.text(), dialog.explanations[0])
+        for row, name in ((2, "Scratch"), (4, "Flee"), (1, "Growl")):
+            target = dialog.move_labels[row]
+            center = QPointF(target.rect().center())
+            QCoreApplication.sendEvent(target, QMouseEvent(
+                QEvent.Type.MouseMove, center, target.mapToGlobal(center),
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier))
+            self.assertEqual(dialog.current_selection, row)
+            self.assertTrue(target.name.startswith(name))
+            self.assertTrue(dialog.about.text())
+            self.assertEqual(dialog.about.text(), dialog.explanations[row])
+        self.assertIsNone(dialog.selected_move)
+        self.assertTrue(dialog.isVisible())
+        # The keyboard goes on from there.
+        self.key(dialog, Qt.Key.Key_Down)
+        self.assertEqual(dialog.current_selection, 2)
+        self.assertEqual([row.current for row in dialog.move_labels],
+                         [False, False, True, False, False])
+
+    def test_a_move_without_data_can_still_be_chosen(self):
+        for details in (None, {}, {"name": "Half", "accuracy": None, "type": None}):
+            with self.subTest(details=details), patch(
+                "Ankimon.classes.choose_move_dialog.find_details_move",
+                return_value=details,
+            ):
+                dialog = self.dialog(["mystery"])
+                self.assertFalse(dialog.grab().isNull())
+                self.key(dialog, Qt.Key.Key_1)
+                QTest.qWait(20)
+                self.assertEqual(dialog.selected_move, "mystery")
 
     def test_invalid_number_does_not_close_dialog(self):
         dialog = self.dialog(["tackle"])

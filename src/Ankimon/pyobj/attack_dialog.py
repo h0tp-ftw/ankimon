@@ -22,9 +22,7 @@ class AttackDialog(QDialog):
         # callers can index the real ``attacks`` list. The raw move is stashed
         # on each button via a dynamic property and read back in attackSelected.
         new_attack_display = format_move_name(self.new_attack)
-        self.setWindowTitle(
-            f"Select which Attack to Replace with {new_attack_display}"
-        )
+        self.setWindowTitle("Ankimon")
         layout = QVBoxLayout()
         layout.addWidget(
             QLabel(f"Select which Attack to Replace with {new_attack_display}")

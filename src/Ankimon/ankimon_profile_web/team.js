@@ -1,37 +1,42 @@
-// Team builder — assign up to 6 Pokémon + an XP Share target, then Save.
+// Team editor: six slots, the XP Share holder and the rotation.
 //
-// Initial push (window.initializeTeam) carries only the current team + xp_share
-// (small). The full roster is lazy-loaded via team.getRoster() the first time a
-// slot picker opens, then cached. Per-slot CP is fetched on demand with
-// team.getCp() since roster stubs omit it for performance.
+// It works like the party screen in the games. Choosing a Pokémon opens a menu
+// of commands on its tile. An empty slot opens the picker.
+//
+// The page opens with the current team only. The roster loads the first time a
+// picker opens. Edits stay on the page, marked with a pencil, until Save Team.
+// The XP Share mode, the rotation and the sprite style are saved right away.
 
 (function () {
     'use strict';
 
-    const SPRITE_BASE = '../user_files/sprites/front_default';
-    const FALLBACK = SPRITE_BASE + '/0.png';
+    const FALLBACK = '../user_files/sprites/front_default/0.png';
+    const PICKER_LIMIT = 200;
+    const TIP_DELAY = 1000;  // Long enough not to open while the mouse is passing
 
     const state = {
-        team: [null, null, null, null, null, null],
-        xpShare: null,         // individual_id of the XP Share holder (any owned Pokémon)
-        xpShareInfo: null,     // display stub for the holder (may be benched)
-        maxSize: 6,
-        teamCycleCount: 3,     // limit for hotkey 9 rotation
-        roster: null,          // null = not loaded yet
-        dirty: false,
-        pickerSlot: null,
-        pickerMode: 'slot',    // 'slot' (fill a team slot) | 'xpshare' (pick XP Share)
-        rosterType: 'all',     // picker Type filter
-        rosterSort: 'cp',      // picker Sort: 'cp' | 'level' | 'name'
+        team: [],              // One Pokémon or null for each slot
+        xpShare: null,         // The holder, who may be outside the team
+        saved: { team: [], xpShare: null },
+        activeId: null,        // The Pokémon in battle
+        wholeTeamXp: false,    // ORAS mode: everyone gets XP, so the holder is ignored
+        rotation: 3,           // The rotation key steps through this many members
+        rotationKey: '9',
         spriteMode: 'static',
+        roster: null,          // null until it is loaded
+        tab: 'party',
+        foe: null,             // The type to meet in Matchups, or null for the team's best
+        picker: null,          // { slot } or { xpShare: true } while the picker is open
+        type: 'all',
+        sort: 'cp',
+        cursor: null,          // data-part of the part under the cursor
+        returnTo: null,        // Id of the part that opened the pop-up on screen
     };
+    let bridge = null;
 
-    // NOTE: the "Active Companion" picker (an iframe mode="companion-picker"
-    // flow) was never finished — no page hosts the iframe and its helpers were
-    // undefined — so that dead path is removed here. The Python read/write seam
-    // (get_team_data.companion / handle_save_team companion_id) is retained for
-    // whenever the picker UI is actually built; saveTeam sends '' until then.
-    let teamBridge = null;
+    // ---------------- Text and pictures ----------------
+    // Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
+    const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
 
     function spriteUrl(stub, mode = state.spriteMode) {
         if (!stub) return FALLBACK;
@@ -42,22 +47,29 @@
             if (!id) return FALLBACK;
             if (mode === 'animated') {
                 return isShiny
-                    ? `../user_files/sprites/front_default_gif/shiny/${id}.gif`
-                    : `../user_files/sprites/front_default_gif/${id}.gif`;
+                    ? `../user_files/sprites/front_default_gif/shiny/${GIF_NAMES[id] || id}.gif`
+                    : `../user_files/sprites/front_default_gif/${GIF_NAMES[id] || id}.gif`;
             }
             return isShiny
                 ? `../user_files/sprites/front_default/shiny/${id}.png`
                 : `../user_files/sprites/front_default/${id}.png`;
         }
         if (mode === 'animated') {
-            return base.replace('/front_default/', '/front_default_gif/').replace('.png', '.gif');
+            return base.replace('/front_default/', '/front_default_gif/')
+                .replace(/([^/]+)\.png$/, (_, name) => `${GIF_NAMES[name] || name}.gif`);
         }
         return base;
     }
 
-    // This helper is used for both text nodes and quoted HTML attributes.
-    // Serialising a temporary text node only escapes &, < and >; quotes remain
-    // dangerous when the result is interpolated into src/alt/data-* attributes.
+    // Attributes for an <img> of spriteUrl(stub): a missing animation shows the
+    // static sprite, and a missing static sprite the placeholder. The static URL
+    // is kept because GIF_NAMES makes it impossible to derive from the animated one.
+    function spriteFallback(stub) {
+        const still = state.spriteMode === 'animated' ? spriteUrl(stub, 'static') : FALLBACK;
+        return `data-still="${esc(still)}" onerror="const still = this.dataset.still; this.dataset.still = '${FALLBACK}'; if (still === '${FALLBACK}') this.onerror = null; this.src = still;"`;
+    }
+
+    // Used for text and for quoted HTML attributes, so quotes are escaped too.
     function esc(value) {
         return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({
             '&': '&amp;',
@@ -68,37 +80,28 @@
         })[char]);
     }
     function num(n) { return (Number(n) || 0).toLocaleString(); }
-    function setText(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
+    const $ = (id) => document.getElementById(id);
+    const sameId = (a, b) => String(a?.id ?? '') === String(b?.id ?? '');
 
-    // Standard Pokémon type colours for the badges + coverage chips.
-    const TYPE_COLORS = {
-        Normal: '#9099a1', Fire: '#ff9d55', Water: '#4d90d5', Electric: '#f3d23b',
-        Grass: '#63bc5a', Ice: '#74cec0', Fighting: '#ce4069', Poison: '#ab6ac8',
-        Ground: '#d97845', Flying: '#8fa9de', Psychic: '#fa7179', Bug: '#90c12c',
-        Rock: '#c7b78b', Ghost: '#5269ad', Dragon: '#0c6ac8', Dark: '#5a5366',
-        Steel: '#5a8ea1', Fairy: '#ec8fe6',
-    };
-    function typeBadge(t, label) {
-        // Colour + effectiveness stay keyed on the English type name `t`;
-        // `label` (when supplied) is the localized text shown on the badge.
-        const c = TYPE_COLORS[t] || '#6b727c';
-        return `<span class="type-badge" style="background:${c};">${esc(label || t)}</span>`;
-    }
-    function typeBadges(m) {
-        const ti = m.ti || [];
-        return (m.types || []).map((t, i) => typeBadge(t, ti[i])).join('');
-    }
+    // The name is always beside the picture, so the picture needs no text.
+    const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
+    const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
+    const nameOf = (m) => (m.s ? `<span class="px-shiny" data-tip="Shiny"><span class="sr-only">Shiny </span>${esc(m.n)}</span>` : esc(m.n));
+    const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
+    const typeLabel = (type, label) => `<span class="px-type${DARK_TYPES.includes(type) ? ' light' : ''}" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
+    const typeLabels = (m) => (m.types || []).map((type, i) => typeLabel(type, m.ti?.[i])).join('');
+    const cpOf = (m) => (m.cp ? num(m.cp) : '—');
+    const numbers = (m) => `<span class="numbers"><span>Lv <b>${esc(m.l)}</b></span> <span>CP <b>${cpOf(m)}</b></span></span>`;
 
-    // Type effectiveness chart (attacking -> defending), only the non-1× cells.
-    // Used to compute the team's collective defensive weaknesses. This is the
-    // modern (Gen 6+) chart and is intentionally INDEPENDENT of the battle
-    // engine's addon_files/eff_chart.json, which holds older/simplified values
-    // (e.g. Ghost→Psychic 0, Dark→Fighting 2×) for a rough Present-Power
-    // heuristic — do not "unify" them or the team analysis would regress.
-    const ALL_TYPES = [
+    // ---------------- Type matchups ----------------
+    // Attacking type -> defending type, without the 1x cells. This is the Gen 6+
+    // chart. addon_files/eff_chart.json has older values for a rough battle
+    // estimate, so the two must stay separate.
+    const TYPES = [
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
         'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
+    const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // Their labels need light text.
     const TYPE_FX = {
         Normal: { Rock: .5, Ghost: 0, Steel: .5 },
         Fire: { Fire: .5, Water: .5, Grass: 2, Ice: 2, Bug: 2, Rock: .5, Dragon: .5, Steel: 2 },
@@ -119,633 +122,722 @@
         Steel: { Fire: .5, Water: .5, Electric: .5, Ice: 2, Rock: 2, Steel: .5, Fairy: 2 },
         Fairy: { Fire: .5, Fighting: 2, Poison: .5, Dragon: 2, Dark: 2, Steel: .5 },
     };
-    function defMultiplier(attacking, defendingTypes) {
-        const row = TYPE_FX[attacking] || {};
-        let m = 1;
-        defendingTypes.forEach((d) => { m *= (d in row ? row[d] : 1); });
-        return m;
+    const damage = (attack, defense) => defense.reduce((total, type) => total * (TYPE_FX[attack]?.[type] ?? 1), 1);
+
+    // The wild Pokémon is a shadow, so any will do that has this type and no other.
+    const WILD = {
+        Normal: 143, Fire: 59, Water: 160, Electric: 181, Grass: 254, Ice: 471, Fighting: 68, Poison: 24,
+        Ground: 383, Flying: 641, Psychic: 150, Bug: 127, Rock: 377, Ghost: 477, Dragon: 612, Dark: 571, Steel: 379, Fairy: 700,
+    };
+    const TAKES = { 0: 'Takes none', 0.25: 'Takes 1/4', 0.5: 'Takes half', 2: 'Takes double', 4: 'Takes 4x' };
+    const fighters = () => state.team.filter((m) => m?.types?.length);
+
+    // How high a member stands against a type. 0 and 1 are in the flood, 2 is just
+    // above it, and each of hitting hard and taking less is one step more.
+    function matchup(m, type) {
+        const strong = m.types.some((own) => damage(own, [type]) > 1);
+        const takes = damage(type, m.types);
+        return { strong, takes, height: takes > 2 ? 0 : takes > 1 ? 1 : 2 + strong + (takes < 1) };
     }
-    // {attackingType: count} across the filled team, for a given test on the
-    // defensive multiplier (>1 = weak, <1 = resists/immune).
-    function teamDefense(filled, test) {
-        const counts = {};
-        filled.forEach((m) => {
-            const types = (m.types || []).filter(Boolean);
-            if (!types.length) return;
-            ALL_TYPES.forEach((atk) => {
-                if (test(defMultiplier(atk, types))) counts[atk] = (counts[atk] || 0) + 1;
-            });
+
+    // The arenas, from the one where the team stands highest to the one where it sinks
+    // deepest. Equal ones keep the order of the type chart.
+    function arenas() {
+        const score = (type) => fighters().reduce((total, m) => total + matchup(m, type).height - 2, 0);
+        return [...TYPES].sort((a, b) => score(b) - score(a));
+    }
+    const currentFoe = () => state.foe || arenas()[0];
+
+    // ---------------- What each slot is doing ----------------
+    // Saving closes gaps, so the rotation counts members and not slots.
+    function rotationPlace(slot) {
+        const members = state.team.filter(Boolean);
+        const size = Math.min(state.rotation, members.length);
+        const place = state.team[slot] ? members.indexOf(state.team[slot]) + 1 : 0;
+        return size > 1 && place <= size ? place : 0;
+    }
+    const isActive = (m) => !!m && String(m.id) === String(state.activeId);
+    const getsXpShare = (m) => !!m && (state.wholeTeamXp || sameId(m, state.xpShare));
+
+    // ---------------- Editing ----------------
+    const slotChanged = (slot) => !sameId(state.team[slot], state.saved.team[slot]);
+    const xpShareChanged = () => !sameId(state.xpShare, state.saved.xpShare);
+    const changeCount = () => state.team.filter((_, slot) => slotChanged(slot)).length + (xpShareChanged() ? 1 : 0);
+
+    function setSlot(slot, m) {
+        state.team = state.team.map((old, i) => (i === slot ? m && { ...m } : old));
+        render();
+        if (!m || !bridge?.getMemberStats) return;
+        // The roster can hold an older CP, so ask for the current one.
+        bridge.getMemberStats(String(m.id)).then((stats) => {
+            const current = state.team[slot];
+            if (!stats || !sameId(current, m)) return;
+            if (stats.cp != null) current.cp = stats.cp;
+            current.types = stats.types || current.types;
+            current.ti = stats.ti || current.ti;
+            render();
         });
-        return counts;
-    }
-    // {opposingType: number-of-members-that-hit-it-super-effectively} — STAB-based
-    // offensive coverage (the types the team is strong against).
-    function teamStrengths(filled) {
-        const counts = {};
-        filled.forEach((m) => {
-            const types = (m.types || []).filter(Boolean);
-            if (!types.length) return;
-            ALL_TYPES.forEach((def) => {
-                if (types.some((t) => (TYPE_FX[t] || {})[def] > 1)) {
-                    counts[def] = (counts[def] || 0) + 1;
-                }
-            });
-        });
-        return counts;
-    }
-    function weakBadge(t, count) {
-        const c = TYPE_COLORS[t] || '#6b727c';
-        const cnt = count > 1 ? `<span class="wk-count">${count}</span>` : '';
-        return `<span class="type-badge" style="background:${c};">${esc(t)}${cnt}</span>`;
-    }
-    // Render a {type: count} map into a container, sorted by count desc.
-    function renderTypeCounts(elId, counts, emptyMsg) {
-        const el = document.getElementById(elId);
-        if (!el) return;
-        const order = Object.keys(counts).sort((a, b) =>
-            (counts[b] - counts[a]) || (ALL_TYPES.indexOf(a) - ALL_TYPES.indexOf(b)));
-        el.innerHTML = order.length
-            ? order.map((t) => weakBadge(t, counts[t])).join('')
-            : `<span class="coverage-empty">${esc(emptyMsg)}</span>`;
     }
 
-    // ---------------- Render ----------------
-    function renderTeam() {
-        const grid = document.getElementById('team-grid');
-        const frag = document.createDocumentFragment();
+    function setXpShare(m) {
+        state.xpShare = m && { ...m };
+        render();
+    }
 
-        for (let i = 0; i < state.maxSize; i++) {
-            const m = state.team[i];
-            const slot = document.createElement('div');
-            const isXp = !!(m && state.xpShare && String(m.id) === String(state.xpShare));
-            slot.className = 'slot ' + (m ? 'filled' : 'empty') + (isXp ? ' xp-share' : '');
+    function discard() {
+        state.team = state.saved.team;
+        state.xpShare = state.saved.xpShare;
+        render();
+    }
 
-            if (m) {
-                const cp = (m.cp === undefined || m.cp === null) ? '—' : num(m.cp);
-                const types = typeBadges(m);
-                const hasCycle = state.teamCycleCount > 1 && i < state.teamCycleCount;
-                const cycleBadge = hasCycle ? '<span class="slot-rotation-badge" title="Cycled via Hotkey 9">↻</span>' : '';
+    // One save at a time. An edit made while it runs stays marked as unsaved.
+    let saving = null;
+    function save() {
+        saving ||= store().finally(() => { saving = null; });
+        return saving;
+    }
 
-                slot.title = 'Click to switch';
-                slot.innerHTML = `
-                    <span class="slot-num">${i + 1}${cycleBadge}</span>
-                    <button class="slot-corner slot-star${isXp ? ' on' : ''}" data-act="xp" data-slot="${i}"
-                            title="${isXp ? 'Remove XP Share' : 'Set as XP Share'}">★</button>
-                    <button class="slot-corner slot-remove" data-act="remove" data-slot="${i}" title="Remove">✕</button>
-                    <div class="slot-sprite-wrap"><img src="${esc(spriteUrl(m))}" alt="${esc(m.n)}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }"></div>
-                    <div class="slot-name">${esc(m.n)}${m.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
-                    ${types ? `<div class="slot-types">${types}</div>` : ''}
-                    <div class="slot-stats">
-                        <div class="slot-stat"><span class="v">${esc(m.l)}</span><span class="k">Level</span></div>
-                        <div class="slot-stat"><span class="v">${cp}</span><span class="k">CP</span></div>
-                    </div>
-                    <div class="slot-switch-hint">⇄ Switch</div>`;
-                slot.addEventListener('click', () => openPicker(i));
-            } else {
-                slot.innerHTML = `
-                    <span class="slot-num">${i + 1}</span>
-                    <div class="slot-empty-icon">+</div>
-                    <div class="slot-empty-label">Add Pokémon</div>
-                    <div class="slot-empty-sub">Slot ${i + 1}</div>`;
-                slot.addEventListener('click', () => openPicker(i));
-            }
-            frag.appendChild(slot);
+    async function store() {
+        if (!changeCount()) return true;
+        const { team, xpShare, saved } = state;
+        const members = team.filter(Boolean);
+        const result = bridge?.saveTeam
+            // The third argument is for a future picker of the active Pokémon.
+            ? await bridge.saveTeam(JSON.stringify(members.map((m) => String(m.id))), String(xpShare?.id ?? ''), '')
+            : { ok: true };
+        if (!result?.ok) {
+            toast(result?.message || 'Your team was not saved.', true);
+            return false;
         }
-        grid.replaceChildren(frag);
-
-        // Corner buttons (★ XP Share, ✕ remove) override the card's click-to-switch.
-        grid.querySelectorAll('[data-act]').forEach((btn) => {
-            const i = Number(btn.dataset.slot);
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (btn.dataset.act === 'remove') removeSlot(i);
-                else if (btn.dataset.act === 'xp') toggleXp(i);
-            });
-        });
-
-        renderSummary();
-        renderXpShare();
+        if (state.saved !== saved) return true;  // The shell sent newer data in the meantime.
+        // What was stored is the team without gaps. Keep any edit made since.
+        const stored = team.map((_, slot) => members[slot] || null);
+        if (state.team === team) state.team = stored;
+        state.saved = { team: stored, xpShare };
+        render();
+        if (!changeCount()) $('save-btn').textContent = 'Saved';
+        return true;
     }
 
-    function toggleXp(slot) {
+    function setRotation(count) {
+        state.rotation = count;
+        bridge?.saveCycleCount?.(count);
+        render();
+    }
+
+    // The same setting as XP Share in Settings.
+    function setWholeTeamXp(on) {
+        state.wholeTeamXp = on;
+        bridge?.saveXpShareMode?.(on ? 'oras' : 'classic');
+        render();
+    }
+
+    function setSpriteMode(mode) {
+        state.spriteMode = mode;
+        bridge?.saveSpriteMode?.(mode);
+        render();
+        if (state.picker) renderRoster();
+    }
+
+    // ---------------- Cursor ----------------
+    // One part has the gold cursor, for the mouse and the keyboard alike.
+    function setCursor(name) {
+        state.cursor = name;
+        for (const part of document.querySelectorAll('[data-part]')) {
+            part.classList.toggle('current', part.dataset.part === name);
+        }
+    }
+
+    // ---------------- Tips ----------------
+    // The page draws these, because the system would draw a title attribute its own way.
+    const tip = (id, text) => { $(id).closest('[data-tip]').dataset.tip = text; };
+    let tipped = null;  // The part whose tip is open, or opens in a moment
+    let tipTimer = null;
+
+    function tipFor(part) {
+        if (part === tipped) return;
+        clearTimeout(tipTimer);
+        tipped = part;
+        $('tip').classList.add('hidden');
+        if (part) tipTimer = setTimeout(openTip, TIP_DELAY);
+    }
+
+    // Above the part, or below it when there is no room.
+    function openTip() {
+        if (!tipped?.isConnected) return tipFor(null);
+        const box = $('tip');
+        box.textContent = tipped.dataset.tip;
+        box.classList.remove('hidden');
+        const part = tipped.getBoundingClientRect();
+        const { width, height } = box.getBoundingClientRect();
+        const left = (part.left + part.right - width) / 2;
+        const top = part.top - height - 6;
+        box.style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - width - 8)))}px`;
+        box.style.top = `${Math.round(top >= 8 ? top : part.bottom + 6)}px`;
+    }
+
+    // ---------------- Page ----------------
+    function slotTile(slot) {
         const m = state.team[slot];
-        if (!m) return;
-        if (state.xpShare && String(m.id) === String(state.xpShare)) setXpShare(null);
-        else setXpShare(m);
+        const id = `slot-${slot}`;
+        const own = TYPES.find((type) => type === m?.types?.[0]);  // For the ground under the sprite
+        const attributes = `${own ? `style="--ground: var(--type-${own.toLowerCase()})" ` : ''}class="slot px-tile${slotChanged(slot) ? ' dirty' : ''}" id="${id}" data-part="${id}" data-act="slot" data-slot="${slot}"`;
+        if (!m) {
+            return `
+                <button ${attributes} aria-haspopup="dialog">
+                    <span class="slot-number">${slot + 1}</span>
+                    <span class="plus" aria-hidden="true"></span>
+                    <span class="px-name">Add Pokémon</span>
+                </button>`;
+        }
+        return `
+            <button ${attributes} aria-haspopup="menu" aria-expanded="${menu?.opener === id}">
+                <span class="slot-number">${slot + 1}</span>
+                ${sprite(m)}
+                <span class="slot-text">
+                    <span class="px-name"><span>${nameOf(m)}</span></span>
+                    ${numbers(m)}
+                    <span class="types">${typeLabels(m)}</span>
+                </span>
+                <span class="states">
+                    ${isActive(m) ? '<span class="px-tag on">In battle</span>' : ''}
+                    ${rotationPlace(slot) ? '<span class="px-tag">Rotation</span>' : ''}
+                    ${getsXpShare(m) ? '<span class="px-tag">XP Share</span>' : ''}
+                </span>
+            </button>`;
     }
 
-    // Sidebar team overview: filled count, average level, total CP, type coverage.
     function renderSummary() {
-        const filled = state.team.filter(Boolean);
-        setText('ts-count', filled.length + ' / ' + state.maxSize);
-        const avg = filled.length
-            ? Math.round(filled.reduce((s, m) => s + (Number(m.l) || 0), 0) / filled.length)
-            : null;
-        setText('ts-avg', avg == null ? '—' : String(avg));
-        const cps = filled.map((m) => Number(m.cp)).filter((v) => !isNaN(v));
-        setText('ts-cp', cps.length ? num(cps.reduce((s, v) => s + v, 0)) : '—');
+        const members = state.team.filter(Boolean);
+        const sum = (key) => members.reduce((total, m) => total + (Number(m[key]) || 0), 0);
+        $('team-count').textContent = `${members.length} / ${state.team.length}`;
+        $('team-level').textContent = members.length ? Math.round(sum('l') / members.length) : '—';
+        $('team-cp').textContent = members.length ? num(sum('cp')) : '—';
 
-        // Matchup analysis (counts = how many members are involved):
-        //  Strengths  = opposing types the team hits super-effectively (offense)
-        //  Weaknesses = types that hit the team super-effectively (defense)
-        //  Resistances = types the team resists / is immune to (defense)
-        renderTypeCounts('strengths', teamStrengths(filled), 'Add Pokémon to see strengths');
-        renderTypeCounts('weaknesses', teamDefense(filled, (mult) => mult > 1), 'Add Pokémon to see weaknesses');
-        renderTypeCounts('resistances', teamDefense(filled, (mult) => mult < 1), 'Add Pokémon to see resistances');
+        const holder = state.wholeTeamXp ? null : state.xpShare;
+        const mode = state.wholeTeamXp ? 'ORAS' : 'Classic';
+        $('xp-share-mode').querySelector('.choice').textContent = mode;
+        $('xp-share-mode').setAttribute('aria-label', `XP Share: ${mode}`);
+        tip('xp-share-mode', state.wholeTeamXp
+            ? 'Your whole team gets full XP. Classic shares it with one holder.'
+            : 'The holder gets half of the XP from each battle. ORAS gives your whole team full XP.');
+        $('holder').classList.toggle('dirty', xpShareChanged());
+        $('holder').classList.toggle('read-only', state.wholeTeamXp);
+        $('xp-share').setAttribute('aria-disabled', state.wholeTeamXp);
+        tip('xp-share', state.wholeTeamXp
+            ? 'Set XP Share to Classic to choose one holder.'
+            : `${holder?.l ? `${holder.n} is level ${holder.l}. ` : ''}The holder can be any Pokémon you own.`);
+        $('xp-share').innerHTML = `${holder ? sprite(holder) : itemIcon('max-revive')}<span>${holder ? nameOf(holder) : state.wholeTeamXp ? 'Whole team' : 'Nobody'}</span>`;
+        $('rotation').value = String(state.rotation);
+        tip('rotation', state.rotation > 1
+            ? `Press ${state.rotationKey} while reviewing to send out the next of your first ${state.rotation} Pokémon.`
+            : `The ${state.rotationKey} key does not switch Pokémon.`);
     }
 
-    function renderXpShare() {
-        const holder = document.getElementById('xpshare-holder');
-        if (!holder) return;
-        // The holder may be benched, so prefer the resolved stub; fall back to a
-        // team member if it happens to be on the team.
-        let m = state.xpShareInfo;
-        if (!m && state.xpShare) {
-            m = state.team.find((p) => p && String(p.id) === String(state.xpShare)) || null;
-        }
-        if (m) {
-            holder.innerHTML = `
-                <div class="xps-card" title="Change XP Share">
-                    <img class="xps-sprite" src="${esc(spriteUrl(m))}" alt="${esc(m.n)}"
-                         onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }">
-                    <div class="xps-name">${esc(m.n)}${m.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
-                    <div class="xps-lv">★ Lv ${esc(m.l)}</div>
-                    <div class="xps-change-hint">⇄ Change</div>
-                </div>`;
-        } else {
-            holder.innerHTML = '<button class="xps-empty" type="button">+ Set XP Share</button>';
-        }
-        // Whole card is the trigger (like a team slot) — opens the XP Share picker.
-        const trigger = holder.querySelector('.xps-card, .xps-empty');
-        if (trigger) trigger.addEventListener('click', openXpSharePicker);
+    // The arena: the wild type on the left and the team on the rocks beside it. Each
+    // choice below it shows the same rocks, small.
+    function renderMatchups() {
+        const team = fighters();
+        $('fighters').innerHTML = team.map((m) => `
+            <li class="fighter">
+                <span class="rock px-notch"></span>
+                ${sprite(m)}
+                <span class="caption"><b><span>${nameOf(m)}</span></b><span class="signs"></span></span>
+            </li>`).join('') || '<li class="fighter"><span class="caption"><b>Add&nbsp;a&nbsp;Pokémon&nbsp;first</b></span></li>';
+        $('foes').innerHTML = arenas().map((type) => {
+            const all = team.map((m) => matchup(m, type));
+            const count = (test) => all.filter(test).length;
+            return `
+                <button class="foe px-tile" id="foe-${type}" role="radio" data-act="foe" data-foe="${type}"
+                    aria-label="${type}: ${count((x) => x.strong)} strong, ${count((x) => x.takes > 1)} weak, ${count((x) => x.takes < 1)} resist">
+                    ${typeLabel(type)}
+                    <span class="rocks">${all.map((x) => `<i data-height="${x.height}"></i>`).join('')}</span>
+                </button>`;
+        }).join('');
+        showFoe();
     }
 
-
-
-    // ---------------- Slot actions ----------------
-    function removeSlot(slot) {
-        // XP Share is independent of team membership now — removing a Pokémon
-        // from a slot leaves it owned, so we keep it as the XP Share holder.
-        state.team[slot] = null;
-        markDirty();
-        renderTeam();
-    }
-
-    function assignSlot(slot, stub) {
-        // Copy so editing one slot can't alias another / the roster entry.
-        const member = { id: stub.id, p: stub.p, n: stub.n, l: stub.l };
-        if (stub.s) member.s = 1;
-        if (stub.sprite) member.sprite = stub.sprite;   // carry the resolved forme/mega sprite (else it'd 404 to 0.png)
-        if (stub.types) member.types = stub.types;
-        if (stub.ti) member.ti = stub.ti;
-        if (stub.cp != null) member.cp = stub.cp;   // stored CP from the roster (shown instantly)
-        state.team[slot] = member;
-        markDirty();
-        renderTeam();
-        // Refresh CP/types from the live data (recomputed) for the added Pokémon.
-        if (teamBridge && teamBridge.getMemberStats) {
-            teamBridge.getMemberStats(String(stub.id)).then((res) => {
-                const cur = state.team[slot];
-                if (cur && String(cur.id) === String(stub.id) && res) {
-                    if (res.cp != null) cur.cp = res.cp;   // don't clobber the shown CP with a missing value
-                    cur.types = res.types || cur.types || [];
-                    cur.ti = res.ti || cur.ti || [];
-                    renderTeam();
-                }
-            });
-        }
-    }
-
-    // ---------------- XP Share ----------------
-    function setXpShare(stub) {
-        if (stub) {
-            state.xpShare = String(stub.id);
-            state.xpShareInfo = { id: stub.id, p: stub.p, n: stub.n, l: stub.l };
-            if (stub.s) state.xpShareInfo.s = 1;
-            if (stub.sprite) state.xpShareInfo.sprite = stub.sprite;
-        } else {
-            state.xpShare = null;
-            state.xpShareInfo = null;
-        }
-        markDirty();
-        renderTeam();
-    }
-
-    // ---------------- Roster picker ----------------
-    function setPickerTitle(text) {
-        const el = document.getElementById('picker-title');
-        if (el) el.textContent = text;
-    }
-
-    function ensureRoster(done) {
-        if (state.roster !== null) { done(); return; }
-        renderRosterList('Loading…');
-        if (teamBridge && teamBridge.getRoster) {
-            teamBridge.getRoster().then((res) => {
-                state.roster = (res && res.choices) || [];
-                done();
-            });
-        } else {
-            state.roster = [];
-            done();
-        }
-    }
-
-    function openPicker(slot) {
-        state.pickerMode = 'slot';
-        state.pickerSlot = slot;
-        setPickerTitle('Choose a Pokémon');
-        resetPickerControls();
-        showPicker(true);
-        ensureRoster(() => { buildPickerFilters(); renderRosterList(); });
-    }
-
-    function openXpSharePicker() {
-        state.pickerMode = 'xpshare';
-        state.pickerSlot = null;
-        setPickerTitle('Choose XP Share Pokémon');
-        resetPickerControls();
-        showPicker(true);
-        ensureRoster(() => { buildPickerFilters(); renderRosterList(); });
-    }
-
-    function resetPickerControls() {
-        const s = document.getElementById('picker-search');
-        if (s) s.value = '';
-        state.rosterType = 'all';
-        state.rosterSort = 'cp';
-    }
-
-    function showPicker(show) {
-        document.getElementById('picker').classList.toggle('hidden', !show);
-        if (!show) closePickerMenus();
-        if (show) {
-            const s = document.getElementById('picker-search');
-            setTimeout(() => s.focus(), 0);
-        }
-    }
-
-    // ---- Picker filter dropdowns (Type + Sort) — mirrors the sprite picker ----
-    function closePickerMenus() {
-        document.querySelectorAll('#picker-toolbar .filter-select.open').forEach((s) => {
-            s.classList.remove('open');
-            const menu = s.querySelector('.fs-menu');
-            if (menu) menu.classList.add('hidden');
-            const t = s.querySelector('.fs-trigger');
-            if (t) t.setAttribute('aria-expanded', 'false');
+    function showFoe() {
+        const foe = currentFoe();
+        const team = fighters().map((m) => matchup(m, foe));
+        const signs = (all) => all.filter(Boolean).map((sign) => `<span>${sign}</span>`).join('');
+        $('stage').style.setProperty('--type', typeColor(foe));
+        $('wild').innerHTML = `
+            <img class="sprite" src="${esc(spriteUrl({ p: WILD[foe] }, 'static'))}" alt="" ${spriteFallback({ p: WILD[foe] })}>
+            ${typeLabel(foe)}
+            <span class="signs">${signs([
+                team.length && !team.some((x) => x.strong) && 'Nobody hits hard',
+                team.length && !team.some((x) => x.takes < 1) && 'Nobody resists',
+            ])}</span>`;
+        team.forEach(({ strong, takes, height }, i) => {
+            const fighter = $('fighters').children[i];
+            fighter.dataset.height = height;
+            fighter.querySelector('.signs').innerHTML = signs([strong && 'Hits hard', TAKES[takes]]);
         });
+        for (const button of $('foes').children) {
+            const chosen = button.dataset.foe === foe;
+            button.setAttribute('aria-checked', chosen);
+            button.tabIndex = chosen ? 0 : -1;
+        }
     }
 
-    function renderPickerSelect(hostId, which, opts) {
-        const host = document.getElementById(hostId);
-        if (!host) return;
-        const items = opts.items || [];
-        const sel = opts.selected;
-        const hasAll = !!opts.allLabel;
-        if (hasAll && !items.length) { host.className = 'filter-select hidden'; host.innerHTML = ''; return; }
-        const cur = items.find((it) => it.key === sel);
-        const triggerText = (hasAll && sel === 'all')
-            ? opts.allLabel
-            : (opts.prefix || '') + (cur ? cur.label : (opts.allLabel || ''));
-        const active = hasAll && sel !== 'all';
-        const opt = (label, val, on) =>
-            `<button class="fs-option${on ? ' active' : ''}" type="button" data-val="${esc(val)}">${esc(label)}</button>`;
-        host.className = 'filter-select' + (active ? ' active' : '');
-        const optsHtml = (hasAll ? opt('All', 'all', sel === 'all') : '')
-            + items.map((it) => opt(it.label, it.key, sel === it.key)).join('');
-        host.innerHTML = `
-            <button class="fs-trigger" type="button" aria-haspopup="true" aria-expanded="false">
-                <span class="fs-value">${esc(triggerText)}</span>
-                <span class="fs-chevron">▾</span>
-            </button>
-            <div class="fs-menu hidden" role="menu">${optsHtml}</div>`;
-        const trigger = host.querySelector('.fs-trigger');
-        const menu = host.querySelector('.fs-menu');
-        trigger.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const willOpen = menu.classList.contains('hidden');
-            closePickerMenus();
-            if (willOpen) {
-                menu.classList.remove('hidden');
-                host.classList.add('open');
-                trigger.setAttribute('aria-expanded', 'true');
-            }
-        });
-        menu.querySelectorAll('.fs-option').forEach((o) => {
-            o.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const val = o.getAttribute('data-val');
-                if (which === 'type') state.rosterType = val;
-                else state.rosterSort = val;
-                buildPickerFilters();
-                renderRosterList();
-            });
-        });
+    function render() {
+        const focused = document.activeElement;
+        const keyboard = focused.matches(':focus-visible');
+        $('team-grid').innerHTML = state.team.map((_, slot) => slotTile(slot)).join('');
+        renderSummary();
+        renderMatchups();
+
+        const changes = changeCount();
+        $('save-btn').disabled = !changes;
+        $('save-btn').textContent = changes ? `Save Team (${changes})` : 'Save Team';
+        $('discard-btn').classList.toggle('hidden', !changes);
+        $('save-status').textContent = changes ? `${changes} unsaved` : 'All saved';
+
+        const animated = state.spriteMode === 'animated';
+        $('animated').setAttribute('aria-checked', animated);
+        $('animated').firstElementChild.textContent = animated ? 'On' : 'Off';
+
+        setCursor(state.cursor);
+        // The tiles are new elements, so put the keyboard back where it was. Save Team
+        // and Discard can be gone now, and then the open tab beside them takes over.
+        if (!focused.isConnected) $(focused.id)?.focus({ preventScroll: true });
+        else if (keyboard && (focused.disabled || !focused.checkVisibility())) $('top-bar').querySelector('[aria-current="true"]').focus();
     }
 
-    function buildPickerFilters() {
-        const present = new Set();
-        (state.roster || []).forEach((c) => (c.types || []).forEach((t) => present.add(t)));
-        const typeItems = ALL_TYPES.filter((t) => present.has(t)).map((t) => ({ key: t, label: t }));
-        renderPickerSelect('pf-type', 'type', { items: typeItems, selected: state.rosterType, allLabel: 'Type' });
-        renderPickerSelect('pf-sort', 'sort', {
-            items: [{ key: 'cp', label: 'CP' }, { key: 'level', label: 'Level' }, { key: 'name', label: 'Name' }],
-            selected: state.rosterSort, prefix: '↕ ',
-        });
+    function openTab(tab) {
+        state.tab = tab;
+        for (const button of document.querySelectorAll('[data-tab]')) {
+            button.setAttribute('aria-current', button.dataset.tab === tab);
+            $(button.dataset.tab).classList.toggle('hidden', button.dataset.tab !== tab);
+        }
     }
 
-    function renderRosterList(placeholder) {
-        const list = document.getElementById('roster-list');
-        const empty = document.getElementById('picker-empty');
-        if (placeholder) {
-            if (empty) empty.classList.add('hidden');
-            list.classList.remove('hidden');
-            list.innerHTML = `<div style="color:var(--text-muted);padding:12px;">${esc(placeholder)}</div>`;
+    // ---------------- Menu ----------------
+    // One menu shows the commands for a Pokémon and the choices of a dropdown. The
+    // system would draw its own list for a <select>.
+    let menu = null;  // { opener, items } while it is open. opener is an id.
+
+    function openMenu(opener, label, items) {
+        tipFor(null);
+        menu = { opener, items };
+        const from = $(opener);
+        from.setAttribute('aria-expanded', 'true');
+        const box = $('menu');
+        box.setAttribute('aria-label', label);
+        box.replaceChildren(...items.map(({ text, chosen }, index) => {
+            const item = document.createElement('button');
+            item.className = 'px-nav';
+            item.textContent = text;
+            item.dataset.act = 'menu';
+            item.dataset.index = index;
+            item.setAttribute('role', 'menuitem');
+            if (chosen) item.setAttribute('aria-current', 'true');
+            return item;
+        }));
+        box.classList.remove('hidden');
+
+        // On the right of a tile, or below a field. Above the field if there is no room.
+        const field = from.getBoundingClientRect();
+        const onTile = from.matches('.slot');
+        box.style.minWidth = onTile ? '' : `${field.width}px`;
+        const { width, height } = box.getBoundingClientRect();
+        const below = field.bottom + 4;
+        const left = onTile ? field.right - width - 10 : field.left;
+        const top = onTile ? (field.top + field.bottom - height) / 2 : below + height <= innerHeight - 8 ? below : field.top - height - 4;
+        box.style.left = `${Math.round(Math.max(8, Math.min(left, innerWidth - width - 8)))}px`;
+        box.style.top = `${Math.round(Math.max(8, Math.min(top, innerHeight - height - 8)))}px`;
+        (box.querySelector('[aria-current]') || box.firstElementChild).focus();
+    }
+
+    function closeMenu() {
+        if (!menu) return;
+        const opener = $(menu.opener);
+        menu = null;
+        $('menu').classList.add('hidden');
+        opener.setAttribute('aria-expanded', 'false');
+        opener.focus({ preventScroll: true });
+    }
+
+    function openCommands(slot) {
+        const m = state.team[slot];
+        const shares = sameId(m, state.xpShare);
+        const share = { text: shares ? 'Stop XP Share' : 'Give XP Share', run: () => setXpShare(shares ? null : m) };
+        $(`slot-${slot}`).scrollIntoView({ block: 'nearest' });
+        openMenu(`slot-${slot}`, m.n, [
+            { text: 'Switch', run: () => openPicker({ slot }) },
+            ...(state.wholeTeamXp ? [] : [share]),
+            { text: 'Remove', run: () => setSlot(slot, null) },
+            { text: 'Back' },
+        ]);
+    }
+
+    function openList(select) {
+        openMenu(select.id, select.getAttribute('aria-label') || $(select.getAttribute('aria-labelledby')).textContent, [...select.options].map((option) => ({
+            text: option.text,
+            chosen: option.selected,
+            run: () => {
+                if (option.selected) return;
+                select.value = option.value;
+                select.dispatchEvent(new Event('change'));
+            },
+        })));
+    }
+
+    function onMenuKey(event) {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const items = [...$('menu').children];
+        const at = items.indexOf(document.activeElement);
+        const typed = event.key.length === 1 && event.key !== ' ' && event.key.toLowerCase();
+        const next = {
+            ArrowDown: items[(at + 1) % items.length],
+            ArrowUp: items.at(at - 1),
+            Home: items[0],
+            End: items.at(-1),
+        }[event.key] || (typed && [...items.slice(at + 1), ...items].find((item) => item.textContent.toLowerCase().startsWith(typed)));
+        if (event.key === 'Enter' || event.key === ' ') return;  // The button does it.
+        event.preventDefault();
+        if (event.key === 'Escape' || event.key === 'Tab') closeMenu();
+        else next?.focus();
+    }
+
+    // ---------------- Picker ----------------
+    async function openPicker(target) {
+        state.picker = target;
+        state.returnTo = document.activeElement.id || (target.xpShare ? 'xp-share' : `slot-${target.slot}`);
+        state.sort = 'cp';
+        clearFilters();
+        $('picker-title').textContent = target.xpShare ? 'Choose who gets XP Share' : `Choose a Pokémon for slot ${target.slot + 1}`;
+        $('picker-help').textContent = '';
+        $('picker').classList.remove('hidden');
+        $('page').inert = true;
+        $('picker-search').focus();
+        if (!state.roster) {
+            const loaded = await bridge?.getRoster?.();
+            if (state.picker !== target) return;  // Closed or changed in the meantime
+            state.roster = loaded?.choices || [];
+        }
+        const present = TYPES.filter((type) => state.roster.some((m) => m.types?.includes(type)));
+        $('picker-type').replaceChildren(new Option('All types', 'all'), ...present.map((type) => new Option(type, type)));
+        renderRoster();
+    }
+
+    function closePicker() {
+        if (!state.picker) return;
+        state.picker = null;
+        $('picker').classList.add('hidden');
+        $('page').inert = false;
+        $(state.returnTo).focus({ preventScroll: true });
+    }
+
+    function clearFilters() {
+        $('picker-search').value = '';
+        $('picker-type').value = state.type = 'all';
+        renderRoster();
+    }
+
+    // Why a Pokémon cannot be picked, or '' if it can.
+    function refusal(m) {
+        const slot = state.picker?.xpShare ? -1 : state.team.findIndex((other) => other && sameId(other, m));
+        return slot < 0 ? '' : slot === state.picker.slot
+            ? `${m.n} is already in this slot.`
+            : `${m.n} is already in slot ${slot + 1}.`;
+    }
+
+    function renderRoster() {
+        if (!state.roster) {
+            $('roster').innerHTML = '<p class="note">Loading…</p>';
+            $('picker-count').textContent = '';
+            $('picker-empty').classList.add('hidden');
             return;
         }
-        const xpMode = state.pickerMode === 'xpshare';
-        const q = (document.getElementById('picker-search').value || '').toLowerCase();
-        const typeF = state.rosterType || 'all';
-        const sort = state.rosterSort || 'cp';
-        // In slot mode, Pokémon already in OTHER slots can't be added twice.
-        const taken = xpMode ? new Set() : new Set(
-            state.team.map((m, i) => (m && i !== state.pickerSlot ? String(m.id) : null)).filter(Boolean)
-        );
-        let choices = (state.roster || []).filter((c) => {
-            if (typeF !== 'all' && (c.types || []).indexOf(typeF) < 0) return false;
-            if (q && (c.n || '').toLowerCase().indexOf(q) < 0) return false;
-            return true;
-        });
-        choices = choices.slice().sort((a, b) => {
-            if (sort === 'name') return (a.n || '').localeCompare(b.n || '');
-            if (sort === 'level') return (b.l || 0) - (a.l || 0) || (a.n || '').localeCompare(b.n || '');
-            return (b.cp || 0) - (a.cp || 0) || (a.n || '').localeCompare(b.n || '');   // CP (default)
-        });
+        const query = $('picker-search').value.trim().toLowerCase();
+        const byName = (a, b) => (a.n || '').localeCompare(b.n || '');
+        const orders = { cp: (a, b) => (b.cp || 0) - (a.cp || 0) || byName(a, b), level: (a, b) => (b.l || 0) - (a.l || 0) || byName(a, b), name: byName };
+        const found = state.roster
+            .filter((m) => (state.type === 'all' || m.types?.includes(state.type)) && (m.n || '').toLowerCase().includes(query))
+            .sort(orders[state.sort]);
+        $('picker-sort').value = state.sort;
+        $('picker-count').innerHTML = `<b>${num(found.length)}</b> Pokémon`;
 
-        const countEl = document.getElementById('picker-count');
-        if (countEl) countEl.textContent = choices.length + ' Pokémon';
-
-        if (!choices.length && !xpMode) {
-            list.classList.add('hidden');
-            list.innerHTML = '';
-            if (empty) empty.classList.remove('hidden');
-            return;
-        }
-        if (empty) empty.classList.add('hidden');
-        list.classList.remove('hidden');
-
-        const frag = document.createDocumentFragment();
-        // XP Share mode: a "No XP Share" clear card pinned first.
-        if (xpMode) {
-            const none = document.createElement('div');
-            none.className = 'roster-card' + (!state.xpShare ? ' current' : '');
-            none.innerHTML = `
-                <div class="rc-sprite" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:1.7rem;">✕</div>
-                <div class="rc-name" style="color:var(--text-muted);">No XP Share</div>`;
-            none.addEventListener('click', () => { setXpShare(null); showPicker(false); });
-            frag.appendChild(none);
-        }
-        const CAP = 200;
-        choices.slice(0, CAP).forEach((c) => {
-            const inTeam = !xpMode && taken.has(String(c.id));
-            const isCurrent = xpMode && String(state.xpShare) === String(c.id);
-            const card = document.createElement('div');
-            card.className = 'roster-card' + (inTeam ? ' in-team' : '') + (isCurrent ? ' current' : '');
-            const types = typeBadges(c);
-            const cp = (c.cp != null && c.cp > 0) ? num(c.cp) : '—';
-            card.innerHTML = `
-                <img class="rc-sprite" src="${esc(spriteUrl(c))}" alt="${esc(c.n)}" onerror="if (this.src.indexOf('_gif') !== -1) { this.src = this.src.replace('_gif', '').replace('.gif', '.png'); } else { this.onerror=null; this.src='${FALLBACK}'; }">
-                <div class="rc-name">${esc(c.n)}${c.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
-                ${types ? `<div class="rc-types">${types}</div>` : ''}
-                <div class="rc-stats"><span>Lv ${esc(c.l)}</span><span>·</span><span class="rc-cp">${cp}</span><span>CP</span></div>
-                ${inTeam ? '<div class="rc-tag">On team</div>' : (isCurrent ? '<div class="rc-tag">Current</div>' : '')}`;
-            if (!inTeam) {
-                card.addEventListener('click', () => {
-                    if (xpMode) {
-                        setXpShare(c);
-                    } else {
-                        assignSlot(state.pickerSlot, c);
-                    }
-                    showPicker(false);
-                });
-            }
-            frag.appendChild(card);
-        });
-        list.replaceChildren(frag);
-        if (choices.length > CAP) {
-            const more = document.createElement('div');
-            more.style.cssText = 'grid-column:1/-1;color:var(--text-muted);padding:10px;text-align:center;font-size:.78rem;';
-            more.textContent = `Showing top ${CAP} of ${choices.length}. Refine your search or filters.`;
-            list.appendChild(more);
-        }
+        const nobody = state.picker.xpShare ? `
+            <button class="pick px-tile${state.xpShare ? '' : ' chosen'}" data-act="choose" data-id="" data-pick="Nobody gets XP Share. The Pokémon in battle keeps all of the XP.">
+                ${itemIcon('max-revive')}<b>Nobody</b>${state.xpShare ? '' : '<span class="px-tag">Now</span>'}
+            </button>` : '';
+        $('roster').innerHTML = nobody + found.slice(0, PICKER_LIMIT).map((m) => {
+            const refused = refusal(m);
+            const chosen = state.picker.xpShare && sameId(m, state.xpShare);
+            const slot = state.team.findIndex((other) => other && sameId(other, m));
+            const tag = chosen ? 'Now' : slot >= 0 ? `Slot ${slot + 1}` : '';
+            return `
+                <button class="pick px-tile${chosen ? ' chosen' : ''}" data-act="choose" data-id="${esc(m.id)}" aria-disabled="${!!refused}"
+                    data-pick="${esc(refused || (state.picker.xpShare ? `Give ${m.n} half of the XP from each battle.` : `Put ${m.n} in slot ${state.picker.slot + 1}.`))}">
+                    ${sprite(m)}<b>${nameOf(m)}</b>
+                    ${numbers(m)}
+                    <span class="types">${typeLabels(m)}</span>
+                    ${tag ? `<span class="px-tag">${tag}</span>` : ''}
+                </button>`;
+        }).join('') + (found.length > PICKER_LIMIT ? `<p class="note">The first ${PICKER_LIMIT} of ${num(found.length)}. Search or pick a type to see the rest.</p>` : '');
+        $('picker-empty').classList.toggle('hidden', found.length > 0);
+        $('roster').parentElement.scrollTop = 0;
     }
 
-    // ---------------- Save / dirty ----------------
-    function markDirty() {
-        state.dirty = true;
-        updateSaveUI();
+    function choose(id) {
+        const m = state.roster.find((other) => String(other.id) === id) || null;
+        if (m && refusal(m)) return;
+        const { slot, xpShare } = state.picker;
+        closePicker();
+        if (xpShare) setXpShare(m);
+        else setSlot(slot, m);
     }
 
-    function updateSaveUI() {
-        const btn = document.getElementById('save-btn');
-        const status = document.getElementById('save-status');
-        btn.disabled = !state.dirty;
-        status.textContent = state.dirty ? 'Unsaved changes' : 'All saved';
+    // ---------------- Leaving with unsaved changes ----------------
+    let leave = null;
+
+    function closeUnsaved() {
+        if (!leave) return;
+        leave = null;
+        $('unsaved').classList.add('hidden');
+        $('page').inert = false;
+        $(state.returnTo).focus({ preventScroll: true });
     }
 
-    function saveTeam() {
-        if (!state.dirty) return Promise.resolve({ ok: true });
-        const ids = state.team.filter(Boolean).map((m) => String(m.id));
-        if (!teamBridge || !teamBridge.saveTeam) {
-            toast('Saved (preview — no backend).', 'success');
-            state.dirty = false;
-            updateSaveUI();
-            return Promise.resolve({ ok: true });
-        }
-        // Third arg is companion_id — always '' (no shipped companion picker; the
-        // Python seam accepts it for when that UI is built).
-        return teamBridge.saveTeam(JSON.stringify(ids), state.xpShare || '', '').then((res) => {
-            if (res && res.ok) {
-                state.dirty = false;
-                updateSaveUI();
-                toast(res.message || 'Team saved.', 'success');
-                return res;
-            } else {
-                toast((res && res.message) || 'Save failed.', 'error');
-                throw new Error((res && res.message) || 'Save failed');
-            }
-        });
-    }
+    // The shell's menu calls this first. true means that this page will go on.
+    window.navBeforeLeave = (proceed) => {
+        const changes = changeCount();
+        if (!changes) return false;
+        closeMenu();
+        closePicker();
+        leave = proceed;
+        state.returnTo = document.activeElement.id || 'nav-trigger';
+        $('unsaved-text').textContent = `You have ${changes} unsaved ${changes === 1 ? 'change' : 'changes'}. Save before leaving?`;
+        $('unsaved').classList.remove('hidden');
+        $('page').inert = true;
+        $('leave-save').focus();
+        return true;
+    };
 
     let toastTimer = null;
-    function toast(msg, kind) {
-        const el = document.getElementById('toast');
-        el.textContent = msg;
-        el.className = 'toast show' + (kind ? ' ' + kind : '');
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { el.className = 'toast'; }, 2600);
+    function toast(message, isError) {
+        $('toast').textContent = message;
+        $('toast').className = `toast px-notch visible${isError ? ' error' : ''}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 2800);
     }
 
-    // ---------------- Init ----------------
-    function applyData(data) {
-        data = data || {};
-        state.maxSize = data.max_size || 6;
-        const team = (data.team || []).slice(0, state.maxSize);
-        state.team = [];
-        for (let i = 0; i < state.maxSize; i++) state.team.push(team[i] || null);
-        state.xpShare = data.xp_share ? String(data.xp_share) : null;
-        state.xpShareInfo = data.xp_share_info || null;
-        state.spriteMode = data.sprite_mode || 'static';
-        state.teamCycleCount = data.team_cycle_count || 3;
+    // ---------------- Mouse and keyboard ----------------
+    const ACTIONS = {
+        tab: ({ tab }) => openTab(tab),
+        foe: ({ foe }) => { state.foe = foe; showFoe(); },
+        slot: ({ slot }) => (state.team[slot] ? openCommands(Number(slot)) : openPicker({ slot: Number(slot) })),
+        menu: ({ index }) => {
+            const { run } = menu.items[index];
+            closeMenu();  // First, so that the keyboard is back where it was.
+            run?.();
+        },
+        'pick-xp-share': () => { if (!state.wholeTeamXp) openPicker({ xpShare: true }); },
+        'xp-share-mode': () => setWholeTeamXp(!state.wholeTeamXp),
+        animated: () => setSpriteMode(state.spriteMode === 'animated' ? 'static' : 'animated'),
+        choose: ({ id }) => choose(id),
+        'sort-previous': () => stepSort(-1),
+        'sort-next': () => stepSort(1),
+        'clear-filters': () => { clearFilters(); $('picker-search').focus(); },
+        'close-picker': closePicker,
+        save,
+        discard,
+        stay: closeUnsaved,
+        'leave-discard': () => { const go = leave; closeUnsaved(); discard(); go(); },
+        'leave-save': async () => {
+            const go = leave;
+            closeUnsaved();
+            // Ask again if something was edited while the save was running.
+            if (await save() && !window.navBeforeLeave(go)) go();
+        },
+    };
 
-        const cycleSelect = document.getElementById('cycle-select');
-        if (cycleSelect) cycleSelect.value = state.teamCycleCount;
-
-        const text = document.getElementById('sprite-toggle-text');
-        if (text) {
-            text.textContent = state.spriteMode === 'static' ? 'Static' : 'Animated';
-        }
-        state.dirty = false;
-        // Membership changed underneath us → force a roster reload next open.
-        state.roster = null;
-        renderTeam();
-        updateSaveUI();
+    function stepSort(offset) {
+        const orders = [...$('picker-sort').options].map((option) => option.value);
+        state.sort = orders[(orders.indexOf(state.sort) + offset + orders.length) % orders.length];
+        renderRoster();
     }
 
-    window.initializeTeam = applyData;
-
-    function wireStaticControls() {
-        document.getElementById('save-btn').addEventListener('click', saveTeam);
-        
-        const cycleSelect = document.getElementById('cycle-select');
-        if (cycleSelect) {
-            cycleSelect.addEventListener('change', (e) => {
-                const count = parseInt(e.target.value, 10) || 3;
-                state.teamCycleCount = count;
-                renderTeam();
-                if (teamBridge && teamBridge.saveCycleCount) {
-                    teamBridge.saveCycleCount(count);
-                }
-            });
+    // Move to the closest control in the direction of the arrow, like a D-pad.
+    function step(key) {
+        const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+        const scope = leave ? $('unsaved') : state.picker ? $('picker') : $('page');
+        // After the mouse, go on from the part that it left the cursor on.
+        const from = scope.contains(document.activeElement)
+            ? document.activeElement
+            : scope.querySelector('button.current, .current :is(button, select)');
+        const controls = [...scope.querySelectorAll('button:not(:disabled), select, input')].filter((control) =>
+            (control.tabIndex >= 0 || (from?.matches('.foe') && control.matches('.foe'))) && control.checkVisibility({ checkVisibilityCSS: true })
+            // From below, go to the tab that is open.
+            && (from?.matches('.px-tab') || control.getAttribute('aria-current') !== 'false'));
+        if (!from) return scope === $('page') ? $(state.tab === 'party' ? 'slot-0' : `foe-${currentFoe()}`) : controls[0];
+        const start = from.getBoundingClientRect();
+        let best = null;
+        for (const control of controls) {
+            if (control === from) continue;
+            const box = control.getBoundingClientRect();
+            const ahead = dx ? (dx > 0 ? box.left - start.right : start.left - box.right) : (dy > 0 ? box.top - start.bottom : start.top - box.bottom);
+            if (ahead < -4) continue;
+            // Distance to the side only counts where the two do not overlap.
+            const aside = dx
+                ? Math.max(0, box.top - start.bottom, start.top - box.bottom)
+                : Math.max(0, box.left - start.right, start.left - box.right);
+            const center = dx ? Math.abs(box.top + box.bottom - start.top - start.bottom) : Math.abs(box.left + box.right - start.left - start.right);
+            const cost = ahead + aside * 4 + center / 20;
+            if (!best || cost < best.cost) best = { control, cost };
         }
-
-        // XP Share button is rendered dynamically inside #xpshare-holder (see
-        // renderXpShare), so it's wired there, not here.
-        const spriteBtn = document.getElementById('sprite-toggle');
-        if (spriteBtn) {
-            spriteBtn.addEventListener('click', () => {
-                state.spriteMode = state.spriteMode === 'static' ? 'animated' : 'static';
-                const text = document.getElementById('sprite-toggle-text');
-                if (text) {
-                    text.textContent = state.spriteMode === 'static' ? 'Static' : 'Animated';
-                }
-                renderTeam();
-                renderRosterList();
-                if (teamBridge && teamBridge.saveSpriteMode) {
-                    teamBridge.saveSpriteMode(state.spriteMode);
-                }
-            });
-        }
-        document.getElementById('picker-close').addEventListener('click', () => {
-            showPicker(false);
-        });
-        document.getElementById('picker-search').addEventListener('input', () => renderRosterList());
-        document.getElementById('picker').addEventListener('click', (e) => {
-            if (e.target.id === 'picker') {
-                showPicker(false);
-            }
-        });
-        const pickerClear = document.getElementById('picker-clear');
-        if (pickerClear) {
-            pickerClear.addEventListener('click', () => {
-                resetPickerControls();
-                buildPickerFilters();
-                renderRosterList();
-            });
-        }
-        // Clicking elsewhere closes an open picker filter dropdown (trigger/option
-        // clicks stopPropagation, so they don't trigger this).
-        document.addEventListener('click', closePickerMenus);
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                if (document.querySelector('#picker-toolbar .filter-select.open')) { closePickerMenus(); return; }
-                showPicker(false);
-                return;
-            }
-            // Cmd/Ctrl+S saves the team (matches the Settings screen).
-            if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
-                e.preventDefault();
-                saveTeam();
-            }
-        });
+        // Above the arenas is the tab they belong to.
+        if (dy < 0 && from.matches('.foe') && !best?.control.matches('.foe')) return document.querySelector('.px-tab[aria-current="true"]');
+        return best?.control;
     }
 
-    function init() {
-        wireStaticControls();
-
-        if (typeof qt === 'undefined' || !qt.webChannelTransport) {
-            // Standalone preview or iframe picker mode reusing parent channel
-            if (window.self !== window.top && window.parent && window.parent.parentChannel) {
-                teamBridge = window.parent.parentChannel.objects.team;
-                const nav = window.parent.parentChannel.objects.nav;
-                window.team = teamBridge;
-                window.nav = nav;
-                if (window.wireNavSwitcher) window.wireNavSwitcher(nav);
-                if (teamBridge && teamBridge.getTeam) {
-                    teamBridge.getTeam().then(applyData);
-                }
-                return;
-            }
-
-            // Standalone preview. applyData() resets state.roster to null
-            // (production reloads it from the bridge), so seed the mock roster
-            // *after* it for the no-bridge picker to have something to show.
-            applyData({
-                max_size: 6,
-                xp_share: '2',
-                xp_share_info: { id: '2', p: 6, n: 'Charizard', l: 52, s: 1 },
-                team: [
-                    { id: '1', p: 25, n: 'Pikachu', l: 18, cp: 820, types: ['Electric'] },
-                    { id: '2', p: 6, n: 'Charizard', l: 52, s: 1, cp: 2410, types: ['Fire', 'Flying'] },
-                    { id: '3', p: 9, n: 'Blastoise', l: 44, cp: 2180, types: ['Water'] },
-                    { id: '4', p: 3, n: 'Venusaur', l: 41, cp: 2090, types: ['Grass', 'Poison'] },
-                    { id: '5', p: 94, n: 'Gengar', l: 36, cp: 1760, types: ['Ghost', 'Poison'] },
-                    { id: '6', p: 143, n: 'Snorlax', l: 30, cp: 1980, types: ['Normal'] },
-                ],
-            });
-            state.roster = [
-                { id: '1', p: 25, n: 'Pikachu', l: 18, cp: 820, types: ['Electric'] },
-                { id: '2', p: 6, n: 'Charizard', l: 52, s: 1, cp: 2410, types: ['Fire', 'Flying'] },
-                { id: '3', p: 9, n: 'Blastoise', l: 44, cp: 2180, types: ['Water'] },
-                { id: '4', p: 3, n: 'Venusaur', l: 41, cp: 2090, types: ['Grass', 'Poison'] },
-                { id: '5', p: 94, n: 'Gengar', l: 36, cp: 1760, types: ['Ghost', 'Poison'] },
-                { id: '6', p: 130, n: 'Gyarados', l: 39, cp: 2230, types: ['Water', 'Flying'] },
-                { id: '7', p: 143, n: 'Snorlax', l: 30, cp: 1980, types: ['Normal'] },
-                // Forme id with no front_default/<id>.png; resolved sprite falls back
-                // to the base species (998) — dev demo of the mega sprite fix.
-                { id: '8', p: 10325, n: 'Mega Baxcalibur', l: 60, cp: 3050, types: ['Dragon', 'Ice'], sprite: SPRITE_BASE + '/998.png' },
-            ];
+    function onKeyDown(event) {
+        if (event.defaultPrevented || event.isComposing) return;
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            closeMenu();
+            if (!leave && !state.picker) save();
             return;
         }
+        if (menu) {
+            onMenuKey(event);
+            return;
+        }
+        const menuOpen = !$('nav-menu').classList.contains('hidden');
+        if (event.key === 'Escape') {
+            if (leave) closeUnsaved();
+            else closePicker();
+            return;
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey || menuOpen) return;
+        if (event.key === '/' && state.picker && event.target !== $('picker-search')) {
+            event.preventDefault();
+            $('picker-search').focus();
+            return;
+        }
+        if (event.key === 'Enter' && document.activeElement === document.body) {
+            // The mouse left the cursor on this part, but the keyboard is nowhere.
+            event.preventDefault();
+            document.querySelector('.current[data-act]')?.click();
+            return;
+        }
+        if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('select')) {
+            event.preventDefault();
+            openList(event.target);
+            return;
+        }
+        if (!event.key.startsWith('Arrow')) return;
+        // Left and right move inside the text.
+        if (event.target.matches('input') && ['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();  // An arrow would change a dropdown.
+        const next = step(event.key);
+        if (!next) return;
+        if (next.matches('.foe') || (next.matches('.px-tab') && event.target.matches('.px-tab'))) next.click();
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest' });
+    }
 
-        new QWebChannel(qt.webChannelTransport, function (channel) {
-            teamBridge = channel.objects && channel.objects.team;
-            const nav = channel.objects && channel.objects.nav;
-            window.team = teamBridge;
-            window.nav = nav;
-            // Wire the dropdown from THIS channel's nav — see ankimon_items_web/nav-switcher.js
-            // for why we don't open a second channel.
-            if (window.wireNavSwitcher) window.wireNavSwitcher(nav);
-            if (teamBridge && teamBridge.getTeam) {
-                teamBridge.getTeam().then(applyData);
-            }
+    // The second half of a double click would land on whatever opened under it.
+    const isRepeat = (event) => event.detail > 1 && !event.target.closest('.px-stepper, input, select');
+
+    let closedBy = null;  // The opener of a menu that this click has just closed
+
+    function init() {
+        document.addEventListener('mousedown', (event) => {
+            // A dropdown opens from anywhere on its part, label included.
+            const select = event.target.closest('.fact, .dropdown')?.querySelector('select');
+            if (isRepeat(event) || select) event.preventDefault();
+            if (isRepeat(event) || $('menu').contains(event.target)) return;
+            closedBy = menu && ($(menu.opener).contains(event.target) || menu.opener === select?.id) ? menu.opener : null;
+            closeMenu();
+            if (select && !closedBy) openList(select);
+        });
+        // The menu and the tip do not move with the page.
+        const leavePlace = () => { closeMenu(); tipFor(null); };
+        document.addEventListener('wheel', (event) => { if (!$('menu').contains(event.target)) leavePlace(); }, { passive: true });
+        window.addEventListener('resize', leavePlace);
+        document.documentElement.addEventListener('pointerleave', () => tipFor(null));
+        document.addEventListener('click', (event) => {
+            if (isRepeat(event)) return;
+            if (event.target === $('picker')) return closePicker();
+            const target = event.target.closest('[data-act]');
+            const closed = closedBy;
+            closedBy = null;
+            if (target && target.id !== closed) ACTIONS[target.dataset.act](target.dataset);
+            if (tipped && !$('tip').classList.contains('hidden')) openTip();  // The click may have changed it.
+        });
+        document.addEventListener('keydown', onKeyDown);
+
+        const point = (event) => {
+            const pick = event.target.closest('[data-pick]');
+            if (pick) $('picker-help').textContent = pick.dataset.pick;
+            const part = event.target.closest('[data-part]')?.dataset.part;
+            if (part && part !== state.cursor) setCursor(part);
+            tipFor(menu ? null : event.target.closest('[data-tip]'));
+            // In the menu the keyboard follows the mouse, as Enter works the current choice.
+            event.target.closest('#menu button')?.focus();
+        };
+        document.addEventListener('focusin', (event) => {
+            // Save Team, the menu and the pop-ups have their own highlight.
+            if (!event.target.closest('[data-part]')) setCursor(null);
+            point(event);
+        });
+        document.addEventListener('pointermove', (event) => {
+            if (event.pointerType !== 'mouse' || event.buttons) return;
+            const before = state.cursor;
+            point(event);
+            // There is one cursor, so the keyboard lets go when the mouse takes it.
+            const focused = document.activeElement;
+            if (state.cursor !== before && !state.picker && !menu && !focused.closest('.current')) focused.blur();
+        });
+
+        $('rotation').addEventListener('change', (event) => setRotation(Number(event.target.value)));
+        $('picker-search').addEventListener('input', renderRoster);
+        $('picker-type').addEventListener('change', (event) => { state.type = event.target.value; renderRoster(); });
+
+        if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
+        new QWebChannel(qt.webChannelTransport, (channel) => {
+            bridge = channel.objects?.team;
+            // One channel per page, so the menu uses this one.
+            window.wireNavSwitcher?.(channel.objects?.nav);
+            bridge?.getTeam?.().then(window.initializeTeam);
         });
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
+    // The shell also calls this each time the page is shown again.
+    window.initializeTeam = (data) => {
+        closeMenu();
+        closeUnsaved();
+        closePicker();
+        const members = data?.team || [];
+        state.team = Array.from({ length: data?.max_size || 6 }, (_, slot) => members[slot] || null);
+        // A holder that cannot be looked up right now must not get lost in the next save.
+        state.xpShare = data?.xp_share_info || (data?.xp_share ? { id: data.xp_share, n: 'Unknown Pokémon' } : null);
+        state.saved = { team: state.team, xpShare: state.xpShare };
+        state.activeId = data?.companion ?? null;
+        state.foe = null;
+        state.wholeTeamXp = data?.xp_share_mode === 'oras';
+        state.rotation = data?.team_cycle_count || 3;
+        state.rotationKey = data?.team_cycle_key || '9';
+        state.spriteMode = data?.sprite_mode || 'static';
+        state.roster = null;  // Pokémon may have been caught or released since.
+        render();
+    };
+
+    // Animations were painted, so load them where the static sprite stood in. Only the
+    // pictures change: a new list would lose the player's place in the picker.
+    window.refreshTeamSprites = () => {
+        if (state.spriteMode !== 'animated') return;
+        for (const img of document.querySelectorAll('.sprite:not(.wild *)')) {
+            const still = img.getAttribute('src');
+            if (still === FALLBACK || !still.endsWith('.png')) continue;
+            img.dataset.still = still;
+            img.src = spriteUrl({ sprite: still });
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', init);
 })();
