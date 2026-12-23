@@ -13,9 +13,11 @@ SHOW_OFF_BADGE = 32
 VISITOR_BADGE = 46
 HO_OH_BADGE = 48
 DITTO_BADGE = 64
+# Earned by finding Diancie in the hidden menu of battle replays, or meeting it.
+DIANCIE_BADGE = 60
 # Easter eggs. The Profile leaves these out until the player earns them.
 SECRET_BADGES = frozenset(
-    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE}
+    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE, DIANCIE_BADGE}
 )
 # The badges for each sighting in ankidex/sightings.js
 SIGHTING_BADGES = {

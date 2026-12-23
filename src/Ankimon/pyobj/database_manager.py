@@ -2962,7 +2962,7 @@ class AnkimonDB:
 
     def consume_item_and_save_main_pokemon(
         self,
-        item_name: str,
+        item_name: Optional[str],
         pokemon_data: Dict[str, Any],
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
@@ -2979,8 +2979,12 @@ class AnkimonDB:
         When supplied, the expected persisted record must still match after
         acquiring the writer lock; a concurrent reward/edit is never overwritten.
         A held-item swap also returns the old item to the bag in this transaction.
+        Without an ``item_name`` it only does that: the Pokemon gives its item back.
         """
-        if not isinstance(item_name, str) or not item_name:
+        if item_name is None:
+            if return_held_item is None:
+                return False
+        elif not isinstance(item_name, str) or not item_name:
             return False
         if not isinstance(pokemon_data, dict):
             return False
@@ -3044,18 +3048,19 @@ class AnkimonDB:
                     ):
                         conn.rollback()
                         return False
-                    cursor.execute(
-                        "UPDATE items SET quantity = quantity - 1 "
-                        "WHERE item_name = ? AND quantity >= 1",
-                        (item_name,),
-                    )
-                    if cursor.rowcount != 1:
-                        conn.rollback()
-                        return False
-                    cursor.execute(
-                        "DELETE FROM items WHERE item_name = ? AND quantity = 0",
-                        (item_name,),
-                    )
+                    if item_name is not None:
+                        cursor.execute(
+                            "UPDATE items SET quantity = quantity - 1 "
+                            "WHERE item_name = ? AND quantity >= 1",
+                            (item_name,),
+                        )
+                        if cursor.rowcount != 1:
+                            conn.rollback()
+                            return False
+                        cursor.execute(
+                            "DELETE FROM items WHERE item_name = ? AND quantity = 0",
+                            (item_name,),
+                        )
                     if return_held_item is not None:
                         self._restore_item_units(cursor, return_held_item, 1)
                     cursor.execute(

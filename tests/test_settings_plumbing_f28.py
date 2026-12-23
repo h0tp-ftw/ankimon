@@ -208,6 +208,12 @@ def test_new_default_config_keys_present(isolated_env):
         "mobile.enabled",
         "mobile.resolution_mode",
         "mobile.inactive_companions",
+        "mobile.automatic_battle",
+        "mobile.auto_catch_rare",
+        "mobile.entrances_seen",
+        "mobile.entrances_off",
+        "mobile.entrances_destructive",
+        "mobile.entrances_more_lines",
         "trainer.mobile_reviews_resolved_since_payout",
     ):
         assert key in cfg, f"DEFAULT_CONFIG missing new F28 key {key!r}"
@@ -634,7 +640,7 @@ def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
     assert '<svg class="pokeball-icon"' in mobile_html
 
 
-def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
+def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
     shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
         encoding="utf-8"
     )
@@ -663,6 +669,7 @@ def test_sprite_visibility_hides_web_placeholders_and_mobile_headings():
     )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
-    assert "#state-empty .empty-content > h2" in mobile_css
-    assert ".mobile-history-page .top-bar-titles > h2" in mobile_css
+    # The pixel UI must make sense without sprites, so its titles stay.
+    assert ".ankimon-sprites-hidden .pokeball-icon { display: none; }" in mobile_css
+    assert not re.search(r"ankimon-sprites-hidden[^{]*page-title", mobile_css)
     assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css

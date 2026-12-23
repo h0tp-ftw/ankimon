@@ -106,7 +106,6 @@ def test_history_builds_untrusted_rows_with_dom_text_nodes():
     assert ".outerHTML" not in render
     assert "insertAdjacentHTML" not in render
     assert "makeElement" in render
-    assert "appendText" in render
     assert "element.textContent = String(text)" in source
 
     # Class names are limited to the four known outcomes; nominally numeric DB
@@ -152,6 +151,7 @@ class FakeNode {
         this.children = [];
         this._text = String(text);
         this.classList = new FakeClassList();
+        this.dataset = {};
     }
     set textContent(value) {
         this._text = String(value);
@@ -205,7 +205,7 @@ context.renderHistory([
 ]);
 
 function walk(node, found = []) {
-    found.push({ tag: node.tagName, className: node.className });
+    found.push({ tag: node.tagName, className: node.className, text: node.textContent });
     node.children.forEach((child) => walk(child, found));
     return found;
 }
@@ -214,6 +214,8 @@ process.stdout.write(JSON.stringify({
     nodes: walk(list),
     text: list.textContent,
     rows: list.children.length,
+    levels: walk(list).filter((node) => node.className === 'number level').map((node) => node.text),
+    rewards: walk(list).filter((node) => /^number( trainer-xp)?( none)?$/.test(node.className)).map((node) => node.text),
 }));
 """
     result = subprocess.run(
@@ -231,16 +233,15 @@ process.stdout.write(JSON.stringify({
     )
     assert all("outcomePwned" not in node["className"] for node in rendered["nodes"])
     classes = {node["className"] for node in rendered["nodes"]}
-    assert "history-item outcome-caught" in classes
-    assert "outcome-badge badge-caught" in classes
-    assert "CAUGHT" in rendered["text"]
+    assert "history-item px-row outcome-caught" in classes
+    assert "outcome-badge badge-caught px-name" in classes
+    assert "Caught" in rendered["text"]
     assert "<img src=x onerror=globalThis.namePwned=1>" in rendered["text"]
     assert "<svg onload=globalThis.enemyPwned=1>" in rendered["text"]
-    assert rendered["text"].count("Lv.5") == 2
+    # Text where a level belongs falls back to 5; numbers are kept.
+    assert rendered["levels"] == ["5", "5", "7", "8"]
     assert "rewardPwned" not in rendered["text"]
-    assert "+10 XP" in rendered["text"]
-    assert "+20 Trainer XP" in rendered["text"]
-    assert "+30¥" in rendered["text"]
+    assert rendered["rewards"] == ["–", "–", "–", "+10", "+20", "+30¥"]
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
