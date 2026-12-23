@@ -464,8 +464,10 @@ class FixedDamageMoves(unittest.TestCase):
                 trainer_card=services.trainer_card,
                 main_pokemon=self.main,
             )
-        turns = result["result"]["turns"]
-        self.assertEqual([turn["enemy_hp_pct"] for turn in turns], [100, 0])
+        battle = result["result"]
+        self.assertEqual(
+            [turn["enemy_hp"] for turn in battle["turns"]], [battle["enemy_max_hp"], 0]
+        )
 
     def test_unrelated_damage_in_the_same_turn(self):
         self.driver.services.settings.set("battle.review_based_damage", True)

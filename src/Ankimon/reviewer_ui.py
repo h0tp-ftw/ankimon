@@ -7,7 +7,7 @@ from anki.hooks import wrap
 from aqt.reviewer import Reviewer
 from aqt.utils import tr
 
-from .reviewer_notifications import reviewer_tooltip as tooltip
+from .reviewer_notifications import first_times, reviewer_tooltip as tooltip
 from .services import services
 from .singletons import (
     enemy_pokemon,
@@ -305,7 +305,22 @@ def flee_menu_function():
     tracker.flee_requested = not tracker.flee_requested
     key = "flee_queued" if tracker.flee_requested else "flee_cancelled"
     refresh_battle_buttons()
-    tooltip(translate(key, pokemon_name=name))
+    _say_flee(translate(key, pokemon_name=name))
+
+
+def _say_flee(message):
+    """The Flee button shows that it is queued, so say it only the first times."""
+    from aqt import mw
+
+    reviewing = getattr(mw, "state", None) == "review"
+    if reviewing and _button_mode != "disabled" and not first_times("flee", 3):
+        return
+    if reviewing and services.settings.get("gui.reviewer_text_message_box"):
+        from .functions.drawing_utils import tooltipWithColour
+
+        tooltipWithColour(message, "#F0B27A")
+    else:
+        tooltip(message)
 
 
 def team_cycle_shortcut_function():
@@ -507,7 +522,9 @@ def setup_reviewer_ui(
 
         def _linkHandler_wrap(self, url, _old):
             if url == "ankimon_resize":
-                self.bottom.web.adjustHeightToFit()
+                # Anki can hide the bar. It sets the height when it shows it again.
+                if not getattr(self.bottom.web, "hidden", False):
+                    self.bottom.web.adjustHeightToFit()
                 return True
             if _button_mode == "disabled":
                 return _old(self, url)
@@ -527,6 +544,10 @@ def setup_reviewer_ui(
                 team_cycle_shortcut_function()
             else:
                 return _old(self, url)
+            # A click moves the focus to the bar, but key 8 is read by the card's page.
+            from aqt import mw
+
+            mw.reviewer.web.setFocus()
             return True
 
         def _bottomHTML_wrap(self, _old):

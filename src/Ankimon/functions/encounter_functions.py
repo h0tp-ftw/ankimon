@@ -88,6 +88,13 @@ RARE_ENCOUNTER_TIERS = frozenset(
 )
 
 
+def is_rare_encounter(pokemon) -> bool:
+    """Whether a wild Pokémon deserves a fuss: shiny, or in a rare tier."""
+    return bool(pokemon.shiny) or any(
+        has_tier(pokemon.tier, tier) for tier in RARE_ENCOUNTER_TIERS
+    )
+
+
 def _disp_name(pokemon) -> str:
     """Localized display name for a PokemonObject, with an English fallback."""
     return getattr(pokemon, "display_name", None) or get_pretty_name_for_name(
@@ -1464,9 +1471,7 @@ def new_pokemon(
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if pokemon.shiny or any(
-            has_tier(pokemon.tier, rare_tier) for rare_tier in RARE_ENCOUNTER_TIERS
-        ):
+        if is_rare_encounter(pokemon):
             if pokemon.shiny:
                 msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
             else:

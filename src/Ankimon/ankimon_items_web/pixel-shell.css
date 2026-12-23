@@ -3,7 +3,7 @@
  * beside it. The title menu in the sidebar has its own nav-switcher.css.
  *
  * Load it after ../web/pixel-ui.css, which has the colors and parts, and before
- * the page's own stylesheet. Settings and Items use it. */
+ * the page's own stylesheet. Settings, Items and Mobile & Web Reviews use it. */
 :root {
     --sidebar-width: clamp(210px, 20.5vw, 248px);
     --heading-height: 86px;
