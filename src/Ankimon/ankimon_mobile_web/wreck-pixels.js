@@ -68,8 +68,11 @@ const Pixels = (() => {
         const css = getComputedStyle(element);
         if (!width || css.visibility === 'hidden') return;
         const framed = element.matches('.px-box');
-        const line = framed ? cssVar('--line-hover') : (css.boxShadow.match(/^rgb[^)]+\)/) || [])[0];
-        fill.fillStyle = framed ? cssVar('--bg-card') : css.backgroundColor;
+        // A button is its line, and the plate inside it is a pseudo-element.
+        const inside = element.matches('.px-button') && getComputedStyle(element, '::before');
+        const plate = inside && inside.content !== 'none' && inside.backgroundColor;
+        const line = framed ? cssVar('--line-hover') : plate ? css.backgroundColor : (css.boxShadow.match(/^rgb[^)]+\)/) || [])[0];
+        fill.fillStyle = framed ? cssVar('--bg-card') : plate || css.backgroundColor;
         if (css.backgroundImage === 'none') fill.fillRect(left, top, width, height);
         fill.strokeStyle = line;
         if (line) fill.strokeRect(left + 2, top + 2, width - 4, height - 4);

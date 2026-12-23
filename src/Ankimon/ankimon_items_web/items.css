@@ -132,6 +132,7 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 #picker-count { flex: 1; font-size: 0.88rem; color: var(--text-muted); }
 
 @media (min-width: 761px) {
+    .ankimon-sprites-hidden #det-name { padding-right: 36px; }  /* The X is beside the name. */
     #item-text:has(+ #det-stats:empty) #det-description { min-height: 4.5em; }
 }
 

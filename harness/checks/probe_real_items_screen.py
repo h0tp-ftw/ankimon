@@ -63,7 +63,8 @@ def run_proof():
 
 
 def _run(directory):
-    from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, Qt
+    from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtTest import QTest
 
     driver = RealDriver(
@@ -142,6 +143,21 @@ def _run(directory):
             point(selector),
         )
         QTest.qWait(60)
+
+    def double_click(selector):
+        """What Qt sends for one. QTest spreads its clicks out, so they count as single."""
+        spot, target = point(selector), view.focusProxy()
+        for kind in (
+            QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease,
+        ):
+            left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+            QCoreApplication.sendEvent(target, QMouseEvent(
+                kind, QPointF(spot), QPointF(target.mapToGlobal(spot)), left,
+                none if kind == QEvent.Type.MouseButtonRelease else left,
+                Qt.KeyboardModifier.NoModifier,
+            ))
+            QTest.qWait(30)
 
     def press(key):
         QTest.keyClick(view.focusProxy(), key)
@@ -337,6 +353,22 @@ def _run(directory):
                 press(leave)
             assert not js(panel_open) and js(width) == wide, leave
             assert not js("document.querySelector('.item-tile[aria-current=true]')")
+        # The next arrow key goes on from the item, not from the first one.
+        press(Qt.Key.Key_Down)
+        assert js("document.activeElement.dataset.itemName") == "potion"
+        press(Qt.Key.Key_Escape)
+        # The panel opens under the mouse and moves the tiles. The second half of a
+        # double click must not press what is there now or pick another item.
+        js(
+            "window.pressed = []; for (const id of ['buy-btn', 'use-btn', 'take-btn'])"
+            " document.getElementById(id).addEventListener('click', () => pressed.push(id))"
+        )
+        names = js("[...document.querySelectorAll('.item-tile')].map(tile => tile.dataset.itemName)")
+        for name in names:
+            double_click(tile(name))
+            picked = js("document.querySelector('.item-tile[aria-current=true]')?.dataset.itemName")
+            assert picked == name and not js("pressed"), (name, picked, js("pressed"))
+            press(Qt.Key.Key_Escape)
         # The arrow keys reach the X from the actions, and lead back to the item.
         js(f"document.querySelector({json.dumps(tile('potion'))}).focus()")
         press(Qt.Key.Key_Return)

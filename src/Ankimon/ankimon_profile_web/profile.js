@@ -92,7 +92,7 @@
         const name = data.name || 'Trainer';
         const host = part('name');
         if (!state.renaming) {
-            const button = host.firstElementChild || node('button', 'trainer-name px-name', host);
+            const button = host.firstElementChild || node('button', 'trainer-name', host);
             button.dataset.stop = '';
             fill(button, name);
             describe(button, `Your trainer is called ${name}.`, 'Click to change it.', data.sprite_url);

@@ -49,8 +49,6 @@ body {
 .identity { text-align: center; }
 [data-part="name"] { min-height: 26px; }
 .trainer-name {
-    display: inline-flex;
-    min-height: 0;
     max-width: 100%;
     font-size: 1.35rem;
     font-weight: 700;
@@ -60,6 +58,8 @@ body {
     color: var(--text-bright);
 }
 .trainer-name:hover { color: var(--value); }
+/* A long name leaves no room for the cursor beside it, so it gets the line of a tab. */
+.trainer-name:focus-visible { outline: none; box-shadow: 0 2px 0 var(--cursor); }
 /* The same height as the name, so that nothing moves. */
 [data-part="name"] input { display: block; margin-block: -4px -5px; font-weight: 600; text-align: inherit; }
 [data-part="league"] { font-size: 0.88rem; color: var(--text-muted); }

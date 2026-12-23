@@ -46,6 +46,7 @@
         search: '',
         list: '',              // the view, category and search on screen
         selected: null,        // item name
+        last: null,            // the item picked last, where the keyboard goes on
         busy: false,           // an action is waiting for Python
         tiles: new Map(),      // item name -> its tile, kept so pictures don't flicker
         picker: {
@@ -167,7 +168,8 @@
         $('empty-state').textContent = emptyText();
 
         const item = visible.find((entry) => entry.name === state.selected);
-        const entry = state.tiles.get(item?.name) || document.querySelector('.item-tile');
+        const last = state.tiles.get(item?.name ?? state.last);
+        const entry = last?.isConnected ? last : document.querySelector('.item-tile');
         for (const tile of document.querySelectorAll('#items-grid .item-tile')) {
             tile.setAttribute('aria-current', String(tile.dataset.itemName === item?.name));
             tile.tabIndex = tile === entry ? 0 : -1;  // Tab goes to one tile, then to its actions.
@@ -279,6 +281,7 @@
         // the item that the player is on at the same height.
         const tile = state.tiles.get(name) || currentTile();
         const top = tile?.getBoundingClientRect().top;
+        state.last = name ?? state.selected;
         state.selected = name;
         render();
         if (tile) $('items-grid').parentElement.scrollTop += tile.getBoundingClientRect().top - top;
@@ -602,7 +605,7 @@
         }
         if (target.matches('.item-tile')) {
             return focusOn(neighbor(target, document.querySelectorAll('#items-grid .item-tile'), key))
-                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) : vertical ? focusOn(search) : focusCategory());
+                || (step > 0 ? focusMainAction() || focusOn(actionButtons()[0]) || focusOn($('close-panel')) : vertical ? focusOn(search) : focusCategory());
         }
         if ($('item-panel').contains(target)) {
             return focusOn(neighbor(target, [$('close-panel'), ...actionButtons()], key)) || (step < 0 && focusTile());
@@ -687,6 +690,22 @@
     }
 
     function bindUI() {
+        // Picking an item opens the panel and moves the tiles, so the second half of a
+        // double click could land on Buy or on another item. It only counts where the
+        // first half was. The keyboard has no `detail`.
+        let started = null;
+        for (const type of ['mousedown', 'click']) {
+            document.addEventListener(type, (e) => {
+                const button = e.target.closest('button');
+                if (e.detail < 2) {
+                    if (type === 'mousedown') started = button;
+                } else if (button !== started) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+        }
+
         $('shop-search').addEventListener('input', (e) => setSearch(e.target.value));
         $('clear-search').addEventListener('click', () => {
             setSearch('');
@@ -699,7 +718,10 @@
                 if (tile) select(tile.dataset.itemName);
             });
         }
-        $('close-panel').addEventListener('click', () => select(null));
+        $('close-panel').addEventListener('click', () => {
+            $('close-panel').blur();
+            select(null);
+        });
         document.addEventListener('pointermove', () => document.body.classList.remove('tiles-moved'));
         $('buy-btn').addEventListener('click', () => {
             const item = itemNamed(state.selected);
