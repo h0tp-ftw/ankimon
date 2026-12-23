@@ -1,7 +1,14 @@
 # Ankimon UI design
 
 Start with the [pixel UI design system](design-system.md). Every new interface
-uses it. This page covers the window icon and the details of single screens.
+uses it. This page covers the window title and icon, and the details of single
+screens.
+
+## Window title
+
+The main window and the battle window are always titled **Ankimon**, because
+they already show which screen is open. Other windows can say what they are for,
+such as **Pokémon PC** or **Ankimon Update Available**.
 
 ## Window icon
 
@@ -62,6 +69,40 @@ In **Training → XP and rewards**, compare
 [Classic XP Share](screenshots/settings/classic.png) with
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
+
+## Profile
+
+[Profile](screenshots/profile/profile.png) keeps the trainer's sprite, name and
+level together and always in sight. Stats, team, recent catches and all badges
+share one page, each on its own panel like the parts of a trainer card. It fits
+the default window without scrolling. When something doesn't fit, tabs appear:
+[Overview and Badges](screenshots/profile/medium.png) first, then [one section at
+a time](screenshots/profile/narrow.png) up to 760 px wide. `arrange()` measures
+the page to decide, so long names and new badges need no new breakpoints. See also
+[light mode](screenshots/profile/light.png), the [sprite
+chooser](screenshots/profile/sprite-chooser.png) and the page [without
+sprites](screenshots/profile/no-sprites.png).
+
+- `profile.html` holds the structure. `profile.js` fills in the elements marked
+  `data-part`, `data-stat` and `data-mon`, and only through DOM properties,
+  because names can come from an imported save.
+- Mark anything the arrow keys should reach with `data-stop`, and give it its
+  dialogue text with `describe()`.
+- Gold frames only **Manage**, because it leads to another page. Everything else shows
+  the keyboard the way it shows the mouse, in blue.
+- A live update rebuilds a list only if it changed, so that it never takes the
+  cursor away or interrupts a rename.
+- **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
+  to the clipboard, saves it in the Ankimon folder in Pictures, and awards a badge
+  the first time. `trainer-card.js` draws it on a canvas, so it doesn't depend on
+  the window. It shows sprites even if the player hides them in Ankimon, because it
+  is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
+  canvas that has used a local file can't be read back.
+- Badge names live in `addon_files/badges.json`. Keep them short, because a badge
+  has little room on the page. Leave out the final "!", which the badge pop-up adds.
+
+`python -m harness.checks.probe_real_profile` checks renaming, the sprite chooser,
+exporting, live updates and the arrow keys in a real browser.
 
 ## Items
 
@@ -151,6 +192,36 @@ them. A row's name and detail come from `pair()` in `backup_manager.js`.
 - A prepared restore installs when Anki next starts, and replaces anything played
   before that. So the restart screen covers the page. Its only ways out are
   **Close Anki** and **Cancel restore**.
+
+## Team
+
+Team works like the party screen in the games. A click on a Pokémon opens a menu
+of commands on its tile, and an empty slot opens the picker.
+
+- Everything in a tile sits on its middle line, and each label under the tiles is
+  centered over its control. Tags say who is in battle, who is in the rotation
+  and who gets XP Share. The name of a shiny Pokémon is gold.
+- Matchups is an arena in the color of the type you choose. A Pokémon stands one
+  step higher for hitting that type hard and one for resisting it, and it sinks
+  into the ground if it is weak to it. The small blocks under each type show the
+  same heights. The types run from the team's best arena to its worst. The names
+  are in the ground and what each Pokémon does there is below it. With sprites hidden,
+  the team stays in its Poké Balls.
+- `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
+  because the system would draw its own list for a `<select>`.
+- There is no dialogue box. `data-tip` gives a control a tip, which holds the
+  rules of XP Share and the rotation. The page draws tips itself, because the
+  system would draw a `title` its own way.
+- Slots and the XP Share holder wait for **Save Team**. The XP Share mode, the
+  rotation and the sprite style are saved at once.
+
+See the [party](screenshots/team/party.png), the
+[commands](screenshots/team/commands.png), the
+[matchups](screenshots/team/matchups.png), the
+[picker](screenshots/team/picker.png), [light mode](screenshots/team/light.png)
+and [small windows](screenshots/team/small.png).
+`python -m harness.checks.probe_real_team_page` edits and saves a team in a real
+browser.
 
 ## Color theme
 

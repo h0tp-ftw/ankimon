@@ -1,8 +1,8 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings, Items and the
-Update Manager load both.
+those of the screens that have not moved to it. Settings, Items, Profile and
+the Update Manager load both.
 """
 
 import importlib.util
@@ -32,7 +32,9 @@ PIXEL_FILES = (
     "pixel-shell.",
     "ankidex.",
     "nav-switcher.",
+    "profile.",
     "backup_manager.",
+    "team.",
 )
 # Fills behind white text.
 SAME_IN_BOTH_THEMES = ("--type-",)
@@ -158,10 +160,12 @@ def test_fallback_variables_exist():
         ),
         (SRC / "ankimon_items_web" / "items.css", set()),
         (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
+        (SRC / "ankimon_profile_web" / "profile.css", set()),
         (
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
             set(),
         ),
+        (SRC / "ankimon_profile_web" / "team.css", set()),
         # Eyes, highlights and shading of the little figures in the animations.
         *(
             (path, {"black", "white"} if "animations" in path.parts else set())

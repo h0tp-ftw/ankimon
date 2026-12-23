@@ -123,4 +123,6 @@ jobs:
           xvfb-run -a python3 -m harness.checks.probe_real_update_manager
           xvfb-run -a python3 -m harness.checks.probe_real_mobile_replay
           xvfb-run -a python3 -m harness.checks.probe_real_web_theme
+          xvfb-run -a python3 -m harness.checks.probe_real_profile
+          xvfb-run -a python3 -m harness.checks.probe_real_team_page
           xvfb-run -a python3 -m harness.checks.probe_real_menu_selector

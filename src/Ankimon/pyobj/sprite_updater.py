@@ -65,6 +65,41 @@ def _write_update_state(state_path: Path, commit_sha: str) -> None:
     temporary_path.replace(state_path)
 
 
+def _change_update_state(state_path: Path, change) -> None:
+    """Save ``change(state)`` and keep everything it does not touch."""
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = None
+    state = change(state if isinstance(state, dict) else {})
+    temporary_path = state_path.with_name(f"{state_path.name}.tmp")
+    try:
+        temporary_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        temporary_path.replace(state_path)
+    except OSError:
+        pass
+
+
+def _record_current_revision(state_path: Path, commit_sha: str) -> None:
+    """Remember that the installed sprites match a commit, so that the next check
+    can stop at comparing commits. Nothing was installed: the date and snooze stay."""
+
+    def matches(state):
+        state = {**state, "commit_sha": commit_sha}
+        state.pop("unverified", None)
+        return state
+
+    _change_update_state(state_path, matches)
+
+
+def mark_sprites_unverified(dest_dir: Path) -> None:
+    """The sprites came from a ZIP of unknown age, so the recorded commit may not
+    describe them. It still tells which files are obsolete."""
+    state_path = dest_dir.parent / "sprites_update_state.json"
+    if state_path.exists():
+        _change_update_state(state_path, lambda state: {**state, "unverified": True})
+
+
 def _fetch_remote_files(commit_sha: str) -> dict[str, str]:
     response = get_sprite_metadata(f"git/trees/{commit_sha}?recursive=1", timeout=15)
     response.raise_for_status()
@@ -497,11 +532,13 @@ def calculate_sprite_diff(
         # Read local state first to check for active snooze.
         local_sha = None
         snooze_until = None
+        verified = True
         state_path = dest_dir.parent / "sprites_update_state.json"
         if state_path.exists():
             try:
                 state_data = json.loads(state_path.read_text(encoding="utf-8"))
                 if isinstance(state_data, dict):
+                    verified = not state_data.get("unverified")
                     local_sha = state_data.get("commit_sha")
                     snooze_until = state_data.get("snooze_until")
             except (OSError, ValueError):
@@ -519,7 +556,7 @@ def calculate_sprite_diff(
 
         # 1. Fetch latest remote commit SHA
         report_progress(5, "Checking the latest sprite revision...")
-        res = get_sprite_metadata("commits/main", timeout=10)
+        res = get_sprite_metadata("commits/main", timeout=10, fresh=ignore_snooze)
         res.raise_for_status()
         commit_data = res.json()
         remote_sha = commit_data.get("sha") if isinstance(commit_data, dict) else None
@@ -537,7 +574,7 @@ def calculate_sprite_diff(
 
         # If SHA matches and sprites exist, we are up to date.
         # Bypass this shortcut on manual checks (where ignore_snooze=True) to allow verification/repair.
-        if not ignore_snooze and local_sha == remote_sha:
+        if not ignore_snooze and verified and local_sha == remote_sha:
             report_progress(100, "Sprites are already up to date.")
             return {
                 "status": "up_to_date",
@@ -563,6 +600,7 @@ def calculate_sprite_diff(
         # Delete only files proven to belong to the previously installed revision.
         # Unknown local files are user data and must not be inferred as obsolete.
         previous_remote_files = {}
+        obsolete_known = True
         if isinstance(local_sha, str) and local_sha:
             if local_sha == remote_sha:
                 previous_remote_files = remote_files
@@ -572,6 +610,7 @@ def calculate_sprite_diff(
                     previous_remote_files = _fetch_remote_files(local_sha)
                 except Exception:
                     previous_remote_files = {}
+                    obsolete_known = False
         deleted = sorted(
             path
             for path in previous_remote_files
@@ -579,6 +618,8 @@ def calculate_sprite_diff(
         )
 
         if not added and not modified and not deleted:
+            if obsolete_known and not (verified and local_sha == remote_sha):
+                _record_current_revision(state_path, remote_sha)
             report_progress(100, "Sprites are already up to date.")
             return {
                 "status": "up_to_date",

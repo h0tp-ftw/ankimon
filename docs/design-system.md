@@ -12,8 +12,9 @@ pages.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
-  (`settings.html` and `shop.html`), the Ankidex, in
-  `src/Ankimon/ankidex/ankidex.html`, and Backup Manager and
+  (`settings.html` and `shop.html`), Profile and Team, in
+  `src/Ankimon/ankimon_profile_web/` (`profile.html` and `team.html`), the
+  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, and Backup Manager and
   Update Manager, in `src/Ankimon/ankimon_manager_web/`.
 
 Move another screen to it when you next change how that screen looks. Then add
@@ -50,9 +51,14 @@ works this way.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading.
+   lines. Group them with space and a small heading. Only a table shades its
+   rows, so that the eye can follow them across.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
-   keyboard alike. Never use gold for anything else that can be selected.
+   keyboard alike. Never use gold for anything else that can be selected. Only the
+   name of a shiny Pokémon is gold too.
+   A row with the cursor and a blue value looks like a setting, so don't use one
+   for a number that can't be changed. Put the number over its name, like the
+   stats in Profile.
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
    inside the part.
 4. **Line things up.** Names start under the page title. Controls end at the
@@ -64,7 +70,9 @@ works this way.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
 7. **Use few boxes.** A frame inside a frame makes both matter less. Line things
-   up or dim the page before you draw another box.
+   up or dim the page before you draw another box. When a page shows several
+   different things at once, such as stats, a team and badges, give each a quiet
+   `px-panel`, and nothing else a frame.
 8. **Fill only small things with blue.** Tiles, the current section and used
    keys get a filled highlight. Full-width rows get the cursor alone.
 9. **Keep gradients subtle.** They may give a menu some depth, from one shade to
@@ -86,6 +94,7 @@ none of these has the right meaning.
 | `--badge` | A cost the player should know first |
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
+| `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, through `px-shiny` |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 | `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 
@@ -119,16 +128,19 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
 | `px-slider` | A range | Set `--level` to the percentage |
 | `px-field` | Text field or search box | `aria-invalid="true"` turns it red |
-| `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded` |
-| `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. Don't use a `select`: the system draws its list |
+| `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
+| `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list |
 | `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. For a few views or filters side by side, mark the open one with `aria-current="true"`. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
 | `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-shiny` | Name of a shiny Pokémon | Gold foil in place of a star or ✨. Add the word Shiny in a span that only screen readers get, as in the example |
+| `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
 | `px-meter` | A stat, or how much of a collection is done | Set `--level` to the percentage. Put the number beside it |
@@ -139,6 +151,7 @@ the example page to compare them.
 | `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and open dropdowns. At most one of each per screen |
+| `px-panel` | Quiet plate behind one block of a page, such as the team on Profile. Same corners as the large frame, with a thinner and darker line | For two or more different blocks side by side. Give each a title, or an `aria-label` if it explains itself. Never put one inside another or around rows of settings |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
 

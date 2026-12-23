@@ -273,6 +273,32 @@ class TrainerBridge(QObject):
     def setName(self, name):
         return self._w.profile_data.handle_set_name(name)
 
+    @pyqtSlot(result="QVariant")
+    def getCardImages(self):
+        """The pictures on the trainer card, which the page draws for export."""
+        from ..ankimon_profile_web.card_export import card_images
+        from ..resources import user_path
+
+        data = self._w.profile_data.get_profile_data()
+        return card_images(data, self._w.addon_dir, user_path)
+
+    @pyqtSlot(str, result="QVariant")
+    def exportCard(self, data_url):
+        """Copy and save the finished card. Showing off earns a badge."""
+        from ..ankimon_profile_web.card_export import export_card
+        from ..functions.badges_functions import SHOW_OFF_BADGE, earn_badge
+
+        name = self._w.profile_data.get_profile_data()["name"]
+        result = export_card(data_url, name)
+        try:
+            if result["ok"] and earn_badge(SHOW_OFF_BADGE):
+                result["new_badge"] = self._w.profile_data.badge_name(SHOW_OFF_BADGE)
+                self._w.refresh_live_screen()
+        except Exception as e:
+            # The picture is done, so a problem with the badge must not hide that.
+            print(f"[Ankimon] profile: the show-off badge was not awarded: {e}")
+        return result
+
 
 class TeamBridge(QObject):
     """Team-builder screen actions (delegates to ProfileData)."""
@@ -298,6 +324,11 @@ class TeamBridge(QObject):
     @pyqtSlot(int)
     def saveCycleCount(self, count):
         services.settings.set("controls.team_cycle_count", count)
+
+    @pyqtSlot(str)
+    def saveXpShareMode(self, mode):
+        if mode in ("classic", "oras"):
+            services.settings.set("trainer.xp_share_mode", mode)
 
     @pyqtSlot(str, result=int)
     def getCp(self, individual_id):
@@ -328,9 +359,9 @@ class DexBridge(QObject):
     @pyqtSlot(str, result=int)
     def recordSighting(self, kind):
         """Award the badges of a sighting and return how many are new."""
-        from ..functions.badges_functions import SIGHTING_BADGES, earn_secret_badge
+        from ..functions.badges_functions import SIGHTING_BADGES, earn_badge
 
-        return sum(earn_secret_badge(badge) for badge in SIGHTING_BADGES.get(kind, ()))
+        return sum(earn_badge(badge) for badge in SIGHTING_BADGES.get(kind, ()))
 
 
 class SettingsBridge(QObject):
@@ -366,12 +397,9 @@ class SettingsBridge(QObject):
     @pyqtSlot(result=bool)
     def earnTourBadge(self):
         """Award the hidden arrow-key badge. True only when it is new."""
-        from ..functions.badges_functions import (
-            SETTINGS_TOUR_BADGE,
-            earn_secret_badge,
-        )
+        from ..functions.badges_functions import SETTINGS_TOUR_BADGE, earn_badge
 
-        return earn_secret_badge(SETTINGS_TOUR_BADGE)
+        return earn_badge(SETTINGS_TOUR_BADGE)
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -2296,35 +2324,27 @@ class AnkimonItemsWeb(QDialog):
                 self._retire_backup_confirmation()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
-                title = "Ankimon — Items"
                 target_view = self.webview_items
                 path = self.addon_dir / "ankimon_items_web" / "shop.html"
             elif screen == SCREEN_ANKIDEX:
-                title = "Ankimon — Ankidex"
                 target_view = self.webview_ankidex
                 path = self.addon_dir / "ankidex" / "ankidex.html"
             elif screen == SCREEN_SETTINGS:
-                title = "Ankimon — Settings"
                 target_view = self.webview_settings
                 path = self.addon_dir / "ankimon_items_web" / "settings.html"
             elif screen == SCREEN_PROFILE:
-                title = "Ankimon — Profile"
                 target_view = self.webview_profile
                 path = self.addon_dir / "ankimon_profile_web" / "profile.html"
             elif screen == SCREEN_TEAM:
-                title = "Ankimon — Team"
                 target_view = self.webview_team
                 path = self.addon_dir / "ankimon_profile_web" / "team.html"
             elif screen == SCREEN_MOBILE:
-                title = "Ankimon — Mobile Battles"
                 target_view = self.webview_mobile
                 path = self.addon_dir / "ankimon_mobile_web" / "mobile.html"
             elif screen == SCREEN_HISTORY:
-                title = "Ankimon — Mobile History"
                 target_view = self.webview_history
                 path = self.addon_dir / "ankimon_mobile_web" / "history.html"
             elif screen == SCREEN_BACKUP:
-                title = "Ankimon — Backup Manager"
                 target_view = self.webview_backup
                 path = (
                     self.addon_dir
@@ -2333,7 +2353,6 @@ class AnkimonItemsWeb(QDialog):
                     / "backup_manager.html"
                 )
             elif screen == SCREEN_UPDATE:
-                title = "Ankimon — Update Manager"
                 target_view = self.webview_update
                 path = (
                     self.addon_dir
@@ -2344,7 +2363,6 @@ class AnkimonItemsWeb(QDialog):
             else:
                 return
 
-            self.setWindowTitle(title)
             self.stack.setCurrentWidget(target_view)
 
             if screen not in self.loaded_screens:

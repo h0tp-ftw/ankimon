@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "È apparso un {enemy_pokemon_name} selvatico!",
   "received_an_item": "Hai ricevuto un oggetto: {item_name}",
   "received_a_badge": "Hai ricevuto una medaglia",
-  "catch_or_free": "Vuoi liberare o catturare il {enemy_pokemon_name} selvatico?",
   "choose_nickname": "Scegli un soprannome",
   "enemy_attack_announcement": "{pokemon_name} usa {attack_name}!",
   "player_attack_announcement": "{pokemon_name} usa {attack_name}!",

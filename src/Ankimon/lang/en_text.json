@@ -144,7 +144,6 @@
   "wild_pokemon_appeared": "A wild {enemy_pokemon_name} appeared !",
   "received_an_item": "You received an item: {item_name}",
   "received_a_badge": "You received a badge ",
-  "catch_or_free": "Would you like to free or catch the wild {enemy_pokemon_name} ?",
   "choose_nickname": "Choose nickname",
   "enemy_attack_announcement": "{pokemon_name} used {attack_name}!",
   "player_attack_announcement": "{pokemon_name} used {attack_name}!",
