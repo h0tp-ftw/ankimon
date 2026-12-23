@@ -198,13 +198,14 @@ def main():
             QTest.qWait(100)
             contrast = js(f"""(() => {{
                 const button = document.querySelector('{selector}');
-                const s = getComputedStyle(button);
+                // The label is on the plate. The button itself is the line around it.
+                const plate = getComputedStyle(button, '::before').backgroundColor;
                 const luminance = color => {{
                     const linear = color.match(/[\\d.]+/g).slice(0, 3).map(Number)
                         .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
                     return linear.reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
                 }};
-                const values = [luminance(s.color), luminance(s.backgroundColor)].sort((a, b) => a - b);
+                const values = [luminance(getComputedStyle(button).color), luminance(plate)].sort((a, b) => a - b);
                 return {{ratio: (values[1] + .05) / (values[0] + .05), hovered: button.matches(':hover')}};
             }})()""")
             assert contrast["hovered"] == hovered, (selector, contrast)

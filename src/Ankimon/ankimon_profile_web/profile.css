@@ -49,6 +49,8 @@ body {
 .identity { text-align: center; }
 [data-part="name"] { min-height: 26px; }
 .trainer-name {
+    display: inline-flex;
+    min-height: 0;
     max-width: 100%;
     font-size: 1.35rem;
     font-weight: 700;
@@ -167,15 +169,6 @@ body {
 .badge img { flex: none; width: 36px; height: 36px; object-fit: contain; }
 [data-part="unearned"] img { filter: grayscale(1) contrast(0.4); opacity: 0.5; }
 [data-part="unearned"] b { font-weight: 450; color: var(--text-muted); }
-
-/* Gold frames only what leads to another page, which is Manage. Everything else looks
-   the same for the keyboard as under the mouse. The chosen sprite has a fill of its
-   own, so there the keyboard adds a blue line. */
-.trainer-name:focus-visible { outline: none; color: var(--value); }
-.px-button:focus-visible:not([data-action="team"]) { --line: var(--line-hover); color: var(--text-active, white); }
-.px-field:is(:focus-visible, :focus-within, [aria-expanded="true"]):not([aria-invalid="true"]) { --line: var(--line-hover); }
-.px-tile:focus-visible { box-shadow: none; }
-.sprite[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--line-hover); }
 
 /* The arrow keys take the highlight away from a mouse that isn't moving. */
 .using-keys .px-tile:hover:not(:focus-visible, [aria-pressed="true"]) { background: none; }

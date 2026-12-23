@@ -177,10 +177,12 @@ def _run(directory):
     def tile(name):
         return f'[data-item-name="{name}"]'
 
+    panel_open = "!!document.querySelector('#item-panel').getClientRects().length"
+
     try:
         wait("!!window.bridge && !!document.querySelector('.item-tile')")
         view.focusProxy().setFocus()
-        assert text("#det-description") == "Pick an item to see what it does."
+        assert not js(panel_open), "The panel is open before an item is picked"
         assert text(tile("swordsdance") + " .tile-name") == "Swords Dance"
 
         # Buying: the promised balance is what the wallet holds afterwards.
@@ -320,22 +322,28 @@ def _run(directory):
         assert place() == ["in_shop", "all"], place()
         click('.view[data-view="owned"]')
 
-        # The empty panel shows an item from the open list, a new one each time.
-        # It is faint and grey, and a selected item is a normal picture.
-        look = "getComputedStyle(document.querySelector('#det-sprite')).filter"
-        greeters = []
-        for _ in range(4):
+        # The panel is only there for a picked item. The X, Enter on the X and Escape
+        # close it, and the list gets the space back.
+        width = "document.querySelector('#items-grid').offsetWidth"
+        wide = js(width)
+        for leave in ("click", Qt.Key.Key_Return, Qt.Key.Key_Escape):
             click(tile("potion"))
-            assert text("#det-name") == "Potion" and js(look) == "none", js(look)
-            press(Qt.Key.Key_Escape)
-            assert js(look) == "grayscale(1) opacity(0.35)", js(look)
-            assert js("document.querySelector('#item-panel').classList.contains('empty')")
-            greeters.append(js("document.querySelector('#det-sprite').src"))
-            js("document.querySelector('#shop-search').dispatchEvent(new Event('input'))")
-            assert js("document.querySelector('#det-sprite').src") == greeters[-1]
-        listed = js("[...document.querySelectorAll('#items-grid img')].map(image => image.src)")
-        assert set(greeters) <= set(listed), greeters
-        assert all(a != b for a, b in zip(greeters, greeters[1:])), greeters
+            assert js(panel_open) and text("#det-name") == "Potion"
+            assert js(width) < wide, js(width)
+            if leave == "click":
+                click("#close-panel")
+            else:
+                js("document.querySelector('#close-panel').focus()")
+                press(leave)
+            assert not js(panel_open) and js(width) == wide, leave
+            assert not js("document.querySelector('.item-tile[aria-current=true]')")
+        # The arrow keys reach the X from the actions, and lead back to the item.
+        js(f"document.querySelector({json.dumps(tile('potion'))}).focus()")
+        press(Qt.Key.Key_Return)
+        press(Qt.Key.Key_Up)
+        assert js("document.activeElement.id") == "close-panel"
+        press(Qt.Key.Key_Left)
+        assert js("document.activeElement.dataset.itemName") == "potion"
         click(tile("dawn-stone"))
         click("#use-btn")
         wait("document.querySelector('#picker-empty').textContent.includes('stays in your bag')")

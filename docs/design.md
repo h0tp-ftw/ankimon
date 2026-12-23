@@ -94,8 +94,6 @@ sprites](screenshots/profile/no-sprites.png).
   because names can come from an imported save.
 - Mark anything the arrow keys should reach with `data-stop`, and give it its
   dialogue text with `describe()`.
-- Gold frames only **Manage**, because it leads to another page. Everything else shows
-  the keyboard the way it shows the mouse, in blue.
 - A live update rebuilds a list only if it changed, so that it never takes the
   cursor away or interrupts a rename.
 - **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
@@ -117,11 +115,11 @@ exporting, live updates and the arrow keys in a real browser.
 Today's shop and the bag head the sidebar. Both use the same categories, search
 and tiles.
 
-- The panel on the right shows the selected item and its actions, as in the
-  Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
-  the bag. In a narrow window the panel moves under the list.
-- With nothing selected, the panel shows a random item from the open list, faint and
-  grey.
+- The panel on the right opens when the player picks an item and shows what it does and
+  its actions. The X or Escape closes it, as in the Ankidex, so the list gets the space
+  back. The picked item stays at the same height when the list is laid out again. The
+  main action comes first: **Buy** in the shop, and the item's use in the bag. In a
+  narrow window the panel opens under the list.
 - The lists scroll without a bar.
 - Put a number on the button it belongs to: the price on **Buy**, how many you
   have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
