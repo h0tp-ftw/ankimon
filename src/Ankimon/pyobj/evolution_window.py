@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 
 from ..services import services
 from ..functions.item_evolution import save_item_evolution
+from ..functions.burmy import is_same_burmy
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
@@ -519,7 +520,10 @@ class EvoWindow(QWidget):
                 pokemon = db.get_pokemon(individual_id)
                 if not isinstance(pokemon, dict):
                     raise LookupError(f"Pokemon {individual_id} could not be loaded")
-                if str(pokemon.get("id")) != str(prevo_id):
+                # A Burmy that changed its cloak since then has not evolved.
+                if str(pokemon.get("id")) != str(prevo_id) and not is_same_burmy(
+                    pokemon.get("id"), prevo_id
+                ):
                     raise ValueError(
                         f"Pokemon {individual_id} has already changed species"
                     )
@@ -701,13 +705,18 @@ class EvoWindow(QWidget):
             # still the expected pre-evolution species. A stale "Evolve now"
             # button or a re-shown evolution window could otherwise re-trigger
             # this on an already-evolved Pokémon (re-rolling its moves/ability).
-            if str(pokemon.get("id")) != str(prevo_id):
+            # A Burmy that changed its cloak since then has not evolved.
+            if str(pokemon.get("id")) != str(prevo_id) and not is_same_burmy(
+                pokemon.get("id"), prevo_id
+            ):
                 self.logger.log(
                     "info",
                     f"Skipping evolution for {individual_id}: already evolved "
                     f"(current id {pokemon.get('id')}, expected pre-evo {prevo_id}).",
                 )
                 return
+
+            prevo_id = pokemon["id"]  # The cloak it wears now
 
             # Detect record changes made during move dialogs’ nested event loops.
             expected_pokemon = deepcopy(pokemon) if item_name else None

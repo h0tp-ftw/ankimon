@@ -219,6 +219,10 @@
         return node;
     }
 
+    // The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+    const pokemonSprite = (id) =>
+        `${id > 20000 ? '../addon_sprites/pokemon/front_default/' : POKEMON_SPRITES}${id}.png`;
+
     // Show the first picture that loads. A faint placeholder is the last resort.
     function setSprite(image, ...urls) {
         if (image.dataset.sprite === urls[0]) return;
@@ -522,7 +526,7 @@
         const tile = buildTile();
         const [image, name, figure, note] = tile.children;
         // Regional and Mega forms without a picture use their base species.
-        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined).map((id) => `${POKEMON_SPRITES}${id}.png`));
+        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined).map(pokemonSprite));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
         name.textContent = choice.nk || choice.n || 'Unknown';

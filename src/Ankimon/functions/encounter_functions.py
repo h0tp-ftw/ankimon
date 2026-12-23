@@ -57,7 +57,7 @@ from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
 from .spinda import SPINDA_ID
 from .spinda_sprites import schedule_cleanup
-from . import encounter_data
+from . import burmy, encounter_data
 
 if TYPE_CHECKING:
     # Type-hint-only imports (several pull in Qt). `from __future__ import
@@ -869,6 +869,27 @@ def get_boosted_pool_chance(region: str) -> float:
     return 0.40 if region == "hisui" else 0.30
 
 
+def _form_in_region(form_id: int, region: Optional[str]) -> bool:
+    regions = encounter_data.FORM_REGIONS.get(form_id)
+    return regions is None or region in regions
+
+
+def get_wild_forms(species_id: int, region: Optional[str]) -> dict[int, int]:
+    """The forms that share this species' encounters in ``region``, by weight."""
+    return {
+        form_id: weight
+        for form_id, weight in encounter_data.FORM_WEIGHTS.get(species_id, {}).items()
+        if _form_in_region(form_id, region)
+    }
+
+
+def _has_regional_wild_form(species_id: int, region: str) -> bool:
+    return any(
+        form_id in encounter_data.FORM_REGIONS
+        for form_id in get_wild_forms(species_id, region)
+    )
+
+
 def get_base_species_gen(actual_id: int) -> int:
     species_id = actual_id
     if actual_id >= 10000:
@@ -1077,7 +1098,10 @@ def generate_random_pokemon(
             boosted_gens = get_boosted_gens_for_region(active_region)
 
             for pid in full_pool:
-                if get_base_species_gen(pid) in boosted_gens:
+                # A species with a form of this region counts as one of its own.
+                if get_base_species_gen(pid) in boosted_gens or (
+                    _has_regional_wild_form(pid, active_region)
+                ):
                     if pid not in boosted_pool:
                         boosted_pool.append(pid)
 
@@ -1140,6 +1164,18 @@ def generate_random_pokemon(
         if num_eligible > 0:
             if random.random() < 0.07 * num_eligible:
                 selected_pokemon_id = random.choice(eligible_variants)
+    # Cloaks, sizes and the like (still the species' own roll, not extra odds).
+    wild_forms = {
+        form_id: weight
+        for form_id, weight in get_wild_forms(
+            selected_pokemon_id, active_region
+        ).items()
+        if form_id == selected_pokemon_id or _variant_eligible(form_id)
+    }
+    if len(wild_forms) > 1:
+        selected_pokemon_id = random.choices(
+            list(wild_forms), list(wild_forms.values())
+        )[0]
     # --- End form resolution ---
 
     pokemon_id = selected_pokemon_id
@@ -1487,7 +1523,7 @@ def new_pokemon(
 
 
 # Defeat rewards a busy save could not take (another writer held it past the
-# busy timeout), as {(save file, individual_id): [(exp, ev_yield), ...]}. The
+# busy timeout), as {(save file, individual_id): [(exp, ev_yield, id), ...]}. The
 # next defeat saves them along with its own. Only the GUI thread's review turns
 # touch this.
 _unsaved_defeat_rewards = {}
@@ -1504,6 +1540,7 @@ def _refresh_live_progress(main_pokemon, record, levels_gained):
     main_pokemon.level = int(record.get("level") or main_pokemon.level)
     if isinstance(record.get("ev"), dict):
         main_pokemon.ev = dict(record["ev"])
+    burmy.refresh_cloak(main_pokemon, record)
     main_pokemon.friendship = int(record.get("friendship") or 0)
     main_pokemon.pokemon_defeated = int(record.get("pokemon_defeated") or 0)
     if isinstance(record.get("attacks"), list):
@@ -1544,7 +1581,11 @@ def save_main_pokemon_progress(
     # Rewards parked by an earlier busy save leave the store only once a
     # save has committed them.
     rewards = list(_unsaved_defeat_rewards.get(key, [])) + [
-        (exp, dict(getattr(enemy_pokemon, "ev_yield", None) or {}))
+        (
+            exp,
+            dict(getattr(enemy_pokemon, "ev_yield", None) or {}),
+            getattr(enemy_pokemon, "id", None),
+        )
     ]
     notes, learned, pending = [], [], []
     saved_level = None
@@ -1559,7 +1600,7 @@ def save_main_pokemon_progress(
                 record.setdefault("growth_rate", main_pokemon.growth_rate)
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
-                for reward_exp, ev_yield in rewards:
+                for reward_exp, ev_yield, defeated_id in rewards:
                     reward_notes, reward_learned, reward_pending = (
                         _calculate_mobile_reward(
                             record,
@@ -1568,6 +1609,7 @@ def save_main_pokemon_progress(
                             settings_obj,
                             1,
                             xp_share=False,
+                            defeated_id=defeated_id,
                         )
                     )
                     notes += reward_notes
@@ -1595,6 +1637,7 @@ def save_main_pokemon_progress(
     _unsaved_defeat_rewards.pop(key, None)
 
     levels_gained = int(record["level"]) - saved_level
+    old_id, old_name = main_pokemon.id, _disp_name(main_pokemon)
     in_bulk = _in_bulk_resolve()
     popups = settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
 
@@ -1625,6 +1668,9 @@ def save_main_pokemon_progress(
         if kind != "level":
             logger.log(kind, message)
     _refresh_live_progress(main_pokemon, record, levels_gained)
+    if main_pokemon.id != old_id:
+        burmy.mark_cloak_as_caught(db, main_pokemon.id)
+        notify(burmy.cloak_message(main_pokemon.id, old_name))
 
     # Moves with no free slot are asked after the commit, in ONE checklist
     # (the same one XP Share recipients get), then saved by a patch that only

@@ -263,7 +263,14 @@ function formatLoreName(name) {
     "-Pirouette": "Pirouette ",
     "-Resolute": "Resolute ",
     "-Black": "Black ",
+    "-White-Striped": "White-Striped ",
+    "-Blue-Striped": "Blue-Striped ",
     "-White": "White ",
+    "-Sandy": "Sandy ",
+    "-Trash": "Trash ",
+    "-Small": "Small ",
+    "-Large": "Large ",
+    "-Super": "Jumbo ",
     "-Crowned": "Crowned ",
     "-Ice": "Ice Rider ",
     "-Shadow": "Shadow Rider ",
@@ -404,12 +411,16 @@ function getDisplayId(p) {
 // Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
 const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
 
+// The sprites of Ankimon's own forms ship with it; same rule as in sprite_functions.py.
+const spriteRoot = (id) =>
+  id > 20000 ? "../addon_sprites/pokemon" : "../user_files/sprites";
+
 function getSpritePath(id, mode = state.ui.spriteMode) {
   // A player who owns the shiny sees it in place of the normal one.
   const folder = state.collection.shinies.has(Number(id)) ? "shiny/" : "";
   if (mode === "animated")
-    return `../user_files/sprites/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
-  return `../user_files/sprites/front_default/${folder}${id}.png`;
+    return `${spriteRoot(id)}/front_default_gif/${folder}${GIF_NAMES[id] || id}.gif`;
+  return `${spriteRoot(id)}/front_default/${folder}${id}.png`;
 }
 
 function handleSpriteError(img, id, speciesId) {
@@ -418,7 +429,7 @@ function handleSpriteError(img, id, speciesId) {
     return;
   }
   if (img.src.includes("/shiny/")) {
-    img.src = `../user_files/sprites/front_default/${id}.png`;
+    img.src = `${spriteRoot(id)}/front_default/${id}.png`;
     return;
   }
   if (id !== speciesId) {
@@ -1261,6 +1272,11 @@ function getUnlocks(id) {
     .filter((target) => state.fullSpeciesMap[target]);
 }
 
+const capitalize = (word) => word[0].toUpperCase() + word.slice(1);
+
+// The regions of a form that is never in the wild anywhere else
+const onlyRegions = (id) => ((state.regionalData.only || {})[id] || []).map(capitalize);
+
 function boostedRegions(p, id) {
   const gen = generationOf(p);
   const regions = [];
@@ -1269,7 +1285,7 @@ function boostedRegions(p, id) {
     if (gen && gens.includes(gen.id) && !regions.includes(region))
       regions.push(region);
   });
-  return regions.map((r) => r[0].toUpperCase() + r.slice(1));
+  return regions.map(capitalize);
 }
 
 // "Uxie, Azelf and 1 you haven't met"
@@ -1364,15 +1380,19 @@ function getRequirementProgress(p, id) {
 function getWildInfo(p, id) {
   const source = getSource(p);
   if (source) return getSourceInfo(source);
+  const only = onlyRegions(id);
+  const onlyThere = `It only appears while you are in ${only.join(" or ")}.`;
   if (state.collection.encounterable.has(resolveActualId(id))) {
-    const regions = boostedRegions(p, id);
+    const regions = only.length ? [] : boostedRegions(p, id);
     return {
       status: "Can appear now",
       regions,
       text: "It can appear in the wild now.",
-      detail: regions.length
-        ? `It's more common while you are in ${regions.join(" or ")}.`
-        : "",
+      detail: only.length
+        ? onlyThere
+        : regions.length
+          ? `It's more common while you are in ${regions.join(" or ")}.`
+          : "",
     };
   }
   const gen = generationOf(p);
@@ -1384,7 +1404,12 @@ function getWildInfo(p, id) {
   return {
     status: "Can't appear now",
     text: "It can't appear in the wild right now.",
-    detail: gen && !genIsOn ? `${gen.name} is turned off in Settings.` : "",
+    detail:
+      gen && !genIsOn
+        ? `${gen.name} is turned off in Settings.`
+        : only.length
+          ? onlyThere
+          : "",
   };
 }
 
@@ -1429,6 +1454,13 @@ function renderCatch(p, id) {
     byId("source-item").innerHTML = item
       ? `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`
       : "";
+    const picture = byId("source-item").querySelector("img");
+    // A few items are not in the downloaded sprites, but ship with Ankimon.
+    if (picture)
+      picture.onerror = () => {
+        picture.onerror = null;
+        picture.src = `../addon_sprites/items/${item}.png`;
+      };
     byId("source-text").textContent = `${info.text} ${info.detail}`.trim();
   }
 

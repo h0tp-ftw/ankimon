@@ -520,11 +520,10 @@ class Reviewer_Manager:
             try:
                 abs_path = pkmn.get_sprite_path(side, image_format)
                 norm = str(abs_path).replace("\\", "/")
-                marker = "user_files/sprites/"
-                idx = norm.find(marker)
-                if idx != -1:
-                    rel_path = norm[idx:]
-                    return f"/_addons/{addon_package}/{rel_path}"
+                for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
+                    idx = norm.find(marker)
+                    if idx != -1:
+                        return f"/_addons/{addon_package}/{norm[idx:]}"
             except Exception:
                 pass
             return ""

@@ -18631,21 +18631,87 @@
     "color": "Green",
     "evos": [
       "Wormadam",
-      "Wormadam-Sandy",
-      "Wormadam-Trash",
       "Mothim"
     ],
     "eggGroups": [
       "Bug"
     ],
-    "cosmeticFormes": [
-      "Burmy-Sandy",
-      "Burmy-Trash"
-    ],
     "formeOrder": [
       "Burmy",
       "Burmy-Sandy",
       "Burmy-Trash"
+    ],
+    "tier": "Illegal",
+    "isNonstandard": "Past",
+    "otherFormes": [
+      "Burmy-Sandy",
+      "Burmy-Trash"
+    ]
+  },
+  "burmysandy": {
+    "species_id": 412,
+    "actual_id": 20001,
+    "name": "Burmy-Sandy",
+    "baseSpecies": "Burmy",
+    "forme": "Sandy",
+    "types": [
+      "Bug"
+    ],
+    "baseStats": {
+      "hp": 40,
+      "atk": 29,
+      "def": 45,
+      "spa": 29,
+      "spd": 45,
+      "spe": 36
+    },
+    "abilities": {
+      "0": "Shed Skin",
+      "H": "Overcoat"
+    },
+    "heightm": 0.2,
+    "weightkg": 3.4,
+    "color": "Brown",
+    "evos": [
+      "Wormadam-Sandy",
+      "Mothim"
+    ],
+    "eggGroups": [
+      "Bug"
+    ],
+    "tier": "Illegal",
+    "isNonstandard": "Past"
+  },
+  "burmytrash": {
+    "species_id": 412,
+    "actual_id": 20002,
+    "name": "Burmy-Trash",
+    "baseSpecies": "Burmy",
+    "forme": "Trash",
+    "types": [
+      "Bug"
+    ],
+    "baseStats": {
+      "hp": 40,
+      "atk": 29,
+      "def": 45,
+      "spa": 29,
+      "spd": 45,
+      "spe": 36
+    },
+    "abilities": {
+      "0": "Shed Skin",
+      "H": "Overcoat"
+    },
+    "heightm": 0.2,
+    "weightkg": 3.4,
+    "color": "Red",
+    "evos": [
+      "Wormadam-Trash",
+      "Mothim"
+    ],
+    "eggGroups": [
+      "Bug"
     ],
     "tier": "Illegal",
     "isNonstandard": "Past"
@@ -18718,7 +18784,7 @@
     "heightm": 0.5,
     "weightkg": 6.5,
     "color": "Brown",
-    "prevo": "Burmy",
+    "prevo": "Burmy-Sandy",
     "evoLevel": 20,
     "eggGroups": [
       "Bug"
@@ -18752,7 +18818,7 @@
     "heightm": 0.5,
     "weightkg": 6.5,
     "color": "Red",
-    "prevo": "Burmy",
+    "prevo": "Burmy-Trash",
     "evoLevel": 20,
     "eggGroups": [
       "Bug"

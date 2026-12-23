@@ -302,6 +302,8 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`).
 - Background `QueryOp` workers must never touch Qt widgets — return plain data and do all UI work in the main-thread success callback.
 - Mega/Gmax/alternate-form IDs ≥ 10000 must be resolved to a base species via `check_id_ok()` for gen-toggle and dex checks.
+- Ids from 20001 are Ankimon's own forms (Burmy's cloaks), which the games give no id. Their sprites ship in `addon_sprites/pokemon`, not in the downloaded pack.
+- Forms that share a species' wild encounters (cloaks, sizes) go in `encounter_data.FORM_WEIGHTS`, not in a tier list, so the species doesn't become more common.
 - Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`.
 - Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.

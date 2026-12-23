@@ -378,6 +378,42 @@ def test_failed_item_evolution_never_reports_success(failure):
         patch.stopall()
 
 
+def test_a_burmy_that_changed_its_cloak_can_still_take_the_offer():
+    """The window can stay open while Burmy defeats more Pokémon."""
+    evo_mod, pokedex_funcs = _load_evo_window()
+    mock_db = MagicMock()
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: (
+            ["Bug"] if key == "types" else {"hp": 40} if key == "baseStats" else {}
+        )
+        names = {412: "Burmy", 20001: "Sandy Burmy", 413: "Wormadam"}
+        pokedex_funcs.get_pretty_name_for_id = lambda sid: names[int(sid)]
+        burmy = {
+            "id": 20001,
+            "name": "burmysandy",
+            "nickname": "Sandy Burmy",
+            "level": 20,
+            "attacks": ["tackle"],
+            "iv": {},
+            "ev": {},
+            "xp": 0,
+        }
+        mock_db.get_pokemon.return_value = burmy
+        _make_evo_window(evo_mod).evolve_pokemon(
+            individual_id="some-uuid",
+            prevo_id=412,
+            prevo_name="burmy",
+            evo_id=413,
+            evo_name="wormadam-plant",
+            main_pokemon=None,
+        )
+        assert (burmy["id"], burmy["nickname"]) == (413, "Wormadam")
+    finally:
+        patch.stopall()
+
+
 def test_evolve_pokemon_nickname_update():
     evo_mod, pokedex_funcs = _load_evo_window()
     mock_db = MagicMock()

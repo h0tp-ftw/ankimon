@@ -110,6 +110,7 @@ def build_encounterable_ids(settings):
     from ..functions.encounter_functions import (
         check_id_ok,
         get_all_pokemon_in_tier,
+        get_wild_forms,
     )
 
     ids = set()
@@ -129,6 +130,12 @@ def build_encounterable_ids(settings):
         for pid in regional[active_region]:
             if check_id_ok(pid):
                 ids.add(pid)
+
+    # The other cloaks, sizes and so on that share a species' encounters.
+    region = str(active_region or "").strip().lower()
+    for species_id in encounter_data.FORM_WEIGHTS:
+        if species_id in ids:
+            ids.update(filter(check_id_ok, get_wild_forms(species_id, region)))
 
     return ids
 
@@ -328,6 +335,7 @@ def get_ankidex_data(db, settings, tracker=None):
                 "hisui": [4, 8],
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
+            "only": encounter_data.FORM_REGIONS,
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
     }

@@ -1275,6 +1275,27 @@ FOSSILS = {
     "armor-fossil": 410,
     "cover-fossil": 564,
     "plume-fossil": 566,
+    "jaw-fossil": 696,
+    "sail-fossil": 698,
+}
+
+# Forms that share their species' place in the wild: once the species is rolled,
+# one of these is picked by weight. So a species with many forms is no more common
+# than any other. The ids from 20001 are Ankimon's own (see functions/burmy.py).
+FORM_WEIGHTS: dict[int, dict[int, int]] = {
+    412: {412: 1, 20001: 1, 20002: 1},  # burmy: plant, sandy, trash
+    413: {413: 1, 10004: 1, 10005: 1},  # wormadam: plant, sandy, trash
+    550: {550: 1, 10247: 1},  # basculin: red-striped, white-striped
+    # pumpkaboo and gourgeist: medium, small, large, jumbo
+    710: {710: 10, 10027: 1, 10028: 10, 10029: 1},
+    711: {711: 10, 10030: 1, 10031: 10, 10032: 1},
+    902: {902: 1, 10248: 1},  # basculegion: male, female
+}
+
+# Forms that are only in the wild while one of these is the Active Region.
+FORM_REGIONS: dict[int, tuple[str, ...]] = {
+    10247: ("hisui", "paldea"),  # basculin-white-striped
+    10248: ("hisui", "paldea"),  # basculegion-female
 }
 
 UNAVAILABLE = [
@@ -1322,8 +1343,6 @@ UNAVAILABLE = [
     10154,  # ribombeetotem, araquanidtotem, togedemarutotem
     10256,  # palafinhero
     # Alternate Species Forms
-    10004,
-    10005,  # wormadamsandy, wormadamtrash
     10008,
     10009,  # rotomheat, rotomwash
     10010,
@@ -1334,14 +1353,8 @@ UNAVAILABLE = [
     10015,  # castform sunny, castformrainy, castformsnowy
     10016,
     10017,  # basculinbluestriped, darmanitanzen
-    10025,
-    10027,  # meowsticf, aegislashblade, pumpkaboosmall
-    10028,
-    10029,
-    10030,  # pumpkaboolarge, pumpkaboosuper, gourgeistsmall
-    10031,
-    10032,
-    10061,  # gourgeistlarge, gourgeistsuper, floetteeternal
+    10025,  # meowsticf
+    10061,  # floetteeternal
     10080,  # pikachurockstar
     10081,
     10082,
@@ -1380,9 +1393,7 @@ UNAVAILABLE = [
     10187,  # eiscuenoice, indeedeef, morpekohangry
     10191,  # urshifurapidstrike
     10192,  # zarudedada
-    10247,  # basculinwhitestriped
-    10248,
-    10254,  # basculegionf, oinkolognef
+    10254,  # oinkolognef
     10255,
     10257,
     10258,  # dudunsparcethreesegment, maushold, tatsugiridroopy

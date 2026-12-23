@@ -102,7 +102,8 @@ def _start_ankimon(*, profile_open=False):
 
     # --- Web exports for reviewer UI ---
     mw.addonManager.setWebExports(
-        __name__, r"(web|user_files)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)"
+        __name__,
+        r"(web|user_files|addon_sprites/pokemon)/.*\.(css|js|jpg|gif|html|ttf|png|mp3)",
     )
 
     def on_webview_will_set_content(web_content: WebContent, context) -> None:

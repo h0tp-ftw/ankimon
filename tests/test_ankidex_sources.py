@@ -190,3 +190,48 @@ def test_the_last_fossil_animation_is_remembered(look):
         get_seen_ids=lambda: (),
     )
     assert len(get_ankidex_data(db, None)["today"]) == 10
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+def test_a_form_of_some_regions_says_where_it_appears(monkeypatch):
+    from Ankimon.ankidex import ankidex_data
+
+    monkeypatch.setattr(ankidex_data, "build_encounterable_ids", lambda settings: set())
+    script = r"""
+const fs = require('fs'), path = require('path');
+const [folder, payload] = process.argv.slice(1);
+global.window = {};
+global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
+eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+  (async () => {
+    state.regionalData = JSON.parse(payload);
+    await loadSpeciesData();
+    const look = id => { const {status, detail, regions} = getWildInfo(state.speciesMap[id], id); return {status, detail, regions}; };
+    state.collection.encounterable = new Set([550]);
+    const away = look(10247);
+    state.collection.encounterable = new Set([550, 10247]);
+    console.log(JSON.stringify({ away, there: look(10247),
+      names: [10247, 10029, 20001].map(id => formatLoreName(state.speciesMap[id].name)),
+      sprites: [getSpritePath(20001, 'animated'), getSpritePath(412, 'animated')] }));
+  })();
+`);
+"""
+    result = subprocess.run(
+        ["node", "-e", script, str(ANKIDEX), json.dumps(_payload()["regional_data"])],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    page = json.loads(result.stdout)
+    where = "It only appears while you are in Hisui or Paldea."
+    assert page["away"] == {"status": "Can't appear now", "detail": where}
+    assert page["there"] == {"status": "Can appear now", "detail": where, "regions": []}
+    assert page["sprites"] == [
+        "../addon_sprites/pokemon/front_default_gif/20001.gif",
+        "../user_files/sprites/front_default_gif/412.gif",
+    ]
+    from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
+
+    assert page["names"] == ["White-Striped Basculin", "Jumbo Pumpkaboo", "Sandy Burmy"]
+    assert page["names"] == [get_pretty_name_for_id(i) for i in (10247, 10029, 20001)]

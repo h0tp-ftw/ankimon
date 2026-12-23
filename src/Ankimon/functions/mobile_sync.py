@@ -2193,6 +2193,7 @@ def _run_mobile_battles_impl(
         companion_xp = {}
         companion_evs = {}
         companion_battle_count = {}
+        last_defeated = {}
         for entry in history_entries_to_add:
             cid = entry.get("companion_id")
             if not cid:
@@ -2200,6 +2201,8 @@ def _run_mobile_battles_impl(
             xp_g = entry.get("xp_gained", 0)
             companion_xp[cid] = companion_xp.get(cid, 0) + xp_g
 
+            if entry.get("outcome") == "defeated":
+                last_defeated[cid] = entry.get("enemy_id")
             if entry.get("outcome") in ("defeated", "caught"):
                 companion_battle_count[cid] = companion_battle_count.get(cid, 0) + 1
 
@@ -2253,6 +2256,7 @@ def _run_mobile_battles_impl(
                     db=db,
                     logger=logger,
                     after_commit=after_commit,
+                    defeated_id=last_defeated.get(cid),
                 )
 
         # Grant the accumulated XP-Share amount to each target Pokémon.
@@ -2606,6 +2610,7 @@ def commit_replay_outcome(
                         grant_xp,
                         accumulated_evs,
                         settings_obj,
+                        defeated_id=enemy_pokemon.id,
                         **rewards,
                     )
 
@@ -2762,10 +2767,13 @@ def commit_replay_outcome(
 
 
 def refresh_companion(main, record, *, heal=False, active_logger=None):
+    from .burmy import refresh_cloak
+
     main.xp = record.get("xp", 0)
     main.level = record["level"]
     main.ev = record.get("ev", {}).copy()
     main.friendship = record.get("friendship", 0)
+    refresh_cloak(main, record)
     main.pokemon_defeated = record.get("pokemon_defeated", 0)
     if isinstance(record.get("attacks"), list):
         main.attacks = list(record["attacks"])
@@ -2806,6 +2814,7 @@ def _attribute_xp_and_evs_to_companion(
     xp_share=False,
     after_commit=None,
     before_write=None,
+    defeated_id=None,
 ) -> None:
     """Atomically reward the current recipient, then publish UI/live updates.
 
@@ -2819,6 +2828,7 @@ def _attribute_xp_and_evs_to_companion(
         return
     from ..services import services
     from .. import utils
+    from .burmy import mark_cloak_as_caught
     from .drawing_utils import tooltipWithColour
 
     if db is None:
@@ -2834,6 +2844,7 @@ def _attribute_xp_and_evs_to_companion(
             before_write()
         if pokemon is None:
             return
+        old_id = pokemon.get("id")
         messages, learned, pending = _calculate_mobile_reward(
             pokemon,
             xp_gained,
@@ -2841,6 +2852,7 @@ def _attribute_xp_and_evs_to_companion(
             settings_obj,
             battles_fought,
             xp_share=xp_share,
+            defeated_id=defeated_id,
         )
         if pending:
             db.queue_mobile_moves(pokemon, pending)
@@ -2855,6 +2867,8 @@ def _attribute_xp_and_evs_to_companion(
         )
 
     def refresh_committed_reward():
+        if pokemon.get("id") != old_id and db.identity_token() == identity:
+            mark_cloak_as_caught(db, pokemon["id"])
         if still_active():
             committed = db.get_pokemon(companion_id)
             if committed is not None:
@@ -2910,7 +2924,7 @@ def _attribute_xp_and_evs_to_companion(
     # Standalone rewards have no batch callback. Publish their UI and live
     # state on the main thread too, with each step isolated from UI failures.
     callbacks = []
-    if still_active():
+    if still_active() or pokemon.get("id") != old_id:
         callbacks.extend([refresh_committed_reward, notify_level_up])
     if pending and not in_bulk:
         from .mobile_moves import offer_mobile_moves
@@ -2920,13 +2934,23 @@ def _attribute_xp_and_evs_to_companion(
 
 
 def _calculate_mobile_reward(
-    pkmndata, xp_gained, ev_yield_gained, settings_obj, battles_fought, *, xp_share
+    pkmndata,
+    xp_gained,
+    ev_yield_gained,
+    settings_obj,
+    battles_fought,
+    *,
+    xp_share,
+    defeated_id=None,
 ):
     """Mutate a locked current record; return notifications and deferred choices.
+
+    ``defeated_id`` is the last Pokémon it defeated, which decides Burmy's cloak.
 
     No UI or live singleton mutations may happen until the database write succeeds.
     """
     from .. import utils
+    from .burmy import change_cloak
     from .pokemon_functions import (
         find_experience_for_level,
         get_levelup_move_for_pokemon,
@@ -3144,5 +3168,7 @@ def _calculate_mobile_reward(
     pkmndata["pokemon_defeated"] = (
         int(pkmndata.get("pokemon_defeated", 0)) + battles_fought
     )
+
+    change_cloak(pkmndata, defeated_id)
 
     return messages, learned, pending

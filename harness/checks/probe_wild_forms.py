@@ -1,0 +1,167 @@
+"""Cloaks, sizes and regional stripes: how often they appear, and what they become.
+
+Run:  python3 harness/checks/probe_wild_forms.py
+"""
+
+import os
+import random
+import sys
+from collections import Counter
+from unittest.mock import patch
+
+sys.path.insert(
+    0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
+
+from harness.driver import Driver
+
+BURMY, SANDY, TRASH = 412, 20001, 20002
+
+
+def wild(driver, species, region, rolls=1500):
+    """The share of each form when only this species can appear."""
+    from Ankimon.functions import encounter_functions as ef
+
+    driver.set_setting("misc.active_region", region)
+    count = Counter()
+    with (
+        patch.object(ef, "get_all_pokemon_in_tier", lambda tier: [species]),
+        patch.object(ef, "check_min_generate_level", lambda name: 1),
+    ):
+        for _ in range(rolls):
+            found = ef.generate_random_pokemon(50, driver.services.tracker)
+            count[found[1]] += 1
+            assert found[14] in (
+                "Normal",
+                "Mythical",
+                "Legendary",
+                "Ultra",
+                "Mega",
+                "Gmax",
+                "Paradox",
+                "Baby",
+            ), found[14]
+    return {form: number / rolls for form, number in count.items()}
+
+
+def check_frequencies(driver):
+    def close(shares, wanted):
+        assert set(shares) == set(wanted), (shares, wanted)
+        for form, share in wanted.items():
+            assert abs(shares[form] - share) < 0.06, (shares, wanted)
+
+    for medium, small, large, jumbo in (
+        (710, 10027, 10028, 10029),
+        (711, 10030, 10031, 10032),
+    ):
+        close(
+            wild(driver, medium, "No Region"),
+            {medium: 10 / 22, large: 10 / 22, small: 1 / 22, jumbo: 1 / 22},
+        )
+    third = 1 / 3
+    close(wild(driver, BURMY, "No Region"), {BURMY: third, SANDY: third, TRASH: third})
+    close(wild(driver, 413, "No Region"), {413: third, 10004: third, 10005: third})
+    for region in ("No Region", "Unova", "Galar", "Alola"):
+        assert set(wild(driver, 550, region, 100)) == {550}, region
+        assert set(wild(driver, 902, region, 100)) == {902}, region
+    for region in ("hisui", "Paldea"):
+        close(wild(driver, 550, region), {550: 0.5, 10247: 0.5})
+        close(wild(driver, 902, region), {902: 0.5, 10248: 0.5})
+    driver.set_setting("misc.active_region", "No Region")
+
+
+def check_cloaks(nickname, others):
+    d = Driver(seed={"main": {"id": BURMY, "level": 10, "gender": "F"}})
+    main, db = d.services.main_pokemon, d.services.db
+    record = db.get_main_pokemon()
+    record["nickname"] = main.nickname = nickname
+    db.save_pokemon(record)
+    for foe, cloak in (
+        ("Geodude", SANDY),
+        ("Rattata", BURMY),
+        ("Magnemite", TRASH),
+        ("Gastly", TRASH),
+        ("Tentacool", SANDY),  # Water and Poison: Sandy wins.
+        ("Pidgey", BURMY),
+        ("Sneasel", SANDY),
+    ):
+        d.set_enemy(species=foe, level=3)
+        d.services.enemy_pokemon.hp = 0
+        for event in d.defeat():
+            assert event["type"] != "error", event
+        saved = db.get_main_pokemon()
+        assert main.id == saved["id"] == cloak, (foe, main.id, saved["id"])
+        assert main.name == saved["name"]
+        assert main.nickname == saved["nickname"] == others.get(cloak, nickname)
+        assert cloak in db.get_caught_ids()
+
+    # Catching is not defeating.
+    d.set_enemy(species="Rattata", level=3)
+    d.services.enemy_pokemon.hp = 0
+    d.catch()
+    assert main.id == SANDY
+
+
+def check_evolution():
+    for gender, foe, wanted in (
+        ("F", "Geodude", 10004),
+        ("F", "Magnemite", 10005),
+        ("F", "Rattata", 413),
+        ("M", "Geodude", 414),
+    ):
+        d = Driver(seed={"main": {"id": BURMY, "level": 19, "gender": gender}})
+        d.set_enemy(species=foe, level=100)
+        d.services.enemy_pokemon.hp = 0
+        d.services.enemy_pokemon.base_experience = 5000
+        offers = [e["evo_id"] for e in d.defeat() if e["type"] == "evolution_offered"]
+        assert offers == [wanted], (gender, foe, offers)
+
+
+def check_forms_fight():
+    """Every new form has moves and gets through a battle in the engine."""
+    d = Driver(settings_overrides={"battle.cards_per_round": 1})
+    for form in (
+        SANDY,
+        TRASH,
+        10004,
+        10005,
+        10247,
+        10248,
+        *range(10027, 10033),
+        696,
+        698,
+    ):
+        d.set_enemy(id=form, level=30)
+        enemy = d.services.enemy_pokemon
+        assert enemy.id == form and enemy.attacks, (form, enemy.attacks)
+        events = d.answer("good")
+        assert any(e["type"] == "battle" for e in events), (form, events)
+        assert not any(e["type"] == "error" for e in events), (form, events)
+
+
+def check_mobile():
+    from Ankimon.functions.mobile_sync import _attribute_xp_and_evs_to_companion
+
+    d = Driver(seed={"main": {"id": BURMY, "level": 10}})
+    main, db = d.services.main_pokemon, d.services.db
+    pay = (main.individual_id, 5, {}, d.services.settings)
+    _attribute_xp_and_evs_to_companion(*pay, db=db, xp_share=True)
+    assert main.id == BURMY
+    _attribute_xp_and_evs_to_companion(*pay, db=db, defeated_id=74)
+    assert main.id == db.get_main_pokemon()["id"] == SANDY
+    assert SANDY in db.get_caught_ids()
+
+
+def main():
+    random.seed(1)
+    check_frequencies(Driver(settings_overrides={"misc.gen9": True}))
+    check_cloaks("Burmy", {SANDY: "Sandy Burmy", TRASH: "Trash Burmy"})
+    check_cloaks("Twiggy", {})
+    check_evolution()
+    check_forms_fight()
+    check_mobile()
+    print("probe_wild_forms: OK")
+
+
+if __name__ == "__main__":
+    main()
