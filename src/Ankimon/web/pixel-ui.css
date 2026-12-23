@@ -43,6 +43,8 @@
     --badge: #f0bd5b;         /* A cost to know before changing something */
     --reward: #ffe066;        /* Something good is waiting */
     --danger: #ff8e8e;
+    --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
+    --shiny-glint: #ffffff;
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
@@ -54,6 +56,7 @@
     --type-flying: #a98ff3; --type-psychic: #f95587; --type-bug: #a6b91a;
     --type-rock: #b6a136; --type-ghost: #735797; --type-dragon: #6f35fc;
     --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
+    --type-ink: #0c1118; --type-paper: #fff;  /* The text on them */
 
     /* Pictures. They snap to whole pixels. The menu's frame is the large frame with
        a gradient, drawn only where border-image stretches it. */
@@ -95,6 +98,8 @@
     --reward: #9a6b00;
     --reward-bright: #d99400;
     --danger: #b91c28;
+    --shiny: #835200;
+    --shiny-glint: #3d2600;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
     --line-hover: #4f6b8a;
@@ -120,6 +125,8 @@
     --key-used-shade: #a9c8ec;
     --key-hot: #bcd7f7;
     --scrim: rgba(31, 35, 40, 0.5);
+    --band: #eaeef2;
+    --table-head: #d9e1ea;
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --menu-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='12' x2='0' y2='20'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23e4eefb'/%3E%3C/linearGradient%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='url(%23g)' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
@@ -153,8 +160,8 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-field, .px-button, .px-badge, .px-type, .px-tile, .px-nav, .px-key,
-.px-stepper > *, .px-switch::before {
+.px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
+.px-key, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -175,6 +182,28 @@
     background: none;
     box-shadow: none;
 }
+
+/* Two steps on each corner, like the large frame. The part itself is the line, so
+   that the line follows the steps, and a plate covers the inside. */
+.px-panel, .px-button.jagged {
+    --step: 3px;
+    --deep: calc(2 * var(--step));
+    position: relative;
+    isolation: isolate;
+    background: var(--line);
+    box-shadow: none;
+    clip-path: polygon(
+        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
+        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
+        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
+        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
+    );
+}
+:is(.px-panel, .px-button.jagged)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+
+/* Panel: a quiet plate behind one block of a page, such as a team or a set of
+   stats. Its line is clear but darker and thinner than the dialogue box's. */
+.px-panel { --step: 4px; --plate: var(--bg-card); padding: 10px 22px; }
 
 /* Fields and buttons */
 .px-field, .px-button { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
@@ -204,30 +233,14 @@
     color: var(--text-disabled, #8c9bad);
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
-/* Two steps on each corner, like the large frame. The button itself is the line,
-   so that the line follows the steps, and a plate covers the inside. */
-.px-button.jagged {
-    --step: 3px;
-    --deep: calc(2 * var(--step));
-    position: relative;
-    isolation: isolate;
-    padding-inline: 16px;
-    background: var(--line);
-    box-shadow: none;
-    clip-path: polygon(
-        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
-        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
-        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
-        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
-    );
-}
-.px-button.jagged::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-darker); clip-path: inherit; }
+.px-button.jagged { padding-inline: 16px; background: var(--line); box-shadow: none; }
 .px-button.jagged:disabled { --line: var(--line-soft, #2a3543); }
 .px-button.jagged:disabled::before { background: var(--disabled, #131922); }
 
-/* Dropdown: a px-select button and a px-menu inside a px-box. A `select` would
-   open the system's own list, which doesn't look like the game. The cursor
-   follows the focus, so focus the choice under the mouse. */
+/* Dropdown: a px-select button and a px-menu inside a px-box. The cursor follows
+   the focus, so focus the choice under the mouse. A `select` would open the system's
+   own list, which doesn't look like the game. So pixel-menu.js opens the choices of
+   every select outside a stepper in a px-menu that floats `over` the page. */
 .px-select {
     display: flex;
     align-items: center;
@@ -264,6 +277,20 @@
 }
 .px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
+.px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
+.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* It counts as one class, so that a page can still change it. */
+.pixel-ui select:not(:where(.px-stepper select)) {
+    --chevron: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);
+    appearance: none;
+    padding-right: 30px;
+    text-overflow: ellipsis;
+    background-image: var(--chevron), var(--chevron), var(--chevron);
+    background-position: right 11px top calc(50% - 2px), right 13px top 50%, right 15px top calc(50% + 2px);
+    background-size: 10px 2px, 6px 2px, 2px 2px;
+    background-repeat: no-repeat;
+}
+select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Badge: a short cost such as "Half XP" beside a name */
 .px-badge {
@@ -277,6 +304,25 @@
     background: var(--badge);
     box-shadow: inset 0 -3px #a9721c, inset 0 2px #ffe0a0;
 }
+
+/* Tag: the state of a Pokémon or item, such as "In battle". `on` is the one
+   state that matters most on the screen. The tag itself is the line, so that the
+   line follows the larger steps, and a plate covers the inside. */
+.px-tag {
+    --step: 3px;
+    position: relative;
+    isolation: isolate;
+    padding: 2px 8px 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--value);
+    background: var(--selection-line);
+}
+.px-tag::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--selection); clip-path: inherit; }
+.px-tag.on { color: var(--on-accent, #081422); background: var(--accent-blue); }
+.px-tag.on::before { content: none; }
 
 /* Alert: a pixel sparkle on something good that is waiting, such as battles to
    collect. It is not for errors and costs. Every few seconds it twinkles, frame by
@@ -312,11 +358,11 @@
     font-weight: 650;
     line-height: 1.35;
     white-space: nowrap;
-    color: #0c1118;
+    color: var(--type-ink);
     background: var(--type);
     box-shadow: inset 0 -2px rgba(0, 0, 0, 0.28);
 }
-.px-type.light { color: #fff; }
+.px-type.light { color: var(--type-paper); }
 
 /* Meter: how much of something is done. Set --level to the percentage. It says
    nothing by itself, so always put the number beside it. */
@@ -428,6 +474,42 @@
     background: var(--edited);
 }
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
+
+/* Table: records to compare across columns. Only a table shades its rows. Put
+   `number` on number cells and their headings. */
+.px-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.94rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    text-align: left;
+}
+.px-table th {
+    padding: 8px 10px;
+    border-bottom: 2px solid var(--line);
+    background: var(--table-head, #1b2532);
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-bright);
+}
+.px-table td { padding: 9px 10px; }
+.px-table tbody tr:nth-child(even) { background: var(--band, #131a23); }
+.px-table .number { text-align: right; }
+
+/* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
+   now and then. Say "Shiny" for screen readers too. */
+.px-shiny {
+    background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%, var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    font-weight: 700;
+    color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .px-shiny { animation: shiny-glint 5s steps(60) infinite; }
+}
+@keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. In a
    row only `current` shows it, or the focus would leave a second one behind. */
