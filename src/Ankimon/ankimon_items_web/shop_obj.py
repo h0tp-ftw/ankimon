@@ -3096,6 +3096,8 @@ class AnkimonItemsWeb(QDialog):
 
     def _categorize(self, name, is_tm):
         """Bucket items into the same groups the legacy bag exposed."""
+        from ..functions import encounter_data
+
         if is_tm:
             return "tm"
         # Only fold the lookup. The serialized name identifies the SQLite row.
@@ -3104,7 +3106,7 @@ class AnkimonItemsWeb(QDialog):
         if bag is not None:
             if name in getattr(bag, "hp_heal_items", {}):
                 return "heal"
-            if name in getattr(bag, "fossil_pokemon", {}):
+            if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
             # Smoke Ball is also in pokeball_chances. Match dispatch_use.
             if name in getattr(bag, "escape_items", {}):

@@ -35699,6 +35699,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,
@@ -35729,6 +35730,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,
@@ -35759,6 +35761,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,
@@ -35789,6 +35792,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,
@@ -35819,6 +35823,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,
@@ -35849,6 +35854,7 @@
       "Rock",
       "Flying"
     ],
+    "gender": "N",
     "baseStats": {
       "hp": 60,
       "atk": 100,

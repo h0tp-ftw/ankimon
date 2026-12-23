@@ -50,6 +50,7 @@ def _exercise_bag(profile):
     bag = singletons.get_item_window()
     _check_evolution(driver, bag, db, singletons)
     _check_consumables(driver, bag, db)
+    _check_fossil_halves(driver, bag, db)
     _check_held_item(driver.services.main_pokemon, bag, db)
     _check_battle_equipment(driver, bag, db)
 
@@ -101,6 +102,77 @@ def _check_evolution(driver, bag, db, singletons):
     assert db.get_pokemon(scyther.individual_id)["id"] == 900
     assert db.get_item("Black-Augurite")["quantity"] == 1
     assert db.get_item("black-augurite")["quantity"] == 3
+
+
+def _check_fossil_halves(driver, bag, db):
+    def owned():
+        return {
+            row["item_name"]: row["quantity"]
+            for row in db.get_all_items()
+            if "fossilized" in row["item_name"].lower() and row["quantity"]
+        }
+
+    def revived():
+        return [row["id"] for row in db.get_all_pokemon() if 880 <= row["id"] <= 883]
+
+    asked = []
+
+    def answer(choice):
+        def choose(title, message, options):
+            asked.append((title, options))
+            return choice
+
+        return patch.object(driver.services.ui, "choose_sync", choose)
+
+    use = bag.dispatch_use
+    with patch.object(bag.starter_window, "display_fossil_pokemon"):
+        # One half alone does nothing, and neither do two that don't fit.
+        db.add_item("Fossilized-Bird", 2)
+        db.add_item("fossilized-fish", 1)
+        with answer(0):
+            result = use("Fossilized-Bird")
+        assert not result["ok"] and not asked
+        assert "a Fossilized Drake or a Fossilized Dino" in result["message"]
+
+        db.add_item("fossilized-dino", 1)
+        with answer(None):  # The player cancels.
+            assert use("Fossilized-Bird") == {"ok": False, "message": ""}
+        assert asked.pop() == ("Revive Arctozolt?", ["Revive"])
+        assert not revived()
+        assert owned() == {
+            "Fossilized-Bird": 2,
+            "fossilized-fish": 1,
+            "fossilized-dino": 1,
+        }
+
+        db.add_item("Fossilized-Drake", 1)
+        with answer(0):
+            assert use("Fossilized-Bird") == {
+                "ok": True,
+                "message": "Revived Dracozolt.",
+            }
+        assert asked.pop()[1] == [
+            "Dracozolt (with Fossilized Drake)",
+            "Arctozolt (with Fossilized Dino)",
+        ]
+        assert revived() == [880]
+        assert owned() == {
+            "Fossilized-Bird": 1,
+            "fossilized-fish": 1,
+            "fossilized-dino": 1,
+        }
+
+        # Either half can start it. The other one goes away while the question is open.
+        def lose(*args):
+            db.consume_item("fossilized-fish")
+            return 1
+
+        with patch.object(driver.services.ui, "choose_sync", lose):
+            assert not use("fossilized-dino")["ok"]
+        assert revived() == [880]
+        with answer(0):
+            assert use("fossilized-dino")["ok"]
+        assert sorted(revived()) == [880, 881] and not owned()
 
 
 def _check_consumables(driver, bag, db):

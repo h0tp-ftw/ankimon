@@ -271,6 +271,24 @@ function formatLoreName(name) {
     "-Small": "Small ",
     "-Large": "Large ",
     "-Super": "Jumbo ",
+    "-Heat": "Heat ",
+    "-Wash": "Wash ",
+    "-Frost": "Frost ",
+    "-Fancy": "Fancy ",
+    "-Fan": "Fan ",
+    "-Mow": "Mow ",
+    "-Pom-Pom": "Pom-Pom ",
+    "-Pa'u": "Pa'u ",
+    "-Sensu": "Sensu ",
+    "-Meteor": "Meteor ",
+    "-Orange": "Orange ",
+    "-Yellow": "Yellow ",
+    "-Green": "Green ",
+    "-Blue": "Blue ",
+    "-Indigo": "Indigo ",
+    "-Violet": "Violet ",
+    "-Droopy": "Droopy ",
+    "-Stretchy": "Stretchy ",
     "-Crowned": "Crowned ",
     "-Ice": "Ice Rider ",
     "-Shadow": "Shadow Rider ",
@@ -1334,7 +1352,7 @@ function getSeal(p, id) {
 const itemName = (item) =>
   item.replace(/(^|-)(\w)/g, (_, dash, letter) => (dash && " ") + letter.toUpperCase());
 
-function getSourceInfo({ kind, item, owned, prevo }) {
+function getSourceInfo({ kind, item, owned, other, prevo }) {
   if (kind === "evolving")
     return {
       status: "By evolving",
@@ -1354,6 +1372,17 @@ function getSourceInfo({ kind, item, owned, prevo }) {
       detail: "It can't be caught in this version of Ankimon.",
     };
   const name = itemName(item);
+  if (other)
+    return {
+      status: "Fossil",
+      text: `It died out long ago. Only a ${name} and a ${itemName(other.item)} together can bring it back.`,
+      detail:
+        owned && other.owned
+          ? "You have both. Use one in your Bag."
+          : owned || other.owned
+            ? `You have the ${owned ? name : itemName(other.item)}. Look for the other in the Mart, or earn it while you review.`
+            : "Look for them in the Mart, or earn them while you review.",
+    };
   const an = /^[AEIOU]/.test(name) ? "an" : "a";
   return {
     status: "Fossil",
@@ -1450,17 +1479,20 @@ function renderCatch(p, id) {
   const isExplained = !source || info.done < info.needed;
   byId("catch-source").classList.toggle("hidden", isExplained);
   if (!isExplained) {
-    const { item, owned } = source;
-    byId("source-item").innerHTML = item
-      ? `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`
-      : "";
-    const picture = byId("source-item").querySelector("img");
+    const items = source.item ? [source, source.other].filter(Boolean) : [];
+    byId("source-item").innerHTML = items
+      .map(
+        ({ item, owned }) =>
+          `<img src="../user_files/sprites/items/${item}.png" alt=""><span><b>${itemName(item)}</b><small>${owned || "None"} in your Bag</small></span>`,
+      )
+      .join("");
     // A few items are not in the downloaded sprites, but ship with Ankimon.
-    if (picture)
+    byId("source-item").querySelectorAll("img").forEach((picture, i) => {
       picture.onerror = () => {
         picture.onerror = null;
-        picture.src = `../addon_sprites/items/${item}.png`;
+        picture.src = `../addon_sprites/items/${items[i].item}.png`;
       };
+    });
     byId("source-text").textContent = `${info.text} ${info.detail}`.trim();
   }
 

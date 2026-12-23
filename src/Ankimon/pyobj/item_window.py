@@ -31,6 +31,8 @@ from ..pyobj.starter_window import StarterWindow
 
 from ..business import get_id_and_description_by_item_name
 from ..functions.pokedex_functions import (
+    get_pretty_name_for_id,
+    safe_int,
     search_pokedex_by_id,
     return_id_for_item_name,
     check_evolution_by_item,
@@ -40,7 +42,7 @@ from ..functions.pokedex_functions import (
 
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..functions.encounter_data import FOSSILS
+from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -63,6 +65,10 @@ from .error_handler import show_warning_with_traceback
 
 # At the moment when I write this line, "UserRole" is defined as UserRole 1000 in the Ankimon __init__.py file. IDK what it's about.
 UserRole = 1000
+
+
+def _item_title(item_name: str) -> str:
+    return item_name.replace("-", " ").title()
 
 
 class ItemWindow(QWidget):
@@ -251,7 +257,7 @@ class ItemWindow(QWidget):
             # The normalized rows have string names. Keep the original spelling
             # for ItemLabel and the eventual case-sensitive inventory charge.
             categories = {
-                1: self.fossil_pokemon,
+                1: FOSSIL_HALVES.union(self.fossil_pokemon),
                 3: self.hp_heal_items,
                 4: self.evolution_items,
                 5: self.pokeball_chances,
@@ -403,6 +409,9 @@ class ItemWindow(QWidget):
             use_item_button.clicked.connect(
                 lambda: self.Evolve_Fossil(item_name, fossil_id, fossil_pokemon_name)
             )
+        elif name in FOSSIL_HALVES:
+            use_item_button = QPushButton("Combine with another fossil")
+            use_item_button.clicked.connect(lambda: self._show_fossil_pair(item_name))
         elif name in self.escape_items:
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
@@ -636,6 +645,8 @@ class ItemWindow(QWidget):
                     "ok": False,
                     "message": f"Failed to revive {fossil_pokemon_name}.",
                 }
+            if name in FOSSIL_HALVES:
+                return self._combine_fossils(item_name)
             if name in self.escape_items:
                 if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
@@ -753,8 +764,85 @@ class ItemWindow(QWidget):
         individual_id, prevo_id = selected
         self.Check_Evo_Item(individual_id, prevo_id, item_name)
 
+    def _show_fossil_pair(self, item_name: str):
+        """The old bag has no place for the answer, so show it in a popup."""
+        result = self._combine_fossils(item_name)
+        if not result["ok"] and result["message"]:
+            self.logger.log_and_showinfo("info", result["message"])
+
+    def _fossil_partners(self, item_name: str) -> dict:
+        """What this half can become: ``{Pokémon id: the other half in the bag}``.
+
+        The other half has its exact inventory name, or None if there is none.
+        """
+        bag = {
+            row["item_name"].lower(): row["item_name"]
+            for row in services.db.get_all_items()
+            if safe_int(row.get("quantity")) > 0
+        }
+        name = item_name.lower()
+        return {
+            pokemon_id: bag.get(pair[1] if name == pair[0] else pair[0])
+            for pokemon_id, pair in FOSSIL_PAIRS.items()
+            if name in pair and name in bag
+        }
+
+    def _combine_fossils(self, item_name: str) -> dict:
+        """Let the player pick what to revive from this half and another one."""
+        if self._item_action_in_progress:
+            return {
+                "ok": False,
+                "message": "Another item action is already in progress.",
+            }
+        partners = {
+            pokemon_id: other
+            for pokemon_id, other in self._fossil_partners(item_name).items()
+            if other
+        }
+        if not partners:
+            name = item_name.lower()
+            needed = " or ".join(
+                f"a {_item_title(half)}"
+                for pair in FOSSIL_PAIRS.values()
+                if name in pair
+                for half in pair
+                if half != name
+            )
+            return {"ok": False, "message": f"It's only half. You also need {needed}."}
+        ids = list(partners)
+        names = [get_pretty_name_for_id(pokemon_id) for pokemon_id in ids]
+        labels = [
+            f"{name} (with {_item_title(partners[pokemon_id])})"
+            for name, pokemon_id in zip(names, ids)
+        ]
+        choice = services.ui.choose_sync(
+            "Which Pokémon do you want to revive?"
+            if len(ids) > 1
+            else f"Revive {names[0]}?",
+            f"This uses up {_item_title(item_name)} and the other fossil."
+            if len(ids) > 1
+            else f"This uses up {_item_title(item_name)} and "
+            f"{_item_title(partners[ids[0]])}.",
+            labels if len(ids) > 1 else ["Revive"],
+        )
+        if choice is None:
+            return {"ok": False, "message": ""}
+        pokemon_id, name = ids[choice], names[choice]
+        other = partners[pokemon_id]
+        # The bag can change while the question is open.
+        if self._fossil_partners(item_name).get(pokemon_id) != other:
+            return {"ok": False, "message": "One of the fossils is gone."}
+        if self.Evolve_Fossil(item_name, pokemon_id, name, other_half=other):
+            return {"ok": True, "message": f"Revived {name}."}
+        return {"ok": False, "message": f"Failed to revive {name}."}
+
     def Evolve_Fossil(
-        self, item_name: str, fossil_id: int, fossil_poke_name: str
+        self,
+        item_name: str,
+        fossil_id: int,
+        fossil_poke_name: str,
+        *,
+        other_half: Optional[str] = None,
     ) -> bool:
         """Revive a fossil into its corresponding Pokémon. Returns True on
         success, False if another item action is already running or revival
@@ -768,6 +856,8 @@ class ItemWindow(QWidget):
             save_fossil_pokemon(fossil_id)
             self._pokemon_choices_cache = None
             self.delete_item(item_name)
+            if other_half:
+                self.delete_item(other_half)
             # Re-fetch the starter window if its C++ side was deleted (mirrors the
             # evo_window guard in Check_Evo_Item); a cached-but-dead reference would
             # raise RuntimeError inside display_fossil_pokemon.

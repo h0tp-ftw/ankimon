@@ -143,7 +143,8 @@ def build_encounterable_ids(settings):
 def _sources(db):
     """Pokemon that never appear in the wild, whatever the settings are.
 
-    ``fossils`` has the item that brings each one back and how many the player owns,
+    ``fossils`` has the item that brings each one back and how many the player owns
+    (and the ``other`` one, for those that take two),
     ``events`` the starters, and ``unavailable`` the species that the roll leaves out.
     Evolutions are in the lists too; the page follows them back to the first form.
     """
@@ -159,6 +160,14 @@ def _sources(db):
         "fossils": {
             str(pid): {"item": item, "owned": owned.get(item, 0)}
             for item, pid in encounter_data.FOSSILS.items()
+        }
+        | {
+            str(pid): {
+                "item": item,
+                "owned": owned.get(item, 0),
+                "other": {"item": other, "owned": owned.get(other, 0)},
+            }
+            for pid, (item, other) in encounter_data.FOSSIL_PAIRS.items()
         },
         "events": list(encounter_data.STARTERS),
         "unavailable": [i for i in encounter_data.UNAVAILABLE if i < 10000],

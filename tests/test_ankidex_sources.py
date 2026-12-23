@@ -109,6 +109,19 @@ def test_a_fossil_names_its_item_and_counts_the_players(look):
     assert "It evolves from a Pokémon that a Helix Fossil" in dex[139]["words"]
 
 
+def test_a_fossil_in_two_halves_names_both(look):
+    dex = look(items={"fossilized-bird": 1, "Fossilized-Dino": 2})
+    for id_, halves, hint in (
+        (880, ("Bird", "Drake"), "You have the Fossilized Bird. Look for the other"),
+        (881, ("Bird", "Dino"), "You have both. Use one in your Bag."),
+        (882, ("Fish", "Drake"), "Look for them in the Mart"),
+        (883, ("Fish", "Dino"), "You have the Fossilized Dino. Look for the other"),
+    ):
+        assert dex[id_]["status"] == "Fossil" and dex[id_]["seal"] == "fossil"
+        words = "Only a Fossilized {} and a Fossilized {} together can".format(*halves)
+        assert words in dex[id_]["words"] and hint in dex[id_]["words"], dex[id_]
+
+
 def test_an_evolution_is_open_once_the_player_had_the_one_before(look):
     dex = look(owned=(138, 1))
     assert dex[138]["seal"] == ""
@@ -126,8 +139,14 @@ def test_the_bag_and_the_ankidex_share_one_list_of_fossils():
     from Ankimon.functions import encounter_data
 
     fossils = _sources(None)["fossils"]
-    assert {v["item"]: int(k) for k, v in fossils.items()} == encounter_data.FOSSILS
-    assert set(encounter_data.FOSSILS.values()) <= set(encounter_data.UNAVAILABLE)
+    pairs = {int(k): v for k, v in fossils.items() if "other" in v}
+    assert {
+        id_: (v["item"], v["other"]["item"]) for id_, v in pairs.items()
+    } == encounter_data.FOSSIL_PAIRS
+    assert {
+        v["item"]: int(k) for k, v in fossils.items() if "other" not in v
+    } == encounter_data.FOSSILS
+    assert set(map(int, fossils)) <= set(encounter_data.UNAVAILABLE)
     source = (ANKIDEX.parent / "pyobj/item_window.py").read_text(encoding="utf-8")
     assert "self.fossil_pokemon = dict(FOSSILS)" in source
 
@@ -211,7 +230,7 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     const away = look(10247);
     state.collection.encounterable = new Set([550, 10247]);
     console.log(JSON.stringify({ away, there: look(10247),
-      names: [10247, 10029, 20001].map(id => formatLoreName(state.speciesMap[id].name)),
+      names: Object.fromEntries(state.allPokemon.map(p => [p.actual_id, formatLoreName(p._enName || p.name)])),
       sprites: [getSpritePath(20001, 'animated'), getSpritePath(412, 'animated')] }));
   })();
 `);
@@ -233,5 +252,17 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     ]
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
 
-    assert page["names"] == ["White-Striped Basculin", "Jumbo Pumpkaboo", "Sandy Burmy"]
-    assert page["names"] == [get_pretty_name_for_id(i) for i in (10247, 10029, 20001)]
+    for id_, name in {
+        10247: "White-Striped Basculin",
+        10016: "Blue-Striped Basculin",
+        10029: "Jumbo Pumpkaboo",
+        20001: "Sandy Burmy",
+        10011: "Fan Rotom",
+        10124: "Pa'u Oricorio",
+        774: "Meteor Minior",
+        10140: "Blue Minior",
+        10261: "Yellow Squawkabilly",
+        10259: "Stretchy Tatsugiri",
+        10324: "Mega Tatsugiri-Stretchy",
+    }.items():
+        assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_)

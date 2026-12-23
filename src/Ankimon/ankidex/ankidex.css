@@ -320,7 +320,7 @@ body:not(.details-open) .detail-panel { display: none; }
 .evo-node[aria-current="true"], .mini-tile[aria-current="true"] { background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line); }
 .evo-node:focus-visible, .mini-tile:focus-visible { box-shadow: inset 0 0 0 2px var(--cursor); }
 
-#source-item { display: flex; align-items: center; gap: 12px; font-size: 0.94rem; }
+#source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 0.94rem; }
 #source-item:not(:empty) { margin: 8px 0 6px; }
 #source-item img { width: 36px; height: 36px; object-fit: contain; image-rendering: pixelated; }
 #source-item b { display: block; font-weight: 600; color: var(--text-bright); }

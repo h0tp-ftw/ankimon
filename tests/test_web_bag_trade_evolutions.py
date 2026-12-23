@@ -253,6 +253,7 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
         ("Peat-Block", "evolution"),
         ("Super-Potion", "heal"),
         ("Helix-Fossil", "fossil"),
+        ("Fossilized-Bird", "fossil"),
         ("Net-Ball", "pokeball"),
         ("Smoke-Ball", "escape"),
         ("Fresh-Start-Mochi", "ev"),

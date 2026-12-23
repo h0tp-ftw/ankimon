@@ -1,4 +1,4 @@
-"""Cloaks, sizes and regional stripes: how often they appear, and what they become.
+"""Cloaks, sizes, colors and other forms: how often they appear, and what they become.
 
 Run:  python3 harness/checks/probe_wild_forms.py
 """
@@ -61,11 +61,22 @@ def check_frequencies(driver):
     third = 1 / 3
     close(wild(driver, BURMY, "No Region"), {BURMY: third, SANDY: third, TRASH: third})
     close(wild(driver, 413, "No Region"), {413: third, 10004: third, 10005: third})
+    for forms in (
+        [479, *range(10008, 10013)],  # Rotom and its appliances
+        [741, 10123, 10124, 10125],  # Oricorio's styles
+        [774, *range(10136, 10143)],  # Minior's shell and cores
+        [931, 10260, 10261, 10262],  # Squawkabilly's plumages
+        [978, 10258, 10259],  # Tatsugiri's shapes
+    ):
+        close(
+            wild(driver, forms[0], "No Region"),
+            {form: 1 / len(forms) for form in forms},
+        )
     for region in ("No Region", "Unova", "Galar", "Alola"):
-        assert set(wild(driver, 550, region, 100)) == {550}, region
+        close(wild(driver, 550, region), {550: 0.5, 10016: 0.5})
         assert set(wild(driver, 902, region, 100)) == {902}, region
     for region in ("hisui", "Paldea"):
-        close(wild(driver, 550, region), {550: 0.5, 10247: 0.5})
+        close(wild(driver, 550, region), {550: third, 10016: third, 10247: third})
         close(wild(driver, 902, region), {902: 0.5, 10248: 0.5})
     driver.set_setting("misc.active_region", "No Region")
 
@@ -117,20 +128,30 @@ def check_evolution():
         assert offers == [wanted], (gender, foe, offers)
 
 
+def check_moves_and_genders():
+    from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
+    from Ankimon.functions.pokemon_functions import pick_random_gender
+
+    rotom = set(get_all_pokemon_moves("rotom", 100))
+    for form, move in (
+        ("heat", "overheat"),
+        ("wash", "hydropump"),
+        ("frost", "blizzard"),
+        ("fan", "airslash"),
+        ("mow", "leafstorm"),
+    ):
+        assert set(get_all_pokemon_moves("rotom" + form, 100)) == rotom | {move}, form
+    for color in ("", "orange", "yellow", "green", "blue", "indigo", "violet"):
+        assert pick_random_gender("minior" + color) == "N", color
+
+
 def check_forms_fight():
     """Every new form has moves and gets through a battle in the engine."""
     d = Driver(settings_overrides={"battle.cards_per_round": 1})
-    for form in (
-        SANDY,
-        TRASH,
-        10004,
-        10005,
-        10247,
-        10248,
-        *range(10027, 10033),
-        696,
-        698,
-    ):
+    from Ankimon.functions.encounter_data import FORM_WEIGHTS, FOSSIL_PAIRS
+
+    forms = [form for weights in FORM_WEIGHTS.values() for form in weights]
+    for form in (*forms, 696, 698, *FOSSIL_PAIRS):
         d.set_enemy(id=form, level=30)
         enemy = d.services.enemy_pokemon
         assert enemy.id == form and enemy.attacks, (form, enemy.attacks)
@@ -158,6 +179,7 @@ def main():
     check_cloaks("Burmy", {SANDY: "Sandy Burmy", TRASH: "Trash Burmy"})
     check_cloaks("Twiggy", {})
     check_evolution()
+    check_moves_and_genders()
     check_forms_fight()
     check_mobile()
     print("probe_wild_forms: OK")

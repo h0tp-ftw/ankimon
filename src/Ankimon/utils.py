@@ -405,7 +405,14 @@ USELESS_ITEMS = {
 # have a zero price in items.csv, so they only drop during reviews. The fossils
 # are the ones the downloaded sprite pack lacks: without a picture, they could be
 # neither found nor bought.
-_BUNDLED_FOSSILS = ("jaw-fossil", "sail-fossil")
+_BUNDLED_FOSSILS = (
+    "jaw-fossil",
+    "sail-fossil",
+    "fossilized-bird",
+    "fossilized-fish",
+    "fossilized-drake",
+    "fossilized-dino",
+)
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
     for name in ("linking-cord", "shiny-charm", *_BUNDLED_FOSSILS, *KUBFU_SCROLLS)
