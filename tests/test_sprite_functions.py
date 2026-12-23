@@ -446,3 +446,25 @@ def test_cache_clear_discovers_new_preferred_sprite(monkeypatch, tmp_path):
     sf._clear_sprite_cache()
 
     assert sf.get_sprite_path("back", "gif", 25, False, "F") == str(preferred)
+
+
+@pytest.mark.parametrize(
+    ("pokemon_id", "gif"),
+    [(982, "982"), (10255, "982-threesegment"), (925, "925-four"), (10257, "925")],
+)
+def test_forms_with_differently_named_animations(monkeypatch, tmp_path, pokemon_id, gif):
+    monkeypatch.setattr(sf, "pkmnimgfolder", tmp_path)
+    for folder, name in (
+        ("front_default", f"{pokemon_id}.png"),
+        ("front_default_gif", f"{gif}.gif"),
+        ("back_default_gif/shiny", f"{gif}.gif"),
+    ):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / name).touch()
+
+    def path(side, kind, shiny):
+        return sf.get_sprite_path(side, kind, pokemon_id, shiny, "F")
+
+    assert path("front", "png", False) == f"{tmp_path}/front_default/{pokemon_id}.png"
+    assert path("front", "gif", False) == f"{tmp_path}/front_default_gif/{gif}.gif"
+    assert path("back", "gif", True) == f"{tmp_path}/back_default_gif/shiny/{gif}.gif"

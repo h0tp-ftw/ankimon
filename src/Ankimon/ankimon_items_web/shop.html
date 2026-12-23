@@ -4,291 +4,120 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ankimon Items</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Inline dark bg so the first paint is dark, even before shop.css
-         finishes loading. Prevents the white flash between window-show
-         and full CSS application. Skeleton placeholders pulse dimly so
-         the main content area shows structure during the load window. -->
-    <style>
-        html { background: var(--bg-dark, #0d1117); }
-        .skeleton {
-            background: var(--bg-card, #161b22);
-            border: 1px solid var(--border-main, #30363d);
-            border-radius: 14px;
-            opacity: 0.5;
-            animation: skeleton-pulse 1.5s ease-in-out infinite;
-        }
-        .skeleton-card { height: 220px; }
-        @keyframes skeleton-pulse {
-            0%, 100% { opacity: 0.35; }
-            50%      { opacity: 0.6; }
-        }
-    </style>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="shop.css?v=20261222">
-    <link rel="stylesheet" href="nav-switcher.css?v=20261222">
+    <!-- The first paint already has the page color. -->
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
+    <link rel="stylesheet" href="shop.css?v=20261222.1">
     <link rel="stylesheet" href="theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.10">
+    <link rel="stylesheet" href="pixel-shell.css?v=20261223">
+    <link rel="stylesheet" href="items.css?v=20261223.1">
+    <link rel="stylesheet" href="nav-switcher.css?v=20261223.6">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body class="dark-mode">
+<body class="dark-mode pixel-ui">
     <div class="app-container">
 
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-header">
-                <div id="nav-switcher" class="nav-switcher">
-                    <button id="nav-trigger" class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
                         <img src="../user_files/sprites/items/max-potion.png" class="app-logo icon-item-sprite" alt="">
-                        <h1>ITEMS</h1>
-                        <span class="nav-chevron">▾</span>
+                        <h1>Items</h1>
                     </button>
-                    <div id="nav-menu" class="nav-menu hidden" role="menu">
-                        <button class="nav-menu-item active" role="menuitem" data-screen="items">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Items</span>
-                                <span class="nav-menu-desc">Your inventory and today's Mart</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="ankidex">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Ankidex</span>
-                                <span class="nav-menu-desc">Browse caught Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="team">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Team</span>
-                                <span class="nav-menu-desc">Your active 6 Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="profile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Profile</span>
-                                <span class="nav-menu-desc">Card, badges &amp; avatar</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="settings">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Settings</span>
-                                <span class="nav-menu-desc">Configure Ankimon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="mobile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Mobile & Web Reviews</span>
-                                <span class="nav-menu-desc">Pending mobile/web battles</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="update_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="backup_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
-                        </button>
-                    </div>
                 </div>
             </div>
 
-            <nav class="sidebar-nav">
-                <div class="nav-group">
-                    <label>View</label>
-                    <button class="nav-item active" data-filter="in_shop">
-                        <span class="nav-icon" style="color: var(--accent-red)">●</span>In Shop Today
-                        <span class="nav-count" id="count-in-shop">0</span>
-                    </button>
-                    <button class="nav-item" data-filter="owned">
-                        <span class="nav-icon" style="color: var(--accent-green)">●</span>In Your Bag
-                        <span class="nav-count" id="count-owned">0</span>
-                    </button>
-                </div>
-
-                <div class="nav-group">
-                    <label>Category</label>
-                    <button class="nav-item active" data-category="all">Any</button>
-                    <button class="nav-item" data-category="tm">TMs</button>
-                    <button class="nav-item" data-category="heal">Heal Items</button>
-                    <button class="nav-item" data-category="pokeball">Poké Balls</button>
-                    <button class="nav-item" data-category="evolution">Evolution</button>
-                    <button class="nav-item" data-category="fossil">Fossils</button>
-                    <button class="nav-item" data-category="ev">EV Training</button>
-                </div>
-
-                <div class="nav-group">
-                    <label>Actions</label>
-                    <button id="reroll-btn" class="nav-item nav-action" title="Reroll today's stock">
-                        <svg class="icon-reroll" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M21 12a9 9 0 1 1-3-6.7"/>
-                            <path d="M21 3v5h-5"/>
-                        </svg>
-                        <span style="flex: 1">Reroll Stock</span>
-                        <span id="reroll-cost-label" class="reroll-cost-pill">100¥</span>
-                    </button>
-                </div>
-            </nav>
-
-            <div class="sidebar-footer">
-                <div class="shop-currency-card">
-                    <div class="currency-label-row">
-                        <span class="shop-currency-label">Wallet</span>
-                        <span class="currency-icon">💰</span>
-                    </div>
-                    <div id="currency-value" class="shop-currency-value">0¥</div>
-                    <div class="currency-sub">Trainer Funds</div>
-                </div>
+            <nav id="categories" class="sidebar-nav" aria-label="Shop, bag and their categories"></nav>
+            <div class="sidebar-actions">
+                <p class="wallet"><span>Wallet</span> <output id="currency-value">0¥</output></p>
+                <button id="reroll-btn" class="px-button with-figure" disabled><span>Reroll stock</span> <span id="reroll-cost"></span></button>
             </div>
         </aside>
 
-        <!-- Main Content -->
         <main class="main-content">
             <header class="top-bar">
-                <div class="search-container">
-                    <div class="search-input-wrapper">
-                        <input type="text" id="shop-search" placeholder="Search items, TMs, moves... (Press /)">
-                        <button id="clear-search" class="clear-btn hidden" title="Clear search">×</button>
-                    </div>
-                </div>
-
-                <div class="top-actions">
-                    <div class="shop-stat-chip">
-                        <span class="shop-stat-chip-label">Shop</span>
-                        <span id="stat-shop" class="shop-stat-chip-value">0</span>
-                    </div>
-                    <div class="shop-stat-chip">
-                        <span class="shop-stat-chip-label">Owned</span>
-                        <span id="stat-owned" class="shop-stat-chip-value">0</span>
-                    </div>
+                <h2 id="category-title" class="page-title"></h2>
+                <select id="category-select" class="page-select" aria-label="Shop or bag, and category"></select>
+                <div class="search-container px-field">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                    </svg>
+                    <input id="shop-search" type="text" placeholder="Search items" aria-label="Search items and TMs" aria-keyshortcuts="/" autocomplete="off">
+                    <kbd class="px-field" aria-hidden="true">/</kbd>
+                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
                 </div>
             </header>
-
-            <div class="content-scroll" style="padding: 20px 24px;">
-                <div id="items-grid" class="pokemon-grid shop-grid">
-                    <!-- Skeleton placeholders — cleared by render() on
-                         first push from Python. -->
-                    <div class="skeleton skeleton-card"></div>
-                    <div class="skeleton skeleton-card"></div>
-                    <div class="skeleton skeleton-card"></div>
-                    <div class="skeleton skeleton-card"></div>
-                    <div class="skeleton skeleton-card"></div>
-                    <div class="skeleton skeleton-card"></div>
+            <div class="content-scroll">
+                <div id="items-grid" class="page-content">
+                    <section>
+                        <h3 class="px-heading">Items</h3>
+                        <div class="item-tiles"></div>
+                    </section>
+                    <section>
+                        <h3 class="px-heading">TMs</h3>
+                        <div class="item-tiles"></div>
+                    </section>
+                    <p id="empty-state" class="hidden" role="status"></p>
                 </div>
-                <div id="empty-state" class="shop-empty hidden">No items match your filters.</div>
             </div>
         </main>
 
-        <!-- Detail Panel -->
-        <section class="detail-panel" id="detail-panel">
-            <button id="close-detail" class="close-btn detail-close-global hidden" title="Close panel">✕</button>
-
-            <div id="detail-placeholder" class="detail-placeholder">
-                <div class="placeholder-icon"></div>
-                <h3>Item Inspector</h3>
-                <p>Pick a card to see its effect, price, and what you can do with it.</p>
+        <!-- The selected item and what you can do with it -->
+        <aside id="item-panel" class="page-panel" aria-label="Selected item">
+            <div id="item-text" role="status" aria-atomic="true">
+                <img id="det-sprite" alt="">
+                <h3 id="det-name"></h3>
+                <p id="det-kind"></p>
+                <p id="det-description"></p>
             </div>
-
-            <div id="detail-content" class="detail-content hidden">
-                <div class="detail-body">
-                    <div class="detail-hero-scroll">
-                        <div id="det-glow" class="detail-glow"></div>
-                        <span id="det-id" class="det-id-badge">ITEM</span>
-                        <h2 id="det-name" class="det-name-main">Item Name</h2>
-
-                        <div class="det-status-row" id="det-status-row"></div>
-
-                        <div class="detail-sprite">
-                            <img id="det-sprite" src="" alt="">
-                        </div>
-                    </div>
-
-                    <div class="det-section">
-                        <div class="det-section-label">Effect</div>
-                        <p id="det-description" class="dex-entry-text"></p>
-                    </div>
-
-                    <div id="det-move-section" class="det-section hidden">
-                        <div class="det-section-label">Move Profile</div>
-                        <div id="det-move-stats" class="stats-grid"></div>
-                    </div>
-
-                    <div id="det-equipped-section" class="det-section hidden">
-                        <div class="det-section-label">Equipped By</div>
-                        <div id="det-equipped-list" class="equipped-list"></div>
-                    </div>
-
-                    <div class="det-section">
-                        <div class="det-section-label">Actions</div>
-                        <div id="det-actions" class="actions-grid"></div>
-                        <div id="det-hint" class="affordability-hint"></div>
-                    </div>
+            <dl id="det-stats"></dl>
+            <div id="det-actions">
+                <div id="buy-box">
+                    <button id="buy-btn" class="px-button with-figure"><span></span> <span></span></button>
+                    <p id="det-balance"></p>
                 </div>
+                <button id="use-btn" class="px-button with-figure"><span></span> <span></span></button>
+                <button id="take-btn" class="px-button with-figure"><span>Take back</span> <span></span></button>
+                <p id="det-note"></p>
             </div>
-        </section>
+        </aside>
     </div>
 
-    <div id="toast" class="shop-toast"></div>
+    <div id="toast" class="shop-toast px-notch" role="status"></div>
 
-    <!-- Confirmation modal -->
-    <div id="confirm-modal" class="confirm-modal hidden" role="dialog" aria-modal="true">
-        <div class="confirm-backdrop"></div>
-        <div class="confirm-card">
-            <div class="confirm-icon">
-                <svg class="icon-reroll" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 12a9 9 0 1 1-3-6.7"/>
-                    <path d="M21 3v5h-5"/>
-                </svg>
-            </div>
-            <h3 id="confirm-title" class="confirm-title">Reroll Stock?</h3>
-            <div id="confirm-balance" class="confirm-summary">
-                <span id="confirm-cost" class="confirm-cost">100¥</span>
-                <span class="confirm-summary-arrow">→</span>
-                <span id="confirm-balance-value" class="confirm-balance-value">0¥</span>
-                <span class="confirm-summary-suffix">left</span>
-            </div>
-            <label class="confirm-skip">
-                <input id="confirm-skip" type="checkbox">
-                <span>Don't ask again today</span>
-            </label>
-            <div class="confirm-actions">
-                <button id="confirm-cancel" class="confirm-btn cancel">Cancel</button>
-                <button id="confirm-ok" class="confirm-btn primary">Confirm Reroll</button>
+    <dialog id="confirm-modal" class="pop-up" aria-labelledby="confirm-title">
+        <div class="px-box">
+            <h3 id="confirm-title">Reroll today's stock?</h3>
+            <p>The shop gets new items and TMs.</p>
+            <p>You will have <b id="confirm-balance"></b> left.</p>
+            <button id="confirm-skip" class="px-tile px-switch" aria-pressed="false">Don't ask again today</button>
+            <div class="button-row">
+                <button id="confirm-cancel" class="px-button">Cancel</button>
+                <button id="confirm-ok" class="px-button primary with-figure"><span>Reroll</span> <span id="confirm-cost"></span></button>
             </div>
         </div>
-    </div>
+    </dialog>
 
-    <!-- Pokémon picker modal (evolution items + held items) — reuses the
-         Ankidex card styling for a richer, faster grid. Choices are
-         pre-loaded with inventory data so opening is synchronous. -->
-    <div id="picker-modal" class="picker-modal hidden" role="dialog" aria-modal="true">
-        <div class="picker-backdrop"></div>
-        <div class="picker-card">
-            <div class="picker-header">
-                <div class="picker-header-text">
-                    <h3 id="picker-title" class="picker-title">Choose a Pokémon</h3>
-                    <p id="picker-subtitle" class="picker-subtitle">Item</p>
-                </div>
-                <button id="picker-close" class="picker-close" type="button" aria-label="Close">✕</button>
+    <!-- Chooses who evolves, who holds an item or who gives it back -->
+    <dialog id="picker-modal" class="pop-up" aria-labelledby="picker-title">
+        <div class="px-box">
+            <h3 id="picker-title"></h3>
+            <p id="picker-subtitle"></p>
+            <input id="picker-search" class="px-field" type="text" placeholder="Search by name, level or held item" aria-label="Search your Pokémon" autocomplete="off">
+            <div class="picker-list">
+                <div id="picker-grid" class="item-tiles"></div>
+                <p id="picker-empty" class="hidden" role="status"></p>
             </div>
-            <div class="picker-toolbar">
-                <input id="picker-search" class="picker-search" type="text" placeholder="Filter by name, level, type…">
-                <span id="picker-count" class="picker-count">0</span>
-            </div>
-            <div id="picker-grid" class="picker-grid"></div>
-            <div id="picker-empty" class="picker-empty hidden">No Pokémon match that search.</div>
-            <div class="picker-actions">
-                <button id="picker-cancel" class="confirm-btn cancel">Cancel</button>
+            <div class="button-row">
+                <span id="picker-count" role="status"></span>
+                <button id="picker-close" class="px-button">Cancel</button>
             </div>
         </div>
-    </div>
+    </dialog>
 
-    <script src="nav-switcher.js?v=20260633"></script>
-    <script src="shop.js?v=20260633"></script>
+    <script src="../web/pixel-menu.js?v=20261223"></script>
+    <script src="nav-switcher.js?v=20261223.7"></script>
+    <script src="shop.js?v=20261223"></script>
 </body>
 </html>

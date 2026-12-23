@@ -113,6 +113,7 @@ jobs:
           QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox --disable-gpu --disable-dev-shm-usage
         run: |
           xvfb-run -a python3 -m harness.checks.probe_real_webengine
+          xvfb-run -a python3 -m harness.checks.probe_real_items_screen
           xvfb-run -a python3 -m harness.checks.probe_real_item_evolutions
           xvfb-run -a python3 -m harness.checks.probe_real_item_picker_names
           xvfb-run -a python3 -m harness.checks.probe_real_item_sprites
@@ -123,3 +124,4 @@ jobs:
           xvfb-run -a python3 -m harness.checks.probe_real_mobile_replay
           xvfb-run -a python3 -m harness.checks.probe_real_web_theme
           xvfb-run -a python3 -m harness.checks.probe_real_profile
+          xvfb-run -a python3 -m harness.checks.probe_real_menu_selector

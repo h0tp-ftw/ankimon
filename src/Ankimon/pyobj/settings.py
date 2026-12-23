@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
     "controls.allow_to_choose_moves": False,
     "gui.animate_time": True,
+    "gui.ankidex_type_colors": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
     "gui.show_sprites_across_ankimon": True,

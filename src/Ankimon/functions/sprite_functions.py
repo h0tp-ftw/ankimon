@@ -1,11 +1,28 @@
+from __future__ import annotations
+
 import os
 from collections import OrderedDict
 from threading import Lock
 
 from ..services import services
 from ..resources import pkmnimgfolder
+from .encryption_constant import encryption_constant
+from .spinda import (
+    SPINDA_ID,
+    SPOT_MAP_PATH,
+    is_painted,
+    write_spotted_sprite,
+)
 
 SUBSTITUTE_PATH = f"{pkmnimgfolder}/front_default/substitute.png"
+
+# Animations the sprite pack does not name after our ids. 925.gif is the Family of
+# Three, but 925 is our Family of Four. ankidex.js and team.js have this list too.
+_GIF_NAMES = {
+    925: "925-four",
+    10257: "925",
+    10255: "982-threesegment",
+}
 
 # Cache both hits and misses so fallback variants do not hit the disk on every
 # repaint. Bound it because unknown IDs can arrive throughout a long Anki session.
@@ -59,6 +76,8 @@ def _path_format(back: bool, id: int, gif: bool, shiny: bool, female: bool):
     side = "back" if back else "front"
     base_path = f"{side}_default_gif" if gif else f"{side}_default"
     sprite_type = "gif" if gif else "png"
+    if gif:
+        id = _GIF_NAMES.get(id, id)
 
     if shiny and female:
         return f"{pkmnimgfolder}/{base_path}/shiny/female/{id}.{sprite_type}"
@@ -140,6 +159,64 @@ def _try_back(back: bool, id: int, gif: bool, shiny: bool, female: bool):
             return path
 
 
+def remember_painted(target, path):
+    """Cache what to show for a painted sprite: itself, or a plain fallback."""
+    with _PATH_VALIDITY_CACHE_LOCK:
+        _PATH_VALIDITY_CACHE[target] = path
+
+
+def forget_painted(target):
+    """Paint this sprite again when it is next needed, as its file is gone."""
+    with _PATH_VALIDITY_CACHE_LOCK:
+        _PATH_VALIDITY_CACHE.pop(target, None)
+
+
+def _spotted_spinda_path(path, individual, wait=False):
+    """The sprite with this individual's spots in place of the plain ``path``.
+
+    Returns ``path`` itself for anything but Spinda's front sprites, and when
+    the spots cannot be painted (no Qt, read-only folder). An animation takes
+    too long to paint here, so ``path`` also stands in until that is done,
+    unless the caller asks to ``wait``.
+    """
+    for kind, folder in (("png", "front_default"), ("gif", "front_default_gif")):
+        plain = f"{pkmnimgfolder}/{folder}/{SPINDA_ID}.{kind}"
+        shiny = path == f"{pkmnimgfolder}/{folder}/shiny/{SPINDA_ID}.{kind}"
+        if shiny or path == plain:
+            break
+    else:
+        return path
+    constant = encryption_constant(individual)
+    if constant is None:
+        return path
+
+    folder = path.rpartition("/")[0]
+    target = f"{folder}/spinda/{constant:08x}.{kind}"
+    with _PATH_VALIDITY_CACHE_LOCK:
+        cached_path = _PATH_VALIDITY_CACHE.get(target)
+    # A painted file can be deleted at any time; the plain ``path`` was just found.
+    if cached_path and (cached_path == path or os.path.exists(cached_path)):
+        return cached_path
+    forget_painted(target)
+    if kind == "gif":
+        if is_painted(target, path, SPOT_MAP_PATH):
+            remember_painted(target, target)
+            return target
+        from .spinda_sprites import request_gif
+
+        request_gif(path, target, constant, shiny, wait)
+        # Painted by now on a worker thread, or with ``wait``.
+        with _PATH_VALIDITY_CACHE_LOCK:
+            return _PATH_VALIDITY_CACHE.get(target) or path
+    if write_spotted_sprite(path, target, constant, shiny):
+        remember_painted(target, target)
+        return target
+    services.logger.log("warning", f"Could not paint Spinda's spots: {target}")
+    # Do not try again on every repaint.
+    remember_painted(target, path)
+    return path
+
+
 def get_sprite_path(
     side: str,
     sprite_type: str,
@@ -147,6 +224,28 @@ def get_sprite_path(
     shiny: bool,
     gender: str,
     pokemon_name: str = None,
+    individual=None,
+    wait: bool = False,
+):
+    """Return the path to the sprite of the Pokémon with robust fallbacks.
+
+    Pass the Pokémon (object or record) as ``individual`` whenever the sprite
+    stands for one rather than for its species: its IVs, gender and nature
+    decide where a Spinda's spots go. Pass ``wait`` in a view that
+    is not drawn again once a Spinda's animation is painted; it takes about a
+    tenth of a second, once. See ``_resolve_sprite_path`` for the rest.
+    """
+    path = _resolve_sprite_path(side, sprite_type, id, shiny, gender, pokemon_name)
+    return path if individual is None else _spotted_spinda_path(path, individual, wait)
+
+
+def _resolve_sprite_path(
+    side: str,
+    sprite_type: str,
+    id: int,
+    shiny: bool,
+    gender: str,
+    pokemon_name: str | None = None,
 ):
     """Return the path to the sprite of the Pokémon with robust fallbacks.
 
@@ -253,6 +352,8 @@ def get_relative_sprite_path(
     gender: str = "N",
     pokemon_name: str = None,
     sprite_type: str = "png",
+    individual=None,
+    wait: bool = False,
 ) -> str:
     """Return a sprite path relative to the web root (../user_files/sprites/...)."""
     try:
@@ -264,6 +365,8 @@ def get_relative_sprite_path(
                 bool(shiny),
                 gender,
                 pokemon_name,
+                individual,
+                wait,
             )
         )
         norm = abs_path.replace("\\", "/")

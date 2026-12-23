@@ -21,12 +21,13 @@
         close();
         select = dropdown;
         menu = document.createElement('div');
-        menu.className = 'px-box px-menu';
+        menu.className = 'px-box px-menu over';
         menu.setAttribute('role', 'listbox');
         menu.setAttribute('aria-label', select.getAttribute('aria-label') || select.labels?.[0]?.textContent.trim() || '');
         for (const option of select.options) {
             if (option.closest('[hidden]')) continue;
-            const choice = document.createElement('div');
+            const choice = document.createElement('button');
+            choice.type = 'button';
             choice.setAttribute('role', 'option');
             choice.setAttribute('aria-selected', String(option.selected));
             if (option.matches(':disabled')) choice.setAttribute('aria-disabled', 'true');

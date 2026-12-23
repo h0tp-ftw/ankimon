@@ -33,6 +33,7 @@
     "controls.allow_to_choose_moves": "Allow Choosing Moves",
     
     "gui.animate_time": "Animate Time",
+    "gui.ankidex_type_colors": "Color Map Links by Type",
     "gui.gif_in_collection": "Show GIFs Across Ankimon",
     "gui.show_sprites_across_ankimon": "Show Sprites Across Ankimon",
     "gui.web_theme": "Color Theme",

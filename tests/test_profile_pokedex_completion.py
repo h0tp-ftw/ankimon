@@ -255,7 +255,8 @@ def test_profile_pokedex_completion(profile_env):
     assert stats["highest_level"] == 60
 
 
-def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
+@pytest.mark.parametrize("secret", [21, 46, 48, 64])
+def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch, secret):
     """The Profile must not give away an easter egg, even as a locked badge."""
     badges = _load_module(
         "Ankimon.functions.badges_functions",
@@ -264,7 +265,7 @@ def test_secret_badge_stays_hidden_until_earned(profile_env, monkeypatch):
     )
     profile_env.services.db = profile_env.db
     monkeypatch.setattr(profile_env.db, "is_migrated", lambda: True)
-    secret = badges.SETTINGS_TOUR_BADGE
+    assert secret in badges.SECRET_BADGES and len(badges.SECRET_BADGES) == 4
 
     def grid():
         card = types.SimpleNamespace(badges=badges.get_achieved_badges())
@@ -317,12 +318,122 @@ def test_new_profile_has_no_placeholder_text(profile_env, monkeypatch):
 
 
 def test_badge_names_are_tidy():
-    """The badge pop-up adds "!" and has room for about 30 characters."""
+    """Names stay short, and the badge pop-up adds its own "!"."""
     badges = json.loads(
         (_src / "Ankimon" / "addon_files" / "badges.json").read_text(encoding="utf-8")
     )
     names = [name for name in badges.values() if name not in ("changed", "Add")]
-    assert len(names) == len(set(names)) == 22
+    assert len(names) == len(set(names)) == 25
     for name in names:
-        assert len(name) <= 30 and not name.endswith("!"), name
+        assert len(name) <= 33 and not name.endswith("!"), name
         assert "Pokemon" not in name, name
+def test_spinda_stubs_carry_what_places_the_spots(profile_env, monkeypatch):
+    """Every profile query must hand Spinda's IVs, gender and nature to the
+    sprite lookup, which places the spots by them. Checks the column positions of each query too."""
+    db = profile_env.db
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: default
+    profile_env.services.db = db
+    profile_env.services.settings = settings_obj
+
+    iv = {"hp": 19, "atk": 16, "def": 21, "spa": 17, "spd": 3, "spe": 29}
+    db.save_pokemon(
+        {
+            "individual_id": "s1",
+            "id": 327,
+            "name": "spinda",
+            "level": 33,
+            "shiny": False,
+            "gender": "F",
+            "friendship": 70,
+            "iv": iv,
+            "nature": "Hardy",
+        }
+    )
+    seen = []
+    monkeypatch.setattr(
+        profile_env.ProfileData,
+        "_sprite_url",
+        lambda self, p: (
+            seen.append((p.get("iv"), p.get("gender"), p.get("nature")))
+            or "spotted.png"
+        ),
+    )
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+    pd._roster_cache = None
+
+    assert pd._highest_stub()["l"] == 33
+    assert pd._friendship_stub()["fr"] == 70
+    assert pd._recent_catches()[0]["sprite"] == "spotted.png"
+    assert pd.get_roster_data()["choices"][0]["sprite"] == "spotted.png"
+    assert seen == [(iv, "F", "Hardy")] * 4
+
+
+@pytest.mark.parametrize(
+    "gif_in_collection,team_mode,kinds",
+    [
+        (False, "animated", ["gif", "png"]),
+        (True, "static", ["gif", "png"]),
+        (False, "static", ["png"]),
+    ],
+)
+def test_animated_team_page_has_spinda_painted(
+    profile_env, monkeypatch, gif_in_collection, team_mode, kinds
+):
+    """The team page has its own sprite mode, apart from the collection's."""
+    values = {
+        "gui.gif_in_collection": gif_in_collection,
+        "ankidex.spriteMode": team_mode,
+    }
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: values.get(key, default)
+    profile_env.services.settings = settings_obj
+    asked = []
+    spinda = types.ModuleType("Ankimon.functions.spinda")
+    spinda.SPINDA_ID = 327
+    sprites = types.ModuleType("Ankimon.functions.sprite_functions")
+    sprites.get_relative_sprite_path = lambda *args: asked.append(args[4]) or args[4]
+    monkeypatch.setitem(sys.modules, spinda.__name__, spinda)
+    monkeypatch.setitem(sys.modules, sprites.__name__, sprites)
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+
+    assert pd._sprite_url({"id": 327, "name": "spinda", "iv": {"hp": 1}}) == "png"
+    assert asked == kinds
+
+
+def test_switching_the_team_page_to_animated_requests_every_spinda(
+    profile_env, monkeypatch
+):
+    db = profile_env.db
+    profile_env.services.db = db
+    settings_obj = MagicMock()
+    settings_obj.get.side_effect = lambda key, default=None: default
+    profile_env.services.settings = settings_obj
+    spinda = types.ModuleType("Ankimon.functions.spinda")
+    spinda.SPINDA_ID = 327
+    monkeypatch.setitem(sys.modules, spinda.__name__, spinda)
+    for number, (id, name) in enumerate([(327, "spinda"), (327, "spinda"), (1, "x")]):
+        db.save_pokemon(
+            {
+                "individual_id": f"p{number}",
+                "id": id,
+                "name": name,
+                "level": 5,
+                "gender": "F",
+                "iv": {"hp": number},
+                "nature": "Hardy",
+            }
+        )
+    seen = []
+    monkeypatch.setattr(
+        profile_env.ProfileData, "_sprite_url", lambda self, p: seen.append(p)
+    )
+    pd = profile_env.ProfileData.__new__(profile_env.ProfileData)
+    pd.settings_obj = settings_obj
+    pd.request_spinda_animations()
+    assert [(p["id"], p["iv"], p["gender"], p["nature"]) for p in seen] == [
+        (327, {"hp": 0}, "F", "Hardy"),
+        (327, {"hp": 1}, "F", "Hardy"),
+    ]

@@ -1264,6 +1264,19 @@ GMAX = [
     10228,  # toxtricitylowkeygmax      (species=849)
 ]
 
+# The Pokemon that each fossil item brings back. They never appear in the wild.
+FOSSILS = {
+    "helix-fossil": 138,
+    "dome-fossil": 140,
+    "old-amber": 142,
+    "root-fossil": 345,
+    "claw-fossil": 347,
+    "skull-fossil": 408,
+    "armor-fossil": 410,
+    "cover-fossil": 564,
+    "plume-fossil": 566,
+}
+
 UNAVAILABLE = [
     # Fossil Pokemon & Evolutions
     138,
@@ -1597,3 +1610,32 @@ PREREQUISITES = {
     913: {912},
     914: {913},  # Quaxly family
 }
+
+# In the games' order: encryption_constant.py depends on it.
+ALL_NATURES = [
+    "Hardy",
+    "Lonely",
+    "Brave",
+    "Adamant",
+    "Naughty",
+    "Bold",
+    "Docile",
+    "Relaxed",
+    "Impish",
+    "Lax",
+    "Timid",
+    "Hasty",
+    "Serious",
+    "Jolly",
+    "Naive",
+    "Modest",
+    "Mild",
+    "Quiet",
+    "Bashful",
+    "Rash",
+    "Calm",
+    "Gentle",
+    "Sassy",
+    "Careful",
+    "Quirky",
+]

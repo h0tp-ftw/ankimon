@@ -9,8 +9,21 @@ from ..services import services
 SETTINGS_TOUR_BADGE = 21
 # Earned by exporting the trainer card.
 SHOW_OFF_BADGE = 32
+# Earned by the rare sightings in the Ankidex.
+VISITOR_BADGE = 46
+HO_OH_BADGE = 48
+DITTO_BADGE = 64
 # Easter eggs. The Profile leaves these out until the player earns them.
-SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE})
+SECRET_BADGES = frozenset(
+    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE}
+)
+# The badges for each sighting in ankidex/sightings.js
+SIGHTING_BADGES = {
+    "mew": (VISITOR_BADGE,),
+    "rapidash": (VISITOR_BADGE,),
+    "hooh": (VISITOR_BADGE, HO_OH_BADGE),
+    "ditto": (DITTO_BADGE,),
+}
 
 
 def get_achieved_badges() -> List[int]:

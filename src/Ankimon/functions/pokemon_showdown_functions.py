@@ -87,7 +87,7 @@ def export_all_pkmn_showdown():
     # Create a main window
     export_window = QDialog()
     set_window_icon(export_window)
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into Teambuilder in PokemonShowdown. \nNote: Fight in the [Gen 7] Anything Goes - Battle Mode"
@@ -192,7 +192,7 @@ def flex_pokemon_collection():
     # Create a main window
     export_window = QDialog()
     set_window_icon(export_window)
-    #export_window.setWindowTitle("Export Pokemon to Pkmn Showdown")
+    export_window.setWindowTitle("Ankimon")
 
     # Information label
     info = "Pokemon Infos have been Copied to your Clipboard! \nNow simply paste this text into https://pokepast.es/.\nAfter pasting the infos in your clipboard and submitting the needed infos on the right,\n you will receive a link to send friends to flex."

@@ -220,8 +220,14 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
         # Initialize branch check tracking silently
         def bg_init():
             try:
-                from .pyobj.update_manager import fetch_branch_sha, save_update_state
+                from .pyobj.update_manager import (
+                    fetch_branch_sha,
+                    forget_source,
+                    save_update_state,
+                )
 
+                # Recorded as the installed commit, so a saved one is too old.
+                forget_source("branch", branch_name)
                 remote_sha = fetch_branch_sha(branch_name)
                 if remote_sha:
                     save_update_state("branch", branch_name, remote_sha)
@@ -267,7 +273,8 @@ def check_branch_update(online_connectivity: bool, ssh: bool):
             remote_sha = fetch_branch_sha(source_name)
             commits = []
             if remote_sha and local_sha != remote_sha:
-                commits = fetch_branch_commits(source_name, local_sha)
+                # By commit: that answer never changes, so it is only asked for once.
+                commits = fetch_branch_commits(remote_sha, local_sha)
             return remote_sha, commits
         except Exception as e:
             return e
@@ -385,7 +392,8 @@ def schedule_branch_update_check(online_connectivity: bool, ssh: bool):
     Boot scheduling goes through the gui_hooks seam (profile-open path)
     rather than running as a module-level side effect at addon import time.
     The branch updater retains its connectivity gate. The sprite updater runs
-    independently because its background request path handles network failures.
+    without it because its background request path handles network failures.
+    Neither runs when "Allow Background Checks" (``ssh``) is off.
     """
 
     def _on_profile_open() -> None:
@@ -404,6 +412,8 @@ def schedule_branch_update_check(online_connectivity: bool, ssh: bool):
                 check_for_update(online_connectivity, ssh)
             except Exception as e:
                 _log_info(f"Failed to start update check: {e}")
+        if not ssh:
+            return
         try:
             from .pyobj.sprite_updater import trigger_sprites_update_check
 

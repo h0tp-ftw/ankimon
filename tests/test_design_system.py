@@ -10,19 +10,38 @@ WEB = ROOT / "src" / "Ankimon"
 CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
-# Every screen on the pixel UI. Add a screen here when it moves over.
+MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
+SHELL_CSS = (WEB / "ankimon_items_web" / "pixel-shell.css").read_text(encoding="utf-8")
+# Page, script and layout of every screen on the pixel UI. Add a screen here when
+# it moves to it.
 SCREENS = {
-    "settings": WEB / "ankimon_items_web",
-    "profile": WEB / "ankimon_profile_web",
+    name: [(WEB / folder / file).read_text(encoding="utf-8") for file in files]
+    for name, folder, *files in (
+        (
+            "settings",
+            "ankimon_items_web",
+            "settings.html",
+            "settings.js",
+            "settings.css",
+        ),
+        ("items", "ankimon_items_web", "shop.html", "shop.js", "items.css"),
+        ("ankidex", "ankidex", "ankidex.html", "ankidex.js", "ankidex.css"),
+        (
+            "profile",
+            "ankimon_profile_web",
+            "profile.html",
+            "profile.js",
+            "profile.css",
+        ),
+        (
+            "backup_manager",
+            "ankimon_manager_web/backup_manager",
+            "backup_manager.html",
+            "backup_manager.js",
+            "backup_manager.css",
+        ),
+    )
 }
-
-
-def _screen(name):
-    """The page, script and layout stylesheet of a screen."""
-    return [
-        (SCREENS[name] / f"{name}.{kind}").read_text(encoding="utf-8")
-        for kind in ("html", "js", "css")
-    ]
 
 
 def _classes(text):
@@ -34,25 +53,31 @@ def test_every_part_is_documented_and_shown():
     assert parts, "pixel-ui.css defines no parts"
     assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
     assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
-    for name in SCREENS:
-        used = set().union(*map(_classes, _screen(name)))
-        assert used <= parts, f"{name} uses a part that pixel-ui.css does not define"
+    for name, files in SCREENS.items():
+        unknown = set().union(*map(_classes, files)) - parts
+        assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
 
 @pytest.mark.parametrize("name", SCREENS)
-def test_screen_uses_the_shared_stylesheets(name):
-    page, _script, layout = _screen(name)
-    own = page.index(f'href="{name}.css')
-    assert page.index("../web/pixel-ui.css") < own
-    assert page.index("nav-switcher.css") < own, "the layout adjusts the shell menu"
+def test_screens_use_the_shared_stylesheet(name):
+    page, _script, layout = SCREENS[name]
+    assert page.index("../web/pixel-ui.css") < page.index(f'href="{name}.css')
     assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
     assert "@font-face" not in layout and "--cursor:" not in layout
+    assert "fonts.googleapis" not in page
+
+
+@pytest.mark.parametrize("name", ["settings", "items"])
+def test_shared_layout_loads_between_the_parts_and_the_page(name):
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', SCREENS[name][0])
+    pixel = sheets.index("../web/pixel-ui.css")
+    assert sheets[pixel + 1 : pixel + 3] == ["pixel-shell.css", f"{name}.css"]
 
 
 @pytest.mark.parametrize("name", SCREENS)
 def test_dropdowns_open_the_pixel_menu(name):
     """Without the script, a dropdown opens the system's own menu."""
-    page, script, _layout = _screen(name)
+    page, script, _layout = SCREENS[name]
     if "<select" in page or "createElement('select')" in script:
         assert "../web/pixel-menu.js" in page
     menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
@@ -61,20 +86,43 @@ def test_dropdowns_open_the_pixel_menu(name):
 
 def test_shell_menu_needs_no_other_stylesheet():
     """Its colors must exist on a screen that loads only the pixel UI."""
-    menu = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
-    missing = set(re.findall(r"var\((--[\w-]+)\)", menu)) - set(
+    missing = set(re.findall(r"var\((--[\w-]+)\)", MENU_CSS)) - set(
         re.findall(r"^\s*(--[\w-]+):", CSS, flags=re.M)
     )
     assert not missing, f"add a fallback in nav-switcher.css: {missing}"
 
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
-    sheets = {"pixel-ui.css": CSS} | {f"{n}.css": _screen(n)[2] for n in SCREENS}
-    for name, text in sheets.items():
+    layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
+    for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
         assert not radii, f"{name} rounds a corner: {radii}"
         remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
         assert not remote, f"{name} loads {remote}"
+
+
+def test_menu_and_dialogue_box_share_one_frame():
+    """The menu's frame only adds a gradient, so both keep one outline and color."""
+    outlines = {
+        name: [
+            (
+                re.search(r"fill='(%23\w{6})'", image)[1],
+                re.findall(r" d='([^']+)'", image),
+            )
+            for image in re.findall(rf"^    {name}: url\((.+)\);$", CSS, re.MULTILINE)
+        ]
+        for name in ("--frame", "--menu-frame")
+    }
+    assert len(outlines["--frame"]) == 2, "one frame for dark and one for light"
+    assert outlines["--frame"] == outlines["--menu-frame"]
+    assert ".px-box.px-box, .px-places::after {" in CSS
+
+
+def test_shared_parts_hold_still_for_players_who_reduce_motion():
+    allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
+    moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)
+    assert "animation:" not in moving and "transition:" not in moving
 
 
 def test_agents_guide_points_to_the_design_system():

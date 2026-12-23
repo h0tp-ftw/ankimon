@@ -1,0 +1,9 @@
+# Title bar of the web shell on KDE. See title_bar.py.
+# The backgrounds must match web_theme.WINDOW_BACKGROUND.
+[WM]
+activeBackground=246,248,250
+activeForeground=31,35,40
+frame=246,248,250
+inactiveBackground=246,248,250
+inactiveForeground=75,83,93
+inactiveFrame=246,248,250

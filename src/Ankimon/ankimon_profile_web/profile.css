@@ -40,7 +40,7 @@ body {
     border-right: 1px solid var(--line-soft, #26303b);
     scrollbar-width: thin;
 }
-.sidebar-header { display: grid; align-items: center; flex: none; min-height: var(--heading-height); }
+.sidebar .sidebar-header { flex: none; padding: 0; }
 
 #trainer { display: flex; flex-direction: column; flex: 1 0 auto; gap: 12px; padding-bottom: 14px; }
 /* The picture gives way when a long name or a short window needs the room. */
@@ -293,8 +293,6 @@ body {
 @media (max-width: 950px) {
     :root { --sidebar-width: 195px; }
     .sidebar { padding: 0 11px; }
-    .sidebar .nav-trigger { padding-inline: 6px; gap: 8px; }
-    .nav-trigger h1 { font-size: 1.13rem; }
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #profile-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
 }
@@ -304,9 +302,6 @@ body {
     :root { --gutter: 18px; --heading-height: 50px; --portrait-height: 130px; }
     .app-container { flex-direction: column; }
     .sidebar { width: auto; padding: 0 var(--gutter); overflow: visible; border: 0; }
-    .sidebar .nav-trigger { padding: 0 14px 0 0; }
-    .nav-trigger .app-logo { width: 23px; height: 23px; }
-    .sidebar .nav-menu { width: min(280px, 85vw); }
     #trainer { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-content: center; gap: 6px 16px; padding-bottom: 8px; }
     .ankimon-sprites-hidden #trainer { grid-template-columns: minmax(0, 1fr); }
     .portrait { grid-row: 1 / 4; height: var(--portrait-height); }
