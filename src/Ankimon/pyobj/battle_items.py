@@ -358,7 +358,7 @@ class BattleItemsDialog(PixelDialog):
             header.addWidget(pixel_label(held, 13, "text-muted"))
         header.addStretch()
         amount = self.tr_text("battle_item_hp", current=hp, maximum=maximum)
-        header.addWidget(pixel_label(amount, 15, "text-bright", bold=True))
+        header.addWidget(pixel_label(amount, 13))
         layout.addLayout(header)
         layout.addWidget(PixelBar(hp, maximum))
 
