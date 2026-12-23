@@ -1,12 +1,13 @@
 // Pre-release: the ground it stands on changes from day to day. So the whole page lies
 // on a checked cloth, and Mr. Rime pulls it out from under everything, exactly as far
-// as the install is. One pixel of both canvases is one pixel of his picture.
+// as the install is. Then he folds it over his arm, and it stays there. One pixel of both canvases is
+// one pixel of his picture.
 (() => {
 	'use strict';
 	const BEAT = 80, CHECK = 12;  // Milliseconds for one drawing; the size of a check
 	const PARTS = `.nav-trigger, .sidebar-nav .px-nav, #section-title, #section-select, #github-link, .px-tab, .pair > .side,
 		#update-dialogue, .group .px-heading, .group .px-row > *`;
-	const READY = { hat: 0, glove: [21, 41], eyes: '', foot: 0, cane: 0, lean: 0, shaking: false, clink: [], flip: true, spread: 0, fold: false, hint: false };
+	const READY = { hat: 0, glove: [21, 41], eyes: '', foot: 0, cane: 0, lean: 0, shaking: false, clink: [], flip: true, spread: 0, sheet: null, fold: false, hint: false };
 	// What is different when nothing moves
 	const REST = { idle: { hint: true, pulled: 0, heap: 0 }, installing: { spread: 1 }, done: { flip: false, heap: 0, fold: true }, failed: { flip: false, heap: 0.5 } };
 	// Without his picture a drawn waiter does the work, with every part in the same place: color, x, y, width, height, opacity.
@@ -140,11 +141,19 @@
 		if (flip) ink.setTransform(-1, 0, 0, 1, 2 * left + 96, 0);
 		for (let y = 0; y < 96; y += 1) ink.drawImage(pen.canvas, 0, y, 96, 1, left + Math.round(lean * Math.max(0, 74 - y) / 32) * (flip ? -1 : 1), top + y, 96, 1);
 		ink.resetTransform();
+		// In front of him, by its two upper corners
+		if (act.sheet) {
+			const [width, height] = act.sheet;
+			weave(ink, left + 48 - (width >> 1), top + 42, width, height, (x, y) => {
+				const deep = Math.min(x, y, width - 1 - x, height - 1 - y);
+				return !deep ? edge : deep < 3 ? hem : deep === 4 && (x + y) % 4 < 2 ? seam : check(x * 1.6, y * 1.6, Math.sin(x * 0.5 + y * 0.08));
+			});
+		}
 		// Folded over his arm, as a waiter has it: two layers, each with a corner down
-		if (act.fold) weave(ink, left + (flip ? 25 : 58), top + 41, 13, 20, (x, y) => {
-			const end = (x < 7 ? 14 : 18) - (x % 7 >> 1) - y;
-			if (end < 0 || (!y && x % 12 === 0)) return 0;
-			return !end || x === 7 || x % 12 === 0 ? edge : end < 3 ? hem : end === 4 && x % 2 ? seam : check(x * 2.4, y * 2.4, y < 2 ? 1 : x % 7 === 1 ? -1 : 0);
+		if (act.fold) weave(ink, left + (flip ? 23 : 56), top + 41, 17, 28, (x, y) => {
+			const end = (x < 9 ? 19 : 25) - (x % 9 >> 1) - y;
+			if (end < 0 || (!y && x % 16 === 0)) return 0;
+			return !end || x === 9 || x % 16 === 0 ? edge : end < 3 ? hem : end === 4 && x % 2 ? seam : check(x * 2, y * 2, y < 2 ? 1 : x % 9 === 1 ? -1 : 0);
 		});
 		if (heap) weave(ink, home[0] + 6, h - 48, 84, 48, (x, y) => {
 			const deep = (4 + 30 * heap) * (1 - (Math.abs(x - 42) / (24 + 16 * heap)) ** 2.6) * (1 + 0.13 * Math.sin(x * 0.42 + heap * 9)) - (48 - y);
@@ -198,11 +207,15 @@
 		for (let n = steps - 1; n >= 0; n -= 1) yield* show({ x: x - dx * n, y: y - dy * n - (n % 2 ? 3 : 0), foot: n && n % 2 + 1, lean: n % 2 ? 2 : 0 });
 	}
 
+	const tip = (hat) => ({ hat, glove: [27, 22 - hat] });  // His hat
+
 	function* bow() {
 		yield* show({ lean: -9, eyes: 'shut' }, {}, {}, { pulled: 1.1, heap: 0.7, lean: -4, eyes: '' }, { pulled: 1.2, heap: 0.35, lean: 4 }, { pulled: 1.3, heap: 0.1, lean: 7 });
+		Object.assign(act, READY, { heap: 0 });
+		for (const sheet of [[50, 34], [50, 17], [25, 17]]) { act.sheet = sheet; yield 2; }
 		Object.assign(act, READY, REST.done, { flip: true });
-		yield 5;  // Nothing has moved.
-		yield* show(...[2, 6, 10, 10, 10].map((hat) => ({ hat, glove: [27, 22 - hat] })));
+		yield 3;  // Nothing has moved.
+		yield* show(...[2, 6, 10, 10, 10].map(tip));
 		// The last letter of the title falls over with a tiny clink.
 		const title = stage.title = [...document.querySelectorAll('#section-title, .nav-trigger h1')].filter((one) => one.getClientRects().length).pop();
 		const letter = Object.assign(document.createElement('span'), { className: 'cloth-letter', textContent: title.textContent.slice(-1) });
@@ -221,6 +234,11 @@
 		tidy();
 		act.glove = READY.glove;
 		yield* tiptoe(...stage.home, 7);
+		yield 3;
+		// Where was he? This time nothing falls over.
+		yield* show(...[2, 6, 10].map(tip), { lean: 3, eyes: 'shut' });
+		yield 4;
+		yield* show({ lean: 0, eyes: '' }, ...[6, 2].map(tip), { hat: 0, glove: READY.glove });
 	}
 
 	function* snag() {
@@ -290,6 +308,7 @@
 	}
 
 	const resized = new ResizeObserver(() => { if (`${root.clientWidth} ${root.clientHeight}` !== stage.size) rest(); });
+	const changed = new MutationObserver(() => { if (!timer) rest(); });  // The theme, or sprites that are hidden
 	// The result opens a pop-up over the page. He waits behind it, with the last corner in his hand.
 	const look = () => {
 		if (!modal.classList.contains('hidden') || !['done', 'failed'].includes(before)) return;
@@ -300,10 +319,11 @@
 
 	window.updateAnimations['pre-release-tablecloth'] = ({ view, phase, percent }) => {
 		const last = before;
-		before = view === 'pre-release' && REST[phase] ? phase : '';
+		before = view === 'pre-release' && REST[phase] && (last || ['idle', 'installing'].includes(phase)) ? phase : '';
 		if (!before && last) {
 			stop();
 			resized.disconnect();
+			changed.disconnect();
 			back.remove();
 			front.remove();
 		}
@@ -312,6 +332,8 @@
 		if (!last) {
 			root.append(back, front);
 			resized.observe(root);
+			changed.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+			changed.observe(document.body, { attributeFilter: ['class'] });
 		}
 		if (still.matches || !last || phase === 'idle') return rest();
 		if (phase === last) {

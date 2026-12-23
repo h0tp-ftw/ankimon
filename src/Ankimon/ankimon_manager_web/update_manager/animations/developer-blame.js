@@ -1,18 +1,21 @@
 /* Developer: who wrote this? Five of the shiftiest Pokémon line up against a height
-   chart, and each fifth of the install clears one of them, until a single one is left. */
+   chart, and each fifth of the install clears one of them, until a single one is left.
+   In the end they are tired of standing, so they sit down there and the light goes low. */
 (() => {
 	'use strict';
 
 	// The sprites have no poses, so each one points with a piece of its own picture:
 	// x, y, width and height of the piece, how to turn it, from which column it grows and how
 	// far, and where the shoulder is. `eyes` are for the dark. `leave` is how it walks off:
-	// time, steps, hops, and the stops along the way.
+	// time, steps, hops, and the stops along the way. `sit` folds the legs up: from which row and
+	// how many. `head` can nod: where it ends, and from which row and column on it is the body.
+	// `lid` is where to find the colors of a closed eye.
 	const SUSPECTS = [
-		{ number: 570, eyes: [[10, 31, 5, 7], [25, 31, 6, 7]], arm: [17, 45, 8, 18], turn: 'leg', grow: [7, 8], joint: [17, 42], leave: [1100, 22, 6, [0, 0], [1, 0]] },
-		{ number: 827, eyes: [[5, 36, 6, 4], [18, 36, 8, 4]], arm: [11, 52, 8, 20], turn: 'leg', grow: [7, 8], joint: [15, 45], leave: [1900, 6, 0, [0, 0], [0.1, 0], [0.1, 0], [0.45, 0], [0.45, 0], [1, 0]] },
-		{ number: 859, eyes: [[17, 18, 6, 11], [33, 20, 10, 10]], arm: [0, 34, 24, 8], grow: [6, 16], joint: [23, 34] },
-		{ number: 678, eyes: [[12, 28, 5, 6], [26, 28, 7, 6]], arm: [5, 42, 12, 8], grow: [4, 14], joint: [16, 42], leave: [1400, 24, 0, [0, -6], [0.5, -14], [1, -6]] },
-		{ number: 198, eyes: [[9, 23, 5, 4], [18, 23, 6, 6]], arm: [33, 27, 24, 24], turn: 'wing', grow: [2, 4], joint: [17, 30], leave: [1000, 8, 6, [0, 0], [0.1, -8], [1, -60]] },
+		{ number: 570, eyes: [[10, 31, 5, 7], [25, 31, 6, 7]], arm: [17, 45, 8, 18], turn: 'leg', grow: [7, 8], joint: [17, 42], sit: [51, 8], head: [45, 45, 47], lid: [[19, 34], [10, 40]], leave: [1100, 22, 6, [0, 0], [1, 0]] },
+		{ number: 827, eyes: [[5, 36, 6, 4], [18, 36, 8, 4]], arm: [11, 52, 8, 20], turn: 'leg', grow: [7, 8], joint: [15, 45], sit: [49, 7], head: [45, 36, 30], lid: [[22, 35], [15, 28]], leave: [1900, 6, 0, [0, 0], [0.1, 0], [0.1, 0], [0.45, 0], [0.45, 0], [1, 0]] },
+		{ number: 859, eyes: [[17, 18, 6, 11], [33, 20, 10, 10]], arm: [0, 34, 24, 8], grow: [6, 16], joint: [23, 34], sit: [45, 11], head: [34, 34, 67], lid: [[30, 20], [30, 8]] },
+		{ number: 678, eyes: [[12, 28, 5, 6], [26, 28, 7, 6]], arm: [5, 42, 12, 8], grow: [4, 14], joint: [16, 42], sit: [56, 12], head: [37, 24, 33], lid: [[20, 33], [30, 45]], leave: [1400, 24, 0, [0, -6], [0.5, -14], [1, -6]] },
+		{ number: 198, eyes: [[9, 23, 5, 4], [18, 23, 6, 6]], arm: [33, 27, 24, 24], turn: 'wing', grow: [2, 4], joint: [17, 30], sit: [57, 5], head: [37, 27, 34], lid: [[12, 16], [25, 45]], leave: [1000, 8, 6, [0, 0], [0.1, -8], [1, -60]] },
 	];
 	const LAST = SUSPECTS[2];          // Impidimp is never cleared.
 	const ORDER = [4, 0, 3, 1].map((who) => SUSPECTS[who]);
@@ -38,14 +41,15 @@
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const [popup, box, content] = ['#update-modal', '#update-dialogue', '.content-scroll'].map((selector) => document.querySelector(selector));
 	const timers = [];
-	let [state, scene, pictures, ending] = [null, null, null, null];
+	let [state, scene, pictures, ending, rested] = [null, null, null, null, ''];
 	const part = (selector) => scene.querySelector(selector);
 	const later = (ms, then) => timers.push(setTimeout(then, ms));
 	const move = (element, frames, options) => still.matches || element.animate(frames, { fill: 'backwards', ...options });
 	const hop = ({ body }, times, delay = 0) => move(body, [{ translate: '0 0' }, { translate: '0 -8px' }], { duration: 80, delay, iterations: times * 2, direction: 'alternate', easing: 'steps(2)' });
 
 	// Draws the body row by row and the arm column by column, so that both bend without breaking a pixel.
-	function pose({ element, body, image, eyes, arm: [x, y, w, h], turn, grow: [from, most], joint }, { lean = 0, reach = -1, dark = false } = {}) {
+	function pose(suspect, { lean = 0, reach = -1, dark = false, low = 0, nod = 0, sleepy = 0 } = {}) {
+		const { element, body, image, eyes, arm: [x, y, w, h], turn, grow: [from, most], joint, sit: [knee, legs], head: [neck, side, edge] } = suspect;
 		const { naturalWidth: width, naturalHeight: height } = image;
 		const paper = (canvas, wide, high) => Object.assign(canvas, { width: wide, height: high }).getContext('2d');
 		const page = paper(body.querySelector('canvas'), ROOM + width, height);
@@ -57,7 +61,10 @@
 			return;
 		}
 		const shift = (row) => Math.round(lean * (1 - row / height));
-		for (let row = 0; row < height; row += 1) page.drawImage(image, 0, row, width, 1, ROOM - shift(row), row, width, 1);
+		const strip = (row, left, right, down = 0) => page.drawImage(image, left, row, right - left, 1, ROOM + left - shift(row), row + down, right - left, 1);
+		for (let row = side; row < height; row += 1) if (row < knee || row >= knee + low) strip(row, row < neck ? edge : 0, width, row < knee ? low : 0);
+		for (let row = 0; row < neck; row += 1) strip(row, 0, row < side ? width : edge, low + nod);
+		if (sleepy) shut(page, suspect, ROOM - shift(eyes[0][1]), low + nod, sleepy);
 		if (reach < 0) return;
 		const [long, thick] = turn === 'leg' ? [h, w] : [w, h];
 		const limb = document.createElement('canvas');
@@ -71,13 +78,24 @@
 		}
 	}
 
+	// Lids in a color of the sprite, down to where it is dreaming
+	function shut(page, { image, eyes, lid: [skin, lash] }, left, top, share) {
+		const dye = ([fromX, fromY], ...where) => page.drawImage(image, fromX, fromY, 1, 1, ...where);
+		page.imageSmoothingEnabled = false;
+		eyes.forEach(([x, y, w, h]) => {
+			const deep = Math.ceil((h + 1) * share);
+			dye(skin, left + x, top + y, w, deep);
+			dye(lash, left + x, top + y + deep - 1 - (share === 1 ? 2 : 0), w, 1);
+		});
+	}
+
 	function peek(there) {
 		if (!scene) {
 			scene = Object.assign(document.createElement('div'), { className: 'lineup', ariaHidden: 'true', innerHTML: '<i class="lineup-peek"><canvas height="50"></canvas></i>' });
 			content.before(scene);
 			part('canvas').getContext('2d').drawImage(SUSPECTS[1].image, 0, 0);
-			// Once the panels have scrolled away there is no edge to look over.
-			(content.onscroll = () => { scene.firstChild.hidden = content.scrollTop > 0; })();
+			// Once the panels have scrolled away there is no edge to look over, only one to sleep on.
+			(content.onscroll = () => { scene.classList.toggle('scrolled', content.scrollTop > 0); })();
 		}
 		scene.dataset.act = there ? 'peek' : '';
 	}
@@ -144,7 +162,7 @@
 	// They all know who it was.
 	function accuse() {
 		scene.dataset.act = 'accuse';
-		[[-5, -1], [3, 0], [14, 1.2], [10, 1]].slice(still.matches ? 3 : 0).forEach(([lean, reach], index) => later(index * 80, () => pose(LAST, { lean, reach })));
+		[[-5, -1], [3, 0], [14, 1.2], [10, 1]].forEach(([lean, reach], index) => later(index * 80, () => pose(LAST, { lean, reach })));
 		later(400, () => ORDER.forEach((suspect) => {
 			const left = suspect.element.matches('.gone');
 			pose(suspect, { lean: 10, reach: 1 });
@@ -152,7 +170,7 @@
 		}));
 		later(800, blame);
 		['caught', 'turned'].forEach((name, index) => later(1300 + index * 400, () => part('.culprit').classList.add(name)));
-		later(3000, close);
+		later(2500, () => rest('done'));
 	}
 
 	// The lamp goes along its rail to the orb in the dialogue box, which grows eyes.
@@ -179,17 +197,51 @@
 		}));
 		[3, -3, 3, -3, 3].forEach((lean, index) => later(1200 + index * 380, () => {
 			scene.dataset.act = 'innocent';
-			SUSPECTS.forEach((suspect) => pose(suspect, { lean: still.matches ? 0 : lean }));
+			SUSPECTS.forEach((suspect) => pose(suspect, { lean }));
 		}));
-		later(3100, close);
+		later(3100, () => rest('failed'));
 	}
 
-	function close() {
-		scene.dataset.act = 'over';
-		scene.classList.remove('open');
-		later(still.matches ? 0 : 420, () => {
-			clear();
-			peek(state.phase === 'failed');
+	// The wall gets lower and darker, and one after another they sit down and doze off. After a failure
+	// they stay awake, because it isn't over. Where the wall hangs over the panels, only Nickit stays.
+	function rest(phase) {
+		const doze = () => {
+			rested = phase;
+			scene.classList.add('dozes');
+			shut(part('canvas').getContext('2d'), SUSPECTS[1], 0, 0, phase === 'done' ? 1 : 0.5);
+		};
+		ending.disconnect();
+		if (scene.matches('.over')) {
+			scene.classList.remove('open');
+			later(still.matches ? 0 : 420, () => {
+				clear();
+				peek(true);
+				doze();
+			});
+			return;
+		}
+		doze();
+		scene.classList.toggle('awake', phase === 'failed');
+		scene.dataset.act = 'rest';
+		part('.lineup-lamp').style.left = '';
+		part('.lineup-lamp').style.setProperty('--slot', 2);
+		[1, 0, 4, 3, 2].forEach((who, turn) => {
+			const suspect = SUSPECTS[who];
+			const { sit: [, legs], element } = suspect;
+			const sits = [[0, { sleepy: 0.5 }], [400, { low: legs >> 1, sleepy: 0.5 }], [470, { low: legs, sleepy: 0.5 }]];
+			if (phase === 'done') sits.push([900, { low: legs, nod: 1, sleepy: 1 }], [1000, { low: legs, nod: 3, sleepy: 1 }]);
+			if (still.matches) sits.splice(0, sits.length - 1);
+			sits.forEach(([ms, how]) => later(still.matches ? 0 : ms + (ms && turn * 330), () => {
+				pose(suspect, how);
+				element.style.setProperty('--down', how.low || 0);
+			}));
+		});
+		// The orb has a look whether they are all asleep.
+		const orb = part('.culprit');
+		[[2700, 'peeks'], [3300, 'caught']].forEach(([ms, name]) => later(ms, () => orb?.classList.add(name)));
+		later(3800, () => {
+			orb?.remove();
+			scene.classList.add('quiet');
 		});
 	}
 	function clear() {
@@ -197,11 +249,13 @@
 		ending?.disconnect();
 		scene?.remove();
 		content.onscroll = ending = scene = null;
+		rested = '';
 	}
 
 	function show({ phase, percent }) {
+		if (rested === phase) return;
 		if (phase === 'installing') {
-			if (ending) clear();
+			if (ending || rested) clear();
 			if (!scene?.classList.contains('open')) open(percent);
 			question(percent);
 		} else if (['done', 'failed'].includes(phase) && scene?.classList.contains('open')) {
@@ -210,7 +264,7 @@
 				if (scene.dataset.act !== 'watch' || !popup.classList.contains('hidden')) return;
 				timers.splice(0).forEach(clearTimeout);
 				scene.getAnimations({ subtree: true }).forEach((one) => one.cancel());
-				(phase === 'done' ? accuse : lightsOut)();
+				if (still.matches) rest(phase); else (phase === 'done' ? accuse : lightsOut)();
 			};
 			ending ||= new MutationObserver(look);
 			ending.observe(popup, { attributeFilter: ['class'] });

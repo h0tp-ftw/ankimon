@@ -2,10 +2,11 @@
 .top-bar { position: relative; }
 /* The 24px are part of SLACK in the script. */
 .station-board { z-index: 4; top: -24px; left: 0; pointer-events: none; }
+.main-content:not(.board-out) .station-board { clip-path: inset(24px 0 0); }
 .station-board canvas { display: block; image-rendering: pixelated; }
 /* It pushes the page down (PUSH in the script), so that only the title is behind it.
    What the keyboard reaches there comes to the front. */
-.board-out > :is(.section-tabs, .content-scroll), .board-line { translate: 0 56px; }
+.board-out > :is(.section-tabs, .content-scroll), .board-line.board-out { translate: 0 56px; }
 .top-bar > :focus-visible { position: relative; z-index: 5; background-color: var(--bg-dark); }
 
 /* The line, right through the window between the panels and the dialogue box */
@@ -18,8 +19,11 @@
 	height: 8px;
 	background: var(--rails), repeating-linear-gradient(90deg, var(--type-dark) 0 10px, transparent 0 22px);
 }
-.board-line > svg { width: 18px; height: 18px; margin-top: -17px; }
-.board-line > svg path + path { fill: black; opacity: 0.35; }
+:is(.board-line, .station-board) > svg { position: absolute; width: 18px; height: 18px; margin-top: -17px; }
+:is(.board-line, .station-board) > svg path + path { fill: black; opacity: 0.35; }
+.board-line:not(.board-out) > :is(i, svg) { opacity: 0.5; transition: opacity 1s steps(5); }
+/* A list that is open lies over the rails. */
+body:has(.pair [aria-expanded="true"]) .board-line { visibility: hidden; }
 
 /* Three Orthworm in a row, the first with a headlight. They bring the dark of their
    tunnel and the wind with them. Whoever has no pictures sees three wagons. */

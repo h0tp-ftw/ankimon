@@ -17,7 +17,9 @@
 	let pair = null;
 	let offered = '';
 
-	window.updateAnimations['experimental-trade'] = ({ view, phase, percent, installed, offer }) => {
+	window.updateAnimations['experimental-trade'] = ({ view, phase, percent, installed, offer, section }) => {
+		const main = section === 'pre-release';
+		if (main) offer = { name: section };  // It has no number, and is always the newest.
 		if (view !== 'experimental' || phase === 'loading' || !offer.name) {
 			trade?.remove();
 			trade = null;
@@ -25,12 +27,12 @@
 		}
 		const working = phase === 'installing';
 		const settled = !working && phase !== 'done';
-		const older = !document.getElementById('release-badge').classList.contains('hidden');
+		const older = !main && !document.getElementById('release-badge').classList.contains('hidden');
 		// The picker opens on the newest release, also when a newer one came out since.
-		if (!newest || (phase === 'idle' && !older && installed === newest)) newest = offer.name;
+		if (!main && (!newest || (phase === 'idle' && !older && installed === newest))) newest = offer.name;
 		// What is traded for what stays as it was when the install began.
 		if (settled || !pair) {
-			const mine = installed === newest ? 2 : 1;
+			const mine = (main ? phase === 'same' : installed === newest) ? 2 : 1;
 			pair = [mine, Math.min(2, mine + (older ? -1 : 1))];
 		}
 		if (!trade) {
@@ -57,7 +59,7 @@
 			trade.style.setProperty('--step-now', step);
 			trade.style.setProperty('--turn', Math.floor(step / 4));
 		}
-		trade.dataset.phase = phase;
+		Object.assign(trade.dataset, { phase, section });
 		// One hop when the tab opens or another version is chosen.
 		if (settled && offered !== offer.name && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			picture.animate({ translate: ['0 0', '0 -4px', '0 0'] }, { duration: 320, easing: 'steps(4)' });

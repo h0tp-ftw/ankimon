@@ -17,6 +17,8 @@
 /* The token's field needs the whole width. */
 .group:has(> details[open]) > .limbo { visibility: hidden; }
 
+#channel-settings > .limbo { right: 176px; width: calc(100% - 336px); }  /* A longer choice */
+
 @media (max-width: 950px) { .limbo { --pixel: 2px; } }
 
 /* The rows are out of sight here: the show borrows the lower half of the Installed panel. */
@@ -24,4 +26,7 @@
 	.limbo { right: 14px; bottom: 6px; left: 14px; width: calc(100% - 28px); display: none; }
 	.limbo-live { display: block; }
 	.side:has(> .limbo-live) .source-details { visibility: hidden; }
+	/* A guest dances on the lower edge of the window, and the page gives up a strip for it. */
+	#channel-settings > .limbo { position: fixed; bottom: 0; width: calc(100% - 28px); }
+	.content-scroll:has(#channel-settings > .limbo-live) { margin-bottom: 116px; }
 }

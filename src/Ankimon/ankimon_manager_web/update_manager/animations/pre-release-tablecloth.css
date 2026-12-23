@@ -5,6 +5,7 @@
 .cloth-front { z-index: 5; }
 /* The words and the percentage stay in front of whatever flies or walks past. */
 #update-dialogue { position: relative; z-index: 6; }
+.pair:has([aria-expanded="true"]) { z-index: 7; }  /* But not in front of an open list */
 
 /* The sidebar's own background would hide the cloth, so the page paints it further down. */
 .app-container:has(.on-cloth) { background: linear-gradient(var(--way, 90deg), var(--bg-side) var(--sidebar-width), var(--bg-dark) 0); }

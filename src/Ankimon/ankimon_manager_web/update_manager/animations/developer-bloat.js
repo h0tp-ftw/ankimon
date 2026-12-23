@@ -327,7 +327,7 @@
 		const [mine, ended] = [['source', 'current'].includes(view), ['done', 'failed'].includes(phase)];
 		if (scene && !(mine && (ended || phase === scene.phase))) clear();
 		if (!mine) delete pair.dataset.bloat;
-		else if (phase === 'installing' && !scene) start(offer.type === 'pr' ? `PR #${offer.name}` : offer.name);
+		else if (phase === 'installing' && !scene) start(offer.type === 'pr' ? `PR #${offer.name}` : offer.name || 'Pre-release');
 		else if (!scene) pair.dataset.bloat = 'idle';
 		if (!scene) return;
 		scene.phase = phase;

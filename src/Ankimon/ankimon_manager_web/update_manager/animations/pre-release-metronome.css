@@ -23,11 +23,11 @@
 @keyframes tut-land { 0% { translate: -44px; } 45% { translate: -88px; } }
 
 /* What a wag can do. Each one undoes itself when its name leaves data-wrong. */
-body:has(.tut[data-loose]) :is(#section-title, #section-select, .sidebar, .main-content, #branch-badge, .px-tab, #github-link, #update-dialogue, .group .px-name) {
+body:has(.tut[data-loose]) :is(#section-title, #section-select, .sidebar, .main-content, .offer .px-badge, .px-tab, #github-link, #update-dialogue, #update-dialogue > img, .group .px-name) {
 	transition: translate 0.24s steps(4), rotate 0.24s steps(4), scale 0.24s steps(4);
 }
 body:has([data-wrong~="title"]) :is(#section-title, #section-select) { rotate: 180deg; }
-body:has([data-wrong~="tabs"]) #release-subtabs .px-tab { scale: -1 1; }
+body:has([data-wrong~="tabs"]) .section-tabs .px-tab { scale: -1 1; }
 .pair:has([data-wrong~="sides"]) > .side { order: 3; }
 .pair:has([data-wrong~="sides"]) > .pair-arrow { order: 2; }
 .pair:has([data-wrong~="sides"]) > .offer { order: 1; }
@@ -35,8 +35,10 @@ body:has([data-wrong~="tabs"]) #release-subtabs .px-tab { scale: -1 1; }
 body:has(.tut[data-loose]) .sidebar { z-index: 3; }
 body:has([data-wrong~="sidebar"]):has(#nav-menu.hidden) .sidebar { translate: var(--across, calc(100vw - 100%)); box-shadow: -1px 0 var(--line); }
 body:has([data-wrong~="sidebar"]):has(#nav-menu.hidden) .main-content { translate: var(--back, calc(-1 * var(--sidebar-width))); }
-#branch-badge { transform-origin: 100% 0; }
-body:has([data-wrong~="badge"]) #branch-badge { position: relative; z-index: 2; scale: 4.4; translate: 12px -9px; pointer-events: none; }
+.offer .px-badge { transform-origin: 100% 0; }
+body:has([data-wrong~="badge"]) .offer .px-badge { position: relative; z-index: 2; scale: 4.4; translate: 12px -9px; pointer-events: none; }
+/* Without a badge, the gem in the box stands on its head instead. */
+body:has([data-wrong~="badge"]):not(:has(.offer:not([hidden]) .px-badge:not(.hidden))) #update-dialogue > img { rotate: 180deg; }
 /* The button hangs from its last screw. */
 #github-link { transform-origin: 19px 19px; }
 body:has([data-wrong~="button"]) .top-bar { position: relative; z-index: 2; }
@@ -62,19 +64,22 @@ body:has([data-wrong~="box"]) #update-dialogue::after { right: 34px; left: auto;
 @keyframes tut-tap { 0%, 50% { background-position: 3px 0, 0 12px, 30px 0, 27px 12px; } 25%, 75% { background-position: 3px 0, 0 12px, 30px -3px, 27px 9px; } }
 /* The rows slip, each a little further than the one above. */
 body:has([data-wrong~="rows"]) .group .px-row > .px-name { translate: calc(var(--slip, 1) * var(--slope, 26px)); }
-#branch-snooze-row, #recent-commits > :nth-child(2) { --slip: 2; }
+#branch-snooze-row, #warning-row, #recent-commits > :nth-child(2) { --slip: 2; }
 #recent-commits > :nth-child(3) { --slip: 3; }
 #recent-commits > :nth-child(4) { --slip: 4; }
 #recent-commits > :nth-child(n+5) { --slip: 5; }
 
 @media (max-width: 950px) {
 	body { --slope: 16px; }
-	body:has([data-wrong~="badge"]) #branch-badge { scale: 3; }
+	body:has([data-wrong~="badge"]) .offer .px-badge { scale: 3; }
 }
 @media (max-width: 760px) { body { --across: 0 calc(100vh - 100%); --back: 0 calc(-1px - var(--heading-height)); } }
 @media (max-width: 535px) {
 	.tut { --px: 2px; }
 	body { --hang: -90deg; }
 	#github-link { transform-origin: calc(100% - 19px) 19px; }  /* Here the other end holds, or it would hang over the tabs. */
-	body:has([data-wrong~="badge"]) #branch-badge { scale: 4.2; translate: 9px -6px; }
+	body:has([data-wrong~="badge"]) .offer .px-badge { scale: 4.2; translate: 9px -6px; }
+	/* Developer has more in its panels, so Tuttut would be below the window. It stands beside the tabs instead. */
+	.tut[data-section="developer"] { position: fixed; top: 0 !important; left: 124px; }
+	body:has(.tut[data-section="developer"]) .main-content { translate: 0 0; }
 }

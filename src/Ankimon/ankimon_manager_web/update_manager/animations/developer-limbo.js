@@ -298,13 +298,14 @@
 	const sized = new ResizeObserver(() => settle());
 	function settle() {
 		// In the free middle of the rows, or in the panel above when the rows are out of sight
-		const host = matchMedia('(max-width: 535px)').matches ? document.querySelector('.side:not(.offer)') : document.getElementById('warning-row').parentElement;
+		// (a guest gets the lower edge of the window there, because its panel is only two lines high).
+		const host = !stage.guest && matchMedia('(max-width: 535px)').matches ? document.querySelector('.side:not(.offer)') : document.getElementById(stage.guest ? 'channel-row' : 'warning-row').parentElement;
 		if (stage.canvas.parentElement !== host) host.append(stage.canvas);
 		const { clientWidth, clientHeight } = stage.canvas;
 		stage.canvas.width = stage.wide = Math.max(90, Math.min(200, Math.floor(clientWidth / (clientHeight / TALL || 2))));
 		draw();
 	}
-	window.updateAnimations['developer-limbo'] = ({ view, phase, percent }) => {
+	window.updateAnimations['developer-limbo'] = ({ view, section = 'developer', phase, percent }) => {
 		if (!['source', 'current'].includes(view) || phase === 'loading') {
 			if (!stage) return;
 			rest();
@@ -317,7 +318,7 @@
 		const fresh = !stage;
 		if (fresh) {
 			const canvas = Object.assign(document.createElement('canvas'), { className: 'limbo', height: TALL, ariaHidden: 'true' });
-			stage = { canvas, brush: canvas.getContext('2d'), act: 'idle', pops: [], timer: 0 };
+			stage = { canvas, brush: canvas.getContext('2d'), act: 'idle', pops: [], timer: 0, guest: section !== 'developer' };
 			sized.observe(document.querySelector('.update-content'));
 			changed.observe(popup, { attributeFilter: ['class'] });
 			changed.observe(document.documentElement, { attributeFilter: ['data-theme'] });

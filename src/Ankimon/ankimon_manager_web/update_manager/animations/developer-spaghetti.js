@@ -54,7 +54,7 @@
 	// GitHub, the installed version and the tab, and along the edge of the sidebar.
 	function lay(round) {
 		const [mine, offer] = [...pair.querySelectorAll('.side')].filter((side) => side.offsetWidth);
-		const tabs = [...document.querySelectorAll('#developer-subtabs [aria-current="true"]')].filter((tab) => tab.offsetWidth);
+		const tabs = [...document.querySelectorAll('.section-tabs [aria-current="true"]')].filter((tab) => tab.offsetWidth);
 		const [m, o, b, s] = [mine, offer, box, bar].map((element) => element.getBoundingClientRect());
 		const stacked = o.top >= m.bottom;
 		const [seat, x, y] = stacked ? [offer, o.right - 58, o.top] : [box, (m.right + o.left) / 2, b.top];
@@ -278,7 +278,7 @@
 		scroller.addEventListener('scroll', draw);
 	}
 
-	window.updateAnimations['developer-spaghetti'] = ({ view, phase, percent, offer }) => {
+	window.updateAnimations['developer-spaghetti'] = ({ view, section, phase, percent, offer }) => {
 		if (!['source', 'current'].includes(view)) return void clear();
 		const fresh = meal?.view !== view;
 		if (fresh) {
@@ -292,7 +292,7 @@
 			if (start || skip) meal.shown = skip ? meal.target : 0;
 			if (start) play('slurp');
 		} else if (phase !== 'done' && phase !== 'failed') {
-			Object.assign(meal, { act: phase === 'idle' && offer.name ? 'idle' : '', shown: 0, target: 0, next: '' });
+			Object.assign(meal, { act: phase === 'idle' && (offer.name || section === 'pre-release') ? 'idle' : '', shown: 0, target: 0, next: '' });
 		} else if (meal.act !== phase && meal.next !== phase) {
 			if (phase === 'done') meal.target = 1;
 			Object.assign(meal, skip ? { act: phase, since: -Infinity } : { next: phase });

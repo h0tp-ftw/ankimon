@@ -1,12 +1,17 @@
 /* Developer: every change needs a reviewer. This one is a Peerwit, a bird with a red pen
    that stands far away in the corner and stares. Nobody ever sees it move, but with each
-   part of the install it is one size closer, until its eye fills the corner. */
+   part of the install it is one size closer, until its eye fills the corner. In the end it
+   has backed off just like that, and sits on a panel with one eye open. */
 (() => {
 	'use strict';
 
-	const NEAR = 7;  // The last size of an install. The ending has two more.
-	const PIXEL = [2, 2, 2, 3, 3, 4, 4, 4, 4, 4];
-	const PUPIL = [0.4, 0.4, 0.4, 0.42, 0.44, 0.46, 0.5, 0.56, 0.72, 0.94];
+	const NEAR = 7;  // The last size of an install
+	const NEARER = [2.2, 7, 4.6, 3.2];  // The ending has two more, and two on the way back, each as a multiple of that size.
+	// A last long look, two more jumps, and then it is farther away each time: size and time
+	const ENDING = [[7, 750], [8, 450], [9, 700], [10, 300], [11, 300], [8, 220], [7, 240], [6, 220], [5, 220], [4, 220], [3, 220], ['seat', 2400]];
+	const PIXEL = [2, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 4];
+	const PUPIL = [0.4, 0.4, 0.4, 0.42, 0.44, 0.46, 0.5, 0.56, 0.72, 0.94, 0.86, 0.78];
+	const SEAT = 4.45;  // From its eyes down to what it sits on, in eyes
 	const LIDS = { open: -0.7, half: 0.05, shut: 0.8 };  // How far down, in eyes
 	// Far away it is too small to work out, so it is drawn by hand: front, back, eyes shut.
 	const TINY = ['...b.b.R/.BBBBBRB/BIIIBIIIB/BIKIBIKIB/BIIINIIIB/bBBBNBBBb/.bPBBBPb/..BPBPb/..BBWBb/...bbb/...N.N/...N.N',
@@ -18,8 +23,9 @@
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const modal = document.getElementById('update-modal');
 	const dialogue = document.getElementById('update-dialogue');
+	const pair = document.querySelector('.pair');
 	const bird = Object.assign(document.createElement('div'), { className: 'peerwit', ariaHidden: 'true' });
-	const closed = new MutationObserver(() => modal.classList.contains('hidden') && (closed.disconnect(), ending(0)));
+	const closed = new MutationObserver(() => modal.classList.contains('hidden') && ending(0));
 	let timer = 0;
 	let drawn = '';
 	let look = null;  // Where the eyes are, and how far their pupils can go
@@ -50,8 +56,10 @@
 	const round = (x, y, width, height, power) => Math.abs(x / width) ** power + Math.abs(y / height) ** power;
 
 	// What is at this place, in eyes from the middle between the two. `eye` is that size in pixels.
-	function feathers(x, y, eye, back) {
+	function feathers(x, y, eye, back, sits) {
 		const side = Math.abs(x);
+		if (sits && !back && y > 4.2 && Math.abs(side - 0.72) < 0.36) return y > 4.85 && Math.abs(Math.abs(side - 0.72) - 0.18) < 0.07 ? 'n' : y < 5.1 ? 'N' : '';
+		if (sits && y > SEAT) return back && side < 0.5 && y < 5.4 ? 'D' : '';  // Its tail hangs over the edge.
 		const thin = Math.max(0.09, 0.5 / eye);
 		const odd = (Math.floor(x * eye) + Math.floor(y * eye)) % 2;
 		const row = Math.floor(y * 1.7);
@@ -100,63 +108,72 @@
 			+ frame(0, bar, wide, 5 * thick) + block(2 * thick, bar + 2 * thick, wide - 4 * thick, thick, 'word bar');
 	}
 
+	// Where it sits in the end: on the upper edge of the panel on the right, between the tabs and the button in the
+	// corner. If the panels are above each other, it is a part of the page and sits between them, beside the words.
+	function findSeat() {
+		const area = (selector) => [...document.querySelectorAll(selector)].filter((element) => element.offsetWidth).map((element) => element.getBoundingClientRect());
+		const [[page], [scroller], [button], tabs, [first, panel]] = ['.main-content', '.content-scroll', '#github-link', '.section-tabs button', '.side'].map(area);
+		if (panel.top > first.top) return { ground: Math.round(panel.top - first.top), middle: Math.round(panel.width - 44), eye: 5.5, inside: true };
+		const [left, right] = [Math.max(panel.left, tabs.at(-1).right) + 12, button.left - 12];
+		return { ground: Math.round(panel.top), middle: Math.round((left + right) / 2), eye: Math.min((panel.top - page.top - 8) / 7.1, (right - left) / 5.4, 14) / 2, gone: panel.top < scroller.top };
+	}
+
 	function draw(stage, back) {
 		const [wide, high] = [innerWidth, innerHeight];
+		const seat = stage === 'seat' && findSeat();
 		// In a small window the dialogue box is the ground, and there it stands in front of the panels.
 		const box = dialogue.getBoundingClientRect();
 		const small = high - box.bottom < 120;
-		const ground = small ? Math.max(200, Math.round(box.top)) : high;
-		const key = [stage, back, wide, high, ground].join();
+		const ground = seat ? seat.ground : small ? Math.max(200, Math.round(box.top)) : high;
+		bird.classList.toggle('gone', Boolean(seat.gone));
+		const key = [stage, back, wide, high, ground, seat.middle].join();
 		if (key === drawn) return;
 		drawn = key;
+		if (seat.inside) pair.append(bird); else dialogue.before(bird);
 		bird.classList.toggle('small', small);
+		bird.classList.toggle('seated', Boolean(seat));
 		const pixel = PIXEL[stage] || 2;
 		look = null;
-		if (!stage || stage === 'title') {
+		if (!stage) {
 			const part = (map, from, to) => paint([0, from, 9, to], (x, y) => (map[Math.floor(y)] || '')[Math.floor(x)]?.replace('.', ''));
 			const map = TINY[back ? 1 : 0];
-			bird.innerHTML = `<svg viewBox="0 0 9 12" width="18" height="24">${part(map, 6, 12)}<g class="head">${part(map, 0, 6)}${back ? '' : `<g class="tiny-lids">${part(TINY[2], 2, 5)}</g>`}</g></svg>`;
-			// On one of the small letters of the title, or on the edge of the window.
-			const title = ['section-title', 'section-select'].map((id) => document.getElementById(id)).find((element) => element.offsetWidth);
-			const letters = title.getBoundingClientRect();
-			const em = parseFloat(getComputedStyle(title).fontSize);
-			const perch = stage === 'title' ? [letters.left + em * 2.65, letters.top + letters.height / 2 - em * 0.16] : [wide - 50, ground];
-			bird.style.left = `${Math.round(perch[0])}px`;
-			bird.style.top = `${Math.round(perch[1]) - 24}px`;
+			bird.innerHTML = `<svg viewBox="0 0 9 12" width="18" height="24">${part(map, 0, 12)}${back ? '' : `<g class="tiny-lids">${part(TINY[2], 2, 5)}</g>`}</svg>`;
+			bird.style.left = `${wide - 50}px`;
+			bird.style.top = `${ground - 24}px`;
 			return;
 		}
 		// Every size is as many times larger as the one before it.
 		const last = Math.min(1.5 * high, 240 + wide);
-		const height = stage > NEAR ? last * [2.2, 7][stage - NEAR - 1] : 24 * (last / 24) ** (stage / NEAR);
-		const eye = height / 8.9 / pixel;
+		const height = stage > NEAR ? last * NEARER[stage - NEAR - 1] : 24 * (last / 24) ** (stage / NEAR);
+		const eye = seat.eye || height / 8.9 / pixel;
 		const apart = Math.round(1.12 * eye);
 		// Its feet leave the window when it comes close. In the end one eye stays where it is.
 		const free = small ? 220 : high - box.bottom;
-		const up = Math.round(Math.min(6.3 * eye, Math.max(110, free * 0.55) / pixel));
+		const up = Math.round(seat ? SEAT * eye : Math.min(6.3 * eye, Math.max(110, free * 0.55) / pixel));
 		const right = stage < 6 ? 26 + 2.6 * eye * pixel : stage === 6 ? 2.2 * eye * pixel : 1.3 * last / 8.9 - apart * pixel;
-		const x = Math.round((wide - right) / pixel);
+		const x = Math.round((seat.middle ?? wide - right) / pixel);
 		const area = [Math.max(-x, -Math.ceil(2.8 * eye)), Math.max(up - Math.ceil(ground / pixel), -Math.ceil(2.9 * eye)),
-			Math.min(Math.ceil(wide / pixel) - x, Math.ceil(2.8 * eye)), up];
-		const tone = (px, py) => feathers(px / eye, py / eye, eye, back);
+			Math.min(Math.ceil(wide / pixel) - x, Math.ceil(2.8 * eye)), up + (seat && Math.ceil(eye))];
+		const tone = (px, py) => feathers(px / eye, py / eye, eye, back, seat);
 		let picture = paint(area, (px, py) => tone(px, py) || ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tone(px + dx, py + dy)) ? 'O' : ''));
 		if (!back) {
-			const hole = PUPIL[stage] * eye;
+			const hole = (PUPIL[stage] || 0.5) * eye;
 			const spot = [-eye - 2, -eye - 2, eye + 2, eye + 2].map(Math.round);
 			const iris = paint(spot, (px, py) => {
 				const far = Math.hypot(px, py) / eye;
 				const ray = Math.sin(Math.atan2(py, px) * 26) + Math.sin(Math.atan2(py, px) * 11 + 2);
-				return far > 1 ? '' : far > 0.93 && eye > 6 ? 'j' : eye > 9 && (ray > 1.1 - far || far < PUPIL[stage] + 0.1) ? 'i' : 'I';
+				return far > 1 ? '' : far > 0.93 && eye > 6 ? 'j' : eye > 9 && (ray > 1.1 - far || far * eye < hole + 0.1 * eye) ? 'i' : 'I';
 			});
 			const pupil = paint(spot, (px, py) => (Math.hypot(px, py) < hole ? 'K' : '')) + reflection(hole, 2.6 * last / 8.9 / pixel - 4);
 			const lids = Object.entries(LIDS).map(([name, down]) => `<g class="lid ${name}">${paint(spot, (px, py) => (
 				Math.hypot(px, py) > eye * 1.06 || py > down * eye ? '' : py > down * eye - Math.max(1, eye / 9) ? 'O' : name === 'open' ? 'b' : 'B'))}</g>`).join('');
 			picture += [-apart, apart].map((at) => `<g transform="translate(${at})">${iris}<g class="pupil">${pupil}</g>${lids}</g>`).join('');
-			look = { x: x * pixel, y: ground - up * pixel, far: stage > NEAR ? 0 : Math.round((1 - PUPIL[stage]) * eye * 0.6) };
+			look = { x: x * pixel, y: ground - up * pixel, far: seat || stage > NEAR ? 0 : Math.round((1 - PUPIL[stage]) * eye * 0.6) };
 		}
-		const [width, tall] = [area[2] - area[0], up - area[1]];
+		const [width, tall] = [area[2] - area[0], area[3] - area[1]];
 		bird.innerHTML = `<svg viewBox="${area[0]} ${area[1]} ${width} ${tall}" width="${width * pixel}" height="${tall * pixel}">${picture}</svg>`;
 		bird.style.left = `${(x + area[0]) * pixel}px`;
-		bird.style.top = `${ground - tall * pixel}px`;
+		bird.style.top = `${ground - (up - area[1]) * pixel}px`;
 		stare();
 	}
 
@@ -172,21 +189,22 @@
 	let shown = { phase: '' };
 	const redraw = () => draw(shown.stage, shown.phase === 'failed');
 
-	// A last long look, two more jumps, and then it was never near.
 	function ending(beat) {
 		if (!modal.classList.contains('hidden')) {
 			closed.observe(modal, { attributes: true, attributeFilter: ['class'] });
 			return;
 		}
-		shown.stage = [NEAR, NEAR + 1, NEAR + 2, 'title'][beat];
-		bird.dataset.beat = beat;
+		if (!ENDING[beat]) { stop(); return; }
+		[shown.stage] = ENDING[beat];
+		bird.dataset.beat = shown.stage === 'seat' ? 'seat' : beat;
 		redraw();
-		if (beat < 3) timer = setTimeout(ending, [750, 450, 900][beat], beat + 1);
+		timer = setTimeout(ending, ENDING[beat][1], beat + 1);
 	}
 
 	function stop() {
 		clearTimeout(timer);
 		closed.disconnect();
+		removeEventListener('pointermove', stare);
 		delete bird.dataset.beat;
 	}
 
@@ -195,28 +213,29 @@
 			stop();
 			bird.remove();
 			['resize', 'scroll'].forEach((name) => removeEventListener(name, redraw, true));
-			removeEventListener('pointermove', stare);
 			shown = { phase: '' };
 			drawn = '';
 			return;
 		}
-		if (!bird.isConnected) {
-			dialogue.before(bird);
+		if (!shown.phase) {
 			['resize', 'scroll'].forEach((name) => addEventListener(name, redraw, true));
-			addEventListener('pointermove', stare);
 		}
 		const worked = shown.phase === 'installing';
-		if (phase === 'done' && shown.phase === 'done') return;
+		if (['done', 'failed'].includes(phase) && shown.phase === phase) { redraw(); return; }
 		stop();
 		const reached = phase === 'installing' ? percent || 0 : phase === 'failed' ? document.querySelector('#update-progress progress').value : 0;
 		let stage = Math.min(NEAR, Math.floor(reached / 100 * (NEAR + 1)));
-		if (still.matches && ['installing', 'failed'].includes(phase)) stage = 3;
-		if (phase === 'done') stage = worked && !still.matches ? NEAR : 'title';
+		if (still.matches && phase === 'installing') stage = 3;
+		if (still.matches && ['done', 'failed'].includes(phase)) stage = 'seat';
+		else if (phase === 'done' && worked) stage = NEAR;
+		if (phase === 'installing') addEventListener('pointermove', stare);
 		shown = { phase, stage };
 		bird.dataset.phase = phase;
 		bird.style.setProperty('--full', phase === 'done' ? 1 : reached / 100);
 		redraw();
 		// The result opens over the page in a moment, and the ending waits for it to close.
 		if (stage === NEAR && phase === 'done') timer = setTimeout(ending, 200, 0);
+		// After a failure it has turned its back, and that is also how it sits.
+		if (stage && phase === 'failed') timer = setTimeout(ending, 1100, ENDING.length - 1);
 	};
 })();

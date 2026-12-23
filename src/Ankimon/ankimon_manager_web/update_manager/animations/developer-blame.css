@@ -1,12 +1,12 @@
 /* Developer: the line-up. The strip of tabs grows into a wall, and the page makes room
    for it. Its pixels are those of the sprites, twice as large where there is space. */
 .lineup {
-	--zoom: 1px; --floor: 10px; --wall: 118px;
+	--zoom: 1px; --floor: 10px; --wall: 118px; --rest: 68px;
 	--gap: 10px;  /* Down to the panels, which stand in front of the wall */
 	position: relative; z-index: 2; flex: none; height: 0; pointer-events: none; transition: height 0.4s steps(8);
 }
 @media (min-height: 756px) { .lineup { --gap: 16px; } }
-@media (min-width: 951px) and (min-height: 650px) { .lineup { --zoom: 2px; --floor: 16px; --wall: 196px; } }
+@media (min-width: 951px) and (min-height: 650px) { .lineup { --zoom: 2px; --floor: 16px; --wall: 196px; --rest: 132px; } }
 .lineup.open:not(.over) { height: var(--wall); }
 .lineup.over { margin: calc(-1 * var(--gap)) calc(-1 * var(--gutter)) var(--gap); }
 .over:has(~ .pair :focus-visible) { z-index: 0; }  /* What has the focus stays in sight. */
@@ -18,7 +18,8 @@
 
 /* Before and after, somebody looks over the edge of the panel. */
 .lineup > .lineup-peek { right: calc((100% - var(--page-width)) / 2 + 74px); bottom: calc(-1 * var(--gap)); width: 48px; height: 46px; overflow: hidden; }
-.lineup:not([data-act="peek"]) > .lineup-peek { visibility: hidden; }
+.lineup:not([data-act="peek"]) > .lineup-peek, .scrolled:not(.dozes) > .lineup-peek { visibility: hidden; }
+.scrolled.dozes > .lineup-peek { bottom: 0; }
 
 /* The wall, with a line for every ten pixels and a strong one for every twenty */
 .lineup-view { position: absolute; inset: 0 0 calc(-1 * var(--gap)); overflow: hidden; }
@@ -68,7 +69,7 @@
 @keyframes suspect-note { to { margin: 0 0 30px -14px; } }
 
 [data-act="dark"] .lineup-row::before, [data-act="dark"] .shade { filter: brightness(0.15); }
-[data-act="dark"] .lineup-row > svg, :is([data-act="blame"], [data-act="over"], [data-act="dark"]) .lineup-lamp > .beam { visibility: hidden; }
+[data-act="dark"] .lineup-row > svg, :is([data-act="blame"], [data-act="dark"]) .lineup-lamp > .beam { visibility: hidden; }
 [data-act="dark"] .suspect > b::before { opacity: 0; } [data-act="dark"] .suspect { transition: left 0.6s steps(12); }
 
 /* It was the orb. */
@@ -79,14 +80,32 @@ body:has(.culprit) #update-dialogue img { visibility: hidden; }
 .culprit b > svg { --cell: 3px; left: 12px; top: 18px; }
 .culprit .pupils { margin: 3px 0 0 6px; } .caught .pupils { translate: 0 6px; }
 .culprit > .drop { bottom: 50px; left: 26px; }
-.culprit:not(.caught) > .drop, .turned b > svg, [data-act="over"] .culprit svg { visibility: hidden; }
+.culprit:not(.caught) > .drop, .turned b > svg, [data-act="rest"] .culprit svg { visibility: hidden; }
 .turned > b { scale: -1 1; animation: culprit-turn 0.8s step-end; }
 .turned b > svg { animation: culprit-look 0.4s step-end; }
-[data-act="over"] > .culprit > b { scale: 0.67; animation: none; }
+[data-act="rest"] > .culprit > b { scale: 0.67; animation: none; }
+[data-act="rest"] > .peeks > b > svg { visibility: visible; animation: none; }
+.peeks:not(.caught) .pupils { translate: 6px -3px; }
 @keyframes culprit-lit { 0% { visibility: hidden; } }
 @keyframes culprit-grow { 0% { transform: scale(0.67); } 50% { transform: scale(0.8); } }
 @keyframes culprit-turn { 0% { scale: 0.8 1; } 25% { scale: 0.45 1; } 50% { scale: -0.45 1; } 75% { scale: -0.8 1; } }
 @keyframes culprit-look { 0%, 100% { visibility: visible; } }
+
+/* How it stays: a lower wall with everybody sitting at it, and hardly any light */
+.lineup.open[data-act="rest"] { height: var(--rest); transition: height 1.8s steps(8); }
+[data-act="rest"] > .lineup-view { opacity: 0.55; transition: opacity 1.8s steps(6); }
+[data-act="rest"] .lineup-row { top: auto; bottom: 0; }
+[data-act="rest"] .lineup-lamp { top: calc(var(--wall) - var(--rest)); transition: left 0.6s steps(8), top 1.8s steps(8); }
+[data-act="rest"] .lineup-lamp > .beam { opacity: 0.12; }
+[data-act="rest"] .at60 { visibility: hidden; }
+.awake .halo { visibility: visible; margin: 0 0 calc(var(--down, 0) * -1 * var(--zoom) - 6px) -10px; }
+@media (max-width: 535px), (max-height: 559px) {
+	.lineup.open[data-act="rest"] { height: 0; }
+	[data-act="rest"] > .lineup-view { display: none; }
+	.lineup[data-act="rest"] > .lineup-peek { visibility: visible; }
+}
+.ankimon-sprites-hidden .lineup { display: none; }
 @media (max-width: 535px) { body:has(.culprit) .dialogue-text { padding-left: 90px; } }
 
+.quiet, .quiet * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .lineup, .lineup * { animation: none !important; transition: none !important; } }

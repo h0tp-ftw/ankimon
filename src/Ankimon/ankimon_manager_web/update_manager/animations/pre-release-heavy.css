@@ -10,6 +10,9 @@
 .cosmoem .p { fill: var(--type-psychic); }
 /* It only sleeps: the stars inside it twinkle. */
 .cosmoem .l { fill: var(--type-ice); animation: cosmoem-stars 2.4s steps(1) infinite; }
+/* When it lies in its dent, they do so once more. */
+.heavy.still .l { animation: cosmoem-last 1s steps(1) 2.6s; }
+@keyframes cosmoem-last { 0%, 60% { fill: white; } 30% { fill: var(--type-ice); } }
 @keyframes cosmoem-stars { 50% { fill: var(--type-water); } }
 /* A tag on a string says what it weighs. */
 .cosmoem b { position: absolute; left: 42px; top: -4px; padding: 1px 6px 2px 10px; font-size: 0.75rem; line-height: 15px; white-space: nowrap; }
@@ -22,10 +25,12 @@
 /* These cut their own corners, which would also cut off what bends. */
 :is(#github-link, .px-nav)[style*="filter"] { clip-path: none; }
 body:has(.heavy.roomy) .content-scroll { overflow: visible; }
+/* A list that is open lies over the box, so Cosmoem makes way for it. */
+body:has(.pair [aria-expanded="true"]) .heavy { visibility: hidden; }
 /* The tabs sag into the room of the panels, and can still be clicked there. */
-body:has(.heavy) #release-subtabs { position: relative; z-index: 2; }
+body:has(.heavy) .section-tabs { position: relative; z-index: 2; }
 /* A tab that is up in the air leaves its line and a shadow of itself behind. */
 .heavy .px-tab { position: absolute; box-shadow: none; }
 .px-tab.thrown { color: var(--line); }
 .px-tab.thrown img { opacity: 0.4; }
-@media (prefers-reduced-motion: reduce) { .cosmoem .l, .pair .pair-arrow.moving { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cosmoem .l, .pair .pair-arrow.moving { animation: none !important; } }

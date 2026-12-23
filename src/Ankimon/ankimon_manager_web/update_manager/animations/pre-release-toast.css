@@ -2,6 +2,8 @@
    3 pixels, and everything moves by whole units. data-toast on the pair says in words how far it is. */
 .side { --sink: 48px; }
 #update-dialogue { position: relative; z-index: 2; }  /* Before the slices, which sink behind it */
+.pair:has([aria-expanded="true"]) { z-index: 3; }  /* But not before an open list of versions */
+.pair:has([aria-expanded="true"]) .toast-shell.toast-shell { visibility: hidden; }  /* It would come along. */
 [class^="toast-"], [class^="toast-"] canvas { display: block; position: absolute; image-rendering: pixelated; pointer-events: none; }
 
 /* The lever is all there is to see before an install. */
@@ -16,7 +18,8 @@
 .toast-shell:is(.front, .wire) { z-index: 1; }
 .toast-shell:is(.glow, .wire) { visibility: hidden; }
 [data-toast~="hot"] .toast-shell:is(.glow, .wire) { visibility: visible; animation: toast-glow 1.8s steps(1) infinite; }
-[data-toast="plate"] .toast-shell { clip-path: inset(72px 12px 12px); transition: clip-path 0.25s steps(4); }
+/* In the end it is cold. */
+[data-toast=""] .toast-shell { opacity: 0.45; transition: opacity 1.5s steps(6); }
 @keyframes toast-grow { from { clip-path: inset(72px 12px 12px); } }
 @keyframes toast-glow { 40%, 80% { opacity: 0.8; } 60% { opacity: 0.6; } }
 /* The progress bar is one more glowing wire. */
@@ -27,6 +30,9 @@
 [data-toast~="burnt"] .side { --ink: white; }
 [data-toast~="bread"] .side { --text-bright: var(--ink); --text-muted: var(--ink); --value: var(--ink); --value-hover: var(--ink); }
 [data-toast~="bread"]:not([data-toast~="eat"]) .side-frame { visibility: hidden; }
+/* What only Experimental and Developer have: a field and more lines */
+[data-toast~="bread"] .px-field { --line: var(--ink); background: none; }
+[data-toast~="bread"] .source-details { --text-main: var(--ink); }
 /* Gold on toast is hard to see, so the focus gets a dark edge there. */
 [data-toast~="bread"] .side :focus-visible { box-shadow: 0 0 0 6px black; }
 
@@ -61,8 +67,10 @@
 [data-toast~="creep"] .toast-smoke { visibility: visible; z-index: 1; }
 /* One thread stays over the slots of a toaster that burnt something. */
 [data-toast=""] .toast-smoke { visibility: visible; top: auto; bottom: calc(-1 * var(--gap)); left: calc(50% - 15px); }
-[data-toast=""] .toast-smoke canvas { animation-iteration-count: 8; }
+[data-toast=""] .toast-smoke canvas { animation: toast-smoke 1.5s steps(6) 3, toast-gone 4.5s steps(1) forwards; }
+@keyframes toast-gone { to { visibility: hidden; } }
 
+.toast-bite { top: 0; right: 0; }
 .toast-litter { bottom: 100%; left: -12px; margin-bottom: 12px; }
 .toast-air { position: fixed; inset: 0; z-index: 5; overflow: hidden; }
 .toast-crumb { width: 3px; height: 3px; }
@@ -73,7 +81,11 @@
 	.side.offer { --sink: 39px; }
 	.pair[data-toast]:not([data-toast=""]) .pair-arrow { visibility: hidden; }
 	.toast-lever::after { inset-inline: -6px 0; }
+	.toast-bite { top: auto; bottom: 0; }
 	[data-toast~="creep"] .toast-smoke:is(.c, .d) { visibility: hidden; }
 	[data-toast=""] .toast-smoke { left: 80%; }
+	/* Not over the link in Experimental, nor over the words in Developer */
+	[data-toast=""]:has(> .offer:not([hidden]) #release-notes) .toast-smoke { left: 44%; }
+	[data-toast=""]:has(> .offer:not([hidden]) #source-target) .toast-smoke { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .pair, .pair *, .toast-lever::after { animation: none !important; transition: none !important; } }

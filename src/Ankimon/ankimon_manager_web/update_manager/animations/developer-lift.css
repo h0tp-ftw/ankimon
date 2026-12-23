@@ -1,6 +1,7 @@
 /* Developer: the sidebar as a lift shaft. --u is one square of the picture. */
 .sidebar { position: relative; }
 @media (max-width: 535px) { .pair .source-details { column-gap: 9px; } .pair .source-details dd { column-gap: 6px; } }  /* Room for the lift beside them */
+@media (max-width: 535px) { .pair:has(> .lift) #installed-from { justify-content: start; text-align: left; } }  /* The same in Releases */
 .lift { --side: calc(var(--u) * 3); position: absolute; z-index: 0; inset: 0; pointer-events: none; }
 .lift i { position: absolute; }
 .lift svg { display: block; width: calc(var(--u) * var(--w)); height: calc(var(--u) * var(--h)); overflow: visible; }

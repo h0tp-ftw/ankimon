@@ -43,7 +43,7 @@
 
 	let page = null;   // What falls: the trunk, the stub and the sawdust
 	let scene = null;  // What doesn't: Aipom, the saw and the far end of the branch
-	let size = { stub: 60, end: 88, floor: 300 };  // Wood left and right of the cut, and down to the window's edge
+	let size = { stub: 60, end: 88, floor: 300, hold: 64 };  // Wood left and right of the cut, down to the window's edge, and to the saw behind his back
 	let count = 0;     // Ticks since the install began
 	let busy = 0;      // Ticks of sawing that the last bit of progress is good for
 	let [state, timer, reached, waiting, show] = [null, 0, 0, false, []];
@@ -187,7 +187,7 @@
 		if (tick < 12) return { ...proud, eyes: 'wide' };
 		const puff = tick < 18 ? [['puff', 6, size.floor - [2, 5, 7, 6, 4, 2][tick - 12]]] : [];
 		if (tick < 16) return { ...proud, eyes: 'down', mouth: 'oh', head: [-3, 2], marks: puff };
-		const hidden = { broken: tick < 28, seam: true, cut: 0, blade: [64, -6, 1, 0, 7], tail: [[42, -5], [50, -1], [56, -4]] };
+		const hidden = { broken: tick < 28, seam: true, cut: 0, blade: [size.hold, -6, 1, 0, 7], tail: [[42, -5], [size.hold - 14, -1], [size.hold - 8, -4]] };
 		if (tick < 19) return { ...hidden, eyes: 'wide', mouth: 'flat', marks: [...puff, ['dots', 7, -20]] };
 		const beat = tick > 30 ? 1 : (tick - 19 >> 1) % 4;
 		return { ...hidden, eyes: 'away', mouth: 'blow', bounce: tick === 28 ? 1 : 0,
@@ -207,19 +207,24 @@
 		if (tick < 25) return { ...gone, tail: HANG, listens: true, eyes: tick < 23 ? 'shut' : 'wide', mouth: 'flat', arms: [[28, -2], [49, -3]] };
 		const way = (tick - 24) / 6;
 		const turn = [[-1, -1], [1, -1], [1, 0], [1, 1]][tick % 4];
-		if (way < 1) return { ...gone, tail: HANG, eyes: 'shut', mouth: 'wry', thrown: [Math.round(16 + way * 47), Math.round(-14 - 44 * way * (1 - way) + way * 8), ...turn, 0] };
-		return { ...gone, tail: HANG, blade: [64, -6, 1, 0, 0], eyes: 'wide', mouth: 'wry', shrugs: true, arms: [[20, -9], [50, -8]], marks: [['ask', 10, -26]] };
+		if (way < 1) return { ...gone, tail: HANG, eyes: 'shut', mouth: 'wry', thrown: [Math.round(16 + way * (size.hold - 17)), Math.round(-14 - 44 * way * (1 - way) + way * 8), ...turn, 0] };
+		return { ...gone, tail: HANG, blade: [size.hold, -6, 1, 0, 0], eyes: 'wide', mouth: 'wry', shrugs: true, arms: [[20, -9], [50, -8]], marks: [['ask', 10, -26]] };
 	}
 
 	// Right of the tabs, over the panels and left of the button in the header.
 	function place() {
 		const box = (selector) => [...main.querySelectorAll(selector)].filter((element) => element.offsetWidth).pop()?.getBoundingClientRect();
-		const [tab, panel, star, pair, home] = [box('.section-tabs button'), box('.side:not(.offer)'), box('#github-link'), box('.pair'), main.getBoundingClientRect()];
-		if (![tab, panel, star, pair].every(Boolean)) return;
-		const root = Math.round(tab.right) + 8;
+		const [tab, star, pair, offer, home] = [box('.section-tabs button'), box('#github-link'), box('.pair'), box('.side.offer'), main.getBoundingClientRect()];
+		let panel = box('.side:not(.offer)');
+		if (![tab, panel, star, pair, offer].every(Boolean)) return;
+		// Three tabs leave no room for it in a small window. There it grows out of the lower panel.
+		const low = tab.right > pair.right - 150;
+		main.classList.toggle('sawn-low', low);
+		if (low) panel = offer;
+		const root = Math.round(low ? pair.right - 182 : tab.right + 8);
 		const cut = Math.round(Math.max(root + 26, Math.min(root + 170, panel.right - 32, star.left - 108)));
 		const top = Math.round(panel.top + main.querySelector('.content-scroll').scrollTop) - GROUND * 2;
-		size = { stub: (cut - root) >> 1, end: Math.min(88, (pair.right - cut - 36) >> 1), floor: (innerHeight - top) >> 1 };
+		size = { stub: (cut - root) >> 1, end: Math.min(88, (pair.right - cut - 36) >> 1), floor: (innerHeight - top) >> 1, hold: low ? 52 : 64 };
 		page.style.translate = `${cut - Math.round(home.left)}px ${top - Math.round(home.top)}px`;
 		scene.style.translate = `${cut}px ${top}px`;
 	}
@@ -265,6 +270,7 @@
 			state = null;
 			stop();
 			[page, scene].forEach((svg) => svg?.remove());
+			main.classList.remove('sawn-low');
 			page = scene = null;
 			return;
 		}

@@ -1,6 +1,7 @@
 // Pre-release: Electrode sits between the panels while a spark eats the fuse on its head, which runs
 // once around the window. If the install works, the page blows up and the explosion runs backwards until
-// all is whole. If not, the fuse was a dud: Electrode rolls away and a broom sweeps up the ash.
+// all is whole, but for the smoke, which clears slowly, and the soot. If not, the fuse was a dud: Electrode
+// rolls away, a broom sweeps up the ash, and then somebody looks over the edge of the box again.
 (() => {
 	'use strict';
 	// Where each picture starts on Electrode, which is 26 squares wide, and its rows.
@@ -27,16 +28,18 @@
 	const CORD = Array.from({ length: 16 }, (_, n) => [[0, 1].includes((n % 4 - Math.floor(n / 4) + 4) % 4) ? 'b' : 'n', n % 4, Math.floor(n / 4)]);
 	const FACES = {
 		peek: 'mad dots tape stub', smirk: 'mad dots tape smirk', grin: 'mad dots tape grin', laugh: 'mad dots tape laugh',
-		sad: 'sad dots tape grin', soot: 'wide dots grin', shut: 'shut grin',
+		sorry: 'sad dots tape', sad: 'sad dots tape grin', soot: 'wide dots grin', shut: 'shut grin',
 	};
 	const RAMPS = [[1, 2, 3, 3], [0, 1, 2, 3], [0, 1, 5, 6], [4, 5, 6, 7]];  // From fire to smoke, each from shade to light
-	const [TICK, FAR, ALONE] = [60, 13, 11];  // Milliseconds, then ticks: until all is out of sight, and how long it stays away
+	const [TICK, FAR, ALONE, HAZE] = [60, 13, 15, 32];  // Milliseconds, then ticks: until all is out of sight, how long it stays away, and how long the smoke does
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const pair = document.querySelector('.pair');
 	const app = document.querySelector('.app-container');
 	const scroller = document.querySelector('.content-scroll');
 	const moved = () => (scene.clock ? settle() : lay());
-	const resize = new ResizeObserver(moved);
+	const size = () => [innerWidth, innerHeight, pair.offsetHeight].join();
+	const resize = new ResizeObserver(() => { if (scene.size !== size()) moved(); });
+	const themed = new MutationObserver(moved);
 	let scene = null;
 	let state = {};
 
@@ -72,21 +75,30 @@
 			<pattern id="fuse-cord" width="4" height="4" patternUnits="userSpaceOnUse">${picture(CORD)}</pattern>
 			<pattern id="fuse-ash" width="4" height="4" patternUnits="userSpaceOnUse">${picture(CORD.map(([tone, x, y]) => [tone === 'b' ? 'a' : '.', x, y]))}</pattern>
 			<path class="ash"/><path class="cord"/>
-			<g class="spark">${draw('star')}${crumbs.join('')}</g>${draw('broom')}</svg><canvas></canvas><div class="fuse-page"></div>
+			<g class="spark">${draw('star')}${crumbs.join('')}</g>${draw('broom')}</svg><canvas class="soot"></canvas><canvas class="smoke"></canvas><div class="fuse-page"></div>
 			<svg class="electrode" viewBox="0 0 26 26" shape-rendering="crispEdges" aria-hidden="true"><g class="body">
 			${ball()}${Object.keys(ART).slice(0, 10).map(draw).join('')}</g></svg>`;
 		document.body.append(stage);
-		const [electrode, line, cord, canvas, dots] = ['.electrode', '.fuse-line', '.cord', 'canvas', '.dots'].map((part) => stage.querySelector(part));
+		const [electrode, line, cord, canvas, dots] = ['.electrode', '.fuse-line', '.cord', '.smoke', '.dots'].map((part) => stage.querySelector(part));
 		scene = { stage, electrode, line, cord, canvas, dots };
+		electrode.dataset.section = state.section;
 		pair.append(electrode);
+	}
+
+	// The fuse and the soot are drawn for one window, and follow the page when it scrolls.
+	function follow() {
+		lay();
+		[pair, document.documentElement].forEach((element) => resize.observe(element));
+		themed.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+		scroller.addEventListener('scroll', moved);
 	}
 
 	function clear() {
 		if (!scene) return;
 		stop();
-		resize.disconnect();
+		[resize, themed].forEach((observer) => observer.disconnect());
 		scroller.removeEventListener('scroll', moved);
-		[scene.stage, scene.electrode].forEach((part) => part.remove());
+		[scene.stage, scene.electrode, scene.haze].forEach((part) => part?.remove());
 		scene = null;
 	}
 
@@ -99,17 +111,18 @@
 		const [edge, right, bottom] = [3 * px, innerWidth - 3 * px, innerHeight - 3 * px];
 		const [above, over, level, top] = [pair.getBoundingClientRect().top - 2 * px, y - 16 * px, y, y - 12 * px]
 			.map((at) => Math.round(Math.max(scroller.getBoundingClientRect().top, at)));
-		const free = Math.max(x, Math.round(document.querySelector('#release-subtabs button:last-child').getBoundingClientRect().right) + 14);
+		const free = Math.max(x, Math.round(document.querySelector('.section-tabs:not([hidden]) button:last-child').getBoundingClientRect().right) + 14);
 		const points = innerWidth <= 535
 			? [[right, level + 24], [right, bottom], [edge, bottom], [edge, edge], [right, edge], [right, level], [x + 17 * px, level], [x + 17 * px, over], [x, over], [x, top]]
 			: [[free + 24, edge], [right, edge], [right, bottom], [edge, bottom], [edge, edge], [free, edge], [free, above], [x, above], [x, top]];
 		const way = `M${points.join('L')}`;
 		scene.line.querySelectorAll('.ash, .cord').forEach((path) => path.setAttribute('d', way));
 		const length = scene.cord.getTotalLength();
-		Object.assign(scene, { px, x, y, length });
+		Object.assign(scene, { px, x, y, length, size: size() });
 		scene.stage.style.cssText = `--x: ${x}px; --y: ${y}px; --length: ${length}px; --way: path("${way}")`;
 		scene.line.querySelectorAll('pattern').forEach((pattern) => pattern.setAttribute('patternTransform', `scale(${px})`));
 		burn(scene.burnt || 0);
+		if (scene.haze) scorch();
 	}
 
 	// Burns the fuse down to here, but the last inch waits for the result. Electrode never takes its eyes off the spark.
@@ -128,32 +141,32 @@
 		scene.electrode.querySelectorAll('.body > g:not(.ball)').forEach((part) => {
 			part.style.display = FACES[name].split(' ').includes(part.classList[0]) ? '' : 'none';
 		});
-		if (['sad', 'shut'].includes(name)) scene.dots.style.translate = '';  // Now it looks at the player.
+		if (['sorry', 'sad', 'soot', 'shut'].includes(name)) scene.dots.style.translate = '';  // Now it looks at the player.
 	}
 
-	// A cloud of round puffs in blocks of two pixels, from the bang (0) until it is gone (1). One from
-	// Electrode's head is cold from the start.
-	function smoke(age, puffs, size, above = 0) {
-		const { canvas, stage, px, x, y } = scene;
-		const cell = 2 * px;
+	// A cloud from the bang (0) until it is gone (1). One from Electrode's head is cold from the start.
+	const cloud = (age, count, size, above = 0, cold = above) => Array.from({ length: age < 1 ? count : 0 }, (_, n) => {
+		// Steps of the golden angle spread the puffs without a table.
+		const cell = 2 * scene.px, reach = (0.1 + (n * 0.755) % 1) * size * (1 - (1 - age) ** 2.4);
+		return [scene.x / cell + Math.cos(n * 2.4) * reach, (scene.y - above) / cell + Math.sin(n * 2.4) * reach * 0.9 - age * age * size * 0.2,
+			size * (0.13 + 0.17 * ((n * 0.57) % 1)) * Math.min(1, age * 4) * Math.sqrt(Math.min(1, (1 - age) * 1.7)), cold ? 3 : Math.min(3, Math.floor(age * 5 + (n % 4) * 0.35))];
+	});
+
+	// Round puffs in blocks of two pixels. Each has its place, its radius and its ramp.
+	function smoke(puffs, canvas = scene.canvas) {
+		const cell = 2 * scene.px;
 		const [width, height] = [innerWidth, innerHeight].map((length) => Math.ceil(length / cell));
 		const pen = canvas.getContext('2d', { willReadFrequently: true });
-		Object.assign(canvas, { width, height });
-		canvas.style.width = `${width * cell}px`;
-		scene.colors ||= ['--type-fighting', '--type-fire', '--type-electric', '--flash', '--smoke-1', '--smoke-2', '--smoke-3', '--smoke-4'].map((name) => {
-			pen.fillStyle = getComputedStyle(stage).getPropertyValue(name);
+		Object.assign(canvas, { width, height }).style.width = `${width * cell}px`;
+		const colors = ['--type-fighting', '--type-fire', '--type-electric', '--flash', '--smoke-1', '--smoke-2', '--smoke-3', '--smoke-4'].map((name) => {
+			pen.fillStyle = getComputedStyle(scene.stage).getPropertyValue(name);
 			pen.fillRect(0, 0, 1, 1);
 			return new Uint32Array(pen.getImageData(0, 0, 1, 1).data.buffer)[0];
 		});
 		const image = pen.createImageData(width, height);
 		const pixels = new Uint32Array(image.data.buffer);
 		const depth = new Float32Array(pixels.length);
-		for (let n = 0; n < puffs && age < 1; n += 1) {
-			// Steps of the golden angle spread the puffs without a table.
-			const reach = (0.1 + (n * 0.755) % 1) * size * (1 - (1 - age) ** 2.4);
-			const radius = size * (0.13 + 0.17 * ((n * 0.57) % 1)) * Math.min(1, age * 4) * Math.min(1, (1 - age) * 1.7);
-			const [atX, atY] = [x / cell + Math.cos(n * 2.4) * reach, (y - above) / cell + Math.sin(n * 2.4) * reach * 0.9 - age * age * size * 0.2];
-			const ramp = RAMPS[above ? 3 : Math.min(3, Math.floor(age * 5 + (n % 4) * 0.35))];
+		puffs.forEach(([atX, atY, radius, ramp], n) => {
 			for (let row = Math.max(0, Math.ceil(atY - radius)); row < Math.min(height, atY + radius); row += 1) {
 				for (let column = Math.max(0, Math.ceil(atX - radius)); column < Math.min(width, atX + radius); column += 1) {
 					const [dx, dy, spot] = [(column - atX) / radius, (row - atY) / radius, row * width + column];
@@ -161,17 +174,52 @@
 					if (lift <= 0 || lift + n % 5 <= depth[spot]) continue;
 					depth[spot] = lift + n % 5;
 					const light = Math.floor(1.9 - 1.3 * dx - 1.7 * dy + ((row + column) % 2 ? 0.25 : -0.25));
-					pixels[spot] = scene.colors[ramp[Math.max(0, Math.min(3, light))]];
+					pixels[spot] = colors[RAMPS[ramp][Math.max(0, Math.min(3, light))]];
 				}
 			}
-		}
+		});
 		pen.putImageData(image, 0, 0);
+	}
+
+	// What stays of it: a bank of smoke along the floor, behind the page, and soot on the edges that were close.
+	function scorch() {
+		const { stage, haze, px, x, y } = scene;
+		const [wide, high] = [innerWidth, innerHeight].map((length) => length / 2 / px);
+		smoke(Array.from({ length: Math.ceil(wide / 6) }, (_, n) => {
+			const [along, big] = [(n * 0.618) % 1, (n * 0.37) % 1];
+			const radius = 5 + 10 * big * (0.4 + Math.abs(along - 0.5));
+			return [along * wide, high - radius * (0.2 + 0.6 * ((n * 0.53) % 1)), radius, 3];
+		}), haze);
+		const soot = stage.querySelector('.soot');
+		Object.assign(soot, { width: innerWidth / px, height: innerHeight / px }).style.width = `${soot.width * px}px`;
+		const pen = soot.getContext('2d');
+		const top = scroller.getBoundingClientRect().top / px;
+		[...document.querySelectorAll('.side-frame, #update-dialogue')].forEach((frame) => {
+			const [left, up, right, down] = ['left', 'top', 'right', 'bottom'].map((side) => Math.round(frame.getBoundingClientRect()[side] / px));
+			for (let row = Math.max(up, Math.ceil(top)); row < down; row += 1) {
+				for (let column = left; column < right; column += 1) {
+					const deep = Math.min(column - left, right - 1 - column, row - up, down - 1 - row);
+					if (deep > 3) { column = right - 5; continue; }
+					const grain = (column * 73 + row * 179 + column * row * 7) % 17 / 17;
+					const black = 1.25 - Math.hypot(column - x / px, row - y / px) / 95 - deep * 0.22 - grain * 0.5;
+					if (black <= 0) continue;
+					pen.globalAlpha = black > 0.5 ? 0.85 : black > 0.25 ? 0.6 : 0.35;
+					pen.fillRect(column, row, 1, 1);
+				}
+			}
+		});
 	}
 
 	// The page once for every square of it, and each copy shows only its own. The real one stays in place, unseen.
 	function shatter() {
 		const side = 40 * scene.px;
 		const page = app.cloneNode(true);
+		// What is typed there is nobody else's business, and that includes a copy.
+		page.querySelectorAll('[type="password"]').forEach((field) => { field.value = ''; field.removeAttribute('id'); });
+		if (state.section !== 'pre-release') {  // A copy of a dropdown forgets what was chosen, and here that may name the version.
+			const [real, copies] = [app, page].map((part) => part.querySelectorAll('select'));
+			real.forEach(({ value }, index) => [...copies[index]].forEach((option) => option.toggleAttribute('selected', option.value === value)));
+		}
 		page.querySelectorAll('[hidden], .hidden, .electrode').forEach((part) => part.remove());
 		scene.chunks = [];
 		for (let top = 0; top < innerHeight; top += side) {
@@ -181,7 +229,7 @@
 				chunk.style.cssText = `left: ${left}px; top: ${top}px; width: ${side}px; height: ${side}px`;
 				chunk.appendChild(page.cloneNode(true)).style.cssText = `left: ${-left}px; top: ${-top}px`;
 				const [dx, dy, near] = [left + side / 2 - scene.x, top + side / 2 - scene.y, (n * 5) % 7 / 10];
-				scene.stage.querySelector(near > 0.45 ? 'canvas ~ .fuse-page' : '.fuse-page').append(chunk);  // A few fly in front of the smoke.
+				scene.stage.querySelector(near > 0.45 ? '.smoke ~ .fuse-page' : '.fuse-page').append(chunk);  // A few fly in front of the smoke.
 				scene.chunks.push({ chunk, dx, dy, near, turns: (n * 7) % 5 - 2 });
 			}
 		}
@@ -197,37 +245,46 @@
 			const go = push * (0.65 + near / 2) / Math.hypot(dx, dy);
 			chunk.style.transform = `translate(${Math.round(dx * go)}px, ${Math.round(dy * go + 260 * age * age)}px) rotate(${Math.round(turns * age * 3) * 90}deg) scale(${1 + near * age})`;
 		});
-		smoke(age, 56, 0.07 * Math.hypot(innerWidth, innerHeight) + 24);
 	}
 
 	// An ending has one clock, so that the explosion can run backwards. Whoever goes on doesn't wait for it.
+	function run(play) {
+		let tick = 0;
+		const next = () => play(tick++);
+		scene.clock = setInterval(next, TICK);
+		['keydown', 'pointerdown'].forEach((kind) => addEventListener(kind, settle, true));
+		next();
+	}
 	function end() {
 		stop();
 		face('laugh');
 		scene.stage.dataset.act = 'rush';
 		burn(1);
-		let tick = 0;
-		scene.clock = setInterval(() => (state.phase === 'done' ? bang : dud)(tick++), TICK);
-		['keydown', 'pointerdown'].forEach((kind) => addEventListener(kind, settle, true));
+		run(state.phase === 'done' ? bang : dud);
 	}
 
 	function stop() {
-		clearInterval(scene.clock);
+		scene.clock = clearInterval(scene.clock);
 		app.classList.remove('fuse-gone');
 		['keydown', 'pointerdown'].forEach((kind) => removeEventListener(kind, settle, true));
 	}
 
 	function pose(name) {
 		build();
-		scene.stage.dataset.act = 'over';
+		scene.stage.dataset.act = name === 'soot' ? 'soot' : 'over';
 		face(name);
+		if (name !== 'soot') return;
+		app.append(scene.haze = Object.assign(document.createElement('canvas'), { className: 'fuse-haze', ariaHidden: 'true' }));
+		scene.stage.querySelectorAll('.spark, .broom').forEach((part) => part.remove());
+		scene.burnt = 1;
+		follow();
 	}
 
-	// How it stays: the page is whole, and after a dud nobody is there any more.
-	function settle() {
-		if (state.phase === 'failed' && !still.matches) clear();
-		else pose(state.phase === 'done' ? 'soot' : 'sad');
-	}
+	// How it stays: the page is whole, with Electrode on it.
+	const settle = () => pose(state.phase === 'done' ? 'soot' : 'sorry');
+
+	// The page falls back into its place with a cloud of dust, which gets thinner and thinner.
+	const dust = (tick) => cloud(0.12 + 0.88 * (1 - (1 - tick / HAZE) ** 1.5), 44, 0.045 * Math.hypot(innerWidth, innerHeight) + 14, 0, true);
 
 	// Electrode swells until the page cracks. Everything flies off, and after a moment alone it all comes back.
 	function bang(tick) {
@@ -238,12 +295,27 @@
 		if (tick === 11) shatter();
 		if (flown === 0) stage.dataset.act = 'bang';
 		if (flown === 1) canvas.before(electrode);  // The smoke hides how it changes.
-		if (flown === 4 || flown === FAR + 5) face('soot');
-		if (flown === FAR + 3) face('shut');
+		if (flown === 4 || flown === FAR + 9) face('soot');
+		if (flown === FAR + 7) face('shut');
 		if (back === 4) electrode.style.setProperty('--swell', 0);
-		if (flown > FAR && back > FAR) smoke((flown - FAR) / ALONE, 4, 12, 65 + 13 * px);
-		else if (tick > 11) fly(flown > 0 ? Math.min(flown, back) / FAR : (tick - 11) * 0.005);
-		if (!back) settle();
+		if (tick > 11) {
+			// The smoke is still there when the last square is gone, and only just before Electrode is alone it has cleared.
+			const age = flown > 0 ? Math.min(flown, back) / FAR : (tick - 11) * 0.005;
+			if (age <= 1) fly(age);
+			smoke([...cloud(age < 0.4 ? age : 0.4 + (age - 0.4) * 0.6 / (ALONE * 0.4 / FAR + 0.6), 56, 0.07 * Math.hypot(innerWidth, innerHeight) + 24),
+				...(age > 1 ? cloud((flown - FAR) / ALONE, 4, 12, 65 + 13 * px) : back < 6 ? dust(6 - back) : [])]);
+		}
+		if (back) return;
+		settle();
+		run(clearUp);
+	}
+	// The last smoke comes out of Electrode's head, and it blinks once more.
+	function clearUp(tick) {
+		const late = tick - HAZE;
+		smoke(late < 0 ? dust(tick + 6) : cloud(late / 11, 4, 9, 17 * scene.px));
+		if (late === 5) face('shut');
+		if (late === 8) face('soot');
+		if (late === 11) stop();
 	}
 
 	// The spark arrives and goes out. The grin turns upside down, Electrode rolls off along the top of the
@@ -252,7 +324,7 @@
 		const { stage, electrode, line, px, y, length } = scene;
 		const out = tick - 28;
 		if (tick === 12) stage.dataset.act = 'out';
-		if (tick >= 12 && tick <= 21) smoke((tick - 12) / 9, 4, 9, 17 * px);
+		if (tick >= 12 && tick <= 21) smoke(cloud((tick - 12) / 9, 4, 9, 17 * px));
 		if (tick === 21) face('sad');
 		if (out < 0) return;
 		if (!out) {
@@ -277,9 +349,7 @@
 				build();
 				scene.stage.dataset.act = last ? 'lit' : 'burning';
 				scene.electrode.classList.toggle('up', Boolean(last));
-				lay();
-				[pair, document.documentElement].forEach((element) => resize.observe(element));
-				scroller.addEventListener('scroll', moved);
+				follow();
 			}
 			if (percent !== null) burn(Math.min(0.9999, percent / 100));
 			face(percent < 35 ? 'smirk' : percent < 70 ? 'grin' : 'laugh');

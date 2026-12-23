@@ -13,7 +13,7 @@
 		{ number: 19, takes: ['.pair-arrow'], flees: [-900, 60], feet: [46, 65], face: [40, 45], bang: [32, 22],
 			stands: ({ low, top, box, row }) => (low ? [58, top] : [box.left + 172, row.bottom + 7]), holds: () => [-32, -20, -20, 1],
 			eyes: [35, 43, '.www...www./wwwww.wwwww/wwrww.wwrww/wwrww.wwrww/.www...www.///...ww.ww/...ww.ww/...ww.ww'] },
-		{ number: 302, takes: ['#branch-badge'], front: true, flees: [-40, -520], feet: [48, 70], face: [42, 42], bang: [58, 14],
+		{ number: 302, takes: ['#branch-badge', '#source-badge', '#release-badge', '#release-notes', '#source-title'], front: true, flees: [-40, -520], feet: [48, 70], face: [42, 42], bang: [58, 14],
 			stands: ({ low, home, box }) => (low ? [138, home.top + 79] : [box.right - 50, box.top]), holds: () => [-54, -36, -9, 1],
 			eyes: [30, 38, '....iiii.........iiii/...iiiiii.......iiiiii/..iiiwwiii.....iiiwwiii/..iiwwwwii.....iiwwwwii/..iiwwwwii.....iiwwwwii/..iiiwwiii.....iiiwwiii/...iiiiii.......iiiiii/....iiii.........iiii'] },
 		{ number: 509, takes: ['#github-link'], flees: [420, 0], feet: [48, 72], face: [52, 43], bang: [36, 23],
@@ -22,7 +22,7 @@
 		{ number: 94, takes: ['#section-title', '.nav-trigger h1'], flees: [0, 700], feet: [46, 76], face: [40, 44], bang: [36, 9],
 			stands: ({ low, box }) => (low ? [75, innerHeight] : [box.left * 0.32, box.bottom]), holds: (width) => [34 + width / 2, -44, 7, 1],
 			eyes: [28, 36, 'rr.....................rr/rrrr.................rrrr/rrrrrr.............rrrrrr/.rrrrrrr.........rrrrrrr/.rrrrkkrr.......rrkkrrrr/..rrrkkrr.......rrkkrrr/...rrrrrr.......rrrrrr/....rrrr.........rrrr////........................w/.......................ww/.....................www/...w................wwww/....w...........www.www/....w.www.wwww.wwwwwwww/......www.wwww.wwwww.w/......wwwwwwwwwwwwww/.......www.wwww.www/.........w.wwww.w'] },
-		{ number: 163, takes: ['#branch-snooze'], front: true, flees: [420, -420], feet: [45, 69], face: [43, 41], bang: [22, 21],
+		{ number: 163, takes: ['#branch-snooze', '#warning-row .row-value'], front: true, flees: [420, -420], feet: [45, 69], face: [43, 41], bang: [22, 21],
 			stands: ({ row }) => [row.right - 34, row.top + row.height / 2 + 14], holds: (width) => [34 - width, -14, 0, 2],
 			eyes: [31, 36, '...ooooo.....ooooo/.ooooooooo.ooooooooo/.oookkkooo.oookkkooo/oookkwkkoooookkwkkooo/oookkkkkoooookkkkkooo/oookkkkkoooookkkkkooo/.oookkkooo.oookkkooo/.ooooooooo.ooooooooo/...ooooo.....ooooo'] },
 	];
@@ -39,6 +39,7 @@
 	let wick = null;
 	let night = null;  // The blackout, while there is one
 	let last = '';
+	let where = '';
 
 	// It is drawn twice, one under the other. The CSS goes back and forth between them for the flicker.
 	function paint([x, y], radius) {
@@ -75,14 +76,16 @@
 	function layout() {
 		wick.dataset.pose = night?.pose || (last === 'failed' ? 'out' : 'peeking');
 		const [box, home, low, arrow] = [rect('#update-dialogue'), rect('.pair'), innerWidth <= 535, shown('.pair-arrow')];
-		const left = Math.round(low ? home.width - 130 : arrow.offsetLeft + arrow.offsetWidth / 2 - 27);
+		// Where the panels stack, Experimental has a link in that corner and room beside it. Developer has no room at all, so there it only comes when it is dark.
+		wick.classList.toggle('away', low && where === 'developer' && !night);
+		const left = Math.round(low ? where === 'experimental' ? home.width / 2 - 40 : home.width - 130 : arrow.offsetLeft + arrow.offsetWidth / 2 - 27);
 		wick.style.left = `${left}px`;
 		wick.style.top = `${Math.round(box.top - home.top) - 100}px`;
 		if (!night) return;
 		// The dialogue box stays out of all this. This is its outline.
 		night.stage.style.clipPath = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0zM${box.left + 8} ${box.top}H${box.right - 8}v4h4v4h4V${box.bottom - 8}h-4v4h-4v4H${box.left + 8}v-4h-4v-4h-4V${box.top + 8}h4v-4h4z")`;
 		const center = [home.left + left + 27, box.top - 44];
-		const page = { low, box, home, top: rect('.content-scroll').top, row: rect('#branch-snooze') || new DOMRect(box.right - 184, box.bottom + 96, 184, 34) };
+		const page = { low, box, home, top: rect('.content-scroll').top, row: rect('#branch-snooze') || rect('#warning-row .row-value') || new DOMRect(box.right - 184, box.bottom + 96, 184, 34) };
 		night.thieves.forEach((thief) => {
 			thief.at = thief.stands(page).map((at, axis) => Math.round(Math.min(at, [innerWidth, innerHeight - 6][axis])));
 			thief.element.style.inset = `${thief.at[1] - 2 * thief.feet[1]}px auto auto ${thief.at[0] - 2 * thief.feet[0]}px`;
@@ -141,6 +144,7 @@
 		await wait(450);
 		await show();
 		lightUp();
+		layout();
 	}
 
 	function take({ takes, holds, at, front }) {
@@ -200,8 +204,9 @@
 		resized.observe(pair);
 	}
 
-	window.updateAnimations['pre-release-blackout'] = ({ view, phase, percent }) => {
+	window.updateAnimations['pre-release-blackout'] = ({ view, phase, percent, section }) => {
 		const before = last;
+		where = section;
 		last = view === 'pre-release' ? phase : '';
 		if (!last) {
 			lightUp();

@@ -35,3 +35,5 @@ body:has(.pair[data-bloat="out"] > .side:not(.offer) :focus-visible) > .bloat { 
 	box-shadow: inset 0 0 0 2px var(--selection-line);
 }
 .side:has(> .bloat-label)::after { content: ""; position: absolute; top: 2px; right: 46px; width: 2px; height: 14px; background: var(--danger); }
+/* Where the panels stack in Releases, the label hangs in the place of these words. */
+@media (max-width: 535px) { .pair[data-bloat] #installed-from { justify-content: start; text-align: left; } }

@@ -20,6 +20,26 @@
 		.......#pmy#......
 		........#m#.......
 		.........#........`;
+	// toxic-orb.png, for a visit to Developer.
+	const ORB = `
+		......######......
+		....##yyyyyy##....
+		...#yyyyymmmyy#...
+		..#ypwymmddddmy#..
+		.#ypwwpmddooodyy#.
+		.#yywwpmddooodmy#.
+		#yymmyymddddddmyy#
+		#yymmmmmmddddmmyy#
+		#ymddddmmmddmmmyy#
+		#yddddddmymmmmmmy#
+		#yddooddmymmdddmy#
+		#yddooddmymddddmy#
+		.#ydddddmmmddodm#.
+		.#ymddmmmmmddddy#.
+		..#yymmmdmmmddy#..
+		...#yymddddmyy#...
+		....##yyyyyy##....
+		......######......`;
 	const RAISED = `
 		....#####...
 		..##hhhhh#..
@@ -84,10 +104,10 @@
 			--slump: ${Math.round((22 - CHUNKS[index][1]) * 0.4)}px">${paths(tones)}</g>`).join('');
 	}
 
-	function build() {
+	function build(section) {
 		dig?.svg.remove();
-		document.querySelector('.pair').insertAdjacentHTML('beforeend', `<svg class="dig" viewBox="0 0 24 22" shape-rendering="crispEdges" aria-hidden="true">
-			<g class="gem"><g transform="translate(3 3)">${picture(GEM)}</g><path class="glint" d="M16 4h1v3h3v1h-3v3h-1v-3h-3v-1h3z"/></g>
+		document.querySelector('.pair').insertAdjacentHTML('beforeend', `<svg class="dig" data-section="${section}" viewBox="0 0 24 22" shape-rendering="crispEdges" aria-hidden="true">
+			<g class="gem"><g transform="translate(3 ${section === 'developer' ? 2 : 3})">${picture(section === 'developer' ? ORB : GEM)}</g><path class="glint" d="M16 4h1v3h3v1h-3v3h-1v-3h-3v-1h3z"/></g>
 			${boulder()}<g class="pick"><g class="raised">${picture(RAISED)}</g><g class="struck">${picture(STRUCK, 4)}</g></g></svg>`);
 		const svg = document.querySelector('.dig');
 		dig = { svg, chunks: svg.querySelectorAll('.chunk'), pick: svg.querySelector('.pick'), gone: 0, due: 0 };
@@ -106,7 +126,7 @@
 		dig.pick.style.scale = `${side} 1`;
 	}
 
-	window.updateAnimations['experimental-gem'] = ({ view, phase, percent }) => {
+	window.updateAnimations['experimental-gem'] = ({ view, phase, percent, section }) => {
 		const last = before;
 		before = view === 'experimental' ? phase : '';
 		if (!['installing', 'done', 'failed'].includes(before)) {
@@ -115,7 +135,7 @@
 			return;
 		}
 		const started = phase !== last;
-		if (!dig || (started && phase === 'installing')) build();
+		if (!dig || (started && phase === 'installing')) build(section);
 		dig.svg.dataset.phase = phase;
 		if (phase !== 'installing') dig.pick.remove();
 		if (phase === 'failed' || (phase === 'done' && !started)) return;

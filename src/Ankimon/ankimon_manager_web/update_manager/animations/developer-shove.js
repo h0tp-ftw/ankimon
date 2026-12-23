@@ -1,6 +1,8 @@
 // Developer: a force push, taken literally. Hariyama puts its palm on the left edge and
 // shoves the whole page out of the window. What leaves on the right comes back in on the
-// left, so once around is one install, and at the end the page catches up with Hariyama.
+// left, so once around is one install, and at the end the page catches up with Hariyama. That
+// comes back in on the left, too, sits down out of breath, and a last cushion lands on its head.
+// After a failed install it sits there without one, and stays awake.
 (() => {
 	'use strict';
 	const FRAME = 130;  // Width of one pose, in pixels of the sprite. The palm ends at 120.
@@ -10,9 +12,11 @@
 		{ lean: () => 0 }, { lean: (up) => 18 * Math.sin(up * Math.PI) },  // Proud, and shoved in the back
 		{ lean: (up) => -22 * up ** 1.3, back: 2, front: 6 }, { lean: (up) => -28 * up ** 1.3, back: 1, front: 8 },  // Losing ground
 	];
-	// A big hand on two feet stands in when sprites are hidden or missing: color, x, y, width and height.
-	const HAND = [['fire', 24, 14, 13, 30], ['fire', 38, 10, 13, 34], ['fire', 52, 13, 13, 30], ['fire', 60, 40, 26, 12],
-		['fire', 24, 38, 42, 25], ['ground', 28, 62, 34, 9], ['ground', 30, 70, 13, 14], ['ground', 47, 70, 13, 16]];
+	// The outlines of its raised hand and of its palm, which it puts on the floor when it sits
+	const HANDS = ['M8 8h29v12l-3 1 1 2-3 2-1 3 2 5-4 3-3 3-18-9z', 'M66 30h22v22l-18 7-4 4h-8l-4-5-8-10v-5l1-3h8l1 4h3l2-2 1-2 1-1v-2z'];
+	// A white glove on two feet stands in when sprites are hidden or missing: color, x, y, width and height.
+	const GLOVE = [['fighting', 26, 72, 18, 14], ['fighting', 46, 72, 18, 14], ['white', 22, 15, 15, 36], ['white', 36, 10, 15, 40], ['white', 50, 14, 15, 36],
+		['white', 54, 39, 32, 15], ['white', 22, 34, 43, 34], ['fighting', 25, 63, 37, 12]];
 	// Whoever watches from the dark behind the page. An o is an eye.
 	const CROWD = [
 		'..##....##............................#..........##......##..........................', '..###..###...........................###.........###....###..............#..#........',
@@ -31,10 +35,10 @@
 		<rect width="100%" height="40" fill="url(#shove-drape)"/>${[2, 1, 0].map((row) => `<g class="row" style="--row: ${row}"><rect x="-88" width="200%" height="10" fill="url(#shove-crowd)"/></g>`).join('')}</svg>`;
 	const DIRT = svg('dirt', 16, 7, 'M5 0h4v1h3v2h2v2h2v2h-16v-2h2v-2h2v-2h1z', 'M6 1h3v2h2v2h3v1h-12v-1h2v-2h2z', 'M6 1h3v1h-1v1h-2v2h-2v-2h2z');
 	const HIT = svg('shove-hit', 13, 13, 'M6 0h1v3h1v1h1v-1h1v-1h1v1h-1v1h-1v1h1v1h3v1h-3v1h-1v1h1v1h1v1h-1v-1h-1v-1h-1v1h-1v3h-1v-3h-1v-1h-1v1h-1v1h-1v-1h1v-1h1v-1h-1v-1h-3v-1h3v-1h1v-1h-1v-1h-1v-1h1v1h1v1h1v-1h1z');
-	// What the crowd throws: where it lands, where it comes from, how high, how late, and whether it stays.
-	const CUSHIONS = [[44, 40, 62, 0, 1], [71, -50, 80, 0.1, 1], [78, -20, 48, 0.25, 1], [12, 55, 74, 0.15], [90, -70, 56, 0.3], [30, 30, 88, 0.2], [58, -40, 40, 0.05], [20, 15, 52, 0.35]]
-		.map(([x, from, high, late, stays]) => `<i class="shove-cushion${stays ? ' stays' : ''}" style="--x: ${x}%; --from: ${from}vw; --high: ${high}vh; --late: ${late}s">${svg('', 20, 10,
-			'M0 0h3v1h14v-1h3v3h-1v4h1v3h-3v-1h-14v1h-3v-3h1v-4h-1z', 'M1 1h1v1h16v-1h1v1h-1v6h1v1h-1v-1h-16v1h-1v-1h1v-6h-1z', 'M2 2h16v2h-16z', 'M9 4h2v2h-2z')}</i>`).join('');
+	const CUSHION = svg('', 20, 10, 'M0 0h3v1h14v-1h3v3h-1v4h1v3h-3v-1h-14v1h-3v-3h1v-4h-1z', 'M1 1h1v1h16v-1h1v1h-1v6h1v1h-1v-1h-16v1h-1v-1h1v-6h-1z', 'M2 2h16v2h-16z', 'M9 4h2v2h-2z');
+	// What the crowd throws: where it comes down, where it comes from, how high, and how late.
+	const CUSHIONS = [[44, 40, 62, 0], [71, -50, 80, 0.1], [78, -20, 48, 0.25], [12, 55, 74, 0.15], [90, -70, 56, 0.3], [30, 30, 88, 0.2], [58, -40, 40, 0.05], [20, 15, 52, 0.35]]
+		.map(([x, from, high, late]) => `<i class="shove-cushion" style="--x: ${x}%; --from: ${from}vw; --high: ${high}vh; --late: ${late}s">${CUSHION}</i>`).join('');
 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const modal = document.getElementById('update-modal');
@@ -52,6 +56,8 @@
 	const sized = new ResizeObserver(() => { measure(); if (wall) move(goal()); });
 	const changed = new MutationObserver((records) => { if (records.some(({ target }) => target !== page)) mirror(); });
 	const closed = new MutationObserver(() => ending());
+	const hidden = () => document.body.classList.contains('ankimon-sprites-hidden');
+	const looks = new MutationObserver(() => { if (set.hidden !== hidden()) pose(); });
 
 	function measure() {
 		set.dot = innerWidth < 1000 ? 2 : 3;
@@ -60,9 +66,51 @@
 		set.hall.style.setProperty('--dot', set.dot);
 	}
 
+	// It sits: the hands hang down, there is robe where the palm was, and the front foot sticks out.
+	function sit(paint, art) {
+		const layer = () => Object.assign(document.createElement('canvas'), { width: 96, height: 96 }).getContext('2d');
+		const body = layer();
+		body.drawImage(art, 0, 0);
+		const [hand, palm] = HANDS.map((outline) => {
+			const [part, path] = [layer(), new Path2D(outline)];
+			for (let n = 0; n < 96 * 96; n += 1) {
+				const [x, y] = [n % 96, Math.floor(n / 96)];
+				if (!part.isPointInPath(path, x + 0.5, y + 0.5)) continue;
+				part.drawImage(art, x, y, 1, 1, x, y, 1, 1);
+				body.clearRect(x, y, 1, 1);
+			}
+			return part.canvas;
+		});
+		body.globalCompositeOperation = 'destination-over';
+		for (let y = 40; y < 64; y += 1) {
+			const edge = 60 + Math.floor(Math.max(0, y - 46) / 4);
+			body.drawImage(art, 52, 66, 1, 1, 44, y, edge - 44, 1);
+			body.fillRect(edge, y, 1, 1);
+		}
+		// Breathing out, breathing in, and with its eyes shut
+		[0, 1, 0].forEach((breath, n) => {
+			const left = (POSES.length + n) * FRAME + 20;
+			const put = (from, x, y, width, height, toX, toY, wide = width, high = height) => paint.drawImage(from, x, y, width, height, left + toX, toY, wide, high);
+			put(body.canvas, 0, 50, 96, 28, 0, 52);
+			put(body.canvas, 0, 0, 96, 52, 0, 2 - breath);
+			put(art, 54, 78, 17, 8, 68, 72);
+			if (n > 1) {
+				[[46, 34, 2, 2], [44, 36, 1, 1], [53, 30, 3, 2]].forEach(([x, y, width, height]) => put(art, 49, 34, 1, 1, x, y + 2, width, height));
+				[[46, 36, 2], [48, 35, 1], [53, 32, 4]].forEach(([x, y, width]) => paint.fillRect(left + x, y + 2, width, 1));
+			}
+			paint.setTransform(0, 1, -1, 0, left + 115, -6);
+			paint.drawImage(palm, 0, 0);
+			paint.setTransform(1, 0, 0, -1, left - 7, 90);
+			paint.drawImage(hand, 0, 0);
+			paint.resetTransform();
+		});
+	}
+
 	// Every pose is the same sprite, bent row by row, so that its pixels stay whole.
-	function pose(canvas) {
-		const paint = canvas.getContext('2d');
+	function pose() {
+		const paint = set.man.querySelector('canvas').getContext('2d');
+		set.hidden = hidden();
+		paint.clearRect(0, 0, 9999, 99);
 		const draw = (art) => POSES.forEach(({ lean, back = 0, front = 0 }, index) => {
 			for (let y = 10; y < 87; y += 1) {
 				const x = index * FRAME + 34 + Math.round(lean((86 - y) / 76)) - Math.round(lean(0.53));
@@ -72,35 +120,44 @@
 				paint.drawImage(art, 45, y, 51, 1, x + 45 + (y > 76 ? front : 0), y - 8, 51, 1);
 			}
 		});
+		const { stage } = set;
+		stage.classList.toggle('bare', set.hidden);
 		const byHand = () => {
+			stage.classList.add('bare');
 			const art = Object.assign(document.createElement('canvas'), { width: 96, height: 96 });
 			const pen = art.getContext('2d');
-			HAND.forEach(([, ...area]) => pen.fillRect(...area));  // The outline
-			HAND.forEach(([color, x, y, width, height]) => {
-				pen.fillStyle = getComputedStyle(page).getPropertyValue(`--type-${color}`);
-				pen.fillRect(x + 1, y + 1, width - 2, height - 2);
-			});
+			// Round shapes, first the outline of all of them
+			[0, 1].forEach((inset) => GLOVE.forEach(([color, x, y, width, height]) => {
+				pen.fillStyle = inset ? getComputedStyle(page).getPropertyValue(`--type-${color}`) || color : 'black';
+				[[0, 4], [1, 2], [2, 1], [4, 0]].map((cut) => cut.map((by) => by + inset)).forEach(([across, down]) => pen.fillRect(x + across, y + down, width - 2 * across, height - 2 * down));
+			}));
+			pen.fillStyle = 'black';
+			[30, 42, 54].forEach((x) => pen.fillRect(x, 48, 2, 9));  // The seams on its back
 			draw(art);
+			[0, 1, 2].forEach((n) => paint.drawImage(art, (POSES.length + n) * FRAME + 12, -8));
 		};
-		if (document.body.classList.contains('ankimon-sprites-hidden')) byHand();
-		else Object.assign(new Image(), { onload: ({ target }) => draw(target), onerror: byHand, src: '../../user_files/sprites/front_default/297.png' });
+		if (set.hidden) byHand();
+		else Object.assign(new Image(), { onload: ({ target }) => { draw(target); sit(paint, target); }, onerror: byHand, src: '../../user_files/sprites/front_default/297.png' });
 	}
 
 	function build() {
 		page.insertAdjacentHTML('afterend', `<div class="shove-hall" aria-hidden="true">${HALL}</div><div class="shove" aria-hidden="true"><div class="shove-copy" inert></div>
-			<i class="shove-scratch"></i><div class="shove-ring"><i class="shove-steps"></i><i class="shove-furrows"></i><p><b></b><span></span><output></output></p>
-			<div class="shove-man"><div><canvas width="${FRAME * POSES.length}" height="80"></canvas></div><i></i><i></i>${DIRT}${DIRT}</div>${HIT}</div>${CUSHIONS}</div>`);
+			<div class="shove-ring"><i class="shove-steps"></i><i class="shove-furrows"></i><p><b></b><span></span><output></output></p>
+			<div class="shove-man"><div><canvas width="${FRAME * (POSES.length + 3)}" height="80"></canvas></div><i></i><i></i><em class="shove-cushion">${CUSHION.repeat(3)}</em>${DIRT}${DIRT}</div>${HIT}</div>${CUSHIONS}</div>`);
 		set = { hall: page.nextElementSibling };
 		set.stage = set.hall.nextElementSibling;
 		['copy', 'ring', 'steps', 'furrows', 'man'].forEach((name) => { set[name] = set.stage.querySelector(`.shove-${name}`); });
-		pose(set.stage.querySelector('canvas'));
+		pose();
 		measure();
+		looks.observe(document.body, { attributeFilter: ['class'] });
 		sized.observe(document.documentElement);
 	}
 
 	// The part that has come back in is a picture of the page.
 	function mirror() {
 		const twin = page.cloneNode(true);
+		// What is typed there is nobody else's business, and that includes a copy.
+		twin.querySelectorAll('[type="password"]').forEach((field) => { field.value = ''; field.removeAttribute('id'); });
 		twin.removeAttribute('style');
 		const choices = page.querySelectorAll('select');
 		twin.querySelectorAll('select').forEach((select, index) => { select.selectedIndex = choices[index].selectedIndex; });
@@ -203,12 +260,12 @@
 			const [near, far] = [start - 8 * dot, start - 50 * dot];
 			const ploughed = (by) => `polygon(${far - by}px 0, ${far}px 0, ${far}px 50%, ${near}px 50%, ${near}px 100%, ${near - by}px 100%, ${near - by}px 50%, ${far - by}px 50%)`;
 			runs.push(furrows.animate({ clipPath: [ploughed(0), ploughed(start)] }, { duration: time, easing: steps, fill: 'forwards' }));
-			stage.style.setProperty('--start', `${far}px`);
 		}
 		timer = setTimeout(() => {
 			settle();
-			stage.dataset.phase = won ? 'won' : 'lost';
-		}, won ? 3100 : 2000);
+			stage.dataset.phase = 'sitting';
+			timer = setTimeout(() => { stage.dataset.phase = 'seated'; }, 4500);
+		}, won ? 2450 : 2000);
 	}
 
 	window.updateAnimations['developer-shove'] = ({ view, phase, percent, detail }) => {
@@ -216,13 +273,14 @@
 		before = ['source', 'current'].includes(view) ? phase : '';
 		if (!before) {
 			settle();
-			sized.disconnect();
+			[sized, looks].forEach((observer) => observer.disconnect());
 			[set?.hall, set?.stage].forEach((part) => part?.remove());
 			set = null;
 			return;
 		}
 		if (!set) build();
 		const { stage, ring, steps, gap } = set;
+		stage.dataset.result = phase;
 		ring.querySelector('b').textContent = document.getElementById('update-question').textContent;
 		ring.querySelector('span').textContent = detail;
 		if (phase === 'installing') {
@@ -249,7 +307,7 @@
 			}, 300);
 		} else if (phase !== last) {
 			settle();
-			stage.dataset.phase = { done: 'won', failed: 'lost' }[phase] || phase;
+			stage.dataset.phase = ['done', 'failed'].includes(phase) ? 'seated' : phase;
 		}
 	};
 })();

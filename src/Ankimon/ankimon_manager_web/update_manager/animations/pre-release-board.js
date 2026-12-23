@@ -1,17 +1,19 @@
 // Pre-release: the newest code runs late, so an old station board drops in over the
 // title and pushes the page down. Its flaps rattle on until each one has found its
-// letter, one by one as the install goes on, and the bottom row finds new excuses.
+// letter, one by one as the install goes on, and the bottom row finds new excuses. In the
+// end it folds up into a small sign in the header, and the last leaf comes down on it.
 (() => {
 	'use strict';
 	// Every sign has seven rows of five dots, in base 32.
-	const DRUM = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-%';
+	const DRUM = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-%.';
 	const DOTS = '0000000ehhvhhhuhhuhhuehgggheuhhhhhuvgguggvvgguggg'
 		+ 'ehgnhhehhhvhhhe44444e72222ichikokihggggggvhrllhhhhhpljhhehhhhheuhhugggehhhliduhhukihfgge11uv444444hhhhhhehhhhha4hhhlllahha4ahh'
-		+ 'hhha444v1248gvehjlphe4c4444eeh1248vv2421he26aiv22vgu11he68guhhev124888ehhehheehhf12c000e000op248j3';
+		+ 'hhha444v1248gvehjlphe4c4444eeh1248vv2421he26aiv22vgu11he68guhhev124888ehhehheehhf12c000e000op248j300000cc';
 	const EXCUSES = [['SNORLAX ON THE LINE', 143, 'ice'], ['DRIVER ASLEEP', 287, 'psychic'], ['WRONG KIND OF LEAVES', 275, 'grass'],
 		['STUNFISK IN THE GAP', 618, 'electric'], ['SIGNAL CHANGED COLOR', 352, 'fire'], ['STUCK BEHIND TORKOAL', 324, 'normal'],
 		['NOT A TREE ON THE LINE', 185, 'water'], ['MAGNEMITE HAS THE RAILS', 81, 'ground'], ['ONLY RUNNING NORTH', 299, 'fairy'],
 		['ICE CREAM ON THE LINE', 582, 'dragon']];
+	const LAST = { done: 'ON TIME', failed: 'DELAYED' };  // What the sign says then
 	const TRAIN = ['MIND THE ORTHWORM', 968, 'ground'];
 	const PAPER = Object.fromEntries([...EXCUSES, TRAIN].map(([, number, type]) => [number, type]));
 	const LEAVES = [[6, 'fire', 0], [24, 'ground', 90], [45, 'grass', 180], [60, 'ground', 0], [77, 'fire', 90], [93, 'fire', 180]];
@@ -21,12 +23,14 @@
 	const PUSH = 56;  // How far the page goes down, as in the CSS
 	const BEAT = 50;  // Milliseconds. A flap falls in three of them.
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
-	const [header, main, content, pair, tabs, popup, commit] = ['.top-bar', '.main-content', '.content-scroll', '.pair',
-		'#release-subtabs', '#update-modal', '#branch-commit'].map((name) => document.querySelector(name));
+	const [header, main, content, pair, tabs, popup, commit, title, button] = ['.top-bar', '.main-content', '.content-scroll', '.pair', '#release-subtabs',
+		'#update-modal', '#branch-commit', '#section-title', '#github-link'].map((name) => document.querySelector(name));
 	const source = (number) => `../../user_files/sprites/front_default/${number}.png`;
 	const images = {};
 	const faces = new Map();
-	const resized = new ResizeObserver(() => scene.wide !== header.clientWidth && layOut());
+	const sizeOf = () => [header.clientWidth, header.clientHeight].join();
+	const resized = new ResizeObserver(() => scene.board.isConnected && scene.size !== sizeOf() && layOut());
+	const recolored = new MutationObserver(() => scene.phase === 'rest' && layOut());
 	const closed = new MutationObserver(finish);
 	let scene = null;
 
@@ -36,6 +40,10 @@
 		Object.assign(pen, { fillStyle: color, globalAlpha: alpha }).fillRect(x, y, w, h);
 		pen.globalAlpha = 1;
 	}
+
+	// The train and its line. Beside the percentage there is room for 20 letters.
+	const timetable = ({ section, offer }) => (section === 'experimental' ? [offer.name.length > 12 ? 'NEW RELEASE' : `RELEASE ${offer.name.toUpperCase()}`, 'TRIAL RUN']
+		: [`PRE-RELEASE ${commit.textContent.trim().slice(0, 7).toUpperCase()}`, 'MAIN LINE']);
 
 	// What is on a flap: a letter and its tone, or the number of a picture.
 	function face(cell, sign) {
@@ -99,12 +107,29 @@
 		if (cell.goal !== goal || cell.left === Infinity) set(cell, goal, left, left && n / 2);
 	});
 
+	// The frame on its chains, with two signal lamps under it
+	function hang([left, top, width, high]) {
+		const { pen } = scene;
+		pen.clearRect(0, -SLACK, pen.canvas.width, pen.canvas.height);
+		scene.lamps = [0.13, 0.87].map((part) => [left + Math.round(width * part), top + high]);
+		for (const [x] of scene.lamps) for (let y = top; y > -48; y -= 12) {
+			dab(tint('steel'), 0.8, x - 4, y - 8, 8, 8);
+			pen.clearRect(x - 2, y - 6, 4, 4);
+			dab(tint('steel'), 0.6, x - 1, y - 12, 2, 6);
+		}
+		for (const [inset, color, alpha] of [[0, tint('steel'), 1], [0, 'black', 0.3], [4, 'black', 0.7]]) {
+			for (const n of [0, 2, 4]) dab(color, alpha, left + inset + n, top + inset + 4 - n, width - 2 * (inset + n), high - 2 * (inset + 4 - n));
+		}
+		light();
+	}
+
 	function layOut() {
 		stop();
 		faces.clear();
 		const { pen, phase, board } = scene;
+		scene.size = sizeOf();
 		const wide = scene.wide = header.clientWidth;
-		const high = scene.high = header.clientHeight + PUSH - 18;
+		const high = header.clientHeight + PUSH - 18;
 		const dot = scene.dot = wide < 500 ? 2 : 3;
 		const room = wide - (dot === 2 ? 76 : 90);  // Beside the picture
 		const width = Math.min(8 * dot, Math.floor(room / 24));  // No row needs more than 24.
@@ -112,42 +137,51 @@
 		const left = wide - 6 - columns * width;
 		const height = Math.floor((high - 9) / 3);
 		Object.assign(pen.canvas, { width: wide, height: SLACK + high + 5 });
-		board.style.setProperty('--reach', `${high + 19}px`);  // From here even its lamps are out of the window.
 		pen.translate(0, SLACK);
-		scene.chains = [0.13, 0.87].map((part) => Math.round(wide * part));
-		for (const x of scene.chains) for (let y = 0; y > -48; y -= 12) {
-			dab(tint('steel'), 0.8, x - 4, y - 8, 8, 8);
-			pen.clearRect(x - 2, y - 6, 4, 4);
-			dab(tint('steel'), 0.6, x - 1, y - 12, 2, 6);
-		}
-		for (const [inset, color, alpha] of [[0, tint('steel'), 1], [0, 'black', 0.3], [4, 'black', 0.7]]) {
-			for (const n of [0, 2, 4]) dab(color, alpha, inset + n, inset + 4 - n, wide - 2 * (inset + n), high - 2 * (inset + 4 - n));
-		}
 		const cell = (at, x, y, w, h) => ({ at, x, y, w, h, goal: at, to: '', step: 0, left: -1, wait: 0 });
+		const row = (from, y, count) => Array.from({ length: count }, (_, n) => cell(` ${WHITE}`, from + n * width, y, width - 2, height - 3));
+		// Folded up, it is one line in the middle between the title and the button.
+		const [start, end] = [title.offsetWidth ? title : title.nextElementSibling, button].map((part, n) => part.getBoundingClientRect()[n ? 'left' : 'right'] - header.getBoundingClientRect().left);
+		const small = LAST.done.length * width + 10;
+		scene.full = [0, 0, wide, high];
+		scene.sign = [Math.round((start + end - small) / 2), Math.max(3, ((header.clientHeight - height - 14) >> 1) - 14), small, height + 9];
+		if (phase === 'rest') {
+			const [x, y] = scene.sign;
+			hang(scene.sign);
+			scene.cells = row(x + 6, y + 6, LAST.done.length);
+			scene.cells.forEach((one, n) => draw(Object.assign(one, { at: LAST[scene.over][n] + (scene.over === 'done' ? COUNT : LATE) })));
+			Object.assign(scene.leaves[0].style, { left: `${x + Math.round(small * 0.68)}px`, top: `${y + SLACK + 1}px` });
+			board.append(scene.leaves[0]);
+			light(scene.over === 'done' ? 'grass' : 'fire');
+			return place();
+		}
+		board.style.setProperty('--reach', `${high + 19}px`);  // From here even its lamps are out of the window.
+		hang(scene.full);
 		scene.picture = cell('leaf', 6, 6, left - 10, high - 12);
-		scene.rows = [0, 1, 2].map((row) => Array.from({ length: columns }, (_, n) => cell(` ${WHITE}`, left + n * width, 6 + row * height, width - 2, height - 3)));
+		scene.rows = [0, 1, 2].map((n) => row(left, 6 + n * height, columns));
 		scene.cells = [scene.picture, ...scene.rows.flat()];
 		scene.cells.forEach(draw);
-		light();
 		place();
-		if (phase === 'installing') {
-			write(1, 'MAIN LINE', COUNT, 2, columns - 9);
-			say(EXCUSES[0]);
-			settle();
-			run();
-		} else if (phase !== 'rest') rest();
+		if (phase !== 'installing') return rest();
+		write(1, scene.track, COUNT, 2, columns - 9);
+		say(EXCUSES[0]);
+		settle();
+		return run();
 	}
 
-	// Two signal lamps under the board take turns while the train is late.
-	const light = (lit) => scene.chains.forEach((x, n) => [6, 4].forEach((half, row) =>
-		dab(tint(n === lit ? 'fire' : 'dark'), 1, x - half, scene.high + 3 * row, 2 * half, 3 - row)));
-	const place = () => scene.line.style.setProperty('--rail',
-		`${Math.round(content.offsetTop + pair.getBoundingClientRect().bottom - content.getBoundingClientRect().top)}px`);
+	// The two lamps take turns while the train is late. In the end one color stays.
+	const light = (color, one) => scene.lamps.forEach(([x, y], n) => [6, 4].forEach((half, row) =>
+		dab(tint(color && one !== n ? color : 'dark'), 1, x - half, y + 3 * row, 2 * half, 3 - row)));
+	function place() {
+		const rail = Math.round(content.offsetTop + pair.getBoundingClientRect().bottom - content.getBoundingClientRect().top);
+		scene.line.style.setProperty('--rail', `${rail}px`);
+		scene.line.hidden = scene.phase === 'rest' && rail < content.offsetTop;  // Scrolled away, like the panels
+	}
 
 	function run() {
 		if (!still.matches) scene.timer ||= setInterval(() => {
 			scene.beat += 1;
-			if (scene.beat % 16 === 0) light(scene.beat >> 4 & 1);
+			if (scene.phase !== 'rest' && scene.beat % 16 === 0) light('fire', scene.beat >> 4 & 1);
 			if (scene.phase === 'installing' && scene.beat % 50 === 0) say(EXCUSES[scene.beat / 50 % EXCUSES.length]);
 			if (!scene.cells.filter(turn).length) stop();
 		}, BEAT);
@@ -163,7 +197,7 @@
 
 	// Which letters find their place first is a surprise, but the last one stays the last.
 	function settle(percent = scene.percent) {
-		[`PRE-RELEASE ${scene.version}`, 'NOW ARRIVING'].forEach((text, row) => [...text].forEach((letter, n) => {
+		[scene.train, 'NOW ARRIVING'].forEach((text, row) => [...text].forEach((letter, n) => {
 			const cell = scene.rows[row][n];
 			const found = percent === 100 || (n === 11 ? 1 : (n * 0.618 + row * 0.33) % 1) < percent / 100;
 			const goal = letter + (found ? WHITE : DIM);
@@ -172,13 +206,16 @@
 		write(0, (percent === null ? '' : `${percent}%`).padStart(4), COUNT, 0, scene.rows[0].length - 4);
 	}
 
-	function start() {
-		clear();
-		Object.assign(scene, { phase: 'installing', version: commit.textContent.trim().slice(0, 7).toUpperCase(), beat: 0, lazy: 0.6 });
+	// Down it goes with the page, or up.
+	const push = (on) => [main, scene.line].forEach((part) => part.classList.toggle('board-out', on));
+
+	function start(state) {
+		const [train, track] = timetable(state);
+		Object.assign(scene, { phase: 'installing', train, track, beat: 0, lazy: 0.6 });
 		layOut();
 		header.append(scene.board);
 		document.body.append(scene.line);
-		main.classList.add('board-out');
+		push(true);
 		const bounce = (first, base) => [`0 ${first}`, ...[12, -6, 4, 0].map((more) => `0 ${base + more}px`)];
 		move(scene.board, bounce('calc(-1 * var(--reach))', 0), 720, 4);
 		[tabs, content, scene.line].forEach((part) => move(part, bounce('0', PUSH), 720, 4));
@@ -189,7 +226,9 @@
 	function finish() {
 		if (!scene || !popup.classList.contains('hidden')) return;
 		closed.disconnect();
-		({ done: arrive, failed: cancel }[scene.phase] || rest)();
+		const end = { done: arrive, failed: cancel }[scene.over];
+		if (!end) return void clear();
+		end();
 		if (still.matches) after(2500, rest);
 		else run();
 	}
@@ -218,14 +257,14 @@
 			leaves.forEach((leaf, n) => move(leaf, ['0 0', `-40px ${-50 - n * 9}px`, `-90px ${-20 - n * 5}px`, `-170px ${-90 - n * 11}px`, `-300px ${-innerHeight}px`],
 				900, 5, { delay: when(leaf.getBoundingClientRect().left + 30) }));
 		});
-		after(2600, () => rest(5, 500));
+		after(2600, rest);
 	}
 
 	function cancel() {
 		scene.lazy = 0;  // Every flap at once, and then none
 		if (!still.matches) scene.rows.flat().forEach((cell, n) => set(cell, cell.goal, Infinity, n % 3));
 		after(still.matches ? 0 : 750, () => {
-			[[`PRE-RELEASE ${scene.version}`, WHITE], ['NOT RUNNING TODAY', LATE], ['', WHITE]].forEach(([text, tone], row) => write(row, text, tone, 0));
+			[[scene.train, WHITE], ['NOT RUNNING TODAY', LATE], ['', WHITE]].forEach(([text, tone], row) => write(row, text, tone, 0));
 			set(scene.picture, 'leaf', 0);
 		});
 		if (still.matches) return;
@@ -239,28 +278,50 @@
 		};
 		after(400, () => walk(0, 1));
 		after(2000, () => walk(1, 0));
-		after(2150, () => rest(40, 850));
+		after(2150, rest);
 	}
 
-	// Up again, the page too, and then everything is as it was.
-	function rest(steps = 1, time = 0) {
+	// The page goes back up, and the board folds up around its last line. Then nothing moves any more.
+	function rest() {
+		stop();
+		scene.later.splice(0).forEach(clearTimeout);
 		scene.phase = 'rest';
-		move(scene.board, ['0 0', '0 calc(-1 * var(--reach))'], time, steps);
-		[tabs, content, scene.line].forEach((part) => move(part, [`0 ${PUSH}px`, '0 0'], time * 0.6, Math.ceil(steps * 0.6)));
-		after(time, () => {
-			scene.board.remove();
-			main.classList.remove('board-out');
+		push(false);
+		// Only the leaves that are clear of all words stay on the line.
+		for (const n of [1, 4, 5]) scene.leaves[n].style.opacity = 0;
+		if (still.matches) return layOut();
+		[tabs, content, scene.line].forEach((part) => move(part, [`0 ${PUSH}px`, '0 0'], 420, 6));
+		const { full, sign, leaves: [leaf] } = scene;
+		for (let n = 1; n < 7; n += 1) after(n * 70, () => hang(full.map((from, at) => Math.round(from + (sign[at] - from) * n / 6))));
+		after(560, () => {
+			layOut();
+			light();
+			scene.cells.forEach((cell, n) => {
+				const goal = cell.at;
+				set(Object.assign(cell, { at: ` ${WHITE}` }), goal, 3, n * 2);
+				draw(cell);
+			});
+			run();
+			leaf.getAnimations().forEach((one) => one.cancel());
+			move(leaf, ['0 -160px', '14px -120px', '-10px -84px', '10px -52px', '-8px -24px', '0 0'], 2200, 4, { delay: 900 });
 		});
-		after(time + 100, clear);  // Later than the page, or what is under the mouse stays lit up from before
+		return after(1900, () => {
+			light(scene.over === 'done' ? 'grass' : 'fire');
+			scene.line.querySelector('div')?.remove();  // Whoever was on the line is gone.
+		});
 	}
+
 	function clear() {
+		if (!scene) return;
 		stop();
 		closed.disconnect();
 		scene.later.splice(0).forEach(clearTimeout);
 		scene.moves.splice(0).forEach((one) => one.cancel());
-		scene.line.querySelector('div')?.remove();
+		[resized, recolored].forEach((observer) => observer.disconnect());
+		removeEventListener('scroll', place, true);
 		[scene.board, scene.line].forEach((part) => part.remove());
-		main.classList.remove('board-out');
+		push(false);
+		scene = null;
 	}
 
 	function build() {
@@ -270,29 +331,25 @@
 		board.innerHTML = '<canvas></canvas>';
 		line.innerHTML = `<i></i>${LEAVES.map(([left, type, angle]) => `<svg viewBox="0 0 9 9" shape-rendering="crispEdges" style="left:${left}%;rotate:${angle}deg;fill:var(--type-${type})">
 			${LEAF.map((path) => `<path d="${path}"/>`).join('')}</svg>`).join('')}`;
-		scene = { board, line, leaves: [...line.children].slice(1), pen: board.firstChild.getContext('2d'), phase: 'rest', later: [], moves: [] };
+		scene = { board, line, leaves: [...line.children].slice(1), pen: board.firstChild.getContext('2d'), later: [], moves: [] };
 		// Loaded before they are needed: a flap can't wait for its picture.
 		for (const number of Object.keys(PAPER)) images[number] ||= Object.assign(new Image(), { src: source(number) });
 		resized.observe(header);
+		recolored.observe(document.documentElement, { attributeFilter: ['data-theme'] });
 		addEventListener('scroll', place, true);
 	}
 
-	window.updateAnimations['pre-release-board'] = ({ view, phase, percent }) => {
-		if (view !== 'pre-release' || phase === 'loading') {
-			if (!scene) return;
-			clear();
-			resized.disconnect();
-			removeEventListener('scroll', place, true);
-			scene = null;
-			return;
-		}
+	window.updateAnimations['pre-release-board'] = (state) => {
+		const { view, phase, percent } = state;
+		if (view !== 'pre-release' || phase === 'loading' || (scene?.over && scene.over !== phase)) clear();
+		if (view !== 'pre-release' || phase === 'loading') return;
 		if (!scene) build();
 		if (phase === 'installing') {
 			scene.percent = percent;
 			if (scene.phase === 'installing') settle();
-			else start();
+			else start(state);
 		} else if (scene.phase === 'installing') {
-			scene.phase = phase;
+			Object.assign(scene, { phase, over: phase });
 			stop();
 			closed.observe(popup, { attributeFilter: ['class'] });
 			queueMicrotask(finish);  // Or there is no pop-up.

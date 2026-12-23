@@ -1,6 +1,7 @@
 // Pre-release: the red gem is an old master in a gilded frame, and a small Smeargle restores it.
 // Every 3 percent is one more brush stroke, but its back is in the way. What it has made of
-// the painting only shows at the end, when the frame fills the window.
+// the painting only shows at the end, when the frame fills the window. Then everybody steps back while the
+// museum turns its lights down. The page hangs on the same wall, and the painting beside it, over the sidebar.
 (() => {
 	'use strict';
 	// One letter is one pixel in one color of INK. From the left: Smeargle from behind, the face that
@@ -65,13 +66,32 @@
 	}
 	const drawn = ([left, top], inks = INK) => (x, y) => inks[SHEET[top + y][left + x]];
 
+	// As a guest in Experimental or Developer it paints the yellow gem or the toxic orb: the same colors, but a little changed.
+	const HUES = {
+		experimental: { fire: ['electric', 0.05], ground: ['electric', 0.2], fighting: ['electric', 0, 0.3] },
+		developer: { fire: ['poison', 0.4], fighting: ['poison', 0.05, 0.1], poison: ['ground', 0, 0.1] },
+	};
+	let section = '';
+	const hue = (paint) => (x, y) => {
+		const [name, white = 0, black = 0] = paint(x, y) || [];
+		const [other, lighter = 0, darker = 0] = HUES[section]?.[name] || [name];
+		return name && [other, Math.min(1, white + lighter), Math.min(1, black + darker)];
+	};
+
 	// The painting, 44 by 44: as it was, and as Smeargle leaves it.
 	const far = (x, y, left, top, wide, high) => Math.hypot((x - left) / wide, (y - top) / high);
+	const SPOTS = [[13, 19, 4], [19, 25, 3], [28, 22, 5], [27, 10, 4], [18, 7, 2]];
 	function masterpiece(x, y) {
+		const orb = section === 'developer' ? far(x, y, 21.5, 17, 13.5, 13.5) : 2;
+		if (orb < 1) {
+			if (orb > 0.92) return ['fighting', 0, 0.5];
+			if (far(x, y, 15.5, 11, 2.6, 2.2) < 1) return ['white'];
+			return SPOTS.some(([left, top, size]) => far(x, y, left, top, size, size) < 1) ? ['fighting', 0, 0.2] : ['fire', 0, far(x, y, 16, 11, 20, 20) / 4];
+		}
 		const off = (x - 21.5) / (y < 12 ? 9 + (y - 4) * 0.8 : 15.4 - (y - 12) * 0.86);
 		const ruff = far(x, y, 21.5, 32, 15, 5);
 		const glow = far(x, y, 18, 15, 30, 30) + (x + y) % 2 * 0.12;
-		if (y > 3 && y < 30 && Math.abs(off) <= 1) {
+		if (section !== 'developer' && y > 3 && y < 30 && Math.abs(off) <= 1) {
 			if (y === 4 || Math.abs(off) > 0.92) return ['fighting', 0, 0.6];
 			if (y > 12) return [['fire', 0.1], ['white'], ['fire', 0.2], ['fighting', 0.1], ['fighting', 0, 0.2]][Math.floor(off * 2.5 + 2.5)];
 			return y === 12 ? ['fighting', 0.1] : Math.abs((off + 1) * 1.5 % 1 - 0.5) * 16 < y - 4 ? ['ground', 0.3] : ['fire', 0.1];
@@ -131,11 +151,23 @@
 	};
 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
+	const pair = document.querySelector('.pair');
+	const page = document.querySelector('.app-container');
+	let later = 0;
+	// It hangs up the wallpaper again once the window has its new size.
+	const resized = new ResizeObserver(() => {
+		clearTimeout(later);
+		if (scene.size !== windowed()) later = setTimeout(rest, 150);
+	});
+	const themed = new MutationObserver(() => rest());
+	const windowed = () => `${innerWidth} ${innerHeight} ${document.documentElement.dataset.theme}`;
 	let last = '';
-	let scene = null;  // { stage, fresh, strokes, watch, show }
+	let scene = null;  // { stage, fresh, strokes, watch, show, night, size, aside }
 	const clear = () => {
+		clearTimeout(later);
 		scene?.watch?.disconnect();
-		[scene?.show, scene?.stage].forEach((part) => part?.remove());
+		[resized, themed].forEach((observer) => observer.disconnect());
+		[scene?.show, scene?.night, scene?.stage].forEach((part) => part?.remove());
 		scene = null;
 	};
 	const place = (element, values) => Object.entries(values).forEach(([name, value]) => element.style.setProperty(`--${name}`, value));
@@ -144,7 +176,7 @@
 	function make(parent, name, [left, top, width, height] = [], ink) {
 		const element = Object.assign(document.createElement(ink ? 'canvas' : 'div'), { className: `fresco-${name}`, ariaHidden: 'true' }, ink && { width, height });
 		if (ink) Object.assign(element.style, { left: `${left}px`, top: `${top}px` });
-		place(element, { show: `fresco-show-${name}`, fall: `fresco-fall-${name}` });
+		place(element, { show: `fresco-show-${name}`, dusk: `fresco-dusk-${name}`, fall: `fresco-fall-${name}` });
 		parent.append(element);
 		if (ink) fill(element.getContext('2d'), width, height, ink);
 		return element;
@@ -152,9 +184,9 @@
 
 	function build() {
 		clear();
-		const stage = make(document.querySelector('.pair'), 'stage');
+		const stage = make(pair, 'stage');
 		make(stage, 'cord', [22, 1, 32, 14], cord);
-		make(stage, 'painting', [16, 21, 44, 44], masterpiece);
+		make(stage, 'painting', [16, 21, 44, 44], hue(masterpiece));
 		scene = { stage, strokes: 0, fresh: make(stage, 'fresh', [16, 21, 44, 44], () => null).getContext('2d') };
 		make(stage, 'dot', [46, 39, 2, 2], () => INK.o);
 		make(stage, 'gilding', [7, 8, 62, 66], gilding);
@@ -172,13 +204,19 @@
 	}
 
 	function paint(count) {
-		fill(scene.fresh, 44, 44, (x, y) => stroke(x, y) >= scene.strokes && stroke(x, y) < count && improved(x, y));
+		fill(scene.fresh, 44, 44, (x, y) => stroke(x, y) >= scene.strokes && stroke(x, y) < count && hue(improved)(x, y));
 		scene.strokes = Math.max(count, scene.strokes);
 		// Smeargle goes where the stroke is, but never so far that it gives the painting away.
 		const [row, along] = [Math.floor((scene.strokes - 1) / 4), (scene.strokes + 3) % 4 * 11 + 6];
 		const x = row % 2 ? 43 - along : along;
 		const [y, side] = [53 - Math.round(row * 5.5), x < 22 ? -1 : 1];
 		place(scene.stage, { x: `${Math.min(30, Math.max(22, 4 + x - side * 12))}px`, y: `${Math.max(20, y)}px`, reach: `${Math.min(0, y - 20)}px`, side });
+	}
+
+	// Without its icon the dialogue box has no room, so it hangs in the new version's panel.
+	function hang() {
+		pair.append(scene.stage);
+		scene.stage.classList.toggle('moved', !document.querySelector('#update-dialogue img').offsetWidth);
 	}
 
 	// The result pop-up opens first, so the ending waits until the player has closed it.
@@ -194,41 +232,83 @@
 		queueMicrotask(look);
 	}
 
-	// The same scene on the wall of a museum, as large as whole pixels allow.
-	function unveil() {
-		const { left, top } = scene.stage.getBoundingClientRect();
-		const scale = Math.max(2, Math.floor(Math.min(innerWidth / 62, innerHeight / 67)));
-		const [columns, rows] = [Math.ceil(innerWidth / scale), Math.ceil(innerHeight / scale)];
-		const beside = columns > 90;  // Or Smeargle climbs down, below the frame.
-		const start = Math.round(columns / 2) - (beside ? 42 : 38);
-		const show = scene.show = make(document.body, 'show');
-		make(show, 'wall', [0, 0, columns, rows], (x, y) => {
-			const up = rows - y;
-			if (beside && up < 9) return up === 8 ? ['dark', 0.1] : ['dark', 0, x % 12 && up !== 7 ? 0.45 : 0.65];
-			const light = far(x, y, start + 38, 26, 40, 44) + (x + y) % 2 * 0.06;
-			const gem = Math.abs((x + Math.floor(y / 8) % 2 * 6) % 12 - 5) + Math.abs(y % 8 - 3) < 2 ? 0.07 : 0;
-			return ['grass', 0, (light < 0.9 ? 0.62 : light < 1.1 ? 0.7 : light < 1.35 ? 0.77 : 0.83) - gem];
-		});
-		show.append(scene.stage);
-		place(show, {
-			from: `${Math.round(left)}px ${Math.round(top)}px`, to: `${start * scale}px ${Math.round(innerHeight / 2 - (beside ? 41 : 52) * scale)}px`, scale,
-			steps: `steps(${scale - 1})`, 'aside-x': `${beside ? Math.min(69, columns - start - 33) : 40}px`, 'aside-y': beside ? '32px' : '70px', sink: beside ? 0 : '44px',
-		});
-		show.firstChild.onanimationend = clear;
+	// Green wallpaper, brightest around the painting, and a baseboard in the last rows. In light mode it is a bright room.
+	const wallpaper = (rows, x, y, bright) => (column, row) => {
+		const up = rows - row;
+		const plank = up === 5 || column % 12 === 0;
+		if (up < 7) return up === 6 ? ['dark', bright ? 0.7 : 0.1] : bright ? ['dark', plank ? 0.55 : 0.65] : ['dark', 0, plank ? 0.65 : 0.45];
+		const light = far(column, row, x, y, 40, 44) + (column + row) % 2 * 0.06;
+		const gem = Math.abs((column + Math.floor(row / 8) % 2 * 6) % 12 - 5) + Math.abs(row % 8 - 3) < 2 ? 0.07 : 0;
+		const ring = [0.9, 1.1, 1.35, Infinity].findIndex((end) => light < end);
+		return bright ? ['grass', [0.82, 0.79, 0.76, 0.73][ring] - gem] : ['grass', 0, [0.62, 0.7, 0.77, 0.83][ring] - gem];
+	};
+
+	// The wall behind the page. The painting hangs in the empty part of the sidebar, and Smeargle stands in front of
+	// it. A narrow window has no sidebar, so there both stay where they were. For the show the wall is so much nearer
+	// that the painting is at `to`, with `scale` pixels of the window for each of its own.
+	function museum({ left, top }, scale = 3, to) {
+		scene.night?.remove();
+		const nav = document.querySelector('.sidebar-nav').lastElementChild.getBoundingClientRect();
+		const aside = scene.aside = nav.width ? [3, 2].find((size) => innerHeight - nav.bottom > 118 * size) : 0;
+		const home = aside ? [Math.round((nav.left + nav.width / 2) / aside - 38) * aside, innerHeight - 119 * aside] : [left, top].map(Math.round);
+		const near = to || home;
+		// How far the wall goes on either side of the painting's corner, so that it always fills the window
+		const [[x, right], [y, below]] = [innerWidth, innerHeight].map((length, side) => [Math.ceil(Math.max(home[side] / 3, near[side] / scale)),
+			Math.ceil(Math.max((length - home[side]) / 3, (length - near[side]) / scale))]);
+		const night = scene.night = make(page, 'night');
+		const bright = document.documentElement.dataset.theme === 'light';
+		make(night, 'wall', [0, 0, x + right, y + below], wallpaper(y + Math.ceil((innerHeight - home[1]) / 3), x + 38 * (aside || 1) / 3, y + 34 * (aside || 1) / 3, bright));
+		const corner = ([left, top], size) => `${left - x * size}px ${top - y * size}px`;
+		place(night, { near: corner(near, scale), far: corner(home, 3), scale, low: bright ? 0.4 : 0.28 });
+		place(scene.stage, { home: home.map((length) => `${length}px`).join(' '), 'home-scale': aside || 1, 'home-x': aside ? '41px' : '34px', 'home-y': aside ? '82px' : '53px' });
+		scene.size = windowed();
 	}
 
-	window.updateAnimations['pre-release-fresco'] = ({ view, phase, percent }) => {
+	// The same scene as large as whole pixels allow. The page is away for as long as that.
+	function unveil() {
+		const spot = scene.stage.getBoundingClientRect();
+		const scale = Math.max(2, Math.floor(Math.min(innerWidth / 62, innerHeight / 67)));
+		const columns = Math.ceil(innerWidth / scale);
+		const beside = columns > 90;  // Or Smeargle climbs down, below the frame.
+		const start = Math.round(columns / 2) - (beside ? 42 : 38);
+		const to = [start * scale, Math.round(innerHeight / 2 - (beside ? 41 : 52) * scale)];
+		const show = scene.show = make(document.body, 'show');
+		show.append(scene.stage);
+		museum(spot, scale, to);
+		scene.night.classList.add('near');
+		place(show, {
+			from: `${Math.round(spot.left)}px ${Math.round(spot.top)}px`, to: `${to[0]}px ${to[1]}px`, scale,
+			steps: `steps(${scale - 1})`, 'aside-x': `${beside ? Math.min(69, columns - start - 33) : 40}px`, 'aside-y': beside ? '32px' : '70px', sink: beside ? 0 : '44px', away: beside ? '130px' : '200px',
+		});
+		show.onanimationend = ({ animationName }) => { if (animationName === 'fresco-dusk-stage') rest(); };
+	}
+
+	// How it stays, without any clock. Only a new size or theme of the window draws it again.
+	function rest() {
+		const { stage, show } = scene;
+		stage.dataset.phase = 'done';
+		hang();
+		if (scene.size !== windowed()) museum(stage.getBoundingClientRect());
+		scene.night.classList.remove('near');
+		if (scene.aside) scene.night.append(stage);
+		show?.remove();
+		resized.observe(page);
+		themed.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+	}
+
+	window.updateAnimations['pre-release-fresco'] = ({ view, phase, percent, section: where }) => {
+		section = where;
 		const before = last;
 		last = view === 'pre-release' ? phase : '';
 		if (!last) clear();
 		if (!last || (phase === before && phase !== 'installing')) return;
 		const ends = before === 'installing' && phase !== before && !still.matches;
-		if (phase === 'done' && !ends && !still.matches) return clear();
+		if (phase === 'done' && before !== 'installing') return clear();
 		if (!scene || !(ends || phase === before)) build();
 		if (['installing', 'done'].includes(phase)) paint(phase === 'done' ? STROKES : Math.floor((percent || 0) / 100 * STROKES));
-		// Without its icon the dialogue box has no room, so it hangs in the new version's panel.
-		scene.stage.classList.toggle('moved', !document.querySelector('#update-dialogue img').offsetWidth);
-		scene.stage.dataset.phase = ends ? 'waiting' : phase;
+		hang();
+		Object.assign(scene.stage.dataset, { phase: ends ? 'waiting' : phase, section });
+		if (phase === 'done' && !ends) rest();
 		if (ends) afterPopUp(phase === 'done' ? unveil : () => { scene.stage.dataset.phase = 'falling'; });
 	};
 })();
