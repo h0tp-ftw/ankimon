@@ -66,7 +66,7 @@ Two more actions have no key until you choose one:
 - **Catch** (`controls.catch_only_key`, empty by default). Catch this Pokémon at 0 HP, even if automatic battle would defeat it. In an automatic battle, press it at any time during the fight, and again to cancel.
 - **Defeat** (`controls.defeat_only_key`, empty by default). The same, but defeat it for XP. **Always Catch Tiers** are still caught.
 
-To reassign the battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Actions on used keys swap. If the one you move had no key, the other loses its key until you choose a new one. To remove a key, click the action and press Backspace. Save your changes. The Flee and Items keys still defeat and catch at 0 HP, even if Defeat and Catch have their own. Anki audio commands that share those keys remain available in **More**.
+To reassign the battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Actions on used keys swap. If the one you move had no key, the other loses its key until you choose a new one. To remove a key, drag its action off the keyboard, or click the action and press Backspace. Save your changes. The Flee and Items keys still defeat and catch at 0 HP, even if Defeat and Catch have their own. Anki audio commands that share those keys remain available in **More**.
 
 The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
 

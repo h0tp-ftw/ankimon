@@ -350,7 +350,8 @@ def _check_settings_hud_picture(page):
 
 def _check_settings_key_row(page, settings):
     """Click an action and press a key. Taken keys refuse, and used keys swap.
-    Catch and Defeat start without a key, and any action can lose its key."""
+    Catch and Defeat start without a key, and any action can lose its key, also when
+    it is dragged off the keyboard."""
     script = """
         (() => {
             const find = selector => document.querySelector(selector);
@@ -369,6 +370,22 @@ def _check_settings_key_row(page, settings):
                 press(...key);
                 return [...keys(), find('#help-text').textContent];
             };
+            // From the middle of an action to the middle of each target, then let go.
+            const drag = (action, ...targets) => {
+                const point = (type, target) => {
+                    const box = target.getBoundingClientRect();
+                    const [clientX, clientY] = [box.x + box.width / 2, box.y + box.height / 2];
+                    (type === 'pointerdown' ? target : window).dispatchEvent(
+                        new PointerEvent(type, {clientX, clientY, button: 0, bubbles: true}));
+                };
+                point('pointerdown', token(action));
+                targets.forEach(target => point('pointermove', target));
+                const told = find('#help-text').textContent;
+                point('pointerup', targets.at(-1));
+                return [told, find('#help-text').textContent, ...own()];
+            };
+            const cap = name => find(`.keycap[data-cap="${name}"]`);
+            const away = find('#page-title, .page-title');
             return {
                 start: keys(),
                 taken: put('defeat', '4'),
@@ -381,6 +398,10 @@ def _check_settings_key_row(page, settings):
                 noKeyToSwap: [put('defeat_only', '0').at(-1), ...own(), keys()[1]],
                 removed: [put('defeat_only', 'Backspace').at(-1), ...own()],
                 refused: [put('defeat_only', '4').at(-1), find('#help-detail').textContent],
+                dragged: drag('defeat_only', cap('0')).slice(1),
+                draggedBack: drag('defeat_only', away, cap('0')).slice(2),
+                draggedOff: drag('defeat_only', away),
+                noKeyToDragOff: drag('defeat_only', away).slice(2),
                 deleted: (token('team_cycle').focus(), press('Delete'), keys()[2]),
                 restored: put('team_cycle', '5')[2],
                 items: put('catch', '0')[1],
@@ -407,6 +428,15 @@ def _check_settings_key_row(page, settings):
         "4 grades cards Easy, so it can't be used.",
         "Manual Defeat still has no key.",
     ], result
+    assert result["dragged"] == ["Manual Defeat is on 0.", "0", "7"], result
+    assert result["draggedBack"] == ["0", "7"], result
+    assert result["draggedOff"] == [
+        "Let go to take Manual Defeat off 0.",
+        "Manual Defeat has no key now.",
+        "No key",
+        "7",
+    ], result
+    assert result["noKeyToDragOff"] == ["No key", "7"], result
     assert result["deleted"] == "No key" and result["restored"] == "5", result
     assert result["items"] == "0", result
     _run_javascript(page, "document.getElementById('save-btn').click()")

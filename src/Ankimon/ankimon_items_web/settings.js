@@ -773,7 +773,7 @@
     }
 
     // A number row with the battle actions on their keys. Drag an action to
-    // another key, or click it and press one. Used keys swap. Actions without a
+    // another key or off the keyboard, or click it and press one. Used keys swap. Actions without a
     // key wait below the row.
     function buildKeyRow(setting) {
         const wrap = node('div', 'key-row');
@@ -941,6 +941,7 @@
             const left = event.clientX - width / 2;
             let ghost = null;
             let over = null;
+            let off = false;  // Off the keyboard, where letting go removes the key
             const move = e => {
                 const [x, y] = [e.clientX - event.clientX, e.clientY - event.clientY];
                 if (!ghost) {
@@ -955,8 +956,16 @@
                 }
                 ghost.style.transform = `translate(${left + x}px, ${top + y}px)`;
                 over?.classList.remove('over');
-                over = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.keycap'));
+                const under = document.elementsFromPoint(e.clientX, e.clientY);
+                over = under.find(el => el.matches('.keycap'));
                 over?.classList.add('over');
+                // An action on a letter starts below the keyboard. Its own box is no way out.
+                const out = !!keyOf(action) && !under.includes(board) && !under.includes(token.parentElement);
+                if (out === off) return;
+                off = out;
+                ghost.classList.toggle('used', !off);  // Gray, as it will look below the row
+                if (off) tell(`Let go to take ${menuLabel(action)} off ${keyOf(action)}.`, 'It will have no key.', action);
+                else explainPart(action.key);
             };
             const end = e => {
                 for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(type, type === 'pointermove' ? move : end);
@@ -964,9 +973,13 @@
                 token.classList.remove('lifted');
                 board.classList.remove('dragging');
                 ghost?.remove();
-                if (e.type !== 'pointerup') return;
+                if (e.type !== 'pointerup') {
+                    if (off) explainPart(action.key);
+                    return;
+                }
                 if (!ghost) arm(action, token);
                 else if (over && over.dataset.cap !== keyOf(action)) assign(action, over.dataset.cap);
+                else if (off) unbind(action);
             };
             for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, type === 'pointermove' ? move : end);
         }

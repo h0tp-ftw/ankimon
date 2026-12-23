@@ -260,7 +260,7 @@ GROUPS = [
                 ],
                 "label": "Battle Keys",
                 "description": (
-                    "Drag an action to another key.\n"
+                    "Drag an action to another key, or off the keyboard to remove its key.\n"
                     "Or click an action, then press the key you want."
                 ),
             },

@@ -66,7 +66,7 @@ Open **Ankimon → Settings… → Shortcuts**. [**Shortcut Labels**](screenshot
 
 [**Show Pokémon Buttons**](screenshots/reviewer-battle-actions/button-settings.png) defaults to **On**. **Disabled** hides the buttons and keeps the shortcuts above. **Legacy** keeps Defeat and Catch throughout battle, so `6` no longer opens Items. In any mode, **Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape.
 
-To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. Actions on used keys swap. To put **Catch** back on `6`, drag it there and then give **Items** another key. To remove a key, click the action and press Backspace. The label setting applies to your new keys too.
+To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. Actions on used keys swap. To put **Catch** back on `6`, drag it there and then give **Items** another key. To remove a key, drag its action off the keyboard, or click the action and press Backspace. The label setting applies to your new keys too.
 
 If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Rotation** to include at least two team members.
 
