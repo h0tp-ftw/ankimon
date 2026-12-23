@@ -330,7 +330,7 @@
 		const [mouth, eyes = '', out = 0] = TEMPTED[Math.min(3, Math.floor(level / 25))][still.matches ? 0 : Math.floor(beat / 5) % 5];
 		reach = Math.round(mix(reach, out * 2 / pixel, 0.5));
 		const licks = reach > 3, shake = level > 75 && !licks ? beat % 2 : 0;
-		const from = lickitung(home + shake, feet, ['body', licks ? 'open' : mouth, eyes, level > 60 ? 'cap' : '']);
+		const from = lickitung(home + shake, feet, ['body', licks ? 'open' : mouth, level > 60 ? 'cap' : '', eyes]);
 		const slope = (pin[1] * innerHeight / pixel - from[1]) / (home - pin[0] * innerWidth / pixel);
 		if (licks) tongue(from, [from[0] - 6 - reach, from[1] + 5 + reach * slope + 3 * Math.sin(beat)], reach / 9);
 	}

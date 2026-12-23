@@ -491,7 +491,7 @@
 		// The moon climbs until it is where a Teddiursa has it. When the bear is gone it sets.
 		const climb = ease(during(250, 1000));
 		const from = moonrise(clamp((shown - 74) / 26));
-		const to = { x: bear.x + (30 + 3 * cos(head) + 20.5 * sin(head)) * bear.scale, y: bear.y + (33 + nod + 3 * sin(head) - 20.5 * cos(head)) * bear.scale };
+		const to = { x: bear.x + (30 + 3 * cos(head) + 18.7 * sin(head)) * bear.scale, y: bear.y + (33 + nod + 3 * sin(head) - 18.7 * cos(head)) * bear.scale };
 		const down = (1 - cos(during(2900, 4700) * PI)) / 2;
 		const end = moonrise(0.1);
 		const way = (side) => from[side] + (to[side] - from[side]) * climb + (end[side] - to[side]) * down;

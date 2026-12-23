@@ -308,7 +308,7 @@
 						y: arc(t, 16, 25, 5) - 7 * sits, turn: track(t, [3, 0], [9, -5], [16, 7], [25, -14, 1.5], [28, -20], [32, -16]) - 8 * nods, bend: -16 * nods, tall: 1 + breath - 0.05 * nods, limbs: { front: 56 * sits, hind: 78 * sits } }) });
 					on(t, { 25: () => { dust(116, 9, 40); ['caterpie', 'scraggy'].forEach((name) => put(name, { air: 9 })); } });
 				}
-				[['scraggy', 0, ...(narrow ? [-42, -1, 14] : [-62, -2, -12]), -1], ['caterpie', 5, ...(narrow ? [toys ? 96 : 84, 0, -8] : [-94, 0, 22]), 1], ['machop', won && !narrow ? -26 : 2, toys ? 66 : 50, -9, -18, -1], ['tauros', 4, narrow ? edge() : 108, -14, 0, 1]].forEach(([name, wait, x, y, turn, flip]) => {
+				[['scraggy', 0, ...(narrow ? [-42, 3, 14] : [-62, -2, -12]), -1], ['caterpie', 5, ...(narrow ? [toys ? 96 : 84, 0, -8] : [-94, 0, 22]), 1], ['machop', won && !narrow ? -26 : 2, toys ? 66 : 50, -9, -18, -1], ['tauros', 4, narrow ? edge() : 108, -14, 0, 1]].forEach(([name, wait, x, y, turn, flip]) => {
 					if (won && name === 'tauros') return;
 					const from = late + wait, to = from + 14, down = track(t, [to, 0], [to + 7, 1, 2]), walks = t > from && t < to && Math.abs(at[name] - x) > 6;
 					put(name, { x: track(t, [from, at[name]], [to, x]), flip: down || Math.abs(at[name] - x) < 6 ? flip : at[name] > x ? 1 : -1, ...(walks ? (name === 'caterpie' ? crawl() : gait(0.7)) : {}), ...(down ? {
