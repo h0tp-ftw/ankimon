@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLayout,
+    QSizePolicy,
     QTreeWidget,
     QTreeWidgetItem,
     QWidget,
@@ -225,45 +226,56 @@ class _ItemList(QTreeWidget):
         draw_text(painter, rest, row.text(2), "text-muted" if usable else ink)
 
 
-class _AgainHint(QWidget):
-    """ "① Press again to equip", with the number in a circle like the buttons."""
+class _FooterNote(QWidget):
+    """What the Pokémon is holding, small and gray beside the main button. Once an item
+    is picked, "① Press again to equip" is there instead."""
 
-    BADGE, GAP = 18, 6
+    MARK, GAP = 18, 6
 
-    def __init__(self, show_key):
+    def __init__(self, held, icon, show_key):
         super().__init__()
-        self.show_key = show_key
+        self.held, self.icon, self.show_key = held, icon, show_key
         self.setFixedHeight(RoundButton.HEIGHT + 3)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.clear()
 
     def clear(self):
-        self.key = self.text = ""
-        self.setAccessibleName("")
-        self.setFixedWidth(0)
+        self.again = False
+        self._show("", self.held)
 
-    def show_for(self, key, text):
-        self.key, self.text = key if self.show_key else "", text
+    def ask_again(self, key, text):
+        self.again = True
+        self._show(key if self.show_key else "", text)
+
+    def _show(self, key, text):
+        self.key, self.text = key, text
         self.setAccessibleName(text)
-        badge = self.BADGE + self.GAP if self.key else 0
-        text_width = QFontMetrics(pixel_font(12)).horizontalAdvance(text) + 2
-        self.setFixedWidth(min(150, badge + text_width))
         self.update()
 
     def paintEvent(self, event):
         if not self.text:
             return
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        icon = None if self.again or self.icon.isNull() else self.icon
+        room = self.MARK + self.GAP if self.key or icon else 0
+        font = QFontMetrics(pixel_font(12))
         rest = self.rect()
-        if self.key:
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            badge = QRectF(0, (self.height() - self.BADGE) / 2, self.BADGE, self.BADGE)
+        rest.setLeft(
+            max(0, self.width() - room - font.horizontalAdvance(self.text) - 2)
+        )
+        top = (self.height() - self.MARK) // 2
+        mark = QRect(rest.x(), top, self.MARK, self.MARK)
+        if icon:
+            icon.paint(painter, mark)
+        elif self.key:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(RoundButton.FOCUS))
-            painter.drawEllipse(badge)
+            painter.drawEllipse(mark)
             painter.setPen(QColor("#ffffff"))
             painter.setFont(pixel_font(12, bold=True))
-            painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, self.key)
-            rest.setLeft(self.BADGE + self.GAP)
+            painter.drawText(mark, Qt.AlignmentFlag.AlignCenter, self.key)
+        rest.setLeft(rest.x() + room)
         draw_text(painter, rest, self.text, "text-muted", size=12)
 
 
@@ -350,28 +362,29 @@ class BattleItemsDialog(PixelDialog):
         self.tr_text = services.translator.translate
         self.setWindowTitle(self.tr_text("battle_items"))
         top = self.add_block()
-        self._add_header(top, main)
         from ..battle_loop import _state
 
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
-        cancel = RoundButton(self.tr_text("battle_item_cancel"))
         self._shortcut("Esc", self.reject)
-        cancel.clicked.connect(self.reject)
+        show_keys = shortcut_labels_visible("items")
+        sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
+        held, icon = "", QIcon()
+        if self.held:
+            held = self.tr_text("battle_item_holding", item=item_name(self.held))
+            if sprites:
+                icon = QIcon(str(get_item_sprite_path(self.held.lower())))
+        self.note = _FooterNote(held, icon, show_keys)
         footer = QHBoxLayout()
         if not self.choices:
-            top.addWidget(pixel_label(self.tr_text("battle_items_empty")))
-            footer.addStretch()
-            footer.addWidget(cancel)
+            footer.addWidget(pixel_label(self.tr_text("battle_items_empty")))
+            footer.addWidget(self.note)
             top.addLayout(footer)
             return
 
         self.search = SearchField(self.tr_text("battle_item_search"))
         self.search.installEventFilter(self)
         top.addWidget(self.search)
-        show_keys = shortcut_labels_visible("items")
-        self.items = _ItemList(
-            show_keys, services.settings.get("gui.show_sprites_across_ankimon", True)
-        )
+        self.items = _ItemList(show_keys, sprites)
         self.items.setAccessibleName(self.windowTitle())
         self.body.addWidget(self.items)
         bottom = self.add_block()
@@ -388,20 +401,17 @@ class BattleItemsDialog(PixelDialog):
             button.clicked.connect(partial(self._turn_page, step))
         for part in (self.previous, self.page_label, self.next):
             footer.addWidget(part)
-        footer.addStretch()
-        self.again = _AgainHint(show_keys)
-        footer.addWidget(self.again)
+        footer.addWidget(self.note)
         footer.addSpacing(4)
-        footer.addWidget(cancel)
         self.use = RoundButton(self.tr_text("battle_item_equip"))
         equip_width = self.use.sizeHint().width()
         self.use.setText(self.tr_text("battle_item_use"))
-        # Keep Cancel in its place when the button's word changes.
+        # Keep the note in its place when the button's word changes.
         self.use.setFixedWidth(max(equip_width, self.use.sizeHint().width()))
         footer.addWidget(self.use)
         bottom.addLayout(footer)
-        # Set the default after parenting the buttons. Otherwise Return can
-        # activate Cancel while the list has focus.
+        # Set the default after parenting the buttons. Otherwise Return can turn the
+        # page while the list has focus.
         self.use.setDefault(True)
         self.items.currentItemChanged.connect(self._selection_changed)
         self.items.itemActivated.connect(self._use_selected)
@@ -545,26 +555,6 @@ class BattleItemsDialog(PixelDialog):
         painter.setBrush(window_color())
         painter.drawPath(shape)
 
-    def _add_header(self, block, main):
-        """Who gets the item. The HUD has the HP bar, so there is only the number."""
-        header = QHBoxLayout()
-        block.addLayout(header)
-        name = pixel_label(size=18, color="text-bright", bold=True)
-        name.setText(
-            name.fontMetrics().elidedText(
-                main.display_name, Qt.TextElideMode.ElideRight, 180
-            )
-        )
-        header.addWidget(name)
-        if self.held:
-            held = self.tr_text("battle_item_holding", item=item_name(self.held))
-            header.addWidget(pixel_label(held, 13, "text-muted"))
-        header.addStretch()
-        hp = self.tr_text(
-            "battle_item_hp", current=main.current_hp, maximum=main.max_hp
-        )
-        header.addWidget(pixel_label(hp, 13))
-
     def _shortcut(self, key, callback):
         # Window-local shortcuts leave Anki's grade and bury keys alone.
         shortcut = QShortcut(QKeySequence(key), self)
@@ -595,11 +585,11 @@ class BattleItemsDialog(PixelDialog):
         if choice and choice.usable:
             self.picked = row
             equip = "equip" if choice.action == "equip" else "use"
-            self.again.show_for(row.text(0), self.tr_text(f"battle_item_again_{equip}"))
+            self.note.ask_again(row.text(0), self.tr_text(f"battle_item_again_{equip}"))
 
     def _forget_pick(self):
         self.picked = None
-        self.again.clear()
+        self.note.clear()
 
     def eventFilter(self, watched, event):
         # The player types into the search field, but the keys of the list work there

@@ -596,7 +596,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         assert len(updates) == 2, "healing should not redraw the bottom bar"
 
         # Return must use the selected item, even on platforms where Qt
-        # otherwise makes Cancel the default button.
+        # otherwise makes another button the default.
         token = s.enemy_pokemon._ankimon_encounter_token
         smoke_balls = db.get_item("smoke-ball")["quantity"]
         dialog, rows = open_picker()
@@ -834,7 +834,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
     from PyQt6.QtCore import QEvent, QPointF, Qt
     from PyQt6.QtGui import QKeyEvent, QMouseEvent
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QPushButton
+    from PyQt6.QtWidgets import QLabel, QPushButton
     from Ankimon.functions.hp_recovery import HEAL_ITEMS
     from Ankimon.pyobj.battle_items import BattleItemsDialog, _describe
     from Ankimon.singletons import get_item_window
@@ -937,8 +937,8 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert dialog.search.text() == ""
         # The same number again uses the item, but not if it is only held down,
         # and not after the cursor went somewhere else.
-        again = dialog.again
-        assert again.width() and (again.key, again.text) == (
+        note = dialog.note
+        assert note.again and (note.key, note.text) == (
             "0",
             dialog.tr_text("battle_item_again_use"),
         )
@@ -951,9 +951,9 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         )
         app.sendEvent(dialog.search, held)
         press(dialog, Qt.Key.Key_Up)
-        assert not again.width()
+        assert not note.again and note.text == note.held == ""
         press(dialog, Qt.Key.Key_0)
-        assert dialog.isVisible() and again.width()
+        assert dialog.isVisible() and note.again
         press(dialog, Qt.Key.Key_0)
         assert not dialog.isVisible()
         assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
@@ -1011,17 +1011,6 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
         with patch.dict(s.settings.config, {"controls.shortcut_labels": "hide_both"}):
             dialog = open_picker()
-        # Return on Cancel cancels, although Use is the default button.
-        cancel = next(
-            b for b in dialog.findChildren(QPushButton) if b.text() == "Cancel"
-        )
-        search(dialog, "flame plate")
-        cancel.setFocus()
-        assert cancel.isDefault() and not dialog.use.isDefault()
-        QTest.keyClick(cancel, Qt.Key.Key_Return)
-        assert not dialog.isVisible() and not main.held_item
-        assert db.get_item("flame-plate")["quantity"] == 2
-        dialog = open_picker()
         assert dialog.use.isDefault()
         search(dialog, "flame plate")
         # Two slow clicks, on different parts of the row
@@ -1037,6 +1026,23 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert main.held_item == db.get_main_pokemon()["held_item"] == "flame-plate"
         assert db.get_item("flame-plate")["quantity"] == 1
         dialog = open_picker()
+        # What it holds is beside the button, and makes room for the hint.
+        note = dialog.note
+        assert note.text == note.held == "Holding Flame Plate"
+        assert note.geometry().right() < dialog.use.x(), (
+            note.geometry(),
+            dialog.use.geometry(),
+        )
+        first = dialog.items.topLevelItem(0)
+        press(dialog, Qt.Key.Key_1)
+        assert note.again and note.text != note.held, first.text(1)
+        press(dialog, Qt.Key.Key_Down)
+        assert not note.again and note.text == note.held
+        # There is nothing above the search field and no other text.
+        labels = [w.text() for w in dialog.findChildren(QLabel) if w.isVisible()]
+        assert labels == [dialog.about.text(), dialog.page_label.text()], labels
+        assert dialog.search.y() < 2 * dialog.SHADOW
+        assert not any(b.text() == "Cancel" for b in dialog.findChildren(QPushButton))
         search(dialog, "flame plate")
         assert not dialog.use.isEnabled()
         press(dialog, Qt.Key.Key_Escape)

@@ -398,6 +398,8 @@ the cursor, but only a click, a key or **Use** chooses.
 - The Items picker is a quick menu, not another window: it opens above the Items button
   and points at it, nothing is dimmed, and it goes away after one use. It asks the bottom
   bar where the button is, and is invisible until then, but has the keys at once.
+- It has only the search field, the items and a footer. What the HUD already shows, such
+  as the name and HP, isn't repeated. The held item is a small gray note in the footer.
 - It isn't modal, because the system swallows clicks beside a modal window. A widget
   over all of Anki takes those clicks and closes the picker. The picker has to keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of
