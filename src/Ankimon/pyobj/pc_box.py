@@ -1790,7 +1790,10 @@ class PokemonPC(QDialog):
                     and not readiness["time_ok"]
                     and readiness["required_time"]
                 ):
-                    wait_icon = "🌙" if readiness["required_time"] == "night" else "☀️"
+                    required_time = readiness["required_time"]
+                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(
+                        required_time, "☀️"
+                    )
                     wait_badge = QLabel(wait_icon, self.grid_container)
                     wait_badge.setAttribute(
                         Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -1811,11 +1814,10 @@ class PokemonPC(QDialog):
                         alignment=Qt.AlignmentFlag.AlignTop
                         | Qt.AlignmentFlag.AlignRight,
                     )
-                    key = (
-                        "badge_wait_night"
-                        if readiness["required_time"] == "night"
-                        else "badge_wait_day"
-                    )
+                    key = {
+                        "night": "badge_wait_night",
+                        "evening": "badge_wait_evening",
+                    }.get(required_time, "badge_wait_day")
                     badge_tooltips.append(self.translator.translate(key))
                 # In text mode the name may have been elided to fit the slot, so
                 # the tooltip leads with the full name before any badge text.

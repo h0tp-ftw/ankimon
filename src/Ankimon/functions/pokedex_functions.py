@@ -29,6 +29,8 @@ import csv
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..pyobj.pokemon_obj import PokemonObject
 from .evolution_requirements import (
+    ROCKRUFF,
+    ability_allows,
     individual_decides_evolution,
     individual_evolution,
     party_allows,
@@ -1451,24 +1453,31 @@ def filter_nature_split_forms(evo_ids, nature):
 
 
 def evolution_required_time(target_data):
-    """Return ``"day"``/``"night"`` when a candidate is clock-gated, else None."""
+    """``"day"``, ``"evening"`` or ``"night"`` for a clock-gated candidate, else None."""
     if not isinstance(target_data, dict):
         return None
     condition = (target_data.get("evoCondition") or "").lower()
     if "day" in condition:
         return "day"
+    if "evening" in condition:
+        return "evening"
     if "night" in condition:
         return "night"
     return None
 
 
 def evolution_time_allows(target_data, current_time=None) -> bool:
-    """Check the candidate’s day/night requirement using the evolution clock."""
+    """Check the candidate’s time-of-day requirement using the evolution clock."""
     if not isinstance(target_data, dict):
         return False
     required_time = evolution_required_time(target_data)
     if required_time is None:
         return True
+    if required_time == "evening":
+        # The last hour of the day, so it is not a time of day of its own.
+        from .friendship_evolution import is_evening
+
+        return is_evening()
     return (current_time or get_time_of_day()) == required_time
 
 
@@ -1740,11 +1749,18 @@ def check_evolution_for_pokemon(
             if evo_list:
                 active_region = _get_active_region()
                 eligible_evos = []
+                ability_record = {}
+                if safe_int(pokemon_id) == ROCKRUFF:
+                    ability_record = services.db.get_pokemon(individual_id) or {}
 
                 for target_evo_name in evo_list:
                     target_data = evolution_target(pokedex_data, target_evo_name)
 
-                    if target_data:
+                    if target_data and ability_allows(
+                        safe_int(pokemon_id),
+                        evolution_target_species_id(target_data),
+                        ability_record,
+                    ):
                         # In Smogon-style pokedex.json, evoLevel is on the evolved species.
                         condition = (target_data.get("evoCondition") or "").lower()
 
@@ -1868,13 +1884,7 @@ def check_evolution_for_pokemon(
                             ):
                                 continue
 
-                            time_of_day = None
-                            if "day" in condition:
-                                time_of_day = "day"
-                            elif "night" in condition:
-                                time_of_day = "night"
-
-                            if time_of_day is None or time_of_day == current_time:
+                            if evolution_time_allows(target_data, current_time):
                                 target_region = target_data.get("evoRegion")
 
                                 if target_region:

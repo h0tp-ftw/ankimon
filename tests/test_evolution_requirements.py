@@ -19,10 +19,11 @@ DEX = json.loads((SRC / "data_files" / "pokedex.json").read_text(encoding="utf-8
 with open(SRC / "data_files" / "items.csv", encoding="utf-8") as _file:
     ITEM_IDS = {row["identifier"]: int(row["id"]) for row in csv.DictReader(_file)}
 DAY, NIGHT = datetime(2026, 1, 1, 12), datetime(2026, 1, 1, 23)
+EVENING = datetime(2026, 1, 1, 17, 30)
 
-# Evolutions that are left out on purpose: these forms are only found in the wild,
-# because their pre-evolution's form (a cloak, or Own Tempo) does not exist here.
-WILD_ONLY = {"wormadamsandy", "wormadamtrash", "lycanrocdusk"}
+# These forms cannot be obtained at all, neither in the wild nor by evolving:
+# Burmy's cloaks do not exist here, and no Rockruff is found with Own Tempo.
+UNOBTAINABLE = {"wormadamsandy", "wormadamtrash", "lycanrocdusk"}
 # These share their id with the common form, which is the one that evolves.
 SAME_ID = {"polteageistantique", "sinistchamasterpiece"}
 
@@ -43,6 +44,7 @@ def game(monkeypatch):
     monkeypatch.setattr(services, "db", db)
     monkeypatch.setattr(services, "settings", settings)
     monkeypatch.setattr(pf, "get_time_of_day", lambda: fe.get_time_of_day(state.now))
+    monkeypatch.setattr(fe, "_now_in_configured_tz", lambda: state.now)
     return state
 
 
@@ -182,6 +184,38 @@ def test_nincada_evolves_into_ninjask(game):
     assert _offered(game, _pokemon("nincada")) == _id("ninjask")
 
 
+@pytest.mark.parametrize(
+    "ability, now, evolution",
+    [
+        ("Own Tempo", EVENING, "lycanrocdusk"),
+        ("owntempo", EVENING, "lycanrocdusk"),
+        ("Own Tempo", DAY, None),
+        ("Own Tempo", NIGHT, None),
+        ("Keen Eye", DAY, "lycanroc"),
+        ("Keen Eye", EVENING, "lycanroc"),
+        ("Keen Eye", NIGHT, "lycanrocmidnight"),
+        (None, EVENING, "lycanroc"),
+    ],
+)
+def test_rockruff_needs_own_tempo_for_dusk(game, ability, now, evolution):
+    game.now = now
+    offered = _offered(game, _pokemon("rockruff", ability=ability))
+    assert offered == (_id(evolution) if evolution else None)
+
+
+def test_own_tempo_rockruff_waits_for_the_evening(game):
+    rockruff = _pokemon("rockruff", ability="Own Tempo")
+    readiness = fe.evolution_readiness(rockruff, DAY)
+    assert readiness["evo_id"] == _id("lycanrocdusk")
+    assert readiness["status_text"] == "Ready — waiting for Evening (now Day)"
+    rockruff["level"] = 24
+    assert not fe.evolution_readiness(rockruff, EVENING)["ready"]
+
+
+def test_evening_is_the_hour_before_night(game):
+    assert [h for h in range(24) if fe.is_evening(datetime(2026, 1, 1, h))] == [17]
+
+
 def test_every_evolution_is_possible(game, monkeypatch):
     names = {number: name for name, number in ITEM_IDS.items()}
     monkeypatch.setattr(pf, "return_identifier_for_item_id", names.get)
@@ -190,7 +224,7 @@ def test_every_evolution_is_possible(game, monkeypatch):
     )
     game.team = ["remoraid", "dark"]
     # 1 in 100, or appearing beside another: these have tests of their own.
-    skipped = WILD_ONLY | SAME_ID | {"shedinja", "dudunsparcethreesegment", "maushold"}
+    skipped = UNOBTAINABLE | SAME_ID | {"shedinja", "dudunsparcethreesegment", "maushold"}
 
     def possible(species, target):
         moves = [target["evoMove"]] if target.get("evoMove") else []

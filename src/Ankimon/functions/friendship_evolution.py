@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Optional
 
 from .evolution_requirements import (
+    ability_allows,
     individual_evolution,
     party_allows,
     party_requirement,
@@ -206,6 +207,17 @@ def get_time_of_day(now: Optional[datetime] = None) -> str:
     day_start = _coerce_hour(settings_obj.get("evolution.day_start_hour", 6), 6)
     night_start = _coerce_hour(settings_obj.get("evolution.night_start_hour", 18), 18)
     return "day" if day_start <= hour < night_start else "night"
+
+
+def is_evening(now: Optional[datetime] = None) -> bool:
+    """Whether it is the last hour before night (17:00-17:59 by default).
+
+    That is when Own Tempo Rockruff evolves in Ultra Sun and Ultra Moon. It is
+    still ``"day"`` to :func:`get_time_of_day`, so nothing else changes.
+    """
+    moment = now if now is not None else _now_in_configured_tz()
+    night_start = _coerce_hour(_settings().get("evolution.night_start_hour", 18), 18)
+    return moment.hour == (night_start - 1) % 24
 
 
 def current_time_label(now: Optional[datetime] = None) -> str:
@@ -496,6 +508,7 @@ def get_level_evolutions_for_species(
     # id lookup on ``pokedex_functions`` without a stale module-level binding.
     from .pokedex_functions import (
         _load_pokedex_cache,
+        evolution_required_time,
         evolution_target,
         safe_int,
         search_pokedex_by_id,
@@ -546,18 +559,12 @@ def get_level_evolutions_for_species(
                     min_level = max(min_level, 1)
 
                 if target_id > 0 and is_eligible:
-                    time_of_day = None
-                    if "day" in condition:
-                        time_of_day = "day"
-                    elif "night" in condition:
-                        time_of_day = "night"
-
                     evolutions.append(
                         LevelEvolution(
                             evo_id=target_id,
                             evo_name=target_data.get("name", target_evo_name),
                             min_level=min_level,
-                            time_of_day=time_of_day,
+                            time_of_day=evolution_required_time(target_data),
                         )
                     )
 
@@ -885,6 +892,7 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
             evolution_rejected=evolution_rejected,
             not_evolvable=not_evolvable,
             time_of_day=time_of_day,
+            evening=is_evening(now),
             pokemon=pokemon,
         )
         item_readiness = _item_readiness(
@@ -1179,6 +1187,7 @@ def _level_readiness(
     evolution_rejected: bool,
     not_evolvable: dict,
     time_of_day: str,
+    evening: bool = False,
     pokemon: Any = None,
 ) -> dict:
     """Compute readiness for a plain level-up evolution.
@@ -1199,6 +1208,9 @@ def _level_readiness(
     from .pokedex_functions import _load_pokedex_cache, safe_int, search_pokedex_by_id
 
     level_evos = get_level_evolutions_for_species(species_id)
+    level_evos = tuple(
+        e for e in level_evos if ability_allows(species_id, e.evo_id, pokemon)
+    )
     if not level_evos:
         return not_evolvable
 
@@ -1266,7 +1278,10 @@ def _level_readiness(
         )
     )
 
-    time_ok = required_time is None or required_time == time_of_day
+    if required_time == "evening":
+        time_ok = evening
+    else:
+        time_ok = required_time is None or required_time == time_of_day
     ready = (not everstone) and level >= min_level and time_ok and gender_ok
 
     # Move-based (levelMove) and defeat-based (minimumDefeated) gating from the

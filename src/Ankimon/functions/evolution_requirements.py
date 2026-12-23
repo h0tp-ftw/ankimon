@@ -2,6 +2,7 @@
 
 * The individual: a Tyrogue's Attack and Defense, and the encryption constant of
   Wurmple, Dunsparce and Tandemaus (``encryption_constant.py``).
+* The ability: only a Rockruff with Own Tempo becomes a Dusk Lycanroc.
 * The team: Mantyke needs a Remoraid on it, and Pancham a Dark-type Pokémon.
 
 The automatic prompt and the PC's "Evolve now" both ask here, so they agree.
@@ -14,6 +15,7 @@ from .encryption_constant import constant_decides_evolution, evolution_by_consta
 
 TYROGUE, HITMONLEE, HITMONCHAN, HITMONTOP = 236, 106, 107, 237
 NINCADA, NINJASK, SHEDINJA = 290, 291, 292
+ROCKRUFF, LYCANROC_DUSK = 744, 10152
 TEAM_SIZE = 6
 
 
@@ -33,6 +35,22 @@ def individual_evolution(species_id, pokemon) -> Optional[int]:
         # Shedinja is never the evolution itself: it appears beside Ninjask.
         return NINJASK
     return evolution_by_constant(species_id, pokemon)
+
+
+def ability_allows(species_id, evolved_id, pokemon) -> bool:
+    """Whether this individual's ability lets it evolve into ``evolved_id``.
+
+    A Rockruff with Own Tempo becomes a Dusk Lycanroc and nothing else, and no
+    other Rockruff does. None can be found with Own Tempo yet.
+    """
+    if species_id != ROCKRUFF:
+        return True
+    if isinstance(pokemon, dict):
+        ability = pokemon.get("ability")
+    else:
+        ability = getattr(pokemon, "ability", None)
+    key = "".join(char for char in str(ability or "").lower() if char.isalnum())
+    return (key == "owntempo") == (evolved_id == LYCANROC_DUSK)
 
 
 def _tyrogue_evolution(pokemon) -> int:
