@@ -1,8 +1,11 @@
 /* Layout of the Team page. Colors and shared parts are in ../web/pixel-ui.css. */
 :root {
-    --heading-height: 68px;
-    --gutter: clamp(22px, 3vw, 48px);               /* The cursor hangs in it. */
-    --edge: max(var(--gutter), calc(50% - 510px));  /* The page is 1020px at most. */
+    /* The title sits where the other screens have it: in the sidebar of pixel-shell.css. */
+    --heading-height: 86px;
+    --sidebar-width: clamp(210px, 20.5vw, 248px);
+    --side: 16px;
+    --edge: calc(var(--side) + 9px);  /* The title picture, the tiles and Save Team are on it. */
+    --text: calc(var(--sidebar-width) + clamp(24px, 3vw, 48px));  /* The tabs and the names start here. */
 }
 
 body { margin: 0; overflow: hidden; background: var(--bg-dark); color: var(--text-main); user-select: none; }
@@ -16,8 +19,9 @@ input { user-select: text; }
 main { flex: 1; min-height: 0; }
 
 /* Header */
-.top-bar { display: flex; align-items: center; gap: 28px; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
-.nav-switcher { flex: none; margin-left: -9px; }  /* Puts the picture on the edge. */
+.top-bar { display: flex; align-items: center; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
+/* As wide as in a sidebar, so that the arrow stays in place too. -9px puts the picture on the edge. */
+.nav-switcher { flex: none; width: calc(var(--sidebar-width) - 2 * var(--side) - 1px); margin: 0 calc(var(--text) - var(--sidebar-width) + var(--side) + 1px) 0 -9px; }
 .tabs { display: flex; gap: 28px; align-self: stretch; }
 .tabs .px-tab { padding-block: 0; }
 .save-actions { display: flex; gap: 8px; margin-left: auto; }
@@ -241,6 +245,12 @@ main { flex: 1; min-height: 0; }
 .ankimon-sprites-hidden .slot::after { content: none; }
 @media (min-width: 1400px) and (min-height: 860px) { .slot { --ground-width: 192px; } }
 @media (max-width: 950px) { .slot { --ground-left: 40px; } }
+/* The picture is in the middle of its room, so that the names start under the tabs. */
+@media (min-width: 1050px) {
+    .slot { --room: calc((var(--text) - var(--edge) - 82px - var(--ground-width)) / 2); --ground-left: calc(58px + var(--room)); }
+    .slot :is(.sprite, .plus) { margin-inline: var(--room); }
+    .ankimon-sprites-hidden .slot :is(.sprite, .plus) { margin-inline: 0; }
+}
 
 .menu { position: fixed; z-index: 600; max-height: min(420px, 100vh - 16px); overflow-y: auto; scrollbar-width: none; }
 .menu .px-nav { min-height: 34px; padding: 5px 26px 5px 20px; white-space: nowrap; }
@@ -310,14 +320,13 @@ main { flex: 1; min-height: 0; }
 
 /* Room for sprites at twice their size */
 @media (min-width: 1400px) and (min-height: 860px) {
-    :root { --edge: max(var(--gutter), calc(50% - 640px)); }
     .slot .sprite, .plus { width: 192px; height: 192px; }
     .slot .px-name { font-size: 1.5rem; }
     #matchups { --flood: 124px; --rise: clamp(80px, 50vh - 350px, 130px); --sun: 360px; --sprite: 144px; }  /* As wide as a column, so that nobody overlaps */
 }
 
 @media (max-width: 950px) {
-    .top-bar { gap: 20px; }
+    :root { --sidebar-width: 195px; --side: 11px; }
     .tabs { gap: 22px; }
     .slot { gap: 14px; padding-inline: 12px; }  /* The longest species names fit on two lines. */
     .slot .px-name { font-size: 1.06rem; }
@@ -329,6 +338,7 @@ main { flex: 1; min-height: 0; }
     .signs { font-size: 0.8rem; }
 }
 
+@media (max-height: 755px) { :root { --heading-height: 68px; } }
 @media (max-height: 625px) {
     :root { --heading-height: 56px; }
     .panel { padding-block: 10px 14px; }
@@ -340,8 +350,9 @@ main { flex: 1; min-height: 0; }
 
 /* One column of small tiles. The tabs get their own line. */
 @media (max-width: 760px) {
-    :root { --heading-height: 55px; }
-    .top-bar { flex-wrap: wrap; row-gap: 0; }
+    :root { --heading-height: 55px; --side: 18px; }
+    .top-bar { flex-wrap: wrap; }
+    .nav-switcher { width: auto; margin-right: 0; }
     .save-actions { align-items: center; height: 55px; }
     .tabs { order: 1; width: 100%; height: 34px; }
     .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
@@ -373,3 +384,4 @@ main { flex: 1; min-height: 0; }
     .picker-tools .dropdown { flex: 1; }
     .picker-foot { min-height: 46px; }  /* Room for two lines */
 }
+@media (max-width: 535px) { :root { --side: 13px; } }

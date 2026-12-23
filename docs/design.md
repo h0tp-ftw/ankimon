@@ -222,6 +222,10 @@ of commands on its tile, and an empty slot opens the picker.
 - Everything in a tile sits on its middle line, and each label under the tiles is
   centered over its control. Tags say who is in battle, who is in the rotation
   and who gets XP Share. The name of a shiny Pokémon is gold.
+- The title is where the screens with a sidebar have it, so it stays in place when
+  you switch. The tiles run from the title picture to **Save Team**, and from
+  1050px the names start under the tabs. `team.css` repeats the sidebar widths and
+  title heights of `pixel-shell.css`, so change them together.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
