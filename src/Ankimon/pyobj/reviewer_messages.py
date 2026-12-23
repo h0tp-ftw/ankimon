@@ -82,9 +82,6 @@ class Side(BattleMessage):
     are beside its HP number then, if there is room for them.
     """
 
-    # "Espeon −30 HP". Some languages put the word for HP before the number.
-    CHANGE = re.compile(r".* ([+−]\d+ \S+|\S+ [+−]\d+)")
-
     def __init__(self, parent, left):
         super().__init__("", "")
         self.setParent(parent)
@@ -95,8 +92,8 @@ class Side(BattleMessage):
         self.in_hud = self.change_in_hud = False
 
     def amounts(self):
-        """The HP changes as the HUD shows them: ["−30", "+12"]."""
-        return [re.search(r"[+−]\d+", text)[0] for text, _ in self.changes]
+        """The HP changes as the HUD shows them: ["-30", "+12"]."""
+        return [text.removesuffix(" HP") for text, _ in self.changes]
 
     def add_change(self, text, tone):
         self.changes = [*self.changes[-1:], (text, tone)]  # A loss and a heal at most.
@@ -106,8 +103,6 @@ class Side(BattleMessage):
         rows = []
         if not self.change_in_hud:
             for text, tone in self.changes:
-                amount = self.CHANGE.fullmatch(text) if self.in_hud else None
-                text = amount[1] if amount else text
                 rows.append((text, pixel_font(14, bold=True), tone))
         for line in self.lines:
             size, tone = (14, "text-bright") if line.headline else (12, "text-muted")

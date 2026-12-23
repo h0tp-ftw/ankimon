@@ -267,6 +267,19 @@ class BattleLine(str):
         return line
 
 
+class BattleLog(str):
+    """A turn as one text that keeps its ``BattleLine``s in ``lines``.
+
+    The review screen gets them in the text because Onigiri's HUD replaces
+    ``tooltipWithColour``, and its function takes no other arguments.
+    """
+
+    def __new__(cls, text, lines=()):
+        log = super().__new__(cls, text)
+        log.lines = tuple(lines)
+        return log
+
+
 def _process_battle_effects(
     instructions: list,  # Keep for compatibility but won't use
     translator,

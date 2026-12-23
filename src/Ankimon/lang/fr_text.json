@@ -37,7 +37,6 @@
   "reviewer_cycle_team": "Changer",
   "battle_items": "Objets de combat",
   "battle_item_heal": "+{amount} PV",
-  "battle_hp_change": "{pokemon_name} {amount} PV",
   "battle_item_escape": "Fuite immédiate",
   "battle_item_use": "Utiliser",
   "battle_item_again_equip": "Encore pour donner",
