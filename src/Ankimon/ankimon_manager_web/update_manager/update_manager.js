@@ -212,14 +212,14 @@
 
 	// ---------- Animations ----------
 	// Every section has several animations, which take turns. Some play in more than one.
-	// Python keeps the table of the ones that have played and names the next one. Its
+	// Python names the one of each section, which stays the same until Anki restarts. Its
 	// two files are loaded when its section opens: window.updateAnimations[name](state)
 	// is called for every change and tidies up when another view is open.
 	const ANIMATED = {
 		stable: 'stable', experimental: 'experimental', 'pre-release': 'pre-release', sprites: 'sprites', source: 'developer', current: 'developer',
 	};
 	const animationFiles = new Map();
-	let animation = null;  // The one on the page: { name, section, play, sheet, played }
+	let animation = null;  // The one on the page: { name, section, play, sheet }
 	let animatedState = '';
 	window.updateAnimations = {};
 
@@ -246,21 +246,21 @@
 
 	// A guest from another section is told that its own view is open for as long as this one is.
 	function playAnimation(state) {
-		const { name, section, play, played } = animation;
+		const { name, section, play } = animation;
 		const open = ANIMATED[state.view] === section;
 		const home = Object.keys(ANIMATED).find((view) => name.startsWith(`${ANIMATED[view]}-`));
 		play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
-		// It has had its turn once it plays for an install.
-		if (state.phase !== 'installing' || played || !open) return;
-		animation.played = true;
-		bridge.animationPlayed(name, (next) => { updateData.animations = JSON.parse(next); });
+		// It has its turn when it plays for an install, however often the player leaves and comes back.
+		if (state.phase !== 'installing' || operation.played || !open) return;
+		operation.played = true;
+		bridge.animationPlayed(name);
 	}
 
 	function animate(state) {
 		const section = ANIMATED[state.view];
 		if (animation && animation.section !== section) {
-			// It sees that its view is gone and clears up. The next visit has the next one.
-			// Nothing on the page is still on its way back then.
+			// It sees that its view is gone and clears up. Nothing on the page is still on its
+			// way back then. The next visit has the same one.
 			if (animation.play) playAnimation(state);
 			document.getAnimations().filter((move) => move instanceof CSSTransition).forEach((move) => move.finish());
 			if (animation.sheet) animation.sheet.disabled = true;

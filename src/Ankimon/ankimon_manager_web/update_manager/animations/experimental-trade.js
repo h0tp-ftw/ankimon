@@ -14,7 +14,7 @@
 		<path class="white" d="M3 2h2v1h-1v1h-1zM1 6h3v1h3v-1h3v2h-1v1h-1v1h-5v-1h-1v-1h-1zM5 5h1v1h-1z"/></svg>`;
 	let trade = null;
 	let newest = '';
-	let pair = null;
+	const pairs = {};  // One for each section that it plays in
 	let offered = '';
 
 	window.updateAnimations['experimental-trade'] = ({ view, phase, percent, installed, offer, section }) => {
@@ -31,9 +31,9 @@
 		// The picker opens on the newest release, also when a newer one came out since.
 		if (!main && (!newest || (phase === 'idle' && !older && installed === newest))) newest = offer.name;
 		// What is traded for what stays as it was when the install began.
-		if (settled || !pair) {
+		if (settled || !pairs[section]) {
 			const mine = (main ? phase === 'same' : installed === newest) ? 2 : 1;
-			pair = [mine, Math.min(2, mine + (older ? -1 : 1))];
+			pairs[section] = [mine, Math.min(2, mine + (older ? -1 : 1))];
 		}
 		if (!trade) {
 			trade = document.createElement('div');
@@ -51,7 +51,7 @@
 		} else if (!working) trade.classList.remove('late');
 
 		const picture = trade.querySelector('img');
-		const source = `../../user_files/sprites/front_default/${FAMILY[pair[phase === 'done' ? 1 : 0]]}.png`;
+		const source = `../../user_files/sprites/front_default/${FAMILY[pairs[section][phase === 'done' ? 1 : 0]]}.png`;
 		if (picture.getAttribute('src') !== source) picture.src = source;
 		// A failed trade rolls back from where it was.
 		if (phase !== 'failed') {

@@ -134,7 +134,7 @@
 			mine = draw('your-sprites-title');
 			newest = draw('new-sprites-title');
 			// Back from another section: what has arrived so far is there already.
-			if (['installing', 'failed'].includes(phase)) {
+			if (['installing', 'done', 'failed'].includes(phase)) {
 				sent = Math.max(sent, arrived(percent));
 				changes.slice(sent).forEach(({ at, look }) => show(mine.squares[at], look));
 			}

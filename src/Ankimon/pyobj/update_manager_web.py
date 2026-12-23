@@ -37,10 +37,11 @@ _VERSION_SHARE = 0.9
 
 
 # Every animation of the Update Manager and the sections it may play in, the one it
-# was made for first. The save keeps a table of the ones that have played, so that
-# they take turns, and one that has just played in a section is not the next in
-# another. A section shows its own before its guests, and Stable has no guests. Each
-# one is a pair of files in ankimon_manager_web/update_manager/animations.
+# was made for first. A section keeps the same one until Anki restarts. The save has a
+# table of the ones that have played, so that they take turns from one start to the
+# next, and a turn counts in every section. A section shows its own before its guests,
+# and Stable has no guests. Each one is a pair of files in
+# ankimon_manager_web/update_manager/animations.
 _ANIMATIONS = {
     "stable-tumbler": ("stable",),
     "stable-lighthouse": ("stable", "experimental", "pre-release"),
@@ -195,6 +196,7 @@ class UpdateManagerBridge(QObject):
         self._active_branch = "main"
         self._git_clone = False
         self._loaded = None  # What the last loadData found, for _mark_version
+        self._animations = None  # The one of every section, until Anki restarts
         self._sprite_diff = None
         self._sprite_thread = None
         self._close_after_sprite_update = False
@@ -614,7 +616,7 @@ class UpdateManagerBridge(QObject):
                     "channel": channel,
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
-                    "animations": self._next_animations(),
+                    "animations": self._section_animations(),
                 },
             )
             followed = "branch" if channel == updater.CHANNEL_MAIN else "releases"
@@ -817,29 +819,36 @@ class UpdateManagerBridge(QObject):
     def setDeveloperWarningHidden(self, hidden):
         return self._save_flag("hide_developer_warning", hidden)
 
-    def _next_animations(self):
-        """The animation that plays next in every section."""
-        try:
-            return services.db.next_update_animations(_ANIMATIONS, _OPENING_ANIMATIONS)
-        except Exception as error:
-            # An animation is never worth an error message to the player.
-            self._log_error(f"Could not read the update animations: {error}")
-            return {
-                section: random.choice(
-                    [name for name, places in _ANIMATIONS.items() if section in places]
+    def _section_animations(self):
+        """The animation of every section, which stays the same until Anki restarts."""
+        if self._animations is None:
+            try:
+                self._animations = services.db.next_update_animations(
+                    _ANIMATIONS, _OPENING_ANIMATIONS
                 )
-                for section in _ANIMATION_SECTIONS
-            }
+            except Exception as error:
+                # An animation is never worth an error message to the player.
+                self._log_error(f"Could not read the update animations: {error}")
+                self._animations = {
+                    section: random.choice(
+                        [
+                            name
+                            for name, places in _ANIMATIONS.items()
+                            if section in places
+                        ]
+                    )
+                    for section in _ANIMATION_SECTIONS
+                }
+        return self._animations
 
-    @pyqtSlot(str, result=str)
+    @pyqtSlot(str)
     def animationPlayed(self, name):
-        """Count a turn of an animation and name the next one of every section."""
+        """Count a turn, so that another animation has the next one after a restart."""
         if name in _ANIMATIONS:
             try:
                 services.db.record_update_animation(name)
             except Exception as error:
                 self._log_error(f"Could not save the update animations: {error}")
-        return json.dumps(self._next_animations())
 
     @pyqtSlot(result=str)
     def getPreReleaseStep(self):

@@ -391,6 +391,7 @@
 		} else if (phase === 'installing') {
 			if (mode !== 'work') {
 				delete bowl.dataset.on;
+				spilled = 0;
 				stop();
 				run('work');
 			}

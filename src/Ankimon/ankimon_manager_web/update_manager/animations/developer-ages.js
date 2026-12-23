@@ -351,7 +351,7 @@
 	}
 	const closed = new MutationObserver(() => { if (waiting) timer ||= setInterval(beat, STEP / 2); });
 	const resized = new ResizeObserver(() => {
-		if (timer || waiting) {
+		if (timer || waiting || shown.phase === 'installing') {
 			measure();
 			draw();
 		} else rest();
