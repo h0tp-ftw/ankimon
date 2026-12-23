@@ -658,6 +658,7 @@ def main():
 
         # Every animation plays from start to finish and leaves the page whole.
         views = {
+            "stable": "stable",
             "experimental": "experimental",
             "pre-release": "pre-release",
             "sprites": "sprites",
@@ -680,15 +681,19 @@ def main():
         receive()
         click('[data-tab="releases"]')
         click('[data-release-view="pre-release"]')  # Draws its list of changes anew.
-        click('[data-release-view="stable"]')
-        QTest.qWait(80)
-        before = js(whole)
-        for section, names in web._ANIMATIONS.items():
-            for name in names:
+        before = {}
+        for view in ("experimental", "stable"):  # Without an animation
+            click(f'[data-release-view="{view}"]')
+            QTest.qWait(80)
+            before[view] = js(whole)
+        for name, sections in web._ANIMATIONS.items():
+            for section in sections:
+                rest = "experimental" if section == "stable" else "stable"
+                click(f'[data-release-view="{rest}"]')
                 receive(animations={section: name})
                 click(
                     f'[data-release-view="{section}"]'
-                    if section in ("experimental", "pre-release")
+                    if section in ("stable", "experimental", "pre-release")
                     else f'[data-tab="{section}"]'
                 )
                 wait(f"Boolean(window.updateAnimations[{json.dumps(name)}])")
@@ -702,7 +707,8 @@ def main():
                     ("failed", None),
                 ):
                     state = {
-                        "view": views[section],
+                        "view": views[sections[0]],  # As a guest, too
+                        "section": section,
                         "phase": phase,
                         "percent": percent,
                         "detail": "Extracting files",
@@ -718,9 +724,9 @@ def main():
                     QTest.qWait(30)
                 assert shown("#update-question"), name
                 click('[data-tab="releases"]')
-                click('[data-release-view="stable"]')
+                click(f'[data-release-view="{rest}"]')
                 QTest.qWait(40)
-                assert js(whole) == before, (name, "left something behind")
+                assert js(whole) == before[rest], (name, section, "left something")
                 assert js("window.problems") == [], (name, js("window.problems"))
 
         # With a side branch followed, the right arrow starts at Stable.

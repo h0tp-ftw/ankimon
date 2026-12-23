@@ -60,7 +60,8 @@ checks the menu on every screen in a real browser.
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
 in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
-`pixel-shell.css` holds the layout that Settings and Items share.
+`pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
+share.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
@@ -163,18 +164,33 @@ looking at. See the [player guide](update_manager.md) for what each part does.
   picture that the player replaced with their own stays.
 - In a small window the panels stack and the arrow points down.
 
-**Animations.** Installing plays an animation, and each section has several. They
-take turns: one that has never played comes first, then the one whose last turn is
-the longest ago. The save keeps count in the `update_animations` table, which lists
-every animation, how often it has played and when. It stays on that computer.
+**Animations.** Installing plays an animation, and each section has several. They take
+turns: those that have never played come first, the section's own before its guests, and
+then the one whose last turn is the longest ago. `_ANIMATIONS` in
+`update_manager_web.py` names the sections that each one may play in, and a turn counts
+in all of them. Code jokes stay in Developer, Stable shows only its own, and a player's
+first Stable install always opens with [the Darumaka that won't tip
+over](screenshots/update-manager/tumbler.png). The save keeps count in the
+`update_animations` table, which lists every animation, where it may play, how often it
+has played and when. It stays on that computer. Two of them: [Electrode on a
+fuse](screenshots/update-manager/electrode.png) and [settling a merge
+conflict](screenshots/update-manager/merge-conflict.png).
+
+The place stays at the end. After the big moment the light and the movement go down
+together, and what is left is a calm, still picture behind the page, like [the barn
+asleep](screenshots/update-manager/barn-asleep.png). It never drops to an empty page, no
+timer runs any more, and in light mode it is a light picture. While it installs, one
+thing at a time is what you look at.
 
 To add one, put `<section>-<name>.js` and `.css` in
-`ankimon_manager_web/update_manager/animations/` and the name in `_ANIMATIONS` in
-`update_manager_web.py`. The script sets `window.updateAnimations['<name>']`, a
-function that gets the state of the page for every change: the view, the phase, the
-percentage and what is on offer. When its view is gone, it puts the page back.
-Nothing waits for an animation, it takes no clicks, and it is still under
-`prefers-reduced-motion`. `probe_real_update_manager` plays every one of them.
+`ankimon_manager_web/update_manager/animations/` and its name and sections in
+`_ANIMATIONS`, with the one that it is made for first. The script sets
+`window.updateAnimations['<name>']`, a function that gets the state of the page for
+every change: the view, the phase, the percentage and what is on offer. When its view is
+gone, it puts the page back. In another section than its own, `view` still names its own
+view, and `section` says where it really is. Nothing waits for an animation, it takes no
+clicks, and it is still under `prefers-reduced-motion`. `probe_real_update_manager`
+plays every one of them.
 
 **Steps before a pre-release.** Three playful steps say what a pre-release is
 (`pre_release_steps.js`). Each player meets each one once, in a random order:
@@ -226,6 +242,56 @@ See the [party](screenshots/team/party.png), the
 and [small windows](screenshots/team/small.png).
 `python -m harness.checks.probe_real_team_page` edits and saves a team in a real
 browser.
+
+## Mobile & Web Reviews
+
+**Waiting** is the queue. **If you auto-resolve now** is an estimate, under the
+two settings that change it. **Undo** for the last action is in the title row, and
+a panel appears only when rewards are paused or a shared game is ready. The
+[battle menu](design-system.md#battle-menu) holds the choices, and turns into
+Catch, Defeat and Pause & Save during a replay.
+
+- Show the review counts that Python sends. One battle can use several rounds of
+  reviews, so the page can't work out how many are left.
+- The line under a title is a `px-bar` of its data: the grades, catches out
+  of all encounters, and one part for each team member.
+- Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
+- In a replay each Pokémon has a `px-panel` with its HP as in the reviewer: the same
+  bar, colors and numbers. The wild side is mirrored, so its name and its health are
+  next to its sprite. The HP goes under the name beside a tier, in a narrow window or
+  after a long name.
+- Everything fits at 1180 × 720 without scrolling. Likely catches open in a
+  pop-up from **View**, however long the list is.
+- Auto-Battle and Always catch rare on this page are saved apart from the ones in
+  Settings (`mobile.automatic_battle`, `mobile.auto_catch_rare`). They follow
+  Settings until the player changes them here, and never change it.
+- `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
+  pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+- A rare wild Pokémon gets an entrance in a replay (`rare.js`). `entrance_for`
+  decides who gets one. It plays once for each
+  encounter. A click on the scene or Escape skips it, and reduced motion shows
+  only the banner.
+- Common rare tiers stop getting an entrance as the trainer levels up. The levels
+  are in `ENTRANCES` in `rare_entrances.py`. After three entrances a hidden menu
+  opens (`entrances.js`), where each kind can be turned off. Diancie, listed as
+  `???`, has its own entrance and a secret badge.
+- The burst blows the page around the scene apart, and it slowly repairs itself.
+  Each entrance takes the next way (`wreck.js`): glass,
+  shock wave and pixels for all, then the ways of its own kind, and around again.
+  Legendary has four of its own, Shiny and Mythical five each. They share a small
+  3D stage, and `wreck-3d.js` explains how to add one.
+- Pause & Save is back when the battle starts, and Escape makes the page whole at
+  once. The hidden menu turns the blast off, or adds more lines of light.
+- Light and dark may pass any point at most three times a second, or an entrance
+  could trigger a seizure. Keep this in mind when you change a speed in `rare.js`.
+- Battle text is translated in `MOBILE_I18N` in `mobile.js`.
+
+| State | Reference |
+| --- | --- |
+| Reviews waiting | [Dark](screenshots/mobile-reviews/pending.png) · [Light](screenshots/mobile-reviews/pending-light.png) · [Without sprites](screenshots/mobile-reviews/pending-no-sprites.png) · [840 × 590](screenshots/mobile-reviews/pending-840.png) · [420 × 640](screenshots/mobile-reviews/pending-420.png) |
+| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [Diancie breaks the page](screenshots/mobile-reviews/blast.png) · [Legendary](screenshots/mobile-reviews/blast-legendary.png) · [Shiny](screenshots/mobile-reviews/blast-shiny.png) · [Mythical](screenshots/mobile-reviews/blast-mythical.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
+| Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
+| Battle History | [List](screenshots/mobile-reviews/history.png) |
 
 ## Color theme
 
@@ -311,15 +377,97 @@ the [settings reference](../src/Ankimon/config.md#reviewer-display) for the
 saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 [daily tips](../src/Ankimon/addon_files/tips.json) in sync with the UI.
 
+The card stays the easiest thing to read, and everything around it looks like part of
+Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
+frames or stepped outlines here: over the card they look heavy and restless. The pixel
+UI shows in the font, the bars, the arrows and the cursor.
+
+**HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
+builds the markup and
+[`create_css_for_reviewer.py`](../src/Ankimon/functions/create_css_for_reviewer.py)
+the styles.
+
+- The text stands on the card itself, over an HP bar for each half of the window. XP
+  is one more line along the bottom or top edge.
+- Conditions such as Burned are text too, beside the sprite and before the stat boosts
+  with their arrows. Nothing says that a Pokémon is battling.
+- The part of a bar that is gone is the same color, only faint. Bars are bright in
+  both themes.
+- The layout is a grid, not fixed positions, so parts can't cover each other. A
+  switch in Settings removes its part and the rest closes up. On a narrow side, the
+  number, generation and HP go under the name.
+- Behind each text and bar is the card's own color (`--card`). It can't be seen on a
+  short card, and keeps a long one's text from running through the HUD.
+- The card decides between light and dark text, not Anki's theme: a note type or
+  another add-on can have white cards in dark mode.
+- Clicks go through the HUD to the card.
+- **Styling** off is plain text without a style sheet, apart from the text color in
+  dark mode.
+- If the HUD changes, also update the [Settings picture](#settings).
+
+**Battle messages.**
+[`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn on
+two sides: what your Pokémon did over its HP, and what the wild one did over its own.
+
+- The move is the main line. What else happened to that Pokémon is small and gray below
+  it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
+  Window.
+- The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
+  text moves. Without room there, it is the first line of the message.
+- The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
+  or without that Pokémon, they are full sentences.
+- A `BattleLine` in
+  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
+  and its short text.
+- A new wild Pokémon clears the wild side. Other news, such as a catch or a level-up, is
+  centered above.
+- The text has the card's own background behind it, so that it reads over a long card.
+- Messages never cover HP or the answer buttons. Over the card, `battleLogPlace` in
+  [`ankimon_hud_portal.js`](../src/Ankimon/web/ankimon_hud_portal.js) finds the lowest
+  place where they fit. Below the card, they take at most a quarter of the window.
+- There is no scroll bar. A small arrow says that there is more.
+- Messages never take the focus from the card.
+
+**Buttons.** Ankimon's buttons are Anki's standard ones, on the same line.
+
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
   Let the bar grow or shrink when longer shortcuts wrap or are hidden.
 - By default, **Shortcut Labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
-- Keep picker shortcuts local to the dialog. While the user types in the
-  search field, digits and punctuation belong to the query. Return focus to
-  the card when the picker closes.
+- A queued Flee has a check mark and the blue of the item box's main button. The button
+  says enough, so the message about it only shows the first three times on a computer
+  (`first_times`), or always if the buttons are hidden.
+- A click on an Ankimon button gives the focus back to the card, because the card's
+  page reads `8`.
+
+- Other add-ons change this bar too: fewer, more or wider answer buttons, no Edit or
+  More, other margins. Measure what is there instead of assuming Anki's buttons, and
+  never push one out of the window.
+
+**Pickers.** The Items and move pickers have Anki's window color and share
+[`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). Their buttons are round like Anki's
+below the card (`RoundButton`), and so is the search field (`SearchField`). Don't use Qt's
+own buttons there: Anki's windows give them square corners. The gold cursor
+marks the current row and the text below the list explains it. Pointing at a row moves
+the cursor, but only a click, a key or **Use** chooses.
+
+- Keep picker shortcuts local to the dialog. The search field of the Items picker has
+  the focus from the start. Letters filter by name, a digit moves the cursor to that
+  row, and `-` and `+` turn the page. The same digit or click again uses the item. A
+  sign in the footer says so after the first one. A key that is held down doesn't
+  count. Return focus to the card when the picker closes.
+- The Items picker is a quick menu, not another window: it opens above the Items button
+  and points at it, nothing is dimmed, and it goes away after one use. It asks the bottom
+  bar where the button is, and is invisible until then, but has the keys at once.
+- It has only the search field, the items and a footer. What the HUD already shows, such
+  as the name and HP, isn't repeated. The held item is a small note in the footer, in
+  `--hp`, the green for good. Blue would look like a button.
+- The held item is also a row, always the first on the second page, or found by its name.
+  The same digit or click twice takes it off.
+- It isn't modal, because the system swallows clicks beside a modal window. A widget
+  over all of Anki takes those clicks and closes the picker. The picker has to keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of
   matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known
@@ -327,8 +475,8 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
   heal, an escape and different effects before repeating similar equipment.
   Use stable item identifiers to break ties between equally useful items
   across languages.
-- Use native palette colors for selection, disabled rows and progress. Include
-  a text label or value so color alone never conveys the action or state.
+- Dimmed rows say why they can't be used. Color alone never conveys an action or
+  a state.
 
 Run the [reviewer battle action checks](../harness/README.md#reviewer-battle-actions)
 to verify keyboard behavior, item rankings, settings and the reviewer layout.
@@ -340,6 +488,9 @@ narrow windows, keyboard use and the layout with sprites turned off.
 
 | Review state | Reference |
 | --- | --- |
+| HUD | [Battle view with conditions and boosts](screenshots/reviewer-battle-actions/battle-view.png) · [Narrow, in light mode](screenshots/reviewer-battle-actions/narrow-light.png) |
+| Battle messages | [Over the card](screenshots/reviewer-battle-actions/messages-over.png) · [Below the card](screenshots/reviewer-battle-actions/messages-below.png) |
+| Move picker | [Four moves and Flee](screenshots/reviewer-battle-actions/move-picker.png) |
 | Fighting | [Default with reviewer keys hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) · [Show all](screenshots/reviewer-battle-actions/flee-queued.png) |
 | Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) · [Styling off](screenshots/reviewer-battle-actions/fainted-plain.png) |
 | Automatic battle | [One-encounter override in More](screenshots/reviewer-battle-actions/more-menu.png) |

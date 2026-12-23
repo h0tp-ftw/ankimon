@@ -1,18 +1,16 @@
-"""Plain-mode status text must not reuse the styled badge's text colour.
+"""Plain mode's faint line stays readable in both themes, and nothing says "battling".
 
-`status_colors_html["fainted"]` sets text_color #FFFFFF for the styled badge's
-black background. Plain mode (gui.hud_styling off) draws no background and
-`#hud-root` is reset with `all: initial !important`, so text colour does not
-inherit from Anki's card. The fix emits an explicit, theme-aware colour for
-plain-mode status text so "— FAINTED" stays readable in both light and dark
-themes.
+Plain mode (gui.hud_styling off) draws no background, and `#hud-root` is reset with
+`all: initial !important`, so text colour does not inherit from Anki's card. The faint
+line is explicitly black, and one rule in `create_css_for_reviewer` lightens all plain
+text in dark mode.
 """
 
 import importlib.util
+import re
 import sys
 import types
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -28,9 +26,6 @@ def gui_module(monkeypatch):
     keeps the collection-time ``MockResources``/``MagicMock`` entries (set by
     ``restore_package_stubs`` and used by other module-scoped fixtures) intact.
     """
-    for name in ("PyQt6", "PyQt6.QtWidgets", "PyQt6.QtCore", "PyQt6.QtGui"):
-        monkeypatch.setitem(sys.modules, name, MagicMock())
-
     pkg = types.ModuleType("_plain_status_pkg")
     pkg.__path__ = [str(SRC)]
     monkeypatch.setitem(sys.modules, "_plain_status_pkg", pkg)
@@ -41,6 +36,11 @@ def gui_module(monkeypatch):
 
     for name, path in (
         ("_plain_status_pkg.const", SRC / "const.py"),
+        ("_plain_status_pkg.pixel_theme", SRC / "pixel_theme.py"),
+        (
+            "_plain_status_pkg.functions.create_css_for_reviewer",
+            SRC / "functions" / "create_css_for_reviewer.py",
+        ),
         (
             "_plain_status_pkg.functions.create_gui_functions",
             SRC / "functions" / "create_gui_functions.py",
@@ -57,8 +57,6 @@ def gui_module(monkeypatch):
 class _Settings:
     def __init__(self, **values):
         self.values = {
-            "gui.review_hp_bar_thickness": 2,
-            "gui.show_mainpkmn_in_reviewer": 1,
             "gui.hud_status_badge": True,
             "gui.hud_owned_indicator": True,
             **values,
@@ -67,33 +65,41 @@ class _Settings:
     def get(self, key, default=None):
         return self.values.get(key, default)
 
-    def compute_special_variable(self, key):
-        return 0
+
+def _line(gui_module, status="fighting", hp=1, owned=False):
+    pokemon = types.SimpleNamespace(battle_status=status)
+    battler = gui_module.Battler(pokemon, hp, 1, "", wild=True, owned=owned)
+    return gui_module._plain_state(battler, _Settings())
 
 
-def test_plain_fainted_status_does_not_reuse_badge_text_colour(gui_module):
-    """Plain mode must not emit the styled badge's #FFFFFF, which is invisible
-    on Anki's light theme once #hud-root has been reset by ``all: initial``."""
-    html = gui_module.create_status_html("fainted", _Settings(), plain_text=True)
-    assert "— FAINTED" in html
-    assert "#FFFFFF" not in html.upper()
-
-
-def test_plain_status_emits_explicit_theme_aware_colour(gui_module):
+def test_plain_faint_line_has_an_explicit_colour(gui_module):
     """The span must carry an explicit inline colour rather than relying on
     inheritance through #hud-root, which is reset by ``all: initial``."""
-    html = gui_module.create_status_html("fainted", _Settings(), plain_text=True)
-    assert 'id="pokestatus" style="color: #' in html
+    html = _line(gui_module, hp=0)
+    assert '<span id="pokestatus" style="color: #000000;">— FAINTED</span>' in html
 
 
-def test_plain_status_still_shows_captured_once(gui_module):
-    html = gui_module.create_status_html(
-        "brn", _Settings(), is_pokemon_owned=True, plain_text=True
+def test_dark_mode_lightens_plain_text_over_that_inline_colour(gui_module):
+    """Black can't be read on Anki's dark card, and only !important beats the
+    inline colour of the status."""
+    css = sys.modules[
+        "_plain_status_pkg.functions.create_css_for_reviewer"
+    ].create_css_for_reviewer
+    bright = sys.modules["_plain_status_pkg.pixel_theme"].colors(True)["text-bright"]
+    assert re.search(
+        rf"#ankimon-hud\.night_mode \* \{{\s*color: {bright} !important;",
+        css(False, True),
     )
-    assert "— BURNED" in html
-    assert html.count("[CAPTURED]") == 1
+    assert css(False, False) == ""
 
 
-def test_styled_fainted_badge_keeps_its_white_on_black_colours(gui_module):
-    html = gui_module.create_status_html("fainted", _Settings(), plain_text=False)
-    assert "#FFFFFF" in html.upper()
+def test_plain_line_shows_captured_once(gui_module):
+    assert _line(gui_module, hp=0, owned=True).count("[CAPTURED]") == 1
+    assert _line(gui_module, owned=True).count("[CAPTURED]") == 1
+
+
+@pytest.mark.parametrize("status", ["fighting", "Fighting", "", None])
+def test_nothing_says_that_a_pokemon_is_only_battling(gui_module, status):
+    assert _line(gui_module, status) == ""
+    pokemon = types.SimpleNamespace(battle_status=status)
+    assert gui_module._status(gui_module.Battler(pokemon, 1, 1, "", wild=True)) == ""

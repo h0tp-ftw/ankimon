@@ -489,7 +489,10 @@ class ItemWindow(QWidget):
         return "bag"
 
     def _equip_for_battle(self, item_name):
-        """Swap the active companion's held item without a second target picker."""
+        """Swap the active companion's held item without a second target picker.
+
+        With None it gives its item back to the bag and holds nothing.
+        """
         from ..battle_loop import _state
         from ..events import events
         from ..poke_engine_hooks import sync_active_pokemon_item
@@ -507,7 +510,7 @@ class ItemWindow(QWidget):
             if not saved or saved.get("individual_id") != main.individual_id:
                 return False
             old = saved.get("held_item") or ""
-            if old != (main.held_item or "") or old.lower() == item_name.lower():
+            if old != (main.held_item or "") or old.lower() == (item_name or "").lower():
                 return False
             returned = None
             if old:
@@ -525,7 +528,7 @@ class ItemWindow(QWidget):
                     )
                 }
                 returned["item_name"] = old
-            everstone = item_name.lower() == "everstone"
+            everstone = (item_name or "").lower() == "everstone"
             if not db.consume_item_and_save_main_pokemon(
                 item_name,
                 dict(saved, held_item=item_name, everstone=everstone),
@@ -544,7 +547,8 @@ class ItemWindow(QWidget):
                 pokemon=main.individual_id,
                 item=item_name,
             )
-            self._report_item_use(f"{main.name} equipped {item_name}.", True)
+            done = f"equipped {item_name}" if item_name else f"gave back {old}"
+            self._report_item_use(f"{main.name} {done}.", True)
             if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
                 services.pokemon_pc.refresh_gui()
             notify_stats_changed()
@@ -554,6 +558,14 @@ class ItemWindow(QWidget):
                 "warning", f"Item equipped but the display could not refresh: {exc}"
             )
         return True
+
+    def unequip_for_battle(self):
+        """Put the active companion's held item back in the bag."""
+        try:
+            return self._equip_for_battle(None)
+        except Exception as exc:
+            self.logger.log("error", f"Could not take the held item back: {exc}")
+            return False
 
     def dispatch_use(
         self,

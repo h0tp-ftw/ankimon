@@ -179,7 +179,7 @@ GROUPS = [
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
                                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
-                                ("gui.hud_status_badge", "Status Badge"),
+                                ("gui.hud_status_badge", "Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
                                 ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
                                 ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
@@ -398,7 +398,7 @@ SELECT_OPTIONS = {
         },
         {
             "value": "hide_items",
-            "label": "Hide item keys (1–9, 0, -, =)",
+            "label": "Hide item keys (1–9, 0)",
             "menu_label": "Hide item keys",
             "description": "Show keys only on reviewer buttons.\nItem and page shortcuts still work.",
         },

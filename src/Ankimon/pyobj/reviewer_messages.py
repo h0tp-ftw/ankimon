@@ -1,8 +1,16 @@
+import json
+import re
+
+from aqt import mw
 from aqt.qt import (
+    QColor,
     QEvent,
+    QFontMetrics,
     QFrame,
-    QHBoxLayout,
     QLabel,
+    QPainter,
+    QPoint,
+    QRect,
     QScrollArea,
     QSizePolicy,
     Qt,
@@ -11,171 +19,448 @@ from aqt.qt import (
     QWidget,
 )
 
+from ..pixel_theme import colors
 from ..utils import is_alive
+from .pixel_qt import is_dark, night_mode, pixel_font
+
+EDGE = 14  # Space to the window's sides, and to the HUD or the answer buttons
+GAP = 5
+APART = 24  # The least space between the two sides
+PAD = 6  # Between the text and what is left of the card's text beside it
+READABLE = 440  # The log gets wider than this only if it would be too tall
+
+# What the colors that callers pass mean here. Any other is normal text.
+TONES = {
+    "#6A4DAC": "value",  # Level-ups and new moves
+    "#a17cf7": "value",  # XP and catches
+    "#68FA94": "hp",  # Healed
+    "#F06060": "danger",  # Hurt
+    "#E74C3C": "danger",  # Can't flee
+    "#E12939": "danger",  # Fainted
+}
+
+
+def ink(part):
+    """The colors for text on the card, which can be dark while Anki is light."""
+    while part is not None and not isinstance(part, ReviewerMessages):
+        part = part.parentWidget()
+    card = part and part.card_color
+    return colors(is_dark(card) if card else night_mode())
 
 
 class BattleMessage(QLabel):
-    def __init__(self):
-        super().__init__()
+    """One message of the log. It closes after a while or on a click."""
+
+    def __init__(self, text, color, size=14):
+        super().__init__(text)
+        self.tone = TONES.get(color, "text-bright")
         self.expiry = QTimer(self)
         self.expiry.setSingleShot(True)
         self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
+        self.setFont(pixel_font(size))
+        self.width_needed = self.fontMetrics().size(0, text).width()
 
     def mousePressEvent(self, event):
         event.accept()
         self.expiry.start(0)
 
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QColor(ink(self)[self.tone]))
+        painter.drawText(
+            self.rect(),
+            Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+            self.text(),
+        )
 
-class ReviewerMessages(QScrollArea):
-    """Timed messages below the card or floating just above the reviewer HUD."""
+
+class Side(BattleMessage):
+    """What one Pokémon did in the turn, on its side of the middle.
+
+    While the HUD shows the Pokémon, there is no need for its name here. Its HP changes
+    are beside its HP number then, if there is room for them.
+    """
+
+    # "Espeon −30 HP". Some languages put the word for HP before the number.
+    CHANGE = re.compile(r".* ([+−]\d+ \S+|\S+ [+−]\d+)")
+
+    def __init__(self, parent, left):
+        super().__init__("", "")
+        self.setParent(parent)
+        self.hide()
+        self.left = left
+        self.lines = []
+        self.changes = []
+        self.in_hud = self.change_in_hud = False
+
+    def amounts(self):
+        """The HP changes as the HUD shows them: ["−30", "+12"]."""
+        return [re.search(r"[+−]\d+", text)[0] for text, _ in self.changes]
+
+    def add_change(self, text, tone):
+        self.changes = [*self.changes[-1:], (text, tone)]  # A loss and a heal at most.
+
+    def rows(self):
+        """What to paint: (text, font, color)."""
+        rows = []
+        if not self.change_in_hud:
+            for text, tone in self.changes:
+                amount = self.CHANGE.fullmatch(text) if self.in_hud else None
+                text = amount[1] if amount else text
+                rows.append((text, pixel_font(14, bold=True), tone))
+        for line in self.lines:
+            size, tone = (14, "text-bright") if line.headline else (12, "text-muted")
+            text = line.short if self.in_hud and line.short is not None else line
+            if text:
+                rows.append((str(text), pixel_font(size), tone))
+        return rows
+
+    def refresh(self):
+        self.setText("\n".join(text for text, *_ in self.rows()))
+
+    def one_line(self):
+        rows = self.rows()
+        return max(
+            (QFontMetrics(font).horizontalAdvance(text) + 2 for text, font, _ in rows),
+            default=0,
+        )
+
+    def places(self, width):
+        """Each row with the room it takes, from the top."""
+        top, places = 0, []
+        for text, font, tone in self.rows():
+            wrapped = QFontMetrics(font).boundingRect(
+                QRect(0, 0, width, 0), Qt.TextFlag.TextWordWrap, text
+            )
+            places.append((QRect(0, top, width, wrapped.height()), text, font, tone))
+            top += wrapped.height()
+        return places
+
+    def height_for(self, width):
+        places = self.places(width)
+        return places[-1][0].bottom() + 1 if places else 0
+
+    def paintEvent(self, event):
+        palette = ink(self)
+        painter = QPainter(self)
+        edge = Qt.AlignmentFlag.AlignRight if self.left else Qt.AlignmentFlag.AlignLeft
+        for rect, text, font, tone in self.places(self.width()):
+            if rect.bottom() >= self.height():
+                break  # A very low window has no room for the details.
+            painter.setFont(font)
+            painter.setPen(QColor(palette[tone]))
+            painter.drawText(rect, edge | Qt.TextFlag.TextWordWrap, text)
+
+
+class Log(QWidget):
+    """The messages. There is no scroll bar, so an arrow shows that there is more."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.hide()
+        self.scroll = QScrollArea(self)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.text = QWidget()
+        self.scroll.setWidget(self.text)
+        self.text.setAutoFillBackground(False)
+        self.scroll.viewport().setAutoFillBackground(False)
+        self.bar = self.scroll.verticalScrollBar()
+        self.bar.valueChanged.connect(self.update)
+        self.bar.rangeChanged.connect(self.update)
+
+    def paintEvent(self, event):
+        if self.bar.value() < self.bar.maximum():
+            painter = QPainter(self)
+            color = QColor(ink(self)["text-muted"])
+            for i in range(3):
+                half = 1 + 2 * i
+                painter.fillRect(
+                    self.width() - 6 - half,
+                    self.height() - 3 - 2 * i,
+                    2 * half,
+                    2,
+                    color,
+                )
+
+
+class ReviewerMessages(QWidget):
+    """What happened in the turn, as text between the two Pokémon or below the card.
+
+    Your Pokémon's part is left of the middle and the wild one's right of it, both next
+    to the HUD. Other news, such as a level-up, is centered on the far side of them.
+    Everything has the card's own background, so it looks like part of it.
+    """
 
     def __init__(self, parent, *, overlay=False):
         super().__init__(parent)
         self.overlay = overlay
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setWidgetResizable(True)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        content = QWidget()
-        self.row = QHBoxLayout(content)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(2)
-        self.row.addStretch()
-        self.row.addStretch()
-        self.setWidget(content)
-        if overlay:
-            self.viewport().setAutoFillBackground(False)
-            content.setAutoFillBackground(False)
-            # Start at the usual HP row until the first measurement arrives.
-            # Coalesce a turn's attack, damage and reward labels into one read.
-            self._hud_height = 75
-            self._measure = QTimer(self)
-            self._measure.setSingleShot(True)
-            self._measure.timeout.connect(self._measure_hud)
-        self.columns = {}
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.hide()
+        self.sides = [Side(self, left=True), Side(self, left=False)]
+        for side in self.sides:
+            side.expiry.timeout.connect(lambda side=side: self.dismiss(side))
+        self.box = Log(self)
+        self.box.bar.valueChanged.connect(self.update)
+        self.log = QVBoxLayout(self.box.text)
+        self.log.setContentsMargins(0, 0, 0, 0)
+        self.log.setSpacing(GAP)
+        # Where the HP numbers end, from the middle of the card.
+        self._inner = [0, 0]
+        # The first message of the turn. A long log scrolls to it.
+        self._newest = None
+        # The usual height of the HUD, until the page says where there is room.
+        self._hud_height = 75
+        self._room = parent.height()
+        # The background of the card, which a note type can change.
+        self.card_color = None
+        # A turn has several messages. Measure and lay out once for all of them.
+        self._soon = QTimer(self)
+        self._soon.setSingleShot(True)
+        self._soon.timeout.connect(self._ask_card)
+        # For when the page doesn't answer, such as while it reloads.
+        self._fallback = QTimer(self)
+        self._fallback.setSingleShot(True)
+        self._fallback.timeout.connect(self._place)
         parent.installEventFilter(self)
 
-    def display(self, message, color, position, period):
-        column = self.columns.get(position)
-        if column is None:
-            column = QVBoxLayout()
-            index = sum(key < position for key in self.columns)
-            self.row.insertLayout(index + 1, column)
-            self.columns[position] = column
+    def messages(self):
+        return [self.log.itemAt(i).widget() for i in range(self.log.count())]
 
-        # Level-up and XP announcements can arrive in the same turn and position.
-        # Give each its own timer so the reviewer can read both.
-        label = BattleMessage()
-        if self.overlay and position:
-            # Keep the short HP totals together beside the start of a long log.
-            column.setAlignment(Qt.AlignmentFlag.AlignTop)
-            label.setWordWrap(False)
-        label.setText(message)
-        label.setStyleSheet(f"background-color: {color}; color: black; padding: 2px;")
-        column.addWidget(label)
-        label.expiry.timeout.connect(lambda: self.dismiss(position, label))
-        label.expiry.start(period)
-        label.show()
-        if self.isHidden():
-            self.show()
-            # The first show can change line wrapping. Let Qt lay out the
-            # labels at the final height so the first message isn't clipped.
-            self.row.invalidate()
-        if self.overlay:
-            self.raise_()
-        self._fit_content()
+    def something_left(self):
+        return bool(self.log.count() or any(s.lines or s.changes for s in self.sides))
 
-    def dismiss(self, position, label):
-        column = self.columns[position]
-        column.removeWidget(label)
-        label.hide()
-        label.deleteLater()
-        if not column.count():
-            del self.columns[position]
-            self.row.removeItem(column)
-            column.deleteLater()
-        if self.columns:
-            self._fit_content()
+    def display(self, message, color, position, period, lines=()):
+        """Show a turn's ``lines``, the HP change of the Pokémon at ``position`` (yours
+        is negative), or another message."""
+        if lines:
+            for side, name in zip(self.sides, ("user", "opponent")):
+                side.lines = [line for line in lines if line.side == name]
+                side.changes = []
+                side.expiry.start(period)
+        elif position:
+            side = self.sides[position > 0]
+            side.add_change(message.strip(), TONES.get(color, "text-bright"))
+            side.expiry.start(period)
         else:
+            label = BattleMessage(message.strip(), color)
+            self.log.addWidget(label)
+            self._newest = self._newest or label
+            # Level-up and XP announcements can arrive in the same turn. Give each
+            # its own timer so the reviewer can read both.
+            label.expiry.timeout.connect(lambda: self.dismiss(label))
+            label.expiry.start(period)
+        self.show()  # Its parts stay hidden until they have their places.
+        self._soon.start(0)
+
+    def dismiss(self, label):
+        if label in self.sides:
+            label.expiry.stop()
+            label.lines, label.changes = [], []
+            label.hide()
+        else:
+            self.log.removeWidget(label)
+            label.hide()
+            label.deleteLater()
+        if label is self._newest:
+            self._newest = None
+        if self.something_left():
+            self._soon.start(0)
+        else:
+            self.box.hide()
             self.hide()
 
+    def new_opponent(self, healed):
+        """The wild Pokémon is gone. So is your last loss, if you are ``healed``."""
+        mine, wild = self.sides
+        if healed:
+            mine.changes = []
+        if self.isVisible():
+            self.dismiss(wild)
+
+    def hideEvent(self, event):
+        # The changes beside the HP numbers go with the messages.
+        if is_alive(mw.web) and hasattr(mw.web, "eval"):
+            mw.web.eval("window.__ankimonHud?.hpChanges?.([], []);")
+        super().hideEvent(event)
+
     def eventFilter(self, watched, event):
-        if (
-            event.type() == QEvent.Type.Resize
-            and watched is self.parentWidget()
-            and self.columns
-        ):
+        if event.type() == QEvent.Type.Resize and self.isVisible():
             # Keep the last inset while dragging. Chromium lays out its
             # viewport after the Qt resize, so recheck when the drag settles.
-            self._fit_content(measure=False)
-            if self.overlay:
-                self._measure.start(40)
+            self._place()
+            self._soon.start(40)
         return super().eventFilter(watched, event)
 
-    def _fit_content(self, *, measure=True):
-        parent = self.parentWidget()
-        # Only the below-card row takes space away from the card. Give floating
-        # messages more room before scrolling, especially on short windows.
-        max_height = max(1, parent.height() // (2 if self.overlay else 4))
-        if self.overlay:
-            # Reserve scrollbar space so showing it cannot wrap the message
-            # again or leave the scrollbar stuck after a resize.
-            width = min(
-                parent.width(),
-                self.row.sizeHint().width()
-                + self.verticalScrollBar().sizeHint().width(),
-            )
-        else:
-            width = self.viewport().width()
-        height = self.row.heightForWidth(max(1, width))
-        height = min(max(height, self.row.minimumSize().height()), max_height)
-        if self.overlay:
-            # Grow upward, then scroll. Even if the HUD fills a very short
-            # card, keep at least one line and its padding readable.
-            bottom = parent.height() - self._hud_height - 8
-            height = min(height, max(self.fontMetrics().height() + 4, bottom))
-            self.setFixedSize(width, height)
-            x = parent.rect().center().x() - self.rect().center().x()
-            self.move(x, max(0, bottom - height))
-            if measure:
-                self._measure.start(0)
-        else:
-            self.setFixedHeight(height)
+    def paintEvent(self, event):
+        if self.card_color is not None:
+            painter = QPainter(self)
+            for area in self._covered():
+                painter.fillRect(area, self.card_color)
 
-    def _measure_hud(self):
-        card = self.parentWidget()
-        if not self.columns or not hasattr(card, "evalWithCallback"):
+    def _covered(self):
+        """The parts with text. Over the card, it stays visible everywhere else."""
+        if not self.overlay:
+            return [self.rect()]
+        areas = []
+        for side in self.sides:
+            if side.isVisible():
+                area = side.geometry()
+                width = min(area.width(), side.one_line())
+                if side.left:
+                    area.setLeft(area.right() + 1 - width)
+                else:
+                    area.setWidth(width)
+                areas.append(area.adjusted(-PAD, 0, PAD, 0))
+        if self.box.isVisible():
+            for label in self.messages():
+                area = QRect(label.mapTo(self, QPoint(0, 0)), label.size())
+                spare = max(0, area.width() - label.width_needed) // 2
+                area = area.adjusted(spare - PAD, 0, PAD - spare, 0)
+                areas.append(area & self.box.geometry().adjusted(-PAD, 0, PAD, 0))
+        return areas
+
+    def _ask_card(self):
+        """Ask the page what is around the messages, then lay them out."""
+        if not self.isVisible():
+            return
+        # Ask again while they are up. A sprite can load late, and key 8, the zoom
+        # and the next card also change what is around them.
+        self._soon.start(250)
+        card = mw.web
+        if not hasattr(card, "evalWithCallback"):
+            self._place()
             return
 
         # Use CSS pixels and the webview zoom. During a resize the viewport
         # can still have its old height, so don't scale by the card height.
         size = card.size()
-        width = self.width()
+        width, sides, log_height = self._fit()
         zoom = card.zoomFactor()
 
-        def measured(inset):
-            if not is_alive(self) or not self.columns:
+        def answered(value):
+            if not is_alive(self) or card.size() != size:
+                return  # A newer question is on its way.
+            place, color, hud = value or (None, None, None)
+            rgb = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(color))
+            if rgb:
+                self.card_color = QColor(*map(int, rgb.groups()))
+            else:  # Behind a gradient or a see-through card is Anki's own color.
+                page = card.page().backgroundColor()
+                self.card_color = page if page.alpha() == 255 else None
+            self.update()
+            for i, (side, shown) in enumerate(zip(self.sides, hud or ())):
+                side.in_hud, side.change_in_hud, edge = shown
+                self._inner[i] = 0
+                if edge is not None:
+                    self._inner[i] = round(abs(edge * zoom - card.width() / 2))
+            if self._fit() != (width, sides, log_height):
+                # What it said changes how much there is to show. It has less to say
+                # about the place now, so ask again.
+                self._soon.start(0)
                 return
-            if card.size() != size or self.width() != width:
-                return  # A resize has already queued a new measurement.
-            if isinstance(inset, (int, float)) and 0 <= inset <= size.height() / zoom:
-                hud_height = round(inset * zoom)
-                if hud_height != self._hud_height:
-                    self._hud_height = hud_height
-                    self._fit_content(measure=False)
+            if place:
+                self._hud_height, self._room = (round(v * zoom) for v in place)
+            self._place()
 
+        amounts = ", ".join(json.dumps(side.amounts()) for side in self.sides)
+        height = sides + log_height + GAP * bool(sides and log_height)
+        self._fallback.start(150)
         card.evalWithCallback(
-            f"window.__ankimonHud?.battleLogInset?.({width / zoom})",
-            measured,
+            f"[window.__ankimonHud?.battleLogPlace?.({width / zoom},"
+            f" {(height + EDGE) / zoom}),"
+            " window.__ankimonHud?.cardColor?.(),"
+            f" window.__ankimonHud?.hpChanges?.({amounts})]",
+            answered,
         )
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if (
-            not self.overlay
-            and self.columns
-            and event.size().width() != event.oldSize().width()
-        ):
-            self._fit_content()
+    def _apart(self):
+        """The space between the sides. They line up with the HP numbers above or below
+        them if those are near the middle."""
+        near = max(self._inner)
+        return max(APART, 2 * near if near < 60 else 0)
+
+    def _fit(self):
+        """Return the width of it all, and the heights of the sides and of the log."""
+        parent = self.parentWidget()
+        if self.overlay:
+            room, tallest = parent.width(), parent.height() // 2
+        else:
+            room = parent.layout().contentsRect().width()
+            tallest = self.window().height() // 4 - EDGE
+        room = max(1, room - 2 * EDGE)
+        # The middle of the card stays the middle, so both sides are equally wide.
+        half = min(
+            max(side.one_line() for side in self.sides),
+            (min(room, READABLE + self._apart()) - self._apart()) // 2,
+        )
+        sides = min(tallest, max(side.height_for(half) for side in self.sides))
+        width = 2 * half + self._apart() if sides else 0
+        messages = self.messages()
+        if not messages:
+            return width, sides, 0
+        tallest -= sides + GAP * bool(sides)
+        text = max(message.width_needed for message in messages) + 2
+        for limit in (READABLE, room):
+            wide = max(width, min(text, limit, room))
+            height = self.log.heightForWidth(wide)
+            if height <= tallest:
+                break
+        return wide, sides, min(height, tallest)
+
+    def _place(self):
+        self._fallback.stop()
+        if not self.isVisible():
+            return
+        parent = self.parentWidget()
+        width, sides, log_height = self._fit()
+        gap = GAP * bool(sides and log_height)
+        bottom = parent.height() - self._hud_height - EDGE
+        if log_height:
+            # Grow upward, then scroll. Even if there is hardly any room, keep
+            # one line readable.
+            if self.overlay:
+                room = min(self._room - EDGE, bottom)
+                log_height = min(log_height, room - sides - gap)
+            log_height = max(log_height, self.messages()[0].fontMetrics().height())
+        height = sides + gap + log_height
+        if self.overlay:
+            x = PAD
+            sides_top, log_top = log_height + gap, 0
+            self.setGeometry(
+                (parent.width() - width) // 2 - PAD,
+                max(0, bottom - height),
+                width + 2 * PAD,
+                height,
+            )
+        else:
+            x = (parent.layout().contentsRect().width() - width) // 2
+            sides_top, log_top = 0, sides + gap
+            self.setFixedHeight(
+                min(height + EDGE, self.window().height() // 4) if height else 0
+            )
+
+        half = (width - self._apart()) // 2
+        for side in self.sides:
+            side.refresh()
+            tall = min(sides, side.height_for(half)) if sides else 0
+            side.setVisible(tall > 0)
+            if tall:
+                left = x if side.left else x + width - half
+                side.setGeometry(left, sides_top, half, tall)
+        self.box.setVisible(bool(log_height))
+        if log_height:
+            self.box.setGeometry(x, log_top, width, log_height)
+            scroll = self.box.scroll
+            scroll.setGeometry(self.box.rect())
+            text_height = self.log.heightForWidth(scroll.width())
+            self.box.text.resize(scroll.width(), text_height)
+            self.log.activate()
+            if self._newest is not None:
+                self.box.bar.setValue(self._newest.y())
+                self._newest = None
+        if self.overlay:
+            self.raise_()

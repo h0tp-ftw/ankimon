@@ -1,0 +1,54 @@
+/* Pre-release: a blackout. The script draws the darkness and says who stands where. */
+
+/* Litwick stands on the dialogue box. Outside of an install only its head looks over the edge. */
+.wick { width: 54px; height: 100px; overflow: hidden; pointer-events: none; }
+.wick, .blackout, .thief { opacity: 1 !important; }
+.wick.away { visibility: hidden; }
+.wick > div { height: 100%; }
+.wick:not([data-pose="lit"]) > div { translate: 0 18px; }
+.wick img { position: absolute; top: -32px; left: -70px; width: 192px; image-rendering: pixelated; }
+.wick svg { position: absolute; inset: 0; }
+.wick :is(.candle, .smoke) { visibility: hidden; }
+.blacked-out .pair-arrow { opacity: 0; }
+
+/* Without its flame. What is left of it glows at the wick. */
+[data-pose="out"] img { clip-path: polygon(0 43.75%, 51.04% 43.75%, 51.04% 39.6%, 100% 39.6%, 100% 100%, 0 100%); }
+.wick[data-pose="out"] .flame { visibility: hidden; }
+[data-pose="out"] .smoke { visibility: visible; }
+
+/* The dark and what goes on in it */
+.blackout { z-index: 900; inset: 0; overflow: hidden; pointer-events: none; }
+.blackout canvas { position: absolute; top: 0; left: 0; image-rendering: pixelated; }
+.thief { z-index: 1; width: 192px; height: 192px; }
+.thief > * { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.thief > :not(.eyes), .thief:not(.awake) .eyes { visibility: hidden; }
+.eyes { transform-origin: 50% 45%; }
+.caught .thief img, .caught:not(.sorry) .bang { visibility: visible; }
+.caught .eyes, body:has(#nav-menu:not(.hidden)) .blackout:not(.caught) .thief { display: none; }
+
+/* An open list of versions comes before all of this. */
+body:has(.pair [aria-expanded="true"]) .blackout { display: none; }
+
+/* Without pictures: a candle, and shadows with eyes */
+:is(.ankimon-sprites-hidden, .unseen) .candle, .caught :is(.ankimon-sprites-hidden *, .unseen) > .shade { visibility: visible; }
+.caught :is(.ankimon-sprites-hidden *, .unseen) > .eyes { display: block; }
+.unseen img { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+	.wick > div { transition: translate 0.25s steps(3); }
+	.blackout canvas { animation: blackout-flicker 1.7s steps(1) infinite; }
+	.thief { transition: translate 0.35s steps(5); }
+	.eyes { animation: blackout-blink 3.7s steps(1) infinite; }
+	.thief:nth-child(odd) .eyes { animation-duration: 5.3s; }
+	.sorry .thief > * { animation: blackout-hop 0.25s steps(1) infinite; }
+	[data-pose="lit"] img { animation: blackout-sway 1.4s steps(1) infinite; }
+	/* Nothing happened here. Litwick looks the other way. */
+	[data-pose="out"] > div { animation: blackout-innocent 2.4s 0.8s steps(1); }
+	[data-pose="out"] .smoke { animation: blackout-smoke 0.9s steps(1) 6; }
+}
+@keyframes blackout-flicker { 38%, 71% { translate: 0 -50%; } 52%, 84% { translate: none; } }
+@keyframes blackout-blink { 90% { scale: 1 0.2; } 94% { scale: none; } }
+@keyframes blackout-hop { from { translate: 0 -8px; } 50% { translate: none; } }
+@keyframes blackout-sway { 50% { translate: 0 2px; } }
+@keyframes blackout-innocent { from { scale: -1 1; } 35% { scale: none; } 60% { scale: -1 1; } }
+@keyframes blackout-smoke { 50% { translate: 0 -2px; scale: -1 1; } }

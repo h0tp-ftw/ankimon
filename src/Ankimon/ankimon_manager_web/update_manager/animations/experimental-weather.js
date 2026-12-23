@@ -18,6 +18,7 @@
 	});
 	const [cloud, castform, rain] = scene.children;
 	const resized = new ResizeObserver(place);
+	const reworded = new MutationObserver(place);
 	let shown = {};
 
 	// What is left of the cloud after `percent` came down, and the rain or snow under it.
@@ -67,9 +68,11 @@
 		castform.replaceChildren(...[...castform.children].slice(-1), next);
 	}
 
-	function update({ view, phase, percent, offer }) {
+	function update({ view, phase, percent, offer, section }) {
+		if (section === 'pre-release') offer = { name: section };  // It has no number, and is always the same one.
 		if (view !== 'experimental' || !FORMS[phase]) {
 			resized.disconnect();
+			reworded.disconnect();
 			scene.remove();
 			castform.replaceChildren();
 			shown = {};
@@ -78,6 +81,8 @@
 		if (!scene.isConnected) {
 			panel.querySelector('.side-frame').after(scene);
 			resized.observe(panel);
+			// Its line gets longer once a pre-release is installed.
+			if (section === 'pre-release') reworded.observe(document.getElementById('installed-from'), { childList: true, characterData: true, subtree: true });
 		}
 		const coming = ['idle', 'installing', 'failed'].includes(phase) && offer.name;
 		// A failed install keeps the rest of its cloud. By now only the bar knows how much that is.

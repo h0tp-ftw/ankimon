@@ -209,6 +209,19 @@ def main() -> int:
                 })()
             """), (screen, size, "the title's cursor is cut off")
 
+        # This page keeps its place while the title has the focus, but shows no
+        # second cursor there.
+        if screen == "mobile":
+            js("document.querySelector('.command .px-name').focus()")
+            open_menu()
+            press(Qt.Key.Key_Escape)
+            expect("Escape closes", open=False, focus="title")
+            cursors = js("""
+                [...document.querySelectorAll('#nav-trigger, .current .px-name')]
+                    .map(name => getComputedStyle(name, '::before').content !== 'none')
+            """)
+            assert cursors == [True, False], (screen, "cursors", cursors)
+
         # The sparkle on the title hides while the menu shows its own, in every
         # frame of the twinkle.
         open_menu()

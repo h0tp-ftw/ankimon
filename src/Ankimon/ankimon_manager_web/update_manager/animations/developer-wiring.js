@@ -139,7 +139,7 @@
 		scene.bug.animate(back ? [{ translate: '0 0', easing: 'steps(5)' }, { translate: away }, ...out] : out, { duration: back ? 900 : 450 });
 	}
 
-	window.updateAnimations['developer-wiring'] = ({ view, phase, percent, offer }) => {
+	window.updateAnimations['developer-wiring'] = ({ view, section, phase, percent, offer }) => {
 		if (!['source', 'current'].includes(view) || phase === 'loading') return void clear();
 		const fresh = scene?.view !== view;
 		if (fresh) {
@@ -147,8 +147,8 @@
 			build(view);
 		}
 		const before = pair.dataset.lace;
-		// Nobody is there while the list is on its way.
-		const now = phase === 'idle' && !offer.name ? 'checking' : phase;
+		// Nobody is there while the list is on its way. A pre-release has no name to wait for.
+		const now = phase === 'idle' && !offer.name && section !== 'pre-release' ? 'checking' : phase;
 		pair.dataset.lace = now;
 		if (now === 'installing') {
 			if (before !== now) place(fresh ? (percent || 0) / 100 : 0);

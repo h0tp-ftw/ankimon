@@ -1642,7 +1642,8 @@ class AnkimonDB:
             )
         """)
 
-        # Which animations of the Update Manager have played. A row with
+        # Which animations of the Update Manager have played. "section" lists the
+        # sections that one may play in, with spaces between them. A row with
         # times_used 0 has not been used yet. Stays on this computer: save sync
         # copies only the tables it names.
         cursor.execute("""
@@ -2961,7 +2962,7 @@ class AnkimonDB:
 
     def consume_item_and_save_main_pokemon(
         self,
-        item_name: str,
+        item_name: Optional[str],
         pokemon_data: Dict[str, Any],
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
@@ -2978,8 +2979,12 @@ class AnkimonDB:
         When supplied, the expected persisted record must still match after
         acquiring the writer lock; a concurrent reward/edit is never overwritten.
         A held-item swap also returns the old item to the bag in this transaction.
+        Without an ``item_name`` it only does that: the Pokemon gives its item back.
         """
-        if not isinstance(item_name, str) or not item_name:
+        if item_name is None:
+            if return_held_item is None:
+                return False
+        elif not isinstance(item_name, str) or not item_name:
             return False
         if not isinstance(pokemon_data, dict):
             return False
@@ -3043,18 +3048,19 @@ class AnkimonDB:
                     ):
                         conn.rollback()
                         return False
-                    cursor.execute(
-                        "UPDATE items SET quantity = quantity - 1 "
-                        "WHERE item_name = ? AND quantity >= 1",
-                        (item_name,),
-                    )
-                    if cursor.rowcount != 1:
-                        conn.rollback()
-                        return False
-                    cursor.execute(
-                        "DELETE FROM items WHERE item_name = ? AND quantity = 0",
-                        (item_name,),
-                    )
+                    if item_name is not None:
+                        cursor.execute(
+                            "UPDATE items SET quantity = quantity - 1 "
+                            "WHERE item_name = ? AND quantity >= 1",
+                            (item_name,),
+                        )
+                        if cursor.rowcount != 1:
+                            conn.rollback()
+                            return False
+                        cursor.execute(
+                            "DELETE FROM items WHERE item_name = ? AND quantity = 0",
+                            (item_name,),
+                        )
                     if return_held_item is not None:
                         self._restore_item_units(cursor, return_held_item, 1)
                     cursor.execute(
@@ -3812,24 +3818,38 @@ class AnkimonDB:
             except Exception:
                 pass
 
-    def next_update_animation(self, section: str, names: tuple[str, ...]) -> str:
-        """The animation of ``names`` to show next in a section of the updater.
+    def next_update_animations(
+        self, animations: dict[str, tuple[str, ...]], openings: dict[str, str]
+    ) -> dict[str, str]:
+        """The animation to show next in every section of the updater.
 
-        One that has never played comes first, at random. After that it is the
-        one whose last turn is the longest ago, so they go round in a circle.
+        ``animations`` names the sections that each one may play in, the one it was
+        made for first, and ``openings`` the one that a section starts with. After
+        that, those that have never played come first, at random, the section's own
+        before its guests. Then it is the one whose last turn is the longest ago, no
+        matter in which section it was.
         """
         with self._get_connection() as conn:
             conn.executemany(
-                "INSERT OR IGNORE INTO update_animations (name, section) VALUES (?, ?)",
-                [(name, section) for name in names],
+                """INSERT INTO update_animations (name, section) VALUES (?, ?)
+                   ON CONFLICT (name) DO UPDATE SET section = excluded.section
+                   WHERE section != excluded.section""",
+                [(name, " ".join(places)) for name, places in animations.items()],
             )
-        row = self.execute(
-            f"""SELECT name FROM update_animations
-                WHERE name IN ({",".join("?" * len(names))})
-                ORDER BY last_used IS NOT NULL, last_used, RANDOM() LIMIT 1""",
-            names,
-        ).fetchone()
-        return row["name"]
+        rows = self.execute(
+            """SELECT name, last_used FROM update_animations
+               ORDER BY last_used IS NOT NULL, last_used, RANDOM()"""
+        ).fetchall()
+        upcoming = {}
+        for section in {place for places in animations.values() for place in places}:
+            mine = [row for row in rows if section in animations.get(row["name"], ())]
+            fresh = [row["name"] for row in mine if row["last_used"] is None]
+            own = [name for name in fresh if animations[name][0] == section]
+            opening = openings.get(section)
+            upcoming[section] = (
+                opening if opening in fresh else [*own, *fresh, mine[0]["name"]][0]
+            )
+        return upcoming
 
     def record_update_animation(self, name: str) -> None:
         """Count a turn. The time only moves forward, even if the clock doesn't."""

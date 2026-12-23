@@ -885,7 +885,7 @@ def test_loading_reports_what_waits(bridge, monkeypatch):
     monkeypatch.setattr(updater, "fetch_branch_sha", lambda _name: "a" * 40)
     monkeypatch.setattr(updater, "consume_api_error", lambda: None)
     monkeypatch.setattr(updater, "_api_get", lambda *_a, **_k: None)
-    monkeypatch.setattr(web, "_ANIMATIONS", {})
+    monkeypatch.setattr(bridge, "_next_animations", dict)
     monkeypatch.setattr(
         web.update_notice, "set_waiting", lambda *mark: marks.append(mark)
     )
@@ -916,11 +916,10 @@ def test_the_developer_warning_stays_hidden_once_asked(bridge, save):
 # --- animations ---------------------------------------------------------------
 
 ANIMATION_FILES = UPDATE_PAGE / "animations"
-ANIMATION_NAMES = [name for names in web._ANIMATIONS.values() for name in names]
+ANIMATION_NAMES = list(web._ANIMATIONS)
 
 
 def test_every_animation_has_its_files_and_every_file_is_used():
-    assert len(ANIMATION_NAMES) == len(set(ANIMATION_NAMES))
     files = {path.name for path in ANIMATION_FILES.iterdir()}
     assert files == {
         f"{name}.{kind}" for name in ANIMATION_NAMES for kind in ("js", "css")
@@ -941,6 +940,11 @@ def test_animation_keeps_to_its_place(name):
     hidden = ("aria-hidden", "ariaHidden", "getElementById('pair-arrow')")
     assert any(mark in script for mark in hidden)
     assert "prefers-reduced-motion" in script + styles
+    # A copy of the whole page has no copy of a token that is typed in there.
+    if re.search(r"= (app|page)\.cloneNode\(true\)", script):
+        assert (
+            """'[type="password"]').forEach((field) => { field.value = '';""" in script
+        )
     for text in (script, styles):
         assert "console." not in text and "bridge" not in text
         assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", text)
@@ -954,22 +958,57 @@ def test_animation_keeps_to_its_place(name):
     assert not re.search(r"""url\(["']?\$\{(?!new URL\()""", script)
 
 
-def test_animations_take_turns(bridge, monkeypatch):
+def _places(section):
+    return {name for name, places in web._ANIMATIONS.items() if section in places}
+
+
+def test_every_animation_says_where_it_may_play():
+    for name, places in web._ANIMATIONS.items():
+        assert name.startswith(places[0] + "-"), "the section it was made for is first"
+        assert len(places) == len(set(places))
+        assert set(places) <= set(web._ANIMATION_SECTIONS)
+        # Pictures that are being downloaded are only in Sprites.
+        assert (
+            "sprites" not in places[1:] and places[0] != "sprites" or len(places) == 1
+        )
+    assert all(_places(section) for section in web._ANIMATION_SECTIONS)
+
+
+def test_stable_shows_only_its_own_and_starts_with_one_that_nobody_has_seen():
+    assert all(name.startswith("stable-") for name in _places("stable"))
+    assert len(_places("experimental")) > len(_places("stable"))
+    for section, name in web._OPENING_ANIMATIONS.items():
+        assert web._ANIMATIONS[name] == (section,)
+
+
+def test_the_page_knows_every_section_with_animations():
+    script = (UPDATE_PAGE / "update_manager.js").read_text(encoding="utf-8")
+    table = re.search(r"const ANIMATED = \{(.*?)\};", script, re.S).group(1)
+    assert set(re.findall(r": '([\w-]+)'", table)) == set(web._ANIMATION_SECTIONS)
+
+
+def test_a_turn_names_the_next_animation_of_every_section(bridge, monkeypatch):
     played = []
-    names = web._ANIMATIONS["sprites"]
+    upcoming = dict.fromkeys(web._ANIMATION_SECTIONS, "stable-tumbler")
     database = types.SimpleNamespace(
-        next_update_animation=lambda section, names: names[len(played) % len(names)],
+        next_update_animations=lambda animations, openings: (
+            upcoming
+            if (animations, openings) == (web._ANIMATIONS, web._OPENING_ANIMATIONS)
+            else None
+        ),
         record_update_animation=played.append,
     )
     monkeypatch.setattr(web.services, "db", database)
-    assert bridge._next_animation("sprites") == names[0]
-    assert bridge.animationPlayed(names[0]) == names[1]
-    assert played == [names[0]]
-    assert bridge.animationPlayed("unknown") == ""
-    assert played == [names[0]]
+    assert json.loads(bridge.animationPlayed("sprites-booth")) == upcoming
+    assert json.loads(bridge.animationPlayed("unknown")) == upcoming
+    assert played == ["sprites-booth"]
 
 
 def test_a_broken_save_still_gets_an_animation(bridge, monkeypatch):
     monkeypatch.setattr(web.services, "db", None)
-    assert bridge._next_animation("developer") in web._ANIMATIONS["developer"]
-    assert bridge.animationPlayed("sprites-booth") in web._ANIMATIONS["sprites"]
+    for upcoming in (
+        bridge._next_animations(),
+        json.loads(bridge.animationPlayed("sprites-booth")),
+    ):
+        assert set(upcoming) == set(web._ANIMATION_SECTIONS)
+        assert all(name in _places(section) for section, name in upcoming.items())

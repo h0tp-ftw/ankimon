@@ -206,10 +206,12 @@ fall back, opens the real HTML Settings shell, edits Trainer Name through the
 DOM, clicks Save, and verifies the SQLite-backed Settings service changed.
 
 `probe_real_hud_css` captures the real reviewer's generated JavaScript and runs
-it through the shipped HUD portal in Chromium. It checks computed XP/HP text
-styles, bar positioning, and a trailing-rule sentinel for all three layouts,
-both Anki themes, and both XP-bar positions. It prints the Chromium version;
-an optional PNG path saves a screenshot. CI runs it in the WebEngine job.
+it through the shipped HUD portal in Chromium. At several window sizes, in all
+three layouts, both Anki themes and both XP-bar positions, it checks that no part
+of the HUD covers another or leaves the window, that each switch removes only its
+own part, that the battle log clears HP, and that a trailing rule still applies. It
+prints the Chromium version; an optional PNG path saves a screenshot. CI runs it in
+the WebEngine job.
 
 For issue #864, the `font-color` typo and missing semicolon were already fixed
 on main by #795. Chromium 140 ignores the unknown declaration rather than
@@ -219,7 +221,7 @@ An unclosed block can instead swallow later rules, which the sentinel detects.
 
 The fuller report describes missing HP/XP bars and plain black text aligned
 left. Disabling **Styling** reproduces that presentation: the reviewer emits
-no CSS, the empty bar elements have zero height, and text uses normal flow.
+no layout or bars, and text uses normal flow.
 The probe verifies this state and recovery after enabling Styling again.
 If Styling is disabled, restore the normal display via **Ankimon Settings → HUD & reviewer →
 Elements**, enable **Styling**, **HP Bars**, and **XP Progress Bar**,

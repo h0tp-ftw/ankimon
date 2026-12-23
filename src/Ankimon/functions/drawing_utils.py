@@ -23,8 +23,19 @@ except Exception:
 
 
 def tooltipWithColour(
-    msg, color, x=0, y=20, xref=1, parent=None, width=0, height=0, centered=False
+    msg,
+    color,
+    x=0,
+    y=20,
+    xref=1,
+    parent=None,
+    width=0,
+    height=0,
+    centered=False,
+    lines=(),
 ):
+    """Show a message. ``lines`` are the ``BattleLine``s of a turn, which the review
+    screen shows on the side of the Pokémon that they are about."""
     # Structured event first — the observable record of this on-screen message,
     # emitted in both GUI and headless modes.
     events.emit("tooltip", message=msg, color=color)
@@ -44,7 +55,9 @@ def tooltipWithColour(
 
     if reviewer_text_message_box and parent is None:
         reviewer = services.reviewer
-        if reviewer is not None and reviewer.show_battle_message(msg, color, x, period):
+        if reviewer is not None and reviewer.show_battle_message(
+            msg, color, x, period, lines
+        ):
             if services.logger is not None:
                 services.logger.log_and_showinfo("game", msg)
             return
