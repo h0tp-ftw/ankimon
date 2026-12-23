@@ -426,9 +426,11 @@
 		solid([T('hair', 14, -97, 4, 3, -93 + swing * 0.4, 5.4), T('hair', 3, -93 + swing * 0.4, 5.4, -8, -95.5 + swing, 3.4), T('hair', -8, -95.5 + swing, 3.4, -14, -102 + swing * 1.4, 1.4), T('hair', 15, -97, 4, 24, -93 - swing * 0.4, 5), T('hair', 24, -93 - swing * 0.4, 5, 33, -96 - swing, 3), T('hair', 33, -96 - swing, 3, 38, -103 - swing * 1.4, 1.3)]);
 		solid([F('skin', 14.5, -104, 6.4, 5.8, null, 1), F('rose', 15, -102.6, 5, 3.6, (u, v) => v > 0.1)], 1, 'soft');
 		// The hat: a soft crown that lags behind, and a band
-		[hx, hy] = [hx + 4 * hat, hy + round(13 * hat * k) / k]; const crown = (a, b, rx, ry) => F('sugar', a + puff, b, rx, ry); solid([crown(-11, -141, 13, 11), crown(21, -141, 12, 11), crown(5, -146, 16, 13), F('sugar', 5, -134, 21, 9)]);
+		const down = max(0, hat); [hx, hy] = [hx + 4 * (hat - down), hy + round(13 * hat * k) / k]; const crown = (a, b, rx, ry) => F('sugar', a + puff, b, rx, ry); solid([crown(-11, -141, 13, 11), crown(21, -141, 12, 11), crown(5, -146, 16, 13), F('sugar', 5, -134, 21, 9)]);
 		[[-4, 1], [5, 0], [14, -1]].forEach(([a, tilt]) => { const [x0, y0] = spot(a + puff * 0.5, -136), [x1, y1] = spot(a - tilt * 3 + puff, -146); for (let at = 0; at <= 8; at++) dab(round(mix(x0, x1, at / 8)), round(mix(y0, y1, at / 8)), M.sugar + 1 + (at > 5)); });
-		solid([T('sugar', -12, -126, 6, 21, -127, 6)]); hold?.(); sway = 0.6; arm(-15, -77, hands[0], bend);
+		// Over his eyes it goes round his whole head, and lower in front.
+		const band = down ? [[-15, -127.5], [-3, -125], [10, -125], [18, -127.5]] : [[-12, -126], [21, -127]];
+		solid(band.slice(1).map(([a, b], n) => T('sugar', ...band[n], 6 + down, a, b, 6 + down))); hold?.(); sway = 0.6; arm(-15, -77, hands[0], bend);
 	}
 	// The stand of the crank is behind him and its wheel in front, between his hands.
 	const spoke = (turn, far = 1) => [page.crank.x + cos(turn) * 13 * page.size * far, page.crank.y + sin(turn) * 17 * page.size * far];
