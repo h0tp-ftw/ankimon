@@ -40,6 +40,9 @@ DEFAULT_CONFIG = {
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    # Keys that only defeat or only catch, at any time. Empty means no key.
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
@@ -355,6 +358,8 @@ class Settings:
         for key in (
             "controls.defeat_key",
             "controls.catch_key",
+            "controls.defeat_only_key",
+            "controls.catch_only_key",
             "controls.team_cycle_key",
         ):
             if isinstance(config.get(key), int):

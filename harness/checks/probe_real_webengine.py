@@ -349,7 +349,9 @@ def _check_settings_hud_picture(page):
 
 
 def _check_settings_key_row(page, settings):
-    """Click an action and press a key. Taken keys refuse, and used keys swap."""
+    """Click an action and press a key. Taken keys refuse, and used keys swap.
+    Catch and Defeat start without a key, and any action can lose its key, also when
+    it is dragged off the keyboard."""
     script = """
         (() => {
             const find = selector => document.querySelector(selector);
@@ -360,12 +362,30 @@ def _check_settings_key_row(page, settings):
             const token = action => find(`.key-token[data-key="controls.${action}_key"]`);
             const keys = () => ['defeat', 'catch', 'team_cycle'].map(action =>
                 token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
+            const own = () => ['defeat_only', 'catch_only'].map(action =>
+                token(action).parentElement.dataset.cap || token(action).parentElement.querySelector('b').textContent);
             const put = (action, ...key) => {
                 token(action).focus();
                 press('Enter');
                 press(...key);
                 return [...keys(), find('#help-text').textContent];
             };
+            // From the middle of an action to the middle of each target, then let go.
+            const drag = (action, ...targets) => {
+                const point = (type, target) => {
+                    const box = target.getBoundingClientRect();
+                    const [clientX, clientY] = [box.x + box.width / 2, box.y + box.height / 2];
+                    (type === 'pointerdown' ? target : window).dispatchEvent(
+                        new PointerEvent(type, {clientX, clientY, button: 0, bubbles: true}));
+                };
+                point('pointerdown', token(action));
+                targets.forEach(target => point('pointermove', target));
+                const told = find('#help-text').textContent;
+                point('pointerup', targets.at(-1));
+                return [told, find('#help-text').textContent, ...own()];
+            };
+            const cap = name => find(`.keycap[data-cap="${name}"]`);
+            const away = find('#page-title, .page-title');
             return {
                 start: keys(),
                 taken: put('defeat', '4'),
@@ -373,6 +393,18 @@ def _check_settings_key_row(page, settings):
                 unusable: put('catch', 'ArrowDown'),
                 custom: (press('Escape'), put('catch', 'K', 'KeyK', {shiftKey: true})),
                 free: put('catch', '0'),
+                own: own(),
+                bound: [put('catch_only', '7').at(-1), ...own()],
+                noKeyToSwap: [put('defeat_only', '0').at(-1), ...own(), keys()[1]],
+                removed: [put('defeat_only', 'Backspace').at(-1), ...own()],
+                refused: [put('defeat_only', '4').at(-1), find('#help-detail').textContent],
+                dragged: drag('defeat_only', cap('0')).slice(1),
+                draggedBack: drag('defeat_only', away, cap('0')).slice(2),
+                draggedOff: drag('defeat_only', away),
+                noKeyToDragOff: drag('defeat_only', away).slice(2),
+                deleted: (token('team_cycle').focus(), press('Delete'), keys()[2]),
+                restored: put('team_cycle', '5')[2],
+                items: put('catch', '0')[1],
             };
         })()
     """
@@ -387,11 +419,34 @@ def _check_settings_key_row(page, settings):
     assert result["swap"][:3] == ["9", "6", "5"], result
     assert result["unusable"][1] == "6" and "can't use" in result["unusable"][3], result
     assert result["custom"][1] == "Shift+K" and result["free"][1] == "0", result
+    assert result["own"] == ["No key", "No key"], result
+    assert result["bound"] == ["Manual Catch is on 7.", "No key", "7"], result
+    # Defeat had no key to give back, so Items waits for a new one.
+    assert result["noKeyToSwap"] == ["Manual Defeat is on 0.", "0", "7", "No key"], result
+    assert result["removed"] == ["Manual Defeat has no key now.", "No key", "7"], result
+    assert result["refused"] == [
+        "4 grades cards Easy, so it can't be used.",
+        "Manual Defeat still has no key.",
+    ], result
+    assert result["dragged"] == ["Manual Defeat is on 0.", "0", "7"], result
+    assert result["draggedBack"] == ["0", "7"], result
+    assert result["draggedOff"] == [
+        "Let go to take Manual Defeat off 0.",
+        "Manual Defeat has no key now.",
+        "No key",
+        "7",
+    ], result
+    assert result["noKeyToDragOff"] == ["No key", "7"], result
+    assert result["deleted"] == "No key" and result["restored"] == "5", result
+    assert result["items"] == "0", result
     _run_javascript(page, "document.getElementById('save-btn').click()")
     assert _wait_for_saved(page)
     config = settings.load_config()
     saved = [config[f"controls.{key}_key"] for key in ("defeat", "catch", "team_cycle")]
     assert saved == ["9", "0", "5"], saved
+    # Numbers come back from the save as text, and no key stays empty.
+    own = [config[f"controls.{key}_key"] for key in ("defeat_only", "catch_only")]
+    assert own == ["", "7"], own
 
 
 def _check_settings_search(page):

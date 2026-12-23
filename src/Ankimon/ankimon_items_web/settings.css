@@ -95,11 +95,11 @@
 
 /* Number row for the battle actions */
 .key-row { width: 100%; }
-.keyboard { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
+.keyboard, .key-other { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
 .keycap, .key-other div {
     position: relative;
     height: 92px;
-    padding: 5px 7px;
+    padding: 8px 10px;
 }
 .key-row b { font-size: 0.95rem; font-weight: 600; color: var(--text-bright); }
 .keycap small {
@@ -111,10 +111,10 @@
 }
 .keycap:is(.used, .over) small { display: none; }
 .keycap.taken b { color: var(--text-hint, #7e8b9c); }
-.keycap.pressed { background: var(--key-hot, #2f537c); }
+.keycap.pressed { --face: var(--key-hot, #2f537c); }
 
-.keycap.used:has(.key-token:hover) { background: var(--key-hot, #21436a); }
-.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px var(--key-used-shade, #11263d); }
+.keycap.used:has(.key-token:hover) { --face: var(--key-hot, #21436a); }
+.key-row div:has(> .key-token:is(:focus-visible, .armed)) { --line: var(--cursor); }
 
 .key-token {
     position: absolute;
@@ -137,12 +137,12 @@
 
 /* While dragging, only the keys that can take the action stay lit. */
 .keyboard.dragging .taken { opacity: 0.35; }
-.keyboard.dragging .keycap:not(.taken) { background: var(--key-hot, #22364d); }
-.keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
-.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px var(--danger); }
+.keyboard.dragging .keycap:not(.taken) { --face: var(--key-hot, #22364d); }
+.keyboard .keycap.over { --line: var(--cursor); }
+.keyboard .keycap.taken.over { --line: var(--danger); }
 .keyboard .keycap.refused {
-    background: var(--danger-fill, #3a1a20);
-    box-shadow: inset 0 0 0 3px var(--danger);
+    --line: var(--danger);
+    --face: var(--danger-fill, #3a1a20);
     animation: key-shake 0.32s steps(2, jump-none);
 }
 @keyframes key-shake {
@@ -151,15 +151,33 @@
     40%, 80% { transform: translateX(4px); }
 }
 
-.key-other { display: flex; gap: 8px; }
-.key-other:not(:empty) { margin-top: 8px; }
-.key-other div { min-width: 96px; }
+.key-other { align-items: start; }  /* On the columns of the keys above */
+.key-other:not(:empty) { margin-top: 5px; }
+.key-other .wide { grid-column: span 2; }  /* A long name, such as Shift+K */
+/* An action without a key: as wide as a key, but low and flat. */
+.key-other div:not(.used) { --lip: var(--face); height: 60px; }
+.key-other div:not(.used) .key-token { inset: 4px 2px 2px; }  /* The same space over the icon as under the name */
+.ankimon-sprites-hidden .key-other img { display: none; }
+@media (max-width: 950px) {
+    .keycap, .key-other div { padding: 7px 8px; }
+    .key-row .px-key, .key-token.ghost { --step: 3px; }
+    .key-other .wide { grid-column: span 3; }
+    .key-token { font-size: 0.7rem; }  /* "Defeat" fits between the lines. */
+}
+/* Here a key is narrower than a name, so the name goes beside the icon. */
+@media (min-width: 761px) and (max-width: 950px) {
+    .key-other div:not(.used) { grid-column: span 2; height: 44px; }
+    .key-other div:not(.used) .key-token { inset: 2px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; }
+}
 @media (max-width: 760px) {
-    .keyboard { gap: 3px; }
-    .keycap { height: 76px; padding: 4px; }
+    .keyboard, .key-other { gap: 3px; }
+    .keycap { height: 76px; }
     .keycap small, .key-token { font-size: 0.65rem; }
 }
-@media (max-width: 535px) { .keyboard { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (max-width: 535px) {
+    .keyboard, .key-other { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .key-other .wide { grid-column: span 2; }
+}
 @media (prefers-reduced-motion: reduce) { .keyboard .keycap.refused { animation: none; } }
 
 /* HUD picture */

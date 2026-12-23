@@ -160,7 +160,7 @@ the example page to compare them.
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
-| `px-key` | Keycap | `used` has an action, `taken` can't be changed |
+| `px-key` | Keycap | The corners of a `px-panel`. `used` has an action. `taken` can't be changed and has no line |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups, open dropdowns and the [battle menu](#battle-menu). At most one of each per screen |
 | `px-panel` | Quiet plate behind one block of a page, such as the team on Profile. Same corners as the large frame, with a thinner and darker line | For two or more different blocks side by side. Give each a title, or an `aria-label` if it explains itself. Never put one inside another or around rows of settings |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |

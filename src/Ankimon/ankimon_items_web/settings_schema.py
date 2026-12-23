@@ -254,11 +254,13 @@ GROUPS = [
                 "key_row": [
                     "Key for Flee or Defeat",
                     "Key for Items or Catch",
+                    "Key for Defeat",
+                    "Key for Catch",
                     "Key for Team Cycling",
                 ],
                 "label": "Battle Keys",
                 "description": (
-                    "Drag an action to another key.\n"
+                    "Drag an action to another key, or off the keyboard to remove its key.\n"
                     "Or click an action, then press the key you want."
                 ),
             },

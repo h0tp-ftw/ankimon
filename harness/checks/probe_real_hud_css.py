@@ -631,6 +631,7 @@ def _check_bottom_actions(session, view):
     from types import SimpleNamespace
     from aqt.reviewer import Reviewer
     from Ankimon import reviewer_ui
+    from Ankimon.pyobj.battle_items import _BUTTON
 
     mw = session.aqt.mw
     page = view.page()
@@ -678,6 +679,16 @@ def _check_bottom_actions(session, view):
     live = ["ankimon_flee", "ankimon_items", "team_cycle"]
     assert visible_actions() == live
     assert visible_keys() == []
+    # The Items menu finds its button here, to open above it.
+    spot = _run_javascript(page, _BUTTON)
+    assert spot and spot == _run_javascript(
+        page,
+        """(() => {
+            const button = document.querySelector('#ankimon-actions [onclick*="ankimon_items"]');
+            const box = button.getBoundingClientRect();
+            return [box.left + box.width / 2, box.top];
+        })()""",
+    ), spot
     # They share Anki's line as long as everything fits, and More is never cut off.
     for width, rows in ((584, 2), (860, 1), (584, 2), (1000, 1)):
         view.resize(width, 100)
@@ -727,10 +738,27 @@ def _check_bottom_actions(session, view):
             [] if mode in ("hide_reviewer", "hide_both") else ["5", "6", "9"]
         )
         assert visible_actions() == live
+    # Catch shows its own key at 0 HP, and Defeat the one it shares with Flee.
+    s.settings.set("controls.catch_only_key", "7")
+    reviewer_ui.setup_reviewer_ui("6", "5", "on")
+    assert visible_keys() == ["5", "6", "9"]
+    enemy.hp = 0
+    s.reviewer.refresh_hud()
+    assert visible_keys() == ["5", "7", "9"]
+    enemy.hp = 1
+    s.reviewer.refresh_hud()
+    # Without a key, a button has neither a label nor an empty hint.
+    reviewer_ui.setup_reviewer_ui("", "5", "on")
+    assert visible_keys() == ["5", "9"]
+    items = "document.querySelector('#ankimon-actions [data-binding=\"items\"]').title"
+    assert _run_javascript(page, items) == "Battle items"
+    s.settings.set("controls.catch_only_key", "")
+    reviewer_ui.setup_reviewer_ui("6", "5", "on")
+    assert visible_keys() == ["5", "6", "9"]
     # A longer binding should remain visible without crowding the grading buttons.
     _run_javascript(
         page,
-        """window.ankimonSetKeys({defeat: "Ctrl+K", catch: "Ctrl+J", team_cycle: "9"})""",
+        """window.ankimonSetKeys({flee: "Ctrl+K", items: "Ctrl+J", team_cycle: "9"})""",
     )
     assert visible_keys() == ["Ctrl+K", "Ctrl+J", "9"]
     for width in (1000, 860):
@@ -751,7 +779,7 @@ def _check_bottom_actions(session, view):
         keys = (
             {
                 key: "Ctrl+Alt+Shift+Meta+PageDown"
-                for key in ("defeat", "catch", "team_cycle")
+                for key in ("flee", "items", "team_cycle")
             }
             if show
             else {}

@@ -96,6 +96,8 @@
         '__keys__': 'Battle keys',
         'controls.defeat_key': 'Flee or defeat',
         'controls.catch_key': 'Items or catch',
+        'controls.defeat_only_key': 'Manual Defeat',
+        'controls.catch_only_key': 'Manual Catch',
         'controls.team_cycle_key': 'Next teammate',
         'controls.key_for_opening_closing_ankimon': 'Open or close Ankimon',
         'gui.team_deck_view': 'Team on deck overview',
@@ -165,6 +167,8 @@
         'evolution.timezone_offset': 'timezone clock hours gmt day night',
         'controls.defeat_key': 'hotkey keybind keyboard binding run away escape kill',
         'controls.catch_key': 'hotkey keybind keyboard binding bag ball throw capture potion',
+        'controls.defeat_only_key': 'hotkey keybind keyboard binding kill faint override',
+        'controls.catch_only_key': 'hotkey keybind keyboard binding ball throw capture duplicate override',
         'controls.team_cycle_key': 'hotkey keybind keyboard binding swap switch change',
         'controls.key_for_opening_closing_ankimon': 'hotkey keybind keyboard shortcut binding window',
         'controls.pokemon_buttons': 'bottom bar remove clutter flee catch',
@@ -229,6 +233,8 @@
         'battle.daily_average': 'timer-ball',
         'controls.defeat_key': 'escape-rope',
         'controls.catch_key': 'potion',
+        'controls.defeat_only_key': 'muscle-band',
+        'controls.catch_only_key': 'poke-ball',
         'controls.team_cycle_key': 'exp-share',
         'battle.review_based_damage': 'power-bracer',
         'battle.ignore_learning_cards': 'expert-belt',
@@ -728,6 +734,8 @@
     const KEY_ACTIONS = {
         'controls.defeat_key': 'Flee',
         'controls.catch_key': 'Items',
+        'controls.defeat_only_key': 'Defeat',
+        'controls.catch_only_key': 'Catch',
         'controls.team_cycle_key': 'Next',
     };
     // What a key does now: [label on the key, description].
@@ -765,7 +773,8 @@
     }
 
     // A number row with the battle actions on their keys. Drag an action to
-    // another key, or click it and press one. Used keys swap.
+    // another key or off the keyboard, or click it and press one. Used keys swap. Actions without a
+    // key wait below the row.
     function buildKeyRow(setting) {
         const wrap = node('div', 'key-row');
         const board = node('div', 'keyboard', wrap);
@@ -789,6 +798,18 @@
             if (!held && !armed) explainPart(null);
         }
 
+        // An action that moves takes the mouse's "leave" to its new key, although the
+        // mouse was never there. That must not wipe the message about the move.
+        function letGoOnLeave(key) {
+            let entered = false;
+            key.addEventListener('pointerenter', () => { entered = true; });
+            key.addEventListener('pointerleave', () => {
+                if (entered && key === held && !armed) held = null;
+                entered = false;
+                rest();
+            });
+        }
+
         for (const name of KEY_ROW) {
             const cap = node('div', 'keycap px-key', board);
             cap.dataset.cap = name;
@@ -806,10 +827,7 @@
                     else tell(`${name} ${use}.`, name in TAKEN_KEYS ? 'Not available for battle actions.' : 'An action here replaces it.');
                 });
             });
-            cap.addEventListener('pointerleave', () => {
-                if (cap === held && !armed) held = null;
-                rest();
-            });
+            letGoOnLeave(cap);
             caps[name] = cap;
         }
 
@@ -836,6 +854,7 @@
             token.addEventListener('keydown', event => {
                 const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
                 if (event.key === 'Enter' || event.key === ' ') arm(action, token);
+                else if (event.key === 'Backspace' || event.key === 'Delete') unbind(action);
                 else if (step) {
                     const free = Array.from(KEY_ROW).filter(name => !(name in TAKEN_KEYS) && (!holder(name) || holder(name) === action));
                     const next = free[free.indexOf(keyOf(action)) + step];
@@ -854,9 +873,13 @@
                 const cap = caps[keyOf(action)];
                 if (cap && holder(keyOf(action)) === action) cap.append(token);
                 else {
-                    const custom = node('div', 'px-key used', other);
-                    node('b', '', custom).textContent = keyOf(action) || 'No key';
+                    const custom = node('div', 'px-key', other);
+                    custom.classList.toggle('used', !!keyOf(action));
+                    custom.classList.toggle('wide', keyOf(action).length > 3);
+                    // Players see that it's not on a key. Screen readers need the words.
+                    node('b', keyOf(action) ? '' : 'sr-only', custom).textContent = keyOf(action) || 'No key';
                     custom.append(token);
+                    letGoOnLeave(custom);
                 }
             }
             for (const cap of Object.values(caps)) cap.classList.toggle('used', !!cap.querySelector('.key-token'));
@@ -871,7 +894,8 @@
                 void cap.offsetWidth;  // Restart the shake.
                 cap.classList.add('refused');
                 setTimeout(() => cap.classList.remove('refused'), 900);
-                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`, `${menuLabel(action)} stays on ${from}.`, action);
+                tell(`${name} ${TAKEN_KEYS[name][1]}, so it can't be used.`,
+                    from ? `${menuLabel(action)} stays on ${from}.` : `${menuLabel(action)} still has no key.`, action);
                 return;
             }
             const swapped = holder(name) === action ? null : holder(name);
@@ -880,10 +904,19 @@
             paint();
             updateDirtyUI();
             held = cap || other;
-            tell(`${menuLabel(action)} is now on ${name}.`,
-                swapped ? `${menuLabel(swapped)} moved to ${from}.`
+            tell(`${menuLabel(action)} is on ${name}.`,
+                swapped ? `${menuLabel(swapped)} ${from ? `moved to ${from}` : 'has no key now'}.`
                     : cap && !AUDIO_KEYS[name] ? 'Save to keep it.' : 'It replaces the Anki shortcut on that key, if any.',
                 action);
+        }
+
+        function unbind(action) {
+            if (!keyOf(action)) return;
+            setEdit(action.key, '');
+            paint();
+            updateDirtyUI();
+            held = other.querySelector(`[data-key="${action.key}"]`).parentElement;
+            tell(`${menuLabel(action)} has no key now.`, 'Save to keep it that way.', action);
         }
 
         function arm(action, token) {
@@ -892,7 +925,8 @@
             armed = action;
             held = token.parentElement;
             token.classList.add('armed');
-            tell(`Press a key for ${menuLabel(action)}.`, 'Esc cancels.', action);
+            tell(`Press a key for ${menuLabel(action)}.`,
+                keyOf(action) ? 'Esc cancels. Backspace removes its key.' : 'Esc cancels.', action);
         }
 
         function disarm() {
@@ -902,9 +936,12 @@
 
         function startDrag(event, action, token) {
             if (event.button) return;
-            const {left, top, width} = token.getBoundingClientRect();
+            const {top} = token.getBoundingClientRect();
+            const width = Math.min(token.offsetWidth, board.firstChild.offsetWidth);  // At most one key
+            const left = event.clientX - width / 2;
             let ghost = null;
             let over = null;
+            let off = false;  // Off the keyboard, where letting go removes the key
             const move = e => {
                 const [x, y] = [e.clientX - event.clientX, e.clientY - event.clientY];
                 if (!ghost) {
@@ -919,8 +956,16 @@
                 }
                 ghost.style.transform = `translate(${left + x}px, ${top + y}px)`;
                 over?.classList.remove('over');
-                over = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.keycap'));
+                const under = document.elementsFromPoint(e.clientX, e.clientY);
+                over = under.find(el => el.matches('.keycap'));
                 over?.classList.add('over');
+                // An action on a letter starts below the keyboard. Its own box is no way out.
+                const out = !!keyOf(action) && !under.includes(board) && !under.includes(token.parentElement);
+                if (out === off) return;
+                off = out;
+                ghost.classList.toggle('used', !off);  // Gray, as it will look below the row
+                if (off) tell(`Let go to take ${menuLabel(action)} off ${keyOf(action)}.`, 'It will have no key.', action);
+                else explainPart(action.key);
             };
             const end = e => {
                 for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(type, type === 'pointermove' ? move : end);
@@ -928,9 +973,13 @@
                 token.classList.remove('lifted');
                 board.classList.remove('dragging');
                 ghost?.remove();
-                if (e.type !== 'pointerup') return;
+                if (e.type !== 'pointerup') {
+                    if (off) explainPart(action.key);
+                    return;
+                }
                 if (!ghost) arm(action, token);
                 else if (over && over.dataset.cap !== keyOf(action)) assign(action, over.dataset.cap);
+                else if (off) unbind(action);
             };
             for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, type === 'pointermove' ? move : end);
         }
@@ -949,13 +998,15 @@
             event.stopImmediatePropagation();
             const action = armed;
             const name = shortcutFrom(event);
-            if (event.key !== 'Escape' && !name) {
+            const remove = event.key === 'Backspace' || event.key === 'Delete';
+            if (event.key !== 'Escape' && !remove && !name) {
                 tell("Anki can't use that key.", 'Try a letter, a number or an F key.', action);
                 return;
             }
             disarm();
             held = null;
             if (event.key === 'Escape') explainPart(action.key);
+            else if (remove) unbind(action);
             else assign(action, name);
         };
         window.addEventListener('keydown', onKey, true);

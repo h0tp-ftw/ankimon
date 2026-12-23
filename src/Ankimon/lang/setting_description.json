@@ -26,6 +26,8 @@
     "controls.shortcut_labels": "Show or hide the key labels on reviewer and item buttons.\nAll shortcuts still work, including custom keys.",
     "controls.defeat_key": "Queue or cancel Flee. At 0 HP or in Legacy mode, use Defeat.",
     "controls.catch_key": "Open Items. At 0 HP or in Legacy mode, use Catch.",
+    "controls.defeat_only_key": "Defeat this Pokémon at 0 HP, unless Always catch protects it.\nIn an automatic battle, press it at any time. Press again to cancel.",
+    "controls.catch_only_key": "Catch this Pokémon at 0 HP, even if you already have one.\nIn an automatic battle, press it at any time. Press again to cancel.",
     "controls.team_cycle_key": "Switch to the next Pokémon in your rotation. Choose at least two in Team.",
     "controls.key_for_opening_closing_ankimon": "Enter the full shortcut, like Ctrl+Shift+P (⇧⌘P on Mac). Restart Anki to apply.",
     "controls.allow_to_choose_moves": "Click a move or press 1–4.\nHalves Pokémon and Trainer XP. Smart Battle won’t halve it again.",

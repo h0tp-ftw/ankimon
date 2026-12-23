@@ -212,6 +212,13 @@ def main() -> int:
         "the holder was lost"
     )
 
+    # Without a key for Next, the hint says where to choose one.
+    hint = "return document.getElementById('rotation').closest('[data-tip]').dataset.tip"
+    assert "Press 9 while reviewing" in js(hint), js(hint)
+    settings.set("controls.team_cycle_key", "")
+    js(f"window.initializeTeam({json.dumps(window.team_bridge.getTeam())})")
+    assert "give Next a key" in js(hint), js(hint)
+
     # The title stays in place when the player goes to another screen.
     window.load_screen("settings")
     assert _wait_until(lambda: "settings" in window.ready_screens), (

@@ -332,7 +332,7 @@ class _Outside(QWidget):
 
 # The middle of the top edge of the Items button, if it is shown
 _BUTTON = """(() => {
-    const button = document.querySelector("#ankimon-battle [data-binding=catch]");
+    const button = document.querySelector("#ankimon-battle [data-binding=items]");
     const box = button?.getBoundingClientRect();
     return box?.width ? [box.left + box.width / 2, box.top] : null;
 })()"""

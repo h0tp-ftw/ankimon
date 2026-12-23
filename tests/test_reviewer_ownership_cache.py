@@ -511,6 +511,46 @@ def test_setup_reviewer_ui_three_and_four_args_idempotent():
     assert ui._current_keys["team_cycle"] == "9"
 
 
+def test_catch_and_defeat_have_no_key_of_their_own_by_default():
+    fake_services = types.SimpleNamespace(db=None, settings=FakeSettings())
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    assert [key for key, _ in dummy._shortcutKeys(dummy())] == ["x", "6", "5", "9"]
+    assert ui._button_keys() == {
+        "flee": "5",
+        "items": "6",
+        "defeat": "5",
+        "catch": "6",
+        "team_cycle": "9",
+    }
+
+
+def test_own_catch_key_wins_over_a_shared_one():
+    settings = FakeSettings(
+        {"controls.catch_only_key": "6", "controls.defeat_only_key": "Ctrl+D"}
+    )
+    fake_services = types.SimpleNamespace(db=None, settings=settings)
+    dummy = _DummyReviewerFactory.make()
+    ui = _load_reviewer_ui(fake_services, dummy_reviewer=dummy, wrap_counter=[])
+    ui.is_dev_mode = lambda: False
+    ui.catch_shortcut_function = MagicMock()
+    ui.defeat_shortcut_function = MagicMock()
+    ui._items_or_catch = MagicMock()
+    ui.setup_reviewer_ui("6", "5", True, "9")
+
+    # Anki keeps the last action on a key, as a dict does.
+    keys = dict(dummy._shortcutKeys(dummy()))
+    keys["6"]()
+    keys["ctrl+d"]()
+    ui.catch_shortcut_function.assert_called_once_with()
+    ui.defeat_shortcut_function.assert_called_once_with()
+    ui._items_or_catch.assert_not_called()
+    assert ui._button_keys()["defeat"] == "ctrl+d"
+
+
 def test_setup_reviewer_ui_reload_does_not_double_wrap():
     # An add-on reload re-execs reviewer_ui (module guard flags reset to False)
     # while the Reviewer *class* persists in memory with the first boot's wrappers

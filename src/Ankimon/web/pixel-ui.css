@@ -171,7 +171,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-key, .px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
+.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -195,7 +195,7 @@
 
 /* Two steps on each corner, like the large frame. The part itself is the line, so
    that the line follows the steps, and a plate covers the inside. */
-.px-panel, .px-button.jagged {
+.px-panel, .px-button.jagged, .px-key {
     --step: 3px;
     --deep: calc(2 * var(--step));
     position: relative;
@@ -209,7 +209,7 @@
         var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
     );
 }
-:is(.px-panel, .px-button.jagged)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+:is(.px-panel, .px-button.jagged, .px-key)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
 
 /* Panel: a quiet plate behind one block of a page, such as a team or a set of
    stats. Its line is clear but darker and thinner than the dialogue box's. */
@@ -638,10 +638,17 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-tile:is(:hover, :focus-visible, [aria-current="true"]) { background: var(--selection); }
 .px-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
 
-/* Keycap. `used` has something on it, `taken` can't be changed. */
-.px-key { background: var(--key, #1a2431); box-shadow: inset 0 0 0 2px var(--key-line, #33445a), inset 0 -7px var(--key-shade, #111a25); }
-.px-key.used { background: var(--key-used, #1a3554); box-shadow: inset 0 0 0 2px var(--key-used-line, #3f78b5), inset 0 -7px var(--key-used-shade, #11263d); }
-.px-key.taken { background: var(--disabled, #11171f); box-shadow: inset 0 0 0 2px var(--line-soft, #232e3b); }
+/* Keycap: a face with a darker lip below it. `used` has something on it. `taken` can't
+   be changed, so it has no line and no lip. */
+.px-key {
+    --step: 4px;
+    --line: var(--key-line, #3b495c);
+    --face: var(--key, #1a2431);
+    --lip: var(--key-shade, #111a25);
+    --plate: linear-gradient(var(--lip) 0 0) bottom / 100% 5px no-repeat, var(--face);
+}
+.px-key.used { --line: var(--key-used-line, #3f78b5); --face: var(--key-used, #1a3554); --lip: var(--key-used-shade, #11263d); }
+.px-key.taken { --line: var(--face); --face: var(--disabled, #11171f); --lip: var(--face); }
 
 /* Dialogue box: an icon, one sentence and an optional detail */
 .px-dialogue {
