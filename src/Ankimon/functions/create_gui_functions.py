@@ -162,10 +162,10 @@ def _stats(battler, settings):
     if parts:
         info = f'<div id="{my}name-display" class="name-line">{" ".join(parts)}</div>'
     if _shown(settings, "hp_text"):
-        info += (
-            f' <span id="{my}hp-display" class="value">'
-            f"HP {battler.hp}/{battler.max_hp}</span>"
-        )
+        # Mirrored like everything else: both numbers are next to the middle.
+        hp = f"{battler.hp}/{battler.max_hp}"
+        hp = f"{hp} HP" if battler.wild else f"HP {hp}"
+        info += f' <span id="{my}hp-display" class="value">{hp}</span>'
     html = f'<div class="info">{info}</div>' if info else ""
     if _shown(settings, "hp_bars"):
         html += _hp_bar(f"{my}life-bar", battler.hp, battler.max_hp)

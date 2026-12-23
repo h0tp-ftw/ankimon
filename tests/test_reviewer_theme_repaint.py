@@ -498,7 +498,7 @@ def test_hp_bar_level_and_color(hp, level, color):
         f'id="life-bar" class="bar" style="--level: {level}; --fill: var(--{color})"'
         in html
     )
-    assert f'<span id="hp-display" class="value">HP {hp}/100</span>' in html
+    assert f'<span id="hp-display" class="value">{hp}/100 HP</span>' in html
 
 
 def test_xp_strip_has_an_empty_bar_when_there_is_no_xp_to_gain():

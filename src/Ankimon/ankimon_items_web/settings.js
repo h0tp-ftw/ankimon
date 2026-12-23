@@ -250,7 +250,7 @@
         'On screen': {
             'gui.hud_player_sprite': [[30, 57, 38, 51]],
             'gui.hud_enemy_sprite': [[825, 59, 42, 50]],
-            'gui.reviewer_text_message_box': [[363, 57, 174, 63]],
+            'gui.reviewer_text_message_box': [[330, 100, 84, 20], [487, 100, 44, 20], [554, 134, 28, 18]],
             'gui.hud_styling': [],
         },
         'HP and XP': {

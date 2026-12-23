@@ -153,6 +153,11 @@ _STYLED = f"""
 #ankimon-hud .layout-0 .wild {{ grid-column: 1 / -1; justify-self: end; width: max(50%, min(340px, 100%)); }}
 
 @media (max-width: 819px) {{{_two_lines()}}}
+/* The two numbers would touch in the middle. */
+@media (max-width: 819px) {{
+    #ankimon-hud .layout-1 .player .value {{ margin-right: 8px; }}
+    #ankimon-hud .layout-1 .wild .value {{ margin-left: 8px; }}
+}}
 @media (max-width: 959px) {{{_two_lines(".layout-2 ")}}}
 @media (max-width: 479px) {{
     #ankimon-hud {{ font-size: 13px; line-height: 16px; }}
