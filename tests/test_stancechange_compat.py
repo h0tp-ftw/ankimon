@@ -186,6 +186,12 @@ def hook_env(monkeypatch):
     monkeypatch.setitem(sys.modules, mechanics.__name__, mechanics)
     monkeypatch.setitem(sys.modules, tracking.__name__, tracking)
 
+    # The real package wraps the engine at import; the registry only lists its
+    # installers.
+    ability_rules = _module("Ankimon.poke_engine_hooks.ability_rules", installers=())
+    monkeypatch.setitem(sys.modules, ability_rules.__name__, ability_rules)
+    setattr(hooks, "ability_rules", ability_rules)
+
     spec = importlib.util.spec_from_file_location(
         "Ankimon.poke_engine_hooks.patches.moves_under_test", _HOOK_PATH
     )

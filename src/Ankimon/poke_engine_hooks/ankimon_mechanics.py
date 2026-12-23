@@ -104,6 +104,7 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
 
     player, foe = state.user.active, state.opponent.active
     physical = any(m[constants.CATEGORY] == constants.PHYSICAL for m, _ in attacks)
+    held = player.item
     for move, effectiveness in threats:
         if effectiveness < 0.25:
             continue
@@ -114,7 +115,13 @@ def _battle_item_defenses(state, attacks, threats, candidates, matches):
                 "evos"
             ):
                 continue
-            changed = item_modify_attack_against(item, move, foe, player)
+            # A held-item hook reads its item off the holder, as it does when the
+            # engine calls it, so each candidate is probed in the holder's hand.
+            try:
+                player.item = item
+                changed = item_modify_attack_against(item, move, foe, player)
+            finally:
+                player.item = held
             if changed is move:
                 continue
             reduction = current[constants.BASE_POWER] - changed[constants.BASE_POWER]

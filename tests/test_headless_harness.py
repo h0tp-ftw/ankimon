@@ -274,6 +274,35 @@ def test_amulet_coin_doubles_cash_reward_interval():
     assert result["amulet_gain"] == 100
 
 
+def test_item_picker_suggests_cell_battery_from_an_empty_hand():
+    """The item picker previews a bag item its holder does not have in hand.
+
+    A held-item hook reads its item off the holder, so with nothing equipped
+    the Cell Battery hook took the empty hand for Klutz switching the item
+    off, and the battery never reached the picker's first page. Klutz itself
+    must still keep it off, and Neutralizing Gas must still hand it back.
+    """
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "def kinds(ability):\n"
+        "    spec = {'species': 'Snorlax', 'moves': ['bodyslam']}\n"
+        "    if ability:\n"
+        "        spec['ability'] = ability\n"
+        "    d = Driver(seed={'main': spec}, first_encounter=False)\n"
+        "    from Ankimon.poke_engine_hooks import battle_item_matchups\n"
+        "    d.set_enemy(species='Pikachu', moves=['thunderbolt'])\n"
+        "    main, enemy = d.services.main_pokemon, d.services.enemy_pokemon\n"
+        "    held = main.held_item\n"
+        "    matches = battle_item_matchups(main, enemy, ['cell-battery'])\n"
+        "    return [m.kind for m in matches.values()], main.held_item == held\n"
+        "print(%r + json.dumps({'plain': kinds(None), 'klutz': kinds('Klutz'),\n"
+        "                       'gas': kinds('Neutralizing Gas')}))" % _MARKER
+    )
+    assert result["plain"] == [["battery"], True]
+    assert result["klutz"] == [[], True]
+    assert result["gas"] == [["battery"], True]
+
+
 def test_faint_persists_healed_hp_without_dropping_moves_or_is_main():
     """A faint heal must land on the stored row without replacing it.
 
@@ -497,4 +526,3 @@ def test_toxel_evolves_by_nature_on_level_up():
     assert result["modest"] == [10184]
     assert result["adamant"] == [849]
     assert result["xp_share_modest"] == [10184]
-
