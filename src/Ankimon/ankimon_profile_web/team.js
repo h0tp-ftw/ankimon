@@ -86,7 +86,7 @@
     // The name is always beside the picture, so the picture needs no text.
     const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
     const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
-    const nameOf = (m) => `${esc(m.n)}${m.s ? '<span class="shiny" data-tip="Shiny">★</span>' : ''}`;
+    const nameOf = (m) => (m.s ? `<span class="px-shiny" data-tip="Shiny"><span class="sr-only">Shiny </span>${esc(m.n)}</span>` : esc(m.n));
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
     const typeLabel = (type, label) => `<span class="px-type${DARK_TYPES.includes(type) ? ' light' : ''}" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
     const typeLabels = (m) => (m.types || []).map((type, i) => typeLabel(type, m.ti?.[i])).join('');

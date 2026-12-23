@@ -51,7 +51,6 @@ main { flex: 1; min-height: 0; }
 .slot .sprite { object-fit: contain; }
 .slot-text { flex: 1; min-width: 0; }
 .slot .px-name { min-height: 26px; font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
-.shiny { margin-left: 6px; font-size: 0.85em; }
 .numbers { display: flex; gap: 14px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .numbers b { font-weight: 600; color: var(--text-bright); }
 .types { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -76,6 +75,7 @@ main { flex: 1; min-height: 0; }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
+#xp-share .px-shiny { pointer-events: none; }  /* The tip of the holder says more. */
 #xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
@@ -147,8 +147,9 @@ main { flex: 1; min-height: 0; }
         var(--waves) 0 calc(100% - var(--caption) - var(--flood) + 4px) / 100% 4px no-repeat,
         var(--waves) 0 var(--upper, -4px) / 100% 4px no-repeat,
         linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
-        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0 calc(var(--below) - var(--name)), color-mix(in srgb, var(--type) 40%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0 calc(var(--below) - var(--name)), color-mix(in srgb, var(--type) var(--deep, 40%), var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
 }
+:root[data-theme="light"] .stage { --deep: 20%; }  /* Pale enough to read a gold name on every type */
 .wild { grid-column: span 3; position: relative; }
 .wild::before, .wild > * { position: absolute; left: 50%; transform: translateX(-50%); }
 .wild::before {  /* It sets in the flood. */

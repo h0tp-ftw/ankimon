@@ -126,7 +126,7 @@ of commands on its tile, and an empty slot opens the picker.
 
 - Everything in a tile sits on its middle line, and each label under the tiles is
   centered over its control. Tags say who is in battle, who is in the rotation
-  and who gets XP Share.
+  and who gets XP Share. The name of a shiny Pokémon is gold.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
