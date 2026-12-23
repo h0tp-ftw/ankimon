@@ -198,6 +198,7 @@ attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -214,7 +215,6 @@ attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>
@@ -259,6 +259,7 @@ remember_attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -275,7 +276,6 @@ remember_attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>

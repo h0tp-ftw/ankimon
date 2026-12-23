@@ -522,7 +522,9 @@
         const tile = buildTile();
         const [image, name, figure, note] = tile.children;
         // Regional and Mega forms without a picture use their base species.
-        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined).map((id) => `${POKEMON_SPRITES}${id}.png`));
+        const folders = choice.s ? ['shiny/', ''] : [''];
+        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined)
+            .flatMap((id) => folders.map((folder) => `${POKEMON_SPRITES}${folder}${id}.png`)));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
         name.textContent = choice.nk || choice.n || 'Unknown';

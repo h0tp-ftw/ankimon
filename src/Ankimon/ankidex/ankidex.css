@@ -138,7 +138,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 }
 .search-container > svg { flex: none; }
 #pokemon-search { flex: 1; color: var(--text-bright); outline: none; }
-#pokemon-search::placeholder { color: var(--text-hint, #94a1b3); }
 .search-container kbd { width: 18px; flex: none; font: inherit; font-size: 0.75rem; line-height: 18px; text-align: center; }
 #pokemon-search:not(:placeholder-shown) + kbd { display: none; }
 #clear-search { width: 18px; font-size: 1.35rem; line-height: 1; }
