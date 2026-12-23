@@ -9,8 +9,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLayout,
-    QLineEdit,
-    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -44,6 +42,8 @@ from .pixel_qt import (
     About,
     PixelBar,
     PixelDialog,
+    RoundButton,
+    SearchField,
     draw_cursor,
     draw_text,
     pixel_font,
@@ -250,8 +250,7 @@ class BattleItemsDialog(PixelDialog):
         from ..battle_loop import _state
 
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
-        cancel = QPushButton(self.tr_text("battle_item_cancel"))
-        cancel.setAutoDefault(False)
+        cancel = RoundButton(self.tr_text("battle_item_cancel"))
         self._shortcut("Esc", self.reject)
         cancel.clicked.connect(self.reject)
         footer = QHBoxLayout()
@@ -262,11 +261,7 @@ class BattleItemsDialog(PixelDialog):
             top.addLayout(footer)
             return
 
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(self.tr_text("battle_item_search"))
-        self.search.setTextMargins(6, 2, 6, 2)
-        self.search.setAccessibleName(self.tr_text("battle_item_search"))
-        self.search.setClearButtonEnabled(True)
+        self.search = SearchField(self.tr_text("battle_item_search"))
         self.search.installEventFilter(self)
         top.addWidget(self.search)
         show_keys = shortcut_labels_visible("items")
@@ -278,7 +273,7 @@ class BattleItemsDialog(PixelDialog):
         bottom = self.add_block()
         self.about = About(map(self._explain, self.choices))
         bottom.addWidget(self.about)
-        self.previous, self.next = QPushButton("−"), QPushButton("+")
+        self.previous, self.next = RoundButton("−"), RoundButton("+")
         self.page_label = pixel_label(color="text-bright")
         for button, step, name in (
             (self.previous, -1, "battle_item_previous"),
@@ -286,13 +281,12 @@ class BattleItemsDialog(PixelDialog):
         ):
             button.setAccessibleName(self.tr_text(name))
             button.setToolTip(self.tr_text(name))
-            button.setFixedWidth(40)
             button.clicked.connect(partial(self._turn_page, step))
         for part in (self.previous, self.page_label, self.next):
             footer.addWidget(part)
         footer.addStretch()
         footer.addWidget(cancel)
-        self.use = QPushButton(self.tr_text("battle_item_equip"))
+        self.use = RoundButton(self.tr_text("battle_item_equip"))
         equip_width = self.use.sizeHint().width()
         self.use.setText(self.tr_text("battle_item_use"))
         # Keep Cancel in its place when the button's word changes.
@@ -319,12 +313,12 @@ class BattleItemsDialog(PixelDialog):
 
     def _fit(self, available):
         """Show all the rows. On a low screen the list is shorter and scrolls."""
-        rows = min(len(_PAGE_KEYS), len(self.choices)) * self.items.ROW
-        self.items.setFixedHeight(rows)
-        spare = available - self.sizeHint().height()
-        self.items.setFixedHeight(
-            max(min(rows, 3 * self.items.ROW), rows + min(0, spare))
-        )
+        rows = min(len(_PAGE_KEYS), len(self.choices))
+        self.items.setFixedHeight(rows * self.items.ROW)
+        spare = min(0, available - self.sizeHint().height())
+        # Whole rows only, and at least three.
+        rows = max(min(rows, 3), rows + spare // self.items.ROW)
+        self.items.setFixedHeight(rows * self.items.ROW)
 
     def showEvent(self, event):
         if self.shade is None and self.parentWidget() is not None:

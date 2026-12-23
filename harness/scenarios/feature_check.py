@@ -625,6 +625,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
     from PyQt6.QtCore import QEvent, QPointF, Qt
     from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QPushButton
     from Ankimon.functions.hp_recovery import HEAL_ITEMS
     from Ankimon.pyobj.battle_items import BattleItemsDialog, _describe
     from Ankimon.singletons import get_item_window
@@ -669,6 +670,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 dialog = open_picker()
                 assert dialog.items.isColumnHidden(0) == hidden
                 assert (dialog.previous.text(), dialog.next.text()) == ("−", "+")
+                assert dialog.next.width() == dialog.previous.width() < 30  # Circles
                 for key, page in ((Qt.Key.Key_Equal, 1), (Qt.Key.Key_Minus, 0)) * 2:
                     press(dialog, key)
                     assert dialog.page == page and dialog.search.text() == ""
@@ -702,6 +704,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert tree.height() == 10 * tree.ROW
         dialog._fit(450)
         assert dialog.sizeHint().height() <= 450 and dialog.use.isEnabled()
+        assert tree.height() % tree.ROW == 0  # No row is cut.
         dialog._fit(2000)
         assert dialog.sizeHint().height() == full
         # Return works the button that has the gold line, and spends nothing.
@@ -777,6 +780,18 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
         with patch.dict(s.settings.config, {"controls.shortcut_labels": "hide_both"}):
             dialog = open_picker()
+        # Return on Cancel cancels, although Use is the default button.
+        cancel = next(
+            b for b in dialog.findChildren(QPushButton) if b.text() == "Cancel"
+        )
+        search(dialog, "flame plate")
+        cancel.setFocus()
+        assert cancel.isDefault() and not dialog.use.isDefault()
+        QTest.keyClick(cancel, Qt.Key.Key_Return)
+        assert not dialog.isVisible() and not main.held_item
+        assert db.get_item("flame-plate")["quantity"] == 2
+        dialog = open_picker()
+        assert dialog.use.isDefault()
         search(dialog, "flame plate")
         press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
         assert not dialog.isVisible()

@@ -262,8 +262,10 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - A click on an Ankimon button gives the focus back to the card, because the card's
   page reads `8`.
 
-**Pickers.** The Items and move pickers have Anki's window color, buttons and search
-field, and share [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). The gold cursor
+**Pickers.** The Items and move pickers have Anki's window color and share
+[`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). Their buttons are round like Anki's
+below the card (`RoundButton`), and so is the search field (`SearchField`). Don't use Qt's
+own buttons there: Anki's windows give them square corners. The gold cursor
 marks the current row and the text below the list explains it. Pointing at a row moves
 the cursor, but only a click, a key or **Use** chooses.
 

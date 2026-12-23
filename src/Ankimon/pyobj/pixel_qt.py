@@ -1,26 +1,31 @@
 """Shared parts of the small windows and messages that open over a card.
 
-They look like part of Anki: its window color, its buttons and its search field, with
-the pixel UI's font, cursor and colors on top. Don't add frames or dark boxes. They
-follow Anki's theme, not the Color theme setting.
+They look like part of Anki: its window color and the round buttons that it has below a
+card, with the pixel UI's font, cursor and colors on top. Don't add frames or dark boxes.
+They follow Anki's theme, not the Color theme setting.
 """
 
 from functools import lru_cache
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QRect, Qt
+from PyQt6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import (
+    QAction,
     QColor,
     QFont,
     QFontDatabase,
     QFontMetrics,
     QIcon,
     QPainter,
+    QPen,
+    QPixmap,
     QRegion,
 )
 from PyQt6.QtWidgets import (
     QDialog,
     QLabel,
+    QLineEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -147,6 +152,113 @@ class PixelBar(QWidget):
         painter.fillRect(bar, QColor(palette[name]))
 
 
+class RoundButton(QPushButton):
+    """A button like the ones that Anki has below a card. "−" and "+" are circles.
+
+    Anki's windows have square ones, and the system's look different again, so it
+    paints itself.
+    """
+
+    HEIGHT = 26
+    # Anki's fill, under the pointer, pressed, border and text, light and dark.
+    COLORS = (
+        ("#ffffff", "#f4f4f4", "#e4e4e4", "#c4c4c4", "#020202"),
+        ("#606060", "#6c6c6c", "#505050", "#202020", "#eeeeee"),
+    )
+    FOCUS = "#3b82f6"  # In both themes
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        # The Mac would add a square ring around the round one.
+        self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
+
+    def sizeHint(self):
+        width = self.HEIGHT
+        if self.text() not in ("−", "+"):
+            width = self.fontMetrics().horizontalAdvance(self.text()) + 32
+        return QSize(width + 2, self.HEIGHT + 3)  # And room for the shadow
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fill, hover, pressed, border, ink = self.COLORS[night_mode()]
+        if self.isDown():
+            fill = pressed
+        elif self.underMouse() and self.isEnabled():
+            fill = hover
+        if not self.isEnabled():
+            painter.setOpacity(0.45)
+        round_ = self.HEIGHT / 2
+        shape = QRectF(1.5, 1.5, self.width() - 3, self.HEIGHT - 1)
+        painter.setPen(Qt.PenStyle.NoPen)
+        if self.isEnabled():
+            painter.setBrush(QColor(20, 20, 20, 24))
+            painter.drawRoundedRect(shape.translated(0, 1.5), round_, round_)
+        # Return presses the default button.
+        edge = self.FOCUS if self.isDefault() or self.hasFocus() else border
+        painter.setPen(QPen(QColor(edge), 2 if self.hasFocus() else 1))
+        painter.setBrush(QColor(fill))
+        painter.drawRoundedRect(shape, round_, round_)
+        if self.text() in ("−", "+"):
+            # Drawn, because a font puts them off the middle.
+            painter.setPen(QPen(QColor(ink), 1.5))
+            center = shape.center()
+            painter.drawLine(center - QPointF(4, 0), center + QPointF(4, 0))
+            if self.text() == "+":
+                painter.drawLine(center - QPointF(0, 4), center + QPointF(0, 4))
+            return
+        painter.setPen(QColor(ink))
+        painter.drawText(shape, Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+def _icon(draw):
+    """A round gray icon that both themes can have. ``draw`` works on 16 × 16."""
+    picture = QPixmap(64, 64)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(4, 4)
+    draw(painter, QColor("#8a8a8a"))
+    painter.end()
+    return QIcon(picture)
+
+
+def _magnifier(painter, color):
+    painter.setPen(QPen(color, 1.6, cap=Qt.PenCapStyle.RoundCap))
+    painter.drawEllipse(QRectF(2.5, 2.5, 8, 8))
+    painter.drawLine(QPointF(9.6, 9.6), QPointF(13.2, 13.2))
+
+
+def _cross(painter, color):
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    painter.drawEllipse(QRectF(1.5, 1.5, 13, 13))
+    painter.setPen(QPen(Qt.GlobalColor.white, 1.4, cap=Qt.PenCapStyle.RoundCap))
+    painter.drawLine(QPointF(5.8, 5.8), QPointF(10.2, 10.2))
+    painter.drawLine(QPointF(10.2, 5.8), QPointF(5.8, 10.2))
+
+
+class SearchField(QLineEdit):
+    """A round field with a magnifier. ``PixelDialog`` gives it the buttons' colors."""
+
+    HEIGHT = 32
+
+    def __init__(self, hint):
+        super().__init__()
+        self.setPlaceholderText(hint)
+        self.setAccessibleName(hint)
+        self.setFixedHeight(self.HEIGHT)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
+        self.addAction(_icon(_magnifier), QLineEdit.ActionPosition.LeadingPosition)
+        self.setClearButtonEnabled(True)
+        clear = self.findChild(QAction, "_q_qlineeditclearaction")
+        if clear is not None:  # Qt's own is a hard black.
+            clear.setIcon(_icon(_cross))
+
+
 class PixelDialog(QDialog):
     """A window over the card, with Anki's own look and the Poké Ball icon."""
 
@@ -177,6 +289,17 @@ class PixelDialog(QDialog):
         sheet = f"QLabel {{ font-family: '{FONT}'; color: {palette['text-main']}; }}"
         for ink in ("text-bright", "text-muted"):
             sheet += f"QLabel[ink='{ink}'] {{ color: {palette[ink]}; }}"
+        fill, border, focused = (
+            ("#3a3a3a", "#202020", "#6c6c6c")
+            if night_mode()
+            else ("#ffffff", "#c4c4c4", "#999999")
+        )
+        sheet += (
+            f"QLineEdit {{ font-family: '{FONT}'; font-size: 14px; padding: 0 8px;"
+            f" color: {palette['text-bright']}; background: {fill};"
+            f" border: 1px solid {border}; border-radius: {SearchField.HEIGHT // 2}px; }}"
+            f"QLineEdit:focus {{ border: 1px solid {focused}; }}"
+        )
         if sheet != self._sheet:
             self._sheet = sheet
             self.setStyleSheet(sheet)
