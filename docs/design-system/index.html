@@ -84,6 +84,19 @@
     </section>
 
     <section>
+        <h2>Tables</h2>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed.</p>
+        <table class="px-table">
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">Date</th></tr></thead>
+            <tbody>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">22 Dec</td></tr>
+                <tr><td>Caught</td><td>Pikachu</td><td>Dratini</td><td class="number">–</td><td class="number">22 Dec</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">21 Dec</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
         <h2>Dialogue box</h2>
         <div class="px-box px-dialogue" role="status">
             <img src="../../src/Ankimon/addon_files/pokeball.png" alt="">
@@ -154,6 +167,15 @@
         <h2>Types and meters</h2>
         <div class="line" id="types"></div>
         <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
+    </section>
+
+    <section>
+        <h2>Tags</h2>
+        <p>A tag names a state, such as who is in battle. Only one state on a screen is filled.</p>
+        <div class="line">
+            <span class="px-tag on">In battle</span>
+            <span class="px-tag">XP Share</span>
+        </div>
     </section>
 
     <section>

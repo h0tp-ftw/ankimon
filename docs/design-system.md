@@ -12,9 +12,9 @@ pages.
 - **Examples:** open [`docs/design-system/index.html`](design-system/index.html)
   in a browser to try every part and copy its markup.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
-  (`settings.html` and `shop.html`), Profile, in
-  `src/Ankimon/ankimon_profile_web/profile.html`, the Ankidex, in
-  `src/Ankimon/ankidex/ankidex.html`, and Backup Manager, in
+  (`settings.html` and `shop.html`), Profile and Team, in
+  `src/Ankimon/ankimon_profile_web/` (`profile.html` and `team.html`), the
+  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, and Backup Manager, in
   `src/Ankimon/ankimon_manager_web/backup_manager/`.
 
 Move another screen to it when you next change how that screen looks. Then add
@@ -51,7 +51,8 @@ works this way.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading.
+   lines. Group them with space and a small heading. Only a table shades its
+   rows, so that the eye can follow them across.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
    A row with the cursor and a blue value looks like a setting, so don't use one
@@ -125,6 +126,7 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
 | `px-arrow` | An arrow in a stepper | Add `previous` to point left. Never use arrows for on/off |
@@ -134,6 +136,7 @@ the example page to compare them.
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list |
 | `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. For a few views or filters side by side, mark the open one with `aria-current="true"`. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
+| `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it |

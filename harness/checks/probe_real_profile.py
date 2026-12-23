@@ -329,17 +329,18 @@ def _check_arrow_keys(profile, window):
 
 def _check_long_names(profile, window):
     """Panels keep to the page and cut nothing off. Too wide for one page means tabs."""
-    names = (
-        "Typhlosion",
-        "Feraligatr",
-        "Corviknight",
-        "Centiskorch",
-        "Crabominable",
-        "Barraskewda",
-    )
-    mons = [
-        {"id": f"long-{n}", "n": name, "l": 100, "s": n % 2, "sprite": ""}
-        for n, name in enumerate(names)
+    # The first team is almost too wide for one page, the second far too wide.
+    teams = [
+        json.dumps(
+            [
+                {"id": f"long-{name}", "n": name, "l": 100, "s": n % 2, "sprite": ""}
+                for n, name in enumerate(names.split())
+            ]
+        )
+        for names in (
+            "Typhlosion Feraligatr Corviknight Centiskorch Lucario Garchomp",
+            "Crabominable Polteageist Barraskewda Pikachu Eevee Corviknight",
+        )
     ]
     outside = """
         (() => {
@@ -367,9 +368,11 @@ def _check_long_names(profile, window):
     for width, height in ((1180, 720), (1120, 720), (840, 590), (536, 640), (420, 640)):
         window.resize(width, height)
         profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
-        data = json.dumps(mons)
-        profile.js(f"liveRefreshProfile({{...saved, team: {data}, recent: {data}}}); 0")
-        assert profile.js(outside) == [], f"past its edge at {width} px"
+        for team in teams:
+            profile.js(
+                f"liveRefreshProfile({{...saved, team: {team}, recent: {team}}}); 0"
+            )
+            assert profile.js(outside) == [], f"past its edge at {width} px"
     profile.js("initializeProfile(saved); 0")
     window.resize(*next(iter(SIZES)))
 

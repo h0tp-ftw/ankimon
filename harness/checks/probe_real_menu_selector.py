@@ -286,7 +286,11 @@ def main() -> int:
             press(key)
             QTest.qWait(30)
             assert not js(STATE)["open"], (screen, "an arrow key opened the menu")
-        for x in (300, 200, 120, 60):
+        # Team has no sidebar, so its title starts further to the right.
+        title = 44 + round(
+            js("document.getElementById('nav-trigger').getBoundingClientRect().left")
+        )
+        for x in (title + 240, title + 140, title + 60, title):
             move_mouse(QPoint(x, 34))
         QTest.qWait(100)
         assert js("document.getElementById('nav-trigger').matches(':hover')"), screen

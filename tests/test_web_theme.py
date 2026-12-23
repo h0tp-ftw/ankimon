@@ -33,6 +33,7 @@ PIXEL_FILES = (
     "nav-switcher.",
     "profile.",
     "backup_manager.",
+    "team.",
 )
 # Fills behind white text: type badges and the Update Manager's danger button.
 SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
@@ -163,6 +164,7 @@ def test_fallback_variables_exist():
             SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
             set(),
         ),
+        (SRC / "ankimon_profile_web" / "team.css", set()),
     ],
     ids=[
         "pixel-ui.css",
@@ -172,6 +174,7 @@ def test_fallback_variables_exist():
         "pixel-shell.css",
         "profile.css",
         "backup_manager.css",
+        "team.css",
     ],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):

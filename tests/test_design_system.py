@@ -40,6 +40,7 @@ SCREENS = {
             "backup_manager.js",
             "backup_manager.css",
         ),
+        ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
     )
 }
 
@@ -79,7 +80,8 @@ def test_dropdowns_open_the_pixel_menu(name):
     """Without the script, a dropdown opens the system's own menu."""
     page, script, _layout = SCREENS[name]
     if "<select" in page or "createElement('select')" in script:
-        assert "../web/pixel-menu.js" in page
+        # Team opens its lists with the menu that holds a Pokémon's commands.
+        assert "../web/pixel-menu.js" in page or "function openMenu(" in script
     menu = (WEB / "web" / "pixel-menu.js").read_text(encoding="utf-8")
     assert "innerHTML" not in menu, "a choice can be a name from a save"
 
