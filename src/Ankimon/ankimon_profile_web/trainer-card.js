@@ -55,13 +55,13 @@
             load(images[card.partner]),
             Promise.all(card.team.map(pokemon => load(images[pokemon.src]))),
             Promise.all(card.badges.map(src => load(images[src]))),
-            ...[600, 700].map(weight => document.fonts.load(`${weight} 20px Outfit`)),
+            ...[600, 700].map(weight => document.fonts.load(`${weight} 20px "Pixel UI"`)),
         ]);
 
         // Shrinks to fit, then cuts, so that a long name never runs into anything.
         function text(value, x, y, {size, weight = 500, fill = 'text-bright', align = 'left', max = Infinity, least = size * 0.7}) {
             let shown = String(value).replace(/\s+/g, ' ').trim();
-            const font = () => { pen.font = `${weight} ${size}px Outfit, sans-serif`; };
+            const font = () => { pen.font = `${weight} ${size}px "Pixel UI", sans-serif`; };
             for (font(); pen.measureText(shown).width > max && size > least; font()) size -= 0.5;
             while (pen.measureText(shown).width > max && shown.length > 2) shown = shown.replace(/.…?$/u, '…');
             pen.fillStyle = color(fill);
@@ -74,6 +74,19 @@
             pen.fillRect(x + 2 * step, y, width - 4 * step, height);
             pen.fillRect(x + step, y + step, width - 2 * step, height - 2 * step);
             pen.fillRect(x, y + 2 * step, width, height - 4 * step);
+        }
+        // Like px-meter on the page, with a step at both ends
+        function meter(x, y, width, height, step, percent) {
+            pen.save();
+            pen.beginPath();
+            pen.rect(x + step, y, width - 2 * step, height);
+            pen.rect(x, y + step, width, height - 2 * step);
+            pen.clip();
+            pen.fillStyle = color('line');
+            pen.fillRect(x, y, width, height);
+            pen.fillStyle = color('accent-blue');
+            pen.fillRect(x, y, Math.round(width * percent / 100), height);
+            pen.restore();
         }
         // Stands a sprite on a line. It grows in whole pixels of the picture, to
         // stay crisp, and shrinks smoothly if it is too large.
@@ -100,10 +113,7 @@
         text(card.league, LEFT, 132, {size: 18, fill: 'text-muted', max: 430});
         text(card.level, LEFT, 178, {size: 21, weight: 600});
         text(card.xp, LEFT + 430, 178, {size: 16, fill: 'text-muted', align: 'right'});
-        box(LEFT, 188, 430, 16, 2, 'line');
-        box(LEFT + 2, 190, 426, 12, 2, 'bg-darker');
-        pen.fillStyle = color('accent-blue');
-        pen.fillRect(LEFT + 5, 193, Math.round(420 * card.percent / 100), 6);
+        meter(LEFT, 190, 430, 12, 3, card.percent);
         card.stats.forEach(([value, label], index) => {
             const [x, y] = [LEFT + (index % 3) * 148, 246 + Math.floor(index / 3) * 58];
             text(value, x, y, {size: 25, weight: 600, max: 138});

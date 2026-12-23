@@ -72,6 +72,7 @@ body {
     white-space: nowrap;
     color: var(--text-muted);
 }
+.progress .px-meter { height: 8px; }  /* High enough for the steps at its ends */
 .progress b { font-size: 0.98rem; font-weight: 600; color: var(--text-bright); }
 .trainer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -90,8 +91,9 @@ body {
 }
 /* Each block is a panel, so that stats, team and catches read as separate parts of
    the trainer card. */
-.page { --gap: 10px; width: var(--page-width); margin: 0 auto; padding-bottom: 4px; }
-.page .px-panel { padding: 8px 14px; }
+.page { --gap: 10px; --side: 22px; width: var(--page-width); margin: 0 auto; padding-bottom: 4px; }
+.page .px-panel { padding: 8px var(--side); }
+.page #stats-section { padding-block: 10px; }
 .page h2 {
     display: flex;
     align-items: center;
@@ -105,7 +107,8 @@ body {
 }
 /* A scoreboard: the number over its name. Rows with a cursor and a blue value
    are for things that the player can change. */
-.stats { display: grid; grid-template-columns: repeat(6, minmax(max-content, 1fr)); gap: 8px 16px; margin: 0; cursor: default; }
+/* The first and the last stat are equally far from the edge of the panel. */
+.stats { display: grid; grid-template-columns: repeat(6, max-content); justify-content: space-between; gap: 8px 16px; margin: 0; cursor: default; }
 .stats div { display: flex; flex-direction: column-reverse; }
 .stats dt { font-size: 0.85rem; color: var(--text-muted); }
 .stats dd {
@@ -128,10 +131,11 @@ body {
 .heading .px-button { min-height: 26px; margin-left: auto; padding: 2px 10px; font-size: 0.8rem; }
 .heading .px-button:not(:hover, :focus-visible) { --line: var(--line-soft, #2a3543); color: var(--text-muted); }
 
-/* Tiles hang into the margin, so that pictures line up with the headings. */
+/* Tiles hang into the margin, so that pictures line up with the headings. On the
+   right they go further, because the ends of the names leave enough space there. */
 .mons, .badges { display: grid; }
-.mons { margin-inline: -6px; }
-.badges { margin-inline: -6px; padding-right: 6px; }
+.mons, .badges { margin-inline: -6px calc(8px - var(--side)); }
+.badges { padding-right: 6px; }
 /* A column grows for a long name, so that no name breaks inside a word. */
 .mons { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
 .badges { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -144,10 +148,10 @@ body {
     text-align: left;
     cursor: default;
 }
-.mon { gap: 6px; min-height: 58px; padding: 2px 6px; }
+.mon { gap: 5px; min-height: 58px; padding: 2px 4px 2px 6px; }
 /* The highlight reaches a little into the next column, so that the text keeps its
    width and still has space on the right. */
-.badge { gap: 6px; width: calc(100% + 6px); min-height: 42px; padding: 3px 6px; font-size: 0.82rem; }
+.badge { gap: 6px; width: calc(100% + 6px); min-height: 42px; padding: 3px 4px 3px 6px; font-size: 0.82rem; }
 [data-part="team"] .mon { cursor: pointer; }
 .label { min-width: 0; }
 .label b { display: block; font-weight: 600; overflow-wrap: break-word; color: var(--text-bright); }
@@ -300,6 +304,7 @@ body {
 /* The trainer moves to the top and stays there. One section shows at a time. */
 @media (max-width: 760px) {
     :root { --gutter: 18px; --heading-height: 50px; --portrait-height: 130px; }
+    .page { --side: 16px; }
     .app-container { flex-direction: column; }
     .sidebar { width: auto; padding: 0 var(--gutter); overflow: visible; border: 0; }
     #trainer { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-content: center; gap: 6px 16px; padding-bottom: 8px; }

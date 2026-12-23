@@ -156,8 +156,8 @@
 
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
-.px-notch, .px-panel, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile,
-.px-nav, .px-key, .px-stepper > *, .px-switch::before {
+.px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
+.px-key, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -179,11 +179,27 @@
     box-shadow: none;
 }
 
+/* Two steps on each corner, like the large frame. The part itself is the line, so
+   that the line follows the steps, and a plate covers the inside. */
+.px-panel, .px-button.jagged {
+    --step: 3px;
+    --deep: calc(2 * var(--step));
+    position: relative;
+    isolation: isolate;
+    background: var(--line);
+    box-shadow: none;
+    clip-path: polygon(
+        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
+        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
+        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
+        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
+    );
+}
+:is(.px-panel, .px-button.jagged)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+
 /* Panel: a quiet plate behind one block of a page, such as a team or a set of
-   stats. The part itself is the line, so that the line follows the larger steps,
-   and the plate covers the inside. The bright frame stays with the dialogue box. */
-.px-panel { --step: 4px; position: relative; isolation: isolate; padding: 10px 16px; background: var(--line-soft, #26303b); }
-.px-panel::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-card); clip-path: inherit; }
+   stats. Its line is clear but darker and thinner than the dialogue box's. */
+.px-panel { --step: 4px; --plate: var(--bg-card); padding: 10px 22px; }
 
 /* Fields and buttons */
 .px-field, .px-button { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
@@ -213,24 +229,7 @@
     color: var(--text-disabled, #8c9bad);
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
-/* Two steps on each corner, like the large frame. The button itself is the line,
-   so that the line follows the steps, and a plate covers the inside. */
-.px-button.jagged {
-    --step: 3px;
-    --deep: calc(2 * var(--step));
-    position: relative;
-    isolation: isolate;
-    padding-inline: 16px;
-    background: var(--line);
-    box-shadow: none;
-    clip-path: polygon(
-        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
-        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
-        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
-        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
-    );
-}
-.px-button.jagged::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-darker); clip-path: inherit; }
+.px-button.jagged { padding-inline: 16px; background: var(--line); box-shadow: none; }
 .px-button.jagged:disabled { --line: var(--line-soft, #2a3543); }
 .px-button.jagged:disabled::before { background: var(--disabled, #131922); }
 
