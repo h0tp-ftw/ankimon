@@ -501,6 +501,16 @@ def _mobile_review_day():
     return capture_mobile_review_day(services.db, services.tracker)
 
 
+def _unused_grades(counts):
+    from ..functions.mobile_sync import unused_grades
+
+    try:
+        return unused_grades(mw.col, counts)
+    except Exception:
+        # Show every grade if Anki's review log can't be read.
+        return []
+
+
 class MobileBridge(QObject):
     """Mobile reviews screen — data and actions."""
 
@@ -547,8 +557,14 @@ class MobileBridge(QObject):
 
             # Read settings for cards_per_round
             from ..functions import mobile_sync, mobile_undo
+            from ..functions.rare_entrances import menu_found
 
-            handoff = {"undo": mobile_undo.latest(db)}
+            # The page ends a replay that was left open on another save.
+            handoff = {
+                "entrances": menu_found(services.settings),
+                "undo": mobile_undo.latest(db),
+                "save": str(hash(db.identity_token())),
+            }
             try:
                 permission = mobile_sync.mobile_permission(db)
                 handoff["paired"] = permission.scan is not None
@@ -596,39 +612,18 @@ class MobileBridge(QObject):
             trainer_card = services.trainer_card
             ankimon_tracker_obj = services.tracker
 
-            # Get descriptive name for auto-battle setting
-            auto_battle_mode_names = {
-                0: "Manual (Auto-Resolve)",
-                1: "Auto-Catch",
-                2: "Auto-Defeat",
-                3: "Catch new Ankidex entries",
-            }
-            auto_battle_val = 0
-            try:
-                auto_battle_val = int(settings_obj.get("battle.automatic_battle", 0))
-            except Exception:
-                pass
-            auto_battle_mode = auto_battle_mode_names.get(auto_battle_val, "Manual")
-            if auto_battle_val == 3:
-                from ..functions.encounter_functions import auto_catch_uses_collection
+            # Auto-Resolve All has its own choices. It can't ask the player, so
+            # Manual catches what was never caught, like "Catch new".
+            from ..functions.encounter_functions import auto_catch_uses_collection
 
-                if auto_catch_uses_collection(settings_obj):
-                    auto_battle_mode = "Catch missing from PC"
-
-            rare_catch_active = False
-            if settings_obj is not None:
-                rare_catch_active = (
-                    settings_obj.get("battle.auto_catch_legendary", True)
-                    or settings_obj.get("battle.auto_catch_mythical", True)
-                    or settings_obj.get("battle.auto_catch_ultra", True)
-                    # Starter is event-exclusive and cannot be toggled off in the
-                    # settings UI, so it must not keep this status stuck ON.
-                    or settings_obj.get("battle.auto_catch_mega", True)
-                    or settings_obj.get("battle.auto_catch_gmax", True)
-                    or settings_obj.get("battle.auto_catch_paradox", True)
-                    or settings_obj.get("battle.auto_catch_regional", True)
-                    or bool(settings_obj.get("battle.auto_catch_wishlist", []))
-                )
+            auto_battle = mobile_sync.mobile_auto_battle(settings_obj)
+            caught = mobile_sync.mobile_rare_catches(settings_obj)
+            rare_kinds = [k.title() for k in mobile_sync.RARE_KINDS if k in caught]
+            catch_new_scope = (
+                "collection"
+                if auto_battle == 3 and auto_catch_uses_collection(settings_obj)
+                else "history"
+            )
 
             # Main Pokémon info for preview
             main_pokemon_name = None
@@ -730,10 +725,13 @@ class MobileBridge(QObject):
                 "battle_count": battle_count,
                 "cap": 10000,
                 "ease_breakdown": ease_breakdown,
+                "unused_grades": _unused_grades(ease_breakdown),
                 "estimates": estimates,
                 "estimates_loading": estimates_loading,
-                "auto_battle_mode": auto_battle_mode,
-                "rare_catch_active": rare_catch_active,
+                "auto_battle": auto_battle or 3,
+                "catch_new_scope": catch_new_scope,
+                "catch_rare": bool(rare_kinds),
+                "rare_kinds": rare_kinds,
                 "main_pokemon_name": main_pokemon_name,
                 "main_pokemon_level": main_pokemon_level,
                 "main_pokemon_sprite": main_pokemon_sprite,
@@ -1222,6 +1220,78 @@ class MobileBridge(QObject):
             return {"inactive": inactive, "success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    @pyqtSlot(int, result="QVariant")
+    def setAutoBattle(self, mode: int) -> dict:
+        """Save how Auto-Resolve All battles. Desktop battles keep their setting."""
+        if mode not in (1, 2, 3):
+            return {"success": False, "error": "Unknown Auto-Battle choice."}
+        return self._save_mobile_setting("mobile.automatic_battle", mode)
+
+    @pyqtSlot(bool, result="QVariant")
+    def setCatchRare(self, on: bool) -> dict:
+        """Save whether Auto-Resolve All always catches rare Pokémon."""
+        return self._save_mobile_setting("mobile.auto_catch_rare", on)
+
+    # --- Entrances of rare Pokémon in a replay, and their hidden menu ---
+
+    @pyqtSlot(str, result="QVariant")
+    def entrancePlayed(self, kind: str) -> dict:
+        """Count an entrance. The page then shows what the player has found."""
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import DIANCIE, entrance_played
+
+        return {
+            "menu": entrance_played(services.settings),
+            "diancie": kind == DIANCIE
+            and not check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(result="QVariant")
+    def getEntrances(self) -> dict:
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import effect_choices, entrance_choices
+
+        return {
+            "choices": entrance_choices(services.trainer_card, services.settings),
+            "effects": effect_choices(services.settings),
+            "found": check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(str, bool)
+    def setEntrance(self, kind: str, on: bool):
+        from ..functions.rare_entrances import set_entrance
+
+        set_entrance(services.settings, kind, on)
+
+    @pyqtSlot(str, bool)
+    def setEntranceEffect(self, effect: str, on: bool):
+        from ..functions.rare_entrances import set_effect
+
+        set_effect(services.settings, effect, on)
+
+    @pyqtSlot(result=bool)
+    def findDiancie(self) -> bool:
+        """Award the hidden Diancie badge. True only when it is new."""
+        from ..functions.badges_functions import DIANCIE_BADGE, earn_badge
+
+        return earn_badge(DIANCIE_BADGE)
+
+    @pyqtSlot()
+    def openDiscord(self):
+        from ..functions.url_functions import join_discord_url
+
+        join_discord_url()
+
+    def _save_mobile_setting(self, key, value) -> dict:
+        try:
+            from ..functions.mobile_sync import mobile_permission
+
+            mobile_permission(services.db)
+            services.settings.set(key, value)
+            return {"success": True}
+        except Exception as error:
+            return {"success": False, "error": str(error)}
 
     @pyqtSlot(result="QVariant")
     def getTeamStatus(self) -> dict:

@@ -1,111 +1,13 @@
-function showConfirm(message, onConfirm, onCancel = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Confirmation';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.textContent = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-    foot.style.gap = '10px';
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'btn btn-secondary';
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onCancel) onCancel();
-    };
-
-    const confirmBtn = document.createElement('button');
-    confirmBtn.className = 'btn btn-primary';
-    confirmBtn.textContent = 'Confirm';
-    confirmBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        onConfirm();
-    };
-
-    foot.appendChild(cancelBtn);
-    foot.appendChild(confirmBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
-function showAlert(message, onOk = null) {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.style.zIndex = '1000';
-
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.maxWidth = '400px';
-
-    const head = document.createElement('div');
-    head.className = 'modal-head';
-    const title = document.createElement('h3');
-    title.textContent = 'Notification';
-    head.appendChild(title);
-
-    const body = document.createElement('div');
-    body.className = 'modal-body';
-    body.style.padding = '18px';
-    body.style.fontSize = '0.95rem';
-    body.style.lineHeight = '1.4';
-    body.style.color = 'var(--text-main)';
-    body.textContent = message;
-
-    const foot = document.createElement('div');
-    foot.className = 'modal-foot';
-
-    const okBtn = document.createElement('button');
-    okBtn.className = 'btn btn-primary';
-    okBtn.textContent = 'OK';
-    okBtn.onclick = function() {
-        document.body.removeChild(overlay);
-        if (onOk) onOk();
-    };
-
-    foot.appendChild(okBtn);
-
-    modal.appendChild(head);
-    modal.appendChild(body);
-    modal.appendChild(foot);
-    overlay.appendChild(modal);
-
-    document.body.appendChild(overlay);
-}
-
+// A class, a label and what happened, as {us} and {them}.
 const OUTCOME_META = Object.freeze({
-    caught: ['badge-caught', 'CAUGHT'],
-    defeated: ['badge-defeated', 'DEFEATED'],
-    lost: ['badge-lost', 'LOST'],
-    escaped: ['badge-escaped', 'ESCAPED'],
+    caught: ['badge-caught', 'Caught', 'You caught the wild {them} with {us}.'],
+    defeated: ['badge-defeated', 'Defeated', '{us} defeated the wild {them}.'],
+    lost: ['badge-lost', 'Lost', '{us} fainted, so the wild {them} won.'],
+    escaped: ['badge-escaped', 'Escaped', 'The wild {them} got away from {us}.'],
 });
 
 let mobileBridge = null;
 let nav = null;
-
 
 new QWebChannel(qt.webChannelTransport, function(channel) {
     mobileBridge = channel.objects.mobile;
@@ -135,16 +37,22 @@ function loadHistory() {
 }
 
 window.initializeHistory = function(historyList) {
-    const loadingEl = document.getElementById('loading');
-    if (loadingEl) {
-        loadingEl.style.display = 'none';
-    }
     renderHistory(historyList);
+    describeHistory(historyList);
 };
 
-window.liveRefreshHistory = function(historyList) {
-    renderHistory(historyList);
-};
+window.liveRefreshHistory = window.initializeHistory;
+
+function describeHistory(historyList) {
+    const count = Array.isArray(historyList) ? historyList.length : 0;
+    document.getElementById('clear-history').disabled = count === 0;
+    if (count === 0) {
+        Menu.say('Battles from your mobile and web reviews are listed here.', 'Resolve some reviews to start the list.', 'timer-ball');
+    } else {
+        Menu.say(`${count === 1 ? 'This battle is' : `These ${count} battles are`} finished.`,
+            'Every reward here is already in your game.', 'timer-ball');
+    }
+}
 
 function finiteNumber(value, fallback) {
     if (typeof value !== 'number' && typeof value !== 'string') return fallback;
@@ -165,23 +73,31 @@ function makeElement(tag, className, text) {
     return element;
 }
 
-function appendText(element, text) {
-    element.appendChild(document.createTextNode(String(text)));
+// A shiny Pokémon's name is in foil. Only screen readers get the word.
+function nameCell(cell, name, shiny) {
+    if (!shiny) {
+        cell.textContent = name;
+        return;
+    }
+    const foil = cell.appendChild(makeElement('span', 'px-shiny'));
+    foil.appendChild(makeElement('span', 'sr-only', 'Shiny '));
+    foil.appendChild(makeElement('span', '', name));
 }
 
 function renderHistory(historyList) {
     const emptyEl = document.getElementById('history-empty');
     const listEl = document.getElementById('history-list');
+    const tableEl = document.getElementById('history-table');
 
     const entries = Array.isArray(historyList) ? historyList : [];
     if (entries.length === 0) {
         if (emptyEl) emptyEl.classList.remove('hidden');
-        if (listEl) listEl.classList.add('hidden');
+        if (tableEl) tableEl.classList.add('hidden');
         return;
     }
     
     if (emptyEl) emptyEl.classList.add('hidden');
-    if (listEl) listEl.classList.remove('hidden');
+    if (tableEl) tableEl.classList.remove('hidden');
     
     listEl.replaceChildren();
 
@@ -192,54 +108,40 @@ function renderHistory(historyList) {
             ? String(entry.outcome)
             : '';
         const outcomeMeta = outcome ? OUTCOME_META[outcome] : null;
-        const item = document.createElement('div');
-        item.className = 'history-item' + (outcome ? ` outcome-${outcome}` : '');
+        const companion = String(entry.companion_name || 'Companion');
+        const enemy = String(entry.enemy_name || '???');
+        const companionLevel = finiteNumber(entry.companion_level, 5);
+        const enemyLevel = finiteNumber(entry.enemy_level, 5);
+        const [, , story] = outcomeMeta || ['', '', '{us} met a wild {them}.'];
+        // One pass, so a name that contains a placeholder is left alone.
+        const sentence = story.replace(/\{us\}|\{them\}/g, name => (name === '{us}'
+            ? `${entry.companion_shiny ? 'shiny ' : ''}${companion} (Lv.${companionLevel})`
+            : `${entry.enemy_shiny ? 'shiny ' : ''}${enemy} (Lv.${enemyLevel})`)).replace(/^shiny /, 'Shiny ');
+        const rewards = [[entry.xp_gained, ' XP'], [entry.trainer_xp_gained, ' Trainer XP'], [entry.cash_gained, '¥']]
+            .map(([rawValue, unit]) => [positiveNumber(rawValue), unit]);
+        const earned = rewards.filter(([value]) => value).map(([value, unit]) => `+${value.toLocaleString()}${unit}`).join(', ');
+        const detail = earned || 'No rewards';
 
-        const main = makeElement('div', 'history-item-main');
-        const left = makeElement('div', 'history-item-left');
-        if (outcomeMeta) {
-            left.appendChild(makeElement(
-                'span',
-                `outcome-badge ${outcomeMeta[0]}`,
-                outcomeMeta[1]
-            ));
-        }
+        const item = makeElement('tr', 'history-item px-row' + (outcome ? ` outcome-${outcome}` : ''));
+        item.dataset.help = [sentence, detail].map(text => text.replaceAll('|', '/')).join('|');
+        const cell = (className, text) => item.appendChild(makeElement('td', className, text));
 
-        const details = makeElement('span', 'history-item-details');
-        appendText(details, 'Your ');
-        details.appendChild(makeElement(
-            'strong', '',
-            (entry.companion_shiny ? '✨ ' : '') + (entry.companion_name || 'Companion')
-        ));
-        appendText(details, ` (Lv.${finiteNumber(entry.companion_level, 5)}) vs wild `);
-        details.appendChild(makeElement(
-            'strong',
-            '',
-            (entry.enemy_shiny ? '✨ ' : '') + (entry.enemy_name || '???')
-        ));
-        appendText(details, ` (Lv.${finiteNumber(entry.enemy_level, 5)})`);
-        left.appendChild(details);
-        main.appendChild(left);
-        main.appendChild(makeElement('span', 'history-item-time', formatTime(entry.timestamp)));
-        item.appendChild(main);
-
-        const rewardValues = [
-            [entry.xp_gained, 'reward-xp', ' XP'],
-            [entry.trainer_xp_gained, 'reward-txp', ' Trainer XP'],
-            [entry.cash_gained, 'reward-cash', '¥'],
-        ];
-        const rewards = makeElement('div', 'history-item-rewards');
-        rewardValues.forEach(([rawValue, rewardClass, suffix]) => {
-            const value = positiveNumber(rawValue);
-            if (!value) return;
-            if (rewards.childNodes.length) appendText(rewards, ' ');
-            rewards.appendChild(makeElement(
-                'span',
-                `reward-val ${rewardClass}`,
-                `+${value}${suffix}`
-            ));
+        const badge = makeElement(
+            'span', `outcome-badge ${outcomeMeta ? outcomeMeta[0] : ''} px-name`, outcomeMeta ? outcomeMeta[1] : '–'
+        );
+        badge.tabIndex = -1;
+        badge.role = 'group';
+        badge.ariaLabel = `${sentence} ${detail}. ${formatTime(entry.timestamp)}`;
+        cell('').appendChild(badge);
+        nameCell(cell('name'), companion, entry.companion_shiny);
+        cell('number level', companionLevel);
+        nameCell(cell('name'), enemy, entry.enemy_shiny);
+        cell('number level', enemyLevel);
+        rewards.forEach(([value, unit], i) => {
+            const amount = `+${value.toLocaleString()}${unit === '¥' ? unit : ''}`;
+            cell(`number${i === 1 ? ' trainer-xp' : ''}${value ? '' : ' none'}`, value ? amount : '–');
         });
-        if (rewards.childNodes.length) item.appendChild(rewards);
+        cell('number when', formatTime(entry.timestamp));
 
         listEl.appendChild(item);
     });
@@ -247,38 +149,33 @@ function renderHistory(historyList) {
 
 function clearHistory() {
     if (!mobileBridge || typeof mobileBridge.clearMobileHistory !== 'function') return;
-    showConfirm("Are you sure you want to clear your mobile battle history?", function() {
-        mobileBridge.clearMobileHistory(function(success) {
-            if (success) {
-                loadHistory();
-            } else {
-                showAlert("Failed to clear mobile history.");
-            }
-        });
+    Menu.confirm({
+        title: 'Clear battle history?',
+        text: 'This empties the list. You keep every reward and every Pokémon.',
+        note: 'You won’t be able to undo a battle that is in this list.',
+        action: 'Clear History',
+        onConfirm() {
+            mobileBridge.clearMobileHistory(function(success) {
+                if (success) {
+                    loadHistory();
+                } else {
+                    Menu.alert('History not cleared', 'Nothing was removed. If mobile rewards are paused, sync first and try again.');
+                }
+            });
+        },
     });
 }
 
+const TIME_UNITS = [
+    ['year', 365 * 864e5], ['month', 30 * 864e5], ['week', 7 * 864e5], ['day', 864e5], ['hour', 36e5], ['min', 6e4],
+];
+
+// "12 hours ago". Nobody needs the exact time of a battle.
 function formatTime(timestamp) {
-    if (!timestamp) return '';
-    try {
-        // Timestamps arrive as epoch-ms numbers (or numeric strings after a
-        // JSON round-trip); coerce and guard so an invalid value renders as
-        // blank instead of "Invalid Date" — matches formatTime in mobile.js.
-        const ts = Number(timestamp);
-        if (isNaN(ts) || ts <= 0) return '';
-        const date = new Date(ts);
-        const now = new Date();
-        
-        const diffMs = now - date;
-        const diffMins = Math.floor(diffMs / (1000 * 60));
-        const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-        
-        if (diffMins < 1) return 'Just now';
-        if (diffMins < 60) return `${diffMins}m ago`;
-        if (diffHours < 24) return `${diffHours}h ago`;
-        
-        return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch (e) {
-        return '';
-    }
+    if (!(Number(timestamp) > 0)) return '';
+    const age = Date.now() - Number(timestamp);
+    const unit = TIME_UNITS.find(([, size]) => age >= size);
+    if (!unit) return 'Just now';
+    const n = Math.floor(age / unit[1]);
+    return `${n} ${unit[0]}${n === 1 || unit[0] === 'min' ? '' : 's'} ago`;
 }

@@ -107,7 +107,9 @@ throwaway ones. Read [`docs/design-system.md`](docs/design-system.md) before you
 markup or styles, and open `docs/design-system/index.html` to see every part.
 
 - Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
-  its `px-*` parts and color variables. A page's own stylesheet does layout only.
+  its `px-*` parts and color variables. A page's own stylesheet does layout only. Screens
+  in the web shell can also link `ankimon_items_web/pixel-shell.css` for the sidebar, title
+  row and dialogue box.
 - Rows have no boxes or dividing lines. The gold pixel cursor marks the current row, and
   the dialogue box explains it.
 - Corners are stepped, never rounded (`border-radius: 0`). Lines are 2px and drawn inside.
