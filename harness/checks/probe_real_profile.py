@@ -8,6 +8,7 @@ Starts on a new trainer's save and drives the real page with real key presses:
 * both changes are still there after the page is loaded again;
 * a catch, XP, cash and a badge reach the open page, even during a rename;
 * Export card copies and saves a picture and awards its badge once;
+* long names never push a panel or a name past its edge, at five window widths;
 * Manage opens Team, and the arrow keys reach every part at three window sizes;
 * the desktop menu opens the trainer card, the sprite chooser and the badges.
 
@@ -326,6 +327,53 @@ def _check_arrow_keys(profile, window):
     window.resize(*next(iter(SIZES)))
 
 
+def _check_long_names(profile, window):
+    """Panels keep to the page and cut nothing off. Too wide for one page means tabs."""
+    names = (
+        "Typhlosion",
+        "Feraligatr",
+        "Corviknight",
+        "Centiskorch",
+        "Crabominable",
+        "Barraskewda",
+    )
+    mons = [
+        {"id": f"long-{n}", "n": name, "l": 100, "s": n % 2, "sprite": ""}
+        for n, name in enumerate(names)
+    ]
+    outside = """
+        (() => {
+            const past = (inner, outer) => inner.getBoundingClientRect().right
+                > outer.getBoundingClientRect().right + 0.5;
+            const shown = selector => Array.from(document.querySelectorAll(selector))
+                .filter(element => element.getClientRects().length);
+            const found = [];
+            const tabs = shown('.px-tab');
+            for (const tab of tabs.length ? tabs : [null]) {
+                tab?.click();
+                for (const panel of shown('.page .px-panel')) {
+                    if (past(panel, document.querySelector('.page'))) found.push(panel.id);
+                    for (const label of panel.querySelectorAll('.label')) {
+                        if (label.getClientRects().length && past(label, panel)) found.push(label.textContent);
+                    }
+                }
+            }
+            tabs[0]?.click();
+            return found;
+        })()
+    """
+    profile.js("trainer.getProfile().then(data => { window.saved = data; }); 0")
+    profile.wait("Boolean(window.saved)", "the page could not ask for its data")
+    for width, height in ((1180, 720), (1120, 720), (840, 590), (536, 640), (420, 640)):
+        window.resize(width, height)
+        profile.wait(f"innerWidth === {width}", f"the page is not {width} px wide")
+        data = json.dumps(mons)
+        profile.js(f"liveRefreshProfile({{...saved, team: {data}, recent: {data}}}); 0")
+        assert profile.js(outside) == [], f"past its edge at {width} px"
+    profile.js("initializeProfile(saved); 0")
+    window.resize(*next(iter(SIZES)))
+
+
 def main() -> int:
     session = start_real_session(first_run=True, webengine=True, require_webengine=True)
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_TEAM
@@ -349,6 +397,7 @@ def main() -> int:
 
     _check_live_updates(profile, session)
     _check_export(profile, session)
+    _check_long_names(profile, window)
     _check_arrow_keys(profile, window)
     if len(sys.argv) > 1:
         profile.wait("innerWidth === 1180", "the window did not return to its size")

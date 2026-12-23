@@ -352,7 +352,8 @@
             $(NARROW.matches ? '.trainer-actions' : '.export').append($('#export-card'));
         }
         modes.remove('tabbed');
-        const fits = scroller.scrollHeight <= scroller.clientHeight && scroller.scrollWidth <= scroller.clientWidth;
+        const fits = scroller.scrollHeight <= scroller.clientHeight
+            && [scroller, $('.pokemon')].every(box => box.scrollWidth <= box.clientWidth);
         modes.toggle('tabbed', NARROW.matches || !fits);
         scroller.scrollTop = scrollTop;
         hintMore();

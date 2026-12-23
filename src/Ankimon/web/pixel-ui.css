@@ -271,7 +271,7 @@
 }
 .px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
-.px-menu [aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
+.px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
 .px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pixel-ui select:not(.px-stepper select) {
     --chevron: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);

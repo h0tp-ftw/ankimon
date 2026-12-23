@@ -51,8 +51,7 @@ works this way.
 ## Rules
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
-   lines. Group them with space and a small heading. Two similar lists side by
-   side may have one 2px line between them, like Team and Recent catches.
+   lines. Group them with space and a small heading.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected.
    A row with the cursor and a blue value looks like a setting, so don't use one

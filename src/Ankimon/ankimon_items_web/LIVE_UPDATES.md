@@ -169,13 +169,13 @@ navigate to see them, which reloads that screen.
 
 ## Animating "new" items in a live list
 
-See `renderRecent` in `ankimon_profile_web/profile.js`:
+See `renderRecent` and `renderList` in `ankimon_profile_web/profile.js`:
 
-- Each item has a stable key (`id:` + `individual_id`, falling back to a
-  content key). A `shownRecentKeys` set tracks what's currently on screen.
-- On refresh, only keys **not** previously shown get the entrance class
-  (`.just-caught` → CSS `recent-pop` / `recent-ring` / `recent-tag`).
-- The initial render passes `animateNew=false` so re-opening the screen doesn't
-  spuriously animate.
-- `renderRecent` returns early when the ordered key list is unchanged, so the
-  badge animation runs uninterrupted across stat-only refreshes.
+- `state.recent` holds the ids that are on screen. In a live update, a Pokémon
+  whose id is not in it gets the class `just-caught`, and the dialogue box names it.
+- `initializeProfile` renders without `live`, so opening the screen again animates
+  nothing.
+- `renderList` compares the items with the last ones and leaves the list alone if
+  nothing changed. The animation then runs on through stat-only updates.
+- The class is removed when the animation ends, so that it doesn't play again each
+  time the tab opens.

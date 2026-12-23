@@ -77,9 +77,10 @@
         const dropdown = select;
         const {option} = choice;
         close(true);
-        // The page can have replaced the dropdown while its menu was open.
-        if (option.selected || !dropdown.isConnected) return;
-        option.selected = true;
+        // The page can have replaced the dropdown or its options while the menu was open.
+        const current = dropdown.contains(option) ? option : Array.from(dropdown.options).find(other => other.value === option.value);
+        if (!dropdown.isConnected || !current || current.selected || current.matches(':disabled')) return;
+        current.selected = true;
         for (const type of ['input', 'change']) dropdown.dispatchEvent(new Event(type, {bubbles: true}));
     }
 

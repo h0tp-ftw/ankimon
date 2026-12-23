@@ -288,6 +288,7 @@ body {
 .tabbed #badges-title { display: none; }  /* The tab already says it. */
 .tabbed #badges-title + span { font-size: 0.94rem; }
 @media (max-width: 1050px) {
+    .pokemon { grid-template-columns: minmax(0, 1fr); }
     .badges { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
 @media (max-width: 950px) {
@@ -327,10 +328,10 @@ body {
     .sprite-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .sprite-filters input { grid-column: 1 / -1; }
 }
+@media (max-width: 560px) { .mons { grid-template-columns: repeat(2, minmax(min-content, 1fr)); } }
 @media (max-width: 535px) {
     :root { --gutter: 14px; }
     .tabs { gap: 20px; }
-    .mons { grid-template-columns: repeat(2, minmax(min-content, 1fr)); }
     .friends .mon { flex-direction: column; justify-content: end; gap: 0; text-align: center; }
     #profile-help { gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
     #profile-help img { width: 29px; height: 29px; }
