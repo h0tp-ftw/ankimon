@@ -43,6 +43,8 @@
     --badge: #f0bd5b;         /* A cost to know before changing something */
     --reward: #ffe066;        /* Something good is waiting */
     --danger: #ff8e8e;
+    --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
+    --shiny-glint: #ffffff;
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
@@ -96,6 +98,8 @@
     --reward: #9a6b00;
     --reward-bright: #d99400;
     --danger: #b91c28;
+    --shiny: #835200;
+    --shiny-glint: #3d2600;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
     --line-hover: #4f6b8a;
@@ -492,6 +496,20 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-table td { padding: 9px 10px; }
 .px-table tbody tr:nth-child(even) { background: var(--band, #131a23); }
 .px-table .number { text-align: right; }
+
+/* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
+   now and then. Say "Shiny" for screen readers too. */
+.px-shiny {
+    background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%, var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    font-weight: 700;
+    color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .px-shiny { animation: shiny-glint 5s steps(60) infinite; }
+}
+@keyframes shiny-glint { 0%, 55% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 
 /* The pixel cursor. It hangs in the gutter so that names line up with titles. In a
    row only `current` shows it, or the focus would leave a second one behind. */
