@@ -170,6 +170,12 @@ has played and when. It stays on that computer. Two of them: [Electrode on a
 fuse](screenshots/update-manager/electrode.png) and [settling a merge
 conflict](screenshots/update-manager/merge-conflict.png).
 
+The place stays at the end. After the big moment the light and the movement go down
+together, and what is left is a calm, still picture behind the page, like [the barn
+asleep](screenshots/update-manager/barn-asleep.png). It never drops to an empty page, no
+timer runs any more, and in light mode it is a light picture. While it installs, one
+thing at a time is what you look at.
+
 To add one, put `<section>-<name>.js` and `.css` in
 `ankimon_manager_web/update_manager/animations/` and its name and sections in
 `_ANIMATIONS`, with the one that it is made for first. The script sets
