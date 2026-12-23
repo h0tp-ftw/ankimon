@@ -1345,6 +1345,23 @@ def _count_move_use(move_uses, companion, battle_info):
     return True
 
 
+def _count_hp_lost(move_uses, companion, battle_info, lost):
+    """Add a turn's lost HP; count one use when it reaches what evolution needs.
+
+    Returns the HP lost so far, to pass back on the battle's next turn.
+    """
+    from .condition_evolutions import add_hp_lost, hp_loss_needed
+
+    needed = hp_loss_needed(companion.id)
+    if not needed:
+        return 0
+    total = add_hp_lost(lost, companion.hp, battle_info)
+    if lost < needed <= total:
+        entry = move_uses.setdefault(companion.individual_id, [companion.id, 0])
+        entry[1] += 1
+    return total
+
+
 def _commit_move_uses(db, move_uses, after_commit):
     """Add counted uses inside the caller's transaction; refresh after commit."""
     from functools import partial
@@ -1592,6 +1609,7 @@ def _run_mobile_battles_impl(
         reviews_list = []
         turns_log = []
         move_uses = {}
+        hp_lost = 0
         accumulated_evs = {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
 
         # Read multiplier/boosts settings
@@ -1629,6 +1647,9 @@ def _run_mobile_battles_impl(
                 )
             )
             _count_move_use(move_uses, main_pokemon_clone, battle_info)
+            hp_lost = _count_hp_lost(
+                move_uses, main_pokemon_clone, battle_info, hp_lost
+            )
 
             comp_hp_val = getattr(main_pokemon_clone, "hp", 0)
             enemy_hp_val = getattr(current_enemy_pokemon, "hp", 0)
@@ -1911,6 +1932,7 @@ def _run_mobile_battles_impl(
         current_battle_cash = 0
 
     move_uses = {}
+    hp_lost = 0
     encounters_fought = 0
     reviews_spent_for_resolved = 0
     resolved_encounters = 0
@@ -2029,6 +2051,7 @@ def _run_mobile_battles_impl(
                     )
                     mutator_full_reset = 1
                     engine_state = None
+                    hp_lost = 0
 
                 engine_state, mutator_full_reset, battle_info, _, _ = _simulate_turn(
                     main_pokemon_clone,
@@ -2042,6 +2065,9 @@ def _run_mobile_battles_impl(
                 current_turn_reviews = []
                 if commit:
                     _count_move_use(move_uses, main_pokemon_clone, battle_info)
+                    hp_lost = _count_hp_lost(
+                        move_uses, main_pokemon_clone, battle_info, hp_lost
+                    )
 
                 enemy_hp = getattr(current_enemy_pokemon, "hp", 100)
                 companion_hp = getattr(main_pokemon_clone, "hp", 100)

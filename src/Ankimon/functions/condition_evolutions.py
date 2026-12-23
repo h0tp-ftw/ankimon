@@ -178,6 +178,18 @@ def hp_loss_needed(species_id) -> int:
     return 0
 
 
+def add_hp_lost(lost, hp_left, battle_info) -> int:
+    """The HP lost in this battle after one more turn; a faint starts over."""
+    if hp_left <= 0:
+        return 0
+    # Pain Split heals with negative damage, which gives none back.
+    return lost + sum(
+        int(inst[2])
+        for inst in battle_info.get("instructions") or ()
+        if inst[0:2] == ["damage", "user"] and inst[2] > 0
+    )
+
+
 def record_hp_lost(pokemon, lost) -> bool:
     """Save that ``pokemon`` survived losing ``lost`` HP this battle, if enough.
 

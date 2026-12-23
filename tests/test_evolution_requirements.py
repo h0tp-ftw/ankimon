@@ -297,3 +297,16 @@ def test_bundled_evolution_items_have_a_picture_and_a_price():
     for item in utils._BUNDLED_EVOLUTION_ITEMS:
         assert (SRC / "addon_sprites" / "items" / f"{item}.png").is_file(), item
         assert costs[item] > 0, item
+
+
+def test_items_for_equivalent_evolutions_cost_the_same():
+    with open(SRC / "data_files" / "items.csv", encoding="utf-8") as file:
+        costs = {row["identifier"]: int(row["cost"]) for row in csv.DictReader(file)}
+    sweets = [f"{n}-sweet" for n in "strawberry love berry clover flower star ribbon".split()]
+    for price, items in (
+        (3000, ("auspicious-armor", "malicious-armor", "metal-alloy", "fire-stone")),
+        (3000, ("peat-block", "black-augurite")),
+        (2200, ("sweet-apple", "tart-apple", "syrupy-apple")),
+        (2000, ("cracked-pot", "unremarkable-teacup", "sachet", "whipped-dream", *sweets)),
+    ):
+        assert {item: costs[item] for item in items} == dict.fromkeys(items, price)

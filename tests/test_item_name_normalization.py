@@ -259,27 +259,20 @@ def test_items_cost_index_for_refuses_a_path_that_is_not_the_bundled_file(tmp_pa
     assert items_cost_index_for(str(csv_file_items_cost)) is not None
 
 
-def test_capitalized_sprite_names_now_resolve_and_leave_the_mart():
-    """The one player-visible change in this branch, pinned.
+def test_capitalized_sprite_names_have_a_price_in_the_mart():
+    """The Mart sells the two items whose sprite filenames are capitalized.
 
     ``Black-Augurite.png`` and ``Peat-Block.png`` are the only sprite filenames
-    that are BOTH capitalized and a real items.csv row. Before the fold they
-    raw-missed, so ``get_item_price`` returned None; ``daily_item_list`` filters
-    on ``price == 0``, ``None == 0`` is False, and both shipped into the daily
-    Mart with a null price. Folded, they resolve to their real cost of 0 and the
-    existing filter drops them — the Mart goes from 188 entries to 186.
-
-    That is the correct outcome (a null-priced Mart entry was never buyable in
-    any meaningful sense, and both are still granted by ``random_item()``), but
-    it IS a behaviour change, so it gets a test rather than a surprise.
+    that are BOTH capitalized and a real items.csv row. The Mart lists items by
+    filename, so without the fold their price is None and they cannot be sold.
     """
     import Ankimon.utils as utils
 
-    assert utils.get_item_price("Black-Augurite") == 0
-    assert utils.get_item_price("Peat-Block") == 0
+    assert utils.get_item_price("Black-Augurite") == 3000
+    assert utils.get_item_price("Peat-Block") == 3000
     assert utils.get_item_id("Black-Augurite") == 10001
     assert utils.get_item_id("Peat-Block") == 10002
     # The lowercase identifiers always resolved; the capitalization was the only
     # thing standing between the sprite name and the row.
-    assert utils.get_item_price("black-augurite") == 0
-    assert utils.get_item_price("peat-block") == 0
+    assert utils.get_item_price("black-augurite") == 3000
+    assert utils.get_item_price("peat-block") == 3000

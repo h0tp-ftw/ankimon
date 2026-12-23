@@ -1088,6 +1088,62 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     assert len(db.get_mobile_history()) == history
 
 
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize(
+    ("damage", "faint_on", "win_on", "counts"),
+    [
+        ([30, 19], None, None, True),
+        ([30, 18], None, None, False),
+        ([30, -10, 19], None, None, True),  # Pain Split's healing gives none back
+        ([30, 30], 2, None, False),
+        ([30, 30], None, 1, False),  # two battles
+    ],
+    ids=["enough", "too-little", "healed", "fainted", "two-battles"],
+)
+def test_mobile_counts_the_hp_a_galarian_yamask_loses(
+    friendship_companion, monkeypatch, bulk, damage, faint_on, win_on, counts,
+):
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    yamask = state.create(individual_id="YAMASK", active=True)
+    yamask.id, yamask.name = 10179, "yamaskgalar"
+    db.save_main_pokemon(yamask.to_dict())
+    db.save_team([{"individual_id": "YAMASK"}])
+    _queue(db, len(damage))
+    _encounter(monkeypatch, state, yamask)
+    turns = iter(damage)
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
+                 track_move=None):
+        turn = (engine_state or 0) + 1
+        if turn == faint_on:
+            companion.hp = 0
+        if turn == win_on:
+            enemy.hp = 0
+        info = {"instructions": [["damage", "user", next(turns)], ["damage", "opponent", 99]]}
+        return info, turn, 0, 1, 0, []
+
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+    monkeypatch.setattr(state.sync, "_mobile_turn_moves", lambda *args: ("tackle", "tackle"))
+    settings = _Settings({"battle.cards_per_round": 1})
+
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, yamask, day_cutoff=1)
+        assert result.get("success"), result
+    else:
+        while db.get_pending_mobile_count():
+            pending = _preview(state, "YAMASK", yamask, settings)
+            result = state.sync.commit_replay_outcome(
+                "defeat", pending, db, settings, None, yamask
+            )
+            assert result.get("success"), result
+    assert (db.get_pokemon("YAMASK").get("evo_condition") or 0) == int(counts)
+
+
 @pytest.mark.parametrize("ending", ["catch", "lost"])
 def test_a_caught_or_lost_replay_still_counts_its_uses(
     friendship_companion, monkeypatch, ending,

@@ -52,6 +52,7 @@ from .functions.hp_recovery import (
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
+    add_hp_lost,
     flush_unsaved_move_uses,
     move_use_evolution_due,
     record_hp_lost,
@@ -643,15 +644,9 @@ def on_review_card(*args):
             # switch or a faint starts over.
             if fresh_start or s.hp_lost_by != main_pokemon.individual_id:
                 s.hp_lost, s.hp_lost_by = 0, main_pokemon.individual_id
-            if s.new_state.user.active.hp > 0:
-                # Pain Split heals with negative damage, which gives none back.
-                s.hp_lost += sum(
-                    int(inst[2])
-                    for inst in instructions
-                    if inst[0:2] == ["damage", "user"] and inst[2] > 0
-                )
-            else:
-                s.hp_lost = 0
+            s.hp_lost = add_hp_lost(
+                s.hp_lost, s.new_state.user.active.hp, battle_info
+            )
             if (
                 record_move_use(main_pokemon, battle_info)
                 or record_hp_lost(main_pokemon, s.hp_lost)
