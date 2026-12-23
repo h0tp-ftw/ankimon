@@ -62,10 +62,12 @@ def main():
         assert wishlist.notify_shop_wishlist() == []
     assert db.get_user_data(checked) is None
 
-    # The sprites arrive, as a download leaves them.
+    # The sprites arrive, as a download leaves them: the pictures, and the
+    # completion flag the daily check waits for.
     utils.items_path.mkdir(parents=True, exist_ok=True)
     for name in ("potion.png", "super-potion.png"):
         (utils.items_path / name).touch()
+    (utils.items_path.parent / "download_complete.flag").touch()
     assert wishlist.item_sprites_installed() is True
 
     # The pool holds the review rewards, the shop's stock and its TMs.

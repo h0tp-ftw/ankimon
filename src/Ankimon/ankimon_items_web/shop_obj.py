@@ -3821,12 +3821,17 @@ class AnkimonItemsWeb(QDialog):
 
             entry["type"] = "wishlist"
             # Only the wished items travel with the settings. The picker asks
-            # the bridge for the bag and for search results.
-            entry["items"] = (
-                [describe(item) for item in value if isinstance(item, str)]
-                if isinstance(value, list)
+            # the bridge for the bag and for search results. Value and tiles
+            # are built from the same validated identifiers, so a corrupt
+            # saved value (say a bare string) reads as an empty wishlist
+            # instead of stranding the renderer on a non-list.
+            identifiers = (
+                [item for item in value if isinstance(item, str) and item]
+                if isinstance(value, (list, tuple))
                 else []
             )
+            entry["value"] = identifiers
+            entry["items"] = [describe(item) for item in identifiers]
             return entry
 
         if key == "leaderboard.api_key":
@@ -3961,9 +3966,20 @@ class AnkimonItemsWeb(QDialog):
                 # Persist the live settings object, not the original payload dict.
                 # The live object may have been updated by auto-sync logic in
                 # Settings.set() for dependent HUD toggles.
-                settings_obj.save_config(settings_obj.config, explicit_overrides)
+                persisted = settings_obj.save_config(
+                    settings_obj.config, explicit_overrides
+                )
                 # Reload the final config state from the live object
                 final_config = dict(settings_obj.config)
+                if not persisted:
+                    # The edit lives in memory only. Report it, so the page
+                    # keeps it dirty for a retry instead of declaring it saved.
+                    return {
+                        "ok": False,
+                        "message": (
+                            "Save failed: the settings did not reach the disk."
+                        ),
+                    }
             else:
                 final_config = original_config
         except Exception as e:

@@ -177,11 +177,12 @@ class HeadlessPresenter:
 
     def show_wishlist_popup(
         self, message: str, *, detail: str = "", items=(), shop_button: bool = False
-    ) -> None:
+    ) -> bool:
         """A would-be Item Wishlist pop-up. Recorded, not shown.
 
         ``items`` are the item identifiers it shows. ``shop_button`` asks for
-        a button that opens the Item Shop.
+        a button that opens the Item Shop. Returns True: the record is the
+        delivery, so the caller may count the notice as out.
         """
         # Lazy: the wishlist module reads `services`, which is still being
         # built the first time this module is imported.
@@ -196,6 +197,7 @@ class HeadlessPresenter:
             items=list(items),
             shop_button=shop_button,
         )
+        return True
 
     def warn(self, message: str) -> None:
         """A would-be warning popup."""

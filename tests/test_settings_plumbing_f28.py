@@ -319,6 +319,30 @@ def test_save_config_preserves_dict_identity(isolated_env):
     assert settings.config["battle.auto_catch_legendary"] is False
 
 
+def test_a_save_that_reaches_no_store_says_so(isolated_env):
+    """A failing database write with no legacy config.obf to fall back on
+    persists nothing: save_config and set report it, so a caller (the web
+    settings save) can keep the edit up for a retry instead of acking only an
+    in-memory change."""
+    env = isolated_env
+    settings, db = _settings_with_real_db(env)
+
+    def refusing(rows):
+        raise RuntimeError("the database is busy")
+
+    db.save_all_config = refusing
+    db.set_config_value = refusing
+    assert (
+        settings.save_config({**settings.config, "trainer.name": "Misty"}) is False
+    ), "a save that reached no store reported success"
+    assert settings.set("trainer.name", "Brock") is False
+
+    # A working store persists again, and says so.
+    del db.save_all_config
+    del db.set_config_value
+    assert settings.set("trainer.name", "Ash") is True
+
+
 def test_new_keys_roundtrip_through_db(isolated_env):
     env = isolated_env
     settings, _ = _settings_with_real_db(env)

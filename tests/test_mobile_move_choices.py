@@ -40,12 +40,16 @@ def mobile(friendship_companion, monkeypatch):
     s.choose = Mock(return_value=["thundershock", "tailwhip", "quickattack", "thunder"])
     monkeypatch.setattr(s.services.ui, "choose_moveset", s.choose)
     s.idle = []
+
+    def record_idle(callback, *a, **kw):
+        # A profile open also schedules the Item Wishlist's once-a-day shop
+        # check; those callbacks are not the mobile moves' business.
+        if getattr(callback, "__module__", "").endswith("item_wishlist"):
+            return
+        s.idle.append(callback)
+
     scheduler = importlib.import_module("Ankimon.background_ops")
-    monkeypatch.setattr(
-        scheduler,
-        "call_when_anki_idle",
-        lambda callback, *a, **kw: s.idle.append(callback),
-    )
+    monkeypatch.setattr(scheduler, "call_when_anki_idle", record_idle)
     return s
 
 

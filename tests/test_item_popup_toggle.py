@@ -79,12 +79,19 @@ def _subrun(body):
 
 
 def _scenario(
-    popup_enabled, reviewer_popups=True, override=True, wishlist=None, forced_item=None
+    popup_enabled,
+    reviewer_popups=True,
+    override=True,
+    wishlist=None,
+    forced_item=None,
+    failing_presenter=False,
 ):
     """Run the item-reward scenario with the popup enabled or disabled.
 
     ``forced_item`` makes the reward that item every time, so a wish can be
     made to come true. ``wishlist`` is the scenario's Item Wishlist.
+    ``failing_presenter`` swaps in a wishlist presenter that raises, to prove
+    the battle loop contains the failure.
     """
     force = (
         "from Ankimon import battle_loop, utils\n"
@@ -94,6 +101,14 @@ def _scenario(
         "utils.random_item = forced_random_item\n"
         "battle_loop.random_item = forced_random_item\n"
         if forced_item
+        else ""
+    )
+    presenter = (
+        "class _RaisingPresenter:\n"
+        "    def show_wishlist_popup(self, *a, **k):\n"
+        "        raise RuntimeError('the wishlist window is gone')\n"
+        "d.services.ui = _RaisingPresenter()\n"
+        if failing_presenter
         else ""
     )
     return _subrun(
@@ -106,6 +121,7 @@ def _scenario(
         + "    'gui.pop_up_dialog_message_wishlist_override': %r,\n" % bool(override)
         + "    'gui.item_wishlist': %r,\n" % (wishlist or [])
         + "})\n"
+        + presenter
         # Driver() runs harness bootstrap(), which is what makes the top-level
         # ``Ankimon`` package importable — so this import must come after it.
         + "from Ankimon import battle_loop\n"
@@ -127,14 +143,21 @@ def _scenario(
         + "battle_loop._state.item_receive_value = 1\n"
         + "events = d.answer('good')\n"
         + "after = d.services.db.get_all_items()\n"
-        + "granted = [i['item_name'] for i in after if i.get('quantity', 0) > before.get(i['item_name'], 0)]\n"
+        # Quantity deltas, not just names: two Potions granted must not read
+        # the same as one.
+        + "deltas = {i['item_name']: i.get('quantity', 0) - before.get(i['item_name'], 0) for i in after}\n"
+        + "granted = [name for name, delta in deltas.items() if delta > 0]\n"
+        + "granted_qty = sum(delta for delta in deltas.values() if delta > 0)\n"
         + "popups = [e for e in events if e.get('dialog') == 'item_wishlist']\n"
         + "errs = [e for e in events if e['type'] == 'error']\n"
+        + "badge6 = any(str(b.get('badge_id')) == '6' for b in d.services.db.get_all_badges())\n"
         + "print(%r + json.dumps({\n" % _MARKER
         + "    'display_item_calls': spy.display_item_calls,\n"
         + "    'display_item_items': spy.display_item_items,\n"
         + "    'granted': granted,\n"
+        + "    'granted_qty': granted_qty,\n"
         + "    'wishlist_popups': popups,\n"
+        + "    'badge_6': badge6,\n"
         + "    'errors': len(errs),\n"
         + "    'first_error': (errs[0].get('exception') if errs else None),\n"
         + "}))"
@@ -153,6 +176,7 @@ def test_item_popup_disabled_still_grants_item():
         "no item was granted with the pop-up disabled — the reward was "
         "silently dropped along with the dialog (granted=%s)" % r["granted"]
     )
+    assert r["granted_qty"] == 1, "exactly one item per trigger, got %s" % r["granted_qty"]
 
 
 def test_item_popup_enabled_shows_the_item_that_was_granted():
@@ -164,6 +188,7 @@ def test_item_popup_enabled_shows_the_item_that_was_granted():
         "(calls=%s) — the default behaviour regressed" % r["display_item_calls"]
     )
     assert len(r["granted"]) == 1, "exactly one reward per trigger, got %s" % r["granted"]
+    assert r["granted_qty"] == 1, "exactly one reward per trigger, got %s" % r["granted_qty"]
     assert r["display_item_items"] == r["granted"], (
         "the pop-up must show the item that was granted, not roll another one"
     )
@@ -174,6 +199,7 @@ def test_muted_reviewer_still_grants_one_item():
     assert r["errors"] == 0, r["first_error"]
     assert r["display_item_calls"] == 0
     assert len(r["granted"]) == 1
+    assert r["granted_qty"] == 1, "exactly one reward per trigger, got %s" % r["granted_qty"]
     assert r["wishlist_popups"] == []
 
 
@@ -185,6 +211,7 @@ def test_wishlisted_item_pops_up_while_the_item_pop_up_is_off():
     assert r["errors"] == 0, "item branch raised: %s" % r["first_error"]
     assert r["display_item_calls"] == 0
     assert r["granted"] == ["potion"]
+    assert r["granted_qty"] == 1, "exactly one reward per trigger, got %s" % r["granted_qty"]
     assert len(r["wishlist_popups"]) == 1, r["wishlist_popups"]
     popup = r["wishlist_popups"][0]
     assert popup["title"] == "Wish comes true!"
@@ -204,6 +231,7 @@ def test_item_not_on_the_wishlist_stays_quiet():
     assert r["errors"] == 0, r["first_error"]
     assert r["display_item_calls"] == 0
     assert r["granted"] == ["potion"]
+    assert r["granted_qty"] == 1
     assert r["wishlist_popups"] == []
 
 
@@ -213,6 +241,7 @@ def test_wishlist_pop_up_needs_its_own_setting():
     )
     assert r["errors"] == 0, r["first_error"]
     assert r["granted"] == ["potion"]
+    assert r["granted_qty"] == 1
     assert r["wishlist_popups"] == []
 
 
@@ -226,6 +255,7 @@ def test_muted_reviewer_silences_the_wishlist_pop_up_too():
     )
     assert r["errors"] == 0, r["first_error"]
     assert r["granted"] == ["potion"]
+    assert r["granted_qty"] == 1
     assert r["wishlist_popups"] == []
 
 
@@ -235,7 +265,26 @@ def test_item_pop_up_on_covers_a_wishlisted_item():
     assert r["errors"] == 0, r["first_error"]
     assert r["display_item_calls"] == 1
     assert r["display_item_items"] == ["potion"]
+    assert r["granted_qty"] == 1
     assert r["wishlist_popups"] == []
+
+
+def test_a_failing_wishlist_popup_keeps_the_rest_of_the_review():
+    """Presentation failure is contained: the reward stays granted exactly
+    once, and the work that follows on the same review — the badge — still
+    happens. Nothing escapes into the reviewer's error handler."""
+    r = _scenario(
+        popup_enabled=False,
+        override=True,
+        wishlist=["potion"],
+        forced_item="potion",
+        failing_presenter=True,
+    )
+    assert r["errors"] == 0, r["first_error"]
+    assert r["display_item_calls"] == 0
+    assert r["granted"] == ["potion"] and r["granted_qty"] == 1
+    assert r["wishlist_popups"] == []  # The presenter raised before recording.
+    assert r["badge_6"] is True, "the badge due on the review was skipped"
 
 
 def test_item_popup_setting_is_registered_everywhere():
@@ -300,4 +349,5 @@ if __name__ == "__main__":
     test_wishlist_pop_up_needs_its_own_setting()
     test_muted_reviewer_silences_the_wishlist_pop_up_too()
     test_item_pop_up_on_covers_a_wishlisted_item()
+    test_a_failing_wishlist_popup_keeps_the_rest_of_the_review()
     print("item popup toggle tests: OK")

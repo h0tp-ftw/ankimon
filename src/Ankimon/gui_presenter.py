@@ -310,11 +310,16 @@ class QtPresenter:
             showInfo(str(message))
 
     def show_wishlist_popup(self, message, *, detail="", items=(), shop_button=False):
-        """Open the Item Wishlist pop-up. It never blocks a review."""
+        """Open the Item Wishlist pop-up. It never blocks a review.
+
+        Returns True once the notice went to a loaded page, so the caller can
+        tell a delivered alert from one still waiting for the window."""
         from .dialog_boxes.item_wishlist.wishlist_popup import show_wishlist_popup
 
-        show_wishlist_popup(
-            message, detail=detail, items=items, shop_button=shop_button
+        return bool(
+            show_wishlist_popup(
+                message, detail=detail, items=items, shop_button=shop_button
+            )
         )
 
     def warn(self, message):

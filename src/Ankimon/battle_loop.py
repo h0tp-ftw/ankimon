@@ -443,11 +443,20 @@ def on_review_card(*args):
                 )
                 and is_wished(item_name)
             ):
-                services.ui.show_wishlist_popup(
-                    received_message(item_name),
-                    detail="It was on your Item Wishlist.",
-                    items=[item_name],
-                )
+                # Presentation only: the reward is already granted, and the
+                # rest of the review (badge, cash) is still due whether the
+                # pop-up succeeds or not. A failure here is logged, not retried.
+                try:
+                    services.ui.show_wishlist_popup(
+                        received_message(item_name),
+                        detail="It was on your Item Wishlist.",
+                        items=[item_name],
+                    )
+                except Exception as exc:
+                    if services.logger is not None:
+                        services.logger.log(
+                            "error", f"Failed to show the wishlist item popup: {exc}"
+                        )
             if not check_for_badge(achievements, 6):
                 receive_badge(6, achievements)
 

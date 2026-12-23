@@ -102,11 +102,16 @@ class WishlistPopup(QDialog):
         self._ready = False  # The page has loaded and can take content.
         self._payload = None
         self._theme = None
+        # Bumped when a profile closes. Page-load and JavaScript callbacks
+        # left over from that profile must not open its alert again.
+        self._session = 0
         self.view.loadFinished.connect(self._on_load_finished)
         # A closed pop-up hands the keyboard back to a review in progress.
         self.finished.connect(self._return_to_reviewer)
         self._subscribe(gui_hooks.theme_did_change, self._on_theme_change, _THEME_HANDLER_RECORD)
-        self._subscribe(gui_hooks.profile_will_close, self.hide, _PROFILE_HANDLER_RECORD)
+        self._subscribe(
+            gui_hooks.profile_will_close, self._on_profile_close, _PROFILE_HANDLER_RECORD
+        )
         self._apply_theme()
         self.view.load(QUrl.fromLocalFile(PAGE.as_posix()))
 
@@ -155,23 +160,44 @@ class WishlistPopup(QDialog):
         super().showEvent(event)
         self._paint_title_bar()
 
+    def _on_profile_close(self):
+        """The profile is closing: hide, and revoke anything still pending.
+
+        A page-load or JavaScript callback that lands after this must not
+        reopen an alert of a profile that is gone.
+        """
+        self.hide()
+        self._payload = None
+        self._session += 1
+
     def show_content(self, payload):
         """Put ``payload`` in the pop-up, then open it once that is painted.
 
-        Until the page has loaded, the content only waits here.
+        Until the page has loaded, the content only waits here, and False
+        comes back: the notice is not out yet, and the caller may ask again.
+        True means the page has the content and will open the window.
         """
+        # The window is reused, so a notice may be the first to see a theme
+        # picked since the last one.
+        self._apply_theme()
         self._payload = payload
         if not self._ready:
-            return
+            return False
+        session = self._session
         script = (
             "window.showWishlistPopup(%s), "
             "Math.ceil(document.getElementById('wishlist-popup').getBoundingClientRect().height)"
         ) % json.dumps({**payload, "theme": self._theme})
         # The page reports the pop-up's height as the script's value, so the
         # window opens at the right size and never shows an empty box first.
-        self.view.page().runJavaScript(script, self._open)
+        self.view.page().runJavaScript(
+            script, lambda height: self._open(height, session)
+        )
+        return True
 
-    def _open(self, height):
+    def _open(self, height, session):
+        if session != self._session:
+            return  # A profile closed since this notice was handed over.
         if isinstance(height, (int, float)):
             self.setFixedHeight(int(height) + 2 * _BODY_PADDING)
         self.show()
@@ -194,23 +220,26 @@ class WishlistPopup(QDialog):
 def show_wishlist_popup(message, *, detail="", items=(), shop_button=False):
     """Open the pop-up with ``message`` about the ``items`` (identifiers).
 
-    ``shop_button`` adds a button that opens the Item Shop.
+    ``shop_button`` adds a button that opens the Item Shop. Returns True once
+    the notice went to the page; False leaves it pending on the window.
     """
     global _popup
     if not is_alive(_popup):
         _popup = WishlistPopup()
     settings = services.settings
-    _popup.show_content(
-        {
-            "title": POPUP_TITLE,
-            "message": message,
-            "detail": detail,
-            "items": [describe(item) for item in items],
-            "shop_button": bool(shop_button),
-            "sprites": (
-                bool(settings.get("gui.show_sprites_across_ankimon", True))
-                if settings is not None
-                else True
-            ),
-        }
+    return bool(
+        _popup.show_content(
+            {
+                "title": POPUP_TITLE,
+                "message": message,
+                "detail": detail,
+                "items": [describe(item) for item in items],
+                "shop_button": bool(shop_button),
+                "sprites": (
+                    bool(settings.get("gui.show_sprites_across_ankimon", True))
+                    if settings is not None
+                    else True
+                ),
+            }
+        )
     )

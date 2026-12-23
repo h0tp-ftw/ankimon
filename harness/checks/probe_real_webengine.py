@@ -199,9 +199,14 @@ def _check_settings_menu(page, settings):
     assert config["audio.volume"] == 0.45, config["audio.volume"]
     assert config["gui.show_mainpkmn_in_reviewer"] == 0
     # A sprite removes itself, and the picker puts it back from a search.
-    wishlist = """
-        Array.from(document.querySelectorAll('.wishlist-item'), tile => tile.title || tile.textContent)
-    """
+    # The queries stay inside the catch wishlist's row: the Item Wishlist row
+    # keeps tiles of the same class, and only this row's own ones count here.
+    row = '.setting-row[data-key="battle.auto_catch_wishlist"] '
+    wishlist = (
+        "Array.from(document.querySelectorAll('"
+        + row
+        + ".wishlist-item'), tile => tile.title || tile.textContent)"
+    )
     assert _run_javascript(page, wishlist) == [
         "Remove Pikachu (#25)",
         "Remove Eevee (#133)",
@@ -209,12 +214,12 @@ def _check_settings_menu(page, settings):
     ]
     _run_javascript(
         page,
-        """
-        document.querySelector('.wishlist-item').click();
-        document.querySelector('.wishlist-add').click();
+        f"""
+        document.querySelector('{row}.wishlist-item').click();
+        document.querySelector('{row}.wishlist-add').click();
         const search = document.querySelector('.wishlist-modal-content input');
         search.value = 'pikachu';
-        search.dispatchEvent(new Event('input', {bubbles: true}));
+        search.dispatchEvent(new Event('input', {{bubbles: true}}));
         """,
     )
     assert _run_javascript(page, wishlist) == ["Remove Eevee (#133)", "Add"]

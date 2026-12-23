@@ -539,10 +539,11 @@ class DownloadDialog(QDialog):
             self.progress_bar.setValue(100)
             QMessageBox.information(self, "Download Complete", message)
             # The shop has stock now. A fresh install skips the Item Wishlist
-            # check until this moment, so run it once the message is gone.
-            from ..functions.item_wishlist import notify_shop_wishlist
+            # check until this moment, so run it once the message is gone —
+            # through the usual schedule, so an undelivered notice asks again.
+            from ..functions.item_wishlist import on_profile_open
 
-            notify_shop_wishlist()
+            on_profile_open()
         else:
             self.start_button.setText("Retry Download")
             self.start_button.setEnabled(True)

@@ -69,6 +69,23 @@ def item_sprites_installed() -> bool:
         return False
 
 
+def sprite_download_complete() -> bool:
+    """True once the sprite download reports itself finished.
+
+    A cancelled or failed extraction can still leave PNGs behind, so pictures
+    in the folder are not proof that the pack is whole: the shop's stock built
+    from a half-installed pack is not the stock the player will keep. The
+    download drops its completion flag when the pack is in place; until then
+    the day's shop check waits.
+    """
+    try:
+        from ..resources import user_path_sprites
+
+        return (Path(user_path_sprites) / "download_complete.flag").is_file()
+    except OSError:
+        return False
+
+
 def item_pool() -> list[str]:
     """Every item a player can wish for: review rewards, the shop's stock and
     its TMs.
@@ -226,8 +243,9 @@ def _log_error(message: str) -> None:
 def notify_shop_wishlist(shop_manager=None) -> list[str]:
     """Pop up when a wished item is in today's shop, once per study day.
 
-    Returns the wished items that were found. The day is marked only after the
-    shop was read, so a check that could not run or that failed is not the
+    Returns the wished items that were found. The day is marked only once the
+    shop was read and the pop-up, if there was one to show, went out — a check
+    that could not run, that failed, or whose notice never opened is not the
     day's check: :func:`_check_shop` asks again.
     """
     db = services.db
@@ -240,25 +258,34 @@ def notify_shop_wishlist(shop_manager=None) -> list[str]:
         if db.get_user_data(_CHECKED_DAY_KEY) == today:
             return []
         shop = shop_manager or _shop_manager()
-        if shop is None or not item_sprites_installed():
+        if (
+            shop is None
+            or not item_sprites_installed()
+            or not sprite_download_complete()
+        ):
             # There is no shop to read yet. On a fresh install the sprites are
-            # not downloaded, and an empty shop must not count as a check.
+            # not downloaded, and a half-installed pack's stock is not the
+            # one the player keeps: neither counts as a check.
             return []
         if reviewer_popups_muted():
             # The player asked not to be interrupted during a review.
             return []
         stock = shop_stock(shop)
         found = [item for item in wished_items() if item in stock]
-        db.set_user_data(_CHECKED_DAY_KEY, today)
+        delivered = True
+        if found:
+            message, detail = shop_message(found)
+            delivered = bool(
+                services.ui.show_wishlist_popup(
+                    message, detail=detail, items=found, shop_button=True
+                )
+            )
+        if delivered:
+            db.set_user_data(_CHECKED_DAY_KEY, today)
     except Exception as exc:
         _log_error(f"Could not check the Item Wishlist against the shop: {exc}")
         return []
     events.emit("wishlist_shop", items=found)
-    if found:
-        message, detail = shop_message(found)
-        services.ui.show_wishlist_popup(
-            message, detail=detail, items=found, shop_button=True
-        )
     return found
 
 

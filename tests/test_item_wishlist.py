@@ -61,6 +61,9 @@ def wishlist(monkeypatch, tmp_path):
     sprites = tmp_path / "sprites" / "items"
     monkeypatch.setattr(resources, "items_path", sprites)
     monkeypatch.setattr(utils, "items_path", sprites)
+    monkeypatch.setattr(resources, "user_path_sprites", tmp_path / "sprites")
+    # A warmed reward cache is an earlier test's leftover: the pool starts cold.
+    monkeypatch.setattr(utils, "_random_item_cache", None)
     services.db = _Database()
     services.settings = _Settings()
     module.sprites = sprites  # A test drops sprite files in here to install them.
@@ -69,10 +72,17 @@ def wishlist(monkeypatch, tmp_path):
     services.reset()
 
 
-def _install(module, *names):
+def _install(module, *names, complete=True):
+    """Lay the sprites down, as a finished download leaves them: the pictures,
+    and the completion flag the daily check waits for. ``complete=False``
+    stands in for a cancelled extraction that left pictures behind."""
     module.sprites.mkdir(parents=True)
     for name in names:
         (module.sprites / f"{name}.png").write_bytes(b"")
+    flag = module.sprites.parent / "download_complete.flag"
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    if complete:
+        flag.write_bytes(b"")
 
 
 def test_pool_holds_rewards_shop_items_and_tms(wishlist):
@@ -90,6 +100,7 @@ def test_pool_keeps_the_default_wish_before_the_sprites_are_downloaded(wishlist)
 
 
 def test_clean_wishlist_keeps_pool_items_and_what_was_saved(wishlist):
+    _install(wishlist, "potion")  # A sprite makes Potion wishable in this run.
     saved = wishlist.clean_wishlist(
         ["potion", "not-an-item", "potion", 7, None, "linking-cord", "gone-item"],
         saved=["gone-item"],
@@ -226,6 +237,62 @@ def test_shop_check_waits_for_the_sprites_and_does_not_count_as_the_days_check(w
         assert wishlist.notify_shop_wishlist(shop) == ["potion"]
         assert _popups(events.drain())
     finally:
+        events.disable()
+
+
+def test_shop_check_waits_for_a_whole_sprite_pack(wishlist, monkeypatch):
+    """A cancelled or failed extraction can leave PNGs behind. Stock read from
+    a half-installed pack is not the stock the player keeps, so the day stays
+    unchecked until the download's completion flag lands."""
+    from Ankimon.events import events
+    from Ankimon.services import services
+
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    _install(wishlist, "potion", complete=False)
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+    events.enable()
+    try:
+        assert wishlist.sprite_download_complete() is False
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
+        assert services.db.user_data == {}
+
+        # The download finishes: the same day's shop is read after all.
+        (wishlist.sprites.parent / "download_complete.flag").write_bytes(b"")
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
+        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+    finally:
+        events.drain()  # Leave nothing for the next test's buffer.
+        events.disable()
+
+
+def test_an_undelivered_notice_is_not_the_days_check(wishlist, monkeypatch):
+    """The day is marked only once the pop-up went out. A presenter that cannot
+    open the window — the page has not loaded — leaves the check retryable
+    instead of spending the day on a notice nobody saw."""
+    from types import SimpleNamespace
+
+    from Ankimon.events import events
+    from Ankimon.services import services
+
+    _install(wishlist, "potion")
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+
+    def pending(message, **_):
+        return False  # The notice waits on the window; it is not out yet.
+
+    services.ui = SimpleNamespace(show_wishlist_popup=pending)
+    events.enable()
+    try:
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
+        assert services.db.user_data == {}
+
+        # The window opens for the retry: the check counts.
+        services.ui = SimpleNamespace(show_wishlist_popup=lambda *a, **k: True)
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == ["potion"]
+        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+    finally:
+        events.drain()  # Leave nothing for the next test's buffer.
         events.disable()
 
 
