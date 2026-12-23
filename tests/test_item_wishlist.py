@@ -1,0 +1,526 @@
+"""The Item Wishlist's own logic, without Anki.
+
+What can be wished for, what the bag offers, how items are named, the shop
+check that runs once a study day, and what an edit made in Settings saves.
+The module is the genuine one; only the database, the settings, the shop and
+the sprite folder are stand-ins.
+"""
+
+import importlib
+import re
+from datetime import timedelta
+
+import pytest
+
+
+class _Database:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+        self.user_data = {}
+
+    def get_all_items(self):
+        return [dict(row) for row in self.rows]
+
+    def get_user_data(self, key, default=None):
+        return self.user_data.get(key, default)
+
+    def set_user_data(self, key, value):
+        self.user_data[key] = value
+
+
+class _Settings:
+    def __init__(self, wishlist=()):
+        self.values = {"gui.item_wishlist": list(wishlist), "misc.language": 9}
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+
+class _Shop:
+    """Today's stock, as ``PokemonShopManager`` reports it."""
+
+    def __init__(self, items=(), tms=()):
+        self.items = [{"name": name} for name in items]
+        self.tms = [{"name": name} for name in tms]
+
+    def get_daily_items(self):
+        return self.items
+
+    def get_daily_tms(self):
+        return self.tms
+
+
+@pytest.fixture
+def wishlist(monkeypatch, tmp_path):
+    """The module over a sprite folder that ``items_path`` points at."""
+    module = importlib.import_module("Ankimon.functions.item_wishlist")
+    utils = importlib.import_module("Ankimon.utils")
+    resources = importlib.import_module("Ankimon.resources")
+    services = importlib.import_module("Ankimon.services").services
+
+    sprites = tmp_path / "sprites" / "items"
+    monkeypatch.setattr(resources, "items_path", sprites)
+    monkeypatch.setattr(utils, "items_path", sprites)
+    services.db = _Database()
+    services.settings = _Settings()
+    module.sprites = sprites  # A test drops sprite files in here to install them.
+    yield module
+    module.on_profile_close()
+    services.reset()
+
+
+def _install(module, *names):
+    module.sprites.mkdir(parents=True)
+    for name in names:
+        (module.sprites / f"{name}.png").write_bytes(b"")
+
+
+def test_pool_holds_rewards_shop_items_and_tms(wishlist):
+    _install(wishlist, "potion", "moon-stone")
+    pool = wishlist.item_pool()
+    assert "potion" in pool
+    assert "moon-stone" in pool
+    assert "linking-cord" in pool  # A bundled sprite: review reward and shop stock.
+    assert "firepunch" in pool  # A TM, named by its move.
+    assert pool == sorted(set(pool))
+
+
+def test_pool_keeps_the_default_wish_before_the_sprites_are_downloaded(wishlist):
+    assert "linking-cord" in wishlist.item_pool()
+
+
+def test_clean_wishlist_keeps_pool_items_and_what_was_saved(wishlist):
+    saved = wishlist.clean_wishlist(
+        ["potion", "not-an-item", "potion", 7, None, "linking-cord", "gone-item"],
+        saved=["gone-item"],
+    )
+    assert saved == ["potion", "linking-cord", "gone-item"]
+
+
+def test_clean_wishlist_saves_nothing_for_a_value_that_is_not_a_list(wishlist):
+    assert wishlist.clean_wishlist("potion", saved="linking-cord") == []
+
+
+def test_bag_items_are_the_owned_items_the_wishlist_takes(wishlist):
+    from Ankimon.services import services
+
+    services.db = _Database(
+        [
+            {"item_name": "linking-cord", "quantity": 2},
+            {"item_name": "Ultra Ball", "quantity": 1},  # Folded to the pool's key.
+            {"item_name": "potion", "quantity": 0},  # Used up, so not in the bag.
+            {"item_name": "not-an-item", "quantity": 5},
+            {"item_name": "linking-cord", "quantity": 1},  # A second row.
+            {"item_name": None, "quantity": 3},
+            {"item_name": "ether", "quantity": "many"},
+        ]
+    )
+    # "not-an-item" is owned but unsaveable: the wishlist pool does not hold it.
+    pool = {"linking-cord", "ultra-ball", "potion", "ether"}
+    assert wishlist.bag_items(pool) == ["linking-cord", "ultra-ball"]
+
+
+def test_bag_items_are_empty_when_the_database_cannot_be_read(wishlist):
+    from Ankimon.services import services
+
+    class _Closed(_Database):
+        def get_all_items(self):
+            raise RuntimeError("database is closed")
+
+    services.db = _Closed()
+    assert wishlist.bag_items({"potion"}) == []
+
+
+def test_an_item_is_named_and_drawn_like_the_items_screen_shows_it(wishlist):
+    entry = wishlist.describe("linking-cord")
+    assert entry["id"] == "linking-cord"
+    assert entry["name"] == "Linking Cord"
+    assert entry["is_tm"] is False
+    assert entry["image_url"].endswith("/linking-cord.png")
+
+
+def test_a_tm_is_named_by_its_move_and_drawn_in_its_type(wishlist):
+    entry = wishlist.describe("firepunch")
+    assert entry["name"] == "Fire Punch"
+    assert entry["is_tm"] is True
+    assert entry["image_url"].endswith("/Bag_TM_fire_SV_Sprite.png")
+
+
+def test_shop_message_names_up_to_two_items_and_counts_the_rest(wishlist):
+    one = wishlist.display_name("potion")
+    two = wishlist.display_name("moon-stone")
+    assert wishlist.shop_message(["potion"])[0] == f"{one} is in today's shop."
+    assert wishlist.shop_message(["potion", "moon-stone"])[0] == f"{one} and {two} are in today's shop."
+    many = wishlist.shop_message(["potion", "moon-stone", "linking-cord", "ether"])
+    assert many[0] == f"{one} and 3 more are in today's shop."
+    assert all("tomorrow" in detail for detail in (many[1],))
+
+
+def test_received_message_names_the_item(wishlist):
+    message = wishlist.received_message("linking-cord")
+    assert re.fullmatch(
+        r"(Congratulations|Your hard work paid off|Keep going), "
+        r"you received a (cool|great) Linking Cord!",
+        message,
+    )
+
+
+def _popups(events):
+    """Every Item Wishlist pop-up the events asked for."""
+    return [e for e in events if e.get("dialog") == "item_wishlist"]
+
+
+def test_shop_check_names_the_wished_items_in_the_shop_once_a_study_day(wishlist, monkeypatch):
+    from Ankimon.events import events
+
+    events.enable()
+    try:
+        _install(wishlist, "potion")
+        today, tomorrow = "2026-06-16", "2026-06-17"
+        monkeypatch.setattr(wishlist, "study_day_key", lambda: today)
+        from Ankimon.services import services
+
+        services.settings.values["gui.item_wishlist"] = ["ether", "potion", "firepunch"]
+        shop = _Shop(items=["potion", "master-ball"], tms=["firepunch", "thunderbolt"])
+
+        # Ether is wished for but not in stock; the Master Ball is in stock but not wished for.
+        assert wishlist.notify_shop_wishlist(shop) == ["potion", "firepunch"]
+        popup = _popups(events.drain())
+        assert len(popup) == 1
+        assert popup[0]["title"] == "Wish comes true!"
+        assert popup[0]["message"] == "Potion and Fire Punch are in today's shop."
+        assert popup[0]["items"] == ["potion", "firepunch"]
+        assert popup[0]["shop_button"] is True
+        assert services.db.user_data == {"wishlist_shop_checked_day": today}
+
+        # The same day stays quiet, even after a restart's worth of forgetting.
+        assert wishlist.notify_shop_wishlist(shop) == []
+        assert _popups(events.drain()) == []
+
+        # The next study day rolls the shop, so it is checked again.
+        monkeypatch.setattr(wishlist, "study_day_key", lambda: tomorrow)
+        assert wishlist.notify_shop_wishlist(shop) == ["potion", "firepunch"]
+        assert len(_popups(events.drain())) == 1
+    finally:
+        events.disable()
+
+
+def test_shop_check_waits_for_the_sprites_and_does_not_count_as_the_days_check(wishlist, monkeypatch):
+    from Ankimon.events import events
+
+    events.enable()
+    try:
+        monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+        from Ankimon.services import services
+
+        services.settings.values["gui.item_wishlist"] = ["potion"]
+        shop = _Shop(items=["potion"])
+
+        # A fresh install has no sprites, so the shop has nothing to read yet.
+        assert wishlist.item_sprites_installed() is False
+        assert wishlist.notify_shop_wishlist(shop) == []
+        assert services.db.user_data == {}
+
+        # The download finishes: the same day's shop is read after all.
+        _install(wishlist, "potion")
+        assert wishlist.notify_shop_wishlist(shop) == ["potion"]
+        assert _popups(events.drain())
+    finally:
+        events.disable()
+
+
+def test_shop_check_is_quiet_while_a_review_has_popups_muted(wishlist, monkeypatch):
+    from Ankimon.events import events
+    import Ankimon.reviewer_notifications as reviewer_notifications
+
+    monkeypatch.setattr(reviewer_notifications, "reviewer_popups_muted", lambda: True)
+    events.enable()
+    try:
+        _install(wishlist, "potion")
+        monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+        from Ankimon.services import services
+
+        services.settings.values["gui.item_wishlist"] = ["potion"]
+
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
+        assert _popups(events.drain()) == []
+        # Not this day's check: the next profile open asks again.
+        assert services.db.user_data == {}
+    finally:
+        events.disable()
+
+
+def test_shop_check_with_nothing_wished_still_counts_as_the_days_check(wishlist, monkeypatch):
+    from Ankimon.events import events
+
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    _install(wishlist, "potion")
+    events.enable()
+    try:
+        assert wishlist.notify_shop_wishlist(_Shop(items=["potion"])) == []
+        assert _popups(events.drain()) == []
+    finally:
+        events.disable()
+    from Ankimon.services import services
+
+    assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+
+
+def test_shop_check_outside_anki_has_no_shop_to_read(wishlist, monkeypatch):
+    monkeypatch.setattr(wishlist, "_shop_manager", lambda: None)
+    assert wishlist.notify_shop_wishlist() == []
+
+
+# --- The schedule -------------------------------------------------------------
+
+
+@pytest.fixture
+def schedule(wishlist, monkeypatch):
+    """Where the schedule would arm a Qt timer, it records its decision."""
+    calls = []
+    monkeypatch.setattr(
+        wishlist, "_arm", lambda delay, retries: calls.append(("arm", delay, retries))
+    )
+    monkeypatch.setattr(
+        wishlist, "_start_rollover_timer", lambda: calls.append(("next day",))
+    )
+    return calls
+
+
+def test_a_check_that_could_not_run_is_tried_again_soon(wishlist, schedule, monkeypatch):
+    monkeypatch.setattr(wishlist, "notify_shop_wishlist", lambda shop_manager=None: [])
+    monkeypatch.setattr(wishlist, "_checked_today", lambda: False)
+
+    wishlist._check_shop(wishlist._RETRIES)
+    assert schedule == [("arm", timedelta(minutes=10), wishlist._RETRIES - 1)]
+
+
+def test_a_finished_check_waits_for_the_next_study_day(wishlist, schedule, monkeypatch):
+    monkeypatch.setattr(wishlist, "notify_shop_wishlist", lambda shop_manager=None: ["potion"])
+    monkeypatch.setattr(wishlist, "_checked_today", lambda: True)
+
+    wishlist._check_shop(wishlist._RETRIES)
+    assert schedule == [("next day",)]
+
+
+def test_asking_again_gives_up_after_an_hour_and_resumes_tomorrow(
+    wishlist, schedule, monkeypatch
+):
+    monkeypatch.setattr(wishlist, "notify_shop_wishlist", lambda shop_manager=None: [])
+    monkeypatch.setattr(wishlist, "_checked_today", lambda: False)
+
+    wishlist._check_shop(1)
+    wishlist._check_shop(0)
+    assert schedule == [("arm", timedelta(minutes=10), 0), ("next day",)]
+
+
+def test_a_muted_review_makes_the_schedule_ask_again_the_same_day(
+    wishlist, schedule, monkeypatch
+):
+    """The real check stays quiet while a review mutes pop-ups. That is what
+    makes the schedule try again, not go without the check for the day."""
+    import Ankimon.reviewer_notifications as reviewer_notifications
+    from Ankimon.events import events
+
+    _install(wishlist, "potion")
+    monkeypatch.setattr(wishlist, "study_day_key", lambda: "2026-06-16")
+    monkeypatch.setattr(wishlist, "_shop_manager", lambda: _Shop(items=["potion"]))
+    from Ankimon.services import services
+
+    services.settings.values["gui.item_wishlist"] = ["potion"]
+    muted = {"now": True}
+    monkeypatch.setattr(reviewer_notifications, "reviewer_popups_muted", lambda: muted["now"])
+    events.enable()
+    try:
+        wishlist._check_shop()
+        assert services.db.user_data == {}
+        assert _popups(events.drain()) == []
+        assert schedule == [("arm", timedelta(minutes=10), wishlist._RETRIES - 1)]
+
+        # Ten minutes later, the review is over.
+        muted["now"] = False
+        schedule.clear()
+        wishlist._check_shop(wishlist._RETRIES - 1)
+        assert services.db.user_data == {"wishlist_shop_checked_day": "2026-06-16"}
+        shown = _popups(events.drain())
+        assert [p["message"] for p in shown] == ["Potion is in today's shop."]
+        assert schedule == [("next day",)]
+    finally:
+        events.disable()
+
+
+def test_the_timer_runs_the_next_check_and_stops_with_the_profile(
+    wishlist, monkeypatch, request
+):
+    """The real timer, where there is Qt to make one. Its timeout is set off by
+    hand, as Qt's event loop would."""
+    QtCore = pytest.importorskip("PyQt6.QtCore")
+    if request.config.pluginmanager.hasplugin("pytest-qt"):
+        request.getfixturevalue("qapp")  # A timer needs a Qt application.
+    from Ankimon.services import services
+
+    ran = []
+    failing = {"now": True}
+
+    def check(shop_manager=None):
+        if failing["now"]:
+            raise RuntimeError("the save is closed")
+        ran.append("check")
+
+    monkeypatch.setattr(wishlist, "notify_shop_wishlist", check)
+    monkeypatch.setattr(wishlist, "_checked_today", lambda: False)
+
+    def fires(timer):
+        timer.stop()  # As Qt does for a single-shot timer before it emits.
+        timer.timeout.emit()
+
+    wishlist._arm(timedelta(hours=1), wishlist._RETRIES)
+    first = getattr(services, wishlist._TIMER_RECORD)
+    assert isinstance(first, QtCore.QTimer) and first.isActive()
+
+    # A failing check is logged, not let into Qt's event loop, and the next one
+    # is still armed: with one try fewer, as the day is not checked yet.
+    fires(first)
+    second = getattr(services, wishlist._TIMER_RECORD)
+    assert isinstance(second, QtCore.QTimer) and second is not first and second.isActive()
+    assert ran == []
+
+    failing["now"] = False
+    fires(second)
+    third = getattr(services, wishlist._TIMER_RECORD)
+    assert ran == ["check"] and third is not second and third.isActive()
+
+    wishlist.on_profile_close()
+    assert getattr(services, wishlist._TIMER_RECORD) is None
+    assert not third.isActive()
+
+
+# --- Settings -----------------------------------------------------------------
+
+_SRC = importlib.import_module("Ankimon.resources").addon_dir
+
+
+def _labels(settings):
+    return [s for s in settings if isinstance(s, str)]
+
+
+def _page(schema, group_label, page_label):
+    for group in schema.GROUPS:
+        if group["label"] != group_label:
+            continue
+        for page in group.get("subgroups", []):
+            if page["label"] == page_label:
+                return _labels(page["settings"])
+    raise AssertionError(f"no page {page_label!r} in {group_label!r}")
+
+
+@pytest.mark.parametrize(
+    "key, name, default",
+    [
+        ("gui.item_wishlist", "Item Wishlist", ["linking-cord"]),
+        (
+            "gui.pop_up_dialog_message_wishlist_override",
+            "Pop-Up on Wishlist Item Receive",
+            True,
+        ),
+    ],
+)
+def test_setting_is_registered_in_every_settings_surface(key, name, default):
+    """Both windows list settings by display name, and existing players get
+    the key from the defaults, so a missing entry ships the setting invisible."""
+    import json
+
+    lang = _SRC / "lang"
+    names = json.loads((lang / "setting_name.json").read_text(encoding="utf-8"))
+    descriptions = json.loads(
+        (lang / "setting_description.json").read_text(encoding="utf-8")
+    )
+    assert names.get(key) == name
+    assert key in descriptions
+
+    config = json.loads((_SRC / "config.json").read_text(encoding="utf-8"))
+    defaults = importlib.import_module("Ankimon.pyobj.settings").DEFAULT_CONFIG
+    assert config[key] == default
+    assert defaults[key] == default
+
+    schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+    web = [
+        label
+        for group in schema.GROUPS
+        for page in [group, *group.get("subgroups", [])]
+        for label in _labels(page.get("settings", []))
+    ]
+    assert name in web, "%r is missing from the Settings screen" % name
+
+    legacy = (_SRC / "pyobj" / "settings_window.py").read_text(encoding="utf-8")
+    assert '"%s"' % name in legacy, "%r is missing from the desktop window" % name
+
+
+def test_item_wishlist_sits_with_the_other_rewards():
+    schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+    page = _page(schema, "Training", "XP and rewards")
+
+    # A reward of its own kind, under its own heading, after XP and Cash.
+    assert page.index("Cash Reward Per Interval") < page.index("Item Wishlist")
+    assert page.index("Cards Per Cash Reward") < page.index("Item Wishlist")
+    assert page[-1] == "Item Wishlist"
+
+
+def test_wishlist_alert_sits_with_the_other_alerts():
+    schema = importlib.import_module("Ankimon.ankimon_items_web.settings_schema")
+    page = _page(schema, "HUD & reviewer", "Messages")
+
+    assert page.index("Pop-Up on Item Receive") + 1 == page.index(
+        "Pop-Up on Wishlist Item Receive"
+    )
+
+
+def test_settings_page_offers_the_bag_and_then_a_search():
+    """The control is the catch wishlist's: what the player owns, then a search."""
+    web = _SRC / "ankimon_items_web"
+    script = (web / "settings.js").read_text(encoding="utf-8")
+    shell = (web / "shop_obj.py").read_text(encoding="utf-8")
+
+    assert "'gui.item_wishlist'" in script
+    for call in ("getWishlistBagItems", "searchWishlistItems"):
+        assert call in script, "the picker does not ask for %s" % call
+        assert "def %s(" % call in shell, "the shell does not answer %s" % call
+    assert "Items in your bag" in script
+    # The wording the player reads and searches with.
+    assert "'gui.item_wishlist': 'Item wishlist'" in script
+    assert "'gui.pop_up_dialog_message_wishlist_override': 'Wishlist item alert'" in script
+
+
+# --- The shop's stock follows the sprites -------------------------------------
+
+
+def test_shop_pool_rebuilds_when_a_download_lands_during_its_first_build(monkeypatch):
+    shop = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+    stock = []
+    builds = []
+
+    def daily_item_list():
+        builds.append(1)
+        if len(builds) == 1:
+            # The first read finds no sprites and opens the download
+            # agreement, which finishes before the read returns.
+            shop.invalidate_daily_items_pool()
+            return []
+        return [{"name": "potion"}]
+
+    monkeypatch.setattr(shop, "daily_item_list", daily_item_list)
+    assert shop.get_daily_items_pool() == [{"name": "potion"}]
+    assert len(builds) == 2
+    # Built once: the next call reads the cache.
+    assert shop.get_daily_items_pool() == [{"name": "potion"}]
+    assert len(builds) == 2
+
+
+def test_clearing_the_item_caches_also_drops_the_shops_stock(monkeypatch):
+    shop = importlib.import_module("Ankimon.pyobj.ankimon_shop")
+    utils = importlib.import_module("Ankimon.utils")
+
+    monkeypatch.setattr(shop, "_DAILY_ITEMS_POOL", [{"name": "potion"}])
+    utils.clear_utils_caches()
+    assert shop._DAILY_ITEMS_POOL is None
+    assert utils._random_item_cache is None

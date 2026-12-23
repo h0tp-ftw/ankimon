@@ -25,6 +25,10 @@ from .functions.encounter_functions import (
     clear_encounter_cache,
     clear_auto_battle_override,
 )
+from .functions.item_wishlist import (
+    on_profile_close as on_wishlist_profile_close,
+    on_profile_open as on_wishlist_profile_open,
+)
 from .utils import clear_utils_caches
 from .pyobj.pokemon_obj import clear_session_statuses
 
@@ -62,6 +66,12 @@ def _on_profile_close():
         clear_utils_caches()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
+    # Separate again: a failed cache clear must not leave the next study day's
+    # shop check armed for a profile that is gone.
+    try:
+        on_wishlist_profile_close()
+    except Exception as e:
+        logger.log("error", f"Error stopping the Item Wishlist watch on profile close: {e}")
     # Separate from the caches: a failed cache clear must not let a status
     # (benched, or the active Pokémon's) cross into the next session.
     try:
@@ -275,6 +285,14 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                 parent=mw, exception=e, message="Error showing tip of the day:"
             )
 
+        # Item Wishlist: once a study day, say when a wished item is in the
+        # shop. It waits for Anki's own dialogs, then keeps watch for the next
+        # day while the profile stays open.
+        try:
+            on_wishlist_profile_open()
+        except Exception as e:
+            logger.log("error", f"Failed to start the Item Wishlist shop watch: {e}")
+
         # Check for Badge 11 candidates on profile open
         # This detects cards that have been unsuspended OR untagged
         # and adds them to the candidates list for later review
@@ -427,4 +445,9 @@ def register_profile_hooks(
         if save_sync:
             save_sync.scan()
         register_media_migration_hooks(settings_obj, logger)
+        # The Item Wishlist's day timer belongs to the purged module. Replace it.
+        try:
+            on_wishlist_profile_open()
+        except Exception as e:
+            logger.log("error", f"Failed to restart the Item Wishlist shop watch: {e}")
     return on_profile_loaded, on_profile_did_open

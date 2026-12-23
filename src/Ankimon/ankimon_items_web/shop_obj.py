@@ -401,6 +401,18 @@ class SettingsBridge(QObject):
         """Return list of [{id, name, sprite_url}] for all caught/collected Pokémon."""
         return self._w.handle_get_caught_pokemon()
 
+    # The Item Wishlist's picker, like the catch wishlist's: what the player
+    # owns, then what they search for.
+    @pyqtSlot(result="QVariant")
+    def getWishlistBagItems(self):
+        """Return [{id, name, image_url}] for the bag's items the wishlist takes."""
+        return self._w.handle_wishlist_bag_items()
+
+    @pyqtSlot(str, result="QVariant")
+    def searchWishlistItems(self, query):
+        """Return up to 20 wishlist items whose name or identifier has `query`."""
+        return self._w.handle_wishlist_item_search(query)
+
 
 class ItemsBridge(QObject):
     """Items-screen actions — only meaningful when Items is loaded."""
@@ -2764,6 +2776,35 @@ class AnkimonItemsWeb(QDialog):
         results.sort(key=lambda r: r["name"].lower())
         return {"results": results}
 
+    def handle_wishlist_bag_items(self):
+        """The bag's items that the Item Wishlist can hold, for its picker."""
+        from ..functions.item_wishlist import bag_items, describe, item_pool
+
+        return {"results": [describe(item) for item in bag_items(item_pool())]}
+
+    def handle_wishlist_item_search(self, query):
+        """Wishlist items whose name or identifier contains `query`, by name.
+
+        Names come from cached tables, so only the 20 shown items look for
+        their picture on disk.
+        """
+        from ..functions.item_wishlist import describe, display_name, item_pool
+
+        query = (query or "").strip().lower()
+        if len(query) < 2:
+            return {"results": []}
+        named = sorted(
+            ((display_name(item), item) for item in item_pool()),
+            key=lambda pair: pair[0].lower(),
+        )
+        return {
+            "results": [
+                describe(item)
+                for name, item in named
+                if query in item or query in name.lower()
+            ][:20]
+        }
+
     def get_inventory_data(self):
         sm = self.shop_manager
         if sm is None:
@@ -3677,6 +3718,19 @@ class AnkimonItemsWeb(QDialog):
             entry["names"] = names_dict
             return entry
 
+        if key == "gui.item_wishlist":
+            from ..functions.item_wishlist import describe
+
+            entry["type"] = "wishlist"
+            # Only the wished items travel with the settings. The picker asks
+            # the bridge for the bag and for search results.
+            entry["items"] = (
+                [describe(item) for item in value if isinstance(item, str)]
+                if isinstance(value, list)
+                else []
+            )
+            return entry
+
         if key == "leaderboard.api_key":
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
@@ -3775,7 +3829,7 @@ class AnkimonItemsWeb(QDialog):
                 expected = (
                     default if isinstance(default, float) else working_config[key]
                 )
-                working_config[key] = self._coerce_incoming(expected, raw_val)
+                working_config[key] = self._coerce_incoming(key, expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 
@@ -3906,11 +3960,16 @@ class AnkimonItemsWeb(QDialog):
         except Exception:
             pass
 
-    def _coerce_incoming(self, existing, incoming):
+    def _coerce_incoming(self, key, existing, incoming):
         """Match the new value's type to the existing config entry so a
         text-input UI doesn't accidentally rewrite an int field as a str.
         Raises ValueError for non-coercible numeric input — caller surfaces
         the failure rather than silently writing garbage to config."""
+        if key == "gui.item_wishlist":
+            # Item identifiers, not numbers.
+            from ..functions.item_wishlist import clean_wishlist
+
+            return clean_wishlist(incoming, existing)
         if isinstance(existing, list):
             if isinstance(incoming, list):
                 # Accept only integer IDs; silently drop anything non-numeric.

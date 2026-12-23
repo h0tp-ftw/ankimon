@@ -303,6 +303,14 @@ class QtPresenter:
         else:
             showInfo(str(message))
 
+    def show_wishlist_popup(self, message, *, detail="", items=(), shop_button=False):
+        """Open the Item Wishlist pop-up. It never blocks a review."""
+        from .dialog_boxes.item_wishlist.wishlist_popup import show_wishlist_popup
+
+        show_wishlist_popup(
+            message, detail=detail, items=items, shop_button=shop_button
+        )
+
     def warn(self, message):
         showWarning(str(message))
 

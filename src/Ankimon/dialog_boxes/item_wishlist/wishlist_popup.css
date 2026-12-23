@@ -1,0 +1,101 @@
+/* Layout of the Item Wishlist pop-up. Colors and the frame, buttons and
+ * sparkle are parts from ../../web/pixel-ui.css. */
+
+html, body { height: 100%; }
+
+body {
+    display: grid;
+    /* One track exactly as wide as the window allows, so the pop-up can
+     * shrink on a narrow screen but never run past the window's edge. */
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    margin: 0;
+    padding: 12px;
+    color: var(--text-main);
+    background: var(--bg-dark);
+}
+
+/* A picture beside the words, and the buttons under both. */
+#wishlist-popup {
+    display: grid;
+    grid-template-areas:
+        "pictures words"
+        "actions actions";
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 22px;
+    width: min(440px, 100%);
+    padding: 10px 18px 18px;
+}
+
+.wishlist-pictures {
+    grid-area: pictures;
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    place-content: center;
+    gap: 4px;
+}
+
+.wishlist-pictures img {
+    width: 76px;
+    height: 76px;
+    object-fit: contain;
+    image-rendering: pixelated;
+}
+
+/* Several wished items share the space of one picture. */
+.wishlist-pictures.many img { width: 36px; height: 36px; }
+
+/* The sentence names every item, so the pop-up still makes sense without them. */
+.ankimon-sprites-hidden .wishlist-pictures { display: none; }
+
+.wishlist-words { grid-area: words; min-width: 0; }
+
+.wishlist-words h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.2rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
+}
+
+.wishlist-words p {
+    margin-top: 5px;
+    font-size: 1rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.wishlist-words #wishlist-detail {
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+
+.wishlist-words #wishlist-detail:empty { display: none; }
+
+.wishlist-actions {
+    grid-area: actions;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+@media (max-width: 420px) {
+    #wishlist-popup {
+        grid-template-areas:
+            "pictures"
+            "words"
+            "actions";
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
+        text-align: center;
+    }
+
+    .wishlist-words h2 { justify-content: center; }
+    .wishlist-actions { width: 100%; }
+
+    .wishlist-actions button { flex: 1; }
+}

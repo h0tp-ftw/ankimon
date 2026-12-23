@@ -1,0 +1,143 @@
+"""The Settings screen's side of the Item Wishlist, in the web shell.
+
+``shop_obj.AnkimonItemsWeb`` serializes the setting for the page, answers the
+picker's bridge calls, and decides what an edit saves. The module is the
+genuine one over the shipped data; only its Qt import surface is stubbed,
+because Anki is absent headlessly (see ``test_web_bag_trade_evolutions``).
+"""
+
+import importlib
+import sys
+import types
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from conftest import isolated_modules
+
+_SRC = Path(__file__).parent.parent / "src"
+_KEY = "gui.item_wishlist"
+
+
+@pytest.fixture(scope="module")
+def shop_obj():
+    """Import the real web-shell host once, headlessly."""
+    for pkg in ("Ankimon", "Ankimon.ankimon_items_web"):
+        mod = sys.modules.get(pkg)
+        if mod is None or not hasattr(mod, "__path__"):
+            mod = types.ModuleType(pkg)
+            mod.__path__ = [str(_SRC / pkg.replace(".", "/"))]
+            mod.__package__ = pkg
+            sys.modules[pkg] = mod
+
+    aqt = types.ModuleType("aqt")
+    aqt.__path__ = []
+    for name in ("QDialog", "QVBoxLayout", "QWebEngineView", "QWebEnginePage"):
+        setattr(aqt, name, type(name, (), {"__init__": lambda self, *a, **k: None}))
+    aqt.mw = MagicMock()
+    aqt.gui_hooks = MagicMock()
+    aqt_qt = types.ModuleType("aqt.qt")
+    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile", "QWebEngineScript"):
+        setattr(aqt_qt, name, MagicMock())
+    aqt_theme = types.ModuleType("aqt.theme")
+    aqt_theme.theme_manager = MagicMock()
+
+    with isolated_modules("PyQt6", "aqt", extra=("Ankimon.ankimon_items_web.shop_obj",)):
+        sys.modules["aqt"] = aqt
+        sys.modules["aqt.qt"] = aqt_qt
+        sys.modules["aqt.theme"] = aqt_theme
+        yield importlib.import_module("Ankimon.ankimon_items_web.shop_obj")
+
+
+def test_a_wish_reaches_the_page_as_a_wishlist_of_named_items(shop_obj):
+    entry = shop_obj.AnkimonItemsWeb._serialize_setting(
+        _KEY, "Item Wishlist", {}, {}, ["linking-cord", "not-an-item"]
+    )
+
+    assert entry["type"] == "wishlist"
+    assert [item["id"] for item in entry["items"]] == ["linking-cord", "not-an-item"]
+    # The page names and draws each one the way the Items screen does.
+    assert entry["items"][0]["name"] == "Linking Cord"
+    assert entry["items"][0]["image_url"].endswith("/linking-cord.png")
+    assert entry["items"][1]["name"] == "Not An Item"
+
+
+def test_an_edit_saves_only_what_the_wishlist_can_hold(shop_obj):
+    coerce = shop_obj.AnkimonItemsWeb._coerce_incoming
+
+    # No sprites are installed here, so the pool holds the bundled items only:
+    # "potion" cannot be wished for yet, "linking-cord" can.
+    assert coerce(None, _KEY, [], ["linking-cord", "potion", 3, "linking-cord", None]) == [
+        "linking-cord"
+    ]
+    # Something saved by an older version is not dropped by an unrelated save.
+    assert coerce(None, _KEY, ["gone-item"], ["gone-item", "linking-cord"]) == [
+        "gone-item",
+        "linking-cord",
+    ]
+    assert coerce(None, _KEY, ["linking-cord"], "potion") == []
+
+
+def test_the_catch_wishlist_still_takes_numbers_only(shop_obj):
+    coerce = shop_obj.AnkimonItemsWeb._coerce_incoming
+
+    assert coerce(None, "battle.auto_catch_wishlist", [25], ["25", "133", "Eevee"]) == [25, 133]
+
+
+def test_the_picker_finds_items_by_name_and_identifier(shop_obj, monkeypatch):
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+    # A small pool keeps the answer readable: the real one holds a thousand items.
+    monkeypatch.setattr(wishlist, "item_pool", lambda: ["potion", "moon-stone", "firepunch"])
+    monkeypatch.setattr(
+        wishlist,
+        "display_name",
+        lambda item: {"potion": "Potion", "moon-stone": "Moon Stone", "firepunch": "Fire Punch"}[item],
+    )
+
+    # Like the Pokémon picker, one letter is too short to search on.
+    assert host.handle_wishlist_item_search("p") == {"results": []}
+    # Two letters search the identifier as well as the name.
+    assert [item["id"] for item in host.handle_wishlist_item_search("po")["results"]] == ["potion"]
+    found = host.handle_wishlist_item_search("stone")["results"]
+    assert [item["id"] for item in found] == ["moon-stone"]
+    assert found[0]["name"] == "Moon Stone"
+    assert found[0]["is_tm"] is False
+    # A TM is found by its move's name, and comes back as a TM.
+    tm = host.handle_wishlist_item_search("fire p")["results"][0]
+    assert (tm["id"], tm["name"], tm["is_tm"]) == ("firepunch", "Fire Punch", True)
+
+
+def test_the_picker_lists_what_is_in_the_bag(shop_obj, monkeypatch, tmp_path):
+    import Ankimon.resources as resources
+    import Ankimon.services as services_module
+
+    host = shop_obj.AnkimonItemsWeb.__new__(shop_obj.AnkimonItemsWeb)
+    wishlist = importlib.import_module("Ankimon.functions.item_wishlist")
+
+    class _DB:
+        @staticmethod
+        def get_all_items():
+            return [
+                {"item_name": "linking-cord", "quantity": 2},
+                {"item_name": "Potion", "quantity": 1},
+                {"item_name": "master-ball", "quantity": 1},
+            ]
+
+    monkeypatch.setattr(resources, "items_path", tmp_path / "no-sprites-yet")
+    monkeypatch.setattr(services_module.services, "db", _DB)
+
+    # No sprites are downloaded, so the pool holds only the bundled items:
+    # the other two rows are owned but cannot be wished for yet.
+    offered = host.handle_wishlist_bag_items()["results"]
+    assert [item["id"] for item in offered] == ["linking-cord"]
+
+
+def test_the_bridge_exposes_exactly_the_two_picker_calls():
+    bridge = (Path(__file__).parent.parent / "src" / "Ankimon" / "ankimon_items_web" / "shop_obj.py").read_text(
+        encoding="utf-8"
+    )
+    settings_bridge = bridge.split("class SettingsBridge(QObject):", 1)[1].split("\nclass ", 1)[0]
+    assert "def getWishlistBagItems(self):" in settings_bridge
+    assert "def searchWishlistItems(self, query):" in settings_bridge

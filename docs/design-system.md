@@ -13,8 +13,9 @@ pages.
   in a browser to try every part and copy its markup.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
   (`settings.html` and `shop.html`), the Ankidex, in
-  `src/Ankimon/ankidex/ankidex.html`, and Backup Manager, in
-  `src/Ankimon/ankimon_manager_web/backup_manager/`.
+  `src/Ankimon/ankidex/ankidex.html`, Backup Manager, in
+  `src/Ankimon/ankimon_manager_web/backup_manager/`, and the Item Wishlist pop-up, in
+  `src/Ankimon/dialog_boxes/item_wishlist/wishlist_popup.html`.
 
 Move another screen to it when you next change how that screen looks. Then add
 the screen to `SCREENS` in `tests/test_design_system.py`.

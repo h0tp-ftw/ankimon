@@ -1,5 +1,6 @@
 import random
 import json
+from functools import lru_cache
 
 from ..services import services
 from ..study_day import study_day_key
@@ -16,14 +17,53 @@ from ..resources import pokemon_tm_learnset_path
 # surface a download dialog from inside a stats notification, and a headless
 # run (the agent harness) aborted outright on the QWidget construction.
 _DAILY_ITEMS_POOL = None
+# Bumped by invalidate_daily_items_pool(). A build commits only while the
+# generation is still the one it started in.
+_DAILY_ITEMS_POOL_GENERATION = 0
 
 
 def get_daily_items_pool():
-    """Return the daily-shop item pool, building it once on first call."""
+    """Return the daily-shop item pool, building it once on first call.
+
+    ``daily_item_list()`` can open the sprite-download agreement, and a
+    finished download invalidates this pool while the build is still running.
+    A build that returns after that describes the sprites from before the
+    download, so it is not committed: the loop builds again. Without this, a
+    download from the agreement left an empty shop until Anki restarted
+    (#1025).
+    """
     global _DAILY_ITEMS_POOL
-    if _DAILY_ITEMS_POOL is None:
-        _DAILY_ITEMS_POOL = daily_item_list() or []
-    return _DAILY_ITEMS_POOL
+    for _ in range(3):
+        if _DAILY_ITEMS_POOL is not None:
+            break
+        generation = _DAILY_ITEMS_POOL_GENERATION
+        built = daily_item_list() or []
+        if generation == _DAILY_ITEMS_POOL_GENERATION:
+            _DAILY_ITEMS_POOL = built
+    return _DAILY_ITEMS_POOL or []
+
+
+def invalidate_daily_items_pool():
+    """Drop the cached daily-shop pool so the next call rebuilds it.
+
+    Call it when the item sprites change, such as after a download, so the
+    shop and the Item Wishlist see the new items without an Anki restart.
+    """
+    global _DAILY_ITEMS_POOL, _DAILY_ITEMS_POOL_GENERATION
+    _DAILY_ITEMS_POOL = None
+    _DAILY_ITEMS_POOL_GENERATION += 1
+
+
+@lru_cache(maxsize=1)
+def tm_move_names() -> frozenset[str]:
+    """The moves the shop sells as TMs, named as in the bundled learnsets.
+
+    The Item Wishlist stores a TM by this name, so this is also how to tell
+    a TM from an item.
+    """
+    with open(pokemon_tm_learnset_path, "r") as f:
+        pokemon_tm_learnset = json.load(f)
+    return frozenset(tm for tms in pokemon_tm_learnset.values() for tm in tms)
 
 
 class PokemonShopManager:
@@ -86,23 +126,15 @@ class PokemonShopManager:
         if cached is not None:
             return cached
 
-        with open(pokemon_tm_learnset_path, "r") as f:
-            pokemon_tm_learnset = json.load(f)
-
-        def flatten(xss):
-            return [x for xs in xss for x in xs]
-
-        all_tms = flatten(pokemon_tm_learnset.values())
-        all_tms = set(all_tms)
-        all_tms = list(
+        all_tms = [
             {
                 "name": tm,
                 "description": f"Allows a Pokemon to be taught the move {tm} (if able).",
                 "price": self.tm_price,
                 "item_type": "TM",
             }
-            for tm in all_tms
-        )
+            for tm in tm_move_names()
+        ]
 
         # Ensure deterministic order
         all_tms.sort(key=lambda tm: tm["name"])

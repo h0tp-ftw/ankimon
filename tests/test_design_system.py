@@ -33,6 +33,14 @@ SCREENS = {
             "backup_manager.js",
             "backup_manager.css",
         ),
+        # The Item Wishlist pop-up: a whole page that is one pop-up.
+        (
+            "wishlist_popup",
+            "dialog_boxes/item_wishlist",
+            "wishlist_popup.html",
+            "wishlist_popup.js",
+            "wishlist_popup.css",
+        ),
     )
 }
 

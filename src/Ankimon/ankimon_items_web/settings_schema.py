@@ -142,6 +142,8 @@ GROUPS = [
                     {"heading": "Cash"},
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
+                    {"heading": "Items"},
+                    "Item Wishlist",
                 ],
             },
             {
@@ -213,6 +215,7 @@ GROUPS = [
                     "Pop-Up on Defeat",
                     "Pop-Up on Special Encounter",
                     "Pop-Up on Item Receive",
+                    "Pop-Up on Wishlist Item Receive",
                 ],
             },
         ],

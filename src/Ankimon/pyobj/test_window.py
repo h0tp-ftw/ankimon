@@ -1346,8 +1346,11 @@ class TestWindow(QWidget):
         Receive_Window.setLayout(layout)
         Receive_Window.show()
 
-    def display_item(self):
-        item_name = random_item()
+    def display_item(self, item_name=None):
+        # Without an item, roll and grant the reward here. With one, show the
+        # item the caller already rolled and granted.
+        if item_name is None:
+            item_name = random_item()
         if item_name is None:
             return
 

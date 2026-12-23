@@ -436,12 +436,15 @@ def clear_utils_caches():
     _random_item_cache = None
 
     from .functions.pokemon_functions import invalidate_shiny_charm_cache
+    from .pyobj.ankimon_shop import invalidate_daily_items_pool
 
     invalidate_shiny_charm_cache()
+    # The shop's stock is built from the item sprites, which may have changed.
+    invalidate_daily_items_pool()
 
 
-def random_item() -> Optional[str]:
-    """Grant and return a random item with an available sprite.
+def get_review_item_pool() -> list[str]:
+    """Return item identifiers eligible to be granted as review rewards.
 
     The downloaded item directory is scanned once and cached. When downloaded
     item sprites are absent, rewards are limited to available bundled items.
@@ -480,8 +483,12 @@ def random_item() -> Optional[str]:
                 add_item(name)
 
         _random_item_cache = item_names
-    else:
-        item_names = _random_item_cache
+    return list(_random_item_cache)
+
+
+def random_item() -> Optional[str]:
+    """Grant and return a random item with an available sprite."""
+    item_names = get_review_item_pool()
 
     if not item_names:
         return None

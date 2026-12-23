@@ -51,9 +51,13 @@ DEFAULT_CONFIG = {
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
     "gui.web_theme": "auto",
+    # Item identifiers. A wishlisted item in the daily shop gets a pop-up.
+    "gui.item_wishlist": ["linking-cord"],
     "gui.pop_up_dialog_message_on_defeat": False,
     "gui.pop_up_dialog_message_on_encounter": False,
     "gui.pop_up_dialog_message_on_item": True,
+    # Still pop up for a wishlisted item while the item pop-up is off.
+    "gui.pop_up_dialog_message_wishlist_override": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
