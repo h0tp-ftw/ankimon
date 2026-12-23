@@ -10,6 +10,11 @@ _bottomHTML_template = """
             }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
             #ankimon-extra-row button { margin-top: 0; }
+            /* Closer together, so that they fit beside Anki's in a smaller window. */
+            @media (max-width: 950px) {
+                #ankimon-actions button { min-width: 0; margin-inline: 2px; padding-inline: 8px; }
+                #innertable .stat > button { margin-inline: 5px; }
+            }
             /* Anki's six standard buttons take 624px together. Keep More
                reachable down to the width where Anki hides the side cells. */
             @media (max-width: 624px) {
@@ -37,7 +42,7 @@ _bottomHTML_template = """
             const battle = actions.querySelector("#ankimon-battle");
             const decision = actions.querySelector("#ankimon-decision");
             const flee = actions.querySelector("#ankimon-flee");
-            let narrow;
+            let below = false;
             const extra = document.createElement("tr");
             extra.id = "ankimon-extra-row";
             function place(enabled) {
@@ -45,7 +50,7 @@ _bottomHTML_template = """
                 actions.remove();
                 if (!enabled) return;
                 const row = middle.parentElement;
-                if (narrow.matches) {
+                if (below) {
                     actions.colSpan = row.cells.length;
                     extra.append(actions);
                     row.after(extra);
@@ -54,9 +59,28 @@ _bottomHTML_template = """
                     middle.after(actions);
                 }
             }
+            // On Anki's line if everything fits, or else on a line of their own. Count
+            // both pairs of buttons, the tick and the four grading buttons, so that
+            // nothing moves during a battle or when the answer is shown.
             function moveActions() {
-                if (actions.isConnected) place(true);
+                if (!actions.isConnected) return;
+                const width = (root) => [...root.querySelectorAll("button")].reduce((sum, b) =>
+                    sum + b.offsetWidth + 2 * parseFloat(getComputedStyle(b).marginInlineStart), 0);
+                const hidden = [battle.hidden, decision.hidden];
+                const pairs = [battle, decision].map((pair) => {
+                    battle.hidden = pair !== battle;
+                    decision.hidden = pair !== decision;
+                    return width(actions);
+                });
+                [battle.hidden, decision.hidden] = hidden;
+                const anki = [...middle.parentElement.querySelectorAll(".stat")]
+                    .reduce((sum, cell) => sum + width(cell), 0);
+                const fits = anki + 416 + Math.max(...pairs) + 16 <= innerWidth;
+                if (fits !== below) return;
+                below = !fits;
+                place(true);
             }
+            addEventListener("resize", moveActions);
             window.ankimonSetKeys = (keys, titles) => {
                 for (const button of actions.querySelectorAll("button[data-binding]")) {
                     const {binding, hint} = button.dataset;
@@ -65,19 +89,14 @@ _bottomHTML_template = """
                     const shortcut = titles ? titles[binding] : button.title;
                     button.title = hint ? hint + " · " + shortcut : shortcut;
                 }
-                // Reserve the grading buttons' space even on the question side.
-                // Longer custom key combinations may need an earlier line break.
-                const extraChars = Object.values(keys).reduce(
-                    (sum, key) => sum + Math.max(0, key.length - 1), 0);
-                const previous = narrow?.matches;
-                narrow?.removeEventListener("change", moveActions);
-                narrow = matchMedia(`(max-width: calc(950px + ${extraChars}ch))`);
-                narrow.addEventListener("change", moveActions);
-                if (previous !== narrow.matches) moveActions();
+                moveActions();
             };
             window.ankimonSetKeys(%(keys)s);
             window.ankimonSetActions = (enabled, alive, queued) => {
-                if (enabled !== actions.isConnected) place(enabled);
+                if (enabled !== actions.isConnected) {
+                    place(enabled);
+                    moveActions();
+                }
                 if (!enabled) return;
                 battle.hidden = !alive;
                 decision.hidden = alive;

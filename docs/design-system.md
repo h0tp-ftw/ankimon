@@ -86,6 +86,7 @@ none of these has the right meaning.
 | `--badge` | A cost the player should know first |
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
+| `--hp`, `--hp-half` | Health bar, then below half. A low one uses `--danger` |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 | `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 
@@ -168,19 +169,25 @@ still make sense when the player hides sprites.
 
 ## Qt windows
 
-Prefer a web screen for new interfaces. For a small native window, use the same
-colors, square corners, 2px lines and gold focus. Set the
-[Poké Ball icon](design.md#window-icon) as well.
+Prefer a web screen for new interfaces. A small native window that opens over a card
+should look like Anki: its window color, buttons and search field, without dark boxes or
+frames. Start from [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py):
 
-```css
-QDialog { background: #0d1117; color: #f1f5fb; }
-QLineEdit, QComboBox, QPushButton {
-    background: #080a0c; color: #f1f5fb;
-    border: 2px solid #3b495c; border-radius: 0; padding: 7px 11px;
-}
-QLineEdit:focus, QComboBox:focus, QPushButton:focus { border-color: #ffce63; }
-QPushButton:default { background: #58a6ff; color: #081422; border-color: #2f6fb5; }
-```
+| Part | What it is |
+| --- | --- |
+| `PixelDialog` | A window with the pixel font and the [Poké Ball icon](design.md#window-icon) |
+| `pixel_label` | One piece of text |
+| `About` | What the current row is. Its height never changes |
+| `PixelBar` | HP bar |
+| `draw_text`, `draw_cursor` | Text and the cursor, for a list that paints its own rows |
+
+These windows follow Anki's theme and not **Color theme**.
+
+## The reviewer
+
+The HUD is in a closed shadow root and can't link the stylesheet. It and the Qt parts take
+their colors from [`pixel_theme.py`](../src/Ankimon/pixel_theme.py), which reads them
+from `pixel-ui.css`. See [Reviewer controls](design.md#reviewer-controls) for its look.
 
 ## Before you open a pull request
 

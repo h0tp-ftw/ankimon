@@ -708,12 +708,11 @@ def on_review_card(*args):
                 multiplier=multiplier,
             )
 
+            if true_dmg_from_enemy_move > 0:
+                _show_hp_change(main_pokemon, -int(true_dmg_from_enemy_move), x=-100)
             if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable(
                     "animate_time"
-                )
-                tooltipWithColour(
-                    f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
                 )
                 play_effect_sound(settings_obj, "HurtNormal")
 
@@ -721,7 +720,7 @@ def on_review_card(*args):
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
-                tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
+                _show_hp_change(enemy_pokemon, -int(true_dmg_from_user_move), x=100)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
                         play_effect_sound(settings_obj, "HurtNormal")
@@ -735,18 +734,10 @@ def on_review_card(*args):
                 reviewer_obj.seconds = 0
 
             if int(heals_to_user) != 0:
-                heal_color = "#68FA94" if heals_to_user > 0 else "#F06060"
-                sign = "+" if heals_to_user > 0 else ""
-                tooltipWithColour(
-                    f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250
-                )
+                _show_hp_change(main_pokemon, int(heals_to_user), x=-250)
 
             if int(heals_to_opponent) != 0:
-                heal_color = "#68FA94" if heals_to_opponent > 0 else "#F06060"
-                sign = "+" if heals_to_opponent > 0 else ""
-                tooltipWithColour(
-                    f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250
-                )
+                _show_hp_change(enemy_pokemon, int(heals_to_opponent), x=250)
 
             encounter_replaced = False
             if enemy_pokemon.hp < 1:
@@ -931,6 +922,20 @@ def on_review_card(*args):
         show_warning_with_traceback(
             exception=e, message="An error occurred in reviewer:"
         )
+
+
+def _show_hp_change(pokemon, amount, x):
+    """Say whose HP went up or down. ``x`` puts the message on that Pokémon's side."""
+    name = getattr(pokemon, "display_name", None) or str(pokemon.name).capitalize()
+    tooltipWithColour(
+        services.translator.translate(
+            "battle_hp_change",
+            pokemon_name=name,
+            amount=f"{'+' if amount > 0 else '−'}{abs(amount)}",
+        ),
+        "#68FA94" if amount > 0 else "#F06060",
+        x=x,
+    )
 
 
 def _trapped_from_fleeing():

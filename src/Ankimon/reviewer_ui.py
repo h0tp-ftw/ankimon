@@ -527,6 +527,10 @@ def setup_reviewer_ui(
                 team_cycle_shortcut_function()
             else:
                 return _old(self, url)
+            # A click moves the focus to the bar, but key 8 is read by the card's page.
+            from aqt import mw
+
+            mw.reviewer.web.setFocus()
             return True
 
         def _bottomHTML_wrap(self, _old):

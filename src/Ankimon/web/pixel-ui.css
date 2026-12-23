@@ -43,6 +43,8 @@
     --badge: #f0bd5b;         /* A cost to know before changing something */
     --reward: #ffe066;        /* Something good is waiting */
     --danger: #ff8e8e;
+    --hp: #5fd068;            /* Health bar, then below half. A low one uses --danger. */
+    --hp-half: #f0bd5b;
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
@@ -95,6 +97,8 @@
     --reward: #9a6b00;
     --reward-bright: #d99400;
     --danger: #b91c28;
+    --hp: #1a7f37;
+    --hp-half: #9a6700;
     --danger-fill: #fbdcdc;
     --line: #8a98a8;
     --line-hover: #4f6b8a;

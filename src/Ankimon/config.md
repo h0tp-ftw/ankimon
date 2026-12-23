@@ -137,8 +137,8 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 ### Messages
 
 - `gui.show_reviewer_popups` (default `true`) controls notifications during card review. Turn it off to hide battle messages, tooltips, and reward or encounter pop-ups. Turning it back on restores your individual notification preferences.
-- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages just above the HP bars without moving the card. Choose **Below card** (`below`) in **Settings → HUD & reviewer → Messages** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
-- `gui.reviewer_text_message_box` [true/false]: Show colorful battle messages in the reviewer.
+- **Battle Log Position** (`gui.battle_log_position`) defaults to **Over card (classic)** (`overlay`), which floats messages above the HUD without moving the card. Choose **Below card** (`below`) in **Settings → HUD & reviewer → Messages** to put messages in a row above the answer buttons and keep the card text uncovered. Both modes respect **Show Reviewer Pop-Ups**, **Battle Log** and **Message Box Display Time**.
+- `gui.reviewer_text_message_box` [true/false]: Show battle messages in the reviewer, and which Pokémon lost or gained HP.
 - `gui.reviewer_text_message_box_time` [1–5 seconds]: How long each battle message stays visible.
 - `gui.show_missed_and_blocked_attacks` [true/false] (default: false): Adds a second line to the battle messages to show more detail.
 - `gui.pop_up_dialog_message_on_defeat` [true/false]: Show Anki popups when a wild Pokémon is defeated or your Pokémon levels up.
@@ -150,7 +150,7 @@ When animated sprites are off and sprites are shown, the PC box Pokémon details
 - `gui.review_hp_bar_thickness` [number]: Set HP bar thickness in units of 4 pixels: `2` = 8 px, `3` = 12 px, `4` = 16 px, and `5` = 20 px.
 - `gui.hud_xp_bar` [true/false]: Show your main Pokémon's XP progress bar.
 - `gui.xp_bar_location` [1/2]: Place the XP bar at the top (`1`) or bottom (`2`) of the reviewer.
-- `gui.hud_xp_values` [true/false] (default: false): Show `XP: current/required`, independently of the XP bar and Battle Log. With Styling on, the values appear on the XP bar, or in a separate pill if the bar is hidden. With Styling off, they appear as plain text.
+- `gui.hud_xp_values` [true/false] (default: false): Show `XP: current/required`, independently of the XP bar and Battle Log. With Styling on, the values appear beside the XP bar, or on their own if the bar is hidden. With Styling off, they appear as plain text.
 
 ### HUD elements
 
@@ -167,7 +167,7 @@ Enable an element to show it; disable it to hide it.
 - `gui.hud_enemy_shiny_indicator` [true/false]: A star for shiny wild Pokémon.
 - `gui.hud_player_shiny_indicator` [true/false]: A star for your shiny main Pokémon.
 
-`gui.hud_status_badge` [true/false]: Show both Pokémon's status as a badge with Styling on, or plain text with Styling off. Your own badge appears only for a condition or a faint, not for BATTLING. In plain text, this also shows stat multipliers and supported conditions such as `*ASLEEP` or `*BADLY POISONED` beside Pokémon details. Your Pokémon's conditions need at least one visible detail: ID, generation, level, or name. Automatic battle hides the plain BATTLING/FAINTED readout, but condition suffixes can still appear.
+`gui.hud_status_badge` [true/false]: Show conditions such as Burned, and a faint, for both Pokémon. With Styling on, stat boosts always show beside them. With Styling off, this setting also shows stat multipliers and supported conditions such as `*ASLEEP` or `*BADLY POISONED` beside Pokémon details. Your Pokémon's conditions need at least one visible detail: ID, generation, level, or name. Automatic battle hides the plain FAINTED line, but conditions can still appear.
 
 `gui.hud_owned_indicator` [true/false] (default: true): Mark wild Pokémon whose exact species or form you have caught before. With Styling on, this setting is called **Pokéball Icon** and shows a Pokéball. With Styling off, it is called **Captured State** and shows `[CAPTURED]` beside the opponent's name or status. The marker remains after you release, evolve, or trade away that Pokémon. New catches and incoming trades update it without a restart.
 

@@ -622,10 +622,11 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
     """Number keys act on the visible page only, and never while typing a query."""
     from unittest.mock import patch
 
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtTest import QTest
     from Ankimon.functions.hp_recovery import HEAL_ITEMS
-    from Ankimon.pyobj.battle_items import BattleItemsDialog
+    from Ankimon.pyobj.battle_items import BattleItemsDialog, _describe
     from Ankimon.singletons import get_item_window
     from harness.fixtures import set_enemy
 
@@ -665,8 +666,8 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 hidden = mode in ("hide_items", "hide_both")
                 dialog = open_picker()
                 assert dialog.items.isColumnHidden(0) == hidden
-                assert ("=" in dialog.next.text()) != hidden
-                assert ("−" in dialog.previous.text()) != hidden
+                assert ("=" in dialog.next.toolTip()) != hidden
+                assert ("−" in dialog.previous.toolTip()) != hidden
                 QTest.keyClick(dialog.items, Qt.Key.Key_Equal)
                 assert dialog.page == 1
                 QTest.keyClick(dialog.items, Qt.Key.Key_Minus)
@@ -689,7 +690,12 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         )
         tenth = tree.topLevelItem(9).data(0, Qt.ItemDataRole.UserRole)
         assert tenth.action == "heal" and not dialog.previous.isEnabled()
-        QTest.keyClick(tree, Qt.Key.Key_Equal)
+        # On a low screen the list gets shorter and the buttons stay on it.
+        assert dialog.minimumSizeHint().height() < 450
+        # Return works the button that has the gold line, and spends nothing.
+        dialog.next.setFocus()
+        QTest.keyClick(dialog.next, Qt.Key.Key_Return)
+        assert dialog.isVisible() and tree.hasFocus()
         assert dialog.page == 1 and not dialog.next.isEnabled()
         QTest.keyClick(tree, Qt.Key.Key_Equal)
         QTest.keyClick(tree, Qt.Key.Key_0)  # no tenth row on the last page
@@ -704,8 +710,47 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         for query in ("revive", "oran-berry"):
             search(dialog, query)
             assert dialog.items.topLevelItem(0).isDisabled()
-            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+            for key in (Qt.Key.Key_1, Qt.Key.Key_Return):
+                QTest.keyClick(dialog.items, key)
             assert dialog.isVisible() and db.get_item(query)["quantity"] == 2
+        # Pointing at a row or walking to it explains it, and spends nothing.
+        dialog.search.clear()
+        bag = {i["item_name"]: i["quantity"] for i in db.get_all_items()}
+        rows = [dialog.items.topLevelItem(i) for i in range(10)]
+
+        def explained(row):
+            return _describe(row.data(0, Qt.ItemDataRole.UserRole)) or row.text(3)
+
+        for row in reversed(rows):
+            viewport = dialog.items.viewport()
+            center = dialog.items.visualItemRect(row).center()
+            move = QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(center),
+                QPointF(viewport.mapToGlobal(center)),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+            app.sendEvent(viewport, move)
+            assert dialog.items.currentItem() is row
+            assert dialog.about.text() == explained(row)
+        dialog._turn_page(1)
+        count = dialog.items.topLevelItemCount()
+        assert dialog.items.topLevelItem(count - 1).isDisabled()
+        for _ in range(count):
+            QTest.keyClick(dialog.items, Qt.Key.Key_Down)
+        last = dialog.items.currentItem()
+        assert last is dialog.items.topLevelItem(count - 1)
+        assert dialog.about.text() == explained(last) and not dialog.use.isEnabled()
+        # Use can't keep the focus on a disabled row. The list takes it.
+        dialog.items.point_at(dialog.items.topLevelItem(0))
+        dialog.use.setFocus()
+        assert dialog.use.hasFocus()
+        dialog.items.point_at(last)
+        assert dialog.items.hasFocus()
+        assert dialog.isVisible()
+        assert bag == {i["item_name"]: i["quantity"] for i in db.get_all_items()}
         search(dialog, "x-speed")
         assert dialog.use.isEnabled()
         # A profile switch or save recovery can invalidate the dialog while
@@ -792,12 +837,13 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
             ):
                 dialog.search.setText(key)
                 row = dialog.items.topLevelItem(0)
-                assert row.toolTip(3) == hint, row.toolTip(3)
+                assert row.text(3) == hint, row.text(3)
             for key in ("oran-berry", "Psychic-Gem"):
                 dialog.search.setText(key)
                 row = dialog.items.topLevelItem(0)
                 assert row.isDisabled() and row.text(3) == "Unavailable"
-                assert row.toolTip(3) == dialog.tr_text("item_effect_unavailable")
+                why = dialog.tr_text("item_effect_unavailable")
+                assert dialog.about.text() == why
                 assert not dialog.use.isEnabled()
             dialog.reject()
             dialog.deleteLater()

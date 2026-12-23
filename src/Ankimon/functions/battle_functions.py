@@ -579,7 +579,7 @@ def _process_battle_effects(
                     and isinstance(after, (int, float))
                     and after > before
                 ):
-                    heal_amount = after - before
+                    heal_amount = int(after - before)
                     message = safe_translate(
                         "effect_health_restored",
                         pokemon_name=pokemon_name,

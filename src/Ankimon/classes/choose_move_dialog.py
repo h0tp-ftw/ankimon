@@ -1,15 +1,24 @@
 from functools import partial
 
-from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel
-from PyQt6.QtGui import QFont, QShortcut, QKeySequence
-from PyQt6.QtCore import Qt, QEvent, QTimer
+from PyQt6.QtWidgets import QHBoxLayout, QLabel
+from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QShortcut, QKeySequence
+from PyQt6.QtCore import QEvent, QRect, Qt, QTimer
 
 from ..functions.pokedex_functions import find_details_move
+from ..localized_text import type_name
 from ..move_names import format_move_name, format_move_description
+from ..pyobj.pixel_qt import (
+    GUTTER,
+    About,
+    PixelDialog,
+    draw_cursor,
+    draw_text,
+    pixel_font,
+    pixel_label,
+    theme,
+)
 from ..services import services
 from ..ui_port import FLEE_CHOICE
-import random
-from ..functions.gui_functions import set_window_icon
 
 
 # Digit selection exists only for Key_1..Key_9, so one range bounds both the
@@ -28,15 +37,62 @@ CHORD_MODIFIERS = (Qt.KeyboardModifier.ControlModifier
                    | Qt.KeyboardModifier.AltModifier
                    | Qt.KeyboardModifier.MetaModifier)
 
-class MoveSelectionDialog(QDialog):
+
+class _MoveRow(QLabel):
+    """One choice. ``cells`` are a move's type, category, power and accuracy.
+
+    It paints itself, but as a label it is something that screen readers read.
+    """
+
+    KEY, GAP, DOT = 10, 14, 10
+
+    def __init__(self, number, name, type_="", cells=(), widths=()):
+        super().__init__()
+        self.number, self.name, self.type = str(number), name, type_
+        self.cells, self.widths = cells, widths
+        self.current = False
+        self.setAccessibleName(f"{number}. " + ", ".join((name, *cells)))
+        self.setFixedHeight(38)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        middle = self.height() // 2
+        if self.current:
+            draw_cursor(painter, 0, middle)
+        key = QRect(GUTTER, 0, self.KEY, self.height())
+        draw_text(painter, key, self.number, "text-muted")
+        rest = self.rect()
+        rest.setLeft(key.right() + self.GAP)
+        for column in reversed(range(len(self.cells))):
+            cell = QRect(rest)
+            cell.setLeft(rest.right() + 1 - self.widths[column])
+            if not column and self.type:
+                self._draw_dot(painter, cell.x(), middle)
+                cell.setLeft(cell.x() + self.DOT + 7)
+            ink, number = ("text-bright", True) if column > 1 else ("text-main", False)
+            draw_text(painter, cell, self.cells[column], ink, right=number)
+            rest.setRight(cell.x() - self.GAP)
+        ink = "text-active" if self.current else "text-bright"
+        draw_text(painter, rest, self.name, ink, bold=self.current)
+
+    def _draw_dot(self, painter, x, middle):
+        """A small stepped dot in the color of the type. The word is beside it."""
+        color = QColor(theme().get(f"type-{self.type}", theme()["text-muted"]))
+        dot = QRect(x, middle - self.DOT // 2, self.DOT, self.DOT)
+        painter.fillRect(dot.adjusted(0, 2, 0, -2), color)
+        painter.fillRect(dot.adjusted(2, 0, -2, 0), color)
+
+
+class MoveSelectionDialog(PixelDialog):
     def __init__(self, mainpokemon_attacks, parent=None):
         """``parent`` should always be the main window: a parentless dialog
         can spawn with no stacking/focus cue on some window managers, so
         exec() blocks the calling turn on a dialog nobody can see."""
         super().__init__(parent)
-        set_window_icon(self)
-        self.setWindowTitle("Select a Move")
-        self.resize(300, 200)
+        translate = services.translator.translate
+        self.setWindowTitle(translate("choose_move"))
         self.selected_move = None
         self.mainpokemon_attacks = list(mainpokemon_attacks)
         # What each row selects: the moves, then fleeing as the last row.
@@ -50,22 +106,39 @@ class MoveSelectionDialog(QDialog):
         self._accept_timer.setSingleShot(True)
         self._accept_timer.timeout.connect(self.accept)
 
-        layout = QVBoxLayout(self)
-        if self.mainpokemon_attacks:
-            title = ("Press a number or click to select a move.\n"
-                     "Use Up/Down, then Enter or Space.")
-        else:
-            # The usual title names three actions that cannot work here. Say
-            # what the dialog is and how to leave it instead.
-            title = ("No moves available.\n"
-                     "Press Escape or Enter to close.")
-        title_label = QLabel(title)
-        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title_label.setFont(QFont("Arial", 14, QFont.Weight.Bold))
-        layout.addWidget(title_label)
-
         self.move_labels = []
-        for index, move in enumerate(self.choices):
+        self.about = About()
+        if not self.choices:
+            # Say what the dialog is and how to leave it.
+            self.about.explain("No moves available.\nPress Escape or Enter to close.")
+            self.add_block().addWidget(self.about)
+            return
+
+        moves = [self._read_move(move) for move in self.mainpokemon_attacks]
+        flee = (translate("reviewer_flee"), translate("choose_move_flee"), "", ())
+        self.explanations = [about for _, about, _, _ in (*moves, flee)]
+        headings = ("", "", translate("move_power"), translate("move_accuracy"))
+        text, small = QFontMetrics(pixel_font(14)), QFontMetrics(pixel_font(12))
+        widths = [
+            2 + max(small.horizontalAdvance(heading), *map(text.horizontalAdvance, column))
+            for heading, column in zip(headings, zip(*(cells for *_, cells in moves)))
+        ]
+        widths[0] += _MoveRow.DOT + 7
+
+        top = QHBoxLayout()
+        top.setSpacing(_MoveRow.GAP)
+        top.addWidget(pixel_label(self.windowTitle(), 18, "text-bright", bold=True), 1)
+        for heading, width in zip(headings[2:], widths[2:]):
+            label = pixel_label(heading, 12, "text-muted")
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+            label.setFixedWidth(width)
+            label.setContentsMargins(0, 0, 0, 2)  # On the title's baseline
+            top.addWidget(label)
+        self.add_block().addLayout(top)
+        self.body.setSpacing(0)
+        self.body.addSpacing(4)
+
+        for index, (name, _, type_, cells) in enumerate((*moves, flee)):
             if index < DIGIT_SHORTCUT_COUNT:
                 shortcut = QShortcut(QKeySequence(str(index + 1)), self)
                 # Controller tools that send keys to focusObject() need only
@@ -73,45 +146,63 @@ class MoveSelectionDialog(QDialog):
                 shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
                 shortcut.setAutoRepeat(False)
                 shortcut.activated.connect(partial(self.select_move, index))
-
-            if move == FLEE_CHOICE:
-                flee_text = services.translator.translate("flee_menu_action")
-                move_label = QLabel(f"{index + 1}. {flee_text}")
-            else:
-                # find_details_move returns None on its exception path; fall back to
-                # the raw name rather than raising out of the constructor, which
-                # would kill the turn before exec() ever ran.
-                move_detail = find_details_move(move) or {}
-                move_name = format_move_name(move_detail.get('name', move))
-                short_desc = format_move_description(move, move_detail.get('shortDesc', 'Unknown'))
-                long_desc = format_move_description(move, move_detail.get('desc', 'No description available'))
-                move_label = QLabel(f"{index + 1}. {move_name}({move_detail.get('basePower', 'Unknown')}): {short_desc}")
-                move_label.setToolTip(long_desc)
-            move_label.setFont(QFont("Arial", 12))
-            move_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            # One filter on the dialog, rather than a closure per label: an
-            # assigned mousePressEvent holds label -> closure -> dialog -> label
+            if not cells:
+                self.body.addSpacing(10)  # Fleeing isn't a move.
+            row = _MoveRow(index + 1, name, type_, cells, widths)
+            # One filter on the dialog, rather than a closure per row: an
+            # assigned mousePressEvent holds row -> closure -> dialog -> row
             # alive every turn until the cycle collector gets to it.
-            move_label.installEventFilter(self)
-            layout.addWidget(move_label)
-            self.move_labels.append(move_label)
+            row.installEventFilter(self)
+            self.body.addWidget(row)
+            self.move_labels.append(row)
+        self.body.addSpacing(12)
+        self.add_block().addWidget(self.about)
         self.update_highlight()
 
+    def _read_move(self, move):
+        """The name, description, type and table cells of a move."""
+        # find_details_move returns None on its exception path; fall back to
+        # the raw name rather than raising out of the constructor, which
+        # would kill the turn before exec() ever ran.
+        details = find_details_move(move) or {}
+        about = details.get("desc") or ""
+        if len(about) > 170:  # More than there is room for.
+            about = details.get("shortDesc") or ""
+        type_ = (details.get("type") or "").lower()
+        category = (details.get("category") or "").lower()
+        if category in ("physical", "special", "status"):
+            category = services.translator.translate(f"move_{category}")
+        accuracy = details.get("accuracy")
+        cells = (
+            type_name(type_) if type_ else "—",
+            category or "—",
+            str(details.get("basePower") or "—"),
+            # True means that the move never misses.
+            "—" if accuracy in (None, True) else str(accuracy),
+        )
+        name = format_move_name(details.get("name", move))
+        return name, format_move_description(move, about), type_, cells
+
     def update_highlight(self):
-        """Highlight the currently selected move using the active Qt palette."""
-        for i, label in enumerate(self.move_labels):
-            if i == self.current_selection:
-                label.setStyleSheet("border: 2px solid palette(highlight); border-radius: 4px; "
-                                    "background-color: palette(highlight); color: palette(highlighted-text);")
-            else:
-                label.setStyleSheet("border: 1px solid #ccc; border-radius: 0px; background-color: transparent;")
+        """Move the cursor to the current row and explain that row."""
+        for i, row in enumerate(self.move_labels):
+            row.current = i == self.current_selection
+            row.update()
+        if self.move_labels:
+            self.about.explain(self.explanations[self.current_selection])
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Type.MouseButtonPress
-                and event.button() == Qt.MouseButton.LeftButton
-                and obj in self.move_labels):
-            self.select_move(self.move_labels.index(obj))
-            return True
+        if obj in self.move_labels:
+            index = self.move_labels.index(obj)
+            if (event.type() == QEvent.Type.MouseButtonPress
+                    and event.button() == Qt.MouseButton.LeftButton):
+                self.select_move(index)
+                return True
+            # Only a real movement counts, not a window that opens under the pointer.
+            if (event.type() == QEvent.Type.MouseMove and self.selected_move is None
+                    and index != self.current_selection):
+                self.current_selection = index
+                self.update_highlight()
         return super().eventFilter(obj, event)
 
     def select_move(self, index):

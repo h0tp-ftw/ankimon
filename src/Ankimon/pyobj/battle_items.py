@@ -1,35 +1,57 @@
 """Single-use item picker for the reviewer. The bag owns all item effects."""
 
-from functools import partial
+import csv
+from functools import lru_cache, partial
 
-from PyQt6.QtCore import QEvent, QSize, Qt
-from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
+from PyQt6.QtCore import QEvent, QItemSelectionModel, QRect, QSize, Qt
+from PyQt6.QtGui import QFontMetrics, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QLineEdit,
-    QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
 )
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
-from ..functions.hp_recovery import heal_item_amount
-from ..functions.pokedex_functions import normalize_item_identifier
-from ..localized_text import ability_name, item_name, move_name, stat_name
-from ..resources import icon_path
+from ..functions.hp_recovery import heal_item_amount, heal_item_summary
+from ..functions.pokedex_functions import (
+    _load_moves_cache,
+    load_items_cost_index,
+    normalize_item_identifier,
+)
+from ..localized_text import (
+    ability_name,
+    current_lang_code,
+    item_description,
+    item_name,
+    move_description,
+    move_name,
+    stat_name,
+)
+from ..move_names import normalize_move_id
+from ..resources import csv_file_descriptions
 from ..reviewer_notifications import reviewer_tooltip
 from ..services import services
 from ..utils import get_item_sprite_path
 from .database_manager import coerce_item_quantity
+from .pixel_qt import (
+    GUTTER,
+    About,
+    PixelBar,
+    PixelDialog,
+    draw_cursor,
+    draw_text,
+    pixel_font,
+    pixel_label,
+)
 from .settings import shortcut_labels_visible
 
 _PAGE_KEYS = "1234567890"
+EFFECT = 190  # The most room that a row has for what the item does
 
 
 def _battle_items(bag, main, enemy, battle=None):
@@ -59,7 +81,127 @@ def _battle_items(bag, main, enemy, battle=None):
     return rank_battle_items(choices, main, enemy, len(_PAGE_KEYS), battle)
 
 
-class BattleItemsDialog(QDialog):
+@lru_cache(maxsize=1)
+def _english_descriptions():
+    """The newest text by item ID. The other languages have files of their own."""
+    with open(csv_file_descriptions, newline="", encoding="utf-8") as file:
+        return {
+            item: " ".join(text.split())
+            for item, _version, language, text in csv.reader(file)
+            if language == "9"
+        }
+
+
+def _tm_move(key):
+    return _load_moves_cache().get(normalize_move_id(key), {})
+
+
+def _describe(choice):
+    key = choice.key
+    if choice.action == "unavailable":
+        return services.translator.translate("item_effect_unavailable")
+    if choice.action == "tm":
+        return move_description(key, _tm_move(key).get("shortDesc", ""))
+    if choice.action == "heal":
+        # The games' own texts promise other amounts, such as 20 HP for a Potion.
+        return heal_item_summary(key.lower()) if current_lang_code() == "en" else ""
+    row = load_items_cost_index().get(normalize_item_identifier(key), {})
+    return item_description(key) or _english_descriptions().get(row.get("id"), "")
+
+
+def _sprite(choice):
+    if choice.action == "tm":
+        kind = _tm_move(choice.key).get("type", "normal").lower()
+        return QIcon(str(get_item_sprite_path(f"Bag_TM_{kind}_SV_Sprite")))
+    return QIcon(str(get_item_sprite_path(choice.key.lower())))
+
+
+def _text_width(text):
+    return QFontMetrics(pixel_font(14)).horizontalAdvance(text) + 2
+
+
+class _ItemList(QTreeWidget):
+    """The bag as a table without lines. Pointing at a row moves the cursor there."""
+
+    ROW, KEY, SPRITE, GAP = 34, 10, 28, 12
+
+    def __init__(self, show_keys, sprites):
+        super().__init__()
+        self.sprites = sprites
+        self.setColumnCount(4)
+        self.setColumnHidden(0, not show_keys)
+        self.header().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.setHeaderHidden(True)
+        self.setRootIsDecorated(False)
+        self.setUniformRowHeights(True)
+        self.setStyleSheet("QTreeWidget { background: transparent; border: 0; }")
+        self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setMouseTracking(True)
+        self.itemEntered.connect(self.point_at)
+
+    def fit(self, rows):
+        # On a low screen the list gets shorter and scrolls with the cursor.
+        self.setMinimumHeight(min(rows, 3) * self.ROW)
+        self.setMaximumHeight(rows * self.ROW)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+
+    def sizeHint(self):
+        return QSize(super().sizeHint().width(), self.maximumHeight())
+
+    def point_at(self, row):
+        """Move the cursor to a row. Unlike ``setCurrentItem``, also to a disabled one."""
+        self.setCurrentItem(row, 0, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+
+    def keyPressEvent(self, event):
+        # Qt skips disabled rows, but the dialogue box says why they are disabled.
+        step = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1}.get(event.key())
+        if step is None:
+            super().keyPressEvent(event)
+            return
+        row = self.topLevelItem(self.indexOfTopLevelItem(self.currentItem()) + step)
+        if row is not None:
+            self.point_at(row)
+
+    def drawRow(self, painter, option, index):
+        row = self.itemFromIndex(index)
+        usable, current = not row.isDisabled(), row is self.currentItem()
+        ink = "text-bright" if usable else "text-disabled"
+        rest = QRect(GUTTER, option.rect.y(), 0, self.ROW)
+        rest.setRight(self.viewport().width() - 1)
+        middle = rest.y() + self.ROW // 2
+        if row.data(0, Qt.ItemDataRole.UserRole) is None:  # No matches
+            draw_text(painter, rest, row.text(1), ink)
+            return
+        if current:
+            draw_cursor(painter, 0, middle, "cursor" if self.hasFocus() else "text-off")
+        if not self.isColumnHidden(0):
+            key = QRect(rest.x(), rest.y(), self.KEY, self.ROW)
+            number = "text-muted" if usable else ink
+            draw_text(painter, key, row.text(0), number)
+            rest.setLeft(rest.x() + self.KEY + self.GAP)
+        if self.sprites:
+            size = self.SPRITE
+            painter.setOpacity(1 if usable else 0.45)
+            row.icon(1).paint(painter, rest.x(), middle - size // 2, size, size)
+            painter.setOpacity(1)
+            rest.setLeft(rest.x() + size + self.GAP)
+        effect = QRect(rest)
+        effect.setLeft(rest.right() + 1 - min(EFFECT, _text_width(row.text(3))))
+        draw_text(painter, effect, row.text(3), ink, right=True)
+        quantity = _text_width(row.text(2))
+        rest.setRight(effect.x() - self.GAP - quantity - 6)
+        name = row.text(1)
+        color = "text-active" if current and usable else ink
+        draw_text(painter, rest, name, color, bold=current)
+        width = QFontMetrics(pixel_font(14, current)).horizontalAdvance(name)
+        rest.setLeft(rest.x() + min(width, rest.width()) + 8)
+        rest.setWidth(quantity)
+        draw_text(painter, rest, row.text(2), "text-muted" if usable else ink)
+
+
+class BattleItemsDialog(PixelDialog):
     def __init__(self, bag, parent):
         super().__init__(parent)
         self.bag = bag
@@ -72,19 +214,20 @@ class BattleItemsDialog(QDialog):
         )
         self.tr_text = services.translator.translate
         self.setWindowTitle(self.tr_text("battle_items"))
-        self.setWindowIcon(QIcon(str(icon_path)))
-        layout = QVBoxLayout(self)
-        self._add_health(layout, main)
-        cancel = QDialogButtonBox.StandardButton.Cancel
-        buttons = QDialogButtonBox(cancel)
-        buttons.button(cancel).setText(self.tr_text("battle_item_cancel"))
-        buttons.rejected.connect(self.reject)
+        top = self.add_block()
+        self._add_health(top, main)
         from ..battle_loop import _state
 
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
+        cancel = QPushButton(self.tr_text("battle_item_cancel"))
+        cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        footer = QHBoxLayout()
         if not self.choices:
-            layout.addWidget(QLabel(self.tr_text("battle_items_empty")))
-            layout.addWidget(buttons)
+            top.addWidget(pixel_label(self.tr_text("battle_items_empty")))
+            footer.addStretch()
+            footer.addWidget(cancel)
+            top.addLayout(footer)
             return
 
         self.search = QLineEdit()
@@ -94,39 +237,47 @@ class BattleItemsDialog(QDialog):
         self.search.setAccessibleName(self.tr_text("battle_item_search"))
         self.search.setClearButtonEnabled(True)
         self.search.installEventFilter(self)
-        layout.addWidget(self.search)
-        self.show_keys = shortcut_labels_visible("items")
-        self.items = QTreeWidget()
-        self._setup_list()
-        layout.addWidget(self.items)
-        if self.show_keys:
-            hint = QLabel(self.tr_text("battle_item_keys"))
-            hint.setWordWrap(True)
-            layout.addWidget(hint)
-        footer = QHBoxLayout()
-        previous = self.tr_text("battle_item_previous")
-        following = self.tr_text("battle_item_next")
-        self.previous = QPushButton(f"−  {previous}" if self.show_keys else previous)
-        self.next = QPushButton(f"{following}  =" if self.show_keys else following)
-        self.page_label = QLabel()
-        for button, step in ((self.previous, -1), (self.next, 1)):
-            button.setAutoDefault(False)
-            button.clicked.connect(partial(self._turn_page, step))
-        footer.addWidget(self.previous)
-        footer.addWidget(self.page_label)
-        footer.addWidget(self.next)
-        footer.addStretch()
-        self.use = buttons.addButton(
-            self.tr_text("battle_item_use"), QDialogButtonBox.ButtonRole.AcceptRole
+        top.addWidget(self.search)
+        show_keys = shortcut_labels_visible("items")
+        self.items = _ItemList(
+            show_keys, services.settings.get("gui.show_sprites_across_ankimon", True)
         )
-        footer.addWidget(buttons)
-        layout.addLayout(footer)
+        self.items.setAccessibleName(self.windowTitle())
+        self.items.fit(min(len(_PAGE_KEYS), len(self.choices)))
+        self.body.addWidget(self.items)
+        bottom = self.add_block()
+        self.about = About()
+        bottom.addWidget(self.about)
+        self.previous, self.next = QPushButton("‹"), QPushButton("›")
+        self.page_label = pixel_label(color="text-bright")
+        for button, step, name, key in (
+            (self.previous, -1, "battle_item_previous", "−"),
+            (self.next, 1, "battle_item_next", "="),
+        ):
+            name = self.tr_text(name)
+            button.setAccessibleName(name)
+            button.setToolTip(f"{name} · {key}" if show_keys else name)
+            button.setFixedWidth(40)
+            button.clicked.connect(partial(self._turn_page, step))
+        for part in (self.previous, self.page_label, self.next):
+            footer.addWidget(part)
+            if len(self.choices) <= len(_PAGE_KEYS):
+                part.hide()
+        footer.addStretch()
+        footer.addWidget(cancel)
+        self.use = QPushButton(self.tr_text("battle_item_equip"))
+        equip_width = self.use.sizeHint().width()
+        self.use.setText(self.tr_text("battle_item_use"))
+        # Keep Cancel in its place when the button's word changes.
+        self.use.setFixedWidth(max(equip_width, self.use.sizeHint().width()))
+        footer.addWidget(self.use)
+        bottom.addLayout(footer)
         # Set the default after parenting the buttons. Otherwise Return can
         # activate Cancel while the list has focus.
         self.use.setDefault(True)
         self.items.currentItemChanged.connect(self._selection_changed)
         self.items.itemActivated.connect(self._use_selected)
-        buttons.accepted.connect(self._use_selected)
+        self.use.clicked.connect(self._use_selected)
         self.search.textChanged.connect(self._filter)
         self._shortcut(find, self._focus_search)
         self._shortcut("-", partial(self._turn_page, -1))
@@ -135,71 +286,33 @@ class BattleItemsDialog(QDialog):
             self._shortcut(key, partial(self._use_number, index))
         self._filter("")
         self.items.setFocus()
-        rows = min(len(_PAGE_KEYS), len(self.choices))
-        self.resize(
-            max(440, self.minimumSizeHint().width()),
-            self.sizeHint().height()
-            - self.items.sizeHint().height()
-            + self.items.sizeHintForRow(0) * rows
-            + 2 * self.items.frameWidth(),
-        )
+        height = self.sizeHint().height()
+        self.setMaximumHeight(height)
+        if self.screen() is not None:
+            height = min(height, self.screen().availableGeometry().height() - 40)
+        self.resize(self.width(), height)
 
-    def _add_health(self, layout, main):
+    def _add_health(self, block, main):
         hp, maximum = main.current_hp, main.max_hp
+        layout = QVBoxLayout()
+        layout.setSpacing(6)
+        block.addLayout(layout)
         header = QHBoxLayout()
-        name = QLabel()
-        name.setTextFormat(Qt.TextFormat.PlainText)
-        name.setStyleSheet("font-size: 15px; font-weight: bold;")
-        name.ensurePolished()
+        name = pixel_label(size=18, color="text-bright", bold=True)
         name.setText(
             name.fontMetrics().elidedText(
-                main.display_name, Qt.TextElideMode.ElideRight, 240
+                main.display_name, Qt.TextElideMode.ElideRight, 180
             )
         )
-        header.addWidget(name, 1)
-        header.addWidget(
-            QLabel(self.tr_text("battle_item_hp", current=hp, maximum=maximum))
-        )
-        layout.addLayout(header)
-        health = QProgressBar()
-        health.setRange(0, maximum)
-        health.setValue(hp)
-        health.setTextVisible(False)
-        health.setFixedHeight(7)
-        health.setStyleSheet(
-            "QProgressBar { background: rgba(128, 128, 128, 0.3); border: 0; border-radius: 3px; }"
-            "QProgressBar::chunk { background: palette(highlight); border-radius: 3px; }"
-        )
-        layout.addWidget(health)
+        header.addWidget(name)
         if self.held:
-            held = QLabel()
-            held.setTextFormat(Qt.TextFormat.PlainText)
-            held.setText(self.tr_text("battle_item_holding", item=item_name(self.held)))
-            layout.addWidget(held)
-
-    def _setup_list(self):
-        tree = self.items
-        tree.setColumnCount(4)
-        tree.setColumnHidden(0, not self.show_keys)
-        tree.setHeaderHidden(True)
-        tree.setRootIsDecorated(False)
-        tree.setAlternatingRowColors(True)
-        tree.setUniformRowHeights(True)
-        tree.setAllColumnsShowFocus(True)
-        tree.setIconSize(QSize(28, 28))
-        tree.setStyleSheet("QTreeWidget::item { padding: 4px; }")
-        # Sprites have different aspect ratios. Reserve the full icon height
-        # even on pages that start with a shorter sprite or a missing icon.
-        self.row_size = QSize(
-            30, max(tree.iconSize().height(), tree.fontMetrics().height()) + 10
-        )
-        columns = tree.header()
-        columns.setStretchLastSection(False)
-        columns.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for column in (0, 2, 3):
-            columns.setSectionResizeMode(
-                column, QHeaderView.ResizeMode.ResizeToContents
-            )
+            held = self.tr_text("battle_item_holding", item=item_name(self.held))
+            header.addWidget(pixel_label(held, 13, "text-muted"))
+        header.addStretch()
+        amount = self.tr_text("battle_item_hp", current=hp, maximum=maximum)
+        header.addWidget(pixel_label(amount, 15, "text-bright", bold=True))
+        layout.addLayout(header)
+        layout.addWidget(PixelBar(hp, maximum))
 
     def _shortcut(self, key, callback):
         # Window-local shortcuts leave Anki's grade and bury keys alone.
@@ -254,67 +367,65 @@ class BattleItemsDialog(QDialog):
         )
         return self.tr_text("battle_item_against", target=target)
 
+    def _effect(self, choice):
+        action = choice.action
+        if action == "heal":
+            return self.tr_text("battle_item_heal", amount=choice.heal)
+        effect = self.tr_text(
+            "battle_item_bag" if action == "tm" else f"battle_item_{action}"
+        )
+        if choice.match:
+            effect = f"{effect} · {self._equipment_hint(choice)}"
+        return effect
+
     def _show_page(self):
         self.items.clear()
-        self.use.setEnabled(False)
         size = len(_PAGE_KEYS)
         start = self.page * size
         pages = (len(self.matches) + size - 1) // size
         self.previous.setEnabled(self.page > 0)
         self.next.setEnabled(self.page + 1 < pages)
         self.page_label.setText(f"{self.page + 1} / {pages}" if pages else "0 / 0")
-        if not self.matches:
-            # The shortcut column can be hidden, even for a spanning row.
-            row = QTreeWidgetItem(["", self.tr_text("battle_item_no_matches")])
-            row.setSizeHint(1, self.row_size)
-            self.items.addTopLevelItem(row)
-            row.setDisabled(True)
-            return
-        sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
+        rows = []
         for digit, choice in zip(_PAGE_KEYS, self.matches[start : start + size]):
-            action = choice.action
-            if action == "heal":
-                effect = self.tr_text("battle_item_heal", amount=choice.heal)
-            else:
-                effect = self.tr_text(
-                    "battle_item_bag" if action == "tm" else f"battle_item_{action}"
-                )
-            row = QTreeWidgetItem([digit, choice.label, f"×{choice.quantity}", effect])
-            if action == "unavailable":
-                row.setToolTip(3, self.tr_text("item_effect_unavailable"))
-            elif choice.match:
-                hint = f"{effect} · {self._equipment_hint(choice)}"
-                row.setToolTip(3, hint)
-                row.setText(
-                    3,
-                    self.items.fontMetrics().elidedText(
-                        hint, Qt.TextElideMode.ElideRight, 155
-                    ),
-                )
-            row.setSizeHint(0 if self.show_keys else 1, self.row_size)
-            font = row.font(0)
-            font.setBold(True)
-            row.setFont(0, font)
-            row.setToolTip(1, choice.label)
-            row.setData(0, Qt.ItemDataRole.UserRole, choice)
-            if sprites and action != "tm":
-                row.setIcon(1, QIcon(str(get_item_sprite_path(choice.key.lower()))))
-            row.setTextAlignment(0, Qt.AlignmentFlag.AlignCenter)
-            row.setTextAlignment(
-                3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            row = QTreeWidgetItem(
+                [digit, choice.label, f"×{choice.quantity}", self._effect(choice)]
             )
-            self.items.addTopLevelItem(row)
+            row.setData(0, Qt.ItemDataRole.UserRole, choice)
+            if self.items.sprites:
+                row.setIcon(1, _sprite(choice))
             row.setDisabled(not choice.usable)
-            if not row.isDisabled() and self.items.currentItem() is None:
-                self.items.setCurrentItem(row)
+            rows.append(row)
+        if not rows:
+            # The shortcut column can be hidden, so write in the next one.
+            rows = [QTreeWidgetItem(["", self.tr_text("battle_item_no_matches")])]
+            rows[0].setDisabled(True)
+        for row in rows:
+            row.setSizeHint(1, QSize(0, self.items.ROW))
+        self.items.addTopLevelItems(rows)
+        self.items.point_at(
+            next((row for row in rows if not row.isDisabled()), rows[0])
+        )
 
     def _selection_changed(self, row, previous):
-        enabled = row is not None and not row.isDisabled()
-        self.use.setEnabled(enabled)
-        equip = enabled and row.data(0, Qt.ItemDataRole.UserRole).action == "equip"
+        choice = row and row.data(0, Qt.ItemDataRole.UserRole)
+        usable = bool(choice and choice.usable)
+        if not usable and self.use.hasFocus():
+            self.items.setFocus()  # Or else Qt moves it to the search field.
+        self.use.setEnabled(usable)
+        equip = choice and choice.action == "equip"
         self.use.setText(
             self.tr_text("battle_item_equip" if equip else "battle_item_use")
         )
+        if not choice:
+            self.about.explain("")
+            return
+        about, effect = _describe(choice), row.text(3)
+        if not about:
+            about = effect
+        elif _text_width(effect) > EFFECT:  # Cut off in the row
+            about = f"{effect}\n{about}"
+        self.about.explain(about)
 
     def _use_number(self, index):
         row = self.items.topLevelItem(index)
