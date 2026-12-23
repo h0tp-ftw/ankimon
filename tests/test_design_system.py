@@ -45,6 +45,13 @@ SCREENS = {
             "backup_manager.js",
             "backup_manager.css",
         ),
+        (
+            "update_manager",
+            "ankimon_manager_web/update_manager",
+            "update_manager.html",
+            "update_manager.js",
+            "update_manager.css",
+        ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
         (
             "mobile",
@@ -124,6 +131,8 @@ def test_shell_menu_needs_no_other_stylesheet():
 
 def test_corners_are_stepped_and_nothing_loads_from_the_internet():
     layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    parts = (WEB / "ankimon_manager_web" / "update_manager").rglob("*.css")
+    layouts.update({path.name: path.read_text(encoding="utf-8") for path in parts})
     layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
     for name, text in {"pixel-ui.css": CSS, **layouts}.items():
         radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}

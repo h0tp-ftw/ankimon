@@ -14,9 +14,9 @@ pages.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
   (`settings.html` and `shop.html`), Profile and Team, in
   `src/Ankimon/ankimon_profile_web/` (`profile.html` and `team.html`), the
-  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, Backup Manager, in
-  `src/Ankimon/ankimon_manager_web/backup_manager/`, and Mobile & Web Reviews
-  with Battle History, in `src/Ankimon/ankimon_mobile_web/`.
+  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, Backup Manager and Update
+  Manager, in `src/Ankimon/ankimon_manager_web/`, and Mobile & Web Reviews with
+  Battle History, in `src/Ankimon/ankimon_mobile_web/`.
 
 Move another screen to it when you next change how that screen looks. Then add
 the screen to `SCREENS` in `tests/test_design_system.py`.
@@ -148,6 +148,7 @@ the example page to compare them.
 | `px-select` | A closed dropdown | A button that is also a `px-field`. Set `aria-expanded`. A plain `select` gets the same look by itself |
 | `px-menu` | Its list of choices | Put it in a `px-box`. Set `aria-selected`, and focus the choice under the mouse. For a `select`, load [`pixel-menu.js`](../src/Ankimon/web/pixel-menu.js) and it opens this menu for you, because the system would draw its own list |
 | `px-button` | Button | Add `primary` to the one main action and `danger` to one that can't be undone. For a few views or filters side by side, mark the open one with `aria-current="true"`. `jagged` gives a lone button beside a page title the deeper steps of the large frame |
+| `px-link` | Link | Add `out` when it opens the browser. The arrow is drawn for you |
 | `px-badge` | A cost such as **Half XP** | Two words at most |
 | `px-shiny` | Name of a shiny Pokémon | Gold foil in place of a star or ✨. Add the word Shiny in a span that only screen readers get, as in the example |
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
@@ -158,6 +159,7 @@ the example page to compare them.
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
+| `px-progress` | Progress of a download or check | A `progress` element. Leave out `value` while the length is unknown, add `failed` if it stopped, and always say the same in words |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups, open dropdowns and the [battle menu](#battle-menu). At most one of each per screen |
 | `px-panel` | Quiet plate behind one block of a page, such as the team on Profile. Same corners as the large frame, with a thinner and darker line | For two or more different blocks side by side. Give each a title, or an `aria-label` if it explains itself. Never put one inside another or around rows of settings |

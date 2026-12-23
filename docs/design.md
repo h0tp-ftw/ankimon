@@ -141,6 +141,44 @@ and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
 `python -m harness.checks.probe_real_items_screen` clicks through all of it in a
 real browser and checks that each action happens once.
 
+## Update Manager
+
+Two panels side by side in every section: what the player has, and what they are
+looking at. See the [player guide](update_manager.md) for what each part does.
+`update_manager.css` holds layout only.
+
+- The arrow between the panels becomes an equals sign when both are the same.
+- The dialogue box asks one question about the pair and holds the only blue
+  button. Progress and the result take its place, so there is one spot to watch.
+  A pop-up tells the result only on another tab, so nothing covers the animation.
+  It also explains the row under the cursor on its second line.
+- Browsing a tab changes the right panel and nothing else. Only **Notify me about**
+  changes the notification channel.
+- The channel sprites go from safest to riskiest: a green, a yellow and a red gem.
+- Sprites have no version numbers, so dates stand in for them.
+- In a small window the panels stack and the arrow points down.
+
+**Animations.** Installing plays an animation, and each section has several. They
+take turns: one that has never played comes first, then the one whose last turn is
+the longest ago. The save keeps count in the `update_animations` table, which lists
+every animation, how often it has played and when. It stays on that computer.
+
+To add one, put `<section>-<name>.js` and `.css` in
+`ankimon_manager_web/update_manager/animations/` and the name in `_ANIMATIONS` in
+`update_manager_web.py`. The script sets `window.updateAnimations['<name>']`, a
+function that gets the state of the page for every change: the view, the phase, the
+percentage and what is on offer. When its view is gone, it puts the page back.
+Nothing waits for an animation, it takes no clicks, and it is still under
+`prefers-reduced-motion`. `probe_real_update_manager` plays every one of them.
+
+**Steps before a pre-release.** Three playful steps say what a pre-release is
+(`pre_release_steps.js`). Each player meets each one once, in a random order:
+before the first pre-release install, after four and after eight of them.
+
+Compare [light mode](screenshots/update-manager/light.png) and
+[a small window without sprites](screenshots/update-manager/small.png). The picker
+is in [this picture](screenshots/update-manager/picker.png).
+
 ## Backup Manager
 
 Each row shows when a backup was made, its lead Pokémon, trainer, cash and

@@ -1218,3 +1218,64 @@ def test_delete_config_value_is_durable_for_other_connections(temp_env):
     assert db._get_connection()._conn.in_transaction is False
     db.delete_config_value(key)          # absent: a no-op, not an error
     assert _row_on_disk() is None
+
+
+# --- update_animations: which animations of the Update Manager have played ----
+
+ANIMATIONS = ("sprites-squares", "sprites-booth", "sprites-album")
+
+
+def _play(db, turns, names=ANIMATIONS):
+    played = []
+    for _ in range(turns):
+        played.append(db.next_update_animation("sprites", names))
+        db.record_update_animation(played[-1])
+    return played
+
+
+def test_update_animations_go_round_in_a_circle(temp_env):
+    db, _ = temp_env
+    first = _play(db, 3)
+    assert sorted(first) == sorted(ANIMATIONS), "every one plays before any repeats"
+    # After that, always the one whose last turn is the longest ago.
+    assert _play(db, 6) == first * 2
+
+
+def test_update_animation_table_lists_the_unused_ones_too(temp_env):
+    db, _ = temp_env
+    (played,) = _play(db, 1)
+    rows = db.execute("SELECT * FROM update_animations").fetchall()
+    assert {row["name"] for row in rows} == set(ANIMATIONS)
+    assert {row["section"] for row in rows} == {"sprites"}
+    assert {row["name"]: row["times_used"] for row in rows if row["times_used"]} == {
+        played: 1
+    }
+    assert [row["last_used"] is None for row in rows].count(True) == 2
+
+
+def test_asking_twice_without_playing_is_not_a_turn(temp_env):
+    db, _ = temp_env
+    order = _play(db, 3)
+    assert {db.next_update_animation("sprites", ANIMATIONS) for _ in range(9)} == {
+        order[0]
+    }
+
+
+def test_a_new_update_animation_gets_its_turn_next(temp_env):
+    db, _ = temp_env
+    order = _play(db, 5)
+    names = (*ANIMATIONS, "sprites-new")
+    assert _play(db, 2, names) == ["sprites-new", order[2]]
+
+
+def test_update_animations_keep_their_order_when_the_clock_goes_back(temp_env):
+    db, _ = temp_env
+    with patch.object(_db_mod.time, "time", side_effect=[900, 500, 100, 50, 40, 30]):
+        order = _play(db, 6)
+    assert order[:3] == order[3:]
+
+
+def test_update_animations_stay_on_this_computer():
+    source = (_src / "Ankimon" / "save_sync.py").read_text(encoding="utf-8")
+    assert '"captured_pokemon": ' in source
+    assert "update_animations" not in source

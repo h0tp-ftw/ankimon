@@ -25,6 +25,8 @@
         .keys { display: flex; gap: 5px; }
         .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
         .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 24px; }
+        .bars progress { margin-top: 6px; }
         .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
         .places > p { padding: 150px 0 0 20px; }
         .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; }
@@ -107,7 +109,7 @@
     </section>
 
     <section>
-        <h2>Buttons and fields</h2>
+        <h2>Buttons, fields and links</h2>
         <div class="line">
             <button class="px-button primary">Save (2)</button>
             <button class="px-button">Discard</button>
@@ -122,6 +124,10 @@
             <button class="px-button">Caught</button>
             <button class="px-button">Seen</button>
         </nav>
+        <div class="line" style="margin-top: 14px">
+            <button class="px-link">Back up your save</button>
+            <button class="px-link out">Release notes</button>
+        </div>
     </section>
 
     <section>
@@ -146,6 +152,16 @@
         <div class="line" style="align-items: stretch">
             <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Team</h3><p>Pikachu, Eevee and Charizard</p></div>
             <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Recent catches</h3><p>Sylveon and Lucario</p></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Progress</h2>
+        <p>Always say what is happening in words next to the bar.</p>
+        <div class="bars">
+            <label>Downloading 2.6.0<progress class="px-progress" max="100" value="60"></progress></label>
+            <label>Checking for updates<progress class="px-progress" max="100"></progress></label>
+            <label>The download stopped<progress class="px-progress failed" max="100" value="35"></progress></label>
         </div>
     </section>
 
