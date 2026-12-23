@@ -197,6 +197,10 @@ Catch, Defeat and Pause & Save during a replay.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
+- In a replay each Pokémon has a `px-panel` with its HP as in the reviewer: the same
+  bar, colors and numbers. The wild side is mirrored, so its name and its health are
+  next to its sprite. The HP goes under the name beside a tier, in a narrow window or
+  after a long name.
 - Everything fits at 1180 × 720 without scrolling. Likely catches open in a
   pop-up from **View**, however long the list is.
 - Auto-Battle and Always catch rare on this page are saved apart from the ones in
@@ -400,7 +404,7 @@ the cursor, but only a click, a key or **Use** chooses.
   bar where the button is, and is invisible until then, but has the keys at once.
 - It has only the search field, the items and a footer. What the HUD already shows, such
   as the name and HP, isn't repeated. The held item is a small note in the footer, in
-  `--hp`, the green of what is good for a Pokémon. Blue would look like a button.
+  `--hp`, the green for good. Blue would look like a button.
 - The held item is also a row, always the first on the second page, or found by its name.
   The same digit or click twice takes it off.
 - It isn't modal, because the system swallows clicks beside a modal window. A widget

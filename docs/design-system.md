@@ -101,8 +101,9 @@ none of these has the right meaning.
 | `--badge` | A cost the player should know first |
 | `--reward` | Something good is waiting |
 | `--danger` | Invalid input or a refused action |
-| `--hp`, `--hp-half` | Health bar, then below half. A low one uses `--danger` |
 | `--shiny`, `--shiny-glint` | The name of a shiny Pokémon, through `px-shiny` |
+| `--hp`, `--hp-half` | Good, then so-so, in text or a `px-bar`, such as the Easy and Hard shares |
+| `--hp-bar`, `--hp-bar-half` | Health bar, then from half. From a quarter it uses `--danger`. Both themes share them, as in the reviewer |
 | `--line`, `--line-hover` | Frames of fields and buttons |
 | `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
 
@@ -152,7 +153,7 @@ the example page to compare them.
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
-| `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. Add `hp` to it for health, with `half` or `low` as it falls |
+| `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. `hp` is health and looks as in the reviewer: no frame, and what is gone is faint. Add `half` from 50% and `low` from 25% |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the selected one with `aria-current="true"` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |

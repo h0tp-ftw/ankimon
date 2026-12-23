@@ -183,24 +183,24 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
     min-height: 0;
 }
 #replay-player-sprite { transform: scaleX(-1); }  /* Face the wild Pokémon. */
-.battle-plate {
-    --step: 3px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: 0 16px;
-    width: min(56%, 340px);
-    padding: 16px 22px 18px;
-    background: var(--bg-card);
-    box-shadow: inset 0 0 0 2px var(--line);
-}
-.battle-plate strong { font-weight: 600; color: var(--text-bright); }
-.battle-plate > span { font-size: 0.88rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-#replay-enemy-tier { grid-column: 1 / 3; margin-top: 2px; color: var(--value); font-weight: 600; }
+/* A line with the name and the HP over the HP bar, as in the reviewer. The wild one is
+   mirrored: its name and its health are next to its sprite. */
+.battle-plate { width: min(56%, 340px); padding: 15px 22px 19px; font-variant-numeric: tabular-nums; }
+.plate-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; line-height: 20px; }
+.plate-name { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.plate-name strong { font-weight: 600; color: var(--text-bright); }
+.plate-name > span { flex: none; font-size: 0.88rem; color: var(--text-muted); }
+.hp-text { order: 2; margin-left: auto; font-size: 0.94rem; font-weight: 700; text-align: right; color: var(--text-bright); }
+/* Room for the full HP, so that the plate keeps its size when the number gets shorter. */
+.hp-text::after { content: attr(data-full); display: block; height: 0; visibility: hidden; }
+.battle-plate .px-meter { margin-top: 8px; }
+.enemy-side .plate-line { flex-direction: row-reverse; }
+.enemy-side .hp-text { margin: 0 auto 0 0; text-align: left; }
+.enemy-side .px-meter::before { margin-left: auto; }
+#replay-enemy-tier { order: 2; font-size: 0.88rem; font-weight: 600; color: var(--value); }
 #replay-enemy-tier:empty { display: none; }
-#replay-enemy-level, #replay-player-level { text-align: right; }
-.battle-plate .px-meter, .battle-plate .hp-text { align-self: center; margin-top: 12px; }
-.battle-plate .hp-text { min-width: 4.2em; text-align: right; color: var(--text-bright); }
+/* The HP goes under the name when a tier is there too, and in a narrow window. */
+.plate-line:has(#replay-enemy-tier:not(:empty))::before { content: ""; order: 1; flex-basis: 100%; }
 /* Without sprites the two plates fill the scene. */
 .ankimon-sprites-hidden .sprite-stage { display: none; }
 .ankimon-sprites-hidden .battle-plate { width: 100%; }
@@ -389,7 +389,6 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .team-card { grid-template-rows: 58px auto auto; padding-block: 5px 7px; }
     .team-sprite { height: 54px; }
     .battle-plate { padding: 11px 16px 13px; }
-    .battle-plate .px-meter, .battle-plate .hp-text { margin-top: 8px; }
     .battle-scene { min-height: 160px; margin-bottom: 8px; }
     .replay-member-card { padding-block: 4px; }
 }
@@ -441,7 +440,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     #commands .command { padding-left: 15px; }
     .command .px-name { font-size: 0.94rem; }
     .battle-plate { padding: 10px 13px 12px; width: 62%; }
-    .battle-plate .px-meter, .battle-plate .hp-text { margin-top: 7px; }
+    .plate-line::before { content: ""; order: 1; flex-basis: 100%; }
     .replay-member-line { font-size: 0.72rem; white-space: nowrap; }
     .replay-member-sprite { width: 34px; height: 34px; }
     /* The dialogue box still gives the Trainer XP. */

@@ -39,8 +39,9 @@ PIXEL_FILES = (
     "menu.",
     "wreck.",
 )
-# Fills behind white text: type badges and the Update Manager's danger button.
-SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
+# Fills behind white text (type badges and the Update Manager's danger button), and the
+# health bar, which is as bright in the reviewer.
+SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill", "--hp-bar")
 
 COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
 
