@@ -635,6 +635,87 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
     )
 
 
+def _check_item_box_and_other_addons(d, app, open_picker):
+    """The box isn't modal, so it has to keep things away from Anki by itself."""
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QColor, QKeyEvent, QPalette
+    from Ankimon.pyobj import pixel_qt
+    from Ankimon.pyobj.pixel_qt import is_dark
+
+    mw = d.aqt.mw
+    plain = Qt.KeyboardModifier.NoModifier
+    control, shift = (
+        Qt.KeyboardModifier.ControlModifier,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
+    hidden = mw.isHidden()
+    mw.show()
+    dialog = open_picker()
+
+    def blocked(key, modifiers=plain, text=""):
+        event = QKeyEvent(QEvent.Type.ShortcutOverride, key, modifiers, text)
+        event.ignore()
+        app.sendEvent(dialog, event)
+        return event.isAccepted()
+
+    # Anki's full screen and another add-on's shortcuts, but not its own keys.
+    assert blocked(Qt.Key.Key_F11) and blocked(Qt.Key.Key_K, control)
+    keypad = Qt.KeyboardModifier.KeypadModifier
+    for key, modifiers, text in (
+        (Qt.Key.Key_Escape, plain, ""),
+        (Qt.Key.Key_F, control, ""),
+        (Qt.Key.Key_2, plain, "2"),
+        (Qt.Key.Key_2, keypad, "2"),
+        (Qt.Key.Key_2, shift, "2"),
+        (Qt.Key.Key_Plus, shift, "+"),
+    ):
+        assert not blocked(key, modifiers, text), (key, modifiers)
+    # A tool can send a digit without its text.
+    app.sendEvent(dialog.search, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_2, plain))
+    assert dialog.items.currentItem() is dialog.items.topLevelItem(1)
+    # It stays in the middle of Anki's window, and Anki may close it.
+    size = mw.size()
+    for width, height in ((1100, 800), (900, 700)):
+        mw.resize(width, height)
+        app.processEvents()
+        middle = mw.mapToGlobal(mw.rect().center()) - dialog.geometry().center()
+        assert middle.manhattanLength() <= 2, middle
+        assert dialog.shade.geometry() == mw.rect()
+    mw.resize(size)
+    assert dialog.silentlyClose
+    dialog.reject()
+    # The end of the review closes it, and other add-ons' handlers all run.
+    ui, ran = d.services.ui, []
+    with patch.object(mw, "state", "review", create=True):
+        ui.show_battle_items()
+    handlers = [lambda i=i: ran.append(i) for i in range(3)]
+    for handler in handlers:
+        d.gui_hooks.reviewer_will_end.append(handler)
+    assert ui._battle_items.isVisible()
+    d.gui_hooks.reviewer_will_end()
+    assert ui._battle_items is None and ran == [0, 1, 2]
+    for handler in handlers:
+        d.gui_hooks.reviewer_will_end.remove(handler)
+
+    # The text can be read, also if a theme's window color is the wrong way round.
+    before = app.palette()
+    for dark in (False, True):
+        with patch.object(pixel_qt, "night_mode", lambda dark=dark: dark):
+            for color in ("#1e1e2e", "#eff1f5"):
+                palette = QPalette(before)
+                palette.setColor(QPalette.ColorRole.Window, QColor(color))
+                app.setPalette(palette)
+                dialog = open_picker()
+                picture = dialog.grab().toImage()
+                assert is_dark(picture.pixelColor(picture.width() // 2, 8)) == dark
+                assert picture.pixelColor(0, 0).alpha() == 0  # Round corners
+                dialog.reject()
+    app.setPalette(before)
+    mw.setHidden(hidden)
+
+
 def check_reviewer_item_pages(d, app, db, pc, pool):
     """Typing filters by name. A number moves the cursor, and Return uses that item."""
     from unittest.mock import patch
@@ -701,6 +782,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 )
                 press(dialog, Qt.Key.Key_Escape)
                 assert not dialog.isVisible() and dialog.shade is None
+        _check_item_box_and_other_addons(d, app, open_picker)
         # A click beside the box closes it too, and nothing else gets that click.
         dialog = open_picker()
         shade = dialog.shade

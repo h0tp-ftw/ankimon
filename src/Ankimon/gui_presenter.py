@@ -27,6 +27,11 @@ class QtPresenter:
 
     def __init__(self):
         self._battle_items = None
+        gui_hooks.reviewer_will_end.append(self._close_battle_items)
+
+    def _close_battle_items(self) -> None:
+        if self._battle_items is not None:
+            self._battle_items.reject()
 
     def show_battle_items(self) -> None:
         """Open one picker without blocking the reviewer's WebEngine callback."""
@@ -38,12 +43,10 @@ class QtPresenter:
         dialog = BattleItemsDialog(get_item_window(), parent=mw)
         self._battle_items = dialog
         dialog.finished.connect(self._battle_items_closed)
-        gui_hooks.reviewer_will_end.append(dialog.reject)
         dialog.show()
         dialog.activateWindow()
 
     def _battle_items_closed(self) -> None:
-        gui_hooks.reviewer_will_end.remove(self._battle_items.reject)
         self._battle_items.deleteLater()
         self._battle_items = None
         if getattr(mw, "state", None) == "review":

@@ -522,7 +522,9 @@ def setup_reviewer_ui(
 
         def _linkHandler_wrap(self, url, _old):
             if url == "ankimon_resize":
-                self.bottom.web.adjustHeightToFit()
+                # Anki can hide the bar. It sets the height when it shows it again.
+                if not getattr(self.bottom.web, "hidden", False):
+                    self.bottom.web.adjustHeightToFit()
                 return True
             if _button_mode == "disabled":
                 return _old(self, url)

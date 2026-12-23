@@ -13,6 +13,9 @@ _bottomHTML_template = """
                 border-color: #3b82f6;
                 box-shadow: inset 0 0 0 1px #3b82f6, inset 0 0 0 2em rgba(59, 130, 246, 0.16);
             }
+            /* Some themes move every span in a centered cell, even a hidden one. */
+            #ankimon-actions > span { position: static; transform: none; display: inline; }
+            #ankimon-actions > [hidden] { display: none; }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
             #ankimon-extra-row button { margin-top: 0; }
             /* Closer together, so that they fit beside Anki's in a smaller window. */
@@ -47,7 +50,7 @@ _bottomHTML_template = """
             const battle = actions.querySelector("#ankimon-battle");
             const decision = actions.querySelector("#ankimon-decision");
             const flee = actions.querySelector("#ankimon-flee");
-            let below = false;
+            let below = false, tooLong = 0;
             const extra = document.createElement("tr");
             extra.id = "ankimon-extra-row";
             function place(enabled) {
@@ -56,7 +59,7 @@ _bottomHTML_template = """
                 if (!enabled) return;
                 const row = middle.parentElement;
                 if (below) {
-                    actions.colSpan = row.cells.length;
+                    actions.colSpan = row.cells?.length || 1;
                     extra.append(actions);
                     row.after(extra);
                 } else {
@@ -65,8 +68,8 @@ _bottomHTML_template = """
                 }
             }
             // On Anki's line if everything fits, or else on a line of their own. Count
-            // both pairs of buttons, the tick and the four grading buttons, so that
-            // nothing moves during a battle or when the answer is shown.
+            // both pairs of buttons, the tick and the four grading buttons, so that the
+            // line stays the same during a battle and when the answer is shown.
             function moveActions() {
                 if (!actions.isConnected) return;
                 const width = (root) => [...root.querySelectorAll("button")].reduce((sum, b) =>
@@ -80,12 +83,26 @@ _bottomHTML_template = """
                 [battle.hidden, decision.hidden] = hidden;
                 const anki = [...middle.parentElement.querySelectorAll(".stat")]
                     .reduce((sum, cell) => sum + width(cell), 0);
-                const fits = anki + 416 + Math.max(...pairs) + 16 <= innerWidth;
-                if (fits !== below) return;
-                below = !fits;
-                place(true);
+                const line = middle.closest("#outer") || document.body;
+                const fits = innerWidth > tooLong
+                    && anki + 416 + Math.max(...pairs) + 16 <= line.clientWidth;
+                if (fits === below) {
+                    below = !fits;
+                    place(true);
+                }
+                // Other add-ons have wider answer buttons, or more of them. If that
+                // pushes a button out, use the second line up to this window width.
+                const pushedOut = [...middle.parentElement.querySelectorAll("button")]
+                    .map((b) => b.getBoundingClientRect())
+                    .some((r) => r.width && (r.left < -1 || r.right > innerWidth + 1));
+                if (!below && pushedOut) {
+                    tooLong = innerWidth;
+                    below = true;
+                    place(true);
+                }
             }
             addEventListener("resize", moveActions);
+            new ResizeObserver(() => requestAnimationFrame(moveActions)).observe(middle);
             window.ankimonSetKeys = (keys, titles) => {
                 for (const button of actions.querySelectorAll("button[data-binding]")) {
                     const {binding, hint} = button.dataset;

@@ -73,6 +73,23 @@
       return [true, fits, i ? left : right];
     });
 
+    // The card's own color, or undefined if it is see-through. A gradient or a
+    // picture is not a color.
+    const cardColor = () => [document.body, document.documentElement]
+      .map((el) => getComputedStyle(el).backgroundColor)
+      .find((color) => /^rgb\(\d+, \d+, \d+\)$/.test(color));
+    // A note type or an add-on can have dark cards in light mode, or the reverse.
+    const matchCard = () => {
+      const hud = hudRoot.firstElementChild;
+      const color = cardColor();
+      if (!hud || !color) return;
+      const [r, g, b] = color.match(/\d+/g).map(Number);
+      // The same formula as Qt's qGray, which the battle messages use.
+      hud.classList.toggle("night_mode", (r * 11 + g * 16 + b * 5) / 32 < 128);
+      hud.style.setProperty("--card", color);
+    };
+    let watching = false;
+
     // Public API used by Python to render/update HUD content
     window.__ankimonHud = {
       // Where a centered battle log fits without covering a part of the HUD:
@@ -104,11 +121,19 @@
         try {
           hudStyle.textContent = css || "";
           hudRoot.innerHTML = html || "";
+          matchCard();
           showChanges();
+          if (!watching && document.body) {
+            // Anki sets the class of <body> for each card.
+            watching = true;
+            new MutationObserver(matchCard)
+              .observe(document.body, { attributeFilter: ["class", "style"] });
+          }
         } catch (e) {
           try { console.error("Ankimon HUD update failed:", e); } catch (_) {}
         }
       },
+      cardColor,
       hpChanges: (mine, wild) => {
         changes = [mine, wild];
         return showChanges();

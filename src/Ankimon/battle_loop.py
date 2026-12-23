@@ -709,7 +709,7 @@ def on_review_card(*args):
             )
 
             if true_dmg_from_enemy_move > 0:
-                _show_hp_change(main_pokemon, -int(true_dmg_from_enemy_move), x=-100)
+                _show_hp_change(main_pokemon, -int(true_dmg_from_enemy_move), x=-150)
             if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable(
                     "animate_time"
@@ -720,7 +720,7 @@ def on_review_card(*args):
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
-                _show_hp_change(enemy_pokemon, -int(true_dmg_from_user_move), x=100)
+                _show_hp_change(enemy_pokemon, -int(true_dmg_from_user_move), x=150)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
                         play_effect_sound(settings_obj, "HurtNormal")
@@ -734,10 +734,10 @@ def on_review_card(*args):
                 reviewer_obj.seconds = 0
 
             if int(heals_to_user) != 0:
-                _show_hp_change(main_pokemon, int(heals_to_user), x=-250)
+                _show_hp_change(main_pokemon, int(heals_to_user), x=-300)
 
             if int(heals_to_opponent) != 0:
-                _show_hp_change(enemy_pokemon, int(heals_to_opponent), x=250)
+                _show_hp_change(enemy_pokemon, int(heals_to_opponent), x=300)
 
             encounter_replaced = False
             if enemy_pokemon.hp < 1:

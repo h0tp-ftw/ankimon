@@ -41,8 +41,8 @@ _STYLED = f"""
 #ankimon-hud {{ {css_variables(False, _COLORS)} }}
 #ankimon-hud.night_mode {{ {css_variables(True, _COLORS)} }}
 
-/* The text stands on the card itself. Its soft edge only shows on a card with a
-   picture or another color. */
+/* The text stands on the card itself. Its edge has the card's color (--card, from
+   ankimon_hud_portal.js), so it only shows on a picture or over the card's text. */
 #ankimon-hud {{
     position: fixed;
     inset: 0;
@@ -56,7 +56,9 @@ _STYLED = f"""
     -webkit-font-smoothing: antialiased;
     white-space: nowrap;
     color: var(--text-main);
-    text-shadow: 0 0 2px var(--bg-card);
+    --edge: var(--card, var(--bg-card));
+    text-shadow: 0 0 1px var(--edge), 0 0 2px var(--edge), 0 0 2px var(--edge),
+                 0 0 3px var(--edge), 0 0 4px var(--edge);
     /* What `all: initial` doesn't reset: a right-to-left Anki would swap the two
        Pokémon, and a note type may use the same names. */
     direction: ltr;

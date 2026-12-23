@@ -20,8 +20,10 @@ from PyQt6.QtGui import (
     QPen,
     QPixmap,
     QRegion,
+    qGray,
 )
 from PyQt6.QtWidgets import (
+    QApplication,
     QDialog,
     QLabel,
     QLineEdit,
@@ -46,6 +48,19 @@ def night_mode():
     return bool(theme_manager.night_mode)
 
 
+def is_dark(color):
+    return qGray(color.rgb()) < 128
+
+
+def window_color():
+    """Anki's window color. A theme add-on can make it dark in light mode, or the
+    reverse. Then the text can't be read on it, so use Anki's usual color."""
+    color, dark = QApplication.palette().window().color(), night_mode()
+    if is_dark(color) != dark:
+        color = QColor("#2c2c2c" if dark else "#f5f5f5")
+    return color
+
+
 def theme():
     """The palette that matches Anki now: ``theme()["cursor"]``."""
     return colors(night_mode())
@@ -68,11 +83,18 @@ def pixel_font(size, bold=False):
     return font
 
 
+def keep_size(label, size):
+    """Keep out the font size and the padding of an add-on's style sheet for all of
+    Anki. The rows and columns here have fixed sizes."""
+    label.setStyleSheet(f"font-size: {size}px; padding: 0;")
+
+
 def pixel_label(text="", size=14, color="text-main", bold=False):
     """One piece of plain text for a ``PixelDialog``. ``color`` is a color's name."""
     label = QLabel(text)
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setFont(pixel_font(size, bold))
+    keep_size(label, size)
     label.setProperty("ink", color)
     return label
 
@@ -122,7 +144,9 @@ class About(QLabel):
 
     def explain(self, text):
         # The longest texts of the games only fit in a smaller size.
-        self.setFont(pixel_font(13 if self._height(text) <= self.room else 11))
+        size = 13 if self._height(text) <= self.room else 11
+        self.setFont(pixel_font(size))
+        keep_size(self, size)
         self.setText(text)
 
 
@@ -291,7 +315,11 @@ class PixelDialog(QDialog):
         palette = theme()
         # Name the family here: Anki's own style sheet stops a window's font from
         # reaching the labels inside it.
-        sheet = f"QLabel {{ font-family: '{FONT}'; color: {palette['text-main']}; }}"
+        sheet = (
+            f"QDialog {{ background: {window_color().name()}; }}"
+            f"QLabel {{ font-family: '{FONT}'; color: {palette['text-main']};"
+            " background: transparent; }"
+        )
         for ink in ("text-bright", "text-muted"):
             sheet += f"QLabel[ink='{ink}'] {{ color: {palette[ink]}; }}"
         fill, border, focused = (

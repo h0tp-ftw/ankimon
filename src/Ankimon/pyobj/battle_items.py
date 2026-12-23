@@ -3,7 +3,16 @@
 import csv
 from functools import lru_cache, partial
 
-from PyQt6.QtCore import QEvent, QItemSelectionModel, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtCore import (
+    QEvent,
+    QItemSelectionModel,
+    QKeyCombination,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+)
 from PyQt6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QShortcut
 from PyQt6.QtWidgets import (
     QHBoxLayout,
@@ -48,11 +57,17 @@ from .pixel_qt import (
     draw_text,
     pixel_font,
     pixel_label,
+    window_color,
 )
 from .settings import shortcut_labels_visible
 
 _PAGE_KEYS = "1234567890"
 _TYPED = {"-": -1, "+": 1, "=": 1}  # Which way a key turns the page
+_CHORD = (
+    Qt.KeyboardModifier.ControlModifier
+    | Qt.KeyboardModifier.AltModifier
+    | Qt.KeyboardModifier.MetaModifier
+)
 EFFECT = 190  # The most room that a row has for what the item does
 
 
@@ -136,7 +151,10 @@ class _ItemList(QTreeWidget):
         self.setHeaderHidden(True)
         self.setRootIsDecorated(False)
         self.setUniformRowHeights(True)
-        self.setStyleSheet("QTreeWidget { background: transparent; border: 0; }")
+        self.setStyleSheet(
+            "QTreeWidget { background: transparent; border: 0; }"
+            "QTreeWidget::item { padding: 0; }"
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -257,8 +275,11 @@ class _Shade(QWidget):
         self.box.reject()
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Type.Resize:
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.setGeometry(watched.rect())
+            # The box has no title bar to drag it back with.
+            center = watched.mapToGlobal(watched.rect().center())
+            self.box.move(center - self.box.rect().center())
         elif event.type() == QEvent.Type.WindowActivate and self.box.isVisible():
             # A click on Anki's title bar doesn't reach this widget. The keys must
             # not go to the card while the box is open.
@@ -276,6 +297,7 @@ class BattleItemsDialog(PixelDialog):
         super().__init__(parent)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.silentlyClose = True  # Anki may close it along with the profile.
         self.shade = None
         self.bag = bag
         main = services.main_pokemon
@@ -367,6 +389,20 @@ class BattleItemsDialog(PixelDialog):
         rows = max(min(rows, 3), rows + spare // self.items.ROW)
         self.items.setFixedHeight(rows * self.items.ROW)
 
+    def event(self, event):
+        # A modal window would block the shortcuts that Anki and other add-ons have for
+        # the whole application. F11, for one, would make this box full screen.
+        if event.type() == QEvent.Type.ShortcutOverride and not self._has_key(event):
+            event.accept()
+            return True
+        return super().event(event)
+
+    def _has_key(self, event):
+        # Digits can come from the keypad, and some keyboards need Shift for them.
+        also = Qt.KeyboardModifier.KeypadModifier | Qt.KeyboardModifier.ShiftModifier
+        key = QKeyCombination(event.modifiers() & ~also, Qt.Key(event.key()))
+        return QKeySequence(key) in [s.key() for s in self.findChildren(QShortcut)]
+
     def showEvent(self, event):
         if self.shade is None and self.parentWidget() is not None:
             self.shade = _Shade(self)
@@ -383,7 +419,7 @@ class BattleItemsDialog(PixelDialog):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QColor(128, 128, 128, 110))
-        painter.setBrush(self.palette().window())
+        painter.setBrush(window_color())
         edge = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         painter.drawRoundedRect(edge, 12, 12)
 
@@ -452,10 +488,14 @@ class BattleItemsDialog(PixelDialog):
             if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
                 self.items.keyPressEvent(event)
                 return True
-            if event.text() in _TYPED or event.text() in tuple(_PAGE_KEYS):
+            key = event.text()
+            if not key and not event.modifiers() & _CHORD:
+                # Some tools send a digit's key without its text.
+                key = {ord(digit): digit for digit in _PAGE_KEYS}.get(event.key(), "")
+            if key in _TYPED or key in tuple(_PAGE_KEYS):
                 # Holding a number down must not use the item.
                 if not event.isAutoRepeat():
-                    self._press(event.text())
+                    self._press(key)
                 return True
         return super().eventFilter(watched, event)
 

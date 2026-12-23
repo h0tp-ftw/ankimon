@@ -12,9 +12,11 @@ import gc
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, QRect, Qt
+from PyQt6.QtGui import QColor, qGray
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -222,7 +224,12 @@ def check_overlay(driver, row):
     from Ankimon import battle_loop
     from Ankimon.functions.drawing_utils import tooltipWithColour
     from Ankimon.functions.battle_functions import BattleLine
-    from Ankimon.pyobj.reviewer_messages import BattleMessage, ReviewerMessages, Side
+    from Ankimon.pyobj.reviewer_messages import (
+        PAD,
+        BattleMessage,
+        ReviewerMessages,
+        Side,
+    )
     from Ankimon.singletons import get_settings_window
 
     mw = driver.aqt.mw
@@ -252,13 +259,16 @@ def check_overlay(driver, row):
     hud = [side[:] for side in in_hud]
 
     def measure_hud(script, callback):
-        assert "battleLogPlace" in script and "backgroundColor" in script
+        assert "battleLogPlace" in script and "cardColor" in script
         measurements.append(callback)
         scripts.append(script)
-        callback([[48, 700], "rgb(12, 34, 56)", hud])
+        callback([[48, 700], color[0], hud])
 
     card.evalWithCallback = measure_hud
+    color = ["rgb(12, 34, 56)"]
     card.eval = cleared.append
+    page_color = QColor("#f5f5f5")
+    card.page = lambda: SimpleNamespace(backgroundColor=lambda: page_color)
     driver.set_setting("gui.reviewer_text_message_box_time", 60)
     card.zoomFactor = lambda: 1.25
     tooltipWithColour("Over the card", "#F0B27A")
@@ -289,7 +299,7 @@ def check_overlay(driver, row):
     QTest.qWait(300)
     assert len(measurements) == 3
 
-    assert overlay.grab().toImage().pixelColor(1, 1).getRgb()[:3] == (12, 34, 56)
+    assert overlay.card_color.getRgb()[:3] == (12, 34, 56)
 
     # A turn: each side has its own Pokémon's part, without the name, beside its HP.
     turn = [
@@ -323,6 +333,48 @@ def check_overlay(driver, row):
     assert abs(overlay.x() + wild.x() - middle - 30) <= 1
     # The move stands out, and what came of it is small.
     assert [tone for *_, tone in mine.rows()] == ["text-bright", "text-muted"]
+
+    # The card decides about light and dark text, not Anki's theme. Without a color of
+    # its own, it shows Anki's.
+    def looks(shown):
+        color[0] = shown
+        play()
+        picture = overlay.grab().toImage()
+        area = mine.geometry()
+        area = QRect(
+            area.topLeft() * picture.devicePixelRatio(),
+            area.size() * picture.devicePixelRatio(),
+        )
+        text = picture.copy(area)
+        grays = [
+            qGray(text.pixel(x, y))
+            for x in range(text.width())
+            for y in range(text.height())
+        ]
+        return overlay.card_color.name(), max(grays) - min(grays)
+
+    for shown, name in (
+        ("rgb(255, 255, 255)", "#ffffff"),
+        ("rgb(20, 20, 20)", "#141414"),
+        ("rgb(230, 230, 0)", "#e6e600"),
+        (None, "#f5f5f5"),
+    ):
+        assert looks(shown)[0] == name
+        assert looks(shown)[1] > 120, (shown, "the text can hardly be read")
+    page_color = QColor(0, 0, 0, 0)
+    play()
+    assert overlay.card_color is None  # A see-through webview
+    page_color = QColor("#f5f5f5")
+    color[0] = "rgb(12, 34, 56)"
+    play()
+    # Over the card, only the text has a background.
+    for side in (mine, wild):
+        area = side.geometry()
+        own = side.one_line()
+        assert any(
+            part.width() == own + 2 * PAD and part.intersects(area)
+            for part in overlay._covered()
+        ), (own, overlay._covered())
     # Another turn replaces the last one instead of adding to it.
     play()
     assert mine.amounts() == ["−30", "+12"] and len(mine.lines) == 2

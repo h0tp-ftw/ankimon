@@ -485,6 +485,39 @@ def _check_hp_changes(hud):
     hud.draw(hud_hp_text=True)
 
 
+def _check_card_colors(hud):
+    """The text can be read on any card, also if its color is not Anki's."""
+    look = """(() => {
+        const root = window.testHudRoot.querySelector('#ankimon-hud');
+        return [root.classList.contains('night_mode'), root.style.getPropertyValue('--card')];
+    })()"""
+    body = "document.body.style.background = %r; window.__ankimonHud.hpChanges([], [])"
+    before = _run_javascript(hud.page, "document.body.style.background")
+    hud.draw(show_mainpkmn_in_reviewer=1)
+    for color, dark in (
+        ("rgb(255, 255, 255)", False),
+        ("rgb(20, 20, 20)", True),
+        ("rgb(230, 230, 0)", False),
+        ("rgb(60, 60, 160)", True),
+    ):
+        _run_javascript(hud.page, body % color)
+        assert _run_javascript(hud.page, look) == [dark, color], color
+        hud.draw()  # The next battle repaint keeps it.
+        assert _run_javascript(hud.page, look) == [dark, color], color
+    # Another card's class changes the color without a repaint.
+    _run_javascript(
+        hud.page,
+        """document.head.insertAdjacentHTML('beforeend',
+            '<style>body.dark-type { background: rgb(1, 2, 3) !important }</style>');
+        document.body.classList.add('dark-type');""",
+    )
+    assert _wait_until(
+        lambda: _run_javascript(hud.page, look) == [True, "rgb(1, 2, 3)"]
+    )
+    _run_javascript(hud.page, "document.body.classList.remove('dark-type')")
+    _run_javascript(hud.page, body % before)
+
+
 def _check_bar_heights(hud):
     """The four sizes are the height of the whole bar. 1 HP still shows."""
     hud.resize(840)
@@ -502,6 +535,65 @@ def _check_bar_heights(hud):
         inner = result["boxes"]["life-bar"]["width"]
         assert abs(wild - {0: 0, 1: 5, 700: inner}[hp]) < 0.1, (case, wild)
     hud.draw(review_hp_bar_thickness=2)
+
+
+def _check_other_addons(page, view, visible_actions, live):
+    """Other add-ons change the bar too. None of its buttons may leave the window."""
+    outside = """[...document.querySelectorAll('button')]
+        .map(b => b.getBoundingClientRect())
+        .filter(r => r.width && (r.left < -1 || r.right > innerWidth + 1)).length"""
+    rows = "document.querySelectorAll('tr').length"
+    grades = (
+        "document.getElementById('middle').innerHTML = "
+        "'<div style=\"white-space:nowrap\">' + '<button style=\"%s\">Good</button>'"
+        ".repeat(%d) + '</div>'"
+    )
+
+    def settled(width, count):
+        view.resize(width, 100)
+        assert _wait_until(
+            lambda: (
+                _run_javascript(page, "innerWidth") == width
+                and _run_javascript(page, outside) == 0
+                and _run_javascript(page, rows) == count
+            )
+        ), (width, count, _run_javascript(page, f"[{outside}, {rows}]"))
+        assert visible_actions() == live
+
+    settled(1000, 1)
+    # A theme that places and shows every span of a centered cell
+    _run_javascript(
+        page,
+        """document.head.insertAdjacentHTML('beforeend', '<style id="theme">'
+            + 'td[align=center] > span { display: block; position: absolute }</style>')""",
+    )
+    assert visible_actions() == live
+    _run_javascript(page, "document.getElementById('theme').remove()")
+    # Without Edit and More there is more room.
+    _run_javascript(
+        page, "document.querySelectorAll('.stat button').forEach(b => b.hidden = true)"
+    )
+    settled(760, 1)
+    _run_javascript(
+        page, "document.querySelectorAll('.stat button').forEach(b => b.hidden = false)"
+    )
+    settled(761, 2)
+    settled(1000, 1)
+    # Wider answer buttons, or five of them. They come with the answer, without a
+    # resize. Then the buttons stay on their own line up to that width.
+    for width, (style, count) in (
+        (1000, ("width:150px", 4)),
+        (1100, ("width:180px", 5)),
+    ):
+        settled(width, 1)
+        _run_javascript(page, grades % (style, count))
+        settled(width, 2)
+        _run_javascript(page, "document.getElementById('middle').innerText = 'Show'")
+        settled(width, 2)
+    # Buttons that stretch over the free space are not too wide.
+    settled(1400, 1)
+    _run_javascript(page, grades % ("width:20%", 4))
+    settled(1401, 1)
 
 
 def _check_bottom_actions(session, view):
@@ -644,6 +736,7 @@ def _check_bottom_actions(session, view):
         else:
             assert current == normal
         assert visible_actions() == live
+    _check_other_addons(page, view, visible_actions, live)
     assert not page.errors, page.errors
 
 
@@ -829,6 +922,7 @@ def main():
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
+    _check_card_colors(hud)
     _run_javascript(page, "window.__ankimonHud.clear()")
     assert _run_javascript(page, "window.__ankimonHud.battleLogPlace(220, 90)") == [
         0,

@@ -9,6 +9,7 @@ from aqt.qt import (
     QFrame,
     QLabel,
     QPainter,
+    QPoint,
     QRect,
     QScrollArea,
     QSizePolicy,
@@ -18,12 +19,14 @@ from aqt.qt import (
     QWidget,
 )
 
+from ..pixel_theme import colors
 from ..utils import is_alive
-from .pixel_qt import pixel_font, theme
+from .pixel_qt import is_dark, night_mode, pixel_font
 
 EDGE = 14  # Space to the window's sides, and to the HUD or the answer buttons
 GAP = 5
 APART = 24  # The least space between the two sides
+PAD = 6  # Between the text and what is left of the card's text beside it
 READABLE = 440  # The log gets wider than this only if it would be too tall
 
 # What the colors that callers pass mean here. Any other is normal text.
@@ -35,6 +38,14 @@ TONES = {
     "#E74C3C": "danger",  # Can't flee
     "#E12939": "danger",  # Fainted
 }
+
+
+def ink(part):
+    """The colors for text on the card, which can be dark while Anki is light."""
+    while part is not None and not isinstance(part, ReviewerMessages):
+        part = part.parentWidget()
+    card = part and part.card_color
+    return colors(is_dark(card) if card else night_mode())
 
 
 class BattleMessage(QLabel):
@@ -56,7 +67,7 @@ class BattleMessage(QLabel):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setPen(QColor(theme()[self.tone]))
+        painter.setPen(QColor(ink(self)[self.tone]))
         painter.drawText(
             self.rect(),
             Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
@@ -131,7 +142,7 @@ class Side(BattleMessage):
         return places[-1][0].bottom() + 1 if places else 0
 
     def paintEvent(self, event):
-        palette = theme()
+        palette = ink(self)
         painter = QPainter(self)
         edge = Qt.AlignmentFlag.AlignRight if self.left else Qt.AlignmentFlag.AlignLeft
         for rect, text, font, tone in self.places(self.width()):
@@ -164,7 +175,7 @@ class Log(QWidget):
     def paintEvent(self, event):
         if self.bar.value() < self.bar.maximum():
             painter = QPainter(self)
-            color = QColor(theme()["text-muted"])
+            color = QColor(ink(self)["text-muted"])
             for i in range(3):
                 half = 1 + 2 * i
                 painter.fillRect(
@@ -193,6 +204,7 @@ class ReviewerMessages(QWidget):
         for side in self.sides:
             side.expiry.timeout.connect(lambda side=side: self.dismiss(side))
         self.box = Log(self)
+        self.box.bar.valueChanged.connect(self.update)
         self.log = QVBoxLayout(self.box.text)
         self.log.setContentsMargins(0, 0, 0, 0)
         self.log.setSpacing(GAP)
@@ -204,7 +216,7 @@ class ReviewerMessages(QWidget):
         self._hud_height = 75
         self._room = parent.height()
         # The background of the card, which a note type can change.
-        self._card_color = None
+        self.card_color = None
         # A turn has several messages. Measure and lay out once for all of them.
         self._soon = QTimer(self)
         self._soon.setSingleShot(True)
@@ -284,8 +296,32 @@ class ReviewerMessages(QWidget):
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event):
-        if self._card_color is not None:
-            QPainter(self).fillRect(self.rect(), self._card_color)
+        if self.card_color is not None:
+            painter = QPainter(self)
+            for area in self._covered():
+                painter.fillRect(area, self.card_color)
+
+    def _covered(self):
+        """The parts with text. Over the card, it stays visible everywhere else."""
+        if not self.overlay:
+            return [self.rect()]
+        areas = []
+        for side in self.sides:
+            if side.isVisible():
+                area = side.geometry()
+                width = min(area.width(), side.one_line())
+                if side.left:
+                    area.setLeft(area.right() + 1 - width)
+                else:
+                    area.setWidth(width)
+                areas.append(area.adjusted(-PAD, 0, PAD, 0))
+        if self.box.isVisible():
+            for label in self.messages():
+                area = QRect(label.mapTo(self, QPoint(0, 0)), label.size())
+                spare = max(0, area.width() - label.width_needed) // 2
+                area = area.adjusted(spare - PAD, 0, PAD - spare, 0)
+                areas.append(area & self.box.geometry().adjusted(-PAD, 0, PAD, 0))
+        return areas
 
     def _ask_card(self):
         """Ask the page what is around the messages, then lay them out."""
@@ -310,7 +346,11 @@ class ReviewerMessages(QWidget):
                 return  # A newer question is on its way.
             place, color, hud = value or (None, None, None)
             rgb = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(color))
-            self._card_color = QColor(*map(int, rgb.groups())) if rgb else None
+            if rgb:
+                self.card_color = QColor(*map(int, rgb.groups()))
+            else:  # Behind a gradient or a see-through card is Anki's own color.
+                page = card.page().backgroundColor()
+                self.card_color = page if page.alpha() == 255 else None
             self.update()
             for i, (side, shown) in enumerate(zip(self.sides, hud or ())):
                 side.in_hud, side.change_in_hud, edge = shown
@@ -332,7 +372,7 @@ class ReviewerMessages(QWidget):
         card.evalWithCallback(
             f"[window.__ankimonHud?.battleLogPlace?.({width / zoom},"
             f" {(height + EDGE) / zoom}),"
-            " getComputedStyle(document.body).backgroundColor,"
+            " window.__ankimonHud?.cardColor?.(),"
             f" window.__ankimonHud?.hpChanges?.({amounts})]",
             answered,
         )
@@ -388,10 +428,13 @@ class ReviewerMessages(QWidget):
             log_height = max(log_height, self.messages()[0].fontMetrics().height())
         height = sides + gap + log_height
         if self.overlay:
-            x = 0
+            x = PAD
             sides_top, log_top = log_height + gap, 0
             self.setGeometry(
-                (parent.width() - width) // 2, max(0, bottom - height), width, height
+                (parent.width() - width) // 2 - PAD,
+                max(0, bottom - height),
+                width + 2 * PAD,
+                height,
             )
         else:
             x = (parent.layout().contentsRect().width() - width) // 2
