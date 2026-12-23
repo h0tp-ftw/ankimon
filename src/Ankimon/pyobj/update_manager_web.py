@@ -31,29 +31,74 @@ _PRE_RELEASE_STEPS = ("button", "coat", "parts")
 _INSTALLS_BETWEEN_STEPS = 4
 
 
-# Every tab of the Update Manager has several animations for its work. The save
-# keeps a table of the ones that have played, so that they take turns. Each one
-# is a pair of files in ankimon_manager_web/update_manager/animations.
+# Every animation of the Update Manager and the sections it may play in, the one it
+# was made for first. The save keeps a table of the ones that have played, so that
+# they take turns, and one that has just played in a section is not the next in
+# another. A section shows its own before its guests, and Stable has no guests. Each
+# one is a pair of files in ankimon_manager_web/update_manager/animations.
 _ANIMATIONS = {
-    "experimental": (
-        "experimental-gem",
-        "experimental-beaker",
-        "experimental-apple",
-        "experimental-weather",
-        "experimental-trade",
-        "experimental-copy",
-    ),
-    "sprites": ("sprites-squares", "sprites-booth", "sprites-album"),
-    "developer": (
-        "developer-tracks",
-        "developer-stitches",
-        "developer-signs",
-        "developer-wiring",
-        "developer-tape",
-        "developer-patches",
-        "developer-author",
-    ),
+    "stable-tumbler": ("stable",),
+    "stable-lighthouse": ("stable", "experimental", "pre-release"),
+    "stable-barn": ("stable", "experimental"),
+    "stable-shoal": ("stable", "experimental"),
+    "stable-grotto": ("stable", "experimental"),
+    "stable-studio": ("stable", "experimental", "pre-release", "developer"),
+    "stable-sweets": ("stable", "experimental", "pre-release"),
+    "stable-polestar": ("stable", "experimental", "pre-release"),
+    "stable-ballet": ("stable", "experimental", "pre-release"),
+    "stable-garden": ("stable", "experimental"),
+    "experimental-gem": ("experimental", "pre-release", "developer"),
+    "experimental-beaker": ("experimental", "pre-release"),
+    "experimental-apple": ("experimental", "pre-release"),
+    "experimental-weather": ("experimental", "pre-release"),
+    "experimental-trade": ("experimental", "pre-release"),
+    "experimental-copy": ("experimental",),
+    "pre-release-fuse": ("pre-release", "experimental", "developer"),
+    "pre-release-metronome": ("pre-release", "experimental", "developer"),
+    "pre-release-blackout": ("pre-release", "experimental", "developer"),
+    "pre-release-ouch": ("pre-release", "experimental", "developer"),
+    "pre-release-tablecloth": ("pre-release", "experimental"),
+    "pre-release-heavy": ("pre-release", "experimental", "developer"),
+    "pre-release-molt": ("pre-release", "experimental", "developer"),
+    "pre-release-crank": ("pre-release", "experimental", "developer"),
+    "pre-release-freeze": ("pre-release", "experimental", "developer"),
+    "pre-release-toast": ("pre-release", "experimental", "developer"),
+    "pre-release-board": ("pre-release", "experimental"),
+    "pre-release-fresco": ("pre-release", "experimental", "developer"),
+    "developer-tracks": ("developer",),
+    "developer-stitches": ("developer", "experimental", "pre-release"),
+    "developer-signs": ("developer",),
+    "developer-wiring": ("developer", "experimental", "pre-release"),
+    "developer-tape": ("developer", "pre-release"),
+    "developer-patches": ("developer",),
+    "developer-author": ("developer",),
+    "developer-shove": ("developer", "experimental", "pre-release"),
+    "developer-saw": ("developer", "experimental", "pre-release"),
+    "developer-spaghetti": ("developer", "experimental", "pre-release"),
+    "developer-armwrestle": ("developer", "experimental", "pre-release"),
+    "developer-receipt": ("developer",),
+    "developer-blame": ("developer",),
+    "developer-bump": ("developer", "experimental", "pre-release"),
+    "developer-explain": ("developer",),
+    "developer-stamps": ("developer",),
+    "developer-closer": ("developer",),
+    "developer-semicolon": ("developer",),
+    "developer-wheel": ("developer", "experimental", "pre-release"),
+    "developer-plunge": ("developer", "experimental", "pre-release"),
+    "developer-ages": ("developer", "experimental", "pre-release"),
+    "developer-zoom": ("developer", "experimental", "pre-release"),
+    "developer-bloat": ("developer", "experimental", "pre-release"),
+    "developer-lift": ("developer", "experimental", "pre-release"),
+    "developer-backstage": ("developer", "experimental", "pre-release"),
+    "developer-limbo": ("developer", "experimental", "pre-release"),
+    "developer-fold": ("developer", "experimental", "pre-release"),
+    "sprites-squares": ("sprites",),
+    "sprites-booth": ("sprites",),
+    "sprites-album": ("sprites",),
 }
+_ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
+# What a player sees at the very first install in a section. It plays nowhere else.
+_OPENING_ANIMATIONS = {"stable": "stable-tumbler"}
 
 
 def _checked_pre_release_steps(saved):
@@ -574,10 +619,7 @@ class UpdateManagerBridge(QObject):
                     ),
                     "skip_until": (data["state"] or {}).get("skip_until"),
                     "sprite_check_up_to_date": self._sprite_check_up_to_date,
-                    "animations": {
-                        section: self._next_animation(section)
-                        for section in _ANIMATIONS
-                    },
+                    "animations": self._next_animations(),
                 },
             )
             if refresh_developer:
@@ -731,26 +773,29 @@ class UpdateManagerBridge(QObject):
     def setDeveloperWarningHidden(self, hidden):
         return self._save_flag("hide_developer_warning", hidden)
 
-    def _next_animation(self, section):
-        names = _ANIMATIONS[section]
+    def _next_animations(self):
+        """The animation that plays next in every section."""
         try:
-            return services.db.next_update_animation(section, names)
+            return services.db.next_update_animations(_ANIMATIONS, _OPENING_ANIMATIONS)
         except Exception as error:
             # An animation is never worth an error message to the player.
             self._log_error(f"Could not read the update animations: {error}")
-            return random.choice(names)
+            return {
+                section: random.choice(
+                    [name for name, places in _ANIMATIONS.items() if section in places]
+                )
+                for section in _ANIMATION_SECTIONS
+            }
 
     @pyqtSlot(str, result=str)
     def animationPlayed(self, name):
-        """Count a turn of an animation and name the next one of its section."""
-        section = next((key for key, names in _ANIMATIONS.items() if name in names), "")
-        if not section:
-            return ""
-        try:
-            services.db.record_update_animation(name)
-        except Exception as error:
-            self._log_error(f"Could not save the update animations: {error}")
-        return self._next_animation(section)
+        """Count a turn of an animation and name the next one of every section."""
+        if name in _ANIMATIONS:
+            try:
+                services.db.record_update_animation(name)
+            except Exception as error:
+                self._log_error(f"Could not save the update animations: {error}")
+        return json.dumps(self._next_animations())
 
     @pyqtSlot(result=str)
     def getPreReleaseStep(self):

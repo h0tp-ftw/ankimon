@@ -195,11 +195,13 @@
 	}
 
 	// ---------- Animations ----------
-	// Three sections have several animations each, which take turns. Python keeps
-	// the table of the ones that have played and names the next one. Its two files
-	// are loaded when its section opens: window.updateAnimations[name](state) is
-	// called for every change and tidies up when another view is open.
-	const ANIMATED = { experimental: 'experimental', sprites: 'sprites', source: 'developer', current: 'developer' };
+	// Every section has several animations, which take turns. Some play in more than one.
+	// Python keeps the table of the ones that have played and names the next one. Its
+	// two files are loaded when its section opens: window.updateAnimations[name](state)
+	// is called for every change and tidies up when another view is open.
+	const ANIMATED = {
+		stable: 'stable', experimental: 'experimental', 'pre-release': 'pre-release', sprites: 'sprites', source: 'developer', current: 'developer',
+	};
 	const animationFiles = new Map();
 	let animation = null;  // The one on the page: { name, section, play, sheet, played }
 	let animatedState = '';
@@ -220,20 +222,25 @@
 		return animationFiles.get(name);
 	}
 
-	// It has had its turn once it plays for an install.
+	// A guest from another section is told that its own view is open for as long as this one is.
 	function playAnimation(state) {
 		const { name, section, play, played } = animation;
-		play(state);
-		if (state.phase !== 'installing' || played) return;
+		const open = ANIMATED[state.view] === section;
+		const home = Object.keys(ANIMATED).find((view) => name.startsWith(`${ANIMATED[view]}-`));
+		play({ ...state, section, view: name.startsWith(`${section}-`) ? state.view : open ? home : '' });
+		// It has had its turn once it plays for an install.
+		if (state.phase !== 'installing' || played || !open) return;
 		animation.played = true;
-		bridge.animationPlayed(name, (next) => { updateData.animations[section] = next; });
+		bridge.animationPlayed(name, (next) => { updateData.animations = JSON.parse(next); });
 	}
 
 	function animate(state) {
 		const section = ANIMATED[state.view];
 		if (animation && animation.section !== section) {
 			// It sees that its view is gone and clears up. The next visit has the next one.
-			animation.play?.(state);
+			// Nothing on the page is still on its way back then.
+			if (animation.play) playAnimation(state);
+			document.getAnimations().filter((move) => move instanceof CSSTransition).forEach((move) => move.finish());
 			if (animation.sheet) animation.sheet.disabled = true;
 			animation = null;
 		}

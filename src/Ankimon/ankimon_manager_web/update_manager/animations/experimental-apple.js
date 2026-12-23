@@ -89,10 +89,15 @@
 		out = to;
 	}
 
-	window.updateAnimations['experimental-apple'] = ({ view, phase, percent, offer }) => {
+	window.updateAnimations['experimental-apple'] = ({ view, phase, percent, offer, section }) => {
+		if (section === 'pre-release') offer = { name: section };  // It has no number, and is always the same one.
 		if (view !== 'experimental' || phase === 'loading' || !offer.name) return clear();
 		if (phase === 'checking' && plot) return;
-		if (!plot) plant();
+		if (!plot) {
+			plant();
+			// Its line gets longer once a pre-release is installed.
+			if (section === 'pre-release') watch(MutationObserver, makeRoom, byId('installed-from'), { childList: true, characterData: true, subtree: true });
+		}
 		makeRoom();
 		const { phase: before, name } = last;
 		last = { phase, name: offer.name };

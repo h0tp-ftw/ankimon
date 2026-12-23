@@ -158,18 +158,33 @@ looking at. See the [player guide](update_manager.md) for what each part does.
 - Sprites have no version numbers, so dates stand in for them.
 - In a small window the panels stack and the arrow points down.
 
-**Animations.** Installing plays an animation, and each section has several. They
-take turns: one that has never played comes first, then the one whose last turn is
-the longest ago. The save keeps count in the `update_animations` table, which lists
-every animation, how often it has played and when. It stays on that computer.
+**Animations.** Installing plays an animation, and each section has several. They take
+turns: those that have never played come first, the section's own before its guests, and
+then the one whose last turn is the longest ago. `_ANIMATIONS` in
+`update_manager_web.py` names the sections that each one may play in, and a turn counts
+in all of them. Code jokes stay in Developer, Stable shows only its own, and a player's
+first Stable install always opens with [the Darumaka that won't tip
+over](screenshots/update-manager/tumbler.png). The save keeps count in the
+`update_animations` table, which lists every animation, where it may play, how often it
+has played and when. It stays on that computer. Two of them: [Electrode on a
+fuse](screenshots/update-manager/electrode.png) and [settling a merge
+conflict](screenshots/update-manager/merge-conflict.png).
+
+The place stays at the end. After the big moment the light and the movement go down
+together, and what is left is a calm, still picture behind the page, like [the barn
+asleep](screenshots/update-manager/barn-asleep.png). It never drops to an empty page, no
+timer runs any more, and in light mode it is a light picture. While it installs, one
+thing at a time is what you look at.
 
 To add one, put `<section>-<name>.js` and `.css` in
-`ankimon_manager_web/update_manager/animations/` and the name in `_ANIMATIONS` in
-`update_manager_web.py`. The script sets `window.updateAnimations['<name>']`, a
-function that gets the state of the page for every change: the view, the phase, the
-percentage and what is on offer. When its view is gone, it puts the page back.
-Nothing waits for an animation, it takes no clicks, and it is still under
-`prefers-reduced-motion`. `probe_real_update_manager` plays every one of them.
+`ankimon_manager_web/update_manager/animations/` and its name and sections in
+`_ANIMATIONS`, with the one that it is made for first. The script sets
+`window.updateAnimations['<name>']`, a function that gets the state of the page for
+every change: the view, the phase, the percentage and what is on offer. When its view is
+gone, it puts the page back. In another section than its own, `view` still names its own
+view, and `section` says where it really is. Nothing waits for an animation, it takes no
+clicks, and it is still under `prefers-reduced-motion`. `probe_real_update_manager`
+plays every one of them.
 
 **Steps before a pre-release.** Three playful steps say what a pre-release is
 (`pre_release_steps.js`). Each player meets each one once, in a random order:

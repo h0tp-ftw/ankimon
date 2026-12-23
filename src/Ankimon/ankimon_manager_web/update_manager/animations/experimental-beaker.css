@@ -2,6 +2,7 @@
 .lab {
 	--ditto: var(--type-fairy);
 	--goo: var(--ditto);
+	--new: var(--type-electric);
 	position: absolute;
 	z-index: -1;  /* Over its own panel, but under all text and the right panel. */
 	right: 18px;
@@ -15,12 +16,13 @@
 }
 .lab > svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .lab.crowded > svg { display: none; }
-.lab:is([data-phase="same"], [data-phase="done"]) { --goo: var(--type-electric); }
+.lab[data-section="pre-release"] { --new: var(--type-fire); }
+.lab:is([data-phase="same"], [data-phase="done"]) { --goo: var(--new); }
 .lab .inside { fill: var(--bg-darker); opacity: 0.5; }
 .lab .glass { fill: var(--line-hover); }
 .lab .goo { fill: var(--goo); }
 .lab .old { fill: var(--ditto); }
-.lab :is(.new, .drop) { fill: var(--type-electric); }
+.lab :is(.new, .drop) { fill: var(--new); }
 .lab .shade { fill: black; opacity: 0.25; }
 .lab .shine { fill: white; opacity: 0.5; }
 .lab [data-phases] { display: none; }
@@ -45,7 +47,7 @@
 .pair-arrow.dripping { visibility: hidden; }
 .lab:not([data-phase="installing"]) :is(.tube, .drop, .splash) { display: none; }
 .lab .tube { d: path("M70 -6.5H24.5V-3"); fill: none; stroke: var(--line-hover); stroke-width: 3; }
-.lab .filling { stroke: var(--type-electric); stroke-width: 1; stroke-dasharray: 1; animation: lab-fill 0.4s steps(5); }
+.lab .filling { stroke: var(--new); stroke-width: 1; stroke-dasharray: 1; animation: lab-fill 0.4s steps(5); }
 @keyframes lab-fill { from { stroke-dashoffset: 1; } }
 
 /* The panels are stacked: the tube comes up from the lower one, where the arrow was. */

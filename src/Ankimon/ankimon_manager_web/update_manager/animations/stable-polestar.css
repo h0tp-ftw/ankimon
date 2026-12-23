@@ -1,0 +1,33 @@
+/* The star that stays: a night sky behind the page that turns around the gem on the tab. */
+.app-container { isolation: isolate; }
+.polestar { position: fixed; z-index: -1; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+
+/* The sidebar lets the sky through, so its color moves behind the picture. */
+.sidebar { background: none; }
+.app-container::before { content: ""; position: fixed; z-index: -2; inset: 0 auto 0 0; width: var(--sidebar-width); background: var(--bg-side); }
+@media (max-width: 760px) {
+	.app-container::before { bottom: auto; width: 100%; height: calc(var(--heading-height) + 1px); }
+}
+
+/* The night has no line beside the sidebar. For the end the sky also falls in front of the page. Only
+   the gem's tab, the dialogue box and what the player is using stay before it. The box goes down to
+   the bottom, where games have it, and comes back. */
+[data-polestar] .sidebar { border-color: transparent; }
+.polestar-curtain { display: none; z-index: 2; }
+[data-polestar="show"] .polestar-curtain { display: block; }
+[data-polestar="show"] .pair { z-index: auto; }
+[data-polestar="show"] :is(.sidebar, .top-bar, .side, .group):has(:focus-visible, .nav-menu:not(.hidden), .custom-select-menu:not(.hidden)),
+[data-polestar="show"] .px-tab:is([data-release-view][aria-current="true"], :focus-visible),
+[data-polestar="show"] #update-dialogue { position: relative; z-index: 3; }
+[data-polestar="show"] #update-dialogue { translate: 0 var(--polestar-drop); pointer-events: none; }
+/* Rows in use get a frame like the panels, so that they read well in front of the bear. */
+[data-polestar="show"] .group:has(:focus-visible)::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset: -8px -14px -6px -28px;
+	background: var(--bg-card);
+	box-shadow: inset 0 0 0 2px var(--line);
+	clip-path: polygon(0 2px, 2px 2px, 2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px, 100% calc(100% - 2px),
+		calc(100% - 2px) calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px));
+}

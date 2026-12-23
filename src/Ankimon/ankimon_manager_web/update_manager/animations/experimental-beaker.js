@@ -35,6 +35,7 @@
 	let lab = null;
 	let state = {};
 	let falling = null;
+	const words = new MutationObserver(() => place());  // The line gets longer once a pre-release is installed.
 	const part = (name) => lab.querySelector(name);
 
 	// The next drop waits until the percentage has moved on, so an install that
@@ -76,6 +77,7 @@
 		if (now.view !== 'experimental') {
 			if (!lab) return;
 			removeEventListener('resize', place);
+			words.disconnect();
 			arrow.classList.remove('dripping');
 			falling?.cancel();
 			lab.remove();
@@ -89,10 +91,11 @@
 			lab.innerHTML = DRAWING;
 			document.querySelector('.pair > .side').append(lab);
 			addEventListener('resize', place);
+			if (now.section === 'pre-release') words.observe(document.getElementById('installed-from'), { childList: true, characterData: true, subtree: true });
 		} else if (before.offer.name !== now.offer.name && !still.matches) {
 			part('.eyes').animate({ transform: ['none', 'translateX(3px)', 'translateX(3px)', 'none'] }, { duration: 900, easing: 'steps(3)' });
 		}
-		lab.dataset.phase = now.phase;
+		Object.assign(lab.dataset, { phase: now.phase, section: now.section });
 		part('.new').style.transform = `translateY(${now.phase === 'done' ? -2 : 12 - Math.round((now.percent || 0) * 0.14)}px)`;
 		place();
 		if (now.phase === 'installing') drip(before.phase === 'installing' ? 0 : 400);  // The tube fills first.

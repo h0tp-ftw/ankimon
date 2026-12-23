@@ -110,6 +110,9 @@
 	rotate: calc((5 - var(--turn)) * 90deg + var(--tilt));
 	fill: var(--type-electric);
 }
+/* In Pre-release it is the red ball that comes in. */
+.trade[data-section="pre-release"] .trade-ball { fill: var(--type-electric); }
+.trade[data-section="pre-release"] .trade-lane + .trade-lane .trade-ball { fill: var(--accent-red); }
 /* The same dark line and white half in both themes. */
 .trade-ball .outline { fill: var(--text-active, var(--bg-dark)); }
 .trade-ball .white { fill: var(--on-accent, var(--text-bright)); }
@@ -127,6 +130,11 @@
 body:has(#update-modal:not(.hidden)) :is(.trade, .trade *, .trade ~ .pair-arrow),
 body:has(#update-modal:not(.hidden)) .trade ::before, body:has(#update-modal:not(.hidden)) .trade ::after { animation-play-state: paused; }
 
+/* The words about an installed pre-release are longer, so there the Pokémon is small a little earlier. */
+@media (min-width: 951px) and (max-width: 1080px) {
+	.trade[data-section="pre-release"] { --mon-size: 96px; --out: 80px 30px; --in: 80px 67px; }
+	.trade[data-section="pre-release"] .trade-mon { top: calc(50% - 48px); left: -97px; }
+}
 @media (max-width: 950px) {
 	.trade { --unit: 3px; --ball: 22px; --lane: 24px; --mon-size: 96px; --out: 88px 35px; --in: 88px 61px; }
 	.trade-mon { top: calc(50% - 48px); left: -97px; }
@@ -136,6 +144,8 @@ body:has(#update-modal:not(.hidden)) .trade ::before, body:has(#update-modal:not
 @media (max-width: 535px) {
 	.trade { --unit: 2px; --tilt: -90deg; --out: 122px 86px; --in: 96px 86px; grid-area: 2 / 1 / 3 / 2; }
 	.trade-mon { top: calc(50% - 94px); left: calc(50% - 109px); }
+	.trade[data-section="pre-release"] { --out: 98px 86px; --in: 72px 86px; }
+	.trade[data-section="pre-release"] .trade-mon { left: calc(50% - 85px); }
 	.trade-cable { left: calc(50% - 21px); width: 42px; rotate: 90deg; }
 }
 @media (prefers-reduced-motion: reduce) {

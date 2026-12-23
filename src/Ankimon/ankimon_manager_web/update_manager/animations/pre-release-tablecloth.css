@@ -1,0 +1,26 @@
+/* Pre-release: the cloth lies between the page's background and everything on it. */
+.app-container:has(> .cloth-back) { position: relative; isolation: isolate; }
+.cloth-back, .cloth-front { position: absolute; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.cloth-back { z-index: -1; }
+.cloth-front { z-index: 5; }
+/* The words and the percentage stay in front of whatever flies or walks past. */
+#update-dialogue { position: relative; z-index: 6; }
+.pair:has([aria-expanded="true"]) { z-index: 7; }  /* But not in front of an open list */
+
+/* The sidebar's own background would hide the cloth, so the page paints it further down. */
+.app-container:has(.on-cloth) { background: linear-gradient(var(--way, 90deg), var(--bg-side) var(--sidebar-width), var(--bg-dark) 0); }
+.app-container:has(.on-cloth) .sidebar { background: none; }
+@media (max-width: 760px) { .app-container:has(.on-cloth) { --way: 180deg; --sidebar-width: calc(var(--heading-height) + 1px); } }
+
+/* What lies on the cloth has a hard shadow, and its texts are bright, whatever they mean elsewhere. */
+.on-cloth:is(.side, #update-dialogue, #github-link) { filter: drop-shadow(3px 3px var(--key-line, black)); }
+.on-cloth:not(.side, #update-dialogue, #github-link, .px-nav[aria-current="true"]) {
+	--value: var(--text-bright);
+	--text-off: var(--text-bright);
+	color: var(--text-bright);
+	text-shadow: 2px 2px var(--bg-dark);
+}
+
+/* Copies of the panels, for as long as they lie in a heap */
+.cloth-pile { position: absolute; z-index: 4; pointer-events: none; }
+.cloth-letter { display: inline-block; transform-origin: 100% 78%; }
