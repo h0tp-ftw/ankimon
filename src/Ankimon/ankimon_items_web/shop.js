@@ -521,10 +521,10 @@
     function buildPickerTile(choice) {
         const tile = buildTile();
         const [image, name, figure, note] = tile.children;
-        // Regional and Mega forms without a picture use their base species.
-        const folders = choice.s ? ['shiny/', ''] : [''];
-        setSprite(image, ...[choice.p || 0, choice.b].filter((id) => id !== undefined)
-            .flatMap((id) => folders.map((folder) => `${POKEMON_SPRITES}${folder}${id}.png`)));
+        // Regional and Mega forms without a picture use their base species. A shiny one
+        // uses the shiny base species before its own normal colors, as on Team.
+        const ids = [choice.p || 0, choice.b].filter((id) => id !== undefined);
+        setSprite(image, ...(choice.s ? ['shiny/', ''] : ['']).flatMap((folder) => ids.map((id) => `${POKEMON_SPRITES}${folder}${id}.png`)));
         tile.dataset.id = choice.id;
         tile.tabIndex = -1;
         name.textContent = choice.nk || choice.n || 'Unknown';

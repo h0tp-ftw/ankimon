@@ -171,7 +171,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
+.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
