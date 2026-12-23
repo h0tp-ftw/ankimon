@@ -15,7 +15,13 @@ from harness.driver import Driver
 YAMASK, RUNERIGUS = 10179, 867
 
 
-def fight(foe_level, stop, new_foe_every_hit=False):
+def fight(
+    foe_level,
+    stop,
+    new_foe_every_hit=False,
+    switch_every_hit=False,
+    pain_split=False,
+):
     """Answer cards badly until ``stop``; the offers, and each hit with the HP left."""
     d = Driver(
         seed={"main": {"id": YAMASK, "level": 60, "moves": ["Splash"]}},
@@ -23,6 +29,21 @@ def fight(foe_level, stop, new_foe_every_hit=False):
     )
     foe = dict(species="Rattata", level=foe_level, moves=["Bite"])
     d.set_enemy(**foe)
+    from Ankimon import battle_loop
+
+    simulate = battle_loop.simulate_battle_with_poke_engine
+
+    def simulate_with_pain_split(*args, **kwargs):
+        # The engine reports a heal by Pain Split as negative damage.
+        results = simulate(*args, **kwargs)
+        moves = list(results[0]["instructions"])
+        results[0]["instructions"] = moves + [
+            ["damage", "user", -move[2]] for move in moves if move[0] == "damage"
+        ]
+        return results
+
+    if pain_split:
+        battle_loop.simulate_battle_with_poke_engine = simulate_with_pain_split
     hits, offers = [], []
     for _ in range(40):
         for event in d.answer("again"):
@@ -32,10 +53,14 @@ def fight(foe_level, stop, new_foe_every_hit=False):
                 if new_foe_every_hit and event["dmg_to_user"]:
                     d.encounter()  # a new battle, as the game starts one
                     d.set_enemy(**foe)
+                if switch_every_hit and event["dmg_to_user"]:
+                    # Out and back in before the next round.
+                    battle_loop.mark_swap_turn_lost()
             elif event["type"] == "evolution_offered":
                 offers.append((event["evo_id"], len(hits)))
         if offers or stop(hits):
             break
+    battle_loop.simulate_battle_with_poke_engine = simulate
     return offers, hits
 
 
@@ -53,6 +78,15 @@ def main():
     offers, hits = fight(20, lambda hits: hits[-1][1] <= 0, new_foe_every_hit=True)
     damages = [damage for damage, _ in hits]
     assert max(damages) < 49 <= sum(damages) and not offers, (offers, hits)
+
+    # Neither does one hit between switches, even back to the same Yamask.
+    offers, hits = fight(20, lambda hits: hits[-1][1] <= 0, switch_every_hit=True)
+    damages = [damage for damage, _ in hits]
+    assert max(damages) < 49 <= sum(damages) and not offers, (offers, hits)
+
+    # Healing with Pain Split takes nothing off the HP lost.
+    offers, hits = fight(20, lambda hits: len(hits) >= 12, pain_split=True)
+    assert offers, hits
     print("probe_yamask_hp_loss: OK")
 
 

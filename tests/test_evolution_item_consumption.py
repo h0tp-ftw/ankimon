@@ -1266,3 +1266,45 @@ def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(team_size):
         )
     finally:
         patch.stopall()
+
+
+@pytest.mark.parametrize(
+    "refused, message", [("team", "from your PC"), ("pokemon", "could not be saved")]
+)
+def test_the_player_is_told_when_shedinja_cannot_be_added(refused, message):
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.get_team.return_value = []
+    busy = Exception("database is locked")
+    if refused == "team":
+        mock_db.save_team.side_effect = busy
+    else:
+        mock_db.save_pokemon.side_effect = [True, busy]  # Ninjask is saved
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Bug", "Ghost"],
+            "baseStats": {"hp": 1},
+            "abilities": {"0": "Wonder Guard"},
+        }.get(key)
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "nincada-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "level": 20,
+            "attacks": ["scratch"],
+            "iv": {},
+            "ev": {},
+        }
+        window = _make_evo_window(evo_mod)
+        with patch.object(evo_mod, "search_pokedex_by_id", return_value="shedinja"):
+            window.evolve_pokemon(
+                "nincada-uuid", 290, "nincada", 291, "ninjask", None
+            )
+        shown = [call.args[1] for call in window.logger.log_and_showinfo.call_args_list]
+        assert any(message in text for text in shown), shown
+        assert not any("on your team too" in text for text in shown)
+        assert mock_db.save_pokemon.call_args_list[0].args[0]["id"] == 291
+    finally:
+        patch.stopall()

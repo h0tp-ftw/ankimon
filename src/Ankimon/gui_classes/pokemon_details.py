@@ -155,6 +155,8 @@ def PokemonCollectionDetailsSplit(
             # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
             # evolves into.
             "iv": iv,
+            # Tyrogue compares its Attack and Defense, which EVs raise.
+            "ev": ev,
             # Rockruff with Own Tempo.
             "ability": ability,
         }

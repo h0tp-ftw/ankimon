@@ -722,13 +722,21 @@ class EvoWindow(QWidget):
             captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
         shedinja["cp"] = calculate_cp_from_dict(shedinja)
-        if db.save_pokemon(shedinja):
+        if not db.save_pokemon(shedinja):
+            raise RuntimeError("the save refused it")
+        try:
             db.save_team([*team, {"individual_id": shedinja["individual_id"]}])
-            if services.trainer_card is not None:
-                services.trainer_card.reload_team()
+        except Exception as e:
+            self.logger.log("error", f"Could not put Shedinja on the team: {e}")
             self.logger.log_and_showinfo(
-                "info", "A Shedinja appeared on your team too!"
+                "warning",
+                "A Shedinja appeared too, but it could not join your team. "
+                "You can add it from your PC.",
             )
+            return
+        if services.trainer_card is not None:
+            services.trainer_card.reload_team()
+        self.logger.log_and_showinfo("info", "A Shedinja appeared on your team too!")
 
     def evolve_pokemon(
         self,
@@ -961,6 +969,10 @@ class EvoWindow(QWidget):
                 except Exception as e:
                     # Ninjask is saved already, so finish its evolution.
                     self.logger.log("error", f"Could not add Shedinja: {e}")
+                    self.logger.log_and_showinfo(
+                        "warning",
+                        "A Shedinja should have appeared too, but it could not be saved.",
+                    )
 
             # Evolving cures its status (saved as "fighting" above): the
             # lasting status a benched Pokémon would bring back in, and the
