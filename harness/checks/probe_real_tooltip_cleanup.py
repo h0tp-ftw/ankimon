@@ -41,16 +41,20 @@ def _find(messages, text):
 
 
 def check_hp_changes(driver):
-    """Real turns name the Pokémon that was hurt or healed, on its own side."""
+    """Real turns name the Pokémon that was hurt or healed, on its own side, and know
+    which lines are moves."""
     from Ankimon import battle_loop
 
     main, enemy = driver.services.main_pokemon, driver.services.enemy_pokemon
     shown = []
     sides = set()
+    turns_with_moves = 0
     with patch.object(
         battle_loop,
         "tooltipWithColour",
-        lambda message, color, x=0, lines=(): shown.append((message, color, x)),
+        lambda message, color, x=0, lines=None: shown.append(
+            (message, color, x, lines)
+        ),
     ):
         for turn in range(100):
             if turn % 10 == 0:
@@ -60,7 +64,11 @@ def check_hp_changes(driver):
             names = {-1: main.display_name, 1: enemy.display_name}
             shown.clear()
             driver.answer("good" if turn % 2 else "again")
-            for message, color, x in shown:
+            for message, color, x, lines in shown:
+                if lines is not None:
+                    moves = [line for line in lines if line.move]
+                    assert all(" used " in move and move.short for move in moves), lines
+                    turns_with_moves += bool(moves)
                 if not x:
                     continue
                 side = 1 if x > 0 else -1
@@ -69,7 +77,7 @@ def check_hp_changes(driver):
                 assert color == ("#68FA94" if amount[0] == "+" else "#F06060")
                 assert amount[0] in "+−" and amount[1:].isdigit(), message
                 sides.add(side)
-            if len(sides) == 2:
+            if len(sides) == 2 and turns_with_moves:
                 return
     raise AssertionError(f"100 turns only showed HP changes for {sides}")
 
@@ -225,6 +233,8 @@ def check_overlay(driver, row):
     from Ankimon.functions.drawing_utils import tooltipWithColour
     from Ankimon.functions.battle_functions import BattleLine
     from Ankimon.pyobj.reviewer_messages import (
+        APART,
+        NEAR,
         PAD,
         BattleMessage,
         ReviewerMessages,
@@ -252,10 +262,10 @@ def check_overlay(driver, row):
     settings.on_save()
     assert driver.services.settings.get("gui.battle_log_position") == "overlay"
     measurements, scripts, cleared = [], [], []
-    # Both Pokémon in the HUD, their HP changes beside numbers that end 24 CSS pixels
-    # from the middle of the card.
+    # Both Pokémon in the HUD, their HP changes beside numbers whose centers are 60 and
+    # 72 CSS pixels from the middle of the card.
     center = card.width() / 1.25 / 2
-    in_hud = [[True, True, center - 24], [True, True, center + 24]]
+    in_hud = [[True, True, center - 60], [True, True, center + 72]]
     hud = [side[:] for side in in_hud]
 
     def measure_hud(script, callback):
@@ -304,16 +314,17 @@ def check_overlay(driver, row):
     # A turn: each side has its own Pokémon's part, without the name, beside its HP.
     turn = [
         BattleLine("0.8x Multiplier"),
-        BattleLine("Pidgeot used Gust!", "opponent", short="Gust", headline=True),
-        BattleLine("Espeon used Bite!", "user", short="Bite", headline=True),
+        BattleLine(
+            "Pidgeot used Gust!", "opponent", short="Gust", headline=True, move=True
+        ),
+        BattleLine("Espeon used Bite!", "user", short="Bite", headline=True, move=True),
         BattleLine("Pidgeot is still burned!", "opponent", short=""),
         BattleLine("Espeon's Speed decreased!", "user", short="Speed fell"),
         BattleLine("It is still raining!", "opponent"),
     ]
-    text = "\n".join(turn)
 
-    def play():
-        tooltipWithColour(text, "#F0B27A", lines=turn)
+    def play(turn=turn):
+        tooltipWithColour("\n".join(turn), "#F0B27A", lines=turn)
         tooltipWithColour("Espeon −30 HP", "#F06060", x=-100)
         tooltipWithColour("Pidgeot −41 HP", "#F06060", x=100)
         tooltipWithColour("Espeon +12 HP", "#68FA94", x=-250)
@@ -327,10 +338,19 @@ def check_overlay(driver, row):
     )
     assert (mine.amounts(), wild.amounts()) == (["−30", "+12"], ["−41"])
     assert mine.y() == wild.y() > overlay.box.geometry().bottom()
-    # They end where the HP numbers do: 24 CSS pixels from the middle, zoomed.
-    middle = card.width() / 2
-    assert abs(middle - (overlay.x() + mine.geometry().right() + 1) - 30) <= 1
-    assert abs(overlay.x() + wild.x() - middle - 30) <= 1
+
+    # Each is centered over its HP number, and a little above it.
+    def off_center(side):
+        """How far the side is from the middle of the card."""
+        return (
+            overlay.x() + side.x() + side.width() / 2 - card.width() / 2
+            if overlay.isVisible() and side.isVisible()
+            else None
+        )
+
+    assert abs(off_center(mine) + 60 * 1.25) <= 0.5, off_center(mine)
+    assert abs(off_center(wild) - 72 * 1.25) <= 0.5, off_center(wild)
+    assert card.height() - overlay.geometry().bottom() - 1 == 60 + NEAR
     # The move stands out, and what came of it is small.
     assert [tone for *_, tone in mine.rows()] == ["text-bright", "text-muted"]
 
@@ -370,7 +390,7 @@ def check_overlay(driver, row):
     # Over the card, only the text has a background.
     for side in (mine, wild):
         area = side.geometry()
-        own = side.one_line()
+        own = side.width_in(1000)
         assert any(
             part.width() == own + 2 * PAD and part.intersects(area)
             for part in overlay._covered()
@@ -378,6 +398,94 @@ def check_overlay(driver, row):
     # Another turn replaces the last one instead of adding to it.
     play()
     assert mine.amounts() == ["−30", "+12"] and len(mine.lines) == 2
+
+    # Long details wrap under the move. Only a name that is too wide itself moves
+    # out, so that the two sides never touch.
+    long_turn = [
+        BattleLine(
+            "Pidgeot used it!",
+            "opponent",
+            short="Supersonic Skystrike " * 2,
+            headline=True,
+            move=True,
+        ),
+        BattleLine("Espeon used Cut!", "user", short="Cut", headline=True, move=True),
+        BattleLine("Espeon is hurt by the sandstorm that is still raging!", "user"),
+    ]
+    play(long_turn)
+    assert abs(off_center(mine) + 60 * 1.25) <= 0.5, off_center(mine)
+    assert mine.height() == mine.height_for(mine.width()) > wild.height()
+    assert off_center(wild) > 72 * 1.25 + 10, off_center(wild)
+    middle = card.width() / 2 - overlay.x()
+    assert abs(wild.x() - middle - APART / 2) <= 1
+    assert mine.geometry().right() < middle - APART / 2 + 1
+    # Without the moves, the details still have room if a number is near the middle.
+    details = [
+        BattleLine("Pidgeot avoided the attack!", "opponent"),
+        BattleLine("It is still raining!", "user"),
+    ]
+    hud[:] = [[True, True, center - 30], [True, True, center + 3]]
+    play(details)
+    for side in (mine, wild):
+        assert side.isVisible() and side.width() >= 40, side.geometry()
+        assert side.height() == side.height_for(side.width()) <= 3 * 16
+    assert mine.geometry().right() < wild.x()
+    # Both sides are equally far out if a number isn't there, or if it is on the other
+    # side of the middle, as in a narrow battle view.
+    for numbers in ((None, None), (center + 200, center - 200)):
+        hud[:] = [[True, False, number] for number in numbers]
+        play()
+        assert abs(off_center(mine) + off_center(wild)) <= 1, numbers
+        assert abs(wild.x() - mine.geometry().right() - 1 - APART) <= 60, numbers
+    hud[:] = [side[:] for side in in_hud]
+    play()
+
+    # Moves and Effects each leave out their own part, and never anything else.
+    logger = driver.services.logger
+    logged = []
+
+    def shown():
+        play()
+        tooltipWithColour("Espeon grew to level 53!", "#6A4DAC")
+        QTest.qWait(60)
+        news = [label for label in overlay.messages() if "grew" in label.text()]
+        assert len(news) == 1 and overlay.isVisible() and overlay.box.isVisible()
+        QTest.mouseClick(news[0], Qt.MouseButton.LeftButton)
+        _settle()
+        # The game log has the whole turn.
+        assert logged[:2] == ["\n".join(turn), "Espeon −30 HP"], logged
+        logged.clear()
+        # With nothing to show, a side takes no room.
+        assert mine.isVisible() == bool(mine.text() and mine.rows())
+        assert wild.isVisible() == bool(wild.text() and wild.rows())
+        return (
+            [text for text, *_ in mine.rows()],
+            [text for text, *_ in wild.rows()],
+            mine.amounts() + wild.amounts(),
+        )
+
+    with patch.multiple(
+        logger,
+        log_and_showinfo=lambda _, message: logged.append(message),
+        game_log=logged.append,
+    ):
+        details = ["Speed fell"], ["It is still raining!"]
+        hits = ["−30", "+12", "−41"]
+        assert shown() == (["Bite", *details[0]], ["Gust", *details[1]], hits)
+        driver.set_setting("gui.battle_log_effects", False)
+        assert shown() == (["Bite"], ["Gust"], [])
+        driver.set_setting("gui.battle_log_moves", False)
+        assert shown() == ([], [], [])
+        driver.set_setting("gui.battle_log_effects", True)
+        assert shown() == (*details, hits)
+        # The next turn has only moves, so the last one's effects go.
+        tooltipWithColour(turn[1], "#F0B27A", lines=turn[1:3])
+        QTest.qWait(60)
+        assert mine.isHidden() and wild.isHidden()
+        assert not (mine.amounts() or wild.amounts())
+        driver.set_setting("gui.battle_log_moves", True)
+    cleared.clear()
+    play()
 
     # Without room beside the number, the change comes first here.
     hud[0][1] = False

@@ -57,7 +57,7 @@ def gui_module(monkeypatch):
 class _Settings:
     def __init__(self, **values):
         self.values = {
-            "gui.hud_status_badge": True,
+            "gui.hud_enemy_status_badge": True,
             "gui.hud_owned_indicator": True,
             **values,
         }

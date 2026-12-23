@@ -138,7 +138,8 @@ SWITCHES = {
     "gui.hud_pokemon_gender": ("#name-display ♂", "#myname-display ♀"),
     "gui.hud_pokemon_lvl": ("#name-display Lv.", "#myname-display Lv."),
     "gui.hud_pokemon_name": ("#name-display b", "#myname-display b"),
-    "gui.hud_status_badge": ("#pokestatus", "#mypokestatus"),
+    "gui.hud_enemy_status_badge": ("#pokestatus",),
+    "gui.hud_player_status_badge": ("#mypokestatus",),
     "gui.hud_owned_indicator": ("#owned-indicator-badge",),
     "gui.hud_enemy_shiny_indicator": ("#name-display svg",),
     "gui.hud_player_shiny_indicator": ("#myname-display svg",),
@@ -179,7 +180,8 @@ MEASURE = """
         colors: {
             label: style('#xp_text')?.color, value: style('#hp-display')?.color,
             xp: style('#xp-bar > div')?.backgroundColor,
-            // No text has a box. What is behind it has the card's own color.
+            // No text has a box. What is behind it has the card's own color. The box of
+            // a condition is drawn over that, see _check_conditions.
             boxes: all('.stats, .info, .name-line, .name-line > *, .value, .status, .boost, .xp, .label')
                 .map(el => getComputedStyle(el).backgroundColor)
                 .filter(color => color !== 'rgba(0, 0, 0, 0)'
@@ -316,7 +318,9 @@ def _check_layout(case, result):
 
 
 def _check_everything_on(hud):
-    """Long names, a condition and seven boosts on both sides, at every size."""
+    """Long names, a condition and seven boosts on both sides, at every size.
+
+    Dark mode has the conditions in a box, light mode as text."""
     stages = dict(atk=2, spa=6, spe=1, accuracy=-1, evasion=-6)
     stages["def"], stages["spd"] = -2, 3
     hud.main.nickname = "Sir Reginald the Extraordinary <b>&"
@@ -331,7 +335,11 @@ def _check_everything_on(hud):
         for pokemon in (hud.main, hud.enemy):
             pokemon.battle_status = "tox" if full else "par"
             pokemon.stat_stages = dict(stages) if full else {"spa": 2}
-        result = hud.draw(show_mainpkmn_in_reviewer=mode, xp_bar_location=location)
+        result = hud.draw(
+            show_mainpkmn_in_reviewer=mode,
+            xp_bar_location=location,
+            hud_status_style="box" if dark else "minimal",
+        )
         _check_layout(case, result)
         assert result["under"] != "ankimon-hud-host", (case, "the HUD takes clicks")
 
@@ -413,6 +421,68 @@ def _check_switches(hud):
     return len(SWITCHES)
 
 
+def _check_conditions(hud):
+    """A condition is in a box of its own color, or text that looks like the boosts.
+    Both Pokémon have the same one, mirrored, and nothing else moves with the style."""
+    from Ankimon.const import status_names
+    from Ankimon.pixel_theme import colors
+
+    look = """(() => {
+        const root = window.testHudRoot;
+        const all = selector => [...root.querySelectorAll(selector)];
+        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+        return {conditions: all('#mypokestatus, #pokestatus').map(el => {
+                const style = getComputedStyle(el), layer = part => getComputedStyle(el, part);
+                return {text: el.innerText, color: style.color, size: style.fontSize,
+                    fill: layer('::after').content === 'none' ? '' : layer('::after').backgroundColor,
+                    line: layer('::before').content === 'none' ? '' : layer('::before').backgroundColor,
+                    corners: layer('::after').clipPath.startsWith('polygon'), place: box(el)};
+            }),
+            boost: all('.boost').map(el => [getComputedStyle(el).color, getComputedStyle(el).fontSize])[0],
+            others: all('.stats, .sprite, .value, .name-line > *, .bar').map(box)};
+    })()"""
+    hud.resize(1180)
+    palette = colors(True)
+    ink = {False: _rgb(palette["type-ink"]), True: "rgb(255, 255, 255)"}
+    hp = hud.enemy.hp, hud.main.hp
+    for dark, status in itertools.product((True, False), status_names):
+        _set_theme(dark)
+        for pokemon in (hud.main, hud.enemy):
+            pokemon.battle_status, pokemon.stat_stages = status, {"spa": 2}
+        # A Pokémon has only fainted at 0 HP, whatever its status says.
+        hud.enemy.hp = 0 if status == "fainted" else hp[0]
+        hud.settings.set("gui.show_mainpkmn_in_reviewer", 1)
+        case, name = (dark, status), status_names[status]
+        color = _rgb(palette[f"status-{status}"])
+        places = []
+        for style in ("box", "minimal"):
+            _check_layout((*case, style), hud.draw(hud_status_style=style))
+            found = _run_javascript(hud.page, look)
+            conditions = found["conditions"]
+            assert len(conditions) == (1 if status == "fainted" else 2), (case, found)
+            for one in conditions:
+                if style == "box":
+                    assert one["text"] == name.upper(), (case, one)
+                    assert one["fill"] == one["line"] == color, (case, color, one)
+                    assert one["corners"], (case, one)
+                    light = status in ("psn", "tox", "fainted")
+                    assert one["color"] == ink[light], (case, one)
+                else:
+                    assert one["text"] == name and not one["fill"], (case, one)
+                    assert [one["color"], one["size"]] == found["boost"], (case, one)
+            if len(conditions) == 2:
+                (left, top, right, bottom), wild = (c["place"] for c in conditions)
+                assert abs(left - (1180 - wild[2])) < 0.5, (case, style, conditions)
+                assert abs(right - (1180 - wild[0])) < 0.5, (case, style, conditions)
+                assert abs(top - wild[1]) + abs(bottom - wild[3]) < 0.5, (case, style)
+            places.append(found["others"])
+        assert places[0] == places[1], (case, "the style moved something")
+    hud.enemy.hp = hp[0]
+    _set_theme(True)
+    hud.draw(hud_status_style="box")
+    return len(status_names)
+
+
 def _check_surroundings(hud):
     """Anki's language, its star and flag, and the note type leave the HUD alone."""
     hud.resize(840)
@@ -468,6 +538,8 @@ def _check_hp_changes(hud):
                 if name not in shown:
                     continue
                 words, box, hp = shown[name]
+                # The battle messages are centered on the number without the change.
+                assert abs(sides[i][2] - (hp[0] + hp[2]) / 2) < 0.1, (case, sides, hp)
                 assert words == text and box[0] >= 0 and box[2] <= width, (case, shown)
                 # On the outer side of the number.
                 assert box[2] < hp[0] if i == 0 else box[0] > hp[2], (case, shown)
@@ -979,6 +1051,7 @@ def main():
     if len(sys.argv) > 1:
         assert view.grab().save(sys.argv[1]), "could not save screenshot"
     switches = _check_switches(hud)
+    conditions = _check_conditions(hud)
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
@@ -992,7 +1065,8 @@ def main():
     print(
         f"PASS: Chromium {qWebEngineChromiumVersion()}, Styling off in both themes "
         f"and recovery, {cases} HUD viewport/layout/theme/XP cases, {full_cases} with "
-        f"long names and every element, {switches} switches, 4 bar heights, live "
+        f"long names and every element, {switches} switches, {conditions} conditions in two "
+        "styles, 4 bar heights, live "
         "battle buttons"
     )
     view.close()

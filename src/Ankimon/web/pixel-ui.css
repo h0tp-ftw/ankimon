@@ -60,6 +60,12 @@
     --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
     --type-ink: #0c1118; --type-paper: #fff;  /* The text on them */
 
+    /* Conditions, for the box in the reviewer HUD. Both themes share them. The text on
+       them is --type-ink, or --type-paper on Poisoned, Badly poisoned and Fainted. */
+    --status-brn: #ff4500; --status-frz: #add8e6; --status-par: #ffff00;
+    --status-psn: #a020f0; --status-tox: #a03cff; --status-slp: #ffc0cb;
+    --status-confusion: #ffa500; --status-flinching: #808080; --status-fainted: #000000;
+
     /* Health bar, then from half. From a quarter it uses --danger. Both themes share
        them with the reviewer HUD, where they stay bright too. */
     --hp-bar: #5fd068;

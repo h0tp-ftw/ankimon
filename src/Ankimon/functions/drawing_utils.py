@@ -32,10 +32,11 @@ def tooltipWithColour(
     width=0,
     height=0,
     centered=False,
-    lines=(),
+    lines=None,
 ):
     """Show a message. ``lines`` are the ``BattleLine``s of a turn, which the review
-    screen shows on the side of the Pokémon that they are about."""
+    screen shows on the side of the Pokémon that they are about. Only an HP change has
+    an ``x``: whose it is."""
     # Structured event first — the observable record of this on-screen message,
     # emitted in both GUI and headless modes.
     events.emit("tooltip", message=msg, color=color)
@@ -53,14 +54,30 @@ def tooltipWithColour(
         settings.get("gui.reviewer_text_message_box_time") * 1000
     )  # time for pop up message
 
-    if reviewer_text_message_box and parent is None:
+    # The player can leave out the moves or what came of them. The log has it all.
+    text = msg
+    effects = settings.get("gui.battle_log_effects", True)
+    if lines is not None:
+        moves = settings.get("gui.battle_log_moves", True)
+        lines = [line for line in lines if (moves if line.move else effects)]
+        text = "\n".join(lines)
+    elif x and not effects:
+        text = ""
+
+    if reviewer_text_message_box and parent is None and (text or lines is not None):
+        # A turn without any lines still takes the last one's away.
         reviewer = services.reviewer
         if reviewer is not None and reviewer.show_battle_message(
-            msg, color, x, period, lines
+            text, color, x, period, lines
         ):
             if services.logger is not None:
                 services.logger.log_and_showinfo("game", msg)
             return
+
+    if not text:
+        if reviewer_text_message_box and services.logger is not None:
+            services.logger.game_log(msg)
+        return
 
     class CustomLabel(QLabel):
         def mousePressEvent(self, evt):
@@ -93,7 +110,7 @@ def tooltipWithColour(
         lab.setFrameShape(QFrame.Shape.StyledPanel)
         lab.setLineWidth(2)
         lab.setWindowFlags(Qt.WindowType.ToolTip)
-        lab.setText(msg)
+        lab.setText(text)
         lab.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
 
         if width > 0:

@@ -121,8 +121,25 @@ def test_both_themes_give_every_color_the_hud_uses():
     styled = Path(SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
     used = set(re.findall(r"var\(--([\w-]+)", STYLED + styled))
     # These come with a part: from its own rule or from its markup. The page's
-    # script sets the card's color.
-    assert used - light.keys() == {"step", "fill", "level", "bar", "card", "edge"}
+    # script sets the card's color. "status-" is the start of a condition's color.
+    parts = {"step", "fill", "level", "bar", "card", "edge", "status-"}
+    assert used - light.keys() == parts
+
+
+def test_every_condition_has_a_box_that_its_name_can_be_read_on():
+    def light(color):
+        parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (
+            p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts
+        )
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    palette = _colors_of("#ankimon-hud") | {"type-paper": "#ffffff"}
+    assert set(markup._DARK_BOXES) < set(markup.status_names)
+    for status in markup.status_names:
+        ink = "type-paper" if status in markup._DARK_BOXES else "type-ink"
+        low, high = sorted(light(palette[key]) for key in (ink, f"status-{status}"))
+        assert (high + 0.05) / (low + 0.05) >= 4.5, status
 
 
 def test_the_stylesheet_adds_no_color_and_no_round_corner_of_its_own():

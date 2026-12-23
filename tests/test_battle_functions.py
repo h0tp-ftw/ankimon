@@ -136,3 +136,4 @@ def test_each_effect_knows_whose_side_it_belongs_to():
     assert [line.side for line in lines] == ["user", "opponent", None, "opponent"]
     assert lines[0].short and lines[1].short is None
     assert not any(line.headline for line in lines)
+    assert not any(line.move for line in lines)

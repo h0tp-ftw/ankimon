@@ -27,7 +27,8 @@
         'gui.hud_enemy_sprite',
         'gui.hud_xp_bar',
         'gui.hud_hp_bars',
-        'gui.hud_status_badge',
+        'gui.hud_player_status_badge',
+        'gui.hud_enemy_status_badge',
         'gui.hud_owned_indicator',
         'gui.hud_enemy_shiny_indicator',
         'gui.hud_player_shiny_indicator',
@@ -121,6 +122,7 @@
         'gui.pop_up_dialog_message_on_encounter': 'Rare encounter alert',
         'gui.pop_up_dialog_message_on_item': 'Item alert',
         '__chips__hud_element_toggles': 'Visible elements',
+        'gui.hud_status_style': 'Status style',
         'audio.sound_effects': 'Sound effects',
         'audio.sounds': 'Pokémon cries',
         'audio.battle_sounds': 'Battle cries',
@@ -192,6 +194,11 @@
         'gui.pop_up_dialog_message_on_encounter': 'notifications message legendary spawn appear',
         'gui.pop_up_dialog_message_on_item': 'notifications message drop loot reward',
         '__chips__hud_element_toggles': 'hide show remove clutter gender level health interface display overlay',
+        'gui.hud_player_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge mine own',
+        'gui.hud_enemy_status_badge': 'condition poisoned paralyzed asleep frozen fainted badge wild their',
+        'gui.hud_status_style': 'condition poisoned paralyzed asleep frozen fainted badge boxy label color colour text',
+        'gui.battle_log_moves': 'attack attacks names text messages',
+        'gui.battle_log_effects': 'damage lost gained healed missed messages',
         'audio.sound_effects': 'audio noise mute silent quiet loud',
         'audio.sounds': 'audio noise mute silent quiet loud voice',
         'audio.battle_sounds': 'audio noise mute silent quiet loud voice',
@@ -246,37 +253,42 @@
         'battle.auto_catch_wishlist': 'heart-scale',
         'evolution.friendship_time_enabled': 'heart-scale',
         'evolution.timezone_auto': 'dawn-stone',
+        'gui.hud_status_style': 'burn-heal',
         'trainer.cash_reward_amount': 'nugget',
         'trainer.cash_reward_interval': 'nugget',
     };
 
     // The HUD picture's switches, with the place of each element in
-    // hud-preview.png as [left, top, width, height] on a 900 by 190 canvas.
+    // hud-preview.png as [left, top, width, height] on a 900 by 150 canvas.
+    // A fifth value is the Status Style that has the element there.
     const HUD_GROUPS = {
         'On screen': {
-            'gui.hud_player_sprite': [[30, 57, 38, 51]],
-            'gui.hud_enemy_sprite': [[825, 59, 42, 50]],
-            'gui.reviewer_text_message_box': [[330, 100, 84, 20], [487, 100, 44, 20], [554, 134, 28, 18]],
+            'gui.hud_player_sprite': [[30, 17, 38, 51]],
+            'gui.hud_enemy_sprite': [[825, 19, 42, 50]],
+            'gui.reviewer_text_message_box': [[339, 68, 84, 20], [497, 68, 44, 20], [319, 94, 25, 18], [556, 94, 25, 18]],
+            'gui.battle_log_moves': [[339, 68, 84, 20], [497, 68, 44, 20]],
+            'gui.battle_log_effects': [[319, 94, 25, 18], [556, 94, 25, 18]],
             'gui.hud_styling': [],
         },
         'HP and XP': {
-            'gui.hud_hp_bars': [[453, 155, 441, 10], [6, 155, 441, 10]],
-            'gui.hud_hp_text': [[487, 134, 64, 18], [349, 134, 64, 18]],
-            'gui.hud_xp_bar': [[29, 172, 787, 10]],
-            'gui.hud_xp_values': [[821, 169, 75, 16]],
+            'gui.hud_hp_bars': [[453, 115, 441, 10], [6, 115, 441, 10]],
+            'gui.hud_hp_text': [[487, 94, 64, 18], [349, 94, 64, 18]],
+            'gui.hud_xp_bar': [[29, 132, 787, 10]],
+            'gui.hud_xp_values': [[821, 129, 75, 16]],
         },
         'Name tag': {
-            'gui.hud_pokemon_name': [[729, 134, 48, 18], [34, 134, 62, 18]],
-            'gui.hud_pokemon_lvl': [[855, 134, 41, 18], [174, 134, 40, 18]],
-            'gui.hud_pokemon_gender': [[780, 134, 13, 18], [99, 134, 13, 18]],
-            'gui.hud_pokemon_id': [[694, 134, 33, 18], [4, 134, 28, 18]],
-            'gui.hud_pokemon_gen': [[816, 134, 37, 18], [134, 134, 38, 18]],
+            'gui.hud_pokemon_name': [[729, 94, 48, 18], [34, 94, 62, 18]],
+            'gui.hud_pokemon_lvl': [[855, 94, 41, 18], [174, 94, 40, 18]],
+            'gui.hud_pokemon_gender': [[780, 94, 13, 18], [99, 94, 13, 18]],
+            'gui.hud_pokemon_id': [[694, 94, 33, 18], [4, 94, 28, 18]],
+            'gui.hud_pokemon_gen': [[816, 94, 37, 18], [134, 94, 38, 18]],
         },
         'Markers': {
-            'gui.hud_player_shiny_indicator': [[116, 135, 15, 15]],
-            'gui.hud_enemy_shiny_indicator': [[798, 135, 15, 15]],
-            'gui.hud_owned_indicator': [[676, 135, 15, 15]],
-            'gui.hud_status_badge': [[741, 111, 49, 18]],
+            'gui.hud_player_shiny_indicator': [[116, 95, 15, 15]],
+            'gui.hud_enemy_shiny_indicator': [[798, 95, 15, 15]],
+            'gui.hud_owned_indicator': [[676, 95, 15, 15]],
+            'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
+            'gui.hud_enemy_status_badge': [[719, 65, 70, 24, 'box'], [741, 71, 49, 18, 'minimal']],
         },
     };
 
@@ -285,6 +297,14 @@
         'battle.smart_battle': 'Half XP',
         'misc.ssh': 'Restart Anki',
         'controls.key_for_opening_closing_ankimon': 'Restart Anki',
+    };
+
+    // HUD switches that do nothing while another one is off: [that one, why].
+    const HUD_NEEDS = {
+        'gui.hud_xp_bar': ['gui.hud_styling', 'Please enable Styling for bars to show'],
+        'gui.hud_hp_bars': ['gui.hud_styling', 'Please enable Styling for bars to show'],
+        'gui.battle_log_moves': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show moves'],
+        'gui.battle_log_effects': ['gui.reviewer_text_message_box', 'Please enable Battle Log to show effects'],
     };
 
     // [parent, required value, dependent]. Search keeps the parent reachable.
@@ -385,7 +405,7 @@
             }
         }
         document.getElementById('settings-content').replaceChildren(content);
-        updateHudStylingDependentUi();
+        updateDependentHudSwitches();
         const group = groups.find(g => g.label === state.activeGroup) || groups[0];
         state.activeGroup = group?.label;
         const pages = group ? pagesFor(group) : [];
@@ -663,11 +683,9 @@
                 return;
             }
             btn.addEventListener('click', () => {
-                if (
-                    ['gui.hud_xp_bar', 'gui.hud_hp_bars'].includes(chip.key)
-                    && !getSettingValue('gui.hud_styling')
-                ) {
-                    showToast('Please enable Styling for bars to show', false, true);
+                const [needed, reason] = HUD_NEEDS[chip.key] || [];
+                if (needed && !getSettingValue(needed)) {
+                    showToast(reason, false, true);
                     return;
                 }
                 const now = !btn.classList.contains('active');
@@ -677,9 +695,7 @@
                 setEdit(chip.key, now);
                 btn.classList.toggle('active', now);
                 btn.setAttribute('aria-pressed', String(now));
-                if (chip.key === 'gui.hud_styling') {
-                    updateHudStylingDependentUi();
-                }
+                updateDependentHudSwitches();
                 updateDirtyUI();
             });
             wrap.appendChild(btn);
@@ -700,10 +716,10 @@
             node('h4', 'px-heading', group).textContent = label;
             for (const [key, places] of Object.entries(parts)) {
                 if (chips.has(key)) group.append(chips.get(key));
-                for (const [left, top, width, height] of places) {
-                    const mark = node('i', '', picture);
+                for (const [left, top, width, height, style = ''] of places) {
+                    const mark = node('i', style, picture);
                     mark.dataset.part = key;
-                    mark.style.cssText = `left:${left / 9}%;top:${top / 1.9}%;width:${width / 9}%;height:${height / 1.9}%`;
+                    mark.style.cssText = `left:${left / 9}%;top:${top / 1.5}%;width:${width / 9}%;height:${height / 1.5}%`;
                 }
             }
         }
@@ -727,6 +743,7 @@
         const picture = document.querySelector('.hud-picture');
         if (!picture) return;
         picture.classList.toggle('plain', !getSettingValue('gui.hud_styling'));
+        picture.classList.toggle('minimal', getSettingValue('gui.hud_status_style') === 'minimal');
         for (const mark of picture.children) mark.classList.toggle('off', !getSettingValue(mark.dataset.part));
     }
 
@@ -1268,23 +1285,22 @@
         return setting ? setting.value : undefined;
     }
 
-    function updateHudStylingDependentUi() {
-        const stylingEnabled = !!getSettingValue('gui.hud_styling');
-        const xpBarToggle = document.querySelector(
-            '.setting-chip[data-key="gui.hud_xp_bar"]'
-        );
-        const hpBarsToggle = document.querySelector(
-            '.setting-chip[data-key="gui.hud_hp_bars"]'
-        );
-        [xpBarToggle, hpBarsToggle].forEach((toggle) => {
-            if (!toggle) return;
-            toggle.classList.toggle('unavailable', !stylingEnabled);
-            toggle.setAttribute('aria-disabled', String(!stylingEnabled));
-            toggle.title = stylingEnabled
-                ? ''
-                : 'Enable Styling to use HUD bars';
-        });
+    function updateDependentHudSwitches() {
+        for (const [key, [needed, reason]] of Object.entries(HUD_NEEDS)) {
+            const toggle = document.querySelector(`.setting-chip[data-key="${key}"]`);
+            if (!toggle) continue;
+            const available = !!getSettingValue(needed);
+            toggle.classList.toggle('unavailable', !available);
+            toggle.setAttribute('aria-disabled', String(!available));
+            toggle.title = available ? '' : reason;
+        }
 
+        const stylingEnabled = !!getSettingValue('gui.hud_styling');
+        const statusStyle = state.rows.get('gui.hud_status_style');
+        statusStyle?.classList.toggle('unavailable', !stylingEnabled);
+        for (const control of statusStyle?.querySelectorAll('.setting-stepper > *') || []) {
+            control.disabled = !stylingEnabled;
+        }
         const capturedStateToggle = document.querySelector(
             '.setting-chip[data-key="gui.hud_owned_indicator"]'
         );
