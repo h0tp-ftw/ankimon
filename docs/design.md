@@ -130,7 +130,8 @@ of commands on its tile, and an empty slot opens the picker.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the
-  same heights. The types run from the team's best arena to its worst.
+  same heights. The types run from the team's best arena to its worst. A pixel line
+  sets each name apart from what that Pokémon does there.
 - `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
   because the system would draw its own list for a `<select>`.
 - There is no dialogue box. `data-tip` gives a control a tip, which holds the

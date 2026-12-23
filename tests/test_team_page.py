@@ -49,6 +49,26 @@ def test_unreadable_settings_fall_back_to_the_defaults(monkeypatch):
     assert (data["xp_share"], data["team_cycle_count"]) == (None, 3)
 
 
+def test_released_holder_is_nobody_but_an_unreadable_one_is_kept(monkeypatch):
+    """The next Save Team stores what the page was told, so it must not lose a
+    holder only because the save could not be read for a moment."""
+
+    def locked(_id):
+        raise RuntimeError("locked")
+
+    def holder(get_pokemon):
+        db = SimpleNamespace(
+            get_team=list, get_main_pokemon=lambda: None, get_pokemon=get_pokemon
+        )
+        monkeypatch.setattr(profile_data, "services", SimpleNamespace(db=db))
+        settings = {"trainer.xp_share": "abc"}
+        data = profile_data.ProfileData("", None, settings, None).get_team_data()
+        return data["xp_share"], data["xp_share_info"]
+
+    assert holder(lambda _id: None) == (None, None)
+    assert holder(locked) == ("abc", None)
+
+
 def test_type_chart_covers_every_type_and_has_a_label_color():
     script = (TEAM / "team.js").read_text(encoding="utf-8")
     types = re.findall(

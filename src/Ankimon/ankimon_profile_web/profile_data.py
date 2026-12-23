@@ -730,6 +730,10 @@ class ProfileData:
             cycle_key = "9"
             sprite_mode = "static"
 
+        holder = self._resolve_stub(xp_share, members) if xp_share else None
+        if xp_share and holder is None and self._is_gone(xp_share):
+            xp_share = None
+
         # companion/companion_info expose the current main Pokémon as a ready
         # read-seam for the deferred Active Companion picker (team.js does not
         # render them yet — see handle_save_team). Kept so that UI can wire in
@@ -742,7 +746,7 @@ class ProfileData:
             "max_size": MAX_TEAM_SIZE,
             "team": members,
             "xp_share": str(xp_share) if xp_share else None,
-            "xp_share_info": self._resolve_stub(xp_share, members) if xp_share else None,
+            "xp_share_info": holder,
             # In "oras" mode the whole team gets XP and the holder is ignored.
             "xp_share_mode": xp_share_mode,
             "companion": str(companion_id) if companion_id else None,
@@ -751,6 +755,15 @@ class ProfileData:
             "team_cycle_count": cycle_count,
             "team_cycle_key": cycle_key,
         }
+
+    @staticmethod
+    def _is_gone(individual_id):
+        """Whether a Pokémon was released or traded away. A save that can't be
+        read right now says nothing about it, so that is False."""
+        try:
+            return services.db.get_pokemon(str(individual_id)) is None
+        except Exception:
+            return False
 
     def _resolve_stub(self, individual_id, members=None):
         """Render stub for one Pokémon by individual_id — reuses a team member

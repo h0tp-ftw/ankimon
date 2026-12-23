@@ -101,7 +101,7 @@ main { flex: 1; min-height: 0; }
 /* Matchups: an arena in the color of the wild type, which floods the ground. The
    arena and the choices share nine columns, so each Pokémon is over a plate. */
 #matchups {
-    --caption: 108px;
+    --caption: 114px;
     --flood: 84px;
     --rise: clamp(44px, 50vh - 290px, 110px);  /* From one height to the next */
     --sun: 280px;
@@ -185,8 +185,10 @@ main { flex: 1; min-height: 0; }
 }
 .caption { position: absolute; inset: auto 0 0; z-index: 3; height: var(--caption); padding-top: 4px; text-align: center; color: var(--text-bright); }
 .caption b { display: grid; place-content: center; height: 54px; font-size: clamp(0.75rem, 1.53vw, 1rem); font-weight: 600; line-height: 1.1; }  /* Room for three lines */
-.signs { display: block; height: 50px; font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
+.signs { display: block; height: 56px; font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
 .signs span { display: block; }
+/* A pixel line between the name and what it does here. Without signs there is no line. */
+.fighter .signs:not(:empty)::before { content: ""; display: block; width: 52px; height: 2px; margin: 0 auto 6px; background: repeating-linear-gradient(90deg, var(--line-hover) 0 4px, transparent 0 8px); }
 .fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
 
 /* Under the arena, each type with the same rocks, small */
@@ -319,6 +321,7 @@ main { flex: 1; min-height: 0; }
     .strip { padding-top: 14px; }
     #matchups { --caption: 98px; }
     .caption b { height: 44px; }
+    .signs { height: 50px; }
     .foes { padding-block: 8px 10px; }
 }
 
@@ -345,8 +348,9 @@ main { flex: 1; min-height: 0; }
     .fighter { width: auto; }
     .fighter:nth-child(3n + 1) { grid-column: 2; }
     .caption { padding-top: 2px; }
-    .caption b { height: 44px; font-size: 0.8rem; }
-    .signs { height: 30px; font-size: 0.75rem; line-height: 14px; }
+    .caption b { height: 40px; font-size: 0.8rem; }
+    .signs { height: 34px; font-size: 0.75rem; line-height: 14px; }
+    .fighter .signs:not(:empty)::before { margin-bottom: 3px; }
     .foes { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding-block: 6px; }
     .foe .px-type { padding-inline: 0; }
     .rocks { gap: 2px; margin-top: 4px; }
