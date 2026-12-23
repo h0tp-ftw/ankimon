@@ -74,14 +74,14 @@ In **Training → XP and rewards**, compare
 
 [Profile](screenshots/profile/profile.png) keeps the trainer's sprite, name and
 level together and always in sight. Stats, team, recent catches and all badges
-share one page, which fits the default window without scrolling. When something
-doesn't fit, tabs appear: [Overview and Badges](screenshots/profile/medium.png)
-first, then [one section at a time](screenshots/profile/narrow.png) up to 760 px
-wide. `arrange()` measures the page to decide, so long names and new badges need
-no new breakpoints. See also
-[light mode](screenshots/profile/light.png), the
-[sprite chooser](screenshots/profile/sprite-chooser.png) and the page
-[without sprites](screenshots/profile/no-sprites.png).
+share one page, each on its own panel like the parts of a trainer card. It fits
+the default window without scrolling. When something doesn't fit, tabs appear:
+[Overview and Badges](screenshots/profile/medium.png) first, then [one section at
+a time](screenshots/profile/narrow.png) up to 760 px wide. `arrange()` measures
+the page to decide, so long names and new badges need no new breakpoints. See also
+[light mode](screenshots/profile/light.png), the [sprite
+chooser](screenshots/profile/sprite-chooser.png) and the page [without
+sprites](screenshots/profile/no-sprites.png).
 
 - `profile.html` holds the structure. `profile.js` fills in the elements marked
   `data-part`, `data-stat` and `data-mon`, and only through DOM properties,

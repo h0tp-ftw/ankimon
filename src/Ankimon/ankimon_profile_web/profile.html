@@ -62,7 +62,7 @@
             <div class="content-scroll">
                 <div class="page" data-tab="stats">
                     <h2 data-part="greeting">Profile</h2>
-                    <section id="stats-section" aria-label="Stats">
+                    <section id="stats-section" class="px-panel" aria-label="Stats">
                         <dl class="stats">
                             <div><dt>Cash</dt><dd data-stat="cash"></dd></div>
                             <div><dt>Total XP</dt><dd data-stat="total"></dd></div>
@@ -73,22 +73,22 @@
                         </dl>
                     </section>
                     <div class="pokemon">
-                        <section id="team-section" aria-labelledby="team-title">
+                        <section id="team-section" class="px-panel" aria-labelledby="team-title">
                             <div class="heading">
-                                <h3 class="px-heading" id="team-title">Team</h3>
+                                <h3 id="team-title">Team</h3>
                                 <span data-part="team-count"></span>
                                 <button class="px-button" id="manage-team" data-action="team" data-stop>Manage</button>
                             </div>
                             <div class="mons" data-part="team" data-group></div>
                         </section>
-                        <section id="recent-section" aria-labelledby="recent-title">
-                            <div class="heading"><h3 class="px-heading" id="recent-title">Recent catches</h3></div>
+                        <section id="recent-section" class="px-panel" aria-labelledby="recent-title">
+                            <div class="heading"><h3 id="recent-title">Recent catches</h3></div>
                             <div class="mons" data-part="recent" role="list" data-group></div>
                         </section>
                     </div>
-                    <section id="badges-section" aria-labelledby="badges-title">
+                    <section id="badges-section" class="px-panel" aria-labelledby="badges-title">
                         <div class="heading">
-                            <h3 class="px-heading" id="badges-title">Badges</h3>
+                            <h3 id="badges-title">Badges</h3>
                             <span id="badge-summary" data-part="badge-count"></span>
                         </div>
                         <div class="badges" data-part="earned" role="list" aria-label="Earned" data-group></div>

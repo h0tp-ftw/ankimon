@@ -69,7 +69,9 @@ works this way.
 6. **Make the whole row work.** A click anywhere on it flips the switch, takes
    the next choice or goes to the field.
 7. **Use few boxes.** A frame inside a frame makes both matter less. Line things
-   up or dim the page before you draw another box.
+   up or dim the page before you draw another box. When a page shows several
+   different things at once, such as stats, a team and badges, give each a quiet
+   `px-panel`, and nothing else a frame.
 8. **Fill only small things with blue.** Tiles, the current section and used
    keys get a filled highlight. Full-width rows get the cursor alone.
 9. **Keep gradients subtle.** They may give a menu some depth, from one shade to
@@ -142,6 +144,7 @@ the example page to compare them.
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
 | `px-box` | Large stepped frame | Dialogue boxes, pop-ups and open dropdowns. At most one of each per screen |
+| `px-panel` | Quiet plate behind one block of a page, such as the team on Profile | For two or more different blocks side by side. Give each a title, or an `aria-label` if it explains itself. Never put one inside another or around rows of settings |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
 

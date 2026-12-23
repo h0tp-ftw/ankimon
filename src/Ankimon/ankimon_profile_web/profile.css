@@ -88,7 +88,10 @@ body {
     min-height: var(--heading-height);
     margin: 0 auto;
 }
-.page { width: var(--page-width); margin: 0 auto; padding-bottom: 4px; }
+/* Each block is a panel, so that stats, team and catches read as separate parts of
+   the trainer card. */
+.page { --gap: 10px; width: var(--page-width); margin: 0 auto; padding-bottom: 4px; }
+.page .px-panel { padding: 8px 14px; }
 .page h2 {
     display: flex;
     align-items: center;
@@ -115,15 +118,15 @@ body {
     color: var(--text-bright);
 }
 
-/* Team and Recent catches look alike, so a line keeps them apart. */
-.pokemon { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0 32px; margin-top: 14px; }
-.pokemon::before { content: ""; grid-area: 1 / 2; margin-block: 10px 6px; background: var(--line); }
-#team-section { grid-area: 1 / 1; }
-#recent-section { grid-area: 1 / 3; }
-.heading { display: flex; align-items: center; gap: 12px; min-height: 34px; margin: 10px 0 2px; }
+.pokemon { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-block: var(--gap); }
+.heading { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.heading h3 { font-size: 1.06rem; font-weight: 700; color: var(--text-bright); }
+.heading .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 .heading span { font-size: 0.85rem; color: var(--text-muted); }
-#unearned-heading { min-height: 28px; margin-top: 6px; }
-.heading .px-button { min-height: 32px; margin-left: auto; padding: 5px 12px; }
+#unearned-heading { margin-top: 2px; }
+/* The team is the point here, so its button stays small and quiet. */
+.heading .px-button { min-height: 26px; margin-left: auto; padding: 2px 10px; font-size: 0.8rem; }
+.heading .px-button:not(:hover, :focus-visible) { --line: var(--line-soft, #2a3543); color: var(--text-muted); }
 
 /* Tiles hang into the margin, so that pictures line up with the headings. */
 .mons, .badges { display: grid; }
@@ -144,7 +147,7 @@ body {
 .mon { gap: 6px; min-height: 58px; padding: 2px 6px; }
 /* The highlight reaches a little into the next column, so that the text keeps its
    width and still has space on the right. */
-.badge { gap: 8px; width: calc(100% + 6px); min-height: 42px; padding: 3px 6px; font-size: 0.82rem; }
+.badge { gap: 6px; width: calc(100% + 6px); min-height: 42px; padding: 3px 6px; font-size: 0.82rem; }
 [data-part="team"] .mon { cursor: pointer; }
 .label { min-width: 0; }
 .label b { display: block; font-weight: 600; overflow-wrap: break-word; color: var(--text-bright); }
@@ -279,21 +282,17 @@ body {
 .tabbed .tabs { display: flex; }
 .tabbed :is(.tabs .narrow, .page h2) { display: none; }
 .tabbed .page { padding-top: 8px; }
-.tabbed .pokemon { display: block; margin-top: 4px; }
-.tabbed #recent-section .heading { margin-top: 16px; }
+.tabbed .pokemon { grid-template-columns: minmax(0, 1fr); }
 .tabbed .page:not([data-tab="badges"]) #badges-section,
 .tabbed .page[data-tab="badges"] :is(#stats-section, .pokemon) { display: none; }
 .tabbed #badges-title { display: none; }  /* The tab already says it. */
 .tabbed #badges-title + span { font-size: 0.94rem; }
-.tabbed #badges-section > .heading:first-child { margin-top: 0; }
 @media (max-width: 1050px) {
-    .pokemon { display: block; }
     .badges { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
 @media (max-width: 950px) {
     :root { --sidebar-width: 195px; }
     .sidebar { padding: 0 11px; }
-    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #profile-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
 }
 
@@ -312,13 +311,14 @@ body {
     .export { display: none; }
 
     .tabs { min-height: 43px; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pokemon { margin-block: 0; }  /* It has the tab to itself. */
     .tabbed .tabs .medium { display: none; }
     .tabbed .tabs .narrow { display: block; }
     .page:not([data-tab="stats"]) #stats-section,
     .page:not([data-tab="team"]) #team-section,
     .page:not([data-tab="recent"]) #recent-section { display: none; }
     #team-title, #recent-section .heading { display: none; }
-    .tabbed .pokemon .heading { margin-top: 0; }
     /* Room for the sprites at their own size */
     .pokemon .mon { min-height: 84px; padding-block: 0; }
     .pokemon :is(img, .slot) { width: 96px; height: 96px; margin: -6px -12px; }
