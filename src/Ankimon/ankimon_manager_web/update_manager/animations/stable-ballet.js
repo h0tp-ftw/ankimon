@@ -148,13 +148,10 @@
 			(isKarp ? [TAIL, FIN, flip(FIN), BODY] : [HEART]).forEach((shape) => paint(shape, [rim, core, core, core]));
 		} else if (isKarp) {
 			[TAIL, FIN, flip(FIN)].forEach((shape) => paint(shape, C.cream));
+			if (side < 0) paint(oval(5, 0, 4.4, 8.2), C.cap);  // From below, its edge looks out on both sides of the head.
 			paint(oval(10, 0, 1.8, 2.8), C.lips);
 			paint(BODY, side < 0 ? C.cream : C.red, 1, 2);
-			if (side < 0) {
-				eyes([6, 3], [6, -3]);
-				paint(oval(8, 0, 4, 4.4), C.cap);
-				return dot(...at([8, 0]), C.white);
-			}
+			if (side < 0) return eyes([6, 3], [6, -3]);
 			paint(CREST, [0, ...C.gold.slice(1)]);
 			[-1, 1].forEach((v) => {
 				paint(oval(6.6, v * 4.8, 1.8), shut ? C.red : C.eye, 1, 0);
@@ -548,7 +545,7 @@
 		const off = part(HANG - 0.06, HIT + 0.28, since);
 		const swing = sin(off * 11) * (1 - off);
 		const peg = (tip.top + (arrow.classList.contains('same') ? tip.height * 0.22 : 0) - top) / 2 - 2;
-		if (!off) bathingCap(x, y, size, 0);
+		if (!off) bathingCap(x, size < 0.3 ? y - 30 * size : y, size, 0);
 		else if (off < 1) bathingCap(goal[0] + swing * 34 * min(1, off * 5), mix(goal[1], peg, ease(off)) - sin(min(1, off * 1.6) * PI) * 26, mix(size, 0.24, ease(off)), 0.5 * swing);
 		if (since > HIT) drawCrown(...start, since - HIT);
 		drawDrops(round((scene.left - left) / 2), round((scene.top - top) / 2));

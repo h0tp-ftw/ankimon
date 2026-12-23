@@ -123,7 +123,8 @@
 		const red = paint('--type-fighting');
 		const part = (top, height, [dx, dy], wider) => pen.drawImage(meal.sprite, 28, 25 + top, 36, height, dx - wider, top + dy, 36 + 2 * wider, height);
 		part(22, 24, [0, 0], Math.round(full * 3));
-		stamp(BIB, 9, 24, { w: 'white', r: red });  // It has come prepared.
+		// It has come prepared. The bib gives a little when the belly grows.
+		[Math.round(full), 0].forEach((wider) => stamp(BIB, 9 - wider, 24, { w: 'white', r: red }));
 		part(0, 24, head, 0);
 		part(17, 6, head, cheeks);
 		pen.translate(...head);

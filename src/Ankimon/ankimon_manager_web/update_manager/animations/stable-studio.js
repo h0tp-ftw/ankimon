@@ -20,7 +20,7 @@
 	// stand in the upper rows, and the others from the front row up. The first two carry the slate.
 	const TALL = '143:18,15,80,82 760:21,14,75,82 202:25,23,71,74 195:19,25,78,77 242:21,21,74,75 241:21,25,75,72 531:21,19,66,71 113:23,26,74,70 115:11,19,82,80 217:17,15,78,83 232:8,24,80,72 356:11,14,85,82 426:18,19,78,78 326:19,16,77,80 108:21,24,77,76 40:28,19,68,76 36:20,24,72,76 80:23,20,76,80';
 	const SMALL = '4:30,29,68,71 25:31,24,70,70 39:32,30,66,65 133:30,21,67,68 54:33,24,67,69 393:33,28,60,63 722:33,30,63,65 501:33,30,62,66 831:25,30,66,70 7:29,29,67,68 1:28,30,63,63 52:27,23,68,72 175:33,34,57,62 58:24,26,72,68 446:28,25,64,71 258:29,27,68,69 495:28,30,68,67 498:29,25,62,64 816:30,23,66,69 300:25,27,71,67 311:30,26,61,69 312:31,26,67,69 152:33,28,72,72 155:32,28,74,65 158:27,30,64,66 37:20,28,73,74 216:34,30,61,66 246:31,28,65,72 255:36,27,61,70 298:29,25,73,68 302:27,27,69,70 327:29,22,64,72 331:19,30,73,67 352:25,21,71,75 363:29,31,68,65 387:32,27,63,69 390:32,27,62,72 399:27,29,69,68 403:25,30,72,66 417:26,24,70,73 427:32,19,64,76 438:34,23,63,73 440:34,27,63,69 447:26,25,68,70 504:27,30,71,70 509:26,23,70,72 511:24,27,64,69 519:34,32,66,69 546:23,34,73,62 570:28,24,68,71 572:21,26,78,75 607:35,29,62,66 613:35,29,62,65 650:31,24,65,71 653:29,26,67,69 656:32,30,64,65 659:30,19,66,77 667:28,24,68,71 674:34,27,62,69 684:30,31,66,65 702:25,30,71,66 725:24,28,71,68 728:28,28,68,67 731:33,27,63,69 734:18,32,79,67 755:36,21,56,71 761:30,30,66,66 775:25,32,70,70 777:28,28,68,68 810:29,26,65,68 813:30,20,63,71 819:27,23,69,72 835:30,26,64,69 183:27,31,70,65 194:26,34,67,65 209:27,28,66,67 60:29,35,77,69 104:22,27,63,66 132:30,33,66,62 231:28,34,65,65 360:30,28,69,68';
-	const HATS = { 446: ['party', 0, 8], 195: ['top', -7, 3], 54: ['straw', -2, 9], 393: ['sailor', 2, 2], 722: ['bowler', 0, 2] };  // To the right of the middle, and down
+	const HATS = { 446: ['party', -2, 8, 8], 195: ['top', -7, 3], 54: ['straw', -2, 8, 6], 393: ['sailor', -2, 2], 722: ['bowler', 0, 2] };  // To the right of the middle, down, and how much hair it presses flat
 
 	// Every color is mixed from the page's own: 'a 30 b' is 30% of a in b.
 	const FIGURE = {  // The plain tone. The outline, the shade and the light come from it.
@@ -129,7 +129,7 @@
 		tufts([[0, 0, 50, 41, 'fur', 13, 0.17]], -0.42, PI + 0.42, { fur: 10 });
 		if (back) [[-16, 2], [8, 10], [22, -4], [-4, -10]].forEach(([x, y]) => shape([[x - 8, y - 6], [x + 8, y - 6], [x + 5, y + 3], [x + 2, y], [x - 1, y + 7], [x - 4, y]], M.fur, soft(-0.35)));
 		else face();
-		if (cap) moved(-4 + near * 0.3, back ? -35 : -36, flatCap, back ? 0.72 : 1, back ? 0.8 : 1, -0.12);
+		if (cap) moved(back ? 4 : -4 + near * 0.3, -36, () => flatCap(back), 1, 1, back ? 0.12 : -0.12);
 		function face() {
 			both((side) => shape(mirror(side, [[14, 14], [30, 4], [42, 2], [58, -2], [50, 9], [59, 13], [48, 19], [52, 28], [40, 28], [38, 38], [26, 33], [16, 38]], near * 0.4), M.cream, soft(side * 0.1, 8)));
 			both((side) => moved(near * 0.8, 0, () => {  // The mask, and a light spot over each eye that tells the mood
@@ -156,10 +156,11 @@
 			});
 		}
 	}
-	function flatCap() {  // 0, 0 is where it sits on the head.
-		shape([[-33, 6], [-39, -4], [-37, -15], [-25, -25], [-6, -30], [16, -28], [32, -20], [38, -8], [34, 5], [18, 0], [0, -2], [-18, 1]], M.cap);
+	function flatCap(back) {  // 0, 0 is where it sits on the head. From behind it has a band around the head instead of its peak.
+		if (back) shape([[-33, 2], [0, 6], [33, 2], [34, 9], [19, 15], [0, 17], [-19, 15], [-34, 9]], M.cap, { lift: -0.1 });
+		shape([[-33, 6], [-39, -4], [-37, -15], [-25, -25], [-6, -30], [16, -28], [32, -20], [38, -8], [34, 5], ...(back ? [[19, 10], [0, 12], [-19, 10]] : [[18, 0], [0, -2], [-18, 1]])], M.cap);
 		[-22, -6, 11, 25].forEach((x) => limb([[x * 0.35, -28, 0.6], [x * 0.8, -18, 0.6], [x, -3 + abs(x) * 0.1, 0.6]], M.cap, flat(-1)));
-		shape([[-33, 7], [-22, -2], [0, -6], [22, -3], [34, 5], [38, 13], [22, 8], [0, 6], [-22, 9], [-37, 15]], M.cap, { lift: 0.25 }); oval(-2, -30, 4, 2.6, M.cap, { lift: 0.3 });
+		if (!back) shape([[-33, 7], [-22, -2], [0, -6], [22, -3], [34, 5], [38, 13], [22, 8], [0, 6], [-22, 9], [-37, 15]], M.cap, { lift: 0.25 }); oval(-2, -30, 4, 2.6, M.cap, { lift: 0.3 });
 	}
 	const paw = (x, y, turn = 0, pads = 0, size = 1) => moved(x, y, () => {  // A paw at the end of an arm. With `pads` it is pressed against the glass.
 		[-9.5, 0, 9.5].forEach((toe) => limb([[toe, -6, 5.2], [toe * 1.25, -14 + abs(toe) * 0.3, 5]], M.cream, { lift: 0.05 })); oval(0, 0, 15, 12, M.cream, soft());
@@ -186,7 +187,7 @@
 				shape([[-34, 37], [34, 37], [30, 51], [13, 57], [0, 58], [-13, 57], [-30, 51]], M.scarf); shape([[-3, 51], [-18, 67], [-13, 78], [0, 61]], M.scarf, { lift: -0.2 });
 				shape([[3, 51], [14, 71], [23, 66], [8, 51]], M.scarf, { lift: 0.1 }); oval(1, 54, 7.5, 6, M.scarf, { lift: 0.25 });
 			}
-			head(face); if (back) shape([[-36, 34], [0, 42], [36, 34], [30, 46], [8, 52], [0, 66], [-8, 52], [-30, 46]], M.scarf);
+			head(face); if (back) shape([[-40, 33], [0, 42], [40, 33], [36, 46], [8, 52], [0, 66], [-8, 52], [-36, 46]], M.scarf);
 		});
 		if (!back) arms();
 	}
@@ -220,8 +221,8 @@
 	// ---------- The other guests ----------
 	// With the sprites hidden, animals of eight kinds come instead, each with an outline of its own.
 	// 0, 0 is between their feet. After the colors comes how high each is, and where a hat sits.
-	const KIN = [['giraffe', 'straw brass', 146, 128], ['rabbit', 'white pink sky', 136, 90], ['elephant', 'cap navy sky', 102, 100], ['bird', 'scarf party brass sky', 110, 88], ['bear', 'velvet rust wood', 106, 98], ['cat', 'felt rust party', 108, 88], ['frog', 'leaf scarf', 82, 70], ['sheep', 'white pink straw', 102, 98]];
-	function kin([kind, coats], seed) {
+	const KIN = [['giraffe', 'straw brass', 146, 128], ['rabbit', 'white pink sky', 136, 90], ['elephant', 'cap navy sky', 102, 100], ['bird', 'scarf party brass sky', 110, 88], ['bear', 'velvet rust wood', 106, 102], ['cat', 'felt rust party', 108, 88], ['frog', 'leaf scarf', 82, 81], ['sheep', 'white pink straw', 102, 98]];
+	function kin([kind, coats], seed, hat) {
 		const names = coats.split(' '); const ink = M[names[floor(seed * 31) % names.length]]; const pale = kind === 'cat' && ink === M.felt ? M.white : M.cream;
 		const eyes = (y, wide, size = 4.6) => both((side) => { oval(side * wide, y, size, size * 1.25, M.nose, flat(-1)); oval(side * wide + 1.6, y - 2, 1.7, 1.9, M.white, flat(2)); });
 		const body = (wide, high, belly = 1) => { both((side) => oval(side * wide * 0.55, -5, 11, 6, ink)); oval(0, -high, wide, high * 0.94, ink); if (belly) oval(0, -high * 0.86, wide * 0.62, high * 0.7, pale, soft(0.1)); };
@@ -253,6 +254,7 @@
 				body(22, 25); arms(17, -44); oval(0, -66, 32, 23, ink); eyes(-68, 15); oval(0, -58, 12, 7, pale, soft(0.2)); oval(0, -62, 3.4, 2.4, M.pink); both((side) => [0, 5].forEach((y) => limb([[side * 17, -58 + y, 0.8], [side * 38, -62 + y * 2, 0.8]], pale, flat(1))));
 			},
 			frog() {
+				if (hat) oval(0, -64, 18, 12, ink, { lift: -0.5 });  // A hat lies on its eyes, and no air shows between them.
 				both((side) => { limb([[side * 26, -18, 11], [side * 42, -10, 9], [side * 44, -3, 6]], ink); oval(side * 21, -66, 13, 13, ink); oval(side * 21, -67, 8.5, 9, M.white, { lift: 0.5 }); }); oval(0, -26, 34, 26, ink); oval(0, -48, 40, 20, ink); oval(0, -20, 24, 17, pale, soft(0.1)); eyes(-66, 21, 4.6);
 				limb([[-30, -48, 1], [-15, -39, 1.2], [15, -39, 1.2], [30, -48, 1]], M.nose, flat(-1)); both((side) => limb([[side * 24, -26, 5], [side * 18, -8, 5], [side * 14, -3, 5]], ink));
 			},
@@ -367,9 +369,12 @@
 		bowler: () => { oval(0, -5, 7, 6.5, M.felt, { lift: 0.3 }); oval(0, -1, 10, 2, M.felt, { lift: 0.5 }); },
 		straw: () => { oval(0, -5, 7, 5, M.straw); shape([[-7, -4], [7, -4], [7, -1], [-7, -1]], M.scarf, soft()); oval(0, 0, 12, 2.6, M.straw, { lift: 0.2 }); },
 		party: () => { shape([[0, -18], [7, 0], [-7, 0]], M.party); limb([[-3, -8, 0.8], [4, -5, 0.8]], M.chalk, flat(1)); oval(0, -18, 2.4, 2.4, M.chalk); },
-		sailor: () => { oval(0, -6, 8.5, 4, M.white, { lift: 0.2 }); shape([[-7, -5], [7, -5], [7, 0], [-7, 0]], M.navy, { lift: 0.2 }); limb([[-6, -1, 1], [-10, 4, 1]], M.navy); },
+		sailor: () => { oval(0, -6, 8.5, 4, M.white, { lift: 0.2 }); shape([[-7, -5], [7, -5], [7, 0], [4, 1], [-4, 1], [-7, 0]], M.navy, { lift: 0.2 }); limb([[-6, -1, 1], [-10, 4, 1]], M.navy); },
 	};
-	const hat = (kind) => thing(`hat ${kind}`, 30, 30, 15, 23, HAT[kind]);
+	function hat(kind, side, mode, low) {  // It looks where its owner looks, and becomes quiet with him.
+		const key = `hat ${[kind, side, mode, low]}`; if (things[key]) return things[key]; const own = thing(key, 30, 30, 15, 23, HAT[kind], 1, -side); hushed(own.picture, mode, low); return own;
+	}
+	function hushed(picture, mode, low) { const to = picture.getContext('2d'); to.globalCompositeOperation = 'source-atop'; fill(to, css(mode === 1 ? 'type-steel 40 white' : 'type-dark 26 type-ghost 30 black', [0, 0.34, 0.66][low]), 0, 0, picture.width, picture.height); }
 
 	// ---------- The page ----------
 	const page = document.querySelector('.app-container'); const box = document.getElementById('update-dialogue'); const stage = Object.assign(canvas(1, 1), { className: 'studio', ariaHidden: 'true' });
@@ -476,10 +481,10 @@
 	function portrait(guest, mode, low = 0) {  // The picture of a guest, looking to the middle, in the light of its row. Without a sprite it is an animal. `low`: how quiet it has become in its seat
 		guest.pictures ||= []; const key = mode * 3 + low; const image = pictures.get(guest.id); const drawn = place.hidden || (image?.over && !image.naturalWidth); if (guest.pictures[key] || (!drawn && !image?.over)) return guest.pictures[key];
 		const { id, spot: [left, top], wide, high, seed, side, tier, kin: kind = 1 } = guest; const scale = bulk(guest);
-		const own = drawn && thing(`kin ${id}`, 64, 80, 32, 76, () => kin(KIN[kind], seed), scale, -side).picture; const picture = own ? canvas(64, 80) : canvas(wide, high); const to = picture.getContext('2d');
-		if (own) to.drawImage(own, 0, 0); else { if (side < 0) to.setTransform(-1, 0, 0, 1, wide, 0); to.drawImage(image, left, top, wide, high, 0, 0, wide, high); }
+		const own = drawn && thing(`kin ${id}`, 64, 80, 32, 76, () => kin(KIN[kind], seed, HATS[id]), scale, -side).picture; const picture = own ? canvas(64, 80) : canvas(wide, high); const to = picture.getContext('2d');
+		if (own) to.drawImage(own, 0, 0); else { if (side < 0) to.setTransform(-1, 0, 0, 1, wide, 0); to.drawImage(image, left, top, wide, high, 0, 0, wide, high); to.clearRect(0, 0, wide, HATS[id]?.[3] || 0); }
 		to.globalCompositeOperation = 'source-atop'; const deep = [0.4, 0.4, 0][mode] * ((place.tiers - 1 - tier) / place.tiers) ** 1.3;
-		[[mode === 1 ? 'type-grass 20 type-steel 60 white' : 'type-grass 20 black', deep], [mode === 1 ? 'type-steel 40 white' : 'type-dark 26 type-ghost 30 black', [0, 0.34, 0.66][low]]].forEach(([color, alpha]) => fill(to, css(color, alpha), 0, 0, picture.width, picture.height));
+		fill(to, css(mode === 1 ? 'type-grass 20 type-steel 60 white' : 'type-grass 20 black', deep), 0, 0, picture.width, picture.height); hushed(picture, mode, low);
 		return guest.pictures[key] = Object.assign(picture, { foot: own ? 77 : high, up: own ? round(KIN[kind][3] * scale) : 0 });
 	}
 	const HOP = [0, 6, 10, 10, 7, 0, 0];
@@ -503,14 +508,18 @@
 	}
 	function stand(to, guest, mode, spot) {
 		const { x, y, foot, squash, low, roll = null, behind, bounce = 0 } = spot; const picture = portrait(guest, mode, mode < 2 ? low : 0); if (!picture) return;
-		const { width, height, up } = picture; const [left, top, own] = [round(x - width / 2), y - picture.foot, !up]; const half = round(min(width, 44) * 0.32);
+		const { width, height } = picture; const [left, top] = [round(x - width / 2), y - picture.foot]; const half = round(min(width, 44) * 0.32);
 		if (!behind) { fill(to, css('black', 0.34), round(x) - half, foot, half * 2, 1); fill(to, css('black', 0.34), round(x) - half + 3, foot + 1, half * 2 - 6, 1); }
 		if (roll !== null) {
 			to.save(); to.translate(round(x), y - round(height / 2)); to.rotate(roll % 4 * PI / 2); to.drawImage(picture, -round(width / 2), -round(height / 2)); to.restore();
 		} else to.drawImage(picture, left, top + squash, width, height - squash);
 		if (guest.id === 25 && guest.pair) put(to, board(version, place.slate.chalky), x - 17, y - foot + place.slate.y);  // It lies on both their heads.
-		if (!HATS[guest.id]) return;
-		const [kind, across, down] = HATS[guest.id]; to.globalAlpha = mode < 2 ? 1 - low * 0.3 : 1; put(to, hat(kind), x + (own ? across * guest.side : 0) + (x - W / 2) * 0.004 * bounce, (own ? top + down : y - up) + squash - bounce * 1.6); to.globalAlpha = 1;
+		const loose = mode < 2 ? bounce : 0;  // A hat jumps higher than its owner, but not in the photograph
+		dress(to, guest, picture, x + (x - W / 2) * 0.004 * loose, y + squash - loose * 1.6, mode, mode < 2 ? low : 0);
+	}
+	function dress(to, { id, side }, { foot, up }, x, y, mode, low) {  // The hat of whoever has one
+		if (!HATS[id]) return;
+		const [kind, across, down] = HATS[id]; put(to, hat(kind, side, mode, low), x + (up ? 0 : across * side), y - (up || foot - down));
 	}
 
 	// ---------- The room and everybody in it ----------
@@ -705,14 +714,15 @@
 		const space = H - 6 - place.foot - 8; const [wide, tall] = [min(170, W - 60), min(114, space)]; if (place.narrow || tall < 58 || listed()) return null;
 		if (photo?.small || !guests.length) return photo?.small;
 		const [w, h] = [tall < 90 ? min(wide - 10, tall * 2) : wide - 10, tall - 19]; const [picture, small] = [canvas(w, h), canvas(w + 10, tall)]; const [to, card] = [picture.getContext('2d'), small.getContext('2d')]; const rows = h > 80 ? 2 : 1; const scale = rows > 1 ? 0.33 : 0.36;  // One row is a picture from close up.
+		const up = rows > 1 ? 60 : (h - 19) / scale - 84;  // How high his cap flies: it is whole in the picture, or not in it.
 		const { cloth: { wide: long }, step } = place; const [middle, front] = [round(w / 2), h - 8]; const shore = place.first - 58 - place.cloth.top; to.drawImage(room(2, 'cloth'), round((long - w) / 2), max(0, shore - 24), w, h, 0, 0, w, h);
 		const seats = guests.filter(({ id, wide: own, high }) => pictureOf(id) && own < (place.hidden ? 45 : 42) && high < (rows > 1 ? 46 : 41)); const pick = (n) => seats[(n * 7 + 3) % seats.length];
 		const row = (foot, tier, spots, first) => {
 			to.drawImage(room(2, tier), round((W - w) / 2), 0, w, step + 8, 0, foot - 4, w, step + 8);
-			spots.forEach((x, n) => { const guest = pick(first + n); const own = guest && portrait({ ...guest, pictures: null, side: x < middle ? -1 : 1 }, 2); if (own) to.drawImage(own, round(x - own.width / 2), foot - own.foot); });
+			spots.forEach((x, n) => { const guest = { ...pick(first + n), pictures: null, side: x < middle ? -1 : 1 }; const own = guest.id && portrait(guest, 2); if (!own) return; const left = round(x - own.width / 2); to.drawImage(own, left, foot - own.foot); dress(to, guest, own, left + floor(own.width / 2), foot, 2, 0); });
 		};
 		if (rows > 1) { row(front - 32, place.tiers - 2, [0.08, 0.24, 0.41, 0.72, 0.9].map((at) => at * w), 0); fill(to, css('white 92 black', 0.26), 0, 0, w, h); }
-		row(rows > 1 ? front : h + 4, place.tiers - 1, [0.05, 0.2, 0.82, 0.96].map((at) => at * w), 7); tinted(to, w, h, 4); landed(to, FREEZE, 0, inks.brown, scale, middle, rows > 1 ? front + 4 - 64 * scale : h - 5, 60);
+		row(rows > 1 ? front : h + 4, place.tiers - 1, [0.05, 0.2, 0.82, 0.96].map((at) => at * w), 7); tinted(to, w, h, 4); landed(to, FREEZE, 0, inks.brown, scale, middle, rows > 1 ? front + 4 - 64 * scale : h - 5, up > 4 ? up : 60);
 		fill(card, css('type-dark 60 white'), 0, 0, w + 10, tall); fill(card, css('type-ground 16 white 94 type-dark'), 0, 0, w + 9, tall - 1); card.drawImage(picture, 5, 5);
 		chalk(version, (x, y) => fill(card, css('type-dark 60 black'), round(w / 2 + 5 - chalk(version) / 2) + x, h + 8 + y, 1, 1)); if (version === 'gem') ['.#####.', '#.#.#.#', '.#.#.#.', '..#.#..', '...#...'].forEach((row, y) => [...row].forEach((dot, x) => dot === '#' && fill(card, css('type-dark 60 black'), round(w / 2 + 1.5) + x, h + 8 + y, 1, 1)));
 		(photo ||= {}).small = small; return small;
@@ -745,7 +755,7 @@
 		shape([[-14, -82], [26, -82], [26, -74], [-14, -74]], M.brass); shape([[6, -124], [32, -124], [32, -82], [6, -82]], M.wood, { lift: 0.2 });
 		[3, 2, 1, 0].forEach((n) => shape([[8 - n * 7, -120 + n * 2.4], [0 - n * 7, -117 + n * 2.4], [0 - n * 7, -87 - n * 2.4], [8 - n * 7, -85 - n * 2.4]], M.slate, { lift: n % 2 ? 0.5 : 0 }));
 		shape([[-30, -114], [-22, -114], [-22, -88], [-30, -88]], M.wood, { lift: 0.3 }); limb([[-30, -101, 7], [-40, -101, 7.5]], M.brass, { lift: 0.2 }); oval(-41, -101, 3, 6, M.nose, flat(-1));
-		shape([[2, -127], [34, -128], [40, -108], [44, -74], [36, -66], [28, -72], [27, -100], [14, -116]], M.navy, { lift: -0.1 }); moved(12, -127, flatCap, 0.56, 0.56, 0.1);
+		shape([[2, -127], [34, -128], [40, -108], [44, -74], [36, -66], [28, -72], [27, -100], [14, -116]], M.navy, { lift: -0.1 }); moved(19, -126, flatCap, 0.56, 0.56, 0.1);
 	}
 	// Curled up, with 0, 0 on the floor in the middle. The tail lies around him, and its tip comes up over his nose.
 	function curled(tail, face) {

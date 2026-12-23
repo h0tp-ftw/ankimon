@@ -98,8 +98,10 @@
 		[[20, 60, 30, 16, 0, foot === 1 ? -3 : 0], [50, 60, 13, 16, 0, foot === 2 ? -3 : 0], [20, 17, 56, 21], [35, 38, 28, 22], [60, 38, 16, 8, cane], [63, 46, 13, 30, cane]].forEach(cut);
 		if (cane) dot([BLUE, 60, 42, cane, 2]);
 		if (hat) {
+			const more = who === plain ? 4 : 0;  // The drawn waiter has a wider head.
 			pen.clearRect(35, 22, 23, 9);
-			[[INK, 43, 24, 9, 7], [INK, 41, 25, 13, 6], [INK, 40, 27, 15, 5], [SKIN, 43, 25, 9, 7], [SKIN, 41, 27, 13, 5], [HAIR, 46, 22, 1, 3], [HAIR, 48, 21, 1, 4]].forEach(dot);
+			[[INK, 43, 24, 9, 7], [INK, 41, 25, 13, 6], [INK, 40, 27, 15, 5], [SKIN, 43, 25, 9, 7], [SKIN, 41, 27, 13, 5]].forEach(([from, x, y, w, h]) => dot([from, x - more, y, w + more, h]));
+			[[HAIR, 46, 22, 1, 3], [HAIR, 48, 21, 1, 4]].forEach(dot);
 			cut([35, 22, 23, 9, 1, -hat]);
 		}
 		if (eyes) for (const [x, y, way] of [[37, 32, 1], [46, 31, -1]]) {

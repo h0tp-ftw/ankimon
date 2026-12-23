@@ -202,7 +202,7 @@
 		cup: '...0000000000/001111111111100/0555544443333320/.05544443333220/..054444333320/...0044333200/.....00000', drop: '.4/.4/343/434/.3',
 	}).map(([name, rows]) => [name, rows.split('/')]));
 	function put(x, y, color, on = px) { if (x >= 0 && y >= 0 && x < W && y < H) on[y * W + x] = color; }
-	const stamp = (name, x, y, paint) => ART[name].forEach((row, down) => [...row].forEach((key, at) => { if (key !== '.') put(round(x) + at, round(y) + down, paint[key]); }));
+	const stamp = (name, x, y, paint, sunk = 0) => ART[name].slice(0, ART[name].length - sunk).forEach((row, down) => [...row].forEach((key, at) => { if (key !== '.') put(round(x) + at, round(y) + down, paint[key]); }));
 	const blend = (a, b) => (((a >>> 1) & 0x7f7f7f) + ((b >>> 1) & 0x7f7f7f) + 0xff000000) >>> 0;
 	const lit = (x, y) => { const at = level[within(round(y), 0, H - 1) * W + within(round(x), 0, W - 1)]; return at > 7 ? 0 : at; };
 	const bright = (x, y, from = 3) => { const at = lit(x, y); return at > from + 1 ? 2 : at >= from ? 1 : 0; };
@@ -270,7 +270,7 @@
 		const paint = Object.fromEntries(Object.entries(colors.coat).map(([name, dims]) => [name, dims[up ? bright(x, y + 20, 3) : scene.failed ? 0 : 1]])), wing = paint.plum, o = max(0.2 * ease(awake * 1.6 - 0.5), wide), sway = round(sin(t * 1.1) * (0.6 * (1 - scene.nap) + awake * 0.5));
 		const ears = [-1, 1].flatMap((dir) => [[paint.fur, dir * 5 + sway, 36, dir * (8.5 + awake) + sway, 45 + awake, 3.4, 0.9], [paint.ear, dir * 5.4 + sway, 37.500, dir * (7.8 + awake) + sway, 43 + awake, 1.6, 0.5]]);
 		if (o > 0.22) for (const dir of [-1, 1]) web(x, y, k, dir, o, wing);
-		const cloak = o > 0.22 ? [] : [-1, 1].map((dir) => [wing, dir * 6, 6, dir * (4.8 + o * 14) + sway * 0.4, 25, 6, 4.4, (u, v, along) => (abs(u * dir - 0.3) < 0.12 ? 1 : along > 0.93 ? -1 : -0.2)]);
+		const cloak = o > 0.22 ? [] : [-1, 1].map((dir) => [wing, dir * 6, 6, dir * (4.3 + o * 16.5) + sway * 0.4, 25, 6, 4.4, (u, v, along) => (abs(u * dir - 0.3) < 0.12 ? 1 : along > 0.93 ? -1 : -0.2)]);
 		figure(x, y, k, false, [[paint.fur, -3, -1, -3, 8, 1.1, 1.3], [paint.fur, 3, -1, 3, 8, 1.1, 1.3], ...ears, [paint.fur, sway * 0.4, 16, 8, 12, null, null, (u, v) => (u * u * 1.6 + (v + 0.1) ** 2 < 0.4 ? 0.9 : 0)], ...cloak, [paint.fur, sway, 31, 9.4, 8], [paint.sand, sway, 26.500, 3.6, 2.6]]);
 		const at = (dx, dy) => [x + (dx + sway) * k, y + dy * k], dir = Math.sign(cx - x), lid = awake < 0.45 ? 1 : wide > 0.5 ? 0.35 : awake < 0.8 ? 0.5 : wave(t * 0.6, 95) > 0.94 ? 1 : 0;
 		// Upside down, the lids close from below.
@@ -403,10 +403,11 @@
 	}
 	// The first thin layer comes off the pearl and sails to somebody who can use it.
 	function cup(t) {
-		const { cx, cy, s, lake: line, bare } = page, at = scene.cup; if (!(at > 0 && at < 1) || !bare || !scene.awake) return;
-		const off = within(at / 0.16), sail = within((at - 0.16) / 0.74), jump = within((at - 0.9) / 0.1), from = cx - 80 * s, to = bare.x + 6;
-		const x = off < 1 ? mix(cx - 10 * s, from, off) : mix(from, to, smooth(sail)), y = off < 1 ? mix(cy - 8 * s, line + 5, off * off) - 26 * s * sin(off * PI) : mix(line + 5 + (sail > 0 && sin(t * 3) > 0 ? 1 : 0), bare.y - 18 * bare.k, jump) - 8 * sin(jump * PI);
-		if (off === 1 && !jump) for (let k = 0; k < 15; k++) put(round(x) + k - 7, round(y) + 2, colors.fall[2 + (k % 5 === 0)]); stamp('cup', x - 7, y - 5, colors.cup, false);
+		const { cx, cy, s, lake: line, bare, folded } = page, at = scene.cup; if (!(at > 0 && at < 1) || !bare || !scene.awake) return;
+		const off = within(at / 0.16), sail = within((at - 0.16) / 0.74), jump = within((at - 0.9) / 0.1), beside = bare.x + 14 * bare.k + 10, from = max(cx - 80 * s, beside);
+		const x = off < 1 ? mix(cx - 10 * s, from, off) : mix(mix(from, beside, smooth(sail)), bare.x - 5 * bare.k, smooth(jump)), y = off < 1 ? mix(cy - 8 * s, line + 5, off * off) - 26 * s * sin(off * PI) : mix(line + 5 + (sail > 0 && sin(t * 3) > 0 ? 1 : 0), bare.y - 18 * bare.k, jump) - 17 * sin(jump * PI);  // Over its eyes
+		const sunk = folded && scene.failed ? floor(7 * within((t - scene.failedAt - 0.5) * 1.5)) : 0;  // In a folded window it would be left half behind the words.
+		if (off === 1 && !jump && sunk < 7) for (let k = 0; k < 15; k++) put(round(x) + k - 7, round(y) + 2, colors.fall[2 + (k % 5 === 0)]); stamp('cup', x - 7, y - 5 + sunk, colors.cup, sunk);
 	}
 	function frame(t) {
 		const { cx, lake: line } = page; px.set(shown); over.fill(0);
@@ -552,7 +553,7 @@
 		if (scene.point) { scene.point = null; hit(t); scene.last = t - 0.3; }
 		// One drop for every 4%, and time to follow each of them
 		if (!scene.drop && t - scene.last > (due(percent) > scene.light ? 0.4 : 0.5) && percent < 100 && (due(percent) > scene.light || percent - scene.given >= (scene.given < 0 ? 1 : 3.9))) { scene.drop = { from: t }; scene.last = t; }
-		if (scene.drop && t - scene.drop.from >= SWELL + FALL) hit(t); scene.r = mix(scene.grown, size(scene.given), springy((t - scene.splash - 0.08) / 0.3)); lying(dt); scene.cup = max(scene.cup, within((percent - 45) / 30));
+		if (scene.drop && t - scene.drop.from >= SWELL + FALL) hit(t); scene.r = mix(scene.grown, size(scene.given), springy((t - scene.splash - 0.08) / 0.3)); lying(dt); scene.cup = max(scene.cup, within((percent - 45) / 30, 0, 0.9));
 		const open = max(9 * s, 1.72 * scene.r - 1 * s), gulp = since < 0.2 && t > LAND + 0.3; swing(dt, gulp ? max(1.5, 1.72 * scene.r - 9 * s) : open + 0.9 * sin(t * 1.4));
 		scene.lift = max(scene.lift, scene.r > 13 * s ? 1.72 * scene.r - 3 * s : 1); scene.swell = percent > 89 ? 2.4 * sin(within((since - 0.2) / 1.1) * PI) : 0;
 		scene.look = (part) => [toward(part), scene.drop ? (t - scene.drop.from > SWELL + FALL * 0.6 ? 0 : -1) : since < 0.3 ? 1 : 0];
@@ -561,7 +562,7 @@
 	function arrive(t, dt, now) {
 		const { cx, s, show } = page, A = 70 * s, full = show.r, rest = { x: cx + 0.5, y: round(show.hy - full - 8 * show.s + 1.5 * sin(now * 1.6)) }, fold = t - 2.42; if (!last.on) Object.assign(last, { on: true, lift: scene.lift, r: scene.r });
 		stage(t > 0.2 && t < 3.25, t > 0.12 && t < 2.95); if (t >= 2.7) talk.style.translate = ''; body.classList.toggle('grotto-rest', t > 2.95);
-		scene.point = null; scene.awake = true; scene.deep = 0; scene.percent = min(100, scene.percent + 120 * dt); scene.cup = max(scene.cup, within(t / 1.1));
+		scene.point = null; scene.awake = true; scene.deep = 0; scene.percent = min(100, scene.percent + 120 * dt); scene.cup = max(scene.cup, within(t / 0.9, 0, 0.9));
 		if (t < 0.4) { scene.drop ||= { from: now - 0.02 }; scene.look = (part) => [toward(part), -1]; }
 		if (t >= 0.4 && !last.hit) { last.hit = true; dot = { name: state.offer.name }; dress(); hit(now); scene.sweeps = []; sweep(7, now, 0.9); scene.passed = now; }
 		// All of its eyes follow the pearl home. Then they fall shut, one after the other. When it is dark, the shell opens a crack once more.
@@ -659,7 +660,9 @@
 			const time = performance.now(), t = (time - since) / 1000, dt = min(0.1, (time - before) / 1000); before = time;
 			if (phase === 'done' && resized > since) { hold(); if (!dot?.from) { settle(); shimmer(); } return; }  // In another window it is over at once.
 			if (time - resized < 150) return;  // While the window is being pulled
-			if (phase !== 'done') prepare(); scene.clock = start + t; const over = { installing: keep, done: arrive, failed: giveUp }[phase](t, dt, start + t) === true;
+			if (phase !== 'done') prepare(); scene.clock = start + t;
+			if (scene.cup > 0 && (scene.cup < 0.16 || scene.cup >= 0.9)) scene.cup = min(1, scene.cup + dt / 5);  // What flies also lands, even when the percent stand still.
+			const over = { installing: keep, done: arrive, failed: giveUp }[phase](t, dt, start + t) === true;
 			shine(scene.clock); paint(scene.clock);
 			if (over) { clearInterval(timer); timer = null; }  // From now on nothing moves.
 		};
@@ -669,7 +672,7 @@
 	function hold() {
 		const asleep = state.phase !== 'installing', failed = state.phase === 'failed' || Boolean(scene?.failed), percent = asleep && !failed ? 100 : state.percent ?? scene?.percent ?? 0;
 		clear(Boolean(dot)); begin(); const { s } = page; body.classList.add('grotto'); body.classList.toggle('grotto-rest', asleep);
-		Object.assign(scene, { percent, light: asleep ? REST : due(percent), deep: 0, open: false, awake: true, failed, failedAt: -9, r: failed ? 4 * s : size(percent), clock: 9, cup: within((percent - 45) / 30), wake: percent >= 45 && !asleep ? 1 : 0 });
+		Object.assign(scene, { percent, light: asleep ? REST : due(percent), deep: 0, open: false, awake: true, failed, failedAt: -9, r: failed ? 4 * s : size(percent), clock: 9, cup: percent > 72 ? 1 : percent > 45 ? within((percent - 45) / 30, 0.16) : 0, wake: percent >= 45 && !asleep ? 1 : 0 });
 		scene.lift = failed ? 1.5 * s : asleep ? shut() : max(9 * s, 1.72 * scene.r - s); lying(0);
 		if (asleep) Object.assign(scene, { calm: 1, dusk: 1, nap: 1, glow: 0.12, lids: failed ? shy : () => 1 }); else { spell(scene.old); overlay(true); number.classList.add('open'); }
 		if (asleep && !failed) scene.pearl = null; page.front.forEach((crab) => { crab.since = -9; }); shown.set(picture(scene.light)); level.fill(scene.light); paint(9);

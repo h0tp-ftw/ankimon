@@ -238,7 +238,11 @@
 		if (hay) {
 			[0, 0, 1, 1, hay, hay, 1 + hay].forEach((up, n) => { dab('straw', n % 2 * .3, mx - n, my - up); dab('straw', -.2, mx - n + 1, my + 1 - up + (n > 2) * hay); });
 		}
-		if (hat !== null) pen.drawImage(page.art.hat, 0, hat);
+		if (hat !== null) {
+			// Pulled over his eyes it has his forehead in it, and only the mane is left to see behind it.
+			if (picture && hat > 9) [[9, 10, 7], [16, 15, 4]].forEach(([left, top, wide]) => fill('white', left, top, wide, hat - 9));
+			pen.drawImage(page.art.hat, 0, hat);
+		}
 		pen.restore();
 	}
 
@@ -319,7 +323,7 @@
 			m: [at([0, -1, -2, -2, 4, 2, 0, -2, -2, 4, 2, 0], cough), at([0, -2, -5, -6, -2, -1, -1, -5, -6, -2, 0, 0], cough) + at([0, 1, 1, 2, 3], doze / 4) + at([0, 1, 2, 3], late / 3) + (doze > 20 && breath(16)),
 				{ eye: cough > 0 && cough < 11 ? 'tight' : doze > 0 ? 'closed' : 'squint', hay: chew }],
 			b: [0, at([0, 0, 0, -1, 1, 2, 1, 0], pull) + at([0, 0, 0, 0, 2, 1, 0, 0, 0, 2, 1, 0], cough) + nod + at([0, 1, 2, 4], since(75) / 2) + (since(75) > 8 && breath(15, 6)),
-				{ eye: stop > 3 ? 'closed' : 'squint', hat: stop < 1 ? at([9, 8, 7, 7, 11, 13, 14, 12, 13], pull) : at([13, 13, 13, 13, 13, 14, 14, 14, 15, 15, 15, 15, 15, 16, 20, 21, 19], stop) + (stop > 17 && breath(15, 6)) }],
+				{ eye: stop > 3 ? 'closed' : 'squint', hat: stop < 1 ? at([9, 8, 7, 7, 11, 13, 14, 12, 13], pull) : at([13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 15, 16, 14], stop) + (stop > 17 && breath(15, 6)) }],
 		};
 		// Ponyta's chin slides off the door. It wakes up, and then it is gone except for the ears.
 		pose.p[1] += at([0, 0, 1, 1, 2, 2, 3, 3, -2, -3, -2, -1, 0, 2, 5, 9, 12, 11], doze);
@@ -362,7 +366,7 @@
 		return {
 			r, m: [at([0, 0, 0, -2, -3, -1, 0], after - 2), up(7, 2, 7, 30), { eye: eyes(4), look: behind, hay: after < 4 ? 1 : 0 }],
 			p: [at([0, 0, 0, 0, 0, 0, 0, -3, -4, -3, -1, 0], after - 12), up(5, 0, 11, 32), { eye: after < 2 ? 'closed' : after > 17 && after < 21 ? 'tight' : after > 23 ? 'happy' : 'wide', look: look([-1, 0, 1], page.stacked ? [-1, -2] : [-2, -1]), blush: after > 23 }],
-			b: [at([0, 0, -1, -2, 0], after - 2), up(6, 1, 4, 29), { eye: eyes(3), look: behind, hat: air < 0 ? 20 : air > 8 ? at([13, 8, 9], air - 9) : null }],
+			b: [at([0, 0, -1, -2, 0], after - 2), up(6, 1, 4, 29), { eye: eyes(3), look: behind, hat: air < 0 ? 14 : air > 8 ? at([13, 8, 9], air - 9) : null }],
 			hat: air >= 0 && air < 9 ? [air, (air * air * 1.1 - air * 10) * low] : null,
 			fly: Math.min(1, (after + 1) / 5), rain: after, spray: after < 6 ? after + 1 : 0, shake: [at(SHAKE, after - 1), at(SHAKE, after + 1)],
 			jump: at(['offer', 'arrow', 'installed', 'installed', ''], after),
