@@ -32,11 +32,12 @@ def tooltipWithColour(
     width=0,
     height=0,
     centered=False,
-    lines=None,
 ):
-    """Show a message. ``lines`` are the ``BattleLine``s of a turn, which the review
-    screen shows on the side of the Pokémon that they are about. Only an HP change has
-    an ``x``: whose it is."""
+    """Show a message. The review screen shows each line of a ``BattleLog`` on the side
+    of the Pokémon that it is about. Only an HP change has an ``x``: whose it is.
+
+    Other add-ons put a function with these parameters in place of this one, so a new
+    parameter is an error in every review (#1289, #1290)."""
     # Structured event first — the observable record of this on-screen message,
     # emitted in both GUI and headless modes.
     events.emit("tooltip", message=msg, color=color)
@@ -56,6 +57,7 @@ def tooltipWithColour(
 
     # The player can leave out the moves or what came of them. The log has it all.
     text = msg
+    lines = getattr(msg, "lines", None)
     effects = settings.get("gui.battle_log_effects", True)
     if lines is not None:
         moves = settings.get("gui.battle_log_moves", True)

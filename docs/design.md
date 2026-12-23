@@ -438,9 +438,10 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - In Settings, **Moves** and **Effects** each hide their part. An effect is everything but
   the name of a move, including the HP change. Other news stays until **Battle Log** is off.
 - The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
-  text moves. Without room there, it is the first line of the message.
+  text moves. Without room there, it is the first line of the message. The text is
+  "-5 HP" in every language: the HUD of the Onigiri add-on looks for exactly that.
 - The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
-  or without that Pokémon, they are full sentences.
+  or without that Pokémon, they are full sentences, apart from the HP change.
 - A `BattleLine` in
   [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side,
   its short text and whether it names a move.

@@ -517,7 +517,7 @@ def _check_hp_changes(hud):
         return {parts: all('.stats, .sprite, .value, .name-line > *, .bar').map(box),
                 changes: all('.change').map(el => [el.parentNode.id, el.textContent, box(el), box(el.parentNode)])};
     })()"""
-    set_changes = "window.__ankimonHud.hpChanges(['−130', '+112'], ['−9'])"
+    set_changes = "window.__ankimonHud.hpChanges(['-130', '+112'], ['-9'])"
     for layout in (0, 1, 2):
         for width in (1180, 840, 420):
             case = (layout, width)
@@ -531,8 +531,8 @@ def _check_hp_changes(hud):
             assert [side[0] for side in sides] == [layout > 0, True], (case, sides)
             shown = {name: (text, box, hp) for name, text, box, hp in after["changes"]}
             for name, i, text in (
-                ("myhp-display", 0, "−130+112"),
-                ("hp-display", 1, "−9"),
+                ("myhp-display", 0, "-130+112"),
+                ("hp-display", 1, "-9"),
             ):
                 assert (name in shown) == sides[i][1], (case, sides, shown)
                 if name not in shown:

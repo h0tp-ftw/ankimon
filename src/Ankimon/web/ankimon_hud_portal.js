@@ -44,7 +44,7 @@
     hudRoot.id = "hud-root";
     root.append(baseStyle, hudStyle, hudRoot);
 
-    // The HP that your Pokémon and the wild one just lost or gained: ["−30", "+12"].
+    // The HP that your Pokémon and the wild one just lost or gained: ["-30", "+12"].
     let changes = [[], []];
     const tooClose = (a, b) =>
       a.left < b.right + 5 && b.left < a.right + 5 && a.top < b.bottom && b.top < a.bottom;

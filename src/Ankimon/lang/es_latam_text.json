@@ -37,7 +37,6 @@
   "reviewer_cycle_team": "Cambiar",
   "battle_items": "Objetos de combate",
   "battle_item_heal": "+{amount} PS",
-  "battle_hp_change": "{pokemon_name} {amount} PS",
   "battle_item_escape": "Huir ahora",
   "battle_item_use": "Usar",
   "battle_item_again_equip": "Otra vez para equipar",
