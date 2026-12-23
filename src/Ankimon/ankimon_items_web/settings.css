@@ -99,7 +99,7 @@
 .keycap, .key-other div {
     position: relative;
     height: 92px;
-    padding: 5px 7px;
+    padding: 8px 10px;
 }
 .key-row b { font-size: 0.95rem; font-weight: 600; color: var(--text-bright); }
 .keycap small {
@@ -111,10 +111,10 @@
 }
 .keycap:is(.used, .over) small { display: none; }
 .keycap.taken b { color: var(--text-hint, #7e8b9c); }
-.keycap.pressed { background: var(--key-hot, #2f537c); }
+.keycap.pressed { --face: var(--key-hot, #2f537c); }
 
-.keycap.used:has(.key-token:hover) { background: var(--key-hot, #21436a); }
-.key-row div:has(> .key-token:is(:focus-visible, .armed)) { box-shadow: inset 0 0 0 2px var(--cursor), inset 0 -7px var(--key-used-shade, #11263d); }
+.keycap.used:has(.key-token:hover) { --face: var(--key-hot, #21436a); }
+.key-row div:has(> .key-token:is(:focus-visible, .armed)) { --line: var(--cursor); }
 
 .key-token {
     position: absolute;
@@ -137,12 +137,12 @@
 
 /* While dragging, only the keys that can take the action stay lit. */
 .keyboard.dragging .taken { opacity: 0.35; }
-.keyboard.dragging .keycap:not(.taken) { background: var(--key-hot, #22364d); }
-.keyboard .keycap.over { box-shadow: inset 0 0 0 3px var(--cursor); }
-.keyboard .keycap.taken.over { box-shadow: inset 0 0 0 3px var(--danger); }
+.keyboard.dragging .keycap:not(.taken) { --face: var(--key-hot, #22364d); }
+.keyboard .keycap.over { --line: var(--cursor); }
+.keyboard .keycap.taken.over { --line: var(--danger); }
 .keyboard .keycap.refused {
-    background: var(--danger-fill, #3a1a20);
-    box-shadow: inset 0 0 0 3px var(--danger);
+    --line: var(--danger);
+    --face: var(--danger-fill, #3a1a20);
     animation: key-shake 0.32s steps(2, jump-none);
 }
 @keyframes key-shake {
@@ -154,24 +154,19 @@
 .key-other { align-items: start; }  /* On the columns of the keys above */
 .key-other:not(:empty) { margin-top: 5px; }
 .key-other div { grid-column: span 2; }
-/* An action without a key: its icon, then "No key" under its name. The button covers
-   the whole box and shares its padding, so the two lines start at the same place. */
-.key-other div:not(.used) {
-    display: grid;
-    grid-template-rows: repeat(2, 1fr);
-    align-items: center;
-    height: 48px;
-    padding: 6px 10px 11px 46px;
+/* An action without a key: a low key with its icon and name in the middle. */
+.key-other div:not(.used) { height: 48px; }
+.key-other div:not(.used) .key-token { inset: 2px 2px 7px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 9px; }
+.ankimon-sprites-hidden .key-other div:not(.used) img { display: none; }
+@media (max-width: 950px) {
+    .keycap, .key-other div { padding: 7px 8px; }
+    .key-row .px-key, .key-token.ghost { --step: 3px; }
+    .key-other div { grid-column: span 3; }
 }
-.key-other div:not(.used) b { grid-row: 2; font-size: 0.78rem; font-weight: 400; line-height: 1.2; color: var(--text-hint, #93a2b6); }
-.key-other div:not(.used) .key-token { inset: 0; grid-template-rows: inherit; align-content: stretch; align-items: center; justify-items: start; gap: 0; padding: inherit; }
-.key-other div:not(.used) .key-token img { position: absolute; top: 8px; left: 10px; }
-.ankimon-sprites-hidden .key-other div:not(.used) { padding-left: 10px; }
-@media (max-width: 950px) { .key-other div { grid-column: span 3; } }
 @media (max-width: 760px) {
     .keyboard, .key-other { gap: 3px; }
-    .keycap { height: 76px; padding: 4px; }
-    .keycap small, .key-token, .key-other div:not(.used) b { font-size: 0.65rem; }
+    .keycap { height: 76px; }
+    .keycap small, .key-token { font-size: 0.65rem; }
 }
 @media (max-width: 535px) {
     .keyboard, .key-other { grid-template-columns: repeat(7, minmax(0, 1fr)); }
