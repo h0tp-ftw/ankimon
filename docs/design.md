@@ -197,6 +197,10 @@ Catch, Defeat and Pause & Save during a replay.
 - The line under a title is a `px-bar` of its data: the grades, catches out
   of all encounters, and one part for each team member.
 - Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
+- In a replay each Pokémon has a `px-panel` with its HP as in the reviewer: the same
+  bar, colors and numbers. The wild side is mirrored, so its name and its health are
+  next to its sprite. The HP goes under the name beside a tier, in a narrow window or
+  after a long name.
 - Everything fits at 1180 × 720 without scrolling. Likely catches open in a
   pop-up from **View**, however long the list is.
 - Auto-Battle and Always catch rare on this page are saved apart from the ones in
