@@ -101,8 +101,9 @@ main { flex: 1; min-height: 0; }
 /* Matchups: an arena in the color of the wild type, which floods the ground. The
    arena and the choices share nine columns, so each Pokémon is over a plate. */
 #matchups {
-    --caption: 114px;
-    --flood: 84px;
+    --caption: 62px;
+    --flood: 108px;
+    --name: 56px;                              /* The deep layer of the ground, with the names in it */
     --rise: clamp(44px, 50vh - 290px, 110px);  /* From one height to the next */
     --sun: 280px;
     --sprite: 96px;
@@ -146,7 +147,7 @@ main { flex: 1; min-height: 0; }
         var(--waves) 0 calc(100% - var(--caption) - var(--flood) + 4px) / 100% 4px no-repeat,
         var(--waves) 0 var(--upper, -4px) / 100% 4px no-repeat,
         linear-gradient(transparent var(--below), var(--bg-side) 0) 0 0 / 100% var(--row, 100%),
-        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
+        linear-gradient(transparent calc(var(--top) + 4px), var(--crest) 0 calc(var(--top) + 8px), var(--type) 0 calc(var(--top) + 16px), color-mix(in srgb, var(--type) 64%, var(--bg-dark)) 0 calc(var(--below) - var(--name)), color-mix(in srgb, var(--type) 40%, var(--bg-dark)) 0) 0 0 / 100% var(--row, 100%);
 }
 .wild { grid-column: span 3; position: relative; }
 .wild::before, .wild > * { position: absolute; left: 50%; transform: translateX(-50%); }
@@ -159,7 +160,7 @@ main { flex: 1; min-height: 0; }
     clip-path: polygon(30% 0, 70% 0, 70% 6.667%, 80% 6.667%, 80% 13.333%, 90% 13.333%, 90% 26.667%, 95% 26.667%, 95% 40%, 100% 40%, 100% 93.333%, 95% 93.333%, 95% 100%, 5% 100%, 5% 93.333%, 0 93.333%, 0 40%, 5% 40%, 5% 26.667%, 10% 26.667%, 10% 13.333%, 20% 13.333%, 20% 6.667%, 30% 6.667%);
 }
 .wild .sprite { bottom: calc(var(--caption) + var(--flood) - 36px); width: 192px; height: 192px; object-fit: contain; filter: brightness(0); transform: translateX(-50%) scaleX(-1); }  /* It looks at the team. */
-.wild .px-type { --step: 4px; bottom: calc(var(--caption) - 36px); z-index: 3; min-width: 176px; padding: 7px 18px 10px; font-size: 1.9rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.wild .px-type { --step: 4px; bottom: var(--caption); z-index: 3; min-width: 176px; padding: 7px 18px 10px; font-size: 1.9rem; font-weight: 700; line-height: 1.2; text-align: center; }
 .wild .signs { bottom: 0; z-index: 3; width: 100%; }
 .fighters { grid-column: span 6; display: flex; justify-content: center; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
 .fighter { --y: calc(var(--caption) + var(--flood) + var(--above)); flex: none; width: calc((100% - 5 * var(--gap)) / 6); position: relative; }
@@ -183,13 +184,26 @@ main { flex: 1; min-height: 0; }
         color-mix(in srgb, var(--type) 36%, var(--type-ink)) 0 calc(var(--depth) + 4px),
         color-mix(in srgb, var(--type) 50%, var(--type-ink)) 0);
 }
-.caption { position: absolute; inset: auto 0 0; z-index: 3; height: var(--caption); padding-top: 4px; text-align: center; color: var(--text-bright); }
-.caption b { display: grid; place-content: center; height: 54px; font-size: clamp(0.75rem, 1.53vw, 1rem); font-weight: 600; line-height: 1.1; }  /* Room for three lines */
-.signs { display: block; height: 56px; font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
+.caption { position: absolute; inset: auto 0 0; z-index: 3; height: var(--caption); padding-top: 10px; text-align: center; color: var(--text-bright); }
+.caption b { display: grid; place-content: center; position: absolute; inset: auto 0 100%; height: var(--name); font-size: clamp(0.75rem, 1.53vw, 1rem); font-weight: 600; line-height: 1.1; }  /* Room for three lines */
+.signs { display: block; height: calc(var(--caption) - 10px); font-size: 0.94rem; font-weight: 500; line-height: 20px; text-align: center; color: var(--text-bright); }
 .signs span { display: block; }
-/* A pixel line between the name and what it does here. Without signs there is no line. */
-.fighter .signs:not(:empty)::before { content: ""; display: block; width: 52px; height: 2px; margin: 0 auto 6px; background: repeating-linear-gradient(90deg, var(--line-hover) 0 4px, transparent 0 8px); }
 .fighter:is([data-height="0"], [data-height="1"]) .signs span:last-child { font-weight: 600; color: var(--danger); }
+
+/* With sprites hidden, the team stays in its Poké Balls, which are drawn here, and the
+   sun says which type it is. */
+.ankimon-sprites-hidden .fighter[data-height]::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--y) + var(--sprite) * 0.24);
+    z-index: 1;
+    width: calc(var(--sprite) / 96 * 52);
+    aspect-ratio: 1;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' shape-rendering='crispEdges'%3E%3Cpath fill='%230c1118' d='M4 0h5v1h2v1h1v2h1v5h-1v2h-1v1H9v1H4v-1H2v-1H1V9H0V4h1V2h1V1h2z'/%3E%3Cpath fill='%23e5484d' d='M4 1h5v1h2v2h1v2H9V5H8V4H5v1H4v1H1V4h1V2h2z'/%3E%3Cpath fill='%23fff' d='M1 7h3v1h1v1h3V8h1V7h3v2h-1v2H9v1H4v-1H2V9H1zM5 5h3v3H5z'/%3E%3Cpath fill='%23ff9aa0' d='M4 2h2v1H4zM3 3h1v1H3z'/%3E%3C/svg%3E");
+    transform: translateX(-50%);
+}
+.ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.27); background: none; box-shadow: none; font-size: 2.3rem; }
 
 /* Under the arena, each type with the same rocks, small */
 .foes { flex: none; padding-block: 14px 18px; }
@@ -204,7 +218,7 @@ main { flex: 1; min-height: 0; }
 .rocks [data-height="0"] { height: 12px; background: var(--danger); }
 
 @media (prefers-reduced-motion: no-preference) {
-    .rock, .fighter .sprite { transition: height 180ms steps(4), bottom 180ms steps(4); }
+    .rock, .fighter .sprite, .fighter::before { transition: height 180ms steps(4), bottom 180ms steps(4); }
     .wild .sprite { animation: appear 180ms steps(4); }
     @keyframes appear { from { margin-bottom: -96px; } }
 }
@@ -319,9 +333,7 @@ main { flex: 1; min-height: 0; }
     .panel { padding-block: 10px 14px; }
     .team-grid { gap: 8px 12px; }
     .strip { padding-top: 14px; }
-    #matchups { --caption: 98px; }
-    .caption b { height: 44px; }
-    .signs { height: 50px; }
+    #matchups { --caption: 54px; --flood: 92px; --name: 46px; }
     .foes { padding-block: 8px 10px; }
 }
 
@@ -337,20 +349,20 @@ main { flex: 1; min-height: 0; }
     .strip > .fact { grid-column: span 3; }
     .totals .fact { grid-column: span 2; }
     /* The wild type and three beside it. The other three stand in a second row with its own ground. */
-    #matchups { --caption: 76px; --sun: 80px; --gap: 3px; }
-    #matchups:has(.fighter:nth-child(4)) { --flood: 42px; --rise: 16px; --sprite: 48px; --row: 50%; --upper: calc(50% - var(--caption) - var(--flood) + 2px); }
+    #matchups { --caption: 42px; --name: 40px; --sun: 80px; --gap: 3px; }
+    #matchups:has(.fighter:nth-child(4)) { --flood: 62px; --rise: 16px; --sprite: 48px; --row: 50%; --upper: calc(50% - var(--caption) - var(--flood) + 2px); }
     .stage { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); row-gap: 0; }
     .stage::before { content: none; }
     .wild { grid-column: 1; }
     .wild .sprite { bottom: calc(var(--caption) + var(--flood) - 18px); width: 96px; height: 96px; }
-    .wild .px-type { --step: 2px; bottom: calc(var(--caption) - 26px); min-width: 74px; padding: 3px 6px 5px; font-size: 1rem; }
+    .wild .px-type { --step: 2px; bottom: calc(var(--caption) + 6px); min-width: 74px; padding: 3px 6px 5px; font-size: 1rem; }
     .fighters { display: contents; }
     .fighter { width: auto; }
     .fighter:nth-child(3n + 1) { grid-column: 2; }
-    .caption { padding-top: 2px; }
-    .caption b { height: 40px; font-size: 0.8rem; }
-    .signs { height: 34px; font-size: 0.75rem; line-height: 14px; }
-    .fighter .signs:not(:empty)::before { margin-bottom: 3px; }
+    .ankimon-sprites-hidden .wild .px-type { bottom: calc(var(--caption) + var(--flood) + var(--sun) * 0.12); font-size: 1.05rem; }
+    .caption { padding-top: 6px; }
+    .caption b { font-size: 0.8rem; }
+    .signs { height: calc(var(--caption) - 6px); font-size: 0.75rem; line-height: 14px; }
     .foes { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; padding-block: 6px; }
     .foe .px-type { padding-inline: 0; }
     .rocks { gap: 2px; margin-top: 4px; }

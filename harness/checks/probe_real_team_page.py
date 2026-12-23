@@ -172,6 +172,17 @@ def main() -> int:
         " [...fighter.querySelectorAll('.signs span')].map((s) => s.textContent).join())"
     )
     assert signs == ["", "", "Takes 4x", "Hits hard,Takes double"], signs
+
+    # With sprites hidden, a Poké Ball stands in for each of the four.
+    balls = (
+        "return [...document.querySelectorAll('.fighter')].filter((fighter) =>"
+        " getComputedStyle(fighter, '::before').content !== 'none').length"
+    )
+    assert js(balls) == 0
+    window._apply_sprite_visibility(False)
+    assert _wait_until(lambda: js(balls) == 4), js(balls)
+    window._apply_sprite_visibility(True)
+    assert _wait_until(lambda: js(balls) == 0), js(balls)
     click("[data-tab=party]")
 
     # ORAS gives XP to the whole team. It is the same setting as in Settings, and
