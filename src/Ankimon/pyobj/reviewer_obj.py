@@ -179,6 +179,15 @@ class Reviewer_Manager:
             self.update_life_bar(shim, 0, 0)
         except Exception:
             pass
+        # update_life_bar does this too, but Onigiri's HUD puts its own function in its
+        # place. Flee and Items then stayed after the wild Pokémon fainted.
+        try:
+            if mw.state == "review":
+                from ..reviewer_ui import refresh_battle_buttons
+
+                refresh_battle_buttons()
+        except Exception:
+            pass
 
     def _resolve_addon_package(self):
         """Return the add-on package name for building /_addons/ media URLs."""

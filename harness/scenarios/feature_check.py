@@ -723,6 +723,11 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         reviewer._linkHandler("catch")
         assert db.get_pokemon_count() == count + 1
         assert s.enemy_pokemon.hp > 0 and "[true, true, false]" in updates[-1]
+        # Onigiri's HUD puts its own function here. The bar still follows the battle.
+        with patch.object(type(s.reviewer), "update_life_bar", lambda *args: None):
+            s.enemy_pokemon.hp = s.enemy_pokemon.current_hp = 0
+            s.reviewer.refresh_hud()
+        assert "[true, false, false]" in updates[-1]
     return (
         "reviewer_battle_actions",
         True,
