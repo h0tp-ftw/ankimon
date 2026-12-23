@@ -190,10 +190,12 @@ body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .curr
 .plate-name { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .plate-name strong { font-weight: 600; color: var(--text-bright); }
 .plate-name > span { flex: none; font-size: 0.88rem; color: var(--text-muted); }
-.hp-text { order: 2; margin-left: auto; font-size: 0.94rem; font-weight: 700; color: var(--text-bright); }
+.hp-text { order: 2; margin-left: auto; font-size: 0.94rem; font-weight: 700; text-align: right; color: var(--text-bright); }
+/* Room for the full HP, so that the plate keeps its size when the number gets shorter. */
+.hp-text::after { content: attr(data-full); display: block; height: 0; visibility: hidden; }
 .battle-plate .px-meter { margin-top: 8px; }
 .enemy-side .plate-line { flex-direction: row-reverse; }
-.enemy-side .hp-text { margin: 0 auto 0 0; }
+.enemy-side .hp-text { margin: 0 auto 0 0; text-align: left; }
 .enemy-side .px-meter::before { margin-left: auto; }
 #replay-enemy-tier { order: 2; font-size: 0.88rem; font-weight: 600; color: var(--value); }
 #replay-enemy-tier:empty { display: none; }

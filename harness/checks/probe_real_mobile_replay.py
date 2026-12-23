@@ -253,6 +253,21 @@ def main() -> int:
             assert [hp for _text, (hp, _most), _fill in plates()] == [0, 1], plates()
             print("PASS: damage taken in the last turn shows, down to 1 HP")
 
+            # A shorter number must not move up beside a long name during a battle.
+            jumps = js(
+                """(() => {
+                    const plate = document.querySelector('.player-side .battle-plate');
+                    const height = hp => { setHp('player', hp, 1714); return plate.offsetHeight; };
+                    return Array.from({length: 24}, (_, i) => 'm'.repeat(i + 1)).filter(name => {
+                        document.getElementById('replay-player-name').textContent = name;
+                        const full = height(1714);
+                        return [857, 99, 1, 0].some(hp => height(hp) !== full);
+                    });
+                })()"""
+            )
+            assert jumps == [], jumps
+            print("PASS: the plates keep their size during a battle")
+
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
             after = saved()

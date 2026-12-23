@@ -784,7 +784,10 @@ function setHp(side, hp, max) {
     bar.classList.toggle('low', hp <= max / 4);
     bar.classList.toggle('half', hp > max / 4 && hp <= max / 2);
     setLevel(bar, hp, max);
-    byId(`replay-${side}-hp-text`).textContent = side === 'enemy' ? `${hp}/${max} HP` : `HP ${hp}/${max}`;
+    const label = byId(`replay-${side}-hp-text`);
+    const text = left => (side === 'enemy' ? `${left}/${max} HP` : `HP ${left}/${max}`);
+    label.textContent = text(hp);
+    label.dataset.full = text(max);
 }
 
 function renderReplayBattle(result) {
