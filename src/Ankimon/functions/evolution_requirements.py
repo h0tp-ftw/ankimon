@@ -14,6 +14,7 @@ from .encryption_constant import constant_decides_evolution, evolution_by_consta
 
 TYROGUE, HITMONLEE, HITMONCHAN, HITMONTOP = 236, 106, 107, 237
 NINCADA, NINJASK, SHEDINJA = 290, 291, 292
+TEAM_SIZE = 6
 
 
 def individual_decides_evolution(species_id) -> bool:

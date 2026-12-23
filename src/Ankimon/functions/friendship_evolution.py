@@ -536,8 +536,12 @@ def get_level_evolutions_for_species(
                     if min_level <= 0:
                         min_level = 1
 
-                # Mantyke has no level either, only a teammate to bring.
-                if party_requirement(target_id) is not None:
+                # Mantyke has no level either, only a teammate to bring, and
+                # Galarian Yamask only has HP to lose.
+                if (
+                    party_requirement(target_id) is not None
+                    or safe_int(target_data.get("evoHpLost")) > 0
+                ):
                     is_eligible = True
                     min_level = max(min_level, 1)
 
@@ -1277,7 +1281,13 @@ def _level_readiness(
     target_name = search_pokedex_by_id(chosen.evo_id)
     target_data = pokedex_data.get(target_name)
     if target_data:
-        if target_data.get("evoType") == "levelMove":
+        if safe_int(target_data.get("evoHpLost")) > 0:
+            from .condition_evolutions import move_use_requirement_text
+
+            condition_text = move_use_requirement_text(
+                pokemon, target_data, active_region
+            )
+        elif target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
             if required_move and safe_int(target_data.get("evoMoveUses")) > 0:
                 from .condition_evolutions import move_use_requirement_text
@@ -1374,7 +1384,7 @@ def _level_readiness(
         "time_ok": time_ok,
         "status_text": status_text,
         # Move-use progress (e.g. "12/20") reads green rather than pink.
-        "move_use_progress": party is None
+        "move_use_progress": safe_int((target_data or {}).get("evoMoveUses")) > 0
         and bool(condition_text)
         and status_text == condition_text,
         "bar_max": MAX_FRIENDSHIP,

@@ -1213,9 +1213,12 @@ def test_display_evo_complete_layout_keeps_upscale_without_centering():
     assert kw == {"upscale": True}
 
 
-def test_evolving_nincada_leaves_a_shedinja_too():
+@pytest.mark.parametrize("team_size", [0, 5, 6])
+def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(team_size):
     evo_mod, _ = _load_evo_window()
     mock_db = MagicMock()
+    team = [{"individual_id": str(slot)} for slot in range(team_size)]
+    mock_db.get_team.return_value = team
     evo_mod.services.db = mock_db
     handles = _apply_common_patches()
     try:
@@ -1244,6 +1247,10 @@ def test_evolving_nincada_leaves_a_shedinja_too():
                 "nincada-uuid", 290, "nincada", 291, "ninjask", None
             )
 
+        if team_size == 6:
+            mock_db.save_pokemon.assert_called_once()  # only the Ninjask
+            mock_db.save_team.assert_not_called()
+            return
         ninjask, shedinja = (c.args[0] for c in mock_db.save_pokemon.call_args_list)
         assert (ninjask["id"], ninjask["individual_id"]) == (291, "nincada-uuid")
         assert ninjask["attacks"] == ["scratch", "screech"]
@@ -1254,5 +1261,8 @@ def test_evolving_nincada_leaves_a_shedinja_too():
         assert (shedinja["shiny"], shedinja["iv"]) == (True, {"hp": 7})
         assert (shedinja["ability"], shedinja["current_hp"]) == ("Wonder Guard", 1)
         assert (shedinja["held_item"], shedinja["friendship"]) == (None, 0)
+        mock_db.save_team.assert_called_once_with(
+            [*team, {"individual_id": shedinja["individual_id"]}]
+        )
     finally:
         patch.stopall()

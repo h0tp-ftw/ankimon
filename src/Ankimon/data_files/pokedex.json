@@ -40001,14 +40001,13 @@
     "color": "Gray",
     "prevo": "Yamask-Galar",
     "evoType": "other",
-    "evoCondition": "minimumDefeated",
     "eggGroups": [
       "Mineral",
       "Amorphous"
     ],
     "tier": "Illegal",
     "isNonstandard": "Past",
-    "evoDefeated": 100
+    "evoHpLost": 49
   },
   "milcery": {
     "species_id": 868,

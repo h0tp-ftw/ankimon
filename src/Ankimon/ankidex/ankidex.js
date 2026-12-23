@@ -1182,7 +1182,9 @@ function renderEvolution(p) {
         }
       }
 
-      if (node.evoDefeated > 0) {
+      if (node.evoHpLost > 0) {
+        conds.push(`Lose ${node.evoHpLost} HP in one battle without fainting`);
+      } else if (node.evoDefeated > 0) {
         conds.push(`Defeat ${node.evoDefeated} Pokémon`);
       } else if (node.evoCondition) {
         conds.push(`(${node.evoCondition})`);

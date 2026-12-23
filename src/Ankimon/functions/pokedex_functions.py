@@ -1790,9 +1790,10 @@ def check_evolution_for_pokemon(
                         # Move-use evolutions (e.g. Wyrdeer) count uses on the
                         # individual's record (see condition_evolutions); unlike
                         # plain levelMove ones, the move need not still be known.
+                        # Losing HP (Runerigus) is saved as one use.
                         required_move_uses = safe_int(
                             target_data.get("evoMoveUses")
-                        )
+                        ) or int(safe_int(target_data.get("evoHpLost")) > 0)
                         if required_move_uses > 0:
                             from .condition_evolutions import recorded_move_uses
 

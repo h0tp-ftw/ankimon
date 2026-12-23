@@ -25,7 +25,12 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import services
-from ..functions.evolution_requirements import NINCADA, NINJASK, SHEDINJA
+from ..functions.evolution_requirements import (
+    NINCADA,
+    NINJASK,
+    SHEDINJA,
+    TEAM_SIZE,
+)
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
@@ -685,10 +690,13 @@ class EvoWindow(QWidget):
         ``attacks`` are the moves Nincada knew, without those Ninjask gained.
 
         It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
-        a Pokémon of its own: no nickname, held item, friendship or record. The
-        games also ask for a free place in the party and a spare Poké Ball. Here
-        it goes to the PC, so neither is needed.
+        a Pokémon of its own: no nickname, held item, friendship or record. It
+        joins the team, and does not appear when there is no free place on it.
+        The spare Poké Ball the games also ask for is not needed.
         """
+        team = db.get_team()
+        if len(team) >= TEAM_SIZE:
+            return
         shedinja = deepcopy(ninjask)
         name = search_pokedex_by_id(SHEDINJA)
         base_stats = search_pokedex(name, "baseStats")
@@ -715,8 +723,11 @@ class EvoWindow(QWidget):
         )
         shedinja["cp"] = calculate_cp_from_dict(shedinja)
         if db.save_pokemon(shedinja):
+            db.save_team([*team, {"individual_id": shedinja["individual_id"]}])
+            if services.trainer_card is not None:
+                services.trainer_card.reload_team()
             self.logger.log_and_showinfo(
-                "info", "A Shedinja appeared too! You can find it in your PC."
+                "info", "A Shedinja appeared on your team too!"
             )
 
     def evolve_pokemon(
