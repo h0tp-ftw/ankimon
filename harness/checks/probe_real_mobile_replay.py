@@ -9,6 +9,7 @@ Catch. It checks the replay-commit protocol end to end:
   shows the result and the Next button;
 * the reviews left on the page match the queue after every battle, and after
   pausing and resuming, although one battle can use several rounds of reviews;
+* the HP bars and numbers end on the HP of the simulated battle;
 * the result may reach the page before the slot's ``{loading: true}`` reply
   (the harness runs queries synchronously) or after it (a real worker thread);
 * a battle resolved behind the page's back is refused as stale: nothing is
@@ -212,6 +213,61 @@ def main() -> int:
         def captured():
             return db.execute("SELECT COUNT(*) FROM captured_pokemon").fetchone()[0]
 
+        def check_health():
+            """The plates end on the HP of the real battle, down to the last point."""
+            wild_mon = bridge._current_pending_outcome["enemy_pokemon"]
+            wild_hp = [max(0, wild_mon.hp), wild_mon.max_hp]
+
+            def plates():
+                return js(
+                    """(() => ['enemy', 'player'].map(side => {
+                        const bar = document.getElementById(`replay-${side}-hp`);
+                        const fill = parseFloat(getComputedStyle(bar, '::before').width);
+                        return [document.getElementById(`replay-${side}-hp-text`).textContent,
+                            [Number(bar.ariaValueNow), Number(bar.ariaValueMax)],
+                            fill / bar.getBoundingClientRect().width];
+                    }))()"""
+                )
+
+            def settled():
+                return all(
+                    (fill > 0) == (hp > 0) and (not hp or abs(fill - hp / most) < 0.03)
+                    for _text, (hp, most), fill in plates()
+                )
+
+            assert _wait_until(settled), plates()
+            (wild_text, wild, _), (text, mine, _) = plates()
+            left = js("_currentReplayResult.turns.at(-1).comp_hp")
+            assert wild == wild_hp and mine == [left, main.max_hp], (plates(), left)
+            assert wild_text == "{}/{} HP".format(*wild), wild_text
+            assert text == "HP {}/{}".format(*mine), text
+            print(f"PASS: the replay ends on the real HP: {wild_text}, {text}")
+
+            # A wild Pokémon that hits first and then faints still did its damage.
+            js(
+                """renderReplayBattle({..._currentReplayResult, turns: [
+                    {..._currentReplayResult.turns.at(-1), comp_hp: 1, enemy_hp: 0}]}); true"""
+            )
+            wait_for_choices()
+            assert _wait_until(settled), plates()
+            assert [hp for _text, (hp, _most), _fill in plates()] == [0, 1], plates()
+            print("PASS: damage taken in the last turn shows, down to 1 HP")
+
+            # A shorter number must not move up beside a long name during a battle.
+            jumps = js(
+                """(() => {
+                    const plate = document.querySelector('.player-side .battle-plate');
+                    const height = hp => { setHp('player', hp, 1714); return plate.offsetHeight; };
+                    return Array.from({length: 24}, (_, i) => 'm'.repeat(i + 1)).filter(name => {
+                        document.getElementById('replay-player-name').textContent = name;
+                        const full = height(1714);
+                        return [857, 99, 1, 0].some(hp => height(hp) !== full);
+                    });
+                })()"""
+            )
+            assert jumps == [], jumps
+            print("PASS: the plates keep their size during a battle")
+
         def check_committed(before, outcome):
             uses = sum(n for _, n in outcome["move_uses"].values())
             after = saved()
@@ -247,6 +303,7 @@ def main() -> int:
         outcome = bridge._current_pending_outcome
         before = saved()
         assert outcome["move_uses"], outcome  # the seeded battle lands Bash
+        check_health()
         order.clear()
         click_defeat_twice()
         wait_for_result()

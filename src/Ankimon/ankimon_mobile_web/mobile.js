@@ -625,11 +625,12 @@ function runChunkedResolve(totalReviews) {
     });
 }
 
-function setLevel(meter, percent) {
-    meter.style.setProperty('--level', `${percent}%`);
+function setLevel(meter, value, max = 100) {
+    // The least there can be still shows.
+    meter.style.setProperty('--level', value > 0 ? `max(5px, ${value * 100 / max}%)` : '0%');
     meter.setAttribute('aria-valuemin', 0);
-    meter.setAttribute('aria-valuemax', 100);
-    meter.setAttribute('aria-valuenow', percent);
+    meter.setAttribute('aria-valuemax', max);
+    meter.setAttribute('aria-valuenow', value);
 }
 
 function showSummaryModal(result) {
@@ -674,7 +675,7 @@ function replayCompanionFainted(result) {
     const turns = (result && result.turns) || [];
     if (turns.length === 0) return false;
     const last = turns[turns.length - 1];
-    return last.comp_hp_pct <= 0 && last.enemy_hp_pct > 0;
+    return last.comp_hp <= 0 && last.enemy_hp > 0;
 }
 
 function startReplay() {
@@ -777,12 +778,16 @@ function setPokemonName(label, name, shiny) {
     label.replaceChildren(foil);
 }
 
-function setHp(side, percent) {
+// The colors, their limits and the mirrored number are those of the reviewer's HUD.
+function setHp(side, hp, max) {
     const bar = byId(`replay-${side}-hp`);
-    bar.classList.toggle('low', percent < 20);
-    bar.classList.toggle('half', percent >= 20 && percent < 50);
-    setLevel(bar, percent);
-    byId(`replay-${side}-hp-text`).textContent = `HP ${percent}%`;
+    bar.classList.toggle('low', hp <= max / 4);
+    bar.classList.toggle('half', hp > max / 4 && hp <= max / 2);
+    setLevel(bar, hp, max);
+    const label = byId(`replay-${side}-hp-text`);
+    const text = left => (side === 'enemy' ? `${left}/${max} HP` : `HP ${left}/${max}`);
+    label.textContent = text(hp);
+    label.dataset.full = text(max);
 }
 
 function renderReplayBattle(result) {
@@ -796,8 +801,9 @@ function renderReplayBattle(result) {
     const choiceBox = document.getElementById('replay-choice-controls');
     if (choiceBox) { choiceBox.classList.add('hidden'); }
 
-    setHp('enemy', 100);
-    setHp('player', 100);
+    const {enemy_max_hp: enemyMax, companion_max_hp: playerMax} = result;
+    setHp('enemy', enemyMax, enemyMax);
+    setHp('player', playerMax, playerMax);
 
     // Reset sprites and names
     const enemySprite = document.getElementById('replay-enemy-sprite');
@@ -894,13 +900,14 @@ function renderReplayBattle(result) {
             
             // Shake enemy and deplete enemy HP
             enemyCard.classList.add('damaged');
-            setHp('enemy', turn.enemy_hp_pct);
+            setHp('enemy', turn.enemy_hp, enemyMax);
 
             const tEnemyHurt = setTimeout(() => {
                 enemyCard.classList.remove('damaged');
 
-                // If enemy fainted, skip enemy turn and finish battle
-                if (turn.enemy_hp_pct <= 0) {
+                // If enemy fainted, skip enemy turn and finish battle. It may have hit first.
+                if (turn.enemy_hp <= 0) {
+                    setHp('player', turn.comp_hp, playerMax);
                     animateTurn(idx + 1);
                     return;
                 }
@@ -913,7 +920,7 @@ function renderReplayBattle(result) {
                     enemyCard.classList.remove('attack-dash');
                     playerCard.classList.add('damaged');
 
-                    setHp('player', turn.comp_hp_pct);
+                    setHp('player', turn.comp_hp, playerMax);
 
                     const tPlayerHurt = setTimeout(() => {
                         playerCard.classList.remove('damaged');

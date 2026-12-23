@@ -1641,8 +1641,8 @@ def _run_mobile_battles_impl(
                 {
                     "user_attack": format_move_name(user_attack),
                     "enemy_attack": format_move_name(enemy_attack),
-                    "comp_hp_pct": int((comp_hp_after * 100) / companion_max_hp),
-                    "enemy_hp_pct": int((enemy_hp_after * 100) / enemy_max_hp),
+                    "comp_hp": comp_hp_after,
+                    "enemy_hp": enemy_hp_after,
                 }
             )
 
@@ -1722,6 +1722,8 @@ def _run_mobile_battles_impl(
                 sprite_format,
                 main_pokemon_clone,
             ),
+            "companion_max_hp": companion_max_hp,
+            "enemy_max_hp": enemy_max_hp,
             "xp_gained": battle_xp,
             "turns": turns_log,
             "language": _mobile_battle_language(),

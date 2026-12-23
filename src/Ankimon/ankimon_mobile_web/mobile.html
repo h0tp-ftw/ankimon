@@ -7,9 +7,9 @@
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.11">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.12">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261223">
-    <link rel="stylesheet" href="mobile.css?v=20261223">
+    <link rel="stylesheet" href="mobile.css?v=20261223.1">
     <link rel="stylesheet" href="wreck.css?v=20261222">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.6">
 </head>
@@ -134,12 +134,13 @@
                         <div class="battle-scene px-notch" onclick="RareEntrance.skip()">
                             <canvas id="rare-light" aria-hidden="true"></canvas>
                             <div class="battle-side enemy-side">
-                                <div class="battle-plate px-notch">
-                                    <strong id="replay-enemy-name"></strong>
-                                    <span id="replay-enemy-level"></span>
-                                    <span id="replay-enemy-tier"></span>
-                                    <div id="replay-enemy-hp" class="px-meter framed hp" role="meter" aria-label="Wild Pokémon HP"></div>
-                                    <span id="replay-enemy-hp-text" class="hp-text"></span>
+                                <div class="battle-plate px-panel" role="group" aria-label="Wild Pokémon">
+                                    <div class="plate-line">
+                                        <div class="plate-name"><strong id="replay-enemy-name"></strong> <span id="replay-enemy-level"></span></div>
+                                        <span id="replay-enemy-tier"></span>
+                                        <b id="replay-enemy-hp-text" class="hp-text"></b>
+                                    </div>
+                                    <div id="replay-enemy-hp" class="px-meter hp" role="meter" aria-label="Wild Pokémon HP"></div>
                                 </div>
                                 <div class="sprite-stage">
                                     <img id="replay-enemy-sprite" alt="">
@@ -148,11 +149,12 @@
                             </div>
                             <div class="battle-side player-side">
                                 <div class="sprite-stage"><img id="replay-player-sprite" alt=""></div>
-                                <div class="battle-plate px-notch">
-                                    <strong id="replay-player-name"></strong>
-                                    <span id="replay-player-level"></span>
-                                    <div id="replay-player-hp" class="px-meter framed hp" role="meter" aria-label="Your Pokémon HP"></div>
-                                    <span id="replay-player-hp-text" class="hp-text"></span>
+                                <div class="battle-plate px-panel" role="group" aria-label="Your Pokémon">
+                                    <div class="plate-line">
+                                        <div class="plate-name"><strong id="replay-player-name"></strong> <span id="replay-player-level"></span></div>
+                                        <b id="replay-player-hp-text" class="hp-text"></b>
+                                    </div>
+                                    <div id="replay-player-hp" class="px-meter hp" role="meter" aria-label="Your Pokémon HP"></div>
                                 </div>
                             </div>
                             <div id="rare-banner" class="rare-banner" aria-hidden="true" hidden></div>
@@ -268,7 +270,7 @@
     <script src="wreck-shiny.js?v=20261222"></script>
     <script src="wreck-mythical.js?v=20261222"></script>
     <script src="rare.js?v=20261222"></script>
-    <script src="mobile.js?v=20261222"></script>
+    <script src="mobile.js?v=20261223"></script>
     <script src="entrances.js?v=20261222"></script>
 </body>
 </html>

@@ -43,7 +43,7 @@
     --badge: #f0bd5b;         /* A cost to know before changing something */
     --reward: #ffe066;        /* Something good is waiting */
     --danger: #ff8e8e;
-    --hp: #5fd068;            /* Health bar, then below half. Under a fifth it uses --danger. */
+    --hp: #5fd068;            /* Good, then so-so, for text and a px-bar. A health bar has its own. */
     --hp-half: #f0bd5b;
     --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
     --shiny-glint: #ffffff;
@@ -59,6 +59,11 @@
     --type-rock: #b6a136; --type-ghost: #735797; --type-dragon: #6f35fc;
     --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
     --type-ink: #0c1118; --type-paper: #fff;  /* The text on them */
+
+    /* Health bar, then from half. From a quarter it uses --danger. Both themes share
+       them with the reviewer HUD, where they stay bright too. */
+    --hp-bar: #5fd068;
+    --hp-bar-half: #f0bd5b;
 
     /* Pictures. They snap to whole pixels. The menu's frame is the large frame with
        a gradient, drawn only where border-image stretches it. */
@@ -166,7 +171,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-key, .px-meter.framed, .px-bar i, .px-stepper > *, .px-switch::before {
+.px-key, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -377,7 +382,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     background: linear-gradient(to right, var(--accent-blue) var(--level, 0%), var(--line-soft, #26303b) 0);
 }
 /* `framed` is a larger one with a line around it, for a value that moves while the
-   player watches. Add `hp` for health, and `half` or `low` as it falls. */
+   player watches. */
 .px-meter.framed {
     height: 14px;
     padding: 4px;
@@ -385,12 +390,14 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     box-shadow: inset 0 0 0 2px var(--line);
     color: var(--accent-blue);
 }
-.px-meter.framed::before { content: ""; display: block; width: var(--level, 0%); height: 100%; background: currentColor; }
-.px-meter.hp { color: var(--hp); }
-.px-meter.half { color: var(--hp-half); }
+/* `hp` is health, and looks as it does in the reviewer: no frame, and what is gone is
+   the same color, only faint. Add `half` from 50% and `low` from 25%. */
+.px-meter.hp { height: 8px; background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
+.px-meter.half { color: var(--hp-bar-half); }
 .px-meter.low { color: var(--danger); }
+.px-meter:is(.framed, .hp)::before { content: ""; display: block; width: var(--level, 0%); height: 100%; background: currentColor; }
 @media (prefers-reduced-motion: no-preference) {
-    .px-meter.framed::before { transition: width 0.24s steps(6); }
+    .px-meter:is(.framed, .hp)::before { transition: width 0.24s steps(6); }
 }
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
