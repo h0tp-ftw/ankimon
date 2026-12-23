@@ -635,6 +635,123 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
     )
 
 
+def _check_item_box_place(mw, app, open_picker):
+    """It is a quick menu above the Items button, and points at it."""
+    from unittest.mock import patch
+
+    from PyQt6.QtCore import QPoint
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+
+    class Bar(QWidget):
+        """The bottom bar, with an answer about where its Items button is."""
+
+        spot, asked = [200, 20], 0
+
+        def evalWithCallback(self, script, callback):
+            assert "#ankimon-battle" in script
+            self.asked += 1
+            self.callback = callback
+            if self.spot != "nothing":
+                callback(self.spot)
+
+        def zoomFactor(self):
+            return 1.25
+
+    size = mw.size()
+    mw.resize(760, 700)
+    bar = Bar(mw)
+    bar.setGeometry(0, 620, 760, 80)
+    bar.show()
+    app.processEvents()
+
+    def tip(dialog):
+        """Where the arrow ends, or the middle of the lower edge without one."""
+        x = dialog.width() // 2 if dialog.arrow is None else dialog.arrow
+        y = dialog.height() - 1 - dialog.SHADOW + dialog.ARROW
+        return dialog.mapToGlobal(QPoint(x, y))
+
+    with patch.object(mw, "bottomWeb", bar, create=True):
+        # The page's pixels are zoomed. The button is near the left edge here, so the
+        # box stays in the window and only its arrow goes there.
+        for x in (100, 300, 580):
+            bar.spot = [x, 20]
+            dialog = open_picker()
+            button = bar.mapToGlobal(QPoint(round(x * 1.25), 25))
+            assert abs(tip(dialog).x() - button.x()) <= 1, (x, dialog.arrow)
+            assert 0 < button.y() - tip(dialog).y() <= 5
+            place = dialog.geometry()
+            assert mw.mapToGlobal(QPoint(0, 0)).x() <= place.left()
+            assert place.right() <= mw.mapToGlobal(QPoint(mw.width(), 0)).x()
+            assert dialog.windowOpacity() == 1
+            dialog.reject()
+        # It follows the button. All ten rows show, also if Anki's window is low.
+        dialog = open_picker()
+        asked = bar.asked
+        for height in (500, 700):
+            mw.move(0, 700 - height)
+            mw.resize(760, height)
+            bar.move(0, height - 80)
+            QTest.qWait(100)
+            button = bar.mapToGlobal(QPoint(725, 25))
+            assert 0 < button.y() - tip(dialog).y() <= 5
+            assert dialog.y() >= 0
+            assert dialog.items.height() == 10 * dialog.items.ROW
+            assert dialog.outside.geometry() == mw.rect()
+        assert 2 <= bar.asked - asked <= 6  # Not for every step of a drag
+        dialog.reject()
+        # Without its buttons, it opens above the middle of the bar, with no arrow.
+        bar.spot = None
+        dialog = open_picker()
+        assert dialog.arrow is None
+        middle = bar.mapToGlobal(QPoint(bar.width() // 2, 0))
+        assert abs(tip(dialog).x() - middle.x()) <= 1 and tip(dialog).y() < middle.y()
+        dialog.reject()
+        # A low window at the top of the screen: there is no room above the button, so
+        # the box goes down over it. No row is missing.
+        bar.spot = [300, 20]
+        mw.move(0, 0)
+        mw.resize(760, 400)
+        bar.move(0, 320)
+        dialog = open_picker()
+        assert dialog.items.height() == 10 * dialog.items.ROW
+        assert dialog.arrow is None and dialog.y() == 0
+        dialog.reject()
+        mw.resize(760, 700)
+        bar.move(0, 620)
+        # Anki can hide the bar. It keeps answering, but there is no button to see.
+        bar.spot, bar.hidden = [300, 20], True
+        dialog = open_picker()
+        edge = mw.mapToGlobal(QPoint(0, mw.height())).y()
+        assert dialog.arrow is None and edge - 20 < tip(dialog).y() <= edge
+        dialog.reject()
+        bar.hidden = False
+        # Anki's window goes below the screen, so the button can't be seen either.
+        mw.move(0, 400)
+        dialog = open_picker()
+        screen = dialog.screen().availableGeometry()
+        box = dialog.geometry().adjusted(0, 0, 0, -dialog.SHADOW)
+        assert dialog.arrow is None and screen.contains(box)
+        dialog.reject()
+        mw.move(0, 0)
+        # A bar that is loading doesn't answer. The box has the keys all the time.
+        bar.spot = "nothing"
+        dialog = open_picker()
+        assert dialog.windowOpacity() == 0 and dialog.search.hasFocus()
+        QTest.qWait(200)
+        assert dialog.windowOpacity() == 1 and dialog.arrow is None
+        dialog.reject()
+        bar.callback([10, 10])  # Too late
+        assert not dialog.isVisible()
+    # In a window smaller than the box, all of it is still on the screen.
+    mw.resize(300, 200)
+    dialog = open_picker()
+    assert dialog.screen().availableGeometry().contains(dialog.geometry())
+    dialog.reject()
+    bar.deleteLater()
+    mw.resize(size)
+
+
 def _check_item_box_and_other_addons(d, app, open_picker):
     """The box isn't modal, so it has to keep things away from Anki by itself."""
     from unittest.mock import patch
@@ -675,21 +792,6 @@ def _check_item_box_and_other_addons(d, app, open_picker):
     # A tool can send a digit without its text.
     app.sendEvent(dialog.search, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_2, plain))
     assert dialog.items.currentItem() is dialog.items.topLevelItem(1)
-    # It stays in the middle of Anki's window, and Anki may close it.
-    size = mw.size()
-    for width, height in ((1100, 800), (900, 700)):
-        mw.resize(width, height)
-        app.processEvents()
-        middle = mw.mapToGlobal(mw.rect().center()) - dialog.geometry().center()
-        assert middle.manhattanLength() <= 2, middle
-        assert dialog.shade.geometry() == mw.rect()
-    where = mw.pos()
-    mw.move(0, 0)
-    mw.resize(300, 200)
-    app.processEvents()
-    assert dialog.screen().availableGeometry().contains(dialog.geometry())
-    mw.move(where)
-    mw.resize(size)
     assert dialog.silentlyClose
     dialog.reject()
     # The end of the review closes it, and other add-ons' handlers all run.
@@ -705,6 +807,8 @@ def _check_item_box_and_other_addons(d, app, open_picker):
     for handler in handlers:
         d.gui_hooks.reviewer_will_end.remove(handler)
 
+    _check_item_box_place(mw, app, open_picker)
+
     # The text can be read, also if a theme's window color is the wrong way round.
     before = app.palette()
     for dark in (False, True):
@@ -715,7 +819,8 @@ def _check_item_box_and_other_addons(d, app, open_picker):
                 app.setPalette(palette)
                 dialog = open_picker()
                 picture = dialog.grab().toImage()
-                assert is_dark(picture.pixelColor(picture.width() // 2, 8)) == dark
+                inside = picture.pixelColor(picture.width() // 2, dialog.SHADOW + 8)
+                assert is_dark(inside) == dark
                 assert picture.pixelColor(0, 0).alpha() == 0  # Round corners
                 dialog.reject()
     app.setPalette(before)
@@ -787,16 +892,18 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                     for i in range(dialog.items.columnCount())
                 )
                 press(dialog, Qt.Key.Key_Escape)
-                assert not dialog.isVisible() and dialog.shade is None
+                assert not dialog.isVisible() and dialog.outside is None
         _check_item_box_and_other_addons(d, app, open_picker)
         # A click beside the box closes it too, and nothing else gets that click.
         dialog = open_picker()
-        shade = dialog.shade
-        assert shade.parentWidget() is mw and shade.geometry() == mw.rect()
-        QTest.mouseClick(shade, Qt.MouseButton.LeftButton)
+        outside = dialog.outside
+        assert outside.parentWidget() is mw and outside.geometry() == mw.rect()
+        QTest.mouseClick(outside, Qt.MouseButton.LeftButton)
         assert not dialog.isVisible()
         dialog = open_picker()
         tree = dialog.items
+        dialog._fit(2000)  # As in a high window
+        app.processEvents()
         assert "".join(tree.topLevelItem(i).text(0) for i in range(10)) == "1234567890"
         assert (
             tree.visualItemRect(tree.topLevelItem(9)).bottom()
@@ -804,7 +911,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         )
         tenth = tree.topLevelItem(9).data(0, Qt.ItemDataRole.UserRole)
         assert tenth.action == "heal" and not dialog.previous.isEnabled()
-        # On a low screen the list gets shorter and the buttons stay on it.
+        # In a low window the list gets shorter and the buttons stay in it.
         full = dialog.sizeHint().height()
         assert tree.height() == 10 * tree.ROW
         dialog._fit(450)

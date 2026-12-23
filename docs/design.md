@@ -348,9 +348,11 @@ the cursor, but only a click, a key or **Use** chooses.
   row, and `-` and `+` turn the page. The same digit or click again uses the item. A
   sign in the footer says so after the first one. A key that is held down doesn't
   count. Return focus to the card when the picker closes.
-- The Items picker isn't modal, because the system swallows clicks beside a modal
-  window. A shade over Anki takes those clicks and closes the picker. The picker has to
-  keep `F11` and other add-ons' shortcuts away from Anki by itself.
+- The Items picker is a quick menu, not another window: it opens above the Items button
+  and points at it, nothing is dimmed, and it goes away after one use. It asks the bottom
+  bar where the button is, and is invisible until then, but has the keys at once.
+- It isn't modal, because the system swallows clicks beside a modal window. A widget
+  over all of Anki takes those clicks and closes the picker. The picker has to keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of
   matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known

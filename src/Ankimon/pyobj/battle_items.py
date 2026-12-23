@@ -7,13 +7,25 @@ from PyQt6.QtCore import (
     QEvent,
     QItemSelectionModel,
     QKeyCombination,
+    QPoint,
+    QPointF,
     QRect,
     QRectF,
     QSize,
     Qt,
     QTimer,
 )
-from PyQt6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QShortcut
+from PyQt6.QtGui import (
+    QColor,
+    QFontMetrics,
+    QGuiApplication,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QShortcut,
+)
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -43,10 +55,11 @@ from ..move_names import normalize_move_id
 from ..resources import csv_file_descriptions
 from ..reviewer_notifications import reviewer_tooltip
 from ..services import services
-from ..utils import get_item_sprite_path
+from ..utils import get_item_sprite_path, is_alive
 from .database_manager import coerce_item_quantity
 from .pixel_qt import (
     GUTTER,
+    WIDTH,
     About,
     PixelDialog,
     RoundButton,
@@ -254,8 +267,8 @@ class _AgainHint(QWidget):
         draw_text(painter, rest, self.text, "text-muted", size=12)
 
 
-class _Shade(QWidget):
-    """Dims Anki behind the item box. A click on it closes the box."""
+class _Outside(QWidget):
+    """All of Anki's window around the item box. A click on it closes the box."""
 
     def __init__(self, box):
         super().__init__(box.parentWidget())
@@ -265,9 +278,6 @@ class _Shade(QWidget):
         self.show()
         self.raise_()
 
-    def paintEvent(self, event):
-        QPainter(self).fillRect(self.rect(), QColor(0, 0, 0, 60))
-
     def mousePressEvent(self, event):
         event.accept()
         self.box.reject()
@@ -275,16 +285,7 @@ class _Shade(QWidget):
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.setGeometry(watched.rect())
-            # The box has no title bar to drag it back with, so keep all of it on the
-            # screen, even if Anki's window is smaller.
-            place = self.box.rect()
-            place.moveCenter(watched.mapToGlobal(watched.rect().center()))
-            screen = self.box.screen().availableGeometry()
-            place.moveRight(min(place.right(), screen.right()))
-            place.moveBottom(min(place.bottom(), screen.bottom()))
-            place.moveLeft(max(place.left(), screen.left()))
-            place.moveTop(max(place.top(), screen.top()))
-            self.box.move(place.topLeft())
+            self.box.follow.start(60)  # The bottom bar has to lay itself out first.
         elif event.type() == QEvent.Type.WindowActivate and self.box.isVisible():
             # A click on Anki's title bar doesn't reach this widget. The keys must
             # not go to the card while the box is open.
@@ -295,15 +296,49 @@ class _Shade(QWidget):
         self.box.activateWindow()
 
 
+# The middle of the top edge of the Items button, if it is shown
+_BUTTON = """(() => {
+    const button = document.querySelector("#ankimon-battle [data-binding=catch]");
+    const box = button?.getBoundingClientRect();
+    return box?.width ? [box.left + box.width / 2, box.top] : null;
+})()"""
+
+
 class BattleItemsDialog(PixelDialog):
-    """It isn't modal: the system would swallow the clicks beside a modal window."""
+    """A quick menu that points at the Items button and goes away after one use.
+
+    It isn't modal: the system would swallow the clicks beside a modal window.
+    """
+
+    SHADOW = 16  # The space for it, all around
+    ARROW = 8
 
     def __init__(self, bag, parent):
         super().__init__(parent)
-        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setWindowFlags(
+            Qt.WindowType.Dialog
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint  # It has its own.
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedWidth(WIDTH + 2 * self.SHADOW)
+        margins = self.body.contentsMargins()
+        self.body.setContentsMargins(
+            margins.left() + self.SHADOW,
+            margins.top() + self.SHADOW - 2,
+            margins.right() + self.SHADOW,
+            margins.bottom() + self.SHADOW - 2,
+        )
         self.silentlyClose = True  # Anki may close it along with the profile.
-        self.shade = None
+        self.outside = None
+        self.arrow = None  # How far from the left it points at the button
+        self.follow = QTimer(self)
+        self.follow.setSingleShot(True)
+        self.follow.timeout.connect(self._ask_bar)
+        # For when the bottom bar doesn't answer, such as while it reloads.
+        self._fallback = QTimer(self)
+        self._fallback.setSingleShot(True)
+        self._fallback.timeout.connect(self._place)
         self.bag = bag
         main = services.main_pokemon
         self.companion_id = main.individual_id
@@ -383,7 +418,6 @@ class BattleItemsDialog(PixelDialog):
         self.search.setFocus()
         # The window always has the size of what is in it.
         self.body.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-        self._fit(self.screen().availableGeometry().height() - 60)
 
     def _fit(self, available):
         """Show all the rows. On a low screen the list is shorter and scrolls."""
@@ -409,24 +443,107 @@ class BattleItemsDialog(PixelDialog):
         return QKeySequence(key) in [s.key() for s in self.findChildren(QShortcut)]
 
     def showEvent(self, event):
-        if self.shade is None and self.parentWidget() is not None:
-            self.shade = _Shade(self)
         super().showEvent(event)
+        if self.outside is None and self.parentWidget() is not None:
+            self.outside = _Outside(self)
+            # It takes the keys at once, but is only seen in its place.
+            self.setWindowOpacity(0)
+            self._ask_bar()
 
     def hideEvent(self, event):
-        if self.shade is not None:
-            self.shade.hide()
-            self.shade.deleteLater()
-            self.shade = None
+        self.follow.stop()
+        self._fallback.stop()
+        if self.outside is not None:
+            self.outside.hide()
+            self.outside.deleteLater()
+            self.outside = None
         super().hideEvent(event)
+
+    def _bar(self):
+        """Anki's bottom bar, unless it is hidden. Then Anki keeps it 1 pixel high."""
+        bar = getattr(self.parentWidget(), "bottomWeb", None)
+        if not isinstance(bar, QWidget) or not bar.isVisible():
+            return None
+        return None if getattr(bar, "hidden", False) else bar
+
+    def _ask_bar(self):
+        """Ask the bottom bar where its Items button is, then go there."""
+        bar = self._bar()
+        if not hasattr(bar, "evalWithCallback"):
+            self._place()
+            return
+        self._fallback.start(150)
+        bar.evalWithCallback(
+            _BUTTON, lambda spot: self._place(spot) if is_alive(self) else None
+        )
+
+    def _place(self, spot=None):
+        """Open above ``spot`` in the bottom bar, or else above the middle of it."""
+        self._fallback.stop()
+        if not self.isVisible():
+            return
+        window, bar = self.parentWidget(), self._bar()
+        inside = QRect(window.mapToGlobal(QPoint(0, 0)), window.size())
+        if spot and bar:
+            zoom = bar.zoomFactor()
+            target = bar.mapToGlobal(QPoint(*(round(value * zoom) for value in spot)))
+        else:
+            spot = None
+            target = QPoint(inside.center().x(), inside.bottom())
+            if bar:
+                target = bar.mapToGlobal(QPoint(bar.width() // 2, 0))
+        # All of it stays on the screen. It can be higher than Anki's window, and goes
+        # down over the button if there is no room above it.
+        screen = window.screen().availableGeometry()
+        wanted = target.y() - self.ARROW - 3
+        bottom = min(wanted, screen.bottom()) + self.SHADOW
+        if self.choices:
+            self._fit(screen.height() + self.SHADOW)
+        self.body.activate()
+        size = self.sizeHint() if self.choices else self.size()
+        place = QRect(QPoint(0, 0), size)
+        place.moveBottom(bottom)
+        place.moveLeft(target.x() - size.width() // 2)
+        for area in (inside, screen):  # In Anki's window if that is wide enough
+            if area.width() >= size.width():
+                place.moveRight(min(place.right(), area.right()))
+                place.moveLeft(max(place.left(), area.left()))
+        place.moveTop(max(place.top(), screen.top()))
+        self.arrow = None
+        # Wayland decides itself where a window goes.
+        wayland = QGuiApplication.platformName().startswith("wayland")
+        if spot and place.bottom() == wanted + self.SHADOW and not wayland:
+            corner = self.SHADOW + 12 + self.ARROW
+            self.arrow = min(
+                max(target.x() - place.left(), corner), size.width() - corner
+            )
+        self.move(place.topLeft())
+        self.setWindowOpacity(1)
+        self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        space = self.SHADOW - 0.5
+        box = QRectF(self.rect()).adjusted(space, space, -space, -space)
+        shape = QPainterPath()
+        shape.addRoundedRect(box, 12, 12)
+        if self.arrow is not None:
+            tip = QPointF(self.arrow, box.bottom() + self.ARROW)
+            side = QPointF(self.ARROW + 1, self.ARROW + 1)
+            arrow = QPainterPath(tip)
+            arrow.lineTo(tip - side)
+            arrow.lineTo(tip.x() + side.x(), tip.y() - side.y())
+            arrow.closeSubpath()
+            shape = shape.united(arrow)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Softer and softer. The arrow has none, because the button is right below it.
+        for width in range(2, 2 * self.SHADOW - 2, 4):
+            painter.setPen(QPen(QColor(0, 0, 0, 7), width))
+            painter.drawRoundedRect(box.translated(0, 1), 12, 12)
         painter.setPen(QColor(128, 128, 128, 110))
         painter.setBrush(window_color())
-        edge = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.drawRoundedRect(edge, 12, 12)
+        painter.drawPath(shape)
 
     def _add_header(self, block, main):
         """Who gets the item. The HUD has the HP bar, so there is only the number."""
