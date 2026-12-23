@@ -1,0 +1,4 @@
+/* Sprites: heads, bellies, feet. The canvas has one pixel for every square and is only enlarged. */
+.mixup { z-index: 2; image-rendering: pixelated; pointer-events: none; }
+/* Sprites were switched off while some were on the blocks. */
+.ankimon-sprites-hidden .mixup[data-pictures] { display: none; }
