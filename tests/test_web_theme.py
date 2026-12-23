@@ -1,7 +1,7 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings loads both.
+those of the screens that have not moved to it. Settings and Items load both.
 """
 
 import importlib.util
@@ -22,6 +22,18 @@ PAGES = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.html"))]
 SHEETS = [p for d in SHELL_DIRS for p in sorted((SRC / d).rglob("*.css"))]
 THEME = SRC / "ankimon_items_web" / "theme.css"
 PIXEL = SRC / "web" / "pixel-ui.css"
+# These load pixel-ui.css, so its light values reach them too.
+PIXEL_FILES = (
+    "settings.",
+    "items.",
+    "shop.html",
+    "shop.js",
+    "pixel-shell.",
+    "ankidex.",
+    "nav-switcher.",
+    "backup_manager.",
+    "team.",
+)
 # Fills behind white text: type badges and the Update Manager's danger button.
 SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
 
@@ -116,7 +128,7 @@ def test_fallback_variables_exist():
         if path.suffix not in (".css", ".html", ".js"):
             continue
         defined = set(PIXEL_LIGHT) if path == PIXEL else set(LIGHT)
-        if path.name.startswith(("settings.", "team.")):
+        if path.name.startswith(PIXEL_FILES):
             defined |= PIXEL_LIGHT.keys()
         for sheet in SHEETS:
             defined |= _variables(sheet, ":root").keys()
@@ -131,17 +143,36 @@ def test_fallback_variables_exist():
 @pytest.mark.parametrize(
     "sheet, same_in_both_themes",
     [
-        # The gold badge, and its shading.
-        (PIXEL, {"#2b1c04", "#a9721c", "#ffe0a0"}),
+        # The gold badge, the type labels, and their shading.
+        (
+            PIXEL,
+            {"#2b1c04", "#a9721c", "#ffe0a0"}
+            | {"#0c1118", "#fff", "rgba(0, 0, 0, 0.28)"},
+        ),
+        (SRC / "ankidex" / "ankidex.css", set()),
         # The shade over an element that is off in the HUD picture, and the
         # orange notice about HP bars.
         (
             SRC / "ankimon_items_web" / "settings.css",
             {"#2c2c2ce0", "#ff9d32", "rgba(255, 157, 50, 0.25)"},
         ),
+        (SRC / "ankimon_items_web" / "items.css", set()),
+        (SRC / "ankimon_items_web" / "pixel-shell.css", set()),
+        (
+            SRC / "ankimon_manager_web" / "backup_manager" / "backup_manager.css",
+            set(),
+        ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
     ],
-    ids=["pixel-ui.css", "settings.css", "team.css"],
+    ids=[
+        "pixel-ui.css",
+        "ankidex.css",
+        "settings.css",
+        "items.css",
+        "pixel-shell.css",
+        "backup_manager.css",
+        "team.css",
+    ],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
     """A bare color in the pixel UI looks the same in both themes."""
@@ -194,6 +225,7 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
-    # The cursor and a switch that is off are shapes, not text.
-    for name in ("cursor", "switch-off"):
+    assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current-from"]) >= 4.5
+    # The cursor, the alert and a switch that is off are shapes, not text.
+    for name in ("cursor", "reward", "switch-off"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

@@ -25,6 +25,10 @@
         .keys { display: flex; gap: 5px; }
         .keys .px-key { width: 64px; height: 84px; padding: 5px 8px; font-weight: 600; }
         .keys small { display: block; margin-top: 30px; font-size: 0.74rem; font-weight: 400; text-align: center; }
+        .places { contain: layout; position: relative; height: 220px; overflow: hidden; }
+        .places > p { padding: 150px 0 0 20px; }
+        .places .px-places { position: absolute; inset: 8px auto auto 8px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 540px; }
+        .places .px-nav { gap: 11px; padding: 8px 8px 8px 24px; font-weight: 500; }
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
         .px-heading { margin: 16px 0 3px; }
@@ -105,9 +109,28 @@
         <div class="line">
             <button class="px-button primary">Save (2)</button>
             <button class="px-button">Discard</button>
+            <button class="px-button danger">Delete</button>
+            <button class="px-button jagged">View files</button>
             <button class="px-button primary" disabled>Save changes</button>
             <input class="px-field" type="text" placeholder="Search settings" aria-label="Search" style="width: 220px">
             <input class="px-field" type="text" value="two" aria-invalid="true" aria-label="Invalid number" style="width: 90px">
+        </div>
+        <nav class="line" style="gap: 6px; margin-top: 14px" aria-label="Example filters">
+            <button class="px-button" aria-current="true">All</button>
+            <button class="px-button">Caught</button>
+            <button class="px-button">Seen</button>
+        </nav>
+    </section>
+
+    <section>
+        <h2>Dropdown</h2>
+        <div style="width: 190px">
+            <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+            <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                <button role="option" aria-selected="true">Lowest number</button>
+                <button role="option" aria-selected="false">Name A–Z</button>
+                <button role="option" aria-selected="false">Highest stats</button>
+            </div>
         </div>
     </section>
 
@@ -119,16 +142,27 @@
             <button class="px-tile px-switch" aria-pressed="true">Mythical</button>
             <button class="px-tile px-switch" aria-pressed="false">Paradox</button>
         </div>
+        <p style="margin: 14px 0">The selected one keeps its fill.</p>
+        <div class="tiles" id="pick">
+            <button class="px-tile" aria-current="true">Fire Stone</button>
+            <button class="px-tile">Moon Stone</button>
+            <button class="px-tile">Leaf Stone</button>
+        </div>
     </section>
 
     <section>
-        <h2>Tags and types</h2>
-        <p>A tag names a state. A type label looks the same in both themes.</p>
+        <h2>Types and meters</h2>
+        <div class="line" id="types"></div>
+        <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
+    </section>
+
+    <section>
+        <h2>Tags</h2>
+        <p>A tag names a state, such as who is in battle. Only one state on a screen is filled.</p>
         <div class="line">
             <span class="px-tag on">In battle</span>
             <span class="px-tag">XP Share</span>
         </div>
-        <div class="line" id="types" style="margin-top: 14px; gap: 6px"></div>
     </section>
 
     <section>
@@ -144,6 +178,20 @@
                 <button class="px-tab">Layout</button>
                 <button class="px-tab">Messages</button>
             </nav>
+        </div>
+    </section>
+
+    <section>
+        <h2>Menu</h2>
+        <p>The title menu on every web screen, over the dimmed page. One cursor follows the mouse and the arrow keys, and the sparkle says that something good is waiting.</p>
+        <div class="places" id="places">
+            <p>The page stays in view behind the menu. A click on it closes the menu.</p>
+            <div class="px-places" role="menu" aria-label="Example places">
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Team</button>
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Profile</button>
+                <button class="px-nav current" role="menuitem" aria-current="true"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Settings</button>
+                <button class="px-nav" role="menuitem"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="">Mobile &amp; Web Reviews<span class="px-alert" role="img" aria-label="2 battles are waiting"></span></button>
+            </div>
         </div>
     </section>
 
@@ -172,12 +220,9 @@
     </section>
 </main>
 <script>
-    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'danger', 'line-hover'];
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
-    const types = ['Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy'];
-    document.getElementById('types').innerHTML = types.map(name =>
-        `<span class="px-type" data-type="${name.toLowerCase()}">${name}</span>`).join('');
     const flip = toggle => {
         const on = toggle.getAttribute('aria-checked') !== 'true';
         toggle.setAttribute('aria-checked', on);
@@ -188,6 +233,10 @@
         const on = flip(event.currentTarget.querySelector('.px-switch'));
         document.documentElement.dataset.theme = on ? 'light' : 'dark';
     });
+    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
+    const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
+    document.getElementById('types').innerHTML = types.map(type =>
+        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
     const rows = document.getElementById('rows');
     const pick = event => {
         const row = event.target.closest('.px-row');
@@ -215,6 +264,37 @@
     document.getElementById('tiles').addEventListener('click', event => {
         const tile = event.target.closest('.px-tile');
         tile?.setAttribute('aria-pressed', tile.getAttribute('aria-pressed') !== 'true');
+    });
+    document.getElementById('pick').addEventListener('click', event => {
+        const tile = event.target.closest('.px-tile');
+        if (!tile) return;
+        document.querySelector('#pick [aria-current]').removeAttribute('aria-current');
+        tile.setAttribute('aria-current', 'true');
+    });
+    const places = document.getElementById('places');
+    const place = event => {
+        const item = event.target.closest('.px-nav');
+        if (!item || item.matches('.current')) return;
+        places.querySelector('.current').classList.remove('current');
+        item.classList.add('current');
+        item.focus();
+    };
+    places.addEventListener('pointermove', place);
+    places.addEventListener('focusin', place);
+    places.addEventListener('keydown', event => {
+        const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2}[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const items = [...places.querySelectorAll('.px-nav')];
+        items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+    const menu = document.getElementById('menu');
+    menu.addEventListener('pointerover', event => event.target.closest('button')?.focus());
+    menu.addEventListener('click', event => {
+        const choice = event.target.closest('button');
+        if (!choice) return;
+        for (const item of menu.children) item.setAttribute('aria-selected', item === choice);
+        menu.previousElementSibling.textContent = choice.textContent;
     });
     for (const nav of document.querySelectorAll('nav')) nav.addEventListener('click', event => {
         const item = event.target.closest('button');

@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "野生の{enemy_pokemon_name}が現れた！",
   "received_an_item": "アイテムを入手しました：{item_name}",
   "received_a_badge": "バッジを入手しました",
-  "catch_or_free": "野生の{enemy_pokemon_name}を逃がすか捕まえますか？",
   "choose_nickname": "ニックネームを選択",
   "enemy_attack_announcement": "{pokemon_name}は{attack_name}を使った！",
   "player_attack_announcement": "{pokemon_name}は{attack_name}を使った！",

@@ -649,6 +649,157 @@ def _check_mobile_companion_names(window, db):
     }, labels
 
 
+def _check_ankidex(window, settings):
+    """The Ankidex lists, explains and maps Pokémon, and keeps its view choices."""
+    from Ankimon.ankimon_items_web.shop_obj import SCREEN_ANKIDEX, SCREEN_ITEMS
+
+    window.load_screen(SCREEN_ANKIDEX)
+    assert _wait_until(lambda: SCREEN_ANKIDEX in window.ready_screens)
+    page = window.webview_ankidex.page()
+
+    def run(script):
+        return _run_javascript(page, script)
+
+    assert _wait_until(
+        lambda: run("document.querySelectorAll('.dex-tile').length > 1000")
+    )
+    # The details take their space from the list and give it back. The chosen Pokémon
+    # keeps its height, and the focus goes back to it.
+    panel = run(
+        """
+        (() => {
+            const grid = document.getElementById('pokemon-grid');
+            const tile = document.querySelector('.dex-tile[data-id="31"]');
+            tile.scrollIntoView({ block: 'center' });
+            const look = () => [grid.clientWidth, Math.round(tile.getBoundingClientRect().top)];
+            const before = look();
+            tile.click();
+            const open = look();
+            document.getElementById('close-detail').focus();
+            document.getElementById('close-detail').click();
+            return { before, open, after: look(), focus: document.activeElement.dataset.id };
+        })()
+        """
+    )
+    assert panel["open"][0] < panel["before"][0], panel
+    assert abs(panel["open"][1] - panel["before"][1]) <= 2, panel
+    assert panel["after"] == panel["before"] and panel["focus"] == "31", panel
+
+    details = run(
+        """
+        document.querySelector('.dex-tile[data-id="3"]').click();
+        document.querySelector('[data-tab="catch"]').click();
+        ({
+            number: document.getElementById('det-id').textContent,
+            needs: document.querySelector('#requirement-list [data-id]').dataset.id,
+            status: document.querySelector('#catch-facts dd').textContent,
+            lock: document.querySelector('.dex-tile[data-id="3"] .locked')?.getAttribute('aria-label'),
+            dialogue: document.getElementById('dialogue-text').textContent,
+        })
+        """
+    )
+    assert details["number"] == "#0003" and details["needs"] == "2", details
+    assert details["dialogue"], details
+
+    # No picture can be dragged, as that would show the sprite behind a silhouette.
+    dragged = run(
+        """
+        ['.dex-tile.unseen .picture img', '#det-sprite', '#dialogue-sprite'].filter(
+            picture => document.querySelector(picture).dispatchEvent(
+                new DragEvent('dragstart', { bubbles: true, cancelable: true })
+            )
+        )
+        """
+    )
+    assert dragged == [], dragged
+
+    # `current` is where the pointer was last. Only the chosen tile keeps a fill.
+    fill = run(
+        """
+        (() => {
+            const tile = document.querySelector('.dex-tile:not([aria-current])');
+            tile.classList.add('current');
+            const color = getComputedStyle(tile).backgroundColor;
+            tile.classList.remove('current');
+            return color;
+        })()
+        """
+    )
+    assert fill == "rgba(0, 0, 0, 0)", fill
+
+    # A fossil says so, and which item brings it back.
+    fossil = run(
+        """
+        (() => {
+            selectPokemon(138);
+            return {
+                mark: document.getElementById('det-seal').textContent,
+                tab: document.querySelector('#det-tabs [aria-current]').dataset.tab,
+                item: document.getElementById('source-item').textContent,
+                tile: document.querySelector('.dex-tile[data-id="138"] .seal').dataset.seal,
+            };
+        })()
+        """
+    )
+    assert fossil["mark"] == "Fossil" and fossil["tab"] == "catch", fossil
+    assert "Helix Fossil" in fossil["item"] and fossil["tile"] == "fossil", fossil
+    run("selectPokemon(3); document.querySelector('[data-tab=\"catch\"]').click(); 1")
+
+    # For a caught one, the tab says whether another can appear.
+    statuses = run(
+        """
+        (() => {
+            const look = () => document.querySelector('#catch-facts dd').textContent;
+            const had = [16, 3].filter(id => state.collection.owned.has(id));
+            const seen = [16, 3].map(id => {
+                state.collection.owned.add(id);
+                selectPokemon(id);
+                if (!had.includes(id)) state.collection.owned.delete(id);
+                return look();
+            });
+            selectPokemon(3);
+            return seen;
+        })()
+        """
+    )
+    assert statuses == ["Can appear now", "Can't appear now"], statuses
+
+    # The map lights up the whole chain of the chosen Pokémon.
+    lines = run(
+        """
+        document.querySelector('[data-dex="discovery"]').click();
+        document.querySelector('.discovery-node[data-id="249"]').click();
+        [...new Set(Array.from(document.querySelectorAll('.discovery-line.line-active'), line => line.dataset.from).join(' ').split(' '))].sort()
+        """
+    )
+    assert lines == ["144", "145", "146"], lines
+
+    # A rare sighting awards its secret badges once, and nothing else can be earned.
+    def record(kind):
+        run(
+            f"window.newBadges = null; dexBridge.recordSighting('{kind}', n => {{ window.newBadges = n; }}); 1"
+        )
+        assert _wait_until(lambda: run("window.newBadges") is not None), kind
+        return run("window.newBadges")
+
+    assert [record(kind) for kind in ("mew", "hooh", "hooh", "ditto", "1")] == [
+        1,
+        1,
+        0,
+        1,
+        0,
+    ]
+
+    run(
+        """
+        document.querySelector('[data-dex="national"]').click();
+        document.querySelector('[data-view="list"]').click();
+        """
+    )
+    window.load_screen(SCREEN_ITEMS)
+    assert _wait_until(lambda: settings.get("ankidex.viewMode") == "list")
+
+
 def _check_menu_navigation(window):
     """Menu actions should reveal their target even when the shell is already open."""
     from Ankimon import menu_buttons
@@ -682,7 +833,7 @@ def _check_menu_navigation(window):
     )
 
     game = menu_buttons.game_menu
-    active = "document.querySelector('.nav-item.active')?.dataset.filter"
+    active = "document.querySelector('.view[aria-expanded=\"true\"]')?.dataset.view"
     visit(game, "Item Shop", "items", active + " === 'in_shop'")
     page = window.stack.currentWidget().page()
     # Open the confirmation without buying a reroll, even on a new trainer's budget.
@@ -690,7 +841,7 @@ def _check_menu_navigation(window):
         lambda: _run_javascript(
             page,
             """document.getElementById('reroll-btn').dispatchEvent(new MouseEvent('click'));
-            !document.getElementById('confirm-modal').classList.contains('hidden')""",
+            document.getElementById('confirm-modal').open""",
         )
     )
     visit(
@@ -698,7 +849,7 @@ def _check_menu_navigation(window):
         "Item Bag",
         "items",
         active
-        + " === 'owned' && document.getElementById('confirm-modal').classList.contains('hidden')",
+        + " === 'owned' && !document.getElementById('confirm-modal').open",
     )
 
 
@@ -889,6 +1040,7 @@ def main() -> int:
     _check_reviewer_buttons(page, session.services.settings)
     _check_mobile_companion_names(window, session.services.db)
     _check_menu_navigation(window)
+    _check_ankidex(window, session.services.settings)
     print(
         "probe_real_webengine: OK "
         f"({page_state['rowCount']} settings rows, real QWebEngine, "

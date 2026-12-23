@@ -17,15 +17,7 @@ main { flex: 1; min-height: 0; }
 
 /* Header */
 .top-bar { display: flex; align-items: center; gap: 28px; flex: none; min-height: var(--heading-height); padding-inline: var(--edge); background: var(--bg-side); }
-.nav-switcher { flex: none; margin-left: -10px; }
-.nav-trigger .app-logo { width: 29px; height: 29px; }
-.nav-trigger h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: 0.35px; color: var(--text-bright); }
-.nav-trigger[aria-expanded="true"], .nav-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--line); }
-.nav-trigger:focus-visible { --line: var(--cursor); }
-.nav-trigger .nav-chevron { margin-left: 6px; }
-.nav-trigger[aria-expanded="true"] .nav-chevron { transform: rotate(225deg); }
-.nav-menu { right: auto; width: min(280px, 85vw); max-height: calc(100vh - 76px); padding: 0; scrollbar-width: none; }
-.nav-menu-item:is(:hover, :focus-visible, .active) { background: var(--selection); }
+.nav-switcher { flex: none; margin-left: -9px; }  /* Puts the picture on the edge. */
 .tabs { display: flex; gap: 28px; align-self: stretch; }
 .tabs .px-tab { padding-block: 0; }
 .save-actions { display: flex; gap: 8px; margin-left: auto; }
@@ -85,7 +77,6 @@ main { flex: 1; min-height: 0; }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.nav-trigger .nav-chevron { flex: none; width: 7px; height: 7px; font-size: 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
     content: "";
@@ -311,9 +302,6 @@ main { flex: 1; min-height: 0; }
 @media (max-width: 950px) {
     .top-bar { gap: 20px; }
     .tabs { gap: 22px; }
-    .nav-trigger { padding-inline: 6px; gap: 8px; }
-    .nav-switcher { margin-left: -6px; }
-    .nav-trigger h1 { font-size: 1.13rem; }
     .slot { gap: 14px; padding-inline: 12px; }  /* The longest species names fit on two lines. */
     .slot .px-name { font-size: 1.06rem; }
     .numbers { gap: 10px; font-size: 0.94rem; }
@@ -338,7 +326,7 @@ main { flex: 1; min-height: 0; }
 @media (max-width: 760px) {
     :root { --heading-height: 55px; }
     .top-bar { flex-wrap: wrap; row-gap: 0; }
-    .nav-switcher, .save-actions { display: flex; align-items: center; height: 55px; }
+    .save-actions { align-items: center; height: 55px; }
     .tabs { order: 1; width: 100%; height: 34px; }
     .team-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 104px; gap: 6px; }
     .slot .px-name { font-size: 1rem; }

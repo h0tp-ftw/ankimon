@@ -31,10 +31,10 @@ _TIER_POOL = {
     "Baby": [172],
     "Ultra": [793],
     "Legendary": [1007, 888],  # 1007 = Gen 9 (disabled below), 888 = Gen 8
-    "Mythical": [1024],        # Gen 9 (disabled)
+    "Mythical": [1024],  # Gen 9 (disabled)
     "Mega": [],
     "Gmax": [],
-    "Starter": [],             # never wild-spawnable
+    "Starter": [],  # never wild-spawnable
 }
 
 # Ids the generation toggle rejects (stand-in for misc.gen9 == False, plus a
@@ -76,6 +76,12 @@ def ankidex_data(monkeypatch):
     ef.get_all_pokemon_in_tier = _fake_get_all_pokemon_in_tier
     monkeypatch.setitem(sys.modules, "Ankimon.functions.encounter_functions", ef)
 
+    # ``from ..functions import x`` prefers the package's attribute, which is the
+    # real module once anything has imported it.
+    functions = sys.modules["Ankimon.functions"]
+    monkeypatch.setattr(functions, "encounter_data", ed, raising=False)
+    monkeypatch.setattr(functions, "encounter_functions", ef, raising=False)
+
     spec = importlib.util.spec_from_file_location(
         "Ankimon.ankidex.ankidex_data", _src / "Ankimon" / "ankidex" / "ankidex_data.py"
     )
@@ -107,8 +113,8 @@ def test_encounterable_applies_unavailable_exclusion(ankidex_data):
 
 def test_encounterable_regional_forms_are_generation_gated(ankidex_data):
     ids = ankidex_data.build_encounterable_ids(_Settings(region="alola"))
-    assert 10100 in ids       # enabled regional form for the active region
-    assert 10101 not in ids   # disabled regional form must not appear
+    assert 10100 in ids  # enabled regional form for the active region
+    assert 10101 not in ids  # disabled regional form must not appear
 
 
 def test_stats_key_removed_from_empty_payload(ankidex_data):

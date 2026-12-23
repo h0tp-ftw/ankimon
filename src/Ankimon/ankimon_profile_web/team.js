@@ -35,6 +35,40 @@
     let bridge = null;
 
     // ---------------- Text and pictures ----------------
+    // Animations not named after our ids; same list as _GIF_NAMES in sprite_functions.py.
+    const GIF_NAMES = { 925: "925-four", 10257: "925", 10255: "982-threesegment" };
+
+    function spriteUrl(stub, mode = state.spriteMode) {
+        if (!stub) return FALLBACK;
+        let base = stub.sprite;
+        if (!base) {
+            const isShiny = !!stub.s;
+            const id = stub.p;
+            if (!id) return FALLBACK;
+            if (mode === 'animated') {
+                return isShiny
+                    ? `../user_files/sprites/front_default_gif/shiny/${GIF_NAMES[id] || id}.gif`
+                    : `../user_files/sprites/front_default_gif/${GIF_NAMES[id] || id}.gif`;
+            }
+            return isShiny
+                ? `../user_files/sprites/front_default/shiny/${id}.png`
+                : `../user_files/sprites/front_default/${id}.png`;
+        }
+        if (mode === 'animated') {
+            return base.replace('/front_default/', '/front_default_gif/')
+                .replace(/([^/]+)\.png$/, (_, name) => `${GIF_NAMES[name] || name}.gif`);
+        }
+        return base;
+    }
+
+    // Attributes for an <img> of spriteUrl(stub): a missing animation shows the
+    // static sprite, and a missing static sprite the placeholder. The static URL
+    // is kept because GIF_NAMES makes it impossible to derive from the animated one.
+    function spriteFallback(stub) {
+        const still = state.spriteMode === 'animated' ? spriteUrl(stub, 'static') : FALLBACK;
+        return `data-still="${esc(still)}" onerror="const still = this.dataset.still; this.dataset.still = '${FALLBACK}'; if (still === '${FALLBACK}') this.onerror = null; this.src = still;"`;
+    }
+
     // Used for text and for quoted HTML attributes, so quotes are escaped too.
     function esc(value) {
         return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({
@@ -49,29 +83,15 @@
     const $ = (id) => document.getElementById(id);
     const sameId = (a, b) => String(a?.id ?? '') === String(b?.id ?? '');
 
-    function spriteUrl(m) {
-        const still = m.sprite || (m.p ? `../user_files/sprites/front_default/${m.s ? 'shiny/' : ''}${m.p}.png` : FALLBACK);
-        return state.spriteMode === 'animated'
-            ? still.replace('/front_default/', '/front_default_gif/').replace('.png', '.gif')
-            : still;
-    }
     // The name is always beside the picture, so the picture needs no text.
-    const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy">`;
+    const sprite = (m) => `<img class="sprite" src="${esc(spriteUrl(m))}" alt="" loading="lazy" ${spriteFallback(m)}>`;
     const itemIcon = (name) => `<img class="item" src="../user_files/sprites/items/${name}.png" alt="">`;
     const nameOf = (m) => `${esc(m.n)}${m.s ? '<span class="shiny" data-tip="Shiny">★</span>' : ''}`;
-    const typeLabel = (type, label) => `<span class="px-type" data-type="${esc(String(type).toLowerCase())}">${esc(label || type)}</span>`;
+    const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
+    const typeLabel = (type, label) => `<span class="px-type${DARK_TYPES.includes(type) ? ' light' : ''}" style="--type: ${typeColor(type)}">${esc(label || type)}</span>`;
     const typeLabels = (m) => (m.types || []).map((type, i) => typeLabel(type, m.ti?.[i])).join('');
     const cpOf = (m) => (m.cp ? num(m.cp) : '—');
     const numbers = (m) => `<span class="numbers"><span>Lv <b>${esc(m.l)}</b></span> <span>CP <b>${cpOf(m)}</b></span></span>`;
-
-    // Animated sprites do not exist for every Pokémon, and neither do all forms.
-    document.addEventListener('error', (event) => {
-        const img = event.target;
-        if (!img.matches?.('.sprite')) return;
-        const still = img.src.replace('/front_default_gif/', '/front_default/').replace('.gif', '.png');
-        if (img.src !== still) img.src = still;
-        else if (!img.src.endsWith('/front_default/0.png')) img.src = FALLBACK;
-    }, true);
 
     // ---------------- Type matchups ----------------
     // Attacking type -> defending type, without the 1x cells. This is the Gen 6+
@@ -81,6 +101,7 @@
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
         'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
+    const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // Their labels need light text.
     const TYPE_FX = {
         Normal: { Rock: .5, Ghost: 0, Steel: .5 },
         Fire: { Fire: .5, Water: .5, Grass: 2, Ice: 2, Bug: 2, Rock: .5, Dragon: .5, Steel: 2 },
@@ -340,9 +361,9 @@
         const foe = currentFoe();
         const team = fighters().map((m) => matchup(m, foe));
         const signs = (all) => all.filter(Boolean).map((sign) => `<span>${sign}</span>`).join('');
-        $('stage').style.setProperty('--type', `var(--type-${foe.toLowerCase()})`);
+        $('stage').style.setProperty('--type', typeColor(foe));
         $('wild').innerHTML = `
-            <img class="sprite" src="../user_files/sprites/front_default/${WILD[foe]}.png" alt="">
+            <img class="sprite" src="${esc(spriteUrl({ p: WILD[foe] }, 'static'))}" alt="" ${spriteFallback({ p: WILD[foe] })}>
             ${typeLabel(foe)}
             <span class="signs">${signs([
                 team.length && !team.some((x) => x.strong) && 'Nobody hits hard',
@@ -804,6 +825,18 @@
         state.spriteMode = data?.sprite_mode || 'static';
         state.roster = null;  // Pokémon may have been caught or released since.
         render();
+    };
+
+    // Animations were painted, so load them where the static sprite stood in. Only the
+    // pictures change: a new list would lose the player's place in the picker.
+    window.refreshTeamSprites = () => {
+        if (state.spriteMode !== 'animated') return;
+        for (const img of document.querySelectorAll('.sprite:not(.wild *)')) {
+            const still = img.getAttribute('src');
+            if (still === FALLBACK || !still.endsWith('.png')) continue;
+            img.dataset.still = still;
+            img.src = spriteUrl({ sprite: still });
+        }
     };
 
     document.addEventListener('DOMContentLoaded', init);

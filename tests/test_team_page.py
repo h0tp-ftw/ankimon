@@ -61,9 +61,8 @@ def test_type_chart_covers_every_type_and_has_a_label_color():
         types
     )
     css = (ROOT / "src/Ankimon/web/pixel-ui.css").read_text(encoding="utf-8")
-    assert {t.lower() for t in types} == set(
-        re.findall(r'\[data-type="(\w+)"\] \{ --type', css)
-    )
+    colors = set(re.findall(r"--type-(\w+): #", css)) - {"ink", "paper"}
+    assert {t.lower() for t in types} == colors
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js runs the page's code")

@@ -10,15 +10,32 @@ WEB = ROOT / "src" / "Ankimon"
 CSS = (WEB / "web" / "pixel-ui.css").read_text(encoding="utf-8")
 GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
-# Every page on the pixel UI: its folder and the name its three files share.
-PAGES = [("ankimon_items_web", "settings"), ("ankimon_profile_web", "team")]
-
-
-def _page(folder, name):
-    return [
-        (WEB / folder / f"{name}.{kind}").read_text(encoding="utf-8")
-        for kind in ("html", "js", "css")
-    ]
+MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
+SHELL_CSS = (WEB / "ankimon_items_web" / "pixel-shell.css").read_text(encoding="utf-8")
+# Page, script and layout of every screen on the pixel UI. Add a screen here when
+# it moves to it.
+SCREENS = {
+    name: [(WEB / folder / file).read_text(encoding="utf-8") for file in files]
+    for name, folder, *files in (
+        (
+            "settings",
+            "ankimon_items_web",
+            "settings.html",
+            "settings.js",
+            "settings.css",
+        ),
+        ("items", "ankimon_items_web", "shop.html", "shop.js", "items.css"),
+        ("ankidex", "ankidex", "ankidex.html", "ankidex.js", "ankidex.css"),
+        (
+            "backup_manager",
+            "ankimon_manager_web/backup_manager",
+            "backup_manager.html",
+            "backup_manager.js",
+            "backup_manager.css",
+        ),
+        ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+    )
+}
 
 
 def _classes(text):
@@ -30,26 +47,58 @@ def test_every_part_is_documented_and_shown():
     assert parts, "pixel-ui.css defines no parts"
     assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
     assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
-    for folder, name in PAGES:
-        used = set().union(*map(_classes, _page(folder, name)))
-        assert used <= parts, f"{name} uses a part that pixel-ui.css does not define"
+    for name, files in SCREENS.items():
+        unknown = set().union(*map(_classes, files)) - parts
+        assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
 
-@pytest.mark.parametrize("folder, name", PAGES)
-def test_pages_use_the_shared_stylesheet(folder, name):
-    page, _script, layout = _page(folder, name)
+@pytest.mark.parametrize("name", SCREENS)
+def test_screens_use_the_shared_stylesheet(name):
+    page, _script, layout = SCREENS[name]
     assert page.index("../web/pixel-ui.css") < page.index(f'href="{name}.css')
     assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
     assert "@font-face" not in layout and "--cursor:" not in layout
+    assert "fonts.googleapis" not in page
 
 
-@pytest.mark.parametrize("folder, name", [(None, "pixel-ui"), *PAGES])
-def test_corners_are_stepped_and_nothing_loads_from_the_internet(folder, name):
-    text = _page(folder, name)[2] if folder else CSS
-    radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
-    assert not radii, f"{name}.css rounds a corner: {radii}"
-    remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
-    assert not remote, f"{name}.css loads {remote}"
+@pytest.mark.parametrize("name", ["settings", "items"])
+def test_shared_layout_loads_between_the_parts_and_the_page(name):
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', SCREENS[name][0])
+    pixel = sheets.index("../web/pixel-ui.css")
+    assert sheets[pixel + 1 : pixel + 3] == ["pixel-shell.css", f"{name}.css"]
+
+
+def test_corners_are_stepped_and_nothing_loads_from_the_internet():
+    layouts = {f"{name}.css": files[2] for name, files in SCREENS.items()}
+    layouts |= {"nav-switcher.css": MENU_CSS, "pixel-shell.css": SHELL_CSS}
+    for name, text in {"pixel-ui.css": CSS, **layouts}.items():
+        radii = set(re.findall(r"border-radius:\s*([^;]+);", text)) - {"0"}
+        assert not radii, f"{name} rounds a corner: {radii}"
+        remote = re.findall(r"url\(\s*[\"']?(?:https?:)?//[^)]*", text)
+        assert not remote, f"{name} loads {remote}"
+
+
+def test_menu_and_dialogue_box_share_one_frame():
+    """The menu's frame only adds a gradient, so both keep one outline and color."""
+    outlines = {
+        name: [
+            (
+                re.search(r"fill='(%23\w{6})'", image)[1],
+                re.findall(r" d='([^']+)'", image),
+            )
+            for image in re.findall(rf"^    {name}: url\((.+)\);$", CSS, re.MULTILINE)
+        ]
+        for name in ("--frame", "--menu-frame")
+    }
+    assert len(outlines["--frame"]) == 2, "one frame for dark and one for light"
+    assert outlines["--frame"] == outlines["--menu-frame"]
+    assert ".px-box.px-box, .px-places::after {" in CSS
+
+
+def test_shared_parts_hold_still_for_players_who_reduce_motion():
+    allowed = r"@media \(prefers-reduced-motion: no-preference\) \{.*?^\}"
+    moving = re.sub(allowed, "", CSS, flags=re.DOTALL | re.MULTILINE)
+    assert "animation:" not in moving and "transition:" not in moving
 
 
 def test_agents_guide_points_to_the_design_system():

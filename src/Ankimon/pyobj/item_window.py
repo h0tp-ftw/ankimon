@@ -40,6 +40,7 @@ from ..functions.pokedex_functions import (
 
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
+from ..functions.encounter_data import FOSSILS
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -91,17 +92,7 @@ class ItemWindow(QWidget):
         # Flat amounts only; Check_Heal_Item scales them to the Pokémon's max HP.
         self.hp_heal_items = {name: flat for name, (flat, _) in HEAL_ITEMS.items()}
 
-        self.fossil_pokemon = {
-            "helix-fossil": 138,
-            "dome-fossil": 140,
-            "old-amber": 142,
-            "root-fossil": 345,
-            "claw-fossil": 347,
-            "skull-fossil": 408,
-            "armor-fossil": 410,
-            "cover-fossil": 564,
-            "plume-fossil": 566,
-        }
+        self.fossil_pokemon = dict(FOSSILS)
 
         # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"

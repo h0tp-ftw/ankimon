@@ -37,7 +37,6 @@ from ..functions.drawing_utils import draw_gender_symbols, draw_stat_boosts
 from ..functions.pokedex_functions import (
     get_pokemon_diff_lang_name,
     get_pretty_name_for_name,
-    search_pokedex,
 )
 
 from ..functions.pokemon_functions import find_experience_for_level
@@ -62,7 +61,6 @@ from ..resources import (
     icon_path,
     battlescene_path,
     battle_ui_path,
-    frontdefault,
     badges_list_path,
     pokedex_image_path,
 )
@@ -167,7 +165,7 @@ class TestWindow(QWidget):
             self.main_label.setPixmap(scaled_pixmap)
 
         self.setStyleSheet("background-color: rgb(44,44,44);")
-        self._reset_window_title()
+        self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
         # Pin the width to the battle scenes' own width (the art is 556x371 with
         # the dialog box, 555x258 without) and let the layout own the height.
@@ -1073,29 +1071,10 @@ class TestWindow(QWidget):
         # Create the dialog
         lang_name = self._get_display_name(self.enemy_pokemon)
 
-        self.setWindowTitle(
-            f"{self.translator.translate('catch_or_free', enemy_pokemon_name=lang_name.capitalize())}"
-        )
-
-        # Display the Pokémon image. ``search_pokedex`` returns ``[]`` when the
-        # name has no match (or on any lookup error), so guard the ``int()`` —
-        # falling back to the species id, then to the substitute sprite.
-        species_id = search_pokedex(self.enemy_pokemon.name.lower(), "species_id")
-        if isinstance(species_id, list) or species_id is None:
-            species_id = self.enemy_pokemon.id
-        try:
-            pkmnimage_file = f"{int(species_id)}.png"
-        except (ValueError, TypeError):
-            pkmnimage_file = "substitute.png"
-        pkmnimage_path = frontdefault / pkmnimage_file
-
+        # The same picture as in the battle, so that a Spinda keeps its spots, a
+        # shiny its colours and a form its looks while the player decides.
+        pkmnpixmap = self._load_sprite(self.enemy_pokemon, "front")
         pkmnimage_label = QLabel()
-        pkmnpixmap = QPixmap()
-
-        try:
-            pkmnpixmap.load(str(pkmnimage_path))
-        except:
-            pkmnpixmap.load(str(self.default_path))
 
         pkmnpixmap_bckg = QPixmap()
 
@@ -1158,7 +1137,7 @@ class TestWindow(QWidget):
         # catch_button.setFixedWidth(150)
         qconnect(
             catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         kill_button = QPushButton(self.translator.translate("defeat_button"))
@@ -1170,7 +1149,7 @@ class TestWindow(QWidget):
         # kill_button.setFixedWidth(150)
         qconnect(
             kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
 
         # Set the merged image as the pixmap for the QLabel
@@ -1352,6 +1331,7 @@ class TestWindow(QWidget):
 
     def rate_display_item(self, item):
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1372,6 +1352,7 @@ class TestWindow(QWidget):
             return
 
         Receive_Window = QDialog(mw)
+        Receive_Window.setWindowTitle("Ankimon")
         Receive_Window.setWindowIcon(self.windowIcon())
         layout = QHBoxLayout()
 
@@ -1415,11 +1396,11 @@ class TestWindow(QWidget):
             pass  # nothing was connected yet
         qconnect(
             self.kill_button.clicked,
-            lambda: self._reset_window_title(self._trigger_defeat_pokemon),
+            lambda: self._trigger_defeat_pokemon(),
         )
         qconnect(
             self.catch_button.clicked,
-            lambda: self._reset_window_title(self._trigger_catch_pokemon),
+            lambda: self._trigger_catch_pokemon(),
         )
 
         self.button_widget.show()
@@ -1440,8 +1421,3 @@ class TestWindow(QWidget):
         # — and leaves the offsets frozen for the next time it is reopened.
         self._cancel_shakes()
         self.pkmn_window = False
-
-    def _reset_window_title(self, callback_func=None):
-        self.setWindowTitle("Ankimon Window")
-        if callback_func:
-            callback_func()

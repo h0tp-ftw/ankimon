@@ -151,6 +151,8 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
                 shiny=shiny,
                 gender=gender,
                 pokemon_name=pokemon_name,
+                individual=challenge_pokemon,
+                wait=True,
             )
 
             if os.path.exists(sprite_path):
@@ -1915,6 +1917,8 @@ class PokemonTrade:
                 shiny=getattr(self, "shiny", False),
                 gender=self.gender,
                 pokemon_name=self.name,
+                individual=self,
+                wait=True,
             )
 
             your_pokemon_movie = QMovie(your_pokemon_gif_path)
@@ -2255,6 +2259,14 @@ class PokemonTrade:
                     shiny=other_shiny,
                     gender=other_gender,
                     pokemon_name=other_name,
+                    individual={
+                        "iv": dict(
+                            zip(("hp", "atk", "def", "spa", "spd", "spe"), parts[10:16])
+                        ),
+                        "gender": other_gender,
+                        "nature": self.nature_from_id(int(parts[16])),
+                    },
+                    wait=True,
                 )
 
                 if (
