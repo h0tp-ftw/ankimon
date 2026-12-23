@@ -84,22 +84,22 @@ _bottomHTML_template = """
                 const anki = [...middle.parentElement.querySelectorAll(".stat")]
                     .reduce((sum, cell) => sum + width(cell), 0);
                 const line = middle.closest("#outer") || document.body;
+                const move = (down) => {
+                    // Stay there up to this window width. An add-on's button that only
+                    // the question has would move the line with every card.
+                    if (down) tooLong = innerWidth;
+                    below = down;
+                    place(true);
+                };
                 const fits = innerWidth > tooLong
                     && anki + 416 + Math.max(...pairs) + 16 <= line.clientWidth;
-                if (fits === below) {
-                    below = !fits;
-                    place(true);
-                }
-                // Other add-ons have wider answer buttons, or more of them. If that
-                // pushes a button out, use the second line up to this window width.
+                if (fits === below) move(!fits);
+                // Other add-ons have wider answer buttons, or more of them, which can
+                // push a button out of the window.
                 const pushedOut = [...middle.parentElement.querySelectorAll("button")]
                     .map((b) => b.getBoundingClientRect())
                     .some((r) => r.width && (r.left < -1 || r.right > innerWidth + 1));
-                if (!below && pushedOut) {
-                    tooLong = innerWidth;
-                    below = true;
-                    place(true);
-                }
+                if (!below && pushedOut) move(true);
             }
             addEventListener("resize", moveActions);
             new ResizeObserver(() => requestAnimationFrame(moveActions)).observe(middle);
@@ -111,6 +111,7 @@ _bottomHTML_template = """
                     const shortcut = titles ? titles[binding] : button.title;
                     button.title = hint ? hint + " · " + shortcut : shortcut;
                 }
+                tooLong = 0;  // Shorter keys may fit again.
                 moveActions();
             };
             window.ankimonSetKeys(%(keys)s);

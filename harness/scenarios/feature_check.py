@@ -683,6 +683,12 @@ def _check_item_box_and_other_addons(d, app, open_picker):
         middle = mw.mapToGlobal(mw.rect().center()) - dialog.geometry().center()
         assert middle.manhattanLength() <= 2, middle
         assert dialog.shade.geometry() == mw.rect()
+    where = mw.pos()
+    mw.move(0, 0)
+    mw.resize(300, 200)
+    app.processEvents()
+    assert dialog.screen().availableGeometry().contains(dialog.geometry())
+    mw.move(where)
     mw.resize(size)
     assert dialog.silentlyClose
     dialog.reject()

@@ -277,9 +277,16 @@ class _Shade(QWidget):
     def eventFilter(self, watched, event):
         if event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
             self.setGeometry(watched.rect())
-            # The box has no title bar to drag it back with.
-            center = watched.mapToGlobal(watched.rect().center())
-            self.box.move(center - self.box.rect().center())
+            # The box has no title bar to drag it back with, so keep all of it on the
+            # screen, even if Anki's window is smaller.
+            place = self.box.rect()
+            place.moveCenter(watched.mapToGlobal(watched.rect().center()))
+            screen = self.box.screen().availableGeometry()
+            place.moveRight(min(place.right(), screen.right()))
+            place.moveBottom(min(place.bottom(), screen.bottom()))
+            place.moveLeft(max(place.left(), screen.left()))
+            place.moveTop(max(place.top(), screen.top()))
+            self.box.move(place.topLeft())
         elif event.type() == QEvent.Type.WindowActivate and self.box.isVisible():
             # A click on Anki's title bar doesn't reach this widget. The keys must
             # not go to the card while the box is open.

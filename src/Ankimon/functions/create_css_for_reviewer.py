@@ -41,8 +41,9 @@ _STYLED = f"""
 #ankimon-hud {{ {css_variables(False, _COLORS)} }}
 #ankimon-hud.night_mode {{ {css_variables(True, _COLORS)} }}
 
-/* The text stands on the card itself. Its edge has the card's color (--card, from
-   ankimon_hud_portal.js), so it only shows on a picture or over the card's text. */
+/* The text stands on the card itself. Behind it and around it is the card's color
+   (--card, from ankimon_hud_portal.js), so that only shows on a picture or over the
+   card's own text. */
 #ankimon-hud {{
     position: fixed;
     inset: 0;
@@ -64,6 +65,12 @@ _STYLED = f"""
     direction: ltr;
     --fill: initial;
     --bar: initial;
+    --card: initial;
+}}
+
+#ankimon-hud :is(.name-line > *, .value, .change, .status, .boost, .label) {{
+    background: var(--card);
+    box-shadow: 0 0 0 3px var(--card);
 }}
 
 /* Bars. --level is how much is left. They are bright in both themes. */
@@ -73,6 +80,7 @@ _STYLED = f"""
     position: relative;
     height: var(--bar, 6px);
     clip-path: {NOTCH};
+    background: var(--card);
 }}
 #ankimon-hud .bar::before {{ content: ""; position: absolute; inset: 0; opacity: 0.25; background: var(--fill); }}
 #ankimon-hud .bar div {{ position: relative; width: var(--level); height: 100%; background: var(--fill); }}

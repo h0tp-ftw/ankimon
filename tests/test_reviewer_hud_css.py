@@ -120,8 +120,9 @@ def test_both_themes_give_every_color_the_hud_uses():
     assert light != dark
     styled = Path(SRC / "functions" / "create_gui_functions.py").read_text("utf-8")
     used = set(re.findall(r"var\(--([\w-]+)", STYLED + styled))
-    # These come with a part: from its own rule or from its markup.
-    assert used - light.keys() == {"step", "fill", "level", "bar"}
+    # These come with a part: from its own rule or from its markup. The page's
+    # script sets the card's color.
+    assert used - light.keys() == {"step", "fill", "level", "bar", "card", "edge"}
 
 
 def test_the_stylesheet_adds_no_color_and_no_round_corner_of_its_own():

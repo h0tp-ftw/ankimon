@@ -18,6 +18,7 @@ import uuid
 # Configures Chromium and imports WebEngine before creating QApplication.
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_env import start_real_session
+from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineCore import QWebEnginePage, qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 
@@ -178,9 +179,12 @@ MEASURE = """
         colors: {
             label: style('#xp_text')?.color, value: style('#hp-display')?.color,
             xp: style('#xp-bar > div')?.backgroundColor,
-            // No text has a box. It stands on the card.
-            boxes: all('.stats, .info, .name-line, .value, .status, .boost, .xp, .label')
-                .filter(el => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)').length,
+            // No text has a box. What is behind it has the card's own color.
+            boxes: all('.stats, .info, .name-line, .name-line > *, .value, .status, .boost, .xp, .label')
+                .map(el => getComputedStyle(el).backgroundColor)
+                .filter(color => color !== 'rgba(0, 0, 0, 0)'
+                    && color !== root.querySelector('#ankimon-hud').style.getPropertyValue('--card'))
+                .length,
         },
         words: Object.fromEntries(all('.name-line').map(el => [el.id, el.textContent])),
         // A click on the HUD belongs to the card.
@@ -494,6 +498,8 @@ def _check_card_colors(hud):
     body = "document.body.style.background = %r; window.__ankimonHud.hpChanges([], [])"
     before = _run_javascript(hud.page, "document.body.style.background")
     hud.draw(show_mainpkmn_in_reviewer=1)
+    themed = _run_javascript(hud.page, look)
+    assert themed[1].startswith("rgba(44" if themed[0] else "rgba(255"), themed
     for color, dark in (
         ("rgb(255, 255, 255)", False),
         ("rgb(20, 20, 20)", True),
@@ -504,6 +510,11 @@ def _check_card_colors(hud):
         assert _run_javascript(hud.page, look) == [dark, color], color
         hud.draw()  # The next battle repaint keeps it.
         assert _run_javascript(hud.page, look) == [dark, color], color
+    # A gradient or a picture has no color, so the theme decides, not the last card.
+    for card in ("linear-gradient(red, blue)", "transparent"):
+        _run_javascript(hud.page, body % "rgb(20, 20, 20)")
+        _run_javascript(hud.page, body % card)
+        assert _run_javascript(hud.page, look) == themed, card
     # Another card's class changes the color without a repaint.
     _run_javascript(
         hud.page,
@@ -590,6 +601,25 @@ def _check_other_addons(page, view, visible_actions, live):
         settled(width, 2)
         _run_javascript(page, "document.getElementById('middle').innerText = 'Show'")
         settled(width, 2)
+    # A button that only the question has (Speed Focus Mode): the line stays the same.
+    settled(1200, 1)
+    more_time = """(() => {
+        const cell = document.querySelector('.stat'), wide = document.createElement('button');
+        wide.id = 'more-time'; wide.style.width = '260px'; wide.textContent = 'More time!';
+        cell.append(wide);
+    })()"""
+    _run_javascript(page, more_time)
+    settled(1130, 2)
+    for shown in (False, True, False, True):
+        _run_javascript(
+            page,
+            "document.getElementById('more-time').hidden = %s;"
+            "document.getElementById('middle').textContent = '%s'"
+            % (str(not shown).lower(), "Show Answer" if shown else "Good"),
+        )
+        QTest.qWait(60)
+        assert _run_javascript(page, rows) == 2, shown
+    _run_javascript(page, "document.getElementById('more-time').remove()")
     # Buttons that stretch over the free space are not too wide.
     settled(1400, 1)
     _run_javascript(page, grades % ("width:20%", 4))

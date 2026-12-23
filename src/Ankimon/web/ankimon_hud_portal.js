@@ -78,15 +78,18 @@
     const cardColor = () => [document.body, document.documentElement]
       .map((el) => getComputedStyle(el).backgroundColor)
       .find((color) => /^rgb\(\d+, \d+, \d+\)$/.test(color));
+    let themeIsDark = false;
     // A note type or an add-on can have dark cards in light mode, or the reverse.
     const matchCard = () => {
       const hud = hudRoot.firstElementChild;
+      if (!hud) return;
       const color = cardColor();
-      if (!hud || !color) return;
-      const [r, g, b] = color.match(/\d+/g).map(Number);
+      const [r, g, b] = (color || "").match(/\d+/g)?.map(Number) || [];
       // The same formula as Qt's qGray, which the battle messages use.
-      hud.classList.toggle("night_mode", (r * 11 + g * 16 + b * 5) / 32 < 128);
-      hud.style.setProperty("--card", color);
+      const dark = color ? (r * 11 + g * 16 + b * 5) / 32 < 128 : themeIsDark;
+      hud.classList.toggle("night_mode", dark);
+      hud.style.setProperty("--card",
+        color || (dark ? "rgba(44, 44, 44, 0.75)" : "rgba(255, 255, 255, 0.75)"));
     };
     let watching = false;
 
@@ -121,6 +124,7 @@
         try {
           hudStyle.textContent = css || "";
           hudRoot.innerHTML = html || "";
+          themeIsDark = Boolean(hudRoot.firstElementChild?.matches(".night_mode"));
           matchCard();
           showChanges();
           if (!watching && document.body) {
