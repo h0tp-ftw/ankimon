@@ -105,16 +105,6 @@ def format_pokemon_name(raw):
     return format_lore_name(_species_name(s))
 
 
-def _format_with_level(s):
-    """Reformat a "name (Level N)" string, leaving the level suffix intact."""
-    if not s:
-        return s
-    m = re.match(r"^(.*?)(\s*\(Level\s*\d+\))\s*$", str(s), re.IGNORECASE)
-    if m:
-        return format_pokemon_name(m.group(1).strip()) + " " + m.group(2).strip()
-    return format_pokemon_name(s)
-
-
 # ------------------------------------------------------------------
 # Trainer-sprite descriptions for the sprite-picker modal. ~1400 sprites are
 # named like "acetrainerf-gen6xy"; this turns each into a pretty label
@@ -327,10 +317,9 @@ class ProfileData:
             except Exception:
                 return default
 
-        # Only fields profile.js actually renders are shipped. (trainer_id and a
-        # numeric badge count were computed here but never read by the renderer —
-        # it shows badge_grid instead — so they were dropped to keep the payload
-        # honest; re-add them here if/when the Profile rail surfaces them.)
+        # Only what profile.js shows. The favorite and the highest-level Pokémon
+        # come from the collection alone: before the first catch, trainer_card
+        # holds a placeholder that must not reach the page.
         data = {
             "name": getattr(tc, "trainer_name", "") or "Trainer",
             "sprite_url": (
@@ -341,12 +330,6 @@ class ProfileData:
             "total_xp": _safe(lambda: int(tc.total_xp), 0),
             "xp_for_next_level": _safe(lambda: int(tc.xp_for_next_level()), 0),
             "cash": _safe(lambda: int(tc.cash), 0),
-            "favorite_pokemon": _local_species_name(
-                getattr(tc, "favorite_pokemon", "") or "None", None
-            ),
-            "highest_level_pokemon": _format_with_level(
-                _safe(lambda: tc.get_highest_level_pokemon(), "None") or "None"
-            ),
             "favorite": self._favorite_stub(),
             "highest": self._highest_stub(),
             "friendship": self._friendship_stub(),
@@ -489,16 +472,8 @@ class ProfileData:
         stub["fr"] = fr_val
         return stub
 
-    def _badge_grid(self):
-        """All badges as {id, name, unlocked} for the Profile badge case.
-
-        Badge definitions never change at runtime, so the badges.json read is
-        cached on the instance — the live refresh re-runs this per gameplay
-        event, and re-reading the file each time would be wasteful. Only the
-        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
-        are left out until they are unlocked, so nothing gives them away."""
-        from ..functions.badges_functions import SECRET_BADGES
-
+    def _badge_definitions(self):
+        """badges.json as ``{id: name}``, read once."""
         definitions = getattr(self, "_badge_defs_cache", None)
         if definitions is None:
             try:
@@ -509,7 +484,22 @@ class ProfileData:
                 print(f"[Ankimon] profile: failed to load badges.json: {e}")
                 definitions = {}
             self._badge_defs_cache = definitions
+        return definitions
 
+    def badge_name(self, badge_id):
+        return self._badge_definitions().get(str(badge_id), "")
+
+    def _badge_grid(self):
+        """All badges as {id, name, unlocked} for the Profile badge case.
+
+        Badge definitions never change at runtime, so the badges.json read is
+        cached on the instance — the live refresh re-runs this per gameplay
+        event, and re-reading the file each time would be wasteful. Only the
+        unlocked set (cheap, from trainer_card) is recomputed. Secret badges
+        are left out until they are unlocked, so nothing gives them away."""
+        from ..functions.badges_functions import SECRET_BADGES
+
+        definitions = self._badge_definitions()
         unlocked = set()
         try:
             for b in getattr(self.trainer_card, "badges", []) or []:
@@ -719,12 +709,20 @@ class ProfileData:
 
         try:
             xp_share = self.settings_obj.get("trainer.xp_share") or None
+            xp_share_mode = self.settings_obj.get("trainer.xp_share_mode", "classic")
             cycle_count = self.settings_obj.get("controls.team_cycle_count", 3)
+            cycle_key = self.settings_obj.get("controls.team_cycle_key", "9")
             sprite_mode = self._team_sprite_mode()
         except Exception:
             xp_share = None
+            xp_share_mode = "classic"
             cycle_count = 3
+            cycle_key = "9"
             sprite_mode = "static"
+
+        holder = self._resolve_stub(xp_share, members) if xp_share else None
+        if xp_share and holder is None and self._is_gone(xp_share):
+            xp_share = None
 
         # companion/companion_info expose the current main Pokémon as a ready
         # read-seam for the deferred Active Companion picker (team.js does not
@@ -738,12 +736,24 @@ class ProfileData:
             "max_size": MAX_TEAM_SIZE,
             "team": members,
             "xp_share": str(xp_share) if xp_share else None,
-            "xp_share_info": self._resolve_stub(xp_share, members) if xp_share else None,
+            "xp_share_info": holder,
+            # In "oras" mode the whole team gets XP and the holder is ignored.
+            "xp_share_mode": xp_share_mode,
             "companion": str(companion_id) if companion_id else None,
             "companion_info": self._resolve_stub(companion_id, members) if companion_id else None,
             "sprite_mode": sprite_mode,
             "team_cycle_count": cycle_count,
+            "team_cycle_key": cycle_key,
         }
+
+    @staticmethod
+    def _is_gone(individual_id):
+        """Whether a Pokémon was released or traded away. A save that can't be
+        read right now says nothing about it, so that is False."""
+        try:
+            return services.db.get_pokemon(str(individual_id)) is None
+        except Exception:
+            return False
 
     def _resolve_stub(self, individual_id, members=None):
         """Render stub for one Pokémon by individual_id — reuses a team member

@@ -35,6 +35,7 @@
         .pop-up { width: min(100%, 440px); }
         .pop-up > div { padding: 4px 12px 8px; }
         .pop-up .line { margin-top: 16px; justify-content: flex-end; }
+        .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     </style>
 </head>
 <body class="pixel-ui">
@@ -84,6 +85,19 @@
     </section>
 
     <section>
+        <h2>Tables</h2>
+        <p>For pages that show results. Read-only values are white, because blue text can be changed or pressed. A shiny Pokémon's name is in foil.</p>
+        <table class="px-table">
+            <thead><tr><th scope="col">Result</th><th scope="col">Your Pokémon</th><th scope="col">Wild Pokémon</th><th scope="col" class="number">XP</th><th scope="col" class="number">Date</th></tr></thead>
+            <tbody>
+                <tr><td>Defeated</td><td>Charizard</td><td>Eevee</td><td class="number">+412</td><td class="number">22 Dec</td></tr>
+                <tr><td>Caught</td><td><span class="px-shiny"><span class="sr-only">Shiny </span>Pikachu</span></td><td>Dratini</td><td class="number">–</td><td class="number">22 Dec</td></tr>
+                <tr><td>Lost</td><td>Snorlax</td><td>Machamp</td><td class="number">–</td><td class="number">21 Dec</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
         <h2>Dialogue box</h2>
         <div class="px-box px-dialogue" role="status">
             <img src="../../src/Ankimon/addon_files/pokeball.png" alt="">
@@ -111,13 +125,26 @@
 
     <section>
         <h2>Dropdown</h2>
-        <div style="width: 190px">
-            <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
-            <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
-                <button role="option" aria-selected="true">Lowest number</button>
-                <button role="option" aria-selected="false">Name A–Z</button>
-                <button role="option" aria-selected="false">Highest stats</button>
+        <p>For more than four choices. Load <code>pixel-menu.js</code> and a normal <code>select</code> opens this menu too. The arrow keys, typing and Escape work in it.</p>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <div style="width: 190px">
+                <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+                <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                    <button role="option" aria-selected="true">Lowest number</button>
+                    <button role="option" aria-selected="false">Name A–Z</button>
+                    <button role="option" aria-selected="false">Highest stats</button>
+                </div>
             </div>
+            <select class="px-field" aria-label="Type" style="width: 170px"><option>All types</option><option>Characters</option><option>Trainer</option><option>Athletic</option><option>Outdoors</option><option>Mystic</option></select>
+        </div>
+    </section>
+
+    <section>
+        <h2>Panels</h2>
+        <p>A quiet plate behind each block, when a page shows several different things at once.</p>
+        <div class="line" style="align-items: stretch">
+            <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Team</h3><p>Pikachu, Eevee and Charizard</p></div>
+            <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Recent catches</h3><p>Sylveon and Lucario</p></div>
         </div>
     </section>
 
@@ -141,6 +168,15 @@
         <h2>Types and meters</h2>
         <div class="line" id="types"></div>
         <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
+    </section>
+
+    <section>
+        <h2>Tags</h2>
+        <p>A tag names a state, such as who is in battle. Only one state on a screen is filled.</p>
+        <div class="line">
+            <span class="px-tag on">In battle</span>
+            <span class="px-tag">XP Share</span>
+        </div>
     </section>
 
     <section>
@@ -197,8 +233,9 @@
         <div class="px-notch" style="padding: 14px 18px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line)">A custom part with a 2px line</div>
     </section>
 </main>
+<script src="../../src/Ankimon/web/pixel-menu.js"></script>
 <script>
-    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'hp', 'hp-half', 'line-hover'];
+    const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'hp', 'hp-half', 'shiny', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
         `<div><i class="px-notch" style="background: var(--${name}); box-shadow: inset 0 0 0 2px var(--line)"></i><small>--${name}</small></div>`).join('');
     const flip = toggle => {

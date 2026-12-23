@@ -7,6 +7,8 @@ from ..services import services
 
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
+# Earned by exporting the trainer card.
+SHOW_OFF_BADGE = 32
 # Earned by the rare sightings in the Ankidex.
 VISITOR_BADGE = 46
 HO_OH_BADGE = 48
@@ -102,8 +104,10 @@ def receive_badge(badge_num, achievements):
     return achievements
 
 
-def earn_secret_badge(badge_num) -> bool:
-    """Award an easter egg's badge. True only when it is new."""
+def earn_badge(badge_num) -> bool:
+    """Award a badge for something done on a screen. True only when it is new."""
+    from ..events import events
+
     achievements = services.achievements
     if services.db is None or achievements is None:
         return False
@@ -112,8 +116,6 @@ def earn_secret_badge(badge_num) -> bool:
     receive_badge(badge_num, achievements)
     earned = bool(check_for_badge(achievements, badge_num))
     if earned:
-        from ..events import events
-
         events.emit("badge", badge=badge_num)
     return earned
 

@@ -4,21 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ankimon Profile</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <style>
-        html { background: var(--bg-dark, #0d1117); }
-        .skeleton { background: var(--bg-card, #161b22); border: 1px solid var(--border-main, #30363d); border-radius: 12px; animation: sk 1.5s ease-in-out infinite; }
-        @keyframes sk { 0%,100% { opacity: .35 } 50% { opacity: .6 } }
-    </style>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.7">
-    <link rel="stylesheet" href="profile.css?v=20261222.3">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.6">
+    <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.10">
+    <link rel="stylesheet" href="profile.css?v=20261223.2">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.6">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body class="dark-mode">
+<body class="pixel-ui">
+    <!-- profile.js fills in everything marked data-part, data-stat or data-mon.
+         The arrow keys stop at data-stop, and Tab enters a data-group once.
+         Everything shares one page when it fits. If not, <body> is "tabbed":
+         the tabs appear and only the section in the page's data-tab shows. -->
     <div class="app-container">
         <aside class="sidebar">
             <div class="sidebar-header">
@@ -29,89 +26,112 @@
                     </button>
                 </div>
             </div>
-            <div class="sidebar-body">
-                <div class="profile-rail">
-                    <div class="rail-avatar" id="avatar-btn" title="Change trainer sprite">
-                        <div class="skeleton" style="width:180px;height:180px;border-radius:16px;margin:0 auto;"></div>
-                    </div>
-                    <div class="rail-meta" id="rail-meta">
-                        <div class="skeleton" style="height:24px;width:130px;"></div>
-                        <div class="skeleton" style="height:80px;width:100%;"></div>
-                    </div>
-                    <div class="rail-xp" id="rail-xp"></div>
+            <section id="trainer" aria-label="Trainer">
+                <button class="portrait px-tile" data-part="portrait" data-stop aria-label="Change trainer sprite"></button>
+                <div class="identity">
+                    <div data-part="name"></div>
+                    <p data-part="league"></p>
                 </div>
+                <div class="progress">
+                    <p><b data-part="level"></b> <span data-part="xp"></span></p>
+                    <div class="px-meter px-notch" data-part="xp-bar" role="progressbar" aria-label="Progress to the next level"></div>
+                </div>
+                <div class="trainer-actions">
+                    <button class="px-button" data-action="rename" data-stop>Rename</button>
+                    <button class="px-button" data-action="sprite" data-stop>Sprite</button>
+                </div>
+                <div class="friends" role="list" aria-label="Your Pokémon">
+                    <div data-mon="favorite"></div>
+                    <div data-mon="highest"></div>
+                    <div data-mon="friendship"></div>
+                </div>
+            </section>
+            <div class="export">
+                <button class="px-button" id="export-card" data-stop>Export card</button>
             </div>
         </aside>
 
         <main class="main-content">
-            <!-- "PROFILE" is already named by the nav label, so instead of a
-                 redundant title the bar carries a friendly greeting that frames
-                 the stats below. The greeting text is set by profile.js. -->
-            <header class="top-bar">
-                <h2 id="pf-greeting">Welcome back</h2>
-                <span style="font-size:.8rem;color:var(--text-muted);">Here's your journey so far.</span>
-            </header>
+            <nav class="tabs" aria-label="Profile sections" data-group>
+                <button class="px-tab medium" data-tab="overview" data-stop>Overview</button>
+                <button class="px-tab narrow" data-tab="stats" data-stop>Stats</button>
+                <button class="px-tab narrow" data-tab="team" data-stop>Team</button>
+                <button class="px-tab narrow" data-tab="recent" data-stop>Catches</button>
+                <button class="px-tab" data-tab="badges" data-stop>Badges</button>
+            </nav>
             <div class="content-scroll">
-                <div class="profile-page">
-                    <div class="stat-tiles" id="stat-tiles">
-                        <div class="skeleton" style="height:74px;"></div>
-                        <div class="skeleton" style="height:74px;"></div>
-                        <div class="skeleton" style="height:74px;"></div>
-                        <div class="skeleton" style="height:74px;"></div>
-                        <div class="skeleton" style="height:74px;"></div>
+                <div class="page" data-tab="stats">
+                    <h2 data-part="greeting">Profile</h2>
+                    <section id="stats-section" class="px-panel" aria-label="Stats">
+                        <dl class="stats">
+                            <div><dt>Cash</dt><dd data-stat="cash"></dd></div>
+                            <div><dt>Total XP</dt><dd data-stat="total"></dd></div>
+                            <div><dt>Caught</dt><dd data-stat="caught"></dd></div>
+                            <div><dt>Pokédex</dt><dd data-stat="dex"></dd></div>
+                            <div><dt>Shinies</dt><dd data-stat="shinies"></dd></div>
+                            <div><dt>Shiny rate</dt><dd data-stat="rate"></dd></div>
+                        </dl>
+                    </section>
+                    <div class="pokemon">
+                        <section id="team-section" class="px-panel" aria-labelledby="team-title">
+                            <div class="heading">
+                                <h3 id="team-title">Team</h3>
+                                <span data-part="team-count"></span>
+                                <button class="px-button" id="manage-team" data-action="team" data-stop>Manage</button>
+                            </div>
+                            <div class="mons" data-part="team" data-group></div>
+                        </section>
+                        <section id="recent-section" class="px-panel" aria-labelledby="recent-title">
+                            <div class="heading"><h3 id="recent-title">Recent catches</h3></div>
+                            <div class="mons" data-part="recent" role="list" data-group></div>
+                        </section>
                     </div>
-
-                    <section class="panel panel-fill">
-                        <div class="panel-title">
-                            Team
-                            <button class="manage-link" id="manage-team" type="button">Manage →</button>
+                    <section id="badges-section" class="px-panel" aria-labelledby="badges-title">
+                        <div class="heading">
+                            <h3 id="badges-title">Badges</h3>
+                            <span id="badge-summary" data-part="badge-count"></span>
                         </div>
-                        <div class="team-showcase" id="team-showcase"></div>
+                        <div class="badges" data-part="earned" role="list" aria-label="Earned" data-group></div>
+                        <div class="heading" id="unearned-heading"><h3 class="px-heading" id="unearned-title">Not earned yet</h3></div>
+                        <div class="badges" data-part="unearned" role="list" aria-labelledby="unearned-title" data-group></div>
                     </section>
+                </div>
+            </div>
 
-                    <section class="panel panel-fill" id="recent-section">
-                        <div class="panel-title">Recently Caught</div>
-                        <div class="team-showcase" id="recent-grid"></div>
-                    </section>
-
-                    <section class="panel" id="badges-section">
-                        <div class="panel-title">Badges <span class="count" id="badge-summary"></span></div>
-                        <div class="badge-grid" id="badge-grid"></div>
-                    </section>
+            <div id="profile-help" class="px-box px-dialogue" role="status" aria-atomic="true">
+                <img alt="" hidden>
+                <div>
+                    <p id="help-text"></p>
+                    <p id="help-detail"></p>
                 </div>
             </div>
         </main>
     </div>
 
-    <!-- Sprite picker (opened by clicking the avatar) -->
-    <div id="sprite-modal" class="modal-overlay hidden">
-        <div class="modal">
-            <div class="modal-head">
-                <h3>Choose Trainer Sprite</h3>
-                <button class="icon-btn" id="sprite-close" title="Close">×</button>
+    <div id="sprite-modal" class="scrim hidden">
+        <div class="chooser px-box" role="dialog" aria-modal="true" aria-labelledby="sprite-title">
+            <div class="chooser-head">
+                <h2 id="sprite-title">Choose your sprite</h2>
+                <span id="sprite-count" role="status"></span>
+                <button class="px-button" id="sprite-cancel">Cancel</button>
             </div>
-            <div class="sprite-toolbar" id="sprite-toolbar">
-                <input type="text" id="sprite-search" class="modal-search" placeholder="Search sprites...">
-                <div class="filter-select" id="fs-cat"></div>
-                <div class="filter-select" id="fs-gen"></div>
-                <div class="filter-select" id="fs-sex"></div>
-                <span class="sprite-count" id="sprite-count"></span>
+            <div class="sprite-filters">
+                <input id="sprite-search" class="px-field" type="text" placeholder="Search sprites" aria-label="Search sprites" autocomplete="off" spellcheck="false">
+                <select id="sprite-type" class="px-field" aria-label="Type"><option value="all">All types</option></select>
+                <select id="sprite-gen" class="px-field" aria-label="Generation"><option value="all">All gens</option></select>
+                <select id="sprite-sex" class="px-field" aria-label="Sex"><option value="all">Any sex</option></select>
             </div>
-            <div class="sprite-modal-body">
-                <div class="sprite-grid" id="sprite-grid"></div>
-                <div class="empty-state hidden" id="sprite-empty">
-                    <div class="empty-icon"></div>
-                    <h2>No sprites found</h2>
-                    <p>Try adjusting your search or filters.</p>
-                    <button class="btn btn-primary" id="sprite-clear-filters" type="button">Clear filters</button>
-                </div>
+            <div id="sprite-grid"></div>
+            <div id="sprite-empty" class="hidden">
+                <p>No sprites match your search.</p>
+                <button id="sprite-clear" class="px-button">Clear search and filters</button>
             </div>
         </div>
     </div>
 
-    <div id="toast" class="toast"></div>
-
+    <script src="../web/pixel-menu.js?v=20261223"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261223.7"></script>
-    <script src="profile.js?v=20260632"></script>
+    <script src="trainer-card.js?v=20261222"></script>
+    <script src="profile.js?v=20261223"></script>
 </body>
 </html>

@@ -64,6 +64,6 @@ Open **Ankimon → Settings… → Shortcuts**. [**Shortcut Labels**](screenshot
 
 To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. The label setting applies to your new keys too.
 
-If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Team Rotation** to include at least two team members.
+If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Rotation** to include at least two team members.
 
 See the [settings reference](../src/Ankimon/config.md#keyboard-shortcuts) for the configuration keys and [automatic battle rules](../src/Ankimon/config.md#battles).
