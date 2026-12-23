@@ -177,9 +177,10 @@ in all of them. Code jokes stay in Developer, Stable shows only its own, and a p
 first Stable install always opens with [the Darumaka that won't tip
 over](screenshots/update-manager/tumbler.png). The save keeps count in the
 `update_animations` table, which lists every animation, where it may play, how often it
-has played and when. It stays on that computer. Two of them: [Electrode on a
-fuse](screenshots/update-manager/electrode.png) and [settling a merge
-conflict](screenshots/update-manager/merge-conflict.png).
+has played and when. It stays on that computer. Three of them: [Electrode on a
+fuse](screenshots/update-manager/electrode.png), [settling a merge
+conflict](screenshots/update-manager/merge-conflict.png) and [new sprites in the
+wash](screenshots/update-manager/laundry.png).
 
 The place stays at the end. After the big moment the light and the movement go down
 together, and what is left is a calm, still picture behind the page, like [the barn
@@ -226,6 +227,10 @@ of commands on its tile, and an empty slot opens the picker.
 - Everything in a tile sits on its middle line, and each label under the tiles is
   centered over its control. Tags say who is in battle, who is in the rotation
   and who gets XP Share. The name of a shiny Pokémon is gold.
+- The title is where the screens with a sidebar have it, so it stays in place when
+  you switch. The tiles run from the title picture to **Save Team**, and from
+  1050px the names start under the tabs. `team.css` repeats the sidebar widths and
+  title heights of `pixel-shell.css`, so change them together.
 - Matchups is an arena in the color of the type you choose. A Pokémon stands one
   step higher for hitting that type hard and one for resisting it, and it sinks
   into the ground if it is weak to it. The small blocks under each type show the

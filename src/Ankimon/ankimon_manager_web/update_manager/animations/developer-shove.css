@@ -89,16 +89,16 @@ body, .shove { overflow: clip; }  /* The page may leave the window, but nothing 
 .shove-cushion svg { display: block; }
 :is(.dirt, .shove-cushion) path + path { fill: var(--color, var(--type-dark)); }
 :is(.dirt, .shove-cushion) path + path + path { fill: white; opacity: 0.35; }
-.shove-ring .shove-cushion { left: calc(59 * var(--dot)); bottom: calc(57 * var(--dot)); }
+.shove-ring .shove-cushion { left: calc(56 * var(--dot)); bottom: calc(57 * var(--dot)); }
 .shove:not([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion, .shove:not([data-phase="sitting"], [data-phase="seated"]) em, .shove[data-result="failed"] .shove-cushion { display: none; }
 [data-phase="sitting"] em svg { animation: shove-drop 0.5s steps(14) 2.8s backwards; }
 /* The glove doesn't come back. There are three of them on the floor instead. */
 .shove.bare[data-result="done"]:is([data-phase="sitting"], [data-phase="seated"]) .shove-man > :is(div, i) { visibility: hidden; }
 .bare .shove-ring .shove-cushion { left: calc(50 * var(--dot)); bottom: calc(19 * var(--dot)); }
-em svg + svg { margin-top: calc(-2 * var(--dot)); }
-.shove:not(.bare) em svg + svg { display: none; }
-em svg:nth-child(2) { --color: var(--type-fighting); translate: calc(2 * var(--dot)); animation-delay: 2.2s !important; }
-em svg:nth-child(3) { --color: var(--type-poison); translate: calc(-1 * var(--dot)); animation-delay: 1.6s !important; }
+em svg + svg + svg { margin-top: calc(-2 * var(--dot)); }
+.shove:not(.bare) em svg + svg, .bare em svg:first-child { display: none; }
+em svg:nth-child(3) { --color: var(--type-fighting); translate: calc(2 * var(--dot)); animation-delay: 2.2s !important; }
+em svg:nth-child(4) { --color: var(--type-poison); translate: calc(-1 * var(--dot)); animation-delay: 1.6s !important; }
 @keyframes shove-drop { from { translate: 0 -100vh; } }
 :is([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion { animation: shove-cross 1.1s steps(22) calc(1.6s + var(--late)) backwards; }
 :is([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion svg { animation: shove-toss 1.1s steps(4) calc(1.6s + var(--late)) backwards, shove-spin 1.1s step-end calc(1.6s + var(--late)) backwards; }

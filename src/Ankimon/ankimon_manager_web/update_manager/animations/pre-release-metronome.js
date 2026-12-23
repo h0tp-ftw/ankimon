@@ -96,10 +96,13 @@
 		document.querySelector('.pair').append(stage);
 		document.body.append(sky);
 		// It stands under the dialogue box, however high that is.
-		const place = new ResizeObserver(() => {
-			const [box, pair] = [byId('update-dialogue'), stage.parentElement];
-			stage.style.top = `${box.offsetTop + box.offsetHeight - pair.offsetTop}px`;
-		});
+		const put = () => {
+			const [box, pair] = [byId('update-dialogue'), stage?.parentElement];
+			if (pair) stage.style.top = `${box.offsetTop + box.offsetHeight - pair.offsetTop}px`;
+		};
+		put();
+		// One frame later, because its own place can change these sizes.
+		const place = new ResizeObserver(() => requestAnimationFrame(put));
 		[byId('update-dialogue'), stage.parentElement].forEach((part) => place.observe(part));
 		watchers.push(place);
 	}

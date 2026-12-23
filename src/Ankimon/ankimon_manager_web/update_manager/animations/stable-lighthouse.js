@@ -324,12 +324,14 @@
 		const { pose, rise = 1, lean = 0, cap, slip = 0 } = scene.keeper, { middle, floor, top } = page, figure = pen();
 		Object.assign(figure.canvas, { width: 34, height: 31 }); put(figure, 'keeper', 4, 6);
 		if (pose === 'yawn') put(figure, pose, 4, 14);
-		if (pose === 'nap') {  // His eyes are shut, and then the cap slides over them.
-			figure.clearRect(4, 6, 18, 7); put(figure, 'bald', 4, 6); [8, 14].forEach((x) => { box(figure, 's', x, 15, 4, 2); box(figure, 'k', x, 16, 4); });
-			figure.drawImage(picture('keeper'), 0, 0, 18, 7, 4, 6 + slip, 18, 7);
+		// The cap comes off with the ends of its brim.
+		const bare = () => { [[4, 6, 18, 7], [4, 13, 2, 1], [20, 13, 2, 1]].forEach((part) => figure.clearRect(...part)); put(figure, 'bald', 4, 6); };
+		const wear = (x, y) => [[0, 0, 18, 7], [0, 7, 2, 1], [16, 7, 2, 1]].forEach(([left, top, w, h]) => figure.drawImage(picture('keeper'), left, top, w, h, x + left, y + top, w, h));
+		if (pose === 'nap') {  // His eyes are shut, and then the cap slides over them, with his whole head in it.
+			bare(); [8, 14].forEach((x) => { box(figure, 's', x, 15, 4, 2); box(figure, 'k', x, 16, 4); });
+			figure.clearRect(4, 6, 18, 5 + slip); wear(4, 6 + slip);
 		} else if (cap) {
-			figure.clearRect(4, 6, 18, 7); put(figure, 'bald', 4, 6); put(figure, 'reach', 18, 9 - cap);
-			figure.drawImage(picture('keeper'), 0, 0, 18, 7, 5, 6 - cap, 18, 7);
+			bare(); put(figure, 'reach', 18, 9 - cap); wear(5, 6 - cap);
 		} else put(figure, ...{ peer: ['peer', 14, 13], back: ['up', 16, 18], yawn: ['peer', 16, 17], dim: [Math.round(scene.low * 6) % 2 ? 'mid' : 'down', 16, 23] }[pose]
 			|| [['up', 17, 18], ['mid', 17, 23], ['down', 17, 24], ['mid', 16, 24]][Math.floor(scene.angle * 3 + 60) % 4]);
 		back.save(); back.beginPath(); back.rect(middle - 17, top + 6, 36, floor - top - 6); back.clip();

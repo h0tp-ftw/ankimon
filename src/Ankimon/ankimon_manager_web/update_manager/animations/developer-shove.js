@@ -36,6 +36,8 @@
 	const DIRT = svg('dirt', 16, 7, 'M5 0h4v1h3v2h2v2h2v2h-16v-2h2v-2h2v-2h1z', 'M6 1h3v2h2v2h3v1h-12v-1h2v-2h2z', 'M6 1h3v1h-1v1h-2v2h-2v-2h2z');
 	const HIT = svg('shove-hit', 13, 13, 'M6 0h1v3h1v1h1v-1h1v-1h1v1h-1v1h-1v1h1v1h3v1h-3v1h-1v1h1v1h1v1h-1v-1h-1v-1h-1v1h-1v3h-1v-3h-1v-1h-1v1h-1v1h-1v-1h1v-1h1v-1h-1v-1h-3v-1h3v-1h1v-1h-1v-1h-1v-1h1v1h1v1h1v-1h1z');
 	const CUSHION = svg('', 20, 10, 'M0 0h3v1h14v-1h3v3h-1v4h1v3h-3v-1h-14v1h-3v-3h1v-4h-1z', 'M1 1h1v1h16v-1h1v1h-1v6h1v1h-1v-1h-16v1h-1v-1h1v-6h-1z', 'M2 2h16v2h-16z', 'M9 4h2v2h-2z');
+	// On its head one gives way to both sides.
+	const SOFT = svg('', 20, 12, 'M0 2h6v-1h8v1h6v3h-1v4h1v3h-3v-1h-1v-1h-2v-1h-8v1h-3v2h-3v-3h1v-4h-1z', 'M1 3h1v1h1v-1h3v-1h8v1h3v1h1v-1h1v1h-1v6h1v1h-1v-1h-1v-1h-3v-1h-8v1h-3v1h-1v1h-1v-1h1v-6h-1z', 'M2 4h1v-1h3v-1h8v1h3v1h1v2h-1v-1h-3v-1h-8v1h-3v1h-1z', 'M9 4h2v2h-2z');
 	// What the crowd throws: where it comes down, where it comes from, how high, and how late.
 	const CUSHIONS = [[44, 40, 62, 0], [71, -50, 80, 0.1], [78, -20, 48, 0.25], [12, 55, 74, 0.15], [90, -70, 56, 0.3], [30, 30, 88, 0.2], [58, -40, 40, 0.05], [20, 15, 52, 0.35]]
 		.map(([x, from, high, late]) => `<i class="shove-cushion" style="--x: ${x}%; --from: ${from}vw; --high: ${high}vh; --late: ${late}s">${CUSHION}</i>`).join('');
@@ -143,7 +145,7 @@
 	function build() {
 		page.insertAdjacentHTML('afterend', `<div class="shove-hall" aria-hidden="true">${HALL}</div><div class="shove" aria-hidden="true"><div class="shove-copy" inert></div>
 			<div class="shove-ring"><i class="shove-steps"></i><i class="shove-furrows"></i><p><b></b><span></span><output></output></p>
-			<div class="shove-man"><div><canvas width="${FRAME * (POSES.length + 3)}" height="80"></canvas></div><i></i><i></i><em class="shove-cushion">${CUSHION.repeat(3)}</em>${DIRT}${DIRT}</div>${HIT}</div>${CUSHIONS}</div>`);
+			<div class="shove-man"><div><canvas width="${FRAME * (POSES.length + 3)}" height="80"></canvas></div><i></i><i></i><em class="shove-cushion">${SOFT}${CUSHION.repeat(3)}</em>${DIRT}${DIRT}</div>${HIT}</div>${CUSHIONS}</div>`);
 		set = { hall: page.nextElementSibling };
 		set.stage = set.hall.nextElementSibling;
 		['copy', 'ring', 'steps', 'furrows', 'man'].forEach((name) => { set[name] = set.stage.querySelector(`.shove-${name}`); });

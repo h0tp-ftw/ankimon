@@ -95,6 +95,21 @@ def main() -> int:
     assert _wait_until(lambda: text("#team-count") == "3 / 6"), text("#team-count")
     assert [tags(0), tags(1), tags(2)] == [["Rotation"], ["In battle", "Rotation"], []]
 
+    # The tiles start under the title picture and end under Save Team, and the
+    # names start under the tabs.
+    offsets = js(
+        "const box = (part) => document.querySelector(part).getBoundingClientRect();"
+        "return [box('#slot-0').left - box('.app-logo').left,"
+        " box('#slot-1').right - box('#save-btn').right,"
+        " box('#slot-0 .px-name').left - box('.px-tab').left].map(Math.round)"
+    )
+    assert offsets == [0, 0, 0], offsets
+    title = (
+        "(() => { const { left, top, width } = document.getElementById('nav-trigger')"
+        ".getBoundingClientRect(); return [left, top, width].map(Math.round); })()"
+    )
+    team_title = _run_javascript(page, title)
+
     # Switch a slot, fill an empty one and give XP Share to a team member.
     command(0, "Switch")
     pick("Snorlax")
@@ -203,6 +218,17 @@ def main() -> int:
     settings.set("controls.team_cycle_key", "")
     js(f"window.initializeTeam({json.dumps(window.team_bridge.getTeam())})")
     assert "give Next a key" in js(hint), js(hint)
+
+    # The title stays in place when the player goes to another screen.
+    window.load_screen("settings")
+    assert _wait_until(lambda: "settings" in window.ready_screens), (
+        "Settings did not load"
+    )
+    settings_page = window.webview_settings.page()
+    assert _wait_until(lambda: _run_javascript(settings_page, title) == team_title), (
+        team_title,
+        _run_javascript(settings_page, title),
+    )
 
     print(
         "probe_real_team_page: OK (commands, picker, XP Share, rotation, save, leave, reopen, matchups)"

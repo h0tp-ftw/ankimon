@@ -381,7 +381,7 @@
 		}
 		if (age > 8 && age < 16) spray(x, feet, (age - 8) * 0.9, 24);
 		if (age < 8) return true;
-		const [bent, right, deep] = REACH[reach] || [0, 0, 0], off = reach < 7 ? 2 : reach < 13 ? right : 0, tall = look('sit').height, up = Math.round(tall * (1 - (1 - clamp((late - 4) / 14, 0, 1)) ** 2)), slip = clamp(late - 46, 0, 3);
+		const [bent, right, deep] = REACH[reach] || [0, 0, 0], off = reach < 7 ? 2 : reach < 13 ? right : 0, tall = look('sit').height, up = Math.round(tall * (1 - (1 - clamp((late - 4) / 14, 0, 1)) ** 2)), slip = clamp(late - 46, 0, hidden() ? 2 : 3);  // On a rake it would fall.
 		if (up) {
 			if (up === tall) shadow(x, feet);
 			show(late < 20 ? 'sigh' : late < 25 ? 'sit' : late < 31 ? 'sitLeft' : late < 37 ? 'sitRight' : late < 51 ? 'sigh' : late < 60 ? 'sitRight' : 'sigh', x, feet, { under: tall - up });

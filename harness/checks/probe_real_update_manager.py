@@ -664,8 +664,14 @@ def main():
             "sprites": "sprites",
             "developer": "source",
         }
+        # The browser reports it when a size changes while it hands out the last ones,
+        # and hands out the rest a frame later. It is a fault only if it never ends.
         js("""window.problems = [];
-            addEventListener('error', (event) => problems.push(event.message));
+            window.loops = 0;
+            addEventListener('error', (event) => {
+                if (event.message.startsWith('ResizeObserver loop') && ++loops < 10) return;
+                problems.push(event.message);
+            });
             addEventListener('unhandledrejection', (event) => problems.push(String(event.reason)));""")
         whole = """(() => {
             const parts = document.querySelectorAll('.app-container *');
@@ -691,6 +697,7 @@ def main():
                 rest = "experimental" if section == "stable" else "stable"
                 click(f'[data-release-view="{rest}"]')
                 receive(animations={section: name})
+                js("window.loops = 0")
                 click(
                     f'[data-release-view="{section}"]'
                     if section in ("stable", "experimental", "pre-release")
