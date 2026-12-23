@@ -811,6 +811,91 @@ def main():
             == "absolute"
         )
 
+        # What an animation remembers of an earlier visit never spoils the next one. The
+        # tape is drawn again, a failure keeps its amount, and two sections that share
+        # an animation don't mix up what they install.
+        def attributes(selector, name):
+            return js(f"""[...document.querySelectorAll({json.dumps(selector)})]
+                .map((part) => part.getAttribute({json.dumps(name)}))""")
+
+        receive(
+            version="2.5.2-E",
+            animations={
+                "developer": "developer-tape",
+                "sprites": "sprites-booth",
+                "experimental": "experimental-trade",
+                "pre-release": "experimental-trade",
+            },
+        )
+        click('[data-tab="developer"]')
+        wait(
+            "Boolean(document.querySelector('.test-tape path.tape')?.getAttribute('d'))"
+        )
+        tape = attributes(".test-tape path.tape", "d")
+        click('[data-tab="releases"]')
+        click('[data-tab="developer"]')
+        wait("Boolean(document.querySelector('.test-tape'))")
+        assert attributes(".test-tape path.tape", "d") == tape
+
+        click('[data-tab="sprites"]')
+        wait("Boolean(window.updateAnimations['sprites-booth'])")
+        js("window.onUpdateOperation({ kind: 'sprites-install', busy: true })")
+        js("window.onSpriteProgress({ percent: 70 })")
+        click('[data-tab="releases"]')
+        js("window.onSpritesFinished({ success: false, message: 'Stopped.' })")
+        js("window.onUpdateOperation({ kind: 'sprites-install', busy: false })")
+        click('[data-tab="sprites"]')
+        wait("document.querySelectorAll('.fitting-bulb.on').length === 7")
+
+        click('[data-tab="releases"]')
+        click('[data-release-view="experimental"]')
+        click("#release-select .custom-select-trigger")
+        click('#release-select [data-value="2.5.1-E"]')
+        wait("Boolean(document.querySelector('.trade img'))")
+        with patch.object(window.update_bridge, "_start_query", return_value=True):
+            click("#latest-release-btn")
+            click("#modal-confirm")
+        for view in ("pre-release", "experimental"):
+            click(f'[data-release-view="{view}"]')
+            wait(f"document.querySelector('.trade')?.dataset.section === '{view}'")
+        js("window.onUpdateFinished({ success: true, message: 'Update complete' })")
+        updater.resume_sounds_after_update()
+        # An older version was installed, so the newest Pokemon was given away.
+        assert attributes(".trade img", "src")[0].endswith("/233.png")
+
+        # A section keeps its animation until Anki restarts: while something installs
+        # and the player looks at Sprites and comes back, and once it is over.
+        def turns():
+            return db.execute(
+                "SELECT SUM(times_used) FROM update_animations"
+            ).fetchone()[0]
+
+        click('[data-tab="releases"]')
+        click('[data-release-view="experimental"]')
+        window.update_bridge.loadData()
+        kept = {}
+
+        def look_around():
+            for tab in ("sprites", "releases") * 3:
+                click(f'[data-tab="{tab}"]')
+                assert _wait_until(lambda: len(styles_on()) == 1), tab
+                assert styles_on() == kept.setdefault(tab, styles_on()), (tab, kept)
+
+        look_around()
+        before_install = turns()
+        # The download goes on for as long as the player looks around.
+        with patch.object(window.update_bridge, "_start_query", return_value=True):
+            click("#latest-release-btn")
+            click("#modal-confirm")
+            assert shown("#update-progress")
+            look_around()
+        assert _wait_until(lambda: turns() == before_install + 1), "it is one turn"
+        js("window.onUpdateFinished({ success: true, message: 'Update complete' })")
+        updater.resume_sounds_after_update()
+        window.update_bridge.loadData()  # As after every install
+        look_around()
+        assert turns() == before_install + 1
+
         # With a side branch followed, the right arrow starts at Stable.
         session.services.settings.set(key, "experimental")
         click('[data-tab="releases"]')

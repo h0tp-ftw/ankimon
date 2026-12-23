@@ -99,10 +99,10 @@
 		const { element, bulbs } = room;
 		element.dataset.phase = phase;
 		if (phase === 'checking') element.style.setProperty('--shirt', Math.floor((percent || 0) / 10));
-		if (phase !== 'failed') {
-			const lit = phase === 'done' ? 10 : phase === 'installing' ? Math.floor((percent || 0) / 10) : 0;
-			bulbs.forEach((bulb, n) => bulb.classList.toggle('on', n < lit));
-		}
+		// The bar still knows how far a failed update came.
+		const reached = phase === 'done' ? 100 : phase === 'installing' ? percent || 0
+			: phase === 'failed' ? document.querySelector('#update-progress progress').value : 0;
+		bulbs.forEach((bulb, n) => bulb.classList.toggle('on', n < Math.floor(reached / 10)));
 		const picture = (path) => (path ? { look: 'picture', path } : { look: 'hanger' });
 		if (phase === 'checking') ask(room, { look: 'clothes', stay: true });
 		else if (phase === 'installing') {
