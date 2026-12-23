@@ -119,6 +119,8 @@ from ..functions.pokedex_functions import (
     _load_pokedex_cache,
     check_evolution_by_item,
     evolution_gender_allows,
+    evolution_item_matches,
+    evolution_target,
     evolution_time_allows,
     return_id_for_item_name,
 )
@@ -3413,17 +3415,7 @@ class AnkimonItemsWeb(QDialog):
                     evo_list = p_details.get("evos")
                     if evo_list:
                         for target_evo_name in evo_list:
-                            normalized_target = (
-                                target_evo_name.lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                                .replace(".", "")
-                                .replace(":", "")
-                            )
-                            target_data = pokedex_data.get(
-                                normalized_target
-                            ) or pokedex_data.get(target_evo_name.lower())
+                            target_data = evolution_target(pokedex_data, target_evo_name)
 
                             if target_data and target_data.get("evoType") in (
                                 "useItem",
@@ -3444,30 +3436,7 @@ class AnkimonItemsWeb(QDialog):
                                 # applying the item directly. Omitting it hid every one of
                                 # them from this picker, which shop.js filters to e === 1.
                                 #
-                                # Normalize both sides by stripping spaces, hyphens and
-                                # apostrophes so pokedex.json display names (e.g.
-                                # "King's Rock") match items.csv identifiers (e.g.
-                                # "kings-rock"), which drop the apostrophe. This is a
-                                # LOOSER fold than pokedex_functions.normalize_item_identifier:
-                                # it also strips hyphens (so "up-grade" and "upgrade" meet)
-                                # but does no NFKD or U+2019 folding. Deliberately separate —
-                                # it matches pokedex.json evoItem names, not items.csv keys —
-                                # so do not "unify" the two without checking both call sites.
-                                required_item = (
-                                    (target_data.get("evoItem") or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                normalized_item_name = (
-                                    (item_name or "")
-                                    .lower()
-                                    .replace(" ", "")
-                                    .replace("-", "")
-                                    .replace("'", "")
-                                )
-                                if required_item == normalized_item_name:
+                                if evolution_item_matches(target_data, item_name):
                                     # Region ranks targets in check_evolution_by_item.
                                     # It never disqualifies the source Pokémon, even
                                     # for a target tagged Hisui like Kleavor (#1005).

@@ -1,5 +1,7 @@
 from copy import deepcopy
+from datetime import datetime
 import random
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -23,6 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import services
+from ..functions.evolution_requirements import NINCADA, NINJASK, SHEDINJA
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
@@ -33,6 +36,7 @@ from ..functions.pokedex_functions import (
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
+    search_pokedex_by_id,
     maybe_grant_shiny_charm
 )
 from ..functions.pokemon_functions import (
@@ -675,6 +679,46 @@ class EvoWindow(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
 
+    def _leave_shedinja(self, db, ninjask, attacks):
+        """Add the Shedinja that appears when a Nincada evolves, as in the games.
+
+        ``attacks`` are the moves Nincada knew, without those Ninjask gained.
+
+        It shares Nincada's level, IVs, EVs, nature, moves and shininess, but is
+        a Pokémon of its own: no nickname, held item, friendship or record. The
+        games also ask for a free place in the party and a spare Poké Ball. Here
+        it goes to the PC, so neither is needed.
+        """
+        shedinja = deepcopy(ninjask)
+        name = search_pokedex_by_id(SHEDINJA)
+        base_stats = search_pokedex(name, "baseStats")
+        shedinja.update(
+            individual_id=str(uuid.uuid4()),
+            id=SHEDINJA,
+            name=name.capitalize(),
+            nickname="",
+            gender="N",
+            type=search_pokedex(name, "types"),
+            ability=search_pokedex(name, "abilities")["0"],
+            base_stats=base_stats,
+            stats=base_stats,
+            attacks=list(attacks),
+            current_hp=1,
+            growth_rate=get_growth_rate(SHEDINJA),
+            base_experience=get_base_experience(SHEDINJA),
+            friendship=0,
+            pokemon_defeated=0,
+            held_item=None,
+            everstone=False,
+            is_favorite=False,
+            captured_date=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        shedinja["cp"] = calculate_cp_from_dict(shedinja)
+        if db.save_pokemon(shedinja):
+            self.logger.log_and_showinfo(
+                "info", "A Shedinja appeared too! You can find it in your PC."
+            )
+
     def evolve_pokemon(
         self,
         individual_id,
@@ -727,6 +771,7 @@ class EvoWindow(QWidget):
             pokemon["id"] = evo_id
             pokemon["type"] = search_pokedex(evo_name.lower(), "types")
             attacks = pokemon["attacks"]
+            attacks_before = list(attacks)
             new_attacks = _moves_gained_on_evolution(
                 evo_name.lower(), int(pokemon["level"])
             )
@@ -898,6 +943,13 @@ class EvoWindow(QWidget):
                     "error", f"Failed to save evolved pokemon {individual_id}"
                 )
                 return
+
+            if int(prevo_id) == NINCADA and int(evo_id) == NINJASK:
+                try:
+                    self._leave_shedinja(db, pokemon, attacks_before)
+                except Exception as e:
+                    # Ninjask is saved already, so finish its evolution.
+                    self.logger.log("error", f"Could not add Shedinja: {e}")
 
             # Evolving cures its status (saved as "fighting" above): the
             # lasting status a benched Pokémon would bring back in, and the

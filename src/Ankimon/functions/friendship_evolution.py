@@ -18,7 +18,11 @@ import functools
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Optional
 
-from .encryption_constant import evolution_by_constant
+from .evolution_requirements import (
+    individual_evolution,
+    party_allows,
+    party_requirement,
+)
 from .pokedex_functions import (
     _LEVEL_EVO_TRIGGERS,
     _ITEM_EVO_TRIGGERS,
@@ -70,11 +74,13 @@ class ItemEvolution(NamedTuple):
         evo_id: National Pokédex id of the evolved species.
         evo_name: Capitalised display name of the evolved species.
         required_item: The item needed to trigger the evolution.
+        time_of_day: ``"day"``, ``"night"``, or ``None`` (any time).
     """
 
     evo_id: int
     evo_name: str
     required_item: str
+    time_of_day: Optional[str] = None
 
 
 class LevelEvolution(NamedTuple):
@@ -298,6 +304,36 @@ def _is_plain_level_row(row: dict) -> bool:
         return False
 
 
+def _form_friendship_evolutions(pokemon_id) -> list[FriendshipEvolution]:
+    """Friendship evolutions into regional forms (Alolan Meowth -> Persian).
+
+    The species CSVs know no form ids, so these come from pokedex.json. The
+    friendship needed is on the row of the form's species.
+    """
+    from .pokedex_functions import (
+        _load_pokedex_cache,
+        evolution_target,
+        safe_int,
+        search_pokedex_by_id,
+    )
+
+    pokedex = _load_pokedex_cache() or {}
+    found = []
+    for name in (pokedex.get(search_pokedex_by_id(pokemon_id)) or {}).get("evos") or ():
+        target = evolution_target(pokedex, name) or {}
+        evo_id = safe_int(target.get("actual_id"))
+        if target.get("evoType") != "levelFriendship" or evo_id < 10000:
+            continue
+        for row in evolution_rows_for_evolved_species(target.get("species_id")):
+            min_happiness = safe_int(row.get("minimum_happiness"))
+            if min_happiness > 0:
+                found.append(
+                    FriendshipEvolution(evo_id, target["name"], min_happiness, None)
+                )
+                break
+    return found
+
+
 @functools.lru_cache(maxsize=None)
 def get_friendship_evolutions_for_species(
     pokemon_id: int,
@@ -372,6 +408,7 @@ def get_friendship_evolutions_for_species(
             )
             break  # one friendship row per evolved species is enough
 
+    evolutions.extend(_form_friendship_evolutions(pokemon_id))
     evolutions.sort(key=lambda e: e.evo_id)
     return tuple(evolutions)
 
@@ -387,6 +424,8 @@ def get_item_evolutions_for_species(
     """
     from .pokedex_functions import (
         _load_pokedex_cache,
+        evolution_target,
+        evolution_required_time,
         safe_int,
         search_pokedex_by_id,
     )
@@ -399,17 +438,7 @@ def get_item_evolutions_for_species(
         evo_list = pokedex_data[internal_name].get("evos")
         if evo_list:
             for target_evo_name in evo_list:
-                normalized = (
-                    target_evo_name.lower()
-                    .replace(" ", "")
-                    .replace("-", "")
-                    .replace("'", "")
-                    .replace(".", "")
-                    .replace(":", "")
-                )
-                target_data = pokedex_data.get(normalized) or pokedex_data.get(
-                    target_evo_name.lower()
-                )
+                target_data = evolution_target(pokedex_data, target_evo_name)
                 if not target_data:
                     continue
 
@@ -432,6 +461,7 @@ def get_item_evolutions_for_species(
                                 evo_id=target_id,
                                 evo_name=target_data.get("name", target_evo_name),
                                 required_item=evo_item,
+                                time_of_day=evolution_required_time(target_data),
                             )
                         )
 
@@ -466,6 +496,7 @@ def get_level_evolutions_for_species(
     # id lookup on ``pokedex_functions`` without a stale module-level binding.
     from .pokedex_functions import (
         _load_pokedex_cache,
+        evolution_target,
         safe_int,
         search_pokedex_by_id,
     )
@@ -483,17 +514,7 @@ def get_level_evolutions_for_species(
         evo_list = pokedex_data[internal_name].get("evos")
         if evo_list:
             for target_evo_name in evo_list:
-                normalized = (
-                    target_evo_name.lower()
-                    .replace(" ", "")
-                    .replace("-", "")
-                    .replace("'", "")
-                    .replace(".", "")
-                    .replace(":", "")
-                )
-                target_data = pokedex_data.get(normalized) or pokedex_data.get(
-                    target_evo_name.lower()
-                )
+                target_data = evolution_target(pokedex_data, target_evo_name)
                 if not target_data:
                     continue
 
@@ -514,6 +535,11 @@ def get_level_evolutions_for_species(
                     is_eligible = True
                     if min_level <= 0:
                         min_level = 1
+
+                # Mantyke has no level either, only a teammate to bring.
+                if party_requirement(target_id) is not None:
+                    is_eligible = True
+                    min_level = max(min_level, 1)
 
                 if target_id > 0 and is_eligible:
                     time_of_day = None
@@ -1108,7 +1134,11 @@ def _item_readiness(
             required_gender = "Female" if caller_gender_id == 2 else "Male"
             representative_gender_gate = f"Needs to be {required_gender} to evolve into {evo.evo_name}"
         else:
-            status_parts.append(f"Evolves into {evo.evo_name} using a {evo.required_item}")
+            when = {"day": " during the day", "night": " at night"}
+            status_parts.append(
+                f"Evolves into {evo.evo_name} using a {evo.required_item}"
+                f"{when.get(evo.time_of_day, '')}"
+            )
 
     if everstone:
         status_text = "Everstone prevents evolution"
@@ -1205,8 +1235,8 @@ def _level_readiness(
         if split:
             level_evos = tuple(e for e in level_evos if e.evo_id in split)
 
-    # Wurmple, Dunsparce and Tandemaus: the individual decides.
-    wanted = evolution_by_constant(species_id, pokemon)
+    # Tyrogue, Wurmple and others: the individual decides.
+    wanted = individual_evolution(species_id, pokemon)
     level_evos = tuple(e for e in level_evos if e.evo_id == wanted) or level_evos
 
     # Among the surviving targets prefer one eligible right now (its time matches
@@ -1279,6 +1309,10 @@ def _level_readiness(
                     defeated_count = safe_int(getattr(pokemon, "pokemon_defeated", 0))
                 defeated_ok = defeated_count >= required_defeated
 
+    party = party_requirement(chosen.evo_id)
+    if level >= min_level and not party_allows(party):
+        condition_text = f"Needs {party.text} to evolve into {evo_name}"
+
     if condition_text or not knows_move or not defeated_ok:
         ready = False
 
@@ -1322,6 +1356,8 @@ def _level_readiness(
             status_text = f"Evolves into {evo_name} knowing {required_move}"
         else:
             status_text = f"Evolves into {evo_name} at Lv{min_level}"
+            if party is not None:
+                status_text += f" with {party.text}"
         if required_time is not None:
             status_text += f" · needs {required_time.capitalize()}"
 
@@ -1338,7 +1374,9 @@ def _level_readiness(
         "time_ok": time_ok,
         "status_text": status_text,
         # Move-use progress (e.g. "12/20") reads green rather than pink.
-        "move_use_progress": bool(condition_text) and status_text == condition_text,
+        "move_use_progress": party is None
+        and bool(condition_text)
+        and status_text == condition_text,
         "bar_max": MAX_FRIENDSHIP,
         "rejected": evolution_rejected,
         # Shape parity with the friendship path. Level evolutions gate on a
@@ -1439,6 +1477,7 @@ def check_friendship_evolution_for_pokemon(
     now: Optional[datetime] = None,
     attacks: Optional[list] = None,
     pokemon_defeated: Optional[int] = None,
+    gender: Optional[str] = None,
 ) -> Optional[int]:
     """Prompt a friendship (or defeat-milestone) evolution for a Pokémon if ready.
 
@@ -1474,6 +1513,7 @@ def check_friendship_evolution_for_pokemon(
             guideline: never do synchronous disk I/O mid-review). ``None``
             keeps the legacy behavior of one guarded DB read for the value(s)
             the caller didn't supply.
+        gender: Optional gender, which decides Basculegion's form.
 
     Returns:
         The evolved species id if the evolution was triggered, else ``None``.
@@ -1521,6 +1561,7 @@ def check_friendship_evolution_for_pokemon(
         # The live moveset lets _select_evolution honor move-type gates
         # (e.g. Sylveon) instead of offering them on unconfirmed data.
         "attacks": attacks,
+        "gender": gender,
     }
     readiness = evolution_readiness(shim, now)
 

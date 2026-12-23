@@ -21,13 +21,19 @@ except Exception:
     mw = None
 import functools
 import json
+import re
 import math
 import random
 import unicodedata
 import csv
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..pyobj.pokemon_obj import PokemonObject
-from .encryption_constant import constant_decides_evolution, evolution_by_constant
+from .evolution_requirements import (
+    individual_decides_evolution,
+    individual_evolution,
+    party_allows,
+    party_requirement,
+)
 
 GROWTH_RATES = {
     1: "slow",
@@ -607,6 +613,7 @@ def search_pokedex(pokemon_name, variable):
                 current_name.replace(" ", "")
                 .replace("-", "")
                 .replace("'", "")
+                .replace("’", "")
                 .replace(".", "")
                 .replace(":", "")
             )
@@ -1284,6 +1291,16 @@ def gender_allows_evolution(evolved_species_id, caller_gender_id, trigger_ids) -
     return required_gender_id is None or required_gender_id == caller_gender_id
 
 
+def evolution_target(pokedex_data, name) -> Optional[dict]:
+    """The pokedex.json entry for a display name out of an ``evos`` list.
+
+    Keys drop all punctuation, which includes the curly apostrophe of
+    Sirfetch’d. ``None`` when there is no such entry.
+    """
+    name = name.lower()
+    return pokedex_data.get(re.sub(r"[ '’.:-]", "", name)) or pokedex_data.get(name)
+
+
 def evolution_target_species_id(target_data) -> int:
     """National id of the evolved species a ``pokedex.json`` entry describes.
 
@@ -1455,6 +1472,23 @@ def evolution_time_allows(target_data, current_time=None) -> bool:
     return (current_time or get_time_of_day()) == required_time
 
 
+def evolution_item_matches(target_data, item_name) -> bool:
+    """Whether ``item_name`` is the item a candidate evolution asks for.
+
+    pokedex.json has display names ("King's Rock") and items.csv identifiers
+    ("kings-rock"), so spaces, hyphens and apostrophes are ignored. Milcery
+    evolves with any Sweet, as in the games.
+    """
+
+    def fold(name):
+        return re.sub(r"[ '-]", "", str(name or "").lower())
+
+    required, given = fold(target_data.get("evoItem")), fold(item_name)
+    if required == "sweet":
+        return given.endswith("sweet")
+    return bool(required) and required == given
+
+
 def item_evolution_time_requirement(pokemon_id, item_id, gender=None):
     """Return day/night only when time is the sole unmet item-evolution requirement."""
     if check_evolution_by_item(pokemon_id, item_id, gender=gender):
@@ -1510,17 +1544,7 @@ def check_evolution_by_item(pokemon_id, item_id, gender=None, ignore_time=False)
                     eligible_evos = []
 
                     for target_evo_name in evo_list:
-                        normalized_target = (
-                            target_evo_name.lower()
-                            .replace(" ", "")
-                            .replace("-", "")
-                            .replace("'", "")
-                            .replace(".", "")
-                            .replace(":", "")
-                        )
-                        target_data = pokedex_data.get(
-                            normalized_target
-                        ) or pokedex_data.get(target_evo_name.lower())
+                        target_data = evolution_target(pokedex_data, target_evo_name)
 
                         if target_data and target_data.get("evoType") in (
                             "useItem",
@@ -1544,25 +1568,7 @@ def check_evolution_by_item(pokemon_id, item_id, gender=None, ignore_time=False)
                             ):
                                 continue
 
-                            # Normalize both sides by stripping spaces, hyphens and
-                            # apostrophes so pokedex.json display names (e.g.
-                            # "King's Rock") match items.csv identifiers (e.g.
-                            # "kings-rock"), which drop the apostrophe.
-                            required_item = (
-                                (target_data.get("evoItem") or "")
-                                .lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                            )
-                            normalized_item_name = (
-                                (item_name or "")
-                                .lower()
-                                .replace(" ", "")
-                                .replace("-", "")
-                                .replace("'", "")
-                            )
-                            if required_item == normalized_item_name:
+                            if evolution_item_matches(target_data, item_name):
                                 eligible_evos.append(target_data)
 
                     if eligible_evos:
@@ -1736,31 +1742,32 @@ def check_evolution_for_pokemon(
                 eligible_evos = []
 
                 for target_evo_name in evo_list:
-                    normalized_target = (
-                        target_evo_name.lower()
-                        .replace(" ", "")
-                        .replace("-", "")
-                        .replace("'", "")
-                        .replace(".", "")
-                        .replace(":", "")
-                    )
-                    target_data = pokedex_data.get(
-                        normalized_target
-                    ) or pokedex_data.get(target_evo_name.lower())
+                    target_data = evolution_target(pokedex_data, target_evo_name)
 
                     if target_data:
                         # In Smogon-style pokedex.json, evoLevel is on the evolved species.
                         condition = (target_data.get("evoCondition") or "").lower()
 
                         if condition == "minimumdefeated":
+                            # Basculegion's form follows from its gender.
+                            siblings = [
+                                evolution_target_species_id(
+                                    evolution_target(pokedex_data, name)
+                                )
+                                for name in evo_list
+                            ]
+                            if evolution_target_species_id(
+                                target_data
+                            ) not in filter_gender_split_forms(siblings, gender):
+                                continue
                             evo_defeated = safe_int(target_data.get("evoDefeated"))
                             if evo_defeated > 0:
                                 pokemon_data = services.db.get_pokemon(individual_id)
                                 if pokemon_data:
-                                    pokemon_obj = PokemonObject.from_dict(pokemon_data)
                                     if (
-                                        pokemon_obj.pokemon_defeated or 0
-                                    ) >= evo_defeated:
+                                        safe_int(pokemon_data.get("pokemon_defeated"))
+                                        >= evo_defeated
+                                    ):
                                         evo_id = safe_int(
                                             target_data.get("actual_id")
                                             or target_data.get("species_id")
@@ -1839,6 +1846,13 @@ def check_evolution_for_pokemon(
                             if knows_move:
                                 is_level_evo = True
 
+                        # Mantyke and Pancham: a teammate is needed too.
+                        party = party_requirement(
+                            evolution_target_species_id(target_data)
+                        )
+                        if party is not None:
+                            is_level_evo = level >= min_level and party_allows(party)
+
                         if is_level_evo:
                             # Gender gate from the bundled CSV (veekun ids:
                             # 1 = female, 2 = male): Vespiquen needs a female
@@ -1872,17 +1886,7 @@ def check_evolution_for_pokemon(
                                 else:
                                     has_matching_regional_sibling = False
                                     for sibling_name in evo_list:
-                                        sib_norm = (
-                                            sibling_name.lower()
-                                            .replace(" ", "")
-                                            .replace("-", "")
-                                            .replace("'", "")
-                                            .replace(".", "")
-                                            .replace(":", "")
-                                        )
-                                        sib_data = pokedex_data.get(
-                                            sib_norm
-                                        ) or pokedex_data.get(sibling_name.lower())
+                                        sib_data = evolution_target(pokedex_data, sibling_name)
                                         if (
                                             sib_data
                                             and sib_data.get("evoRegion")
@@ -1922,11 +1926,11 @@ def check_evolution_for_pokemon(
                                 if evolution_target_species_id(candidate) in kept
                             ]
 
-                    # Wurmple, Dunsparce and Tandemaus: the individual decides.
+                    # Tyrogue, Wurmple and others: the individual decides.
                     # Its saved record is what the PC's "Evolve now" uses too.
                     species_id = safe_int(pokemon_id)
-                    if constant_decides_evolution(species_id):
-                        wanted = evolution_by_constant(
+                    if individual_decides_evolution(species_id):
+                        wanted = individual_evolution(
                             species_id, services.db.get_pokemon(individual_id) or {}
                         )
                         eligible_evos = [

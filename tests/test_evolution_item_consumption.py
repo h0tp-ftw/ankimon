@@ -1211,3 +1211,48 @@ def test_display_evo_complete_layout_keeps_upscale_without_centering():
     (_lbl, _spr, x, y, w, h), kw = calls[0]
     assert (x, y, w, h) == (125, 10, 250, 250)
     assert kw == {"upscale": True}
+
+
+def test_evolving_nincada_leaves_a_shedinja_too():
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Bug", "Ghost"],
+            "baseStats": {"hp": 1},
+            "abilities": {"0": "Wonder Guard"},
+        }.get(key)
+        handles["moves"].return_value = ["screech"]
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "nincada-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "nickname": "Buzz",
+            "level": 20,
+            "shiny": True,
+            "attacks": ["scratch"],
+            "iv": {"hp": 7},
+            "ev": {},
+            "friendship": 90,
+            "held_item": "leftovers",
+        }
+
+        with patch.object(evo_mod, "search_pokedex_by_id", return_value="shedinja"):
+            _make_evo_window(evo_mod).evolve_pokemon(
+                "nincada-uuid", 290, "nincada", 291, "ninjask", None
+            )
+
+        ninjask, shedinja = (c.args[0] for c in mock_db.save_pokemon.call_args_list)
+        assert (ninjask["id"], ninjask["individual_id"]) == (291, "nincada-uuid")
+        assert ninjask["attacks"] == ["scratch", "screech"]
+        assert ninjask["held_item"] == "leftovers"
+        assert shedinja["id"] == 292
+        assert shedinja["individual_id"] not in ("", "nincada-uuid")
+        assert shedinja["attacks"] == ["scratch"]
+        assert (shedinja["shiny"], shedinja["iv"]) == (True, {"hp": 7})
+        assert (shedinja["ability"], shedinja["current_hp"]) == ("Wonder Guard", 1)
+        assert (shedinja["held_item"], shedinja["friendship"]) == (None, 0)
+    finally:
+        patch.stopall()
