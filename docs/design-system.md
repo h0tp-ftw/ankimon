@@ -14,8 +14,9 @@ pages.
 - **In use:** Settings and Items, in `src/Ankimon/ankimon_items_web/`
   (`settings.html` and `shop.html`), Profile and Team, in
   `src/Ankimon/ankimon_profile_web/` (`profile.html` and `team.html`), the
-  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, and Backup Manager, in
-  `src/Ankimon/ankimon_manager_web/backup_manager/`.
+  Ankidex, in `src/Ankimon/ankidex/ankidex.html`, Backup Manager, in
+  `src/Ankimon/ankimon_manager_web/backup_manager/`, and Mobile & Web Reviews
+  with Battle History, in `src/Ankimon/ankimon_mobile_web/`.
 
 Move another screen to it when you next change how that screen looks. Then add
 the screen to `SCREENS` in `tests/test_design_system.py`.
@@ -33,7 +34,7 @@ repo, paste `pixel-ui.css` into the page so that it looks the same.
 
 A screen in the web shell can also link
 [`pixel-shell.css`](../src/Ankimon/ankimon_items_web/pixel-shell.css) between the
-two, as Settings and Items do. It lays out what they share:
+two, as Settings, Items and Mobile & Web Reviews do. It lays out what they share:
 
 | Class | What it holds |
 | --- | --- |
@@ -52,13 +53,14 @@ works this way.
 
 1. **Show, don't decorate.** Leave rows without boxes, stripes or dividing
    lines. Group them with space and a small heading. Only a table shades its
-   rows, so that the eye can follow them across.
+   rows, so that the eye can follow them across. A line under a title must show
+   its data, such as the grades or the team, so no two lines look the same.
 2. **Use one cursor.** Gold means "you are here", for the mouse and the
    keyboard alike. Never use gold for anything else that can be selected. Only the
    name of a shiny Pokémon is gold too.
    A row with the cursor and a blue value looks like a setting, so don't use one
    for a number that can't be changed. Put the number over its name, like the
-   stats in Profile.
+   stats in Profile, or write it in white (rule 10).
 3. **Step the corners.** Never use `border-radius`. Lines are 2px and drawn
    inside the part.
 4. **Line things up.** Names start under the page title. Controls end at the
@@ -77,6 +79,11 @@ works this way.
    keys get a filled highlight. Full-width rows get the cursor alone.
 9. **Keep gradients subtle.** They may give a menu some depth, from one shade to
    the next. They never fade out, and other parts stay flat.
+10. **Make read-only look read-only.** Blue text is something the player can
+    change or press. Write results, counts and estimates in `--text-bright`. The
+    gold cursor may still stop on them when the dialogue box explains them.
+11. **Fit the page.** Nothing should scroll for a few pixels. Move a long list
+    behind a button before you squeeze the rows, and hide the scroll bar.
 
 ## Colors
 
@@ -87,7 +94,7 @@ none of these has the right meaning.
 | --- | --- |
 | `--bg-dark`, `--bg-side`, `--bg-card`, `--bg-darker` | Page, sidebar, raised parts, inside of fields |
 | `--text-bright`, `--text-main`, `--text-muted`, `--text-off` | Names, body text, captions, anything switched off |
-| `--value` | Current values, headings and links |
+| `--value` | Values the player can change, small headings and links |
 | `--accent-blue` | On, selected, and the one main button |
 | `--selection`, `--selection-line` | Highlight of a tile or the current section |
 | `--cursor` | The cursor and keyboard focus |
@@ -129,6 +136,8 @@ the example page to compare them.
 | `px-row` | Name on the left, control on the right | Add `current` for the cursor and `dirty` for an unsaved edit |
 | `px-name` | The row's name, as a button | Shows the cursor and the pencil |
 | `px-heading` | Small blue heading over a group | Two to four rows in each group |
+| `px-section` | Title over a block of values | Use it when a page shows more than it lets the player change. A last child goes to the right edge |
+| `px-bar` | Line under a section title, drawn from its data | One `<i>` for each part, with `--part` for its share, `--fill` for its color and `off` for hollow. Write the numbers on the page too, and set `aria-hidden` |
 | `px-table` | Records to compare across columns | One heading for each column, `number` on number cells, and units in the heading |
 | `px-switch` | On or off | Set `aria-checked` or `aria-pressed`. Show the word too |
 | `px-stepper` | Up to four named choices | Put a `select` between two `px-arrow` buttons |
@@ -143,13 +152,13 @@ the example page to compare them.
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
 | `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
-| `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it |
+| `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. Add `hp` to it for health, with `half` or `low` as it falls |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the selected one with `aria-current="true"` |
 | `px-nav` | Section in a sidebar, or place in a menu | Mark the open one with `aria-current="true"` |
 | `px-places` | Menu panel in the large stepped frame, over the dimmed page | Holds `px-nav` places. It has its own frame, so don't add `px-box`. Move `current` with the mouse and the arrow keys |
 | `px-tab` | Tab over a page | Same |
 | `px-key` | Keycap | `used` has an action, `taken` can't be changed |
-| `px-box` | Large stepped frame | Dialogue boxes, pop-ups and open dropdowns. At most one of each per screen |
+| `px-box` | Large stepped frame | Dialogue boxes, pop-ups, open dropdowns and the [battle menu](#battle-menu). At most one of each per screen |
 | `px-panel` | Quiet plate behind one block of a page, such as the team on Profile. Same corners as the large frame, with a thinner and darker line | For two or more different blocks side by side. Give each a title, or an `aria-label` if it explains itself. Never put one inside another or around rows of settings |
 | `px-dialogue` | Layout of the dialogue box | Icon, one sentence, optional detail |
 | `px-notch` | Stepped corners for a new part | Set `--step` for larger steps |
@@ -160,6 +169,14 @@ disappear on the background, as the Amulet Coin's cord does. When the subject is
 Pokémon, show that Pokémon instead. Don't show the same picture twice for two
 different things. Everything must
 still make sense when the player hides sprites.
+
+## Battle menu
+
+When a screen asks the player to choose what happens next, put a second
+`px-box` beside the dialogue box and list the commands in it, as Mobile & Web
+Reviews does. The dialogue box asks the question. Each command is a `px-name` in
+an element that gets `current`, so it takes the gold cursor. Keep a command in
+the same place while it is on screen.
 
 ## Keyboard and access
 
@@ -177,6 +194,8 @@ still make sense when the player hides sprites.
 - Descriptions say what happens to the player, in one sentence. Put a detail on
   a second line only if they need it.
 - Name choices by their effect: "Owned now" and "Ever caught", not "Mode 1".
+- Write times as "12 hours ago". Leave exact times out unless the player needs
+  them.
 - Say why something can't be done and what happens instead: "4 grades cards
   Easy, so it can't be used. Flee or defeat stays on 5."
 

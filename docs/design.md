@@ -60,7 +60,8 @@ checks the menu on every screen in a real browser.
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
 in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
-`pixel-shell.css` holds the layout that Settings and Items share.
+`pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
+share.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
@@ -182,6 +183,52 @@ See the [party](screenshots/team/party.png), the
 and [small windows](screenshots/team/small.png).
 `python -m harness.checks.probe_real_team_page` edits and saves a team in a real
 browser.
+
+## Mobile & Web Reviews
+
+**Waiting** is the queue. **If you auto-resolve now** is an estimate, under the
+two settings that change it. **Undo** for the last action is in the title row, and
+a panel appears only when rewards are paused or a shared game is ready. The
+[battle menu](design-system.md#battle-menu) holds the choices, and turns into
+Catch, Defeat and Pause & Save during a replay.
+
+- Show the review counts that Python sends. One battle can use several rounds of
+  reviews, so the page can't work out how many are left.
+- The line under a title is a `px-bar` of its data: the grades, catches out
+  of all encounters, and one part for each team member.
+- Hard and Easy are hidden when none wait and Anki's log has none in 30 days.
+- Everything fits at 1180 × 720 without scrolling. Likely catches open in a
+  pop-up from **View**, however long the list is.
+- Auto-Battle and Always catch rare on this page are saved apart from the ones in
+  Settings (`mobile.automatic_battle`, `mobile.auto_catch_rare`). They follow
+  Settings until the player changes them here, and never change it.
+- `menu.js` moves the cursor, fills the dialogue box and opens pop-ups on both
+  pages. Give an element `data-help="Sentence.|Detail."` to have it explained.
+- A rare wild Pokémon gets an entrance in a replay (`rare.js`). `entrance_for`
+  decides who gets one. It plays once for each
+  encounter. A click on the scene or Escape skips it, and reduced motion shows
+  only the banner.
+- Common rare tiers stop getting an entrance as the trainer levels up. The levels
+  are in `ENTRANCES` in `rare_entrances.py`. After three entrances a hidden menu
+  opens (`entrances.js`), where each kind can be turned off. Diancie, listed as
+  `???`, has its own entrance and a secret badge.
+- The burst blows the page around the scene apart, and it slowly repairs itself.
+  Each entrance takes the next way (`wreck.js`): glass,
+  shock wave and pixels for all, then the ways of its own kind, and around again.
+  Legendary has four of its own, Shiny and Mythical five each. They share a small
+  3D stage, and `wreck-3d.js` explains how to add one.
+- Pause & Save is back when the battle starts, and Escape makes the page whole at
+  once. The hidden menu turns the blast off, or adds more lines of light.
+- Light and dark may pass any point at most three times a second, or an entrance
+  could trigger a seizure. Keep this in mind when you change a speed in `rare.js`.
+- Battle text is translated in `MOBILE_I18N` in `mobile.js`.
+
+| State | Reference |
+| --- | --- |
+| Reviews waiting | [Dark](screenshots/mobile-reviews/pending.png) · [Light](screenshots/mobile-reviews/pending-light.png) · [Without sprites](screenshots/mobile-reviews/pending-no-sprites.png) · [840 × 590](screenshots/mobile-reviews/pending-840.png) · [420 × 640](screenshots/mobile-reviews/pending-420.png) |
+| Replay | [Choosing](screenshots/mobile-reviews/replay.png) · [A Legendary appears](screenshots/mobile-reviews/rare.png) · [Diancie breaks the page](screenshots/mobile-reviews/blast.png) · [Legendary](screenshots/mobile-reviews/blast-legendary.png) · [Shiny](screenshots/mobile-reviews/blast-shiny.png) · [Mythical](screenshots/mobile-reviews/blast-mythical.png) · [420 × 640](screenshots/mobile-reviews/replay-420.png) |
+| Auto-resolve | [Results](screenshots/mobile-reviews/results.png) |
+| Battle History | [List](screenshots/mobile-reviews/history.png) |
 
 ## Color theme
 

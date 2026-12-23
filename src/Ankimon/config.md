@@ -17,6 +17,9 @@ For toggle settings, `true` enables the option and `false` disables it. Some cha
     - **Current collection (Living Dex)** (`"collection"`, default) counts only forms you own now. For example, evolve your only Shinx into Luxio and the next Shinx will be caught. Further Shinx count as duplicates while you still own one.
     - **Ankidex history** (`"history"`) counts every form you have ever caught, including Pokémon you evolved, released or traded away. Seeing a form alone does not count.
 
+- `mobile.automatic_battle` (`1` catch all, `2` defeat all, `3` catch new) and `mobile.auto_catch_rare` hold the choices made on the **Mobile & Web Reviews** page. They only affect Auto-Resolve All there. While unset (`null`, default) they follow `battle.automatic_battle` and the `battle.auto_catch_*` tiers, and changing them never changes those.
+- `mobile.entrances_seen` and `mobile.entrances_off` belong to the entrances of rare Pokémon in battle replays: how many were seen, and the kinds turned off in the menu that appears after a few of them. `mobile.entrances_destructive` lets an entrance blow the page apart before it repairs itself, and `mobile.entrances_more_lines` draws more light.
+
 Mobile Auto-Resolve All recalculates catches and XP when you confirm. If you release your last copy of a form after viewing the preview, Living Dex can catch it again.
 
 In modes `2` and `3`, shiny Pokémon, Pokémon on `battle.auto_catch_wishlist` and those protected by **Always Catch Tiers** are caught automatically. Choosing **Defeat at 0 HP** in **More** can override shiny and wishlist catches for one encounter. Enabled tier protections still apply.

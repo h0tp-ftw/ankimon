@@ -32,6 +32,7 @@
         nav.side { width: 210px; padding: 12px; background: var(--bg-side); }
         nav.tabs { display: flex; gap: 28px; }
         .px-heading { margin: 16px 0 3px; }
+        .meters { display: grid; grid-template-columns: 220px 5em; align-items: center; gap: 10px 14px; }
         .pop-up { width: min(100%, 440px); }
         .pop-up > div { padding: 4px 12px 8px; }
         .pop-up .line { margin-top: 16px; justify-content: flex-end; }
@@ -168,6 +169,13 @@
         <h2>Types and meters</h2>
         <div class="line" id="types"></div>
         <div class="line" style="margin-top: 16px"><span>Total Progress</span><i class="px-meter" style="--level: 76%; width: 200px"></i><span>776 of 1,025</span></div>
+        <p style="margin: 16px 0 14px">The framed one is for a value that moves while the player watches. Health turns gold below half and red under a fifth.</p>
+        <div class="meters">
+            <div class="px-meter framed" role="progressbar" aria-label="Reviews battled" aria-valuenow="56" style="--level: 56%"></div><span>56%</span>
+            <div class="px-meter framed hp" role="meter" aria-label="Health" aria-valuenow="86" style="--level: 86%"></div><span>HP 86%</span>
+            <div class="px-meter framed hp half" role="meter" aria-label="Health below half" aria-valuenow="41" style="--level: 41%"></div><span>HP 41%</span>
+            <div class="px-meter framed hp low" role="meter" aria-label="Health under a fifth" aria-valuenow="12" style="--level: 12%"></div><span>HP 12%</span>
+        </div>
     </section>
 
     <section>
@@ -177,6 +185,16 @@
             <span class="px-tag on">In battle</span>
             <span class="px-tag">XP Share</span>
         </div>
+    </section>
+
+    <section>
+        <h2>Section titles</h2>
+        <p>For a page that shows results. The line under the title is drawn from the numbers.</p>
+        <h3 class="px-section">Waiting <span>128 reviews</span></h3>
+        <div class="px-bar" aria-hidden="true" style="margin: 7px 0 6px">
+            <i style="--part: 13; --fill: var(--danger)"></i><i style="--part: 20; --fill: var(--hp-half)"></i><i style="--part: 78"></i><i style="--part: 17; --fill: var(--hp)"></i><i class="off" style="--part: 9"></i>
+        </div>
+        <p>13 Again, 20 Hard, 78 Good, 17 Easy and a hollow part</p>
     </section>
 
     <section>
