@@ -1,7 +1,7 @@
 """Light theme of the web shell: palettes, page wiring and the saved choice.
 
 ``web/pixel-ui.css`` holds the light values of the pixel UI and ``theme.css``
-those of the screens that have not moved to it. Settings, Items and Profile load both.
+those of the screens that have not moved to it. Screens on the pixel UI load both.
 """
 
 import importlib.util
@@ -36,9 +36,14 @@ PIXEL_FILES = (
     "backup_manager.",
     "wishlist_popup.",
     "team.",
+    "mobile.",
+    "history.",
+    "menu.",
+    "wreck.",
 )
-# Fills behind white text: type badges and the Update Manager's danger button.
-SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill")
+# Fills behind white text (type badges and the Update Manager's danger button), and the
+# health bar, which is as bright in the reviewer.
+SAME_IN_BOTH_THEMES = ("--type-", "--update-danger-fill", "--hp-bar")
 
 COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
 
@@ -171,6 +176,7 @@ def test_fallback_variables_exist():
             set(),
         ),
         (SRC / "ankimon_profile_web" / "team.css", set()),
+        (SRC / "ankimon_mobile_web" / "mobile.css", set()),
     ],
     ids=[
         "pixel-ui.css",
@@ -182,6 +188,7 @@ def test_fallback_variables_exist():
         "backup_manager.css",
         "wishlist_popup.css",
         "team.css",
+        "mobile.css",
     ],
 )
 def test_pixel_ui_colors_have_names(sheet, same_in_both_themes):
@@ -232,10 +239,21 @@ def test_pixel_ui_is_readable_in_light_mode(surface):
         assert _contrast(PIXEL_LIGHT[f"--text-{text}"], background) >= 4.5, text
     for name in ("value", "value-hover", "danger"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 4.5, name
+    for shade in ("band", "table-head"):
+        for text in (
+            "text-main",
+            "text-muted",
+            "text-bright",
+            "value",
+            "danger",
+            "shiny",
+            "shiny-glint",
+        ):
+            assert _contrast(PIXEL_LIGHT[f"--{text}"], PIXEL_LIGHT[f"--{shade}"]) >= 4.5
     # These sit on highlights rather than on the page.
     assert _contrast(PIXEL_LIGHT["--text-hint"], PIXEL_LIGHT["--key-hot"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--tick"], PIXEL_LIGHT["--tile-on"]) >= 4.5
     assert _contrast(PIXEL_LIGHT["--value"], PIXEL_LIGHT["--menu-current-from"]) >= 4.5
-    # The cursor, the alert and a switch that is off are shapes, not text.
-    for name in ("cursor", "reward", "switch-off"):
+    # The cursor, the alert, health bars and a switch that is off are shapes, not text.
+    for name in ("cursor", "reward", "switch-off", "hp", "hp-half"):
         assert _contrast(PIXEL_LIGHT[f"--{name}"], background) >= 3, name

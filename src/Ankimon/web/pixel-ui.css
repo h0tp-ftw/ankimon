@@ -43,6 +43,8 @@
     --badge: #f0bd5b;         /* A cost to know before changing something */
     --reward: #ffe066;        /* Something good is waiting */
     --danger: #ff8e8e;
+    --hp: #5fd068;            /* Good, then so-so, for text and a px-bar. A health bar has its own. */
+    --hp-half: #f0bd5b;
     --shiny: #ffd15c;         /* Foil of a shiny Pokémon's name, and the glint on it */
     --shiny-glint: #ffffff;
     --line: #3b495c;          /* Frame of a field or button */
@@ -57,6 +59,11 @@
     --type-rock: #b6a136; --type-ghost: #735797; --type-dragon: #6f35fc;
     --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
     --type-ink: #0c1118; --type-paper: #fff;  /* The text on them */
+
+    /* Health bar, then from half. From a quarter it uses --danger. Both themes share
+       them with the reviewer HUD, where they stay bright too. */
+    --hp-bar: #5fd068;
+    --hp-bar-half: #f0bd5b;
 
     /* Pictures. They snap to whole pixels. The menu's frame is the large frame with
        a gradient, drawn only where border-image stretches it. */
@@ -98,6 +105,8 @@
     --reward: #9a6b00;
     --reward-bright: #d99400;
     --danger: #b91c28;
+    --hp: #1a7f37;
+    --hp-half: #9a6700;
     --shiny: #835200;
     --shiny-glint: #3d2600;
     --danger-fill: #fbdcdc;
@@ -127,6 +136,7 @@
     --scrim: rgba(31, 35, 40, 0.5);
     --band: #eaeef2;
     --table-head: #d9e1ea;
+    --night: #080b12;         /* The scene behind a rare Pokémon is dark in both themes */
 
     --frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='%23ffffff' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
     --menu-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' shape-rendering='crispEdges'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='12' x2='0' y2='20'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23e4eefb'/%3E%3C/linearGradient%3E%3Cpath fill='%234f6b8a' d='M8 0h16v4h4v4h4v16h-4v4h-4v4H8v-4H4v-4H0V8h4V4h4z'/%3E%3Cpath fill='url(%23g)' d='M11 3h10v4h4v4h4v10h-4v4h-4v4H11v-4H7v-4H3V11h4V7h4z'/%3E%3C/svg%3E");
@@ -161,7 +171,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-key, .px-stepper > *, .px-switch::before {
+.px-key, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -371,6 +381,24 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     height: 6px;
     background: linear-gradient(to right, var(--accent-blue) var(--level, 0%), var(--line-soft, #26303b) 0);
 }
+/* `framed` is a larger one with a line around it, for a value that moves while the
+   player watches. */
+.px-meter.framed {
+    height: 14px;
+    padding: 4px;
+    background: var(--bg-darker);
+    box-shadow: inset 0 0 0 2px var(--line);
+    color: var(--accent-blue);
+}
+/* `hp` is health, and looks as it does in the reviewer: no frame, and what is gone is
+   the same color, only faint. Add `half` from 50% and `low` from 25%. */
+.px-meter.hp { height: 8px; background: color-mix(in srgb, currentColor 25%, transparent); color: var(--hp-bar); }
+.px-meter.half { color: var(--hp-bar-half); }
+.px-meter.low { color: var(--danger); }
+.px-meter:is(.framed, .hp)::before { content: ""; display: block; width: var(--level, 0%); height: 100%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+    .px-meter:is(.framed, .hp)::before { transition: width 0.24s steps(6); }
+}
 
 /* Switch: any button with aria-checked or aria-pressed. On is a solid track and
    off is hollow, so that the two differ without color. */
@@ -475,6 +503,29 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 }
 .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
 
+/* Section: the title over a block of values. Its size and color set it apart
+   from the rows. A note or a count goes to the right edge. */
+.px-section {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-bright);
+}
+.px-section > :last-child { margin-left: auto; font-size: 0.88rem; font-weight: 500; color: var(--text-muted); }
+
+/* Bar: the line under a section title, drawn from its data. Each <i> is a part:
+   --part is its share and --fill its color, and `off` makes it hollow. The
+   numbers must also be on the page, so hide the bar from screen readers. */
+.px-bar { flex-shrink: 0; display: flex; gap: 4px; height: 8px; }
+.px-bar i { flex: var(--part, 1) 1 0; min-width: 6px; background: var(--fill, var(--accent-blue)); }
+.px-bar i.off { background: none; box-shadow: inset 0 0 0 2px var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+    .px-bar i { transition: flex-grow 0.24s steps(6); }
+}
+
 /* Table: records to compare across columns. Only a table shades its rows. Put
    `number` on number cells and their headings. */
 .px-table {
@@ -496,6 +547,7 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-table td { padding: 9px 10px; }
 .px-table tbody tr:nth-child(even) { background: var(--band, #131a23); }
 .px-table .number { text-align: right; }
+.px-table .px-row { display: table-row; }
 
 /* Shiny: the name of a shiny Pokémon, in gold foil with a glint that crosses it
    now and then. Say "Shiny" for screen readers too. */

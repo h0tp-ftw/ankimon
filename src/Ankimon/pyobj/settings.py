@@ -130,6 +130,14 @@ DEFAULT_CONFIG = {
     "mobile.enabled": True,
     "mobile.resolution_mode": "manual",
     "mobile.inactive_companions": [],
+    # Chosen on the Mobile & Web Reviews page. None follows the battle setting.
+    "mobile.automatic_battle": None,
+    "mobile.auto_catch_rare": None,
+    # Rare entrances in battle replays: how many were seen, and the kinds turned off.
+    "mobile.entrances_seen": 0,
+    "mobile.entrances_off": [],
+    "mobile.entrances_destructive": True,
+    "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
 }

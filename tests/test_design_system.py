@@ -12,11 +12,16 @@ GUIDE = (ROOT / "docs" / "design-system.md").read_text(encoding="utf-8")
 EXAMPLES = (ROOT / "docs" / "design-system" / "index.html").read_text(encoding="utf-8")
 MENU_CSS = (WEB / "ankimon_items_web" / "nav-switcher.css").read_text(encoding="utf-8")
 SHELL_CSS = (WEB / "ankimon_items_web" / "pixel-shell.css").read_text(encoding="utf-8")
-# Page, script and layout of every screen on the pixel UI. Add a screen here when
+# Page, scripts and layout of every screen on the pixel UI. Add a screen here when
 # it moves to it.
 SCREENS = {
-    name: [(WEB / folder / file).read_text(encoding="utf-8") for file in files]
-    for name, folder, *files in (
+    name: [
+        "\n".join(
+            (WEB / folder / file).read_text(encoding="utf-8") for file in part.split()
+        )
+        for part in parts
+    ]
+    for name, folder, *parts in (
         (
             "settings",
             "ankimon_items_web",
@@ -48,8 +53,24 @@ SCREENS = {
             "wishlist_popup.css",
         ),
         ("team", "ankimon_profile_web", "team.html", "team.js", "team.css"),
+        (
+            "mobile",
+            "ankimon_mobile_web",
+            "mobile.html",
+            "mobile.js menu.js entrances.js",
+            "mobile.css wreck.css",
+        ),
+        (
+            "history",
+            "ankimon_mobile_web",
+            "history.html",
+            "history.js menu.js",
+            "mobile.css",
+        ),
     )
 }
+# The two pages of Mobile & Web Reviews share one layout.
+LAYOUTS = {name: f"{name}.css" for name in SCREENS} | {"history": "mobile.css"}
 
 
 def _classes(text):
@@ -61,7 +82,7 @@ def test_every_part_is_documented_and_shown():
     assert parts, "pixel-ui.css defines no parts"
     assert parts == _classes(GUIDE), "update the parts table in docs/design-system.md"
     assert parts == _classes(EXAMPLES), "show the part in docs/design-system/index.html"
-    for name, files in SCREENS.items():
+    for name, files in {**SCREENS, "pixel-shell.css": [SHELL_CSS]}.items():
         unknown = set().union(*map(_classes, files)) - parts
         assert not unknown, f"{name} uses parts that pixel-ui.css lacks: {unknown}"
 
@@ -69,23 +90,30 @@ def test_every_part_is_documented_and_shown():
 @pytest.mark.parametrize("name", SCREENS)
 def test_screens_use_the_shared_stylesheet(name):
     page, _script, layout = SCREENS[name]
-    assert page.index("../web/pixel-ui.css") < page.index(f'href="{name}.css')
+    assert page.index("../web/pixel-ui.css") < page.index(f'href="{LAYOUTS[name]}')
     assert re.search(r'<body class="[^"]*\bpixel-ui\b', page)
     assert "@font-face" not in layout and "--cursor:" not in layout
-    assert "fonts.googleapis" not in page
+    assert not re.search(r'(?:href|src)="(?:https?:)?//', page), "Qt can block it"
 
 
-@pytest.mark.parametrize("name", ["settings", "items"])
+@pytest.mark.parametrize("name", ["settings", "items", "mobile", "history"])
 def test_shared_layout_loads_between_the_parts_and_the_page(name):
-    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', SCREENS[name][0])
+    page = SCREENS[name][0]
+    sheets = re.findall(r'<link rel="stylesheet" href="([^"?]+)', page)
     pixel = sheets.index("../web/pixel-ui.css")
-    assert sheets[pixel + 1 : pixel + 3] == ["pixel-shell.css", f"{name}.css"]
+    shell, layout = sheets[pixel + 1 : pixel + 3]
+    assert shell.split("/")[-1] == "pixel-shell.css" and layout == LAYOUTS[name]
+    assert "page-title" in page
+    # Items explains things in a panel instead of the dialogue box.
+    assert ("page-panel" if name == "items" else "page-help") in page
 
 
 @pytest.mark.parametrize("name", SCREENS)
 def test_dropdowns_open_the_pixel_menu(name):
     """Without the script, a dropdown opens the system's own menu."""
     page, script, _layout = SCREENS[name]
+    # A stepper goes through its choices and has no menu.
+    page = re.sub(r'px-stepper">.*?</select>', "", page, flags=re.DOTALL)
     if "<select" in page or "createElement('select')" in script:
         # Team opens its lists with the menu that holds a Pokémon's commands.
         assert "../web/pixel-menu.js" in page or "function openMenu(" in script
