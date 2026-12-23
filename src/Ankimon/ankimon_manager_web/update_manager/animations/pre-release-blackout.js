@@ -198,7 +198,7 @@
 	function light() {
 		wick = make('wick', `<div>${picture(607)}${drawing('candle', 37, 44, `......k/..wwwwwwwww/.wwwwwwwwwww${'/swwwwwwwwwwws'.repeat(4)}${'/swwwkkwwkkwws'.repeat(4)}${'/sswwwwwwwwwss'.repeat(6)}${'/ssswwwwwwwsss'.repeat(4)}/sssssssssssss`, '35 16 27 50')}
 			${drawing('candle flame', 40, 36, '...p/..pp/..ppp/.ppvpp/.pvvpp/.pvwvp/.pvwvp/..pvp', '35 16 27 50')}</div>${drawing('smoke', 41, 39, '....d/.....d/.....d/....d/...d/..d/..d/...d/....d', '35 16 27 50')}`);
-		wick.querySelector('img').onerror = () => wick.classList.add('unseen');
+		wick.querySelector('img').onerror = () => wick?.classList.add('unseen');
 		pair.append(wick);
 		resized.observe(document.body);
 		resized.observe(pair);

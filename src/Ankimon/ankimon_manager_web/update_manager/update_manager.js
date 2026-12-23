@@ -225,15 +225,21 @@
 
 	function loadAnimation(name) {
 		if (!animationFiles.has(name)) {
-			const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `animations/${name}.css` });
+			const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `animations/${name}.css` });
 			const script = Object.assign(document.createElement('script'), { src: `animations/${name}.js` });
-			const ready = [sheet, script].map((file) => new Promise((resolve, reject) => {
+			const loaded = (file) => new Promise((resolve, reject) => {
 				file.onload = resolve;
 				file.onerror = reject;
-			}));
+			});
+			// The sheet is off until its animation is on the page. It is switched itself, because
+			// a link that is switched on loads its file again, and can lose it for good.
+			const styles = loaded(link).then(() => {
+				link.sheet.disabled = true;
+				return link.sheet;
+			});
 			// Without its files the page simply stays still.
-			animationFiles.set(name, Promise.all(ready).then(() => sheet, () => null));
-			document.head.append(sheet, script);
+			animationFiles.set(name, Promise.all([styles, loaded(script)]).then(([sheet]) => sheet, () => null));
+			document.head.append(link, script);
 		}
 		return animationFiles.get(name);
 	}
