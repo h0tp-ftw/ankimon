@@ -692,6 +692,15 @@ def main():
             click(f'[data-release-view="{view}"]')
             QTest.qWait(80)
             before[view] = js(whole)
+        # Left before its files are there, an animation keeps its styles to itself (#1285).
+        receive(animations={"developer": "developer-shove"})
+        js("""['developer', 'releases'].forEach((tab) => {
+            document.querySelector(`[data-tab="${tab}"]`).click();
+        })""")
+        wait("Boolean(window.updateAnimations['developer-shove'])")
+        QTest.qWait(40)
+        assert js("getComputedStyle(document.documentElement).overflowY") != "hidden"
+
         for name, sections in web._ANIMATIONS.items():
             for section in sections:
                 rest = "experimental" if section == "stable" else "stable"
@@ -735,6 +744,34 @@ def main():
                 QTest.qWait(40)
                 assert js(whole) == before[rest], (name, section, "left something")
                 assert js("window.problems") == [], (name, js("window.problems"))
+
+        # However fast the sections change, an animation is never without its styles (#1285).
+        receive(animations={"sprites": "sprites-album"})
+        click('[data-tab="sprites"]')
+        wait("Boolean(document.querySelector('.album'))")
+        js("""(async () => {
+            const open = (tab) => document.querySelector(`[data-tab="${tab}"]`).click();
+            const styled = () => [...document.querySelectorAll('.album')]
+                .every((page) => getComputedStyle(page).position === 'absolute');
+            const frame = () => new Promise(requestAnimationFrame);
+            window.unstyled = 0;
+            for (let turn = 0; turn < 10; turn += 1) {
+                open('releases');
+                await frame();
+                open('sprites');
+                await Promise.resolve();  // The animation starts right after the click.
+                unstyled += !document.querySelector('.album') || !styled();
+                await frame();
+            }
+            window.switched = true;
+        })()""")
+        wait("window.switched")
+        QTest.qWait(100)
+        assert js("window.unstyled") == 0
+        assert (
+            js("getComputedStyle(document.querySelector('.album')).position")
+            == "absolute"
+        )
 
         # With a side branch followed, the right arrow starts at Stable.
         session.services.settings.set(key, "experimental")
