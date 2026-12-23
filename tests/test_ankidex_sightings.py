@@ -86,6 +86,6 @@ def test_a_secret_badge_is_new_only_once(monkeypatch):
         get_all_badges=lambda: [], save_badge=lambda key, _: saved.append(key)
     )
     monkeypatch.setattr(badges, "services", SimpleNamespace(db=db, achievements={}))
-    assert badges.earn_secret_badge(badges.DITTO_BADGE) is True
-    assert badges.earn_secret_badge(badges.DITTO_BADGE) is False
+    assert badges.earn_badge(badges.DITTO_BADGE) is True
+    assert badges.earn_badge(badges.DITTO_BADGE) is False
     assert saved == [str(badges.DITTO_BADGE)]

@@ -1,1077 +1,358 @@
-/* Profile shell — self-contained styles for the Trainer Card + Team screens.
- * Theme tokens are copied from ankimon_items_web/shop.css so the Profile shell
- * stays visually identical to the rest of the addon while remaining an
- * independent module (no cross-import of the Items shell's CSS). */
-
+/* Layout of the Profile page. Colors and shared parts are in ../web/pixel-ui.css. */
 :root {
-    color-scheme: dark;
-    --bg-darker: #080a0c;
-    --bg-dark: #0d1117;
-    --bg-card: #161b22;
-    --bg-card-hover: #21262d;
-    --border-main: #30363d;
-    --text-main: #c9d1d9;
-    --text-muted: #8b949e;
-    --text-bright: #ffffff;
-    --accent-blue: #58a6ff;
-    --accent-red: #f85149;
-    --accent-gold: #d29922;
-    --accent-green: #3fb950;
-
-    --sidebar-width: 260px;
-    --transition-fast: 0.15s ease;
+    --sidebar-width: clamp(210px, 20.5vw, 248px);
+    --heading-height: 86px;
+    --gutter: clamp(24px, 3vw, 48px);
+    --page-width: min(calc(100% - 2 * var(--gutter)), 940px);
+    --portrait-height: clamp(96px, 27vh, 208px);
 }
 
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
+* { user-select: none; -webkit-user-select: none; }
+input { user-select: text; -webkit-user-select: text; }
+.hidden, [hidden] { display: none !important; }
 
-html { background: var(--bg-dark); }
-
+html, body { height: 100%; margin: 0; }
 body {
-    font-family: 'Outfit', sans-serif;
+    overflow: hidden;
     background: var(--bg-dark);
     color: var(--text-main);
-    height: 100vh;
-    overflow: hidden;
+    line-height: 1.4;
 }
 
-.app-container {
-    display: flex;
-    height: 100vh;
-    background: var(--bg-dark);
+.app-container { display: flex; height: 100%; }
+.main-content { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.content-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }
 
-/* ---------------- Sidebar ---------------- */
+/* The trainer: sprite, name and level stay together and always in sight. */
 .sidebar {
+    display: flex;
+    flex-direction: column;
+    flex: none;
     width: var(--sidebar-width);
-    flex-shrink: 0;
-    background: var(--bg-darker);
-    border-right: 1px solid var(--border-main);
-    display: flex;
-    flex-direction: column;
+    padding: 0 16px;
+    overflow-y: auto;
+    background: var(--bg-side);
+    border-right: 1px solid var(--line-soft, #26303b);
+    scrollbar-width: thin;
 }
+.sidebar .sidebar-header { flex: none; padding: 0; }
 
-.sidebar-header { padding: 24px; }
-.sidebar-body { padding: 8px 16px; flex: 1; overflow-y: auto; }
-.sidebar-footer { padding: 16px; border-top: 1px solid var(--border-main); }
-
-.app-logo {
-    width: 32px;
-    height: 32px;
-    filter: drop-shadow(0 0 10px rgba(var(--tint-rgb, 255, 255, 255), 0.2));
-}
-
-/* Little summary cards in the sidebar footer (cash, league, etc.) */
-.stat-pill {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 12px 14px;
-    margin-bottom: 10px;
-}
-.stat-pill-label {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--text-muted);
-}
-.stat-pill-value {
-    font-size: 1.05rem;
-    font-weight: 800;
-    color: var(--text-bright);
-    margin-top: 2px;
-}
-
-/* ---------------- Main content ---------------- */
-.main-content {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-.top-bar {
-    height: 64px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 24px;
-    border-bottom: 1px solid var(--border-main);
-}
-.top-bar h2 { font-size: 1.15rem; font-weight: 800; color: var(--text-bright); }
-/* Profile drops its (redundant) title — keep the bar as a borderless spacer so
-   the content still lines up with the sidebar rail. */
-.top-bar-blank { border-bottom: none; }
-.content-scroll { flex: 1; overflow-y: auto; padding: 24px; }
-
-/* ---------------- Buttons ---------------- */
-.btn {
-    font-family: inherit;
-    font-size: 0.85rem;
+#trainer { display: flex; flex-direction: column; flex: 1 0 auto; gap: 12px; padding-bottom: 14px; }
+/* The picture gives way when a long name or a short window needs the room. */
+.portrait { position: relative; flex: 1 1 0; width: 100%; min-height: 84px; max-height: var(--portrait-height); }
+.portrait img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; image-rendering: pixelated; }
+.identity { text-align: center; }
+[data-part="name"] { min-height: 26px; }
+.trainer-name {
+    max-width: 100%;
+    font-size: 1.35rem;
     font-weight: 700;
-    border-radius: 9px;
-    padding: 9px 16px;
-    border: 1px solid var(--border-main);
-    background: var(--bg-card);
-    color: var(--text-main);
-    cursor: pointer;
-    transition: var(--transition-fast);
+    line-height: 1.2;
+    text-align: inherit;
+    overflow-wrap: anywhere;
+    color: var(--text-bright);
 }
-.btn:hover { background: var(--bg-card-hover); color: var(--text-bright); }
-.btn-primary {
-    background: var(--accent-blue);
-    border-color: var(--accent-blue);
-    color: var(--on-accent, #06111f);
-}
-.btn-primary:hover { filter: brightness(1.08); background: var(--accent-blue); color: var(--on-accent, var(--text-bright)); }
-.btn-primary:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-    filter: none;
-}
-.btn-danger { color: var(--accent-red); border-color: rgba(248, 81, 73, 0.4); }
-.btn-danger:hover { background: rgba(248, 81, 73, 0.12); color: var(--accent-red); }
-
-/* ---------------- Trainer Card screen ---------------- */
-.card-shell {
-    max-width: 760px;
-    margin: 0 auto;
-    display: grid;
-    grid-template-columns: 260px 1fr;
-    gap: 24px;
-}
-.card-portrait {
-    background: linear-gradient(160deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main);
-    border-radius: 18px;
-    padding: 20px;
-    text-align: center;
-}
-.card-portrait img {
-    width: 180px;
-    height: 180px;
-    object-fit: contain;
-    image-rendering: pixelated;
-    border: 2px solid var(--accent-blue);
-    border-radius: 14px;
-    background: var(--bg-dark);
-}
-.card-portrait .no-sprite {
-    width: 180px;
-    height: 180px;
+.trainer-name:hover { color: var(--value); }
+/* The same height as the name, so that nothing moves. */
+[data-part="name"] input { display: block; margin-block: -4px -5px; font-weight: 600; text-align: inherit; }
+[data-part="league"] { font-size: 0.88rem; color: var(--text-muted); }
+.progress p {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px dashed var(--border-main);
-    border-radius: 14px;
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    margin: 0 auto;
-}
-.card-name { font-size: 1.4rem; font-weight: 900; color: var(--text-bright); margin-top: 14px; }
-.card-handle { color: var(--text-muted); font-size: 0.85rem; }
-
-.card-info { display: flex; flex-direction: column; gap: 14px; }
-.card-row {
-    display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
     align-items: baseline;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 12px 16px;
+    justify-content: space-between;
+    margin-bottom: 5px;
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-muted);
 }
-.card-row-label { color: var(--text-muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
-.card-row-value { color: var(--text-bright); font-weight: 700; }
+.progress .px-meter { height: 8px; }  /* High enough for the steps at its ends */
+.progress b { font-size: 0.98rem; font-weight: 600; color: var(--text-bright); }
+.trainer-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-/* XP bar */
-.xp-track {
-    height: 10px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 99px;
-    overflow: hidden;
-    margin-top: 8px;
-}
-.xp-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent-blue), var(--accent-green));
-    transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
+.export { margin-top: auto; padding-bottom: 18px; }
+.export .px-button { width: 100%; }
 
-/* Current-team strip on the card */
-.team-strip { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
-.team-chip {
-    width: 64px;
-    text-align: center;
-}
-.team-chip img {
-    width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated;
-    background: var(--bg-card); border: 1px solid var(--border-main); border-radius: 10px;
-}
-.team-chip span { display: block; font-size: 0.65rem; color: var(--text-muted); margin-top: 2px; }
-.team-empty { color: var(--text-muted); font-size: 0.85rem; font-style: italic; }
-
-/* ---------------- Team builder screen ---------------- */
-/* Fills width (capped) + height like the Profile dashboard. 6 slots = 3×2; the
-   rows grow on tall windows so the cards (and sprites) scale up. */
-.team-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-auto-rows: minmax(210px, 1fr);
-    gap: 16px;
-    max-width: 1120px;
-    width: 100%;
-    min-height: 100%;
+/* The page: a greeting, the stats, then Pokémon and badges. */
+.tabs {
+    display: none;
+    align-items: flex-end;
+    gap: 28px;
+    flex: none;
+    width: var(--page-width);
+    min-height: var(--heading-height);
     margin: 0 auto;
 }
-@media (max-width: 720px) {
-    .team-grid { grid-template-columns: repeat(2, 1fr); }
-}
-.slot {
-    position: relative;
-    background: linear-gradient(160deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main);
-    border-radius: 16px;
-    padding: 14px;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 8px; min-height: 0;
-    transition: var(--transition-fast);
-}
-.slot.filled { cursor: pointer; }
-.slot.filled:hover {
-    border-color: var(--accent-blue);
-    transform: translateY(-2px);
-    box-shadow: 0 12px 26px rgba(var(--shadow-rgb, 0, 0, 0), 0.4);
-}
-.slot.empty { border-style: dashed; cursor: pointer; }
-.slot.empty:hover { border-color: var(--accent-blue); background: var(--bg-card); }
-.slot.xp-share {
-    border-color: rgba(210, 153, 34, 0.6);
-    box-shadow: 0 0 0 1px rgba(210, 153, 34, 0.45) inset;
-}
-
-.slot-num { position: absolute; top: 10px; left: 12px; font-size: 0.66rem; font-weight: 700; color: var(--text-muted); }
-.slot-rotation-badge {
-    margin-left: 5px;
-    font-size: 0.8rem;
-    color: var(--accent-blue);
-    vertical-align: middle;
-    cursor: help;
-    text-shadow: 0 0 5px rgba(88, 166, 255, 0.4);
-}
-.slot-corner {
-    position: absolute; top: 8px; width: 26px; height: 26px;
-    display: flex; align-items: center; justify-content: center;
-    border-radius: 8px; border: 1px solid var(--border-main);
-    background: var(--well, rgba(0, 0, 0, 0.35)); color: var(--text-muted);
-    cursor: pointer; font-size: 0.85rem; line-height: 1; transition: var(--transition-fast);
-    z-index: 2;
-    opacity: 0; pointer-events: none;   /* hidden until the slot is hovered/focused */
-}
-/* Reveal both corner buttons on hover or keyboard focus within the slot. */
-.slot.filled:hover .slot-corner,
-.slot.filled:focus-within .slot-corner,
-.slot-corner:focus-visible { opacity: 1; pointer-events: auto; }
-.slot-corner:hover { color: var(--text-bright); border-color: var(--accent-blue); background: var(--bg-card-hover); }
-.slot-remove { right: 8px; }
-.slot-remove:hover { color: var(--accent-red); border-color: rgba(248, 81, 73, 0.5); }
-.slot-star { right: 40px; }
-/* The active XP-Share star stays visible even when the slot isn't hovered. With
-   the ✕ hidden, park it in the top-right corner (where the ✕ would sit) so it
-   doesn't look stranded; it slides back beside the ✕ once the slot is hovered. */
-.slot-star.on { color: var(--accent-gold); border-color: rgba(210, 153, 34, 0.6); background: rgba(210, 153, 34, 0.14); opacity: 1; pointer-events: auto; right: 8px; }
-.slot.filled:hover .slot-star.on,
-.slot.filled:focus-within .slot-star.on { right: 40px; }
-
-.slot-sprite-wrap {
-    flex: 1 1 auto; min-height: 80px; max-height: 148px; width: 100%;
-    position: relative; display: flex; align-items: center; justify-content: center;
-    margin-top: 8px;
-}
-.slot-sprite-wrap img {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 5px 9px rgba(var(--shadow-rgb, 0, 0, 0), 0.45));
-}
-.slot-name {
-    font-weight: 800; color: var(--text-bright); text-align: center; font-size: 0.95rem;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
-}
-.slot-types { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
-.type-badge {
-    font-size: 0.6rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px;
-    color: #fff; padding: 2px 8px; border-radius: 999px;
-    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
-}
-.slot-stats { display: flex; gap: 14px; }
-.slot-stat { display: flex; flex-direction: column; align-items: center; }
-.slot-stat .v { font-size: 0.92rem; font-weight: 800; color: var(--text-bright); line-height: 1; }
-.slot-stat .k { font-size: 0.55rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-top: 3px; }
-
-.slot-empty-icon { font-size: 2.4rem; color: var(--border-main); line-height: 1; }
-.slot-empty-label { font-weight: 700; color: var(--text-muted); font-size: 0.88rem; }
-.slot-empty-sub { font-size: 0.72rem; color: var(--text-muted); }
-
-.slot-switch-hint {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    padding: 7px; text-align: center;
-    font-size: 0.66rem; font-weight: 700; color: var(--accent-blue);
-    background: linear-gradient(to top, var(--bg-darker), transparent);
-    border-radius: 0 0 16px 16px;
-    opacity: 0; transition: opacity 0.15s; pointer-events: none;
-}
-.slot.filled:hover .slot-switch-hint { opacity: 1; }
-
-/* Team overview sidebar */
-/* Summary stat tiles: two small (Pokémon, Avg Level) + a full-width Total CP
-   hero. */
-.team-summary {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-    margin-bottom: 16px;
-}
-.ts-tile {
-    background: var(--bg-card); border: 1px solid var(--border-main);
-    border-radius: 12px; padding: 11px 13px;
-}
-.ts-tile .tv { font-size: 1.2rem; font-weight: 900; color: var(--text-bright); line-height: 1; }
-.ts-tile .tk {
-    font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.6px;
-    color: var(--text-muted); font-weight: 700; margin-top: 6px;
-}
-.ts-tile.hero {
-    grid-column: 1 / -1;
-    background: linear-gradient(135deg, rgba(88, 166, 255, 0.13), var(--bg-card));
-    border-color: rgba(88, 166, 255, 0.3);
-}
-.ts-tile.hero .tv { font-size: 1.75rem; }
-.ts-tile.hero .tk { color: var(--accent-blue); }
-.ts-section { margin-bottom: 16px; }
-.ts-section-title {
-    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.6px;
-    color: var(--text-muted); font-weight: 700; margin-bottom: 9px;
-}
-/* Fill the column's height: summary pinned top, the type-analysis block grows
-   to fill, XP Share sits just above Save. Rather than stretch the gaps between
-   sections, the chips THEMSELVES scale with viewport height (see
-   `.type-coverage` below), so they grow to occupy the space on tall screens. */
-.team-rail { display: flex; flex-direction: column; }
-.ts-analysis {
-    flex: 1 0 auto;
-    display: flex; flex-direction: column; justify-content: space-between;
-    gap: clamp(16px, 1.8vh, 26px);
-}
-.ts-analysis .ts-section { margin-bottom: 0; }
-.ts-xpshare { margin-bottom: 16px; }   /* sits between the summary and the analysis */
-.ts-cycle { margin-bottom: 16px; }
-.cycle-select {
-    width: 100%;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    color: var(--text-main);
-    padding: 9px 12px;
-    border-radius: 9px;
-    font-family: inherit;
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    outline: none;
-    appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%238b949e' d='M2 4.5l4 4 4-4'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
-}
-.cycle-select option {
-    background: var(--bg-card);
-    color: var(--text-main);
-}
-.cycle-select:hover {
-    border-color: var(--accent-blue);
-    background-color: var(--bg-card-hover);
-}
-.cycle-select:focus {
-    border-color: var(--accent-blue);
-    box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.15);
-}
-
-/* XP Share holder — a gold-tinted mini-card with the holder's sprite. */
-/* Vertical, whole-card-pressable (like a team slot): the sprite sits directly on
-   the card (no inner frame), the name shows in full, and "Change" is a
-   hover-revealed hint at the bottom. */
-.xps-card {
-    position: relative;
-    display: flex; flex-direction: column; align-items: center; text-align: center;
-    gap: 8px;
-    background: linear-gradient(160deg, rgba(210, 153, 34, 0.12), var(--bg-card));
-    border: 1px solid rgba(210, 153, 34, 0.4);
-    border-radius: 12px; padding: 16px 12px 22px;
-    cursor: pointer; transition: var(--transition-fast);
-}
-.xps-card:hover {
-    border-color: var(--accent-gold);
-    transform: translateY(-2px);
-    box-shadow: 0 10px 22px rgba(var(--shadow-rgb, 0, 0, 0), 0.35);
-}
-.xps-sprite {
-    width: 72px; height: 72px; flex-shrink: 0;
-    object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 4px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.45));
-}
-.xps-name {
-    font-weight: 800; color: var(--text-bright); font-size: 0.98rem;
-    line-height: 1.2; word-break: break-word;
-}
-.xps-lv { font-size: 0.74rem; color: var(--accent-gold); font-weight: 700; margin-top: 3px; }
-.xps-change-hint {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    padding: 7px; text-align: center;
-    font-size: 0.66rem; font-weight: 800; color: var(--accent-gold);
-    text-transform: uppercase; letter-spacing: 0.4px;
-    background: linear-gradient(to top, var(--bg-darker), transparent);
-    border-radius: 0 0 12px 12px;
-    opacity: 0; transition: opacity 0.15s; pointer-events: none;
-}
-.xps-card:hover .xps-change-hint { opacity: 1; }
-.xps-empty {
-    width: 100%; background: var(--bg-card); border: 1px dashed var(--border-main);
-    color: var(--text-muted); font-family: inherit; font-size: 0.82rem; font-weight: 700;
-    padding: 13px; border-radius: 12px; cursor: pointer; transition: var(--transition-fast);
-}
-.xps-empty:hover { border-color: var(--accent-gold); color: var(--text-bright); }
-/* Sidebar chips fill the column on tall screens by growing VERTICALLY — taller
-   pills (scaled top/bottom padding) + bigger row gaps — while font size and
-   horizontal padding stay fixed so the wrapping (chips-per-row) never changes.
-   That keeps the height predictable (no accidental overflow) as it scales.
-   Scoped to .type-coverage; the per-card .type-badge is untouched. */
-.type-coverage { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: clamp(6px, calc(1.6vh - 10px), 18px); }
-.type-coverage .type-badge {
-    font-size: 0.66rem;
-    /* calc(vh − offset): the steep slope + large offset keep pills compact at
-       ~1040px (≈4.5px, no overflow) but climb fast on taller screens so they
-       grow to fill the column, capped at 20px. */
-    padding: clamp(4px, calc(2.3vh - 19.5px), 20px) 12px;
-}
-.coverage-empty { font-size: 0.78rem; color: var(--text-muted); font-style: italic; }
-/* weakness chip count — how many team members are weak to that type */
-.wk-count {
-    margin-left: 5px; padding: 0 5px;
-    background: rgba(0, 0, 0, 0.38); border-radius: 999px;
-    font-size: 0.9em; font-weight: 800;
-}
-
-/* Roster picker modal */
-.modal-overlay {
-    position: fixed; inset: 0;
-    background: var(--scrim, rgba(1, 4, 9, 0.72));
-    display: flex; align-items: center; justify-content: center;
-    z-index: 500;
-}
-.modal-overlay.hidden { display: none; }
-.modal {
-    width: min(560px, 92vw);
-    max-height: 80vh;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 16px;
-    display: flex; flex-direction: column;
-    overflow: hidden;
-}
-.modal-head {
-    padding: 16px 18px;
-    border-bottom: 1px solid var(--border-main);
-    display: flex; align-items: center; gap: 10px;
-}
-.modal-head h3 { flex: 1; font-size: 1rem; color: var(--text-bright); }
-.modal-search {
-    width: 100%;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 9px;
-    color: var(--text-main);
-    padding: 9px 12px;
-    font-family: inherit;
-    font-size: 0.85rem;
-    margin: 12px 18px 0;
-    width: calc(100% - 36px);
-}
-.modal-search:focus { outline: none; border-color: var(--accent-blue); }
-.roster-list { overflow-y: auto; padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 6px; }
-.roster-row {
-    display: flex; align-items: center; gap: 12px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 10px;
-    padding: 8px 12px;
-    cursor: pointer;
-    transition: var(--transition-fast);
-}
-.roster-row:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); }
-.roster-row img { width: 44px; height: 44px; object-fit: contain; image-rendering: pixelated; }
-.roster-row .r-name { flex: 1; font-weight: 700; color: var(--text-bright); }
-.roster-row .r-meta { font-size: 0.75rem; color: var(--text-muted); }
-.roster-row.in-team { opacity: 0.45; pointer-events: none; }
-.roster-row.current { border-color: var(--accent-gold); box-shadow: 0 0 0 1px var(--accent-gold) inset; }
-.shiny-dot { color: var(--accent-gold); font-size: 0.8rem; }
-
-/* Roster picker: fixed-size wide modal + search/filter toolbar + a card grid
-   (mirrors the sprite picker). */
-.picker-modal { width: min(900px, 95vw); height: min(760px, 86vh); }
-.picker-toolbar {
-    display: flex; align-items: center; gap: 10px;
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--border-main);
-    flex-shrink: 0;
-}
-.picker-toolbar .modal-search { margin: 0; width: auto; flex: 1; min-width: 120px; }
-.picker-body {
-    flex: 1; min-height: 0; overflow-y: auto;
-    padding: 16px 18px 18px;
-    display: flex; flex-direction: column;
-}
-.picker-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-    gap: 12px;
-    flex: 0 0 auto; align-content: start;
-}
-.roster-card {
-    position: relative;
-    background: var(--bg-darker); border: 1px solid var(--border-main);
-    border-radius: 12px; padding: 12px 10px 10px;
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    text-align: center; cursor: pointer; transition: var(--transition-fast);
-}
-.roster-card:hover {
-    border-color: var(--accent-blue); background: var(--bg-card);
-    transform: translateY(-2px); box-shadow: 0 10px 22px rgba(var(--shadow-rgb, 0, 0, 0), 0.35);
-}
-.roster-card.in-team { opacity: 0.4; pointer-events: none; }
-.roster-card.current { border-color: var(--accent-gold); box-shadow: 0 0 0 1px var(--accent-gold) inset; }
-.rc-sprite {
-    width: 60px; height: 60px; object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 3px 6px rgba(var(--shadow-rgb, 0, 0, 0), 0.4));
-}
-.rc-name {
-    font-weight: 800; color: var(--text-bright); font-size: 0.82rem;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
-}
-.rc-types { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
-.rc-stats { display: flex; gap: 4px; align-items: baseline; font-size: 0.66rem; color: var(--text-muted); }
-.rc-stats .rc-cp { color: var(--text-bright); font-weight: 800; }
-.rc-tag { font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); }
-.icon-btn {
-    background: transparent; border: none; color: var(--text-muted);
-    font-size: 1.3rem; cursor: pointer; line-height: 1;
-}
-.icon-btn:hover { color: var(--text-bright); }
-
-/* ---------------- Trainer Sprite picker ---------------- */
-.bar-search {
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    border-radius: 9px;
-    color: var(--text-main);
-    padding: 8px 12px;
-    font-family: inherit;
-    font-size: 0.85rem;
-    width: 240px;
-}
-.bar-search:focus { outline: none; border-color: var(--accent-blue); }
-
-.sprite-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-    gap: 12px;
-    flex: 0 0 auto;          /* keep natural height; the body scrolls */
-    align-content: start;
-}
-.sprite-card {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 12px 10px;
-    text-align: center;
-    cursor: pointer;
-    transition: var(--transition-fast);
-}
-.sprite-card:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); }
-.sprite-card.selected {
-    border-color: var(--accent-blue);
-    box-shadow: 0 0 0 2px var(--accent-blue) inset;
-}
-.sprite-card img {
-    width: 90px; height: 90px;
-    object-fit: contain;
-    image-rendering: pixelated;
-}
-.sprite-card .sprite-label {
-    font-size: 0.72rem;
-    color: var(--text-muted);
-    margin-top: 6px;
-    display: block;
-    word-break: break-word;
-}
-.sprite-card.selected .sprite-label { color: var(--text-bright); font-weight: 700; }
-
-/* ---------------- Profile dashboard ---------------- */
-.profile-page {
-    width: 100%;
-    min-height: 100%;          /* fill the scroll viewport so panels can grow */
+/* Each block is a panel, so that stats, team and catches read as separate parts of
+   the trainer card. */
+.page { --gap: 10px; --side: 22px; width: var(--page-width); margin: 0 auto; padding-bottom: 4px; }
+.page .px-panel { padding: 8px var(--side); }
+.page #stats-section { padding-block: 10px; }
+.page h2 {
     display: flex;
-    flex-direction: column;
-    gap: 18px;
-}
-
-/* Vertical-fill: the two media-grid panels (Team, Recently Caught) grow to
-   absorb slack on tall windows; the stat tiles and badge case keep their
-   natural height. Scoped to .profile-page so the Team screen is untouched. */
-.profile-page > .stat-tiles,
-.profile-page > .panel { flex: 0 0 auto; }
-.profile-page > .panel.panel-fill {
-    /* grow to absorb slack, but never shrink below the grid's natural height
-       (shrinking would let the rows overflow into the panel below). */
-    flex: 1 0 auto;
-    display: flex;
-    flex-direction: column;
-}
-.panel.panel-fill .panel-title { flex: 0 0 auto; }
-.panel.panel-fill .team-showcase {
-    flex: 1 1 auto;
-    align-content: stretch;
-    grid-auto-rows: minmax(124px, 1fr);   /* rows stretch to fill the panel */
-}
-
-/* Sidebar profile rail — trainer identity (avatar, name, league, level/XP) */
-.profile-rail {
-    display: flex; flex-direction: column; align-items: center;
-    gap: 10px; text-align: center; padding: 8px 4px;
-    min-height: 100%; box-sizing: border-box;
-}
-.rail-avatar { cursor: pointer; }
-.rail-avatar img {
-    display: block; margin: 0 auto;
-    width: 180px; height: 180px;
-    object-fit: contain; image-rendering: pixelated;
-    border: 2px solid var(--accent-blue);
-    border-radius: 16px;
-    background: var(--bg-dark);
-    transition: border-color var(--transition-fast);
-}
-body.ankimon-sprites-hidden .rail-avatar img,
-body.ankimon-sprites-hidden .rail-avatar .no-sprite {
-    display: none !important;
-}
-.rail-avatar:hover img { border-color: var(--accent-gold); }
-.rail-avatar .no-sprite {
-    width: 180px; height: 180px; margin: 0 auto;
-    display: flex; align-items: center; justify-content: center;
-    border: 2px dashed var(--border-main);
-    border-radius: 16px;
-    color: var(--text-muted); font-size: 0.8rem;
-}
-.rail-avatar .change-hint { margin-top: 10px; }
-body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }
-.rail-avatar:hover .change-hint { color: var(--accent-gold); border-color: var(--accent-gold); }
-
-.rail-meta { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; flex: 1; }
-.rail-name { font-size: 1.35rem; font-weight: 900; color: var(--text-bright); line-height: 1.1; word-break: break-word; cursor: pointer; border-radius: 8px; outline: none; }
-.rename-hint { margin-left: 6px; font-size: 0.8rem; color: var(--text-muted); opacity: 0; transition: opacity 0.15s ease; vertical-align: middle; }
-.rail-name:hover .rename-hint, .rail-name:focus-visible .rename-hint { opacity: 1; color: var(--accent-gold); }
-.rail-name-input { font-size: 1.35rem; font-weight: 900; color: var(--text-bright); font-family: inherit; text-align: center; background: var(--bg-darker); border: 1px solid var(--accent-blue); border-radius: 8px; padding: 2px 10px; width: 100%; max-width: 220px; outline: none; box-sizing: border-box; }
-.league-chip {
-    display: inline-flex; align-items: center; gap: 6px;
-    background: rgba(210, 153, 34, 0.12);
-    border: 1px solid rgba(210, 153, 34, 0.5);
-    color: var(--accent-gold);
-    font-size: 0.74rem; font-weight: 800;
-    text-transform: uppercase; letter-spacing: 0.5px;
-    padding: 4px 12px; border-radius: 99px;
-}
-.rail-xp { width: 100%; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border-main); }
-.rail-xp-head { display: flex; justify-content: center; margin-bottom: 7px; }
-.rail-xp-level { font-weight: 800; color: var(--text-bright); font-size: 0.85rem; }
-.rail-xp-val { color: var(--text-muted); font-size: 0.72rem; margin-top: 7px; }
-.rail-xp-next { color: var(--accent-blue); font-size: 0.7rem; font-weight: 600; margin-top: 5px; }
-
-.rail-divider { width: 100%; height: 1px; background: var(--border-main); margin: 4px 0; }
-/* Featured Pokémon — plain (no card). The sprites flex-grow with the rail's
-   height so they scale up on taller windows (capped below the avatar so the
-   trainer sprite stays the hero) and shrink to fit shorter ones. */
-.rail-info {
-    width: 100%; flex: 1;
-    display: flex; flex-direction: column; align-items: center;
-    gap: 8px; padding: 4px 0;
-}
-.rail-poke {
-    flex: 1; min-height: 0; width: 100%;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 6px; text-align: center;
-}
-.rail-poke-sprite {
-    flex: 1; min-height: 52px; max-height: 130px; width: 100%;
-    position: relative;
-    display: flex; align-items: center; justify-content: center;
-}
-/* Absolute so the sprite fills the flex-allocated area without feeding its
-   intrinsic size back into the layout. */
-.rail-poke-sprite img {
-    position: absolute; inset: 0;
-    width: 100%; height: 100%;
-    object-fit: contain; image-rendering: pixelated;
-    filter: drop-shadow(0 4px 8px rgba(var(--shadow-rgb, 0, 0, 0), 0.4));
-}
-.rail-poke-sprite svg { width: auto; height: 56px; max-height: 70%; }
-.rail-poke-name { font-size: 0.95rem; font-weight: 800; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.rail-poke-label { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); }
-
-/* Stat tiles (collection rundown across the top of the dashboard) */
-.stat-tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 14px;
-}
-.stat-tile {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 14px;
-    padding: 15px 18px;
-}
-.stat-tile .st-value { font-size: 1.5rem; font-weight: 900; color: var(--text-bright); line-height: 1; }
-.stat-tile .st-label {
-    font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px;
-    color: var(--text-muted); margin-top: 7px;
-}
-
-/* Panels (info / team / badges) */
-.panel {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 16px;
-    padding: 16px 18px;
-}
-.panel-title {
-    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.6px;
-    color: var(--text-muted); font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 12px;
-}
-.panel-title .count { color: var(--accent-blue); font-weight: 800; }
-.profile-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
-@media (max-width: 720px) {
-    .profile-cols { grid-template-columns: 1fr; }
-    .hero-card { grid-template-columns: 1fr; }
-}
-
-/* Info rows */
-.info-row {
-    display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-    padding: 10px 0; border-bottom: 1px solid var(--border-main);
-}
-.info-row:last-child { border-bottom: none; }
-.info-row .k { color: var(--text-muted); font-size: 0.85rem; }
-.info-row .v { color: var(--text-bright); font-weight: 700; text-align: right; }
-
-/* Team showcase */
-.team-showcase { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.team-mini {
-    position: relative;
-    background: var(--bg-darker); border: 1px solid var(--border-main);
-    border-radius: 12px; padding: 14px 8px; text-align: center;
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    min-height: 128px; justify-content: center;
-}
-.team-mini.empty { border-style: dashed; }
-/* Sprite area flex-grows so the sprite scales up on taller cards (capped) and
-   stays compact on short ones — same trick as the sidebar rail. */
-.tm-sprite {
-    flex: 1 1 auto; min-height: 60px; max-height: 136px; width: 100%;
-    position: relative;
-    display: flex; align-items: center; justify-content: center;
-}
-.tm-sprite img {
-    position: absolute; inset: 0;
-    width: 100%; height: 100%;
-    object-fit: contain; image-rendering: pixelated;
-}
-.team-mini .tm-name { font-size: 0.82rem; font-weight: 700; color: var(--text-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.team-mini .tm-lv { font-size: 0.72rem; color: var(--text-muted); }
-.team-mini .tm-empty { font-size: 1.8rem; color: var(--border-main); }
-.manage-link {
-    background: transparent; border: none; color: var(--accent-blue);
-    font-family: inherit; font-size: 0.74rem; font-weight: 700; cursor: pointer; padding: 0;
-}
-.manage-link:hover { text-decoration: underline; }
-
-/* New-catch enter animation — played on the card pushed live into the
-   Recently Caught list when a Pokémon is caught while this screen is open. */
-@keyframes recent-pop {
-    0%   { opacity: 0; transform: scale(0.8) translateY(10px); }
-    55%  { opacity: 1; transform: scale(1.05) translateY(0); }
-    100% { opacity: 1; transform: scale(1); }
-}
-@keyframes recent-ring {
-    0%   { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.55); border-color: var(--accent-green); }
-    100% { box-shadow: 0 0 0 10px rgba(63, 185, 80, 0); border-color: var(--border-main); }
-}
-@keyframes recent-tag {
-    0%      { opacity: 0; transform: translateY(-4px) scale(0.9); }
-    8%, 86% { opacity: 1; transform: translateY(0) scale(1); }
-    100%    { opacity: 0; transform: translateY(-5px); }
-}
-.team-mini.just-caught {
-    animation: recent-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1),
-               recent-ring 1.3s ease-out 0.12s;
-    z-index: 2;
-}
-.team-mini.just-caught::after {
-    content: 'NEW';
-    position: absolute; top: 11px; right: 11px;
-    background: var(--accent-green); color: var(--on-accent, #06210d);
-    font-size: 0.54rem; font-weight: 800; letter-spacing: 0.5px;
-    padding: 2px 6px; border-radius: 999px;
-    /* Linger ~4.5s (held visible to 86%, then fades) so the catch is easy to
-       spot; the recent grid isn't re-rendered on stat-only refreshes so the
-       badge runs its full course unless a newer catch supersedes it. */
-    animation: recent-tag 4.5s ease-out forwards;
-}
-
-/* ---------------- Profile: clickable avatar ---------------- */
-.card-portrait.clickable { cursor: pointer; }
-.card-portrait.clickable img,
-.card-portrait.clickable .no-sprite { transition: border-color var(--transition-fast); }
-.card-portrait.clickable:hover img,
-.card-portrait.clickable:hover .no-sprite { border-color: var(--accent-gold); }
-.change-hint {
-    display: inline-block;
-    margin-top: 10px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    color: var(--text-muted);
-    font-size: 0.7rem;
+    align-items: center;
+    min-height: var(--heading-height);
+    font-size: 1.7rem;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    padding: 4px 12px;
-    border-radius: 99px;
-}
-.card-portrait.clickable:hover .change-hint { color: var(--accent-gold); border-color: var(--accent-gold); }
-
-/* ---------------- Profile: badge case ---------------- */
-.profile-section { max-width: 760px; margin: 28px auto 0; }
-.section-title { font-size: 1rem; font-weight: 800; color: var(--text-bright); margin: 0 0 14px; }
-.section-title .muted { color: var(--text-muted); font-weight: 600; font-size: 0.8rem; }
-.badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 14px; }
-.badge-cell {
-    position: relative;
-    aspect-ratio: 1;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-.badge-cell.unlocked {
-    background: var(--accent-blue);
-    border-color: var(--accent-blue);
-    box-shadow: inset 0 0 0 1px rgba(var(--tint-rgb, 255, 255, 255), 0.08);
-}
-.badge-cell img { width: 62%; height: 62%; object-fit: contain; image-rendering: pixelated; }
-.badge-cell.locked img { filter: grayscale(100%) brightness(0.55); }
-.badge-cell .badge-tip {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(0, 0, 0, 0.92);
-    color: #fff;
-    font-size: 0.7rem;
-    padding: 4px 8px;
-    border-radius: 6px;
-    white-space: nowrap;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s;
-    z-index: 5;
-}
-.badge-cell:hover .badge-tip { opacity: 1; }
-
-/* Sprite picker modal body (reuses .modal + .sprite-grid). Flex column so the
-   grid scrolls and the empty state can center; fills the fixed-height modal. */
-.sprite-modal-body {
-    flex: 1; min-height: 0; overflow-y: auto;
-    padding: 16px 22px 18px;
-    display: flex; flex-direction: column;
-}
-
-/* Sprite picker: FIXED-size modal (doesn't resize as you filter) + the
-   Type / Gen / Sex filter rows. */
-#sprite-modal .modal { width: min(960px, 95vw); height: min(760px, 86vh); }
-/* Condensed filters: search + Type / Gen / Sex dropdowns inline in one row. */
-.sprite-toolbar {
-    display: flex; align-items: center; gap: 10px;
-    padding: 14px 22px;
-    border-bottom: 1px solid var(--border-main);
-    flex-shrink: 0;
-}
-.sprite-toolbar .modal-search { margin: 0; width: auto; flex: 1; min-width: 120px; }
-.sprite-count { flex-shrink: 0; font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }
-
-.filter-select { position: relative; flex-shrink: 0; }
-.fs-trigger {
-    display: flex; align-items: center; gap: 7px;
-    background: var(--bg-darker); border: 1px solid var(--border-main);
-    color: var(--text-muted); font-family: inherit; font-size: 0.78rem; font-weight: 700;
-    padding: 9px 13px; border-radius: 9px; cursor: pointer; white-space: nowrap;
-    transition: var(--transition-fast);
-}
-.fs-trigger:hover { border-color: var(--accent-blue); color: var(--text-bright); }
-.filter-select.active .fs-trigger {
-    border-color: var(--accent-blue); color: var(--text-bright);
-    background: rgba(88, 166, 255, 0.10);
-}
-.fs-chevron { font-size: 0.7rem; color: var(--text-muted); transition: transform 0.2s ease; }
-.filter-select.open .fs-chevron { transform: rotate(180deg); color: var(--accent-blue); }
-.fs-menu {
-    position: absolute; top: calc(100% + 6px); right: 0;
-    min-width: 170px; max-height: 320px; overflow-y: auto;
-    background: linear-gradient(180deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main); border-radius: 10px;
-    padding: 6px; z-index: 50;
-    box-shadow: 0 14px 32px rgba(var(--shadow-rgb, 0, 0, 0), 0.55);
-    display: flex; flex-direction: column; gap: 2px;
-    animation: fsMenuPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-@keyframes fsMenuPop {
-    0%   { opacity: 0; transform: translateY(-6px) scale(0.97); }
-    100% { opacity: 1; transform: translateY(0)    scale(1); }
-}
-.fs-option {
-    display: block; width: 100%; text-align: left;
-    background: transparent; border: 1px solid transparent;
-    color: var(--text-main); font-family: inherit; font-size: 0.8rem; font-weight: 600;
-    padding: 7px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap;
-    transition: var(--transition-fast);
-}
-.fs-option:hover { background: var(--bg-card-hover); color: var(--text-bright); }
-.fs-option.active {
-    background: rgba(88, 166, 255, 0.14);
-    border-color: rgba(88, 166, 255, 0.4); color: var(--text-bright);
-}
-.sprite-card .sprite-sub {
-    display: block; margin-top: 2px;
-    font-size: 0.62rem; color: var(--text-muted);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.sprite-card.selected .sprite-sub { color: var(--accent-blue); }
-
-/* Empty state — mirrors the Ankidex's (icon + heading + hint + reset). */
-.empty-state {
-    flex: 1;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 40px 20px; text-align: center; color: var(--text-muted);
-}
-.empty-state h2 { margin: 0 0 12px; line-height: 1.3; color: var(--text-bright); font-size: 1.05rem; }
-.empty-state p { margin: 0 0 24px; line-height: 1.5; }
-.empty-icon {
-    width: 110px; height: 110px; margin: 0 0 22px;
-    background: url('../user_files/sprites/items/poke-doll.png') no-repeat center;
-    background-size: contain;
-    filter: drop-shadow(0 10px 15px rgba(var(--shadow-rgb, 0, 0, 0), 0.3));
-}
-
-/* ---------------- Toast ---------------- */
-.toast {
-    position: fixed;
-    bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px);
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
+    line-height: 1.15;
+    letter-spacing: -0.6px;
+    overflow-wrap: anywhere;
     color: var(--text-bright);
-    padding: 11px 20px;
-    border-radius: 10px;
-    font-size: 0.85rem; font-weight: 600;
-    box-shadow: 0 12px 30px rgba(var(--shadow-rgb, 0, 0, 0), 0.5);
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.2s ease, transform 0.2s ease;
-    z-index: 600;
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-.toast.error { border-color: var(--accent-red); }
-.toast.success { border-color: var(--accent-green); }
-
-/* ---------------- Skeleton ---------------- */
-.skeleton {
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    animation: skeleton-pulse 1.5s ease-in-out infinite;
-}
-@keyframes skeleton-pulse {
-    0%, 100% { opacity: 0.35; }
-    50%      { opacity: 0.6; }
+/* A scoreboard: the number over its name. Rows with a cursor and a blue value
+   are for things that the player can change. */
+/* The first and the last stat are equally far from the edge of the panel. */
+.stats { display: grid; grid-template-columns: repeat(6, max-content); justify-content: space-between; gap: 8px 16px; margin: 0; cursor: default; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dt { font-size: 0.85rem; color: var(--text-muted); }
+.stats dd {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 650;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--text-bright);
 }
 
-.hidden { display: none !important; }
+.pokemon { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-block: var(--gap); }
+.heading { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.heading h3 { font-size: 1.06rem; font-weight: 700; color: var(--text-bright); }
+.heading .px-heading { font-size: 0.85rem; font-weight: 600; color: var(--value); }
+.heading span { font-size: 0.85rem; color: var(--text-muted); }
+#unearned-heading { margin-top: 2px; }
+/* The team is the point here, so its button stays small and quiet. */
+.heading .px-button { min-height: 26px; margin-left: auto; padding: 2px 10px; font-size: 0.8rem; }
+.heading .px-button:not(:hover, :focus-visible) { --line: var(--line-soft, #2a3543); color: var(--text-muted); }
 
-/* ---------------- Scrollbars (match the dark theme) ----------------
-   Same ::-webkit-scrollbar rules as the Items/Ankidex shells so every screen
-   renders an identical dark scrollbar — the default light one otherwise stands
-   out against the dark UI. */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-main); border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
-::-webkit-scrollbar-corner { background: transparent; }
-
-.top-actions {
+/* Tiles hang into the margin, so that pictures line up with the headings. On the
+   right they go further, because the ends of the names leave enough space there. */
+.mons, .badges { display: grid; }
+.mons, .badges { margin-inline: -6px calc(8px - var(--side)); }
+.badges { padding-right: 6px; }
+/* A column grows for a long name, so that no name breaks inside a word. */
+.mons { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+.badges { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mon, .badge {
     display: flex;
     align-items: center;
-    gap: 16px;
-}
-#sprite-toggle {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: var(--bg-darker);
-    border: 1px solid var(--border-main);
-    color: var(--text-main);
-}
-#sprite-toggle:hover {
-    border-color: var(--accent-blue);
-    background: var(--bg-card);
-}
-
-/* Iframe mode overrides for embedded team page */
-body.in-iframe .sidebar-header {
-    display: none !important;
-}
-body.in-iframe .top-bar {
-    display: none !important;
-}
-
-/* Companion picker mode overrides */
-body.companion-picker-only .app-container {
-    display: none !important;
-}
-body.companion-picker-only #picker {
-    position: absolute;
-    inset: 0;
-    background: transparent;
-    display: flex;
-    align-items: stretch;
-    justify-content: stretch;
-    z-index: 500;
-}
-body.companion-picker-only #picker .picker-modal {
     width: 100%;
-    height: 100%;
-    max-height: none;
-    border: none;
-    border-radius: 0;
+    font-size: 0.88rem;
+    line-height: 1.25;
+    text-align: left;
+    cursor: default;
+}
+.mon { gap: 5px; min-height: 58px; padding: 2px 4px 2px 6px; }
+/* The highlight reaches a little into the next column, so that the text keeps its
+   width and still has space on the right. */
+.badge { gap: 6px; width: calc(100% + 6px); min-height: 42px; padding: 3px 4px 3px 6px; font-size: 0.82rem; }
+[data-part="team"] .mon { cursor: pointer; }
+.label { min-width: 0; }
+.label b { display: block; font-weight: 600; overflow-wrap: break-word; color: var(--text-bright); }
+.label .short { white-space: nowrap; }
+.label small { display: block; font-size: 0.78rem; white-space: nowrap; color: var(--text-muted); }
+/* Sprites have empty space around the Pokémon, which may overlap the row. */
+.mon img, .slot { flex: none; width: 64px; height: 64px; margin: -4px -7px; }
+.mon img { object-fit: contain; image-rendering: pixelated; }
+.slot { background: linear-gradient(var(--line-hover) 0 0) center/14px 2px no-repeat; }
+.empty .slot { background: linear-gradient(var(--line-hover) 0 0) center/14px 2px no-repeat, linear-gradient(var(--line-hover) 0 0) center/2px 14px no-repeat; }
+.empty b { font-weight: 450; color: var(--text-muted); }
+.none-yet { grid-column: 1 / -1; padding: 8px 6px; color: var(--text-muted); }
+.badge img { flex: none; width: 36px; height: 36px; object-fit: contain; }
+[data-part="unearned"] img { filter: grayscale(1) contrast(0.4); opacity: 0.5; }
+[data-part="unearned"] b { font-weight: 450; color: var(--text-muted); }
+
+/* Gold frames only what leads to another page, which is Manage. Everything else looks
+   the same for the keyboard as under the mouse. The chosen sprite has a fill of its
+   own, so there the keyboard adds a blue line. */
+.trainer-name:focus-visible { outline: none; color: var(--value); }
+.px-button:focus-visible:not([data-action="team"]) { --line: var(--line-hover); color: var(--text-active, white); }
+.px-field:is(:focus-visible, :focus-within, [aria-expanded="true"]):not([aria-invalid="true"]) { --line: var(--line-hover); }
+.px-tile:focus-visible { box-shadow: none; }
+.sprite[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 2px var(--line-hover); }
+
+/* The arrow keys take the highlight away from a mouse that isn't moving. */
+.using-keys .px-tile:hover:not(:focus-visible, [aria-pressed="true"]) { background: none; }
+
+/* A Pokémon hops while the cursor is on it, like in the party menu. */
+:is(body:not(.using-keys) .mon:hover, .mon:focus-visible) img { animation: hop 0.5s steps(1) infinite; }
+@keyframes hop { 50% { transform: translateY(-4px); } }
+.just-caught { animation: just-caught 0.8s steps(1) 4; }
+@keyframes just-caught { 0% { background: var(--selection); } 50% { background: none; } }
+.changed { animation: changed 0.4s steps(1) 3; }
+@keyframes changed { 0% { color: var(--value); } 50% { color: var(--text-bright); } }
+
+#profile-help {
+    position: relative;
+    flex: none;
+    width: var(--page-width);
+    min-height: 98px;
+    margin: 12px auto 26px;
+}
+#profile-help img { image-rendering: pixelated; }
+#profile-help.error #help-text { color: var(--danger); }
+#profile-help.more::after {
+    content: "";
+    position: absolute;
+    bottom: calc(100% + 14px);
+    left: 50%;
+    width: 18px;
+    height: 10px;
+    margin-left: -9px;
+    background: var(--line-hover);
+    clip-path: polygon(0 0, 100% 0, 100% 20%, 89% 20%, 89% 40%, 78% 40%, 78% 60%, 67% 60%, 67% 80%, 56% 80%, 56% 100%,
+                       44% 100%, 44% 80%, 33% 80%, 33% 60%, 22% 60%, 22% 40%, 11% 40%, 11% 20%, 0 20%);
+    animation: hop 1s steps(1) infinite;
 }
 
+/* Sprite chooser */
+.scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+    display: grid;
+    place-items: center;
+    background: var(--scrim, rgba(8, 10, 12, 0.8));
+}
+.chooser {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(900px, 94vw);
+    height: min(640px, 92vh);
+    padding: 4px 10px;
+}
+.chooser-head { display: flex; align-items: center; gap: 14px; }
+.chooser-head h2 { font-size: 1.2rem; color: var(--text-bright); }
+#sprite-count { margin-right: auto; font-size: 0.88rem; white-space: nowrap; color: var(--text-muted); }
+.sprite-filters { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 128px); gap: 8px; }
+#sprite-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.sprite {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 136px;
+    padding: 8px 6px 9px;
+    line-height: 1.2;
+}
+.sprite img { width: 80px; height: 80px; margin-bottom: 6px; object-fit: contain; image-rendering: pixelated; }
+.sprite b { font-size: 0.86rem; font-weight: 550; color: var(--text-bright); }
+.sprite small { margin-top: 2px; font-size: 0.76rem; color: var(--text-muted); }
+.sprite[aria-pressed="true"] { background: var(--tile-on, #22405f); }
+.sprite[aria-pressed="true"]::after {
+    content: "✓";
+    position: absolute;
+    top: 6px;
+    right: 9px;
+    font-weight: 700;
+    color: var(--tick, var(--cursor));
+}
+#sprite-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 14px; }
+
+/* Without sprites, names move into the space and the Sprite button remains. */
+.ankimon-sprites-hidden :is(.portrait, .slot, .mon img, .badge img, .sprite img, #profile-help img) { display: none; }
+.ankimon-sprites-hidden :is(.mon, .badge) { min-height: 44px; }
+.ankimon-sprites-hidden .badges { column-gap: 18px; }
+.ankimon-sprites-hidden .sprite { justify-content: center; min-height: 58px; }
+
+@media (max-height: 800px) {
+    :root { --heading-height: 68px; }
+    #trainer { gap: 10px; }
+    #profile-help { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
+}
+@media (max-height: 695px) {
+    :root { --heading-height: 56px; --portrait-height: clamp(84px, 22vh, 130px); }
+    #trainer { gap: 7px; }
+    .sidebar .mon { min-height: 48px; padding-block: 0; }
+    .sidebar .mon img { width: 56px; height: 56px; margin: -4px -3px; }
+    #trainer { padding-bottom: 8px; }
+    .export { padding-bottom: 13px; }
+    .export .px-button { min-height: 34px; padding-block: 5px; }
+    .main-content .mon { min-height: 56px; padding-block: 0; }
+    #profile-help { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
+}
+
+/* Too much for one page (see arrange in profile.js): tabs replace the greeting,
+   and badges get their own. */
+.tabbed .tabs { display: flex; }
+.tabbed :is(.tabs .narrow, .page h2) { display: none; }
+.tabbed .page { padding-top: 8px; }
+.tabbed .pokemon { grid-template-columns: minmax(0, 1fr); }
+.tabbed .page:not([data-tab="badges"]) #badges-section,
+.tabbed .page[data-tab="badges"] :is(#stats-section, .pokemon) { display: none; }
+.tabbed #badges-title { display: none; }  /* The tab already says it. */
+.tabbed #badges-title + span { font-size: 0.94rem; }
+@media (max-width: 1050px) {
+    .pokemon { grid-template-columns: minmax(0, 1fr); }
+    .badges { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+}
+@media (max-width: 950px) {
+    :root { --sidebar-width: 195px; }
+    .sidebar { padding: 0 11px; }
+    #profile-help { gap: 16px; padding-inline: 8px; font-size: 1rem; }
+}
+
+/* The trainer moves to the top and stays there. One section shows at a time. */
+@media (max-width: 760px) {
+    :root { --gutter: 18px; --heading-height: 50px; --portrait-height: 130px; }
+    .page { --side: 16px; }
+    .app-container { flex-direction: column; }
+    .sidebar { width: auto; padding: 0 var(--gutter); overflow: visible; border: 0; }
+    #trainer { display: grid; grid-template-columns: 108px minmax(0, 1fr); align-content: center; gap: 6px 16px; padding-bottom: 8px; }
+    .ankimon-sprites-hidden #trainer { grid-template-columns: minmax(0, 1fr); }
+    .portrait { grid-row: 1 / 4; height: var(--portrait-height); }
+    .identity { text-align: left; }
+    .trainer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .trainer-actions .px-button { flex: 1 0 auto; }
+    .trainer-actions .px-button { min-height: 32px; padding: 5px 8px; white-space: nowrap; }
+    .export { display: none; }
+
+    .tabs { min-height: 43px; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .pokemon { margin-block: 0; }  /* It has the tab to itself. */
+    .tabbed .tabs .medium { display: none; }
+    .tabbed .tabs .narrow { display: block; }
+    .page:not([data-tab="stats"]) #stats-section,
+    .page:not([data-tab="team"]) #team-section,
+    .page:not([data-tab="recent"]) #recent-section { display: none; }
+    #team-title, #recent-section .heading { display: none; }
+    /* Room for the sprites at their own size */
+    .pokemon .mon { min-height: 84px; padding-block: 0; }
+    .pokemon :is(img, .slot) { width: 96px; height: 96px; margin: -6px -12px; }
+    .friends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px -6px 0; }
+    #profile-help { min-height: 76px; margin-block: 5px 14px; }
+    .sprite-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sprite-filters input { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) { .mons { grid-template-columns: repeat(2, minmax(min-content, 1fr)); } }
+@media (max-width: 535px) {
+    :root { --gutter: 14px; }
+    .tabs { gap: 20px; }
+    .friends .mon { flex-direction: column; justify-content: end; gap: 0; text-align: center; }
+    #profile-help { gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
+    #profile-help img { width: 29px; height: 29px; }
+    .chooser { padding: 0 2px; }
+    #sprite-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+    :is(body:not(.using-keys) .mon:hover, .mon:focus-visible) img, .just-caught, .changed,
+    #profile-help.more::after { animation: none; }
+}

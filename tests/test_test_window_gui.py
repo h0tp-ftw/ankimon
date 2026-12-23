@@ -252,7 +252,7 @@ def test_init_ui_builds_persistent_scaffolding(make_window):
     # The Ankimon logo landed on the persistent label
     assert win.main_label.pixmap() is not None
     assert not win.main_label.pixmap().isNull()
-    assert win.windowTitle() == "Ankimon Window"
+    assert win.windowTitle() == "Ankimon"
 
 
 @pytest.mark.parametrize("view", ["first_encounter", "battle", "death"])
@@ -531,11 +531,10 @@ def test_death_buttons_route_through_hook_registry_seam(make_window, monkeypatch
     )
 
     win.display_pokemon_death()
-    assert win.windowTitle() != "Ankimon Window"  # death title shows catch_or_free
+    assert win.windowTitle() == "Ankimon"  # the death screen keeps the title
 
     win.catch_button.click()
     assert calls == [("catch", {6, 25})]
-    assert win.windowTitle() == "Ankimon Window"  # reset before the callback runs
 
     win.kill_button.click()
     assert calls == [("catch", {6, 25}), ("defeat",)]

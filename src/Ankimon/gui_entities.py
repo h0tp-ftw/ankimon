@@ -104,6 +104,7 @@ class AgreementDialog(QDialog):
     def __init__(self):
         super().__init__()
         set_window_icon(self)
+        self.setWindowTitle("Ankimon")
 
         # Setup the dialog layout
         layout = QVBoxLayout()
@@ -183,7 +184,7 @@ class License(QWidget):
         self.initialized = False
 
     def initUI(self):
-        self.setWindowTitle("AnkiMon License")
+        self.setWindowTitle("Ankimon License")
 
         # Create a label and set HTML content
         label = QLabel()

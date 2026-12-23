@@ -135,6 +135,74 @@ def test_download_completion_refreshes_sprite_fallbacks(
         sf._clear_sprite_cache()
 
 
+def test_zip_download_checks_the_sprites_again_and_keeps_the_rest(
+    monkeypatch, tmp_path, sprite_download_modules
+):
+    """The ZIP can be older than the recorded commit, so that commit must not
+    count as installed. It still names obsolete files, and a snooze stays."""
+    import io
+    import zipfile
+
+    updater, downloader = sprite_download_modules
+    root = tmp_path / "sprites"
+    root.mkdir()
+    (root / "obsolete.png").write_bytes(b"old")
+    state_path = tmp_path / "sprites_update_state.json"
+    state_path.write_text(
+        json.dumps({"commit_sha": "recorded", "updated_at": 5, "snooze_until": 7})
+    )
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("new.png", b"new")
+    download = mock.Mock(
+        headers={}, iter_content=lambda chunk_size: [archive.getvalue()]
+    )
+    monkeypatch.setattr(downloader.requests, "get", lambda *_a, **_kw: download)
+    monkeypatch.setattr(
+        downloader.DownloadThread, "_fetch_expected_hash", lambda _self: None
+    )
+    finished = []
+    thread = downloader.DownloadThread(["https://example.org/sprites.zip"], root)
+    thread.download_finished_signal.connect(lambda *result: finished.append(result))
+    thread.run()
+    assert finished[-1][0] is True
+    assert json.loads(state_path.read_text()) == {
+        "commit_sha": "recorded",
+        "updated_at": 5,
+        "snooze_until": 7,
+        "unverified": True,
+    }
+
+    def blob(data):
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+    revisions = {
+        "recorded": {"obsolete.png": blob(b"old"), "missing.png": blob(b"x")},
+        "latest": {"new.png": blob(b"new")},
+    }
+    latest = "recorded"
+    monkeypatch.setattr(updater, "_fetch_remote_files", revisions.get)
+    monkeypatch.setattr(
+        updater,
+        "get_sprite_metadata",
+        lambda *_a, **_kw: MockResponse({"sha": latest}),
+    )
+    # The recorded commit is still the newest, but a file of it is missing.
+    result = updater.calculate_sprite_diff(root, silent=True)
+    assert result["added"] == ["missing.png"]
+    latest = "latest"
+    assert updater.calculate_sprite_diff(root, silent=True)["deleted"] == [
+        "obsolete.png"
+    ]
+    (root / "obsolete.png").unlink()
+    assert updater.calculate_sprite_diff(root, silent=True)["status"] == "up_to_date"
+    assert json.loads(state_path.read_text()) == {
+        "commit_sha": "latest",
+        "updated_at": 5,
+        "snooze_until": 7,
+    }
+
+
 def test_git_blob_sha1(tmp_path):
     dest_dir = tmp_path / "sprites"
     dest_dir.mkdir()
@@ -504,6 +572,40 @@ def test_a_version_keeps_pictures_the_player_replaced(github):
     assert chosen["new"] and chosen["modified"] == ["changed.png", "own.png"]
     along = su.calculate_sprite_diff(github.folder, keep_custom=True)
     assert along["modified"] == ["changed.png"] and along["added"] == ["add.png"]
+
+
+def test_only_own_pictures_are_no_news(github):
+    """Every other file is current, so there is nothing to mark or to bring along."""
+    (github.folder / "changed.png").write_bytes(b"2")
+    (github.folder / "add.png").write_bytes(b"2")
+    quiet = su.calculate_sprite_diff(github.folder, keep_custom=True)
+    assert quiet["status"] == "up_to_date"
+    assert json.loads(github.state.read_text())["commit_sha"] == "new"
+    # A check by hand still offers the official picture.
+    by_hand = su.calculate_sprite_diff(github.folder, ignore_snooze=True)
+    assert by_hand["modified"] == ["own.png"] and not by_hand["new"]
+
+
+def test_own_pictures_are_safe_when_the_old_set_cannot_be_read(github, monkeypatch):
+    known = su._fetch_remote_files
+
+    def fetch(sha):
+        if sha == "old":
+            raise OSError("offline")
+        return known(sha)
+
+    monkeypatch.setattr(su, "_fetch_remote_files", fetch)
+    found = su.calculate_sprite_diff(github.folder, keep_custom=True)
+    assert found["status"] == "error"
+    assert json.loads(github.state.read_text())["commit_sha"] == "old"
+
+
+def test_a_set_of_unknown_age_is_brought_up_to_date(github):
+    """download_sprites.py unpacks a ZIP that can be older than the recorded commit."""
+    github.state.write_text(json.dumps({"commit_sha": "new", "unverified": True}))
+    found = su.calculate_sprite_diff(github.folder, keep_custom=True)
+    assert found["new"] and found["modified"] == ["changed.png", "own.png"]
+    assert found["added"] == ["add.png"]
 
 
 def test_what_counts_as_a_new_set(github):
