@@ -9,9 +9,8 @@ _orig_modules = {
         "Ankimon.resources",
         "Ankimon.singletons",
         "Ankimon.utils",
-        "Ankimon.pyobj",
         "Ankimon.pyobj.error_handler",
-        "Ankimon.pyobj.QProgressIndicator",
+        "Ankimon.pyobj.pokemon_obj",
         "aqt",
         "aqt.utils",
         "Anki",
@@ -51,10 +50,8 @@ sys.modules["Ankimon.resources"] = MockResources()
 # Also mock singletons if needed
 sys.modules["Ankimon.singletons"] = MagicMock()
 sys.modules["Ankimon.utils"] = MagicMock()
-mock_pyobj = MagicMock()
-sys.modules["Ankimon.pyobj"] = mock_pyobj
-sys.modules["Ankimon.pyobj.error_handler"] = mock_pyobj.error_handler
-sys.modules["Ankimon.pyobj.QProgressIndicator"] = MagicMock()
+sys.modules["Ankimon.pyobj.error_handler"] = MagicMock()
+sys.modules["Ankimon.pyobj.pokemon_obj"] = MagicMock()
 
 # Now load pokedex_functions from its file
 _spec = importlib.util.spec_from_file_location(

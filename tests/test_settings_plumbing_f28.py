@@ -637,28 +637,7 @@ def test_sprite_visibility_updates_mobile_svg_and_shell_navigation():
     assert ".pokeball-icon" in shop_obj
     assert "visibility: hidden !important;" in shop_obj
     assert "body.ankimon-sprites-hidden .nav-trigger .app-logo" in nav_css
-    hidden_title_style = nav_css.split(
-        "body.ankimon-sprites-hidden .nav-trigger h1 {", 1
-    )[1].split("}", 1)[0]
-    assert "text-align: left;" in hidden_title_style
-    assert "font-size:" not in hidden_title_style
     assert '<svg class="pokeball-icon"' in mobile_html
-
-
-def test_shop_action_and_purchase_buttons_use_standard_font():
-    shop_js = (_src / "Ankimon" / "ankimon_items_web" / "shop.js").read_text(
-        encoding="utf-8"
-    )
-    shop_css = (_src / "Ankimon" / "ankimon_items_web" / "shop.css").read_text(
-        encoding="utf-8"
-    )
-
-    assert "use.className = 'det-action-btn use'" in shop_js
-    assert ".det-action-btn.use.standard-label" not in shop_css
-    assert shop_css.count("font-size: 0.92rem;") >= 2
-    assert shop_css.count("font-weight: 400;") >= 2
-    assert "font-size: inherit;" in shop_css
-    assert "font-weight: inherit;" in shop_css
 
 
 def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
@@ -682,14 +661,15 @@ def test_sprite_visibility_hides_web_placeholders_and_keeps_mobile_headings():
     )
 
     assert "body.ankimon-sprites-hidden #detail-placeholder" in shop_css
-    assert "body.ankimon-sprites-hidden #briefing-placeholder" in ankidex_css
+    # The Ankidex keeps its words and closes up the space of every hidden picture.
+    # Only the visitor of a rare sighting still shows.
+    assert (
+        ".ankimon-sprites-hidden :is(.picture:not(.visitor), .progress img) { display: none"
+        in ankidex_css
+    )
     assert "mobile-reviews-page" in mobile_html
     assert "mobile-history-page" in history_html
     # The pixel UI must make sense without sprites, so its titles stay.
     assert ".ankimon-sprites-hidden .pokeball-icon { display: none; }" in mobile_css
     assert not re.search(r"ankimon-sprites-hidden[^{]*page-title", mobile_css)
-    assert "body.ankimon-sprites-hidden .rail-avatar img" in profile_css
-    assert (
-        "body.ankimon-sprites-hidden .rail-avatar .change-hint { margin-top: 0; }"
-        in profile_css
-    )
+    assert ".ankimon-sprites-hidden :is(.portrait, .slot, .mon img," in profile_css

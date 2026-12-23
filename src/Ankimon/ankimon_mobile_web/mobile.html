@@ -5,76 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ankimon — Mobile &amp; Web Reviews</title>
     <style>html { background: var(--bg-dark, #0d1117); }</style>
-    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222">
+    <link rel="stylesheet" href="../ankimon_items_web/shop.css?v=20261222.1">
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261222.3">
-    <link rel="stylesheet" href="../web/pixel-shell.css?v=20261222">
-    <link rel="stylesheet" href="mobile.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.11">
+    <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261223">
+    <link rel="stylesheet" href="mobile.css?v=20261223">
     <link rel="stylesheet" href="wreck.css?v=20261222">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261222">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.6">
 </head>
 <body class="dark-mode shell-mode pixel-ui mobile-reviews-page">
     <div class="app-container">
         <aside class="sidebar">
             <div class="sidebar-header">
-                <div id="nav-switcher" class="nav-switcher">
-                    <button id="nav-trigger" class="nav-trigger px-notch" type="button" aria-haspopup="true" aria-expanded="false">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="mobile">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
                         <img src="../user_files/sprites/items/elixir.png" class="app-logo icon-item-sprite" alt="">
-                        <h1>MOBILE</h1>
-                        <span class="nav-chevron" aria-hidden="true"></span>
+                        <h1>Mobile</h1>
                     </button>
-                    <div id="nav-menu" class="nav-menu px-box hidden" role="menu">
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="items">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Items</span>
-                                <span class="nav-menu-desc">Your inventory and today's Mart</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="ankidex">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Ankidex</span>
-                                <span class="nav-menu-desc">Browse caught Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="team">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Team</span>
-                                <span class="nav-menu-desc">Your active 6 Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="profile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Profile</span>
-                                <span class="nav-menu-desc">Card, badges &amp; avatar</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="settings">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Settings</span>
-                                <span class="nav-menu-desc">Configure Ankimon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch active" role="menuitem" data-screen="mobile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Mobile &amp; Web Reviews</span>
-                                <span class="nav-menu-desc">Pending mobile/web battles</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="update_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
-                        </button>
-                        <button class="nav-menu-item px-notch" role="menuitem" data-screen="backup_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
-                        </button>
-                    </div>
                 </div>
             </div>
             <nav class="sidebar-nav" aria-label="Mobile sections">
@@ -191,7 +138,7 @@
                                     <strong id="replay-enemy-name"></strong>
                                     <span id="replay-enemy-level"></span>
                                     <span id="replay-enemy-tier"></span>
-                                    <div id="replay-enemy-hp" class="px-meter hp" role="meter" aria-label="Wild Pokémon HP"></div>
+                                    <div id="replay-enemy-hp" class="px-meter framed hp" role="meter" aria-label="Wild Pokémon HP"></div>
                                     <span id="replay-enemy-hp-text" class="hp-text"></span>
                                 </div>
                                 <div class="sprite-stage">
@@ -204,7 +151,7 @@
                                 <div class="battle-plate px-notch">
                                     <strong id="replay-player-name"></strong>
                                     <span id="replay-player-level"></span>
-                                    <div id="replay-player-hp" class="px-meter hp" role="meter" aria-label="Your Pokémon HP"></div>
+                                    <div id="replay-player-hp" class="px-meter framed hp" role="meter" aria-label="Your Pokémon HP"></div>
                                     <span id="replay-player-hp-text" class="hp-text"></span>
                                 </div>
                             </div>
@@ -248,7 +195,7 @@
     <dialog id="resolve-progress-modal" class="modal-overlay" aria-labelledby="resolve-progress-title">
         <div class="px-box modal">
             <h3 id="resolve-progress-title" aria-live="polite">Auto-resolving battles</h3>
-            <div id="resolve-progress-bar" class="px-meter" role="progressbar" aria-label="Reviews battled"></div>
+            <div id="resolve-progress-bar" class="px-meter framed" role="progressbar" aria-label="Reviews battled"></div>
             <p class="px-row"><span>Reviews battled</span><span id="resolve-progress-text" class="value"></span></p>
             <p class="px-row"><span>Encounters</span><span id="resolve-progress-encounters" class="value"></span></p>
             <p class="note">Wait until this finishes before reviewing on this computer, or you could lose progress.</p>
@@ -309,13 +256,13 @@
     </dialog>
 
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
-    <script src="../ankimon_items_web/nav-switcher.js"></script>
-    <script src="menu.js?v=20261222"></script>
+    <script src="../ankimon_items_web/nav-switcher.js?v=20261223.7"></script>
+    <script src="menu.js?v=20261223"></script>
     <script src="wreck-tools.js?v=20261222"></script>
     <script src="wreck-3d.js?v=20261222"></script>
     <script src="wreck-glass.js?v=20261222"></script>
-    <script src="wreck-shock.js?v=20261222"></script>
-    <script src="wreck-pixels.js?v=20261222"></script>
+    <script src="wreck-shock.js?v=20261223"></script>
+    <script src="wreck-pixels.js?v=20261223"></script>
     <script src="wreck.js?v=20261222"></script>
     <script src="wreck-legendary.js?v=20261222"></script>
     <script src="wreck-shiny.js?v=20261222"></script>

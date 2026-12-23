@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "야생의 {enemy_pokemon_name}이(가) 나타났다!",
   "received_an_item": "아이템을 얻었다: {item_name}",
   "received_a_badge": "배지를 얻었다",
-  "catch_or_free": "야생의 {enemy_pokemon_name}을(를) 놓아주거나 잡으시겠습니까?",
   "choose_nickname": "별명 선택",
   "enemy_attack_announcement": "{pokemon_name}이(가) {attack_name}을(를) 사용했다!",
   "player_attack_announcement": "{pokemon_name}이(가) {attack_name}을(를) 사용했다!",

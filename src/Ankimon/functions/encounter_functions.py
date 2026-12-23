@@ -55,6 +55,8 @@ from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
+from .spinda import SPINDA_ID
+from .spinda_sprites import schedule_cleanup
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -116,35 +118,6 @@ def _evo_display_name(evo_id, fallback: str) -> str:
     except Exception:
         pass
     return fallback
-
-
-ALL_NATURES = [
-    "Hardy",
-    "Lonely",
-    "Brave",
-    "Adamant",
-    "Naughty",
-    "Bold",
-    "Docile",
-    "Relaxed",
-    "Impish",
-    "Lax",
-    "Timid",
-    "Hasty",
-    "Serious",
-    "Jolly",
-    "Naive",
-    "Modest",
-    "Mild",
-    "Quiet",
-    "Bashful",
-    "Rash",
-    "Calm",
-    "Gentle",
-    "Sassy",
-    "Careful",
-    "Quirky",
-]
 
 
 _regional_lookup_built = False
@@ -1244,7 +1217,7 @@ def generate_random_pokemon(
     )
     stat_names = ["hp", "atk", "def", "spa", "spd", "spe"]
     iv = {stat: random.randint(0, 31) for stat in stat_names}
-    nature = random.choice(ALL_NATURES)
+    nature = random.choice(encounter_data.ALL_NATURES)
     final_stats = base_stats
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
@@ -1367,6 +1340,7 @@ def new_pokemon(
         is_shiny,
         nature,
     ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
+    replaces_spinda = pokemon.id == SPINDA_ID
     pokemon_data = {
         "name": name,
         "id": pkmn_id,
@@ -1450,6 +1424,12 @@ def new_pokemon(
     except Exception as e:
         if services.logger is not None:
             services.logger.log("error", f"Could not save the current encounter: {e}")
+
+    # However the last encounter ended, a Spinda that was not caught takes its
+    # painted sprites with it. Once the new encounter is saved, as the cleanup
+    # keeps the pattern of the saved one.
+    if replaces_spinda:
+        schedule_cleanup()
 
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no

@@ -31,7 +31,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
   gui_classes/            # More UI classes (pokemon details, team view, etc.)
   classes/                # Additional domain classes
-  web/                    # Shared web assets; pixel-ui.css is the UI design system, pixel-shell.css its frame
+  web/                    # Shared web assets; pixel-ui.css is the UI design system
   webshell/               # Reusable web-shell host (WebShellHost) + live-update bridge
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
   ankimon_profile_web/    # Profile web-shell screen
@@ -108,7 +108,8 @@ markup or styles, and open `docs/design-system/index.html` to see every part.
 
 - Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
   its `px-*` parts and color variables. A page's own stylesheet does layout only. Screens
-  in the web shell also link `pixel-shell.css` for the sidebar, title row and dialogue box.
+  in the web shell can also link `ankimon_items_web/pixel-shell.css` for the sidebar, title
+  row and dialogue box.
 - Rows have no boxes or dividing lines. The gold pixel cursor marks the current row, and
   the dialogue box explains it.
 - Corners are stepped, never rounded (`border-radius: 0`). Lines are 2px and drawn inside.
@@ -138,7 +139,7 @@ Several screens render as QWebEngine web views inside one shared window:
   build on it without consolidating the two first.
 - **Ankidex** (`ankidex/`) — the web Pokedex (successor to the older "Pokedex V2"). Keep
   terminology consistent with the UI: **Capture Requirements** (not "Prerequisites") and
-  **Registry Progress** (not "Completion Status").
+  **Total Progress** (not "Registry Progress" or "Completion Status").
 - **Mobile sync** (`ankimon_mobile_web/` + `pyobj/ankimon_sync.py`) — syncs Pokemon data
   across devices via Anki's media sync and replays mobile-recorded battles on desktop.
 - **Encounter overhaul** (`functions/encounter_functions.py`) — the EP / Mastery-Index
@@ -171,7 +172,15 @@ python -m pytest tests/
 
 # Run just the integrity test (imports every module)
 python -m pytest tests/test_addon_integrity.py 
+
+# Faster: split the files between processes (needs `pip install pytest-xdist`)
+python -m pytest tests/ -n auto --dist loadfile
 ```
+
+Files can run in any order, in any split, or alone, and so can the tests inside them.
+`tests/conftest.py` gives each file its own `sys.modules`, environment and save folder, and
+undoes what each test changed. Set up what a test needs in the test or a fixture, never by
+relying on an earlier one. See [`tests/README.md`](tests/README.md#keeping-tests-independent).
 
 All tests should pass. The integrity test imports every module in `src/Ankimon` to catch ImportError/AttributeError at load time.
 

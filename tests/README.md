@@ -71,6 +71,30 @@ Once your virtual environment is set up and activated, and Anki's Python environ
     pytest tests/
     ```
 
+3.  **Run faster by splitting the files between processes** (needs `pip install pytest-xdist`):
+    ```bash
+    pytest tests/ -n auto --dist loadfile
+    ```
+
+    Any other split works too, such as passing a different list of files to each of several `pytest` commands.
+
+## Keeping Tests Independent
+
+Tests pass in any order, in any split, and alone. `conftest.py` and `module_isolation.py` do most of the work:
+
+*   **Each file has its own modules.** Stand-ins a file puts in `sys.modules`, and the copies of the add-on it imports, are only visible to that file. So are its environment variables, its `sys.path`, and its `ANKIMON_USER_PATH`, which is an empty folder and never your own save.
+*   **Each test is undone.** Modules, `services`, environment variables, `sys.path` and the working directory go back to how the file left them when it was imported.
+*   **Qt timers stop with their test.** A `QTimer.singleShot` still waiting when its test ends never fires in a later one.
+*   **The real `Ankimon.singletons` cannot be imported.** It would start the whole game and replace everything in `services` halfway through a test. Stub it with `monkeypatch.setitem(sys.modules, "Ankimon.singletons", ...)`.
+*   **Anki and Qt are loaded once.** The real `aqt`, `anki` and `PyQt6` modules are shared by the whole run, because Qt crashes if it is loaded twice. Change them only through `monkeypatch`.
+
+What is still up to each test:
+
+*   State inside a module, such as a cache or a `global`, lasts for the rest of the file. Reset it in a fixture.
+*   A file that uses helpers from another test file gets its own copy of them, not the one that file's tests use.
+
+To check a new test, run it by itself: `pytest tests/test_file.py::test_name`.
+
 ## Test Descriptions
 
 *   **`check_lang_placeholders.py`**:

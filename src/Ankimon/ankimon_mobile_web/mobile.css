@@ -1,20 +1,13 @@
 /* Layout of Mobile & Web Reviews and Battle History. Colors and parts are in
-   ../web/pixel-ui.css, and the frame around the page is in ../web/pixel-shell.css. */
+   ../web/pixel-ui.css, and the frame around the page is in
+   ../ankimon_items_web/pixel-shell.css. */
 
 /* Tiles hang out by their padding, so that names line up with headings. */
 :root { --tile-pad: 10px; }
 
-/* Two sections need a smaller sidebar than the eight in Settings. The title and
-   the section names share one left edge. */
+/* Two sections need a smaller sidebar than the eight in Settings. */
 :root { --sidebar-width: 208px; }
 .sidebar { padding: 0 12px; }
-.sidebar .nav-trigger { gap: 12px; padding-inline: 13px; }
-.nav-trigger .app-logo { width: 20px; height: 26px; }
-.nav-trigger h1 { font-size: 1.15rem; }
-.sidebar .nav-menu { right: auto; width: 262px; }
-.sidebar-nav { padding-top: 2px; }
-.sidebar-nav .px-nav { gap: 12px; min-height: 42px; margin-bottom: 4px; padding: 10px 14px; font-size: 0.94rem; }
-.sidebar-nav .px-nav img { width: 20px; height: 20px; }
 
 #app { width: var(--page-width); margin-inline: auto; padding: 12px 0; }
 .top-bar .page-title { flex: 1; }
@@ -29,6 +22,9 @@
 /* Read-only, so not in the blue of things that can be changed. */
 .value { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; color: var(--text-bright); }
 small { font-size: 0.8rem; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+
+/* One cursor: while the title or its menu has it, the page keeps its place without one. */
+body:has(#nav-switcher :focus-visible, #nav-trigger[aria-expanded="true"]) .current:not(#nav-switcher *) .px-name::before { content: none; }
 
 /* Scrolling works as usual, without a bar. */
 .content-scroll, .scroll-list { scrollbar-width: none; }
@@ -400,8 +396,6 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 
 @media (max-width: 950px) {
     :root { --tile-pad: 6px; --sidebar-width: 192px; }
-    .sidebar .nav-trigger { gap: 10px; padding-inline: 11px; }
-    .sidebar-nav .px-nav { gap: 10px; padding-inline: 12px; }
     .pending-layout { column-gap: 34px; }
     .replay-member-card { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
     .replay-member-sprite { grid-row: auto; }
@@ -427,7 +421,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
     .sidebar-nav { flex: none; display: flex; gap: 4px; padding: 0; overflow: visible; }
     .sidebar-nav .px-nav { width: auto; margin: 0; padding: 5px 10px; min-height: 34px; white-space: nowrap; }
     .sidebar-nav img { display: none; }
-    .page-title { font-size: 1.2rem; letter-spacing: 0; }
+    .page-title { display: block; font-size: 1.2rem; letter-spacing: 0; }
     .battle-menu { flex-direction: column; gap: 5px; }
     .battle-menu .page-help { flex: none; }
     #commands:not([hidden]), .in-replay #commands:not([hidden]) { width: 100%; }
@@ -443,6 +437,7 @@ body:not(.in-replay) #commands .replay-controls, .in-replay #commands .actions-b
 @media (max-width: 535px) {
     .team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .team-card { grid-template: "sprite sprite" 60px "name name" auto "line switch" auto / 1fr auto; justify-items: start; }
+    .current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
     #commands .command { padding-left: 15px; }
     .command .px-name { font-size: 0.94rem; }
     .battle-plate { padding: 10px 13px 12px; width: 62%; }

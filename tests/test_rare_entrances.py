@@ -170,3 +170,24 @@ def test_effects_ignore_broken_saved_values_and_unknown_names():
     ]
     with pytest.raises(ValueError):
         rare.set_effect(settings, "everything", True)
+
+
+def test_entrances_rebuild_only_the_sections_of_the_page():
+    """The title menu's hidden places are px-nav too. Counted in, they would hold
+    back the last pieces of the page for seconds."""
+    folder = Path(rare.__file__).parents[1] / "ankimon_mobile_web"
+    for name in ("wreck-shock.js", "wreck-pixels.js"):
+        script = (folder / name).read_text(encoding="utf-8")
+        selectors = re.findall(r"'([^'\n]*\.px-nav)'", script)
+        assert selectors == [".sidebar-nav .px-nav"], name
+
+
+def test_entrances_draw_text_in_the_font_of_the_page():
+    """A canvas falls back to a system font without a word if the name is wrong."""
+    folder = Path(rare.__file__).parents[1] / "ankimon_mobile_web"
+    fonts = [
+        font
+        for script in folder.glob("*.js")
+        for font in re.findall(r"\.font = `(.+)`;", script.read_text(encoding="utf-8"))
+    ]
+    assert len(fonts) == 2 and all(font.endswith(".fontFamily}") for font in fonts)

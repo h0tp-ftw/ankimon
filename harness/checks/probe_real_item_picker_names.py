@@ -94,7 +94,7 @@ def _run(directory):
 
     def card_names():
         return js(
-            '[...document.querySelectorAll("#picker-grid .card-name")]'
+            '[...document.querySelectorAll("#picker-grid .tile-name")]'
             ".map(el => el.textContent).sort()"
         )
 
@@ -116,18 +116,18 @@ def _run(directory):
     try:
         assert _wait_until(
             lambda: js(
-                "Boolean(document.querySelector('.nav-item[data-filter=\"owned\"]'))"
+                "Boolean(document.querySelector('.view[data-view=\"owned\"]'))"
                 " && !!window.bridge"
             )
         ), "The Items screen never connected to its real WebChannel"
-        click('.nav-item[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         assert _wait_until(
             lambda: js(
                 "Boolean(document.querySelector('[data-item-name=\"leftovers\"]'))"
             )
         )
         click('[data-item-name="leftovers"]')
-        click(".det-action-btn.use")
+        click("#use-btn")
         expected_all = ["Sparky", "パルデアウパー", "イーブイ", "バリヤード"]
         assert _wait_until(lambda: card_names() == sorted(expected_all)), card_names()
 
@@ -145,11 +145,11 @@ def _run(directory):
         assert formatted["a"] == "mrmime Mr. Mime"
         assert (
             js(
-                '[...document.querySelectorAll("#picker-grid .pokemon-card")]'
-                '.find(c => c.querySelector(".card-name").textContent === "Sparky")'
-                '.querySelector(".team-card-meta").textContent'
+                '[...document.querySelectorAll("#picker-grid .item-tile")]'
+                '.find(c => c.querySelector(".tile-name").textContent === "Sparky")'
+                '.querySelector(".tile-note").textContent'
             )
-            == "ピカチュウ"
+            == "ピカチュウ · Active"
         )
 
         for query, expected in (
@@ -174,20 +174,22 @@ def _run(directory):
 
         # A picker reopened with the same held item must show the newly saved CP.
         def displayed_cp():
-            return js("Number(document.querySelector('.is-main .team-card-cp')"
-                      "?.textContent.replace(/[^0-9]/g, ''))")
+            return js(
+                f"Number(document.querySelector('[data-id=\"{named['individual_id']}\"]"
+                " .tile-figure')?.textContent.split('CP')[1].replace(/[^0-9]/g, ''))"
+            )
 
         trained_cp = calculate_cp_from_dict(db.get_main_pokemon())
         assert displayed_cp() == trained_cp
         click("#picker-close")
         click('[data-item-name="fresh-start-mochi"]')
         with patch.object(driver.services.ui, "confirm_ev_reset", return_value=True):
-            click(".det-action-btn.use")
+            click("#use-btn")
             assert _wait_until(lambda: db.get_item("fresh-start-mochi") is None)
         reset_cp = calculate_cp_from_dict(db.get_main_pokemon())
         assert reset_cp < trained_cp
         click('[data-item-name="leftovers"]')
-        click(".det-action-btn.use")
+        click("#use-btn")
         assert _wait_until(lambda: displayed_cp() == reset_cp), displayed_cp()
 
         # Closing the shell leaves the picker open in its persistent web page.

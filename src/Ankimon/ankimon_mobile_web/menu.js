@@ -6,7 +6,8 @@
 const Menu = (() => {
     'use strict';
 
-    const STOPS = '.px-name, .px-button, .px-nav, .px-tile';
+    // The title menu has a cursor of its own (nav-switcher.js).
+    const STOPS = ':is(.px-name, .px-button, .px-nav, .px-tile):not(#nav-switcher *)';
     const REGIONS = '.sidebar, .top-bar, .content-scroll, #commands';
     const ARROWS = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
 
@@ -57,7 +58,7 @@ const Menu = (() => {
         const button = row?.querySelector('.px-name');
         const lit = button && !button.disabled ? row : null;
         if (lit || target.closest(STOPS)) {
-            const previous = document.querySelector('.current');
+            const previous = document.querySelector('.current:not(#nav-switcher *)');
             if (previous !== lit) previous?.classList.remove('current');
             lit?.classList.add('current');
         }
@@ -181,7 +182,9 @@ const Menu = (() => {
         const row = event.target.closest('.px-row, .command');
         const stop = event.target.closest(STOPS) || row?.querySelector('.px-name');
         const active = document.activeElement;
-        if (stop && stop !== active && !stop.disabled && active.matches(STOPS)) stop.focus({preventScroll: true});
+        // The title keeps the focus after its menu closes, until the mouse is back on the page.
+        const moves = active.matches(STOPS) || active.id === 'nav-trigger';
+        if (stop && stop !== active && !stop.disabled && moves) stop.focus({preventScroll: true});
     });
 
     // --- Pop-ups ---

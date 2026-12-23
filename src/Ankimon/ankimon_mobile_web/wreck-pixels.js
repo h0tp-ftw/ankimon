@@ -22,7 +22,7 @@ const Pixels = (() => {
     const PLAN = [
         ['.main-content', 4100, 7600, 0],
         ['.sidebar', 4100, 7600, 0],
-        ['.sidebar .px-nav', 7000, 8000, 400],
+        ['.sidebar-nav .px-nav', 7000, 8000, 400],
         ['.nav-trigger', 7800, 9000, 0],
         ['#page-title', 5300, 6500, 0],
         ['#replay-battle-counter', 6000, 6900, 0],
@@ -75,7 +75,7 @@ const Pixels = (() => {
         if (line) fill.strokeRect(left + 2, top + 2, width - 4, height - 4);
         art.globalAlpha = Number(css.opacity);
         if (element.naturalWidth) art.drawImage(element, left, top, width, height);
-        text.font = `${css.fontWeight} ${css.fontSize} Outfit, sans-serif`;
+        text.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
         text.fillStyle = css.color === 'rgba(0, 0, 0, 0)' ? cssVar('--shiny') : css.color;
         for (const node of element.childNodes) {
             if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;

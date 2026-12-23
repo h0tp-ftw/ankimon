@@ -58,7 +58,7 @@ On the card, these are the default keys for **Show Pokémon Buttons → On**. Th
 
 - **`5` · Flee or Defeat** (`controls.defeat_key`). Queue an escape for the next battle round. Press again to cancel. At 0 HP, defeat the opponent for XP.
 - **`6` · Items or Catch** (`controls.catch_key`). Open the battle item picker. At 0 HP, catch the opponent.
-- **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Team Rotation** to include at least two team members.
+- **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Rotation** to include at least two team members.
 - **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
 
 To reassign the three battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
@@ -124,6 +124,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.reviewer_image_gif` [true/false]: Use animated Pokémon GIFs in the reviewer. This follows `gui.gif_in_collection` unless explicitly overridden when saving settings.
 - `gui.view_main_front` [true/false]: Show your main Pokémon from the front when reviewer GIFs are enabled. Disable it to show the back view.
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
+- `gui.ankidex_type_colors` [true/false]: Color the links on the Ankidex's Discovery Map by Pokémon type. Turn it off to make them all blue.
 - `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
 - `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
 - **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. **Match Anki** (`auto`, default) uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Choose **Dark** (`dark`) or **Light** (`light`) to keep one theme. Saving applies it right away.

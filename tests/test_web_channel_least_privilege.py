@@ -13,7 +13,7 @@ HOST = ROOT / "src" / "Ankimon" / "webshell" / "host.py"
 
 EXPECTED_BRIDGES = {
     "items": ("bridge", "nav"),
-    "ankidex": ("nav",),
+    "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
     "profile": ("trainer", "nav"),
     "team": ("team", "nav"),
@@ -39,6 +39,7 @@ def test_each_screen_receives_only_its_required_bridges(screen_id, expected_name
         for name in (
             "bridge",
             "nav",
+            "dex",
             "settings",
             "trainer",
             "team",

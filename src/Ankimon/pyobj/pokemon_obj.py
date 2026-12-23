@@ -893,7 +893,13 @@ class PokemonObject:
 
     def get_sprite_path(self, side, sprite_type):
         return get_sprite_path(
-            side, sprite_type, self.id, self.shiny, self.gender, pokemon_name=self.name
+            side,
+            sprite_type,
+            self.id,
+            self.shiny,
+            self.gender,
+            pokemon_name=self.name,
+            individual=self,
         )
 
     def to_engine_format(self):

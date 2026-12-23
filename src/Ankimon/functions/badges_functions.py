@@ -7,10 +7,25 @@ from ..services import services
 
 # Earned by opening every Settings section with the arrow keys.
 SETTINGS_TOUR_BADGE = 21
+# Earned by exporting the trainer card.
+SHOW_OFF_BADGE = 32
+# Earned by the rare sightings in the Ankidex.
+VISITOR_BADGE = 46
+HO_OH_BADGE = 48
+DITTO_BADGE = 64
 # Earned by finding Diancie in the hidden menu of battle replays, or meeting it.
 DIANCIE_BADGE = 60
 # Easter eggs. The Profile leaves these out until the player earns them.
-SECRET_BADGES = frozenset({SETTINGS_TOUR_BADGE, DIANCIE_BADGE})
+SECRET_BADGES = frozenset(
+    {SETTINGS_TOUR_BADGE, VISITOR_BADGE, HO_OH_BADGE, DITTO_BADGE, DIANCIE_BADGE}
+)
+# The badges for each sighting in ankidex/sightings.js
+SIGHTING_BADGES = {
+    "mew": (VISITOR_BADGE,),
+    "rapidash": (VISITOR_BADGE,),
+    "hooh": (VISITOR_BADGE, HO_OH_BADGE),
+    "ditto": (DITTO_BADGE,),
+}
 
 
 def get_achieved_badges() -> List[int]:
@@ -89,6 +104,22 @@ def receive_badge(badge_num, achievements):
     
     achievements[str(badge_num)] = True
     return achievements
+
+
+def earn_badge(badge_num) -> bool:
+    """Award a badge for something done on a screen. True only when it is new."""
+    from ..events import events
+
+    achievements = services.achievements
+    if services.db is None or achievements is None:
+        return False
+    if check_for_badge(achievements, badge_num):
+        return False
+    receive_badge(badge_num, achievements)
+    earned = bool(check_for_badge(achievements, badge_num))
+    if earned:
+        events.emit("badge", badge=badge_num)
+    return earned
 
 
 # Badge awarded once the day's review count reaches each threshold ("100 Cards

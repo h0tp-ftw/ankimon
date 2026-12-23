@@ -1,7 +1,14 @@
 # Ankimon UI design
 
 Start with the [pixel UI design system](design-system.md). Every new interface
-uses it. This page covers the window icon and the details of single screens.
+uses it. This page covers the window title and icon, and the details of single
+screens.
+
+## Window title
+
+The main window and the battle window are always titled **Ankimon**, because
+they already show which screen is open. Other windows can say what they are for,
+such as **Pokémon PC** or **Ankimon Update Available**.
 
 ## Window icon
 
@@ -25,10 +32,36 @@ Keep Qt imports in the GUI layer. Game logic can request a dialog through
 `services.ui` and let the [Qt presenter](../src/Ankimon/gui_presenter.py)
 manage its lifetime and focus.
 
+## Title menu
+
+A click on the title in the top left of every web screen opens the menu of
+places. Pointing at it does not, and neither do the arrow keys. It is one shared
+control: `nav-switcher.js` holds the list and builds the menu, and
+`nav-switcher.css` lays it out with pixel UI parts. The places sit two across
+under the title, in the same stepped frame as the dialogue box, over the dimmed
+page. Left and right visit every place, and up and down stay in the column. A
+page only holds the title:
+
+```html
+<div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="items">
+```
+
+To add a place, add it to `SCREENS` in `nav-switcher.js` and give `NavBridge` in
+`shop_obj.py` the matching `open…` slot. Battle History has no entry. It counts
+as part of Mobile & Web Reviews.
+
+![The menu open on Settings](screenshots/menu-selector/open.png)
+
+A page can ask before the player leaves by setting `window.navBeforeLeave`, as
+Settings does for unsaved edits. `python -m harness.checks.probe_real_menu_selector`
+checks the menu on every screen in a real browser.
+
 ## Settings
 
 Settings is the reference for the pixel UI. Its sections and titled blocks live
 in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
+`pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
+share.
 
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
@@ -37,6 +70,119 @@ In **Training → XP and rewards**, compare
 [Classic XP Share](screenshots/settings/classic.png) with
 [ORAS in a smaller window](screenshots/settings/oras.png). The same menu works
 [without sprites](screenshots/settings/no-sprites.png).
+
+## Profile
+
+[Profile](screenshots/profile/profile.png) keeps the trainer's sprite, name and
+level together and always in sight. Stats, team, recent catches and all badges
+share one page, each on its own panel like the parts of a trainer card. It fits
+the default window without scrolling. When something doesn't fit, tabs appear:
+[Overview and Badges](screenshots/profile/medium.png) first, then [one section at
+a time](screenshots/profile/narrow.png) up to 760 px wide. `arrange()` measures
+the page to decide, so long names and new badges need no new breakpoints. See also
+[light mode](screenshots/profile/light.png), the [sprite
+chooser](screenshots/profile/sprite-chooser.png) and the page [without
+sprites](screenshots/profile/no-sprites.png).
+
+- `profile.html` holds the structure. `profile.js` fills in the elements marked
+  `data-part`, `data-stat` and `data-mon`, and only through DOM properties,
+  because names can come from an imported save.
+- Mark anything the arrow keys should reach with `data-stop`, and give it its
+  dialogue text with `describe()`.
+- Gold frames only **Manage**, because it leads to another page. Everything else shows
+  the keyboard the way it shows the mouse, in blue.
+- A live update rebuilds a list only if it changed, so that it never takes the
+  cursor away or interrupts a rename.
+- **Export card** copies [a picture of the trainer card](screenshots/profile/card.png)
+  to the clipboard, saves it in the Ankimon folder in Pictures, and awards a badge
+  the first time. `trainer-card.js` draws it on a canvas, so it doesn't depend on
+  the window. It shows sprites even if the player hides them in Ankimon, because it
+  is made to be shared. `card_export.py` hands the page its pictures as data URLs, because a
+  canvas that has used a local file can't be read back.
+- Badge names live in `addon_files/badges.json`. Keep them short, because a badge
+  has little room on the page. Leave out the final "!", which the badge pop-up adds.
+
+`python -m harness.checks.probe_real_profile` checks renaming, the sprite chooser,
+exporting, live updates and the arrow keys in a real browser.
+
+## Items
+
+![Today's shop with an item selected](screenshots/items/shop.png)
+
+Today's shop and the bag head the sidebar. Both use the same categories, search
+and tiles.
+
+- The panel on the right shows the selected item and its actions, as in the
+  Ankidex. The main action comes first: **Buy** in the shop, and the item's use in
+  the bag. In a narrow window the panel moves under the list.
+- With nothing selected, the panel shows a random item from the open list, faint and
+  grey.
+- The lists scroll without a bar.
+- Put a number on the button it belongs to: the price on **Buy**, how many you
+  have on **Evolve a Pokémon**, and the holder on **Take back**. Don't list facts
+  in fragments beside it.
+- Show what an action leaves before the player takes it. When it can't be done,
+  turn the button off and say what is missing: "You need 2,140¥ more."
+- The categories open under the list that you are in. The other list opens at the
+  same category. While a category is open, the arrow on its list leads back to
+  everything. A narrow window has one menu for all of it.
+- Descriptions use the newest game's text. The oldest writes names in capitals,
+  such as POKéMON. In English, a healing item says only what it restores here.
+- An action never moves the selection to another item, and Enter on a tile only
+  goes to the main action. Pressing it again after the last purchase you can
+  afford doesn't use the item. Holding Enter acts once.
+- Every Pokémon choice uses the same picker: who evolves, who holds the item and
+  who gives it back.
+
+See also the [bag](screenshots/items/bag.png), the
+[picker](screenshots/items/picker.png), the
+[reroll](screenshots/items/reroll.png), [light mode](screenshots/items/light.png)
+and a [narrow window without sprites](screenshots/items/narrow-no-sprites.png).
+`python -m harness.checks.probe_real_items_screen` clicks through all of it in a
+real browser and checks that each action happens once.
+
+## Backup Manager
+
+Each row shows when a backup was made, its lead Pokémon, trainer, cash and
+collection. The save being played sits beside the list, so the player can compare
+them. A row's name and detail come from `pair()` in `backup_manager.js`.
+
+- **Restore** shows the backup flowing into the current save, and stays open while
+  Ankimon prepares it.
+- **Delete** is red, shows only the backup it removes and can't be undone.
+- A prepared restore installs when Anki next starts, and replaces anything played
+  before that. So the restart screen covers the page. Its only ways out are
+  **Close Anki** and **Cancel restore**.
+
+## Team
+
+Team works like the party screen in the games. A click on a Pokémon opens a menu
+of commands on its tile, and an empty slot opens the picker.
+
+- Everything in a tile sits on its middle line, and each label under the tiles is
+  centered over its control. Tags say who is in battle, who is in the rotation
+  and who gets XP Share. The name of a shiny Pokémon is gold.
+- Matchups is an arena in the color of the type you choose. A Pokémon stands one
+  step higher for hitting that type hard and one for resisting it, and it sinks
+  into the ground if it is weak to it. The small blocks under each type show the
+  same heights. The types run from the team's best arena to its worst. The names
+  are in the ground and what each Pokémon does there is below it. With sprites hidden,
+  the team stays in its Poké Balls.
+- `openMenu` in `team.js` draws the commands and the lists of the dropdowns,
+  because the system would draw its own list for a `<select>`.
+- There is no dialogue box. `data-tip` gives a control a tip, which holds the
+  rules of XP Share and the rotation. The page draws tips itself, because the
+  system would draw a `title` its own way.
+- Slots and the XP Share holder wait for **Save Team**. The XP Share mode, the
+  rotation and the sprite style are saved at once.
+
+See the [party](screenshots/team/party.png), the
+[commands](screenshots/team/commands.png), the
+[matchups](screenshots/team/matchups.png), the
+[picker](screenshots/team/picker.png), [light mode](screenshots/team/light.png)
+and [small windows](screenshots/team/small.png).
+`python -m harness.checks.probe_real_team_page` edits and saves a team in a real
+browser.
 
 ## Mobile & Web Reviews
 
@@ -92,8 +238,74 @@ Screens still on the older styles look the same as before in dark mode. When a
 rule there needs a color, write `var(--name, <dark value>)` and give `--name` a
 light value in [`theme.css`](../src/Ankimon/ankimon_items_web/theme.css).
 
+The window's own title bar takes the page color too. It stays native, so each
+system decides how much [`title_bar.py`](../src/Ankimon/ankimon_items_web/title_bar.py)
+can change:
+
+| System | Title bar |
+| --- | --- |
+| macOS, Windows 11, KDE on X11 | The exact page color |
+| Windows 10 | The system's own dark or light bar |
+| Cinnamon, MATE, GNOME up to 43 | The dark or light variant of the desktop's theme, if it has one |
+| Newer GNOME, Xfce | The desktop's bar. Apps can't choose it |
+| Wayland | The desktop's bar. KDE has a protocol for this, but Qt doesn't offer it |
+
+If you change `--bg-dark`, also change `WINDOW_BACKGROUND` in `web_theme.py` and
+the two `title-bar-*.colors` files that KDE reads.
+
+![The Settings window before and after, in dark and light](screenshots/web-theme/title-bar.png)
+
 `python -m harness.checks.probe_real_web_theme` switches the theme on every
-screen in a real browser.
+screen in a real browser and checks the title bar.
+
+## Ankidex
+
+The Ankidex uses the same frame as Settings: dexes on the left, tabs above the
+list, and a dialogue box below. `ankidex.css` holds layout only.
+
+- The dialogue box shows the entry and the sprite of the Pokémon under the
+  pointer. For one the player hasn't caught, it shows a silhouette and says what
+  to do next. Rotom explains the controls, because it lives in the Pokédex.
+- The details open when the player chooses a Pokémon, and the X or Escape closes
+  them. There is no empty panel, so the list and the map get the whole width. When
+  the list is laid out again, the Pokémon that the player is on stays at the same
+  height.
+- The ball on a progress bar marks how far it has come. It changes in 14 even
+  steps, from a Poké Ball to the Master Ball when the player has caught them all.
+  `BALLS` in `ankidex.js` has the order.
+- Lists have no scroll bar. A cut-off row shows that there are more.
+- A caught Pokémon is in full color and the others are silhouettes, so nothing
+  else marks it. When sprites are hidden, a blue Poké Ball does. A shiny shows
+  its shiny sprite and a white star.
+- In the list, chains hold every Pokémon that the player can't catch: they have to
+  catch others first, it only comes from events, or it isn't in the game yet. Without
+  sprites, a gray lock says so. The map also locks a Pokémon from a generation that is
+  turned off in Settings. The list doesn't, because the player can turn it on.
+- A fossil is pressed into rock, or has a small shell without sprites. Its **Catch** tab shows the item that brings it back
+  and how many the player has. Opening one plays a different animation every day, in the
+  order of `FOSSIL_SCENES` in `seals.js`. A new day goes on from the last one that the
+  player saw, so days away skip nothing.
+- The details of a locked Pokémon or a fossil open on the **Catch** tab and say how to
+  get it, unless the Capture Requirements already do. `getSource()` in `ankidex.js` has
+  the reasons, and `seals.js` the pictures.
+- Slowly shifting pixels stand in for a name or number that the player hasn't earned.
+  Their length doesn't hint at the real word.
+- The **Stats** tab has the same chart as the Pokémon PC, with the stats in the
+  same order.
+- The **Catch** tab replaces the Chain Briefing. For a caught Pokémon it says whether
+  another one can appear now. It opens first on the Discovery
+  Map. Its rules follow `_meets_prerequisites` in `encounter_functions.py`.
+- Pointing at a Pokémon can set off a rare sighting, each with a secret badge. The
+  odds and the animations are in `sightings.js`. They play even while sprites are
+  hidden, and then only the visiting Pokémon shows. Each one has its own idea: Ho-Oh
+  draws a rainbow, Ditto takes the place of the others, Mew makes the tiles float, and
+  Rapidash leads a herd through the page. Every tile ends up where it was.
+- On the map, a link is dashed until the player catches the Pokémon it comes
+  from. Then sparks run along it in the color of that Pokémon's type. Sparks that
+  meet file in one behind the other and go on as one, with a stripe for each. It
+  splits where links do, and grows with every Pokémon on its way. Turning off
+  **Color Map Links by Type** in Settings makes the links blue.
+- Sprites are shown at full size or twice that, so their pixels stay square.
 
 ## Reviewer controls
 
@@ -141,4 +353,7 @@ narrow windows, keyboard use and the layout with sprites turned off.
 | Finding an item | [Search results](screenshots/reviewer-battle-actions/item-search.png) · [Last page and disabled rows](screenshots/reviewer-battle-actions/bag-items.png) |
 | Battle context | [Missing 4 HP](screenshots/reviewer-battle-actions/small-heal.png) · [Full HP](screenshots/reviewer-battle-actions/full-hp.png) · [Shadow Tag](screenshots/reviewer-battle-actions/trapped.png) |
 | Equipment | [Air Balloon against Earthquake, Lucky Egg near a defeat](screenshots/reviewer-battle-actions/battle-counters.png) |
-| Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/web-theme/items-light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |
+| Backup Manager | [Backups](screenshots/backup-manager/backups.png) · [Restore](screenshots/backup-manager/restore.png) · [Delete](screenshots/backup-manager/delete.png) · [Restart screen](screenshots/backup-manager/restart.png) · [840 × 590](screenshots/backup-manager/medium.png) · [420 × 640](screenshots/backup-manager/small.png) · [Sprites hidden](screenshots/backup-manager/no-sprites.png) · [Light mode](screenshots/backup-manager/light.png) |
+| Title menu | [Every screen](screenshots/menu-selector/all-screens.png) · [Closed](screenshots/menu-selector/closed.png) · [Narrow window](screenshots/menu-selector/narrow.png) · [Light mode](screenshots/menu-selector/light.png) · [Sprites hidden](screenshots/menu-selector/no-sprites.png) |
+| Ankidex | [All Pokémon](screenshots/ankidex/all-pokemon.png) · [Stats](screenshots/ankidex/stats.png) · [Discovery Map](screenshots/ankidex/discovery-map.png) · [Locked](screenshots/ankidex/locked.png) · [A fossil](screenshots/ankidex/fossil.png) · [A rare sighting](screenshots/ankidex/rainbow.png) |
+| Light mode | [Settings](screenshots/web-theme/settings-light.png) · [Items](screenshots/items/light.png) · [Ankidex](screenshots/web-theme/ankidex-light.png) · [Discovery Map](screenshots/web-theme/discovery-map-light.png) |

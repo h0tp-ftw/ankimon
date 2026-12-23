@@ -129,7 +129,6 @@
   "wild_pokemon_appeared": "Ein wildes {enemy_pokemon_name} ist erschienen!",
   "received_an_item": "Du hast ein Item erhalten: {item_name}",
   "received_a_badge": "Du hast ein Abzeichen erhalten",
-  "catch_or_free": "Möchtest du das wilde {enemy_pokemon_name} freilassen oder fangen?",
   "choose_nickname": "Spitznamen wählen",
   "enemy_attack_announcement": "{pokemon_name} setzt {attack_name} ein!",
   "player_attack_announcement": "{pokemon_name} setzt {attack_name} ein!",

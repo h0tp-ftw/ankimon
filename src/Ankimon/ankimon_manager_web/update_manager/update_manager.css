@@ -25,20 +25,6 @@
 	overflow-wrap: anywhere;
 }
 
-.sidebar-header {
-	padding: 18px 16px;
-}
-
-.nav-trigger {
-	gap: 8px;
-}
-
-.nav-trigger h1 {
-	color: var(--text-bright);
-	font-size: 1rem;
-	letter-spacing: .02em;
-}
-
 .content-scroll {
 	padding: 0;
 	min-width: 0;
@@ -1461,15 +1447,6 @@ progress::-moz-progress-bar {
 @media (max-width: 960px) {
 	:root {
 		--update-gutter: 18px;
-		--sidebar-width: 212px;
-	}
-
-	.sidebar-header {
-		padding: 12px;
-	}
-
-	.nav-trigger h1 {
-		font-size: .94rem;
 	}
 
 	.sidebar-nav {
@@ -1514,6 +1491,7 @@ progress::-moz-progress-bar {
 @media (max-width: 680px) {
 	:root {
 		--update-gutter: 14px;
+		--heading-height: 50px;
 	}
 
 	.app-container {
@@ -1524,18 +1502,6 @@ progress::-moz-progress-bar {
 		width: 100%;
 		border-right: 0;
 		border-bottom: 1px solid var(--border-main);
-	}
-
-	.sidebar-header {
-		padding: 4px var(--update-gutter);
-	}
-
-	.nav-switcher {
-		max-width: 250px;
-	}
-
-	.nav-trigger {
-		padding: 4px 0;
 	}
 
 	.sidebar-nav {

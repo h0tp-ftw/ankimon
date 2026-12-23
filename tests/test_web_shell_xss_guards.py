@@ -20,23 +20,18 @@ HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
 
-@pytest.fixture(params=[PROFILE_JS, TEAM_JS], ids=["profile", "team"])
-def profile_team_source(request):
-    return request.param.read_text(encoding="utf-8")
-
-
 def _function_block(source: str, name: str, next_name: str) -> str:
     start = source.index(f"function {name}(")
     end = source.index(f"function {next_name}(", start)
     return source[start:end]
 
 
-def test_profile_and_team_escape_text_and_quoted_attributes(profile_team_source):
+def test_team_escapes_text_and_quoted_attributes():
     """Quotes must be escaped too: text-node serialisation alone is unsafe in
     ``src``, ``alt``, and ``data-*`` attributes built with template strings.
     """
 
-    helper = _function_block(profile_team_source, "esc", "num")
+    helper = _function_block(TEAM_JS.read_text(encoding="utf-8"), "esc", "num")
 
     assert re.search(r"replace\(/\[&<>\"'\]/g", helper)
     for entity in ("&amp;", "&lt;", "&gt;", "&quot;", "&#39;"):
@@ -46,11 +41,10 @@ def test_profile_and_team_escape_text_and_quoted_attributes(profile_team_source)
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
-@pytest.mark.parametrize("path", [PROFILE_JS, TEAM_JS], ids=["profile", "team"])
-def test_shipped_escape_helper_blocks_attribute_breakout(path):
+def test_shipped_escape_helper_blocks_attribute_breakout():
     """Execute the exact shipped helper against a quote-breakout payload."""
 
-    source = path.read_text(encoding="utf-8")
+    source = TEAM_JS.read_text(encoding="utf-8")
     helper = _function_block(source, "esc", "num").strip()
     payload = "\"><img src=x onerror=globalThis.pwned=1 data-test='"
     expected = "&quot;&gt;&lt;img src=x onerror=globalThis.pwned=1 data-test=&#39;"
@@ -72,36 +66,35 @@ process.stdout.write(esc(input.payload));
     assert result.stdout == expected
 
 
-def test_profile_escapes_every_dynamic_image_path():
+def test_profile_never_builds_html_from_a_string():
+    """Names and image paths are set as DOM properties, so nothing needs escaping.
+
+    ``harness.checks.probe_real_profile`` shows a hostile name in the real page.
+    """
     source = PROFILE_JS.read_text(encoding="utf-8")
 
-    assert 'src="${esc(data.sprite_url)}"' in source
-    assert 'src="${esc(stub.sprite)}"' in source
-    assert source.count('src="${esc(m.sprite || pkmnSprite(m))}"') == 2
-    assert 'src="${BADGE_BASE}/${esc(b.id)}.png"' in source
-    assert 'src="${esc(s.url)}"' in source
-
-    assert 'src="${m.sprite || pkmnSprite(m)}"' not in source
-    assert 'src="${BADGE_BASE}/${b.id}.png"' not in source
-
-    assert source.count('alt="${esc(data.name)}"') == 1
-    assert source.count('alt="${esc(m.n)}"') == 2
-    assert source.count('alt="${esc(b.name)}"') == 1
-    assert source.count('alt="${esc(s.label)}"') == 1
-    assert 'data-val="${esc(val)}"' in source
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert sink not in source
+    assert "element.textContent = text" in source
 
 
-def test_team_escapes_every_dynamic_image_path():
+def test_team_escapes_every_value_from_the_save():
     source = TEAM_JS.read_text(encoding="utf-8")
 
-    assert source.count('src="${esc(spriteUrl(m))}"') == 2
-    assert source.count('src="${esc(spriteUrl(c))}"') == 1
-    assert 'src="${spriteUrl(m)}"' not in source
-    assert 'src="${spriteUrl(c)}"' not in source
-
-    assert source.count('alt="${esc(m.n)}"') == 2
-    assert source.count('alt="${esc(c.n)}"') == 1
-    assert 'data-val="${esc(val)}"' in source
+    assert 'src="${esc(spriteUrl(m))}"' in source
+    # A name, level, id or localized type label in a template must go through
+    # esc(). Text set with textContent, such as the dialogue box, needs nothing.
+    templates = re.findall(r"`[^`]*<[^`]*`", source)
+    assert templates
+    raw = [
+        value
+        for template in templates
+        for value in re.findall(r"\$\{([^{}]*)\}", template)
+        if re.search(r"\.(n|l|id|ti|types|sprite)\b", value) and "esc(" not in value
+    ]
+    assert not raw, f"escape these values: {raw}"
+    assert "${esc(label || type)}" in source  # A localized type
+    assert 'data-pick="${esc(' in source  # A sentence with the name in it
 
 
 def test_history_builds_untrusted_rows_with_dom_text_nodes():
@@ -249,3 +242,48 @@ process.stdout.write(JSON.stringify({
     assert rendered["levels"] == ["5", "5", "7", "8"]
     assert "rewardPwned" not in rendered["text"]
     assert rendered["rewards"] == ["–", "–", "–", "+10", "+20", "+30¥"]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
+@pytest.mark.parametrize(
+    ("static", "animated"),
+    [
+        ("327.png", "327.gif"),
+        ("spinda/abcdefab.png", "spinda/abcdefab.gif"),
+        ("spinda/abcde925.png", "spinda/abcde925.gif"),
+        ("shiny/925.png", "shiny/925-four.gif"),
+        ("10257.png", "925.gif"),
+    ],
+)
+def test_team_animation_falls_back_to_its_own_static_sprite(static, animated):
+    """A missing animation shows the static sprite, then the placeholder."""
+    source = TEAM_JS.read_text(encoding="utf-8")
+    start = source.index("const GIF_NAMES")
+    code = source[start : source.index("function num(", start)]
+    base = "../user_files/sprites/front_default/"
+    probe = """
+const input = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const FALLBACK = input.base + '0.png';
+const state = { spriteMode: 'animated' };
+const [url, attributes] = new Function('FALLBACK', 'state', 'stub',
+    input.code + '; return [spriteUrl(stub), spriteFallback(stub)];'
+)(FALLBACK, state, { sprite: input.sprite });
+const image = { src: url, dataset: { still: /data-still="([^"]*)"/.exec(attributes)[1] } };
+const failed = new Function(/onerror="([^"]*)"/.exec(attributes)[1]);
+image.onerror = failed;
+const shown = [url];
+while (image.onerror && shown.length < 9) { failed.call(image); shown.push(image.src); }
+process.stdout.write(JSON.stringify(shown));
+"""
+    result = subprocess.run(
+        [NODE, "-e", probe],
+        input=json.dumps({"code": code, "base": base, "sprite": base + static}),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [
+        base.replace("front_default", "front_default_gif") + animated,
+        base + static,
+        base + "0.png",
+    ]

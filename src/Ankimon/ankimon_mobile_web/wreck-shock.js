@@ -23,7 +23,7 @@ const Shockwave = (() => {
         {at: '#dialogue', from: 1520, gap: 60, trip: 480, way: 'slam', solid: true},
         {at: '.replay-member-card', from: 2900, next: 330, gap: 70, trip: 700, way: 'drag', slab: true},
         {at: '#attacker-bar', from: 4700, gap: 110, trip: 520, way: 'hop'},
-        {at: '.px-nav', from: 5000, next: 700, gap: 70, trip: 1000, way: 'hoist', slab: true},
+        {at: '.sidebar-nav .px-nav', from: 5000, next: 700, gap: 70, trip: 1000, way: 'hoist', slab: true},
         {at: '#attacker-heading', from: 5400, gap: 75, trip: 720, way: 'hop'},
         {at: '.nav-trigger', from: 6500, gap: 110, trip: 800, way: 'hop'},
         {at: '#entrances-btn', from: 6700, gap: 40, trip: 700, way: 'drop'},
