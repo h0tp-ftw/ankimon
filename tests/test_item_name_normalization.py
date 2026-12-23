@@ -259,12 +259,13 @@ def test_items_cost_index_for_refuses_a_path_that_is_not_the_bundled_file(tmp_pa
     assert items_cost_index_for(str(csv_file_items_cost)) is not None
 
 
-def test_capitalized_sprite_names_have_a_price_in_the_mart():
-    """The Mart sells the two items whose sprite filenames are capitalized.
+def test_capitalized_sprite_names_have_a_price():
+    """The Mart stocks the two items whose sprite filenames are capitalized.
 
     ``Black-Augurite.png`` and ``Peat-Block.png`` are the only sprite filenames
     that are BOTH capitalized and a real items.csv row. The Mart lists items by
-    filename, so without the fold their price is None and they cannot be sold.
+    filename, so without the fold their price is None. What the Mart itself
+    charges for them is covered in test_shiny_charm.py.
     """
     import Ankimon.utils as utils
 

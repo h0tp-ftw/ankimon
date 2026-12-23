@@ -72,7 +72,6 @@ except ImportError:  # dev helper not landed yet (thread-reload-and-misc-utils u
 
 
 from ..resources import (
-    csv_file_items_cost,
     csv_file_descriptions,
     icon_path,
 )
@@ -122,6 +121,8 @@ from ..functions.pokedex_functions import (
     evolution_item_matches,
     evolution_target,
     evolution_time_allows,
+    load_items_cost_index,
+    normalize_item_identifier,
     return_id_for_item_name,
 )
 from ..business import calculate_cp_from_dict
@@ -3105,13 +3106,24 @@ class AnkimonItemsWeb(QDialog):
                 return "ev"
         return "other"
 
+    @staticmethod
+    def _items_csv_row(name):
+        """The items.csv row for an item, or None.
+
+        Item names come from sprite filenames, two of which are capitalized
+        (Black-Augurite, Peat-Block), so the lookup folds the name exactly as
+        utils.get_item_price does. A raw match here would sell them for 0.
+        """
+        folded = normalize_item_identifier(name)
+        return load_items_cost_index().get(folded) if folded else None
+
     def _lookup_price(self, name):
-        entry = self._items_csv.get(name)
-        return entry["cost"] if entry else 0
+        row = self._items_csv_row(name)
+        return (self._coerce_int(row.get("cost")) or 0) if row else 0
 
     def _lookup_description(self, name):
-        entry = self._items_csv.get(name)
-        if not entry:
+        row = self._items_csv_row(name)
+        if not row:
             return None
         try:
             settings = self.shop_manager.settings_obj
@@ -3122,29 +3134,7 @@ class AnkimonItemsWeb(QDialog):
             lang = 9
         if lang == 14:  # es_latam → fall back to es per legacy behaviour
             lang = 7
-        return self._descriptions.get((entry["id"], lang))
-
-    @property
-    def _items_csv(self):
-        """{identifier: {"id": int, "cost": int}} — items.csv loaded once."""
-        cached = getattr(self, "_items_csv_cache", None)
-        if cached is not None:
-            return cached
-        index = {}
-        try:
-            with open(csv_file_items_cost, mode="r", newline="", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    try:
-                        index[row["identifier"]] = {
-                            "id": int(row["id"]),
-                            "cost": int(row["cost"]),
-                        }
-                    except (KeyError, ValueError):
-                        continue
-        except OSError:
-            pass
-        self._items_csv_cache = index
-        return index
+        return self._descriptions.get((self._coerce_int(row.get("id")), lang))
 
     @property
     def _descriptions(self):
