@@ -1,5 +1,6 @@
 // Pre-release is still half baked, so the dialogue box is a toaster and the panels are two slices.
-// They brown as far as the install is. Everything is painted here, one unit for 3 pixels.
+// They brown as far as the install is. In the end the toaster stands there cold, with crumbs on it,
+// and whoever ate the toast has bitten off a corner of the panel too. One unit is 3 pixels.
 (() => {
 	'use strict';
 	// In units: how far a slice rises above its panel, the glow over the toaster, its top, its walls, a bite
@@ -9,11 +10,15 @@
 		0: ['ground', 'white', 0.8], 1: ['ground', 'white', 0.55], 2: ['ground', 'white', 0.2], 3: ['ground', 'fire', 0.45],
 		4: ['fire', 'dark', 0.6], 5: ['dark', 'black', 0.15], 6: ['dark', 'black', 0.55], 7: ['dark', 'black', 0.82],
 		fire: ['fire', 'fighting', 0.2], hot: ['fire', 'white', 0.55], smoke: ['steel', 'black', 0.3], slot: ['dark', 'black', 0.9],
-		shine: ['steel', 'white', 0.65], steel: ['steel', 'white', 0.1], shade: ['steel', 'black', 0.35], foot: ['steel', 'black', 0.65],
+		page: ['bg-dark', 'black', 0], shine: ['steel', 'white', 0.65], steel: ['steel', 'white', 0.1], shade: ['steel', 'black', 0.35], foot: ['steel', 'black', 0.65],
 	};
 	// The red gem of Pre-release browns into the installed slice. Its right half, from the middle outward.
 	const GEM = `#####.... +#+++#... ++#+++#.. +++#+++#. ######### ++++#++#. +++#++#..
 		++#++#... +#++#.... #++#..... #+#...... ##....... #........`.split(/\s+/);
+	// Developer has the toxic orb.
+	const ORB = `......#####...... ....##+++++##.... ...#+++++++++#... ..#+++++++##++#.. .#++##+++####++#. .#++##+++####++#.
+		#+++++++++##++++# #+++++++++++++++# #++###++++++++++# #+#####+++++##++# #+#####++++####+# #++###+++++####+#
+		.#++++++++++##+#. .#+++++##++++++#. ..#++++##+++++#.. ...##+++++++##... .....#######.....`.split(/\s+/);
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	let toaster = null;
 	let before = '';
@@ -31,7 +36,7 @@
 		const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 		return Object.fromEntries(Object.entries(COLORS).map(([name, [under, over, much]]) => {
 			[[under, 1], [over, much]].forEach(([color, alpha]) => {
-				Object.assign(pen, { globalAlpha: alpha, fillStyle: page.getPropertyValue(`--type-${color}`).trim() || color });
+				Object.assign(pen, { globalAlpha: alpha, fillStyle: (page.getPropertyValue(`--type-${color}`) || page.getPropertyValue(`--${color}`)).trim() || color });
 				pen.fillRect(0, 0, 1, 1);
 			});
 			return [name, pen.getImageData(0, 0, 1, 1).data];
@@ -71,7 +76,8 @@
 			if (burnt) return grain > (edge < 2 ? 0.8 : 0.994) ? 'fire' : edge < 2 ? 4 + edge * 2 : Math.floor(6 + patch * 1.1 + dots * 0.6);
 			if (y < lip && dots < (y - lip + 5) / 7) return 'hot';
 			if (edge < 2) return Math.floor(1.7 + heat * 2.4 + (edge < 1 ? 0.9 : 0) + dots * 0.6);
-			const mark = index ? '' : GEM[y - (stacked ? 13 : 8)]?.[Math.abs(x - width + 18)];
+			const [down, right] = [y - (stacked ? 13 : 8), x - width + 18];
+			const mark = index ? '' : toaster.orb ? ORB[down]?.[right + 8] : GEM[down]?.[Math.abs(right)];
 			const brown = heat * (1.05 + Math.max(0, 9 - edge) * 0.2 + (y % 9 < 3 ? 0.55 : 0) + patch * 0.8 - (mark === '+' ? 0.5 : 0));
 			return Math.max(0, Math.min(5, Math.floor(brown + dots + (grain > 0.965 ? 1 : 0.1) + (mark === '#' ? Math.max(0, heat - 0.12) * 2.6 : 0))));
 		});
@@ -113,6 +119,14 @@
 		});
 	}
 
+	// A corner of the panel where nothing is written, seen from that corner. Under its paint it is toast.
+	const TEETH = [[0, 0, 8], [8.7, 2.3, 4.2], [6.4, 6.4, 4.2], [2.3, 8.7, 4.2]];
+	const paintBite = () => paint(toaster.bite, 17, 17, (x, y) => {
+		const [across, down, much] = [16.5 - x, innerWidth < 536 ? 16.5 - y : y + 0.5, toaster.bitten];
+		const far = Math.min(...TEETH.map(([a, b, wide]) => Math.hypot(across - a * much, down - b * much) - wide * much));
+		return !much || far >= 3 ? '' : far < 0 ? 'page' : 1 + Math.floor(far);
+	});
+
 	function add(parent, name, tag = 'canvas') {
 		const element = Object.assign(document.createElement(tag), { className: `toast-${name}`, ariaHidden: 'true' });
 		parent.append(element);
@@ -142,7 +156,7 @@
 	function build() {
 		clear();
 		const [pair, box] = [document.querySelector('.pair'), document.getElementById('update-dialogue')];
-		toaster = { pair, box, added: [], watchers: [], moves: [], heat: 0, risen: 1, eaten: 0, fallen: 0 };
+		toaster = { pair, box, added: [], watchers: [], moves: [], heat: 0, risen: 1, eaten: 0, bitten: 0, fallen: 0 };
 		add(box, 'lever', 'i');
 	}
 
@@ -152,6 +166,7 @@
 		toaster.layers = Object.fromEntries(['glow', 'back', 'front', 'wire'].map((name) => [name, add(pair, `shell ${name}`)]));
 		toaster.slices = [...pair.querySelectorAll('.side:not([hidden])')].map((side, index) => ({ side, index, canvas: add(side, 'slice') }));
 		toaster.litter = add(box, 'litter');
+		toaster.bite = add(toaster.slices[0].side, 'bite');
 		// Six pictures of one thread of smoke, side by side
 		toaster.smoke = ['a', 'b', 'c', 'd'].map((name) => add(pair, `smoke ${name}`, 'i'));
 		toaster.smoke.forEach((thread) => paint(thread.appendChild(document.createElement('canvas')), 54, 20, (x, y) => {
@@ -162,14 +177,26 @@
 		const fit = () => {
 			toaster.gap = box.offsetTop - pair.offsetTop - pair.offsetHeight;
 			pair.style.setProperty('--gap', `${toaster.gap}px`);
-			if (pair.dataset.toast === '') return paintLitter();
 			paintToaster();
-			return show();
+			if (pair.dataset.toast !== '') return show();
+			paintBite();
+			return paintLitter();
 		};
 		fit();
 		const soon = () => { cancelAnimationFrame(toaster.frame); toaster.frame = requestAnimationFrame(fit); };
-		toaster.watchers.push(new ResizeObserver(soon));
+		toaster.watchers.push(new ResizeObserver(soon), new MutationObserver(() => { toaster.colors = mixColors(); soon(); }));
+		toaster.watchers[1].observe(document.documentElement, { attributeFilter: ['data-theme'] });
+		// Whoever opens the list of versions doesn't wait for the end.
+		const list = new MutationObserver(() => {
+			if (!toaster.air) return;
+			play([]);
+			toaster.moves.splice(0).forEach((move) => move.cancel());
+			toaster.air = toaster.air.remove();
+			settle();
+		});
+		pair.querySelectorAll('.custom-select-trigger').forEach((trigger) => list.observe(trigger, { attributeFilter: ['aria-expanded'] }));
 		[pair, box].forEach((element) => toaster.watchers[0].observe(element));
+		toaster.watchers.push(list);
 	}
 
 	function move(element, steps, options) {
@@ -216,11 +243,15 @@
 		});
 	}
 
-	function settle() {
+	// What stays: the toaster without its light, the crumbs, and the bite once it is taken
+	function settle(bitten = 1) {
 		const { layers, smoke, slices, burnt } = toaster;
-		[...Object.values(layers), ...smoke.slice(burnt ? 1 : 0), ...slices.map(({ canvas }) => canvas)].forEach((element) => element.remove());
+		[layers.glow, layers.wire, ...smoke.slice(burnt ? 1 : 0), ...slices.map(({ canvas }) => canvas)].forEach((element) => element.remove());
 		stage('');
+		toaster.bitten = burnt ? 0 : bitten;
+		paintBite();
 		paintLitter();
+		if (bitten && toaster.air && !burnt) crumbs(slices[0], 5, 0.35, ['ground', 'dark', 'ground'], 0.9, 1);
 	}
 
 	// The slices are printed and eaten, and the panels are under them.
@@ -228,7 +259,7 @@
 		stage(much > 0.65 ? 'plate' : 'bread eat');
 		show({ eaten: Math.ceil(much * (units(toaster.slices[0].side.offsetWidth) / BITE + 1)) });
 		toaster.slices.forEach((slice) => crumbs(slice, 5, 0.35, ['ground', 'dark', 'ground'], 0.9 - much, 1 - much));
-	}), [60, settle]];
+	}), [60, () => settle(0)], [1100, () => settle(0.6)], [160, settle]];
 	// They creep up black, and the burnt crust comes off the same panels as before.
 	const scorched = () => [[60, () => stage('bread burnt creep')], [1500, () => toaster.slices.forEach((slice) => crumbs(slice, 16, 0.4, ['dark']))],
 		...frames(14, 70, (much) => {
@@ -237,10 +268,10 @@
 			paintLitter(much);
 		}), [60, settle]];
 
-	function end(burnt, seen) {
+	function end(burnt) {
 		play([]);
 		toaster.burnt = burnt;
-		if (!seen || still.matches) return settle();
+		if (still.matches) return settle();
 		toaster.smoke.forEach((thread) => { thread.hidden = false; });
 		toaster.air = add(document.body, 'air', 'i');
 		show({ risen: 1, heat: 1 });
@@ -258,16 +289,18 @@
 		return queueMicrotask(look);
 	}
 
-	window.updateAnimations['pre-release-toast'] = ({ view, phase, percent }) => {
+	window.updateAnimations['pre-release-toast'] = ({ view, phase, percent, section }) => {
 		const last = before;
 		before = view === 'pre-release' ? phase : '';
 		if (!before) return clear();
 		const [working, over] = [phase === 'installing', phase === 'done' || phase === 'failed'];
 		if (phase === last && !working) return undefined;
 		if (!toaster || (phase !== last && !over)) build();
-		if (!working && !over) return undefined;
+		// Whoever comes back to a result finds the plain page.
+		if (!working && !(over && last === 'installing')) return undefined;
+		toaster.orb = section === 'developer';
 		if (!toaster.layers) plugIn();
-		if (over) return end(phase === 'failed', last === 'installing');
+		if (over) return end(phase === 'failed');
 		toaster.heat = Math.max(toaster.heat, (percent || 0) / 100);
 		toaster.smoke.forEach((thread, index) => { thread.hidden = toaster.heat < 0.35 + index * 0.15; });
 		if (last === phase) return toaster.lit ? show() : undefined;

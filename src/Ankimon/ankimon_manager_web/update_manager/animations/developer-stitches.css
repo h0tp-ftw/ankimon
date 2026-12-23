@@ -4,10 +4,13 @@
 .seam > svg { position: absolute; overflow: visible; }
 .sewing .pair-arrow { visibility: hidden; }
 /* Sewaddle waits only while there is something to install. */
-.update-content:not(:has(#developer-install-btn:not(.hidden), #branch-update-btn:not(.hidden))) .seam[data-phase="idle"] { display: none; }
+.update-content:not(:has(#developer-install-btn:not(.hidden), #branch-update-btn:not(.hidden), #latest-release-btn:not(.hidden))) .seam[data-phase="idle"] { display: none; }
 
 /* The thread has the color of the Toxic Orb, and is darker under the panels. */
 .seam { --thread: var(--type-poison); --shade: var(--type-ghost); }
+/* As a guest it has the color of the gem there. */
+.seam[data-section="experimental"] { --thread: var(--type-electric); --shade: var(--type-rock); }
+.seam[data-section="pre-release"] { --thread: var(--type-fire); --shade: var(--type-fighting); }
 .seam :is(.yarn, .bow) { fill: var(--thread); }
 .seam .twist { fill: var(--shade); fill-opacity: 0.45; }
 .seam .over { fill: url(#seam-yarn); }

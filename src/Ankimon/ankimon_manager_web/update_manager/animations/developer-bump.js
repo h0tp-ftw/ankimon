@@ -1,7 +1,8 @@
 // Developer: there is a bug in this one, right under the page. A bump wanders about beneath
 // both panels, as far as the progress is, and every letter rides up over its back. At the end
 // the far corner peels up like a sticker and Blipbug climbs out, with better manners than you
-// would expect. When the install fails, it lies flat and hopes that nobody noticed.
+// would expect: it wipes its feet before it goes back in to sleep, with the corner for a blanket.
+// When the install fails, it lies flat and hopes that nobody noticed.
 (() => {
 	'use strict';
 	const [CELL, TICK] = [2, 36];  // A pixel of the picture in px, also between two points of the path, and a step in ms.
@@ -11,9 +12,10 @@
 	// the corner and the floor, where it looks (-1 is right) and how far its feet slipped.
 	const SHOW = [[10], [26], [44], [60], [70], [76], [72, -24, -12], [72, -16, -4], [72, -8, 4], [72, -8, 4], [72, -14, 4], [72, -14, 4], [72, -8, 4],
 		[72, -30, -26], [72, -62, -44], [72, -90, -22], [72, -98, 0], ...[-6, 6, -6, 6, -6, 6, -6, 6].map((feet) => [72, -98 - feet / 3, 0, 1, feet]), [72, -98, 0], [72, -98, 0, -1],
-		[58, -88, 0, -1, 4], [40, -74, 0, -1], [22, -60, 0, -1, 4], [8, -46, 0, -1], [4, -40, 0, -1, 4], [8, -30, -14, -1], [0, -28, 0, -1], [6, -28, -14, -1],
-		[0, -28, 0, -1], [0, -28, 0], [0, -28, 0], [0, -4, -10, -1], [0, 18, 0, -1, 4], [0, 42, -10, -1], [0, 68, 0, -1]];
-	const [OUT, PRESS] = [13, 27];  // When it is out of its hole, and when it starts to press the corner flat.
+		[72, -88, -20, -1], [72, -62, -40, -1], [72, -34, -26, -1], [72, -22, -6, -1], [72, -18, 4, -1], [72, -18, 4, -1], [66, -18, 6, -1], [52, -18, 10, -1], [34, -18, 16, -1], [18, -18, 22, -1]];
+	// The corner lies on its head: how high it is, and how far the eyes are shut. It breathes once.
+	const DOZE = [[34, 0], [30, 0], ...Array(5).fill([26, 0]), ...Array(5).fill([26, 1]), ...Array(9).fill([26, 2]), [28, 2], [28, 2], ...Array(4).fill([30, 2]), [28, 2], [28, 2], [28, 2], [26, 2]];
+	const [OUT, IN] = [13, 30];  // When it is out of its hole, and when it is back in.
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const pair = document.querySelector('.pair');
 	const popup = document.getElementById('update-modal');
@@ -23,13 +25,13 @@
 	function build(view) {
 		const root = Object.assign(document.createElement('div'), { className: 'bump', ariaHidden: 'true', innerHTML: `<canvas></canvas><div class="bump-bug"><i>${PICTURE}${PICTURE}</i></div>` });
 		pair.append(root);
-		scene = { view, root, bug: root.lastChild, pen: root.firstChild.getContext('2d'), letters: [], at: 0, time: 0, frame: 0, flat: 0.5 };
+		scene = { view, root, bug: root.lastChild, pen: root.firstChild.getContext('2d'), letters: [], at: 0, time: 0, frame: 0, flat: 0.5, soft: 1 };
 		// The page can change its words, colors and size while the letters lie over it.
 		const renew = () => { scene.stale = true; if (!wake()) { measure(); draw(); } };
 		const [size, words] = scene.watchers = [new ResizeObserver(renew), new MutationObserver(renew)];
 		const attributes = { attributeFilter: ['class', 'disabled', 'hidden', 'data-theme'] };
 		pair.querySelectorAll('.side').forEach((side) => words.observe(side, { ...attributes, childList: true, characterData: true, subtree: true }));
-		[document.documentElement, popup].forEach((element) => words.observe(element, attributes));
+		[document.documentElement, document.body, popup].forEach((element) => words.observe(element, attributes));
 		size.observe(pair);
 		measure();
 	}
@@ -40,6 +42,8 @@
 		scene.over = true;
 		rest();
 		settle();
+		scene.soft = 1 / 3;  // Words stay easy to read over a bump that has come to rest.
+		if (scene.gone) scene.doze = DOZE.at(-1);
 		scene.bug.style.cssText = '';
 		draw();
 	}
@@ -143,9 +147,9 @@
 	const dot = (color, alpha, x, y, w = CELL, h = CELL) => Object.assign(scene.pen, { globalAlpha: alpha, fillStyle: color }).fillRect(x, y, w, h);
 
 	function draw() {
-		const { pen, flat, letters, arrow, loose, slip, tones } = scene;
+		const { pen, flat, letters, arrow, loose, slip, tones, doze, soft } = scene;
 		pen.clearRect(-EDGE, -EDGE, pen.canvas.width * CELL, pen.canvas.height * CELL);
-		if (!scene.phase || scene.gone) return;
+		if (!scene.phase || (scene.gone && !doze)) return;
 		const shape = body();
 		const rise = (x, y) => shape.reduce((top, [cx, cy, radius, height]) => Math.max(top, height * (1 - ((x - cx) ** 2 + (y - cy) ** 2) / radius ** 2)), 0);
 		const [left, top, right, bottom] = [[0, -1], [1, -1], [0, 1], [1, 1]].map(([axis, way]) => (
@@ -153,12 +157,13 @@
 		for (let y = top; y < bottom; y += CELL) {
 			for (let x = left; x < right; x += CELL) {
 				const high = rise(x + 1, y + 1);
-				if (!high) { if (rise(x - 3, y - 4)) dot('black', 0.25, x, y); continue; }
+				if (!high) { if (rise(x - 3, y - 4)) dot('black', 0.25 * soft, x, y); continue; }
 				// Paper is only drawn where it isn't what it was. The light comes from the top left.
 				const color = letters.length ? paper(x + 1, y + 1 + high * 0.85) : '';
 				if (color && color !== paper(x + 1, y + 1)) dot(color, 1, x, y);
 				const light = 1.1 / (flat + 0.25) * ((rise(x + 3, y + 1) - rise(x - 1, y + 1)) * 0.7 + rise(x + 1, y + 3) - rise(x + 1, y - 1));
-				dot(...tones[[2.4, 0.9, -0.9, -2.4, -Infinity].findIndex((least) => light > least)], x, y);
+				const [tone, alpha] = tones[[2.4, 0.9, -0.9, -2.4, -Infinity].findIndex((least) => light > least)];
+				dot(tone, alpha * (tone === 'white' ? soft * 1.5 - 0.5 : soft), x, y);
 			}
 		}
 		const lift = (x, y) => Math.round(rise(x, y) * 0.85);
@@ -173,6 +178,43 @@
 			const off = n === loose?.n ? slip : 0;  // Off its back to the right, and over.
 			copy.style.transform = `translate(${Math.round(off * 46)}px, ${Math.round(6 * off - up * (1 - off))}px) rotate(${off ? 15 * Math.round(off * 7) : lean}deg)`;
 		});
+		if (doze) tuck(...doze);
+	}
+
+	const hidden = () => !scene.bug.offsetWidth || !scene.bug.querySelector('img').naturalWidth;
+	const cornerOf = ({ x, y, w, h }) => [x + w, y + h].map((at) => CELL * Math.ceil(at / CELL));
+	// Blipbug lies with its chin on the dialogue box, and the corner of the panel on its head.
+	function tuck(high, lids) {
+		const { pen, bug, b, floor, page, shine } = scene;
+		const [corner, foot] = cornerOf(b);
+		const rim = Array.from({ length: 24 }, (_, n) => [corner - (n + 1) * CELL, foot - CELL * Math.round(high * (1 - n / 24) ** 1.3 / CELL)]);
+		rim.forEach(([x, y]) => { dot(page, 1, x, y, CELL, foot - y); dot('black', 0.85, x, y, CELL, foot - y); });
+		// Without its picture there are only the eyes, and none once it is asleep.
+		if (hidden()) [22, 10].forEach((eye) => dot('white', 1, corner - eye, foot - 8, 8, [8, 2, 0][lids]));
+		else {
+			const art = bug.querySelector('img');
+			const chin = CELL * Math.round(floor / CELL);
+			pen.save();
+			pen.beginPath();
+			rim.forEach(([x, y]) => pen.rect(x, y, CELL, chin - y));
+			pen.rect(corner, foot - 99, 99, chin - foot + 99);
+			pen.clip();
+			Object.assign(pen, { globalAlpha: 1, imageSmoothingEnabled: false }).translate(corner - 8, chin - (high > 27 ? CELL : 0));
+			pen.scale(-CELL, CELL);
+			pen.translate(-45, -57);
+			const put = (x, y, w, h, toX = x, toY = y, wide = w, tall = h) => pen.drawImage(art, x, y, w, h, toX, toY, wide, tall);
+			put(34, 36, 20, 21);
+			// The lids have the blue of its forehead, and under a shut one is its cheek.
+			if (lids) [[37, 4], [43, 5]].forEach(([eye, wide]) => {
+				const low = lids > 1 ? 48 : 46;
+				put(45, 38, 1, 1, eye, 43, wide, 4);
+				if (lids > 1) put(41, 54, 1, 1, eye, 47, wide, 6);
+				[[eye, low, 1], [eye + 1, low + 1, wide - 2], [eye + wide - 1, low, 1]].forEach(([x, y, long]) => put(41, 50, 1, 1, x, y, long, 1));
+			});
+			pen.restore();
+			rim.forEach(([x, y]) => dot('black', 0.4, x, y, CELL, 4));
+		}
+		rim.forEach(([x, y]) => dot(shine, 1, x, y - CELL));
 	}
 
 	function tick() {
@@ -194,8 +236,13 @@
 		if (!scene.gone) settle();
 		scene.gone = true;
 		draw();
-		if (frame >= SHOW.length) return end();
-		const [corner, foot] = [b.x + b.w, b.y + b.h].map((at) => CELL * Math.ceil(at / CELL));
+		if (frame >= SHOW.length + DOZE.length) return end();
+		if (frame >= SHOW.length) {
+			Object.assign(scene, { flat: 0.5, soft: 1 / 3, doze: DOZE[frame - SHOW.length] });
+			bug.style.cssText = '';
+			return draw();
+		}
+		const [corner, foot] = cornerOf(b);
 		const [peel, x, y, face = 1, feet = 0] = SHOW[frame];
 		for (let u = CELL; u <= peel; u += CELL) {
 			for (let v = CELL; v <= peel; v += CELL) {
@@ -206,21 +253,22 @@
 			}
 		}
 		if (x === undefined) return;
-		if (!bug.offsetWidth || !bug.querySelector('img').naturalWidth) {  // Without its picture only two eyes look out.
-			if (frame >= OUT) scene.frame = Math.max(frame, PRESS);
+		if (hidden()) {  // Without its picture only two eyes look out.
+			if (frame >= OUT) scene.frame = Math.max(frame, SHOW.length - 4.5) + 0.5;
 			else if (frame !== 9) [38, 24].forEach((eye) => { dot('white', 1, corner - eye, foot - 26, 10, 14); dot('black', 1, corner - eye + (frame % 4 > 1 ? 4 : 2), foot - 20, 4, 6); });
 			return;
 		}
-		bug.style.cssText = `visibility: visible; ${frame < OUT ? `clip-path: polygon(${corner - peel}px ${foot}px, ${corner}px ${foot - peel}px, ${corner}px ${foot}px)` : ''}; ${frame < 8 ? 'filter: brightness(0.4)' : ''}`;
+		bug.style.cssText = `visibility: visible; ${frame < OUT || frame >= IN ? `clip-path: polygon(${corner - peel}px ${foot}px, ${corner}px ${foot - peel}px, ${corner}px ${foot}px)` : ''}; ${frame < 8 ? 'filter: brightness(0.4)' : ''}`;
 		bug.firstChild.style.transform = `translate(${corner + x}px, ${floor + y}px) scaleX(${face})`;
 		bug.querySelector('img + img').style.left = `${feet - 96}px`;
-		if (feet && frame < PRESS) [1, 2, 3].forEach((n) => dot(styleOf('--type-dark'), 1, corner - 98 + Math.sign(feet) * (14 + n * 8), floor - 6 - (n * 6 + frame * 4) % 16, 6, 4));
+		if (feet) [1, 2, 3].forEach((n) => dot(styleOf('--type-dark'), 1, corner - 98 + Math.sign(feet) * (14 + n * 8), floor - 6 - (n * 6 + frame * 4) % 16, 6, 4));
 	}
 
 	// Flat as it can, until a letter slides off its back. It puts that back and tries again.
 	function hide(frame) {
 		const over = (from, to) => Math.max(0, Math.min(1, (frame - from) / (to - from)));
 		scene.flat = 1 - 0.7 * over(5, 10) + 0.5 * (over(54, 56) - over(59, 62));
+		scene.soft = 1 - over(56, 64) / 1.5;
 		scene.slip = over(20, 28) - over(56, 58);
 		if (frame > 64) end();
 	}
@@ -232,8 +280,9 @@
 			.filter((spot) => spot.at >= 0).sort((one, other) => cost(one) - cost(other))[0] || { at };
 	}
 
-	window.updateAnimations['developer-bump'] = ({ view, phase, percent, offer }) => {
-		if (!['source', 'current'].includes(view) || ['checking', 'same'].includes(phase) || !offer.name) return void clear();
+	window.updateAnimations['developer-bump'] = ({ view, section, phase, percent, offer }) => {
+		const named = offer.name || section === 'pre-release';  // The newest code has no name to wait for.
+		if (!['source', 'current'].includes(view) || ['checking', 'same'].includes(phase) || !named) return void clear();
 		// Something else was chosen, or it is tried again.
 		if (scene?.view !== view || (['idle', 'installing'].includes(phase) && ![phase, 'idle'].includes(scene.phase))) clear();
 		const fresh = !scene;
@@ -241,8 +290,8 @@
 		scene.phase = scene.root.dataset.phase = phase;
 		if (phase !== 'idle' && !scene.over) {
 			scene.share = (phase === 'done' ? 100 : phase === 'failed' ? document.querySelector('#update-progress progress').value : percent || 0) / 100;
-			if (fresh || (still.matches && phase === 'failed')) scene.at = Math.round(scene.share * (scene.track.length - 1));
-			if (still.matches) Object.assign(scene, { flat: phase === 'failed' ? 0.3 : 1, gone: phase === 'done' });
+			if (fresh || (still.matches && phase !== 'installing')) scene.at = Math.round(scene.share * (scene.track.length - 1));
+			if (still.matches) Object.assign(scene, { flat: { failed: 0.3, done: 0.5 }[phase] || 1, gone: phase === 'done', soft: phase === 'installing' ? 1 : 1 / 3, doze: phase === 'done' && DOZE.at(-1) });
 			else if (!scene.letters.length) spell();
 			if (phase === 'failed') scene.loose ||= hideout();
 			wake();

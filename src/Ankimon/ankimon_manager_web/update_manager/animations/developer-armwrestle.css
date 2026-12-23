@@ -12,4 +12,5 @@
 @media (max-width: 535px) {
 	.wrestle:nth-last-child(2) { z-index: auto; }  /* Here he stands on one panel, in front of the other. */
 	.apart > .side:not(.offer) > .side-frame { right: 0; bottom: var(--tuck); }
+	.pair:has(> .wrestle) #installed-from { justify-content: start; text-align: left; }  /* In Releases it leaves them the corner. */
 }

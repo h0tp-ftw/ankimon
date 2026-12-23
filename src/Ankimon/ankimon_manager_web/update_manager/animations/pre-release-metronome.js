@@ -57,8 +57,8 @@
 
 	// Where each star goes. All of these still work while they are the wrong way round.
 	const MISHAPS = {
-		title: '#section-title, #section-select', sides: '.pair', sidebar: '.sidebar', badge: '#branch-badge', tabs: '#release-subtabs',
-		button: '#github-link', arrow: '#pair-arrow', box: '#update-dialogue', rows: '#channel-settings, #recent-changes',
+		title: '#section-title, #section-select', sides: '.pair', sidebar: '.sidebar', badge: '.offer .px-badge, #update-dialogue > img', tabs: '.section-tabs',
+		button: '#github-link', arrow: '#pair-arrow', box: '#update-dialogue', rows: '#channel-settings, #recent-changes, #token-row',
 	};
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const byId = (id) => document.getElementById(id);
@@ -100,7 +100,7 @@
 			const [box, pair] = [byId('update-dialogue'), stage.parentElement];
 			stage.style.top = `${box.offsetTop + box.offsetHeight - pair.offsetTop}px`;
 		});
-		place.observe(byId('update-dialogue'));
+		[byId('update-dialogue'), stage.parentElement].forEach((part) => place.observe(part));
 		watchers.push(place);
 	}
 
@@ -216,9 +216,10 @@
 		queueMicrotask(look);
 	}
 
-	window.updateAnimations['pre-release-metronome'] = ({ view, phase, percent }) => {
+	window.updateAnimations['pre-release-metronome'] = ({ view, phase, percent, section }) => {
 		if (view !== 'pre-release') return clear();
 		if (!stage) build();
+		stage.dataset.section = section;
 		const before = last;
 		last = phase;
 		if (phase === 'installing' && !still.matches) {

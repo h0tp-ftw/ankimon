@@ -1,10 +1,12 @@
 // Pre-release: its panel is a jack-in-the-box. The crank on its side turns with every percent and
 // the lid jumps more and more, so the player knows where the scare will come from. Then that box
-// is empty, and Spoink shoots out of the Installed panel instead.
+// is empty, and Spoink shoots out of the Installed panel instead. When its spring is tired, it
+// comes out of the right box after all, looks over the rim and stays there.
 (() => {
 	'use strict';
-	// The ending, in milliseconds: the wrong box opens, Spoink comes, folds in, both lids clap shut.
-	const [OPEN, LAUNCH, FOLD, CLAP, END] = [250, 1200, 3000, 3200, 3500];
+	// The ending, in milliseconds: the wrong box opens, Spoink comes, folds in, both lids clap shut,
+	// the wrong one folds up, Spoink looks out of the right one, winks.
+	const [OPEN, LAUNCH, FOLD, CLAP, AWAY, HOME, WINK, END] = [250, 1200, 3000, 3200, 3600, 4000, 5600, 5800];
 	const [TICK, REST] = [50, 34];  // One picture, and the length of Spoink's spring. Sizes are in pixels of the picture.
 	const GEM = ['..X..', '.XXX.', 'XXXXX', '.XXX.', '..X..'];
 	const NOTE = ['.XXX', '.X.X', '.X..', 'XX..', 'XX..'];
@@ -12,7 +14,9 @@
 	const COLORS = { red: '--accent-red', pink: '--type-psychic', steel: '--type-steel', card: '--bg-card', blue: '--value', text: '--text-bright', muted: '--text-muted' };
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const byId = (id) => document.getElementById(id);
-	const [mine, offer] = ['installed-title', 'branch-target'].map((id) => byId(id).closest('.side'));
+	const mine = byId('installed-title').closest('.side');
+	let offer = byId('branch-target').closest('.side');  // Whichever panel is on the right
+	let state = {};
 	const [modal, scroller] = [byId('update-modal'), document.querySelector('.content-scroll')];
 	const spoink = Object.assign(new Image(), { src: '../../user_files/sprites/front_default/325.png' });
 	const ink = {};
@@ -26,6 +30,12 @@
 		ctx.fillRect(x, y, w, h);
 	}
 	const stamp = (rows, color, x, y) => rows.forEach((row, dy) => [...row].forEach((dot, dx) => dot === 'X' && plot(color, x + dx, y + dy)));
+
+	// What it says on the sign. A branch or tag with a long name has only its kind on it.
+	function nameOf({ section, offer: { type, name } = {} }) {
+		if (!['experimental', 'developer'].includes(section)) return byId('branch-commit').textContent.trim();
+		return type === 'pr' ? `PR ${name}` : name && name.length < 15 ? name : { branch: 'Branch', tag: 'Tag' }[type] || 'New';
+	}
 
 	// From here on, 0, 0 is the corner of this panel and 1 is one pixel of the picture.
 	function enter(side) {
@@ -41,7 +51,7 @@
 		for (let n = 0, x = from; n < count; n += 1) {
 			const wide = (n + 1 < count ? from + Math.round((n + 1) * (to - from) / count) : to) - x;
 			const up = Math.round(mix(left, right, n / (count - 1)));
-			plot('black', x, y - up + 5, wide, up);
+			plot('black', x, y - up + 5, wide, Math.max(0, up));
 			plot(color, x, y - up, wide, 5);
 			stamp(GEM, 'white', x + Math.round(wide / 2) - 3, y - up);
 			plot('white', x, y - up, wide, 1, 0.4);
@@ -140,32 +150,48 @@
 			reach * Math.exp(-1.4 * s) * Math.sin(8 * Math.max(0, s - 0.05))];
 	}
 
-	function pop({ w }, t) {
-		const [[long, lean], [longer, leaner]] = [t, t - 90].map((time) => swing(time, Math.min(46, w * 0.4)));
-		const foot = Math.round(w / 2);
-		const [x, y] = [Math.round(foot + lean), Math.round(-4 - long + Math.min(16, lean * lean / 4 / REST))];
-		const tilt = mix(-0.4, 0.4, 0.5 + lean / 48);
-		const seen = spoink.naturalWidth && !document.body.classList.contains('ankimon-sprites-hidden');
+	// Spoink or, without sprites, its pearl. Only what is out of the box is to be seen. `y` is where its body ends.
+	const seen = () => spoink.naturalWidth && !document.body.classList.contains('ankimon-sprites-hidden');
+	function body(x, y, tilt, wink) {
+		if (!seen()) {
+			for (const [color, out] of [['black', 1], ['pink', 0]]) {
+				for (const [half, high] of [[11, 14], [9, 18], [7, 22]]) plot(color, x - half - out, y - 10 - high / 2 - out, 2 * half + 2 * out, high + 2 * out);
+			}
+			return plot('white', x - 6, y - 17, 4);
+		}
+		ctx.globalAlpha = 1;
+		ctx.scale(-1, 1);  // Turned around, it looks into the page. Its own short spring stays off.
+		for (let row = 0; row < 37; row += 1) ctx.drawImage(spoink, 33, 23 + row, 26, 1, -14 - Math.round(x + tilt * (37 - row)), y - 36 + row, 26, 1);
+		ctx.scale(-1, 1);
+		if (wink) [[3, 17], [-4, 19]].forEach(([eye, down]) => plot('steel', x + eye + Math.round(tilt * (37 - down)), y - 36 + down, 2, 1));
+		return undefined;
+	}
+	function above(draws) {
 		ctx.save();
 		ctx.beginPath();
 		ctx.rect(-500, -500, 2000, 499);
 		ctx.clip();  // It comes out of the box, not through its front.
-		if (long > 0) coil([[foot, 0], [foot, y * 0.6], [x - tilt * 20, y + 14], [x, y]], 5, 5);
-		if (seen) {
-			ctx.globalAlpha = 1;
-			ctx.scale(-1, 1);  // Turned around, it looks into the page. Its own short spring stays off.
-			for (let row = 0; row < 37; row += 1) ctx.drawImage(spoink, 33, 23 + row, 26, 1, -14 - Math.round(x + tilt * (37 - row)), y - 36 + row, 26, 1);
-			ctx.scale(-1, 1);
-		} else {  // Without sprites, a pearl
-			for (const [color, out] of [['black', 1], ['pink', 0]]) {
-				for (const [half, high] of [[11, 14], [9, 18], [7, 22]]) plot(color, x - half - out, y - 10 - high / 2 - out, 2 * half + 2 * out, high + 2 * out);
-			}
-			plot('white', x - 6, y - 17, 4);
-		}
-		const hop = Math.round(mix(0, 6, (longer - long) / 12));
-		sign(Math.round(x + (seen ? tilt * 37 - 4 : 0) + (leaner - lean) * 0.3), y - (seen ? 36 : 22) - hop, mix(-8, 8, 0.5 + (lean - leaner) / 32));
+		draws();
 		ctx.restore();
 	}
+
+	const pop = ({ w }, t) => above(() => {
+		const [[long, lean], [longer, leaner]] = [t, t - 90].map((time) => swing(time, Math.min(46, w * 0.4)));
+		const foot = Math.round(w / 2);
+		const [x, y] = [Math.round(foot + lean), Math.round(-4 - long + Math.min(16, lean * lean / 4 / REST))];
+		const tilt = mix(-0.4, 0.4, 0.5 + lean / 48);
+		if (long > 0) coil([[foot, 0], [foot, y * 0.6], [x - tilt * 20, y + 14], [x, y]], 5, 5);
+		body(x, y, tilt);
+		const hop = Math.round(mix(0, 6, (longer - long) / 12));
+		sign(Math.round(x + (seen() ? tilt * 37 - 4 : 0) + (leaner - lean) * 0.3), y - (seen() ? 36 : 22) - hop, mix(-8, 8, 0.5 + (lean - leaner) / 32));
+	});
+
+	// It rises as far as it can, and that is up to its arms. On a phone that is beside the words of the panel above.
+	const peek = ({ w }, t) => above(() => {
+		const s = Math.max(0, t - HOME - 200) / 1000;
+		const up = s < 0.5 ? mix(0, 32, s * 2) : 28 + 4 * Math.exp(-3 * (s - 0.5)) * Math.cos(9 * (s - 0.5));
+		body(Math.round(w * (innerWidth < 536 ? 0.8 : 0.4)), Math.round(36 - up), 0, t >= WINK && t < END);
+	});
 
 	function drawInstalling({ age, shown, hop, notes }) {
 		const box = enter(offer);
@@ -182,10 +208,12 @@
 		scroller.style.translate = `0 ${Math.round(down) * scene.p}px`;
 		[[offer, 'red', OPEN], [mine, 'pink', LAUNCH]].forEach(([side, color, from], n) => {
 			if (n && t < from) return;
-			const box = enter(side);
-			crate(box, color);
+			const [box, low] = [enter(side), n && t > AWAY ? (t - AWAY) / 300 : 0];
+			if (low > 1) return;
+			crate(box, color, 1 - low);
 			if (!n) crank(box, 100);
-			if (t < from || t >= CLAP) lid(box, color, t >= CLAP && t < CLAP + 100 ? 2 : 0);
+			if (!n && t >= HOME) openLid(box, color, scene.p === 3 ? Math.min(9, (t - HOME) / 40) : 0, () => peek(box, t));  // Without the lid where it would reach the tabs
+			else if (t < from || t >= CLAP) lid(box, color, t >= CLAP && t < CLAP + 100 ? 2 : -low * box.h);
 			else openLid(box, color, [7, 17, 13][Math.floor((t - from) / 60)] || 14, n ? () => pop(box, t) : null);
 			// Dust flies up at both ends of a box that just burst open or shut.
 			const age = t - (t < CLAP ? from : CLAP);
@@ -195,7 +223,7 @@
 			}
 			const up = (t - from - 250) / 50;  // All that comes out of the wrong box is a moth.
 			if (n || up <= 0) return;
-			const [x, y] = [Math.round(box.w / 2 + up * 0.5 + 6 * Math.sin(up / 4)), Math.round(-9 - up)];
+			const [x, y] = [Math.round(box.w / 2 + up * 0.5 + 6 * Math.sin(up / 4)), Math.round(-9 - up - up * up / 90)];
 			for (const [color, dx, dy] of [['black', 1, 0], ['black', -1, 0], ['black', 0, 1], ['black', 0, -1], ['steel', 0, 0]]) stamp(MOTH[(up >> 1) % 2], color, x + dx, y + dy);
 		});
 	}
@@ -203,17 +231,19 @@
 	function drawFailed({ t, p, k, loose }) {
 		const box = enter(offer);
 		const [x, y] = [Math.floor(box.w) - 2, Math.round(box.h * 0.54)];
-		const foot = Math.round((byId('branch-badge').getBoundingClientRect().left - box.left) / p) + 6;
+		const badge = offer.querySelector('.px-badge').getBoundingClientRect();
+		const foot = badge.width ? Math.round((badge.left - box.left) / p) + 6 : Math.round(box.w * 0.8);
+		const low = offer.querySelector('.px-field') ? 11 : 24;  // It never hangs over a control.
 		const shut = t >= 2600;
 		crate(box, 'red');
 		rods([x - 1, y - 1, x, y, 4, 'muted']);
 		if (t > 500 && !shut) openLid(box, 'red', Math.round(mix(2, 14, (t - 500) / 400)));
-		if (shut) coil([[foot - 18, 1], [foot - 24, 1], [foot - 24, 6], [foot - 24, 24]], 4, 4);
+		if (shut) coil([[foot - 18, 1], [foot - 24, 1], [foot - 24, 6], [foot - 24, low]], low / 6, 4);
 		else if (t > 1000) {
 			// The bare spring comes up, leans out over the edge and bobs twice.
 			const [out, over] = [mix(0.65, 1, (t - 1000) / 200), mix(0, 1, (t - 1250) / 250)];
 			const bob = 7 * Math.exp((1500 - t) / 600) * Math.sin(Math.max(0, t - 1500) / 90);
-			coil([[foot, 0], [foot, -24 * out], [foot - 25 * over, -26 * out], [foot - 24 * over, mix(-34 * out, 22 + bob, over)]], 9, 4);
+			coil([[foot, 0], [foot, -24 * out], [foot - 25 * over, -26 * out], [foot - 24 * over, mix(-34 * out, low - 2 + bob * low / 24, over)]], 9, 4);
 		}
 		if (t <= 500 || shut) lid(box, 'red', 0, shut ? (t < 2700 ? 6 : 3) : 0);
 		if (!loose) return;
@@ -222,22 +252,36 @@
 		rods([-dx - 1, -dy - 1, -dx, -dy, 3, 'muted'], [-dx, -dy, dx, dy, 2, 'steel'], [dx - 1, dy, dx + 1, dy, 3, 'pink']);
 	}
 
+	// Another tab of Developer has another panel there.
+	function look() {
+		const open = document.querySelector('.side.offer:not([hidden])');
+		if (!open || open === offer) return;
+		offer.style.translate = '';
+		scene?.watchers?.[0].unobserve(offer);
+		offer = open;
+		scene?.watchers?.[0].observe(offer);
+	}
+
 	function draw() {
+		look();
 		const { canvas, phase, t } = scene;
 		const k = scene.k = Math.ceil(devicePixelRatio);
 		const [width, height] = [innerWidth * k, innerHeight * k];
 		if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
 		// Scrolled down, it stays under the tabs like the panels. Only Spoink gets out.
-		canvas.style.clipPath = scroller.scrollTop && phase !== 'done' ? `inset(${scroller.getBoundingClientRect().top}px 0 0)` : '';
+		canvas.style.clipPath = scroller.scrollTop && (phase !== 'done' || t >= END) ? `inset(${scroller.getBoundingClientRect().top}px 0 0)` : '';
 		const style = getComputedStyle(document.documentElement);
 		for (const name in COLORS) ink[name] = style.getPropertyValue(COLORS[name]).trim();
+		const paint = { experimental: '--type-electric', developer: '--type-poison' }[state.section];
+		if (paint) ink.red = style.getPropertyValue(paint).trim();
+		canvas.classList.toggle('calm', t >= { done: HOME, failed: 2600 }[phase]);
 		scene.p = innerWidth > 950 ? 3 : 2;
 		ctx = canvas.getContext('2d');
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, width, height);
 		ctx.imageSmoothingEnabled = false;
 		if (phase === 'installing') drawInstalling(scene);
-		else if (phase === 'done' && t < END) drawDone(scene);
+		else if (phase === 'done') drawDone(scene);
 		else if (phase === 'failed') drawFailed(scene);
 		else if (['idle', 'checking'].includes(phase)) crank(enter(offer), 0);
 	}
@@ -292,8 +336,10 @@
 		if (on) scene.timer = setInterval(tick, TICK);
 	}
 
-	window.updateAnimations['pre-release-crank'] = ({ view, phase, percent }) => {
+	window.updateAnimations['pre-release-crank'] = (next) => {
+		const { view, phase, percent } = state = next;
 		const late = !scene;
+		if (late && ['done', 'failed'].includes(phase)) return;  // Whoever comes back later has missed it.
 		if (view !== 'pre-release') {
 			if (late) return;
 			run(false);
@@ -303,12 +349,14 @@
 			scroller.style.translate = offer.style.translate = '';
 			return void (scene = null);
 		}
+		look();
 		if (late) {
 			scene = { canvas: Object.assign(document.createElement('canvas'), { className: 'crank-stage', ariaHidden: 'true' }) };
 			document.body.append(scene.canvas);
-			scene.watchers = [new ResizeObserver(draw), new MutationObserver(() => run())];
+			scene.watchers = [new ResizeObserver(draw), new MutationObserver(() => run()), new MutationObserver(draw)];
 			[offer, scroller].forEach((part) => scene.watchers[0].observe(part));
 			scene.watchers[1].observe(modal, { attributeFilter: ['class'] });
+			[document.documentElement, document.body].forEach((part) => scene.watchers[2].observe(part, { attributeFilter: ['data-theme', 'class'] }));
 			scroller.addEventListener('scroll', draw);
 		}
 		if (scene.phase !== phase) {
@@ -317,9 +365,9 @@
 			Object.assign(scene, { phase, t: still.matches ? 9999 : 0, over: still.matches, loose: null });
 			if (phase === 'installing') {
 				Object.assign(scene, { age: late || still.matches ? 9 : 0, shown: late ? percent || 0 : 0, percent: 0, rest: 12, notes: [],
-					hop: still.matches && { age: 2, high: 4, left: 1, right: 0.2 }, name: byId('branch-commit').textContent.trim() });
+					hop: still.matches && { age: 2, high: 4, left: 1, right: 0.2 }, name: nameOf(state) });
 			}
-			scene.name ||= byId('branch-commit').textContent.trim();
+			scene.name ||= nameOf(state);
 			// Spoink needs room above its box, so the page gives way when it comes out.
 			scene.push = Math.max(6, REST + 56 - Math.round(mine.getBoundingClientRect().top / (innerWidth > 950 ? 3 : 2)));
 			run();

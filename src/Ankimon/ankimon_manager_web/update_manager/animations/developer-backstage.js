@@ -1,5 +1,6 @@
 // Developer: the page is only scenery. It swings round, and on its plywood back Timburr hammers
-// in one nail for every tenth of the install. Nobody checked how long the nails are.
+// in one nail for every tenth of the install. Nobody checked how long the nails are. In the end
+// the page is ajar like a door, there is still a light on behind it, and Timburr sleeps beside the gap.
 (() => {
 	'use strict';
 	// Drawn at half size, so one pixel of the picture is 2px. A slash starts a new row.
@@ -14,19 +15,27 @@
 	const ALARM = 'kkkk/krrk/krrk/krrk/krrk/kkkk/krrk/kkkk';
 	const DOTS = 'kkkk.kkkk.kkkk/kwwk.kwwk.kwwk/kwwk.kwwk.kwwk/kkkk.kkkk.kkkk';
 	const INK = { k: 'black', w: 'white', s: '--type-steel', d: '--line-hover', r: '--type-fighting', g: '--type-ground', b: '--type-dark', n: '--type-normal' };
-	// What each nail goes through, and how far along it. The last one finds the o of the title by itself.
-	const SPOTS = [['#warning-row', 0.4], ['#token-row', 0.68], ['.offer .side-foot', 0.5], ['.source-details', 0.55], ['.offer .custom-select, .offer .side-name', 0.8],
+	// What each nail goes through, and how far along it. The last one finds a round letter of the title by itself.
+	const SPOTS = [['#warning-row, #channel-row', 0.4], ['#token-row, #branch-snooze-row', 0.68], ['.offer .side-foot', 0.5], ['.source-details, #installed-from', 0.55], ['.offer .custom-select, .offer .side-name', 0.8],
 		['#pair-arrow', 0.4], ['#installed-version', 0.12], ['.offer .px-badge', 0.4], ['#github-link', 0.55], ['#section-title, #section-select']];
+	const LOW = 0.35;  // The lamp in the end
 	const LONG = 11;  // How far a nail sticks out before the first blow
 	const HANDS = { up: [6, 9], down: [6, 21], high: [15, 0] };  // From where the hammer lands
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
-	const main = document.querySelector('.main-content');
+	const [app, main] = ['.app-container', '.main-content'].map((selector) => document.querySelector(selector));
 	const popup = document.getElementById('update-modal');
 	// A copy of the first picture, because his arm has to move and the rest must not
 	const sprite = document.createElement('canvas');
 	const timburr = Object.assign(new Image(), { src: '../../user_files/sprites/front_default_gif/532.gif', onload: () => sprite.getContext('2d').drawImage(timburr, 0, 0) });
 	let [set, shown, timer, pen] = [null, {}, 0, null];
-	const [resized, seen] = [new ResizeObserver(() => measure()), new MutationObserver(() => look())];
+	const [resized, seen] = [new ResizeObserver(() => requestAnimationFrame(() => set && measure())), new MutationObserver(() => look())];
+	// Other colors, or sprites that come or go
+	const looks = () => document.documentElement.dataset.theme + document.body.classList.contains('ankimon-sprites-hidden');
+	const repaint = new MutationObserver(() => {
+		if (set.looks === looks()) return;
+		set.size = '';
+		measure();
+	});
 	const visible = (selector) => [...main.querySelectorAll(selector)].filter((element) => element.offsetWidth);
 
 	function box(ink, x, y, w, h, alpha = 1) {
@@ -131,10 +140,25 @@
 		tool.forEach((part) => stamp(part, handX - 6, handY - 12 + down));
 	}
 
+	// The page is a door: its outer edge is a little shorter, and behind it is the curtain in the light of a lamp.
+	function drawGap() {
+		const { wood: { width: W, height: H }, gap, lamp } = set;
+		const left = W - gap;
+		[3, 2, 1].forEach((deep, step) => [0, H - deep].forEach((y) => box('k', left - 33 - step * 30, y, 30, deep, 0.3)));
+		box('k', left, 0, gap, H, 0.55);
+		for (let x = left; x < W; x += 1) box('r', x, 0, 1, H, [0.5, 0.36, 0.2, 0.1, 0.24, 0.4][(x - left) % 6]);
+		for (let step = 0; step < 8; step += 1) box('g', left, H * step / 9, gap, H - H * step / 9, lamp * 0.13);
+		[['b', 1], ['n', 0.8], ['b', 1]].forEach(([ink, alpha], x) => box(ink, left - 3 + x, 0, 1, H, alpha));
+	}
+
 	function draw() {
-		const { act, crew } = set;
+		const { act, wood, crew } = set;
 		pen = act.getContext('2d');
 		pen.clearRect(0, 0, act.width, act.height);
+		pen.save();
+		pen.scale(act.width / wood.width, act.width / wood.width);
+		if (main.classList.contains('page-ajar')) drawGap();
+		pen.restore();
 		if (set.nailed) set.nails.forEach((nail, index) => at(place(index), nail.y + nail.drop, side(index), () => drawNail(index)));
 		if (crew) at(crew.x, crew.y, crew.way, () => drawCrew(crew));
 		set.bits.forEach(({ art, x, y, turn = 0 }) => at(x, y, 1, () => { pen.rotate(turn * Math.PI / 2); stamp(art, -5, -4); }));
@@ -153,18 +177,23 @@
 		next();
 	}
 	const pose = (arm, eye = '', down = 0) => Object.assign(set.crew, { arm, eye, down });
-	const turnTo = (back) => { set.back = main.classList.toggle('page-back', back); };
+	const turnTo = (back, ajar = false) => {
+		set.back = main.classList.toggle('page-back', back);
+		main.classList.toggle('page-ajar', ajar);
+	};
 	function* rest(steps) { while (steps--) yield; }
 
-	function* swing(back) {
+	function* swing(back, angles = [8, 26, 50, 76, 104, 132, 160, 187, 177]) {
 		main.classList.add('page-swings');
-		for (const angle of [8, 26, 50, 76, 104, 132, 160, 187, 177]) {
-			if (angle > 90 && set.back !== back) { turnTo(back); set.crew = null; }
+		for (const angle of angles) {
+			if (angle > 90 && set.back !== back) { turnTo(back, !back); set.crew = null; }
+			if (!back) app.style.setProperty('--dusk', Math.max(0.25, angle / 120 - 0.5).toFixed(2));
 			main.style.transform = `perspective(1500px) translateZ(${Math.round(Math.sin(angle / 57.3) * main.offsetWidth / -4)}px) rotateY(${angle + (back ? 0 : 180)}deg)`;
 			yield;
 		}
 		main.style.transform = '';
 		main.classList.remove('page-swings');
+		app.style.removeProperty('--dusk');
 	}
 
 	function* travel(index, steps, hop = 0) {
@@ -206,10 +235,33 @@
 		if (set.crew) pose('high');  // Nobody came if every nail was in already.
 	}
 
+	// The page swings to the front again, slowly and heavily, while the light on the curtain goes down.
+	function* leave() {
+		set.lamp = 1;
+		yield* swing(false, [...Array(42).keys()].map((step) => (step < 12 ? 90 * (step / 12) ** 1.6 : 180 - Math.acos(1 - ((42 - step) / 31) ** 1.5) * 57.3)));
+	}
+
+	// He comes in through the gap and sits down beside it, and the lamp behind it burns down.
+	function* nap(tool, awake) {
+		set.nailed = false;
+		const seat = findSeat();
+		if (!seat) set.crew = null;
+		else {
+			set.crew = { ...seat, tool, arm: 'down' };
+			for (let step = 9; step >= 0; step -= 1) { Object.assign(set.crew, { x: seat.x + step * 7, y: seat.y - step % 2 * 3 }); yield; }
+		}
+		for (let step = 0; step < 29; step += 1) {
+			set.lamp = Math.max(LOW, 1 - Math.floor(step / 3) * 0.1);
+			const sleeps = !awake && step > 13;
+			if (seat) pose('down', [6, 7, 10, 11].includes(step) || (sleeps && (step < 21 || step > 26)) ? 'shut' : '', sleeps ? 1 : 0).over = awake && step > 13 && DOTS;
+			yield;
+		}
+	}
+
 	function* finish() {
 		set.driven = 100;
-		yield* swing(false);
-		yield* rest(5);
+		yield* leave();
+		yield* rest(4);
 		// He leans round the edge to see how it looks.
 		set.crew = { x: set.act.width + 8, y: set.act.height * 0.3, way: 1, arm: 'down' };
 		for (let step = 0; step < 3; step += 1) { set.crew.x -= 16; yield; }
@@ -225,11 +277,12 @@
 		}
 		// The last blow shakes the page, and what is left of the nails falls off.
 		for (let step = 0; step < 10; step += 1) {
-			main.style.transform = step < 4 ? `translateY(${step % 2 ? -2 : 4}px)` : '';
+			main.style.transform = step < 2 ? 'translateY(4px)' : '';
 			set.nails.forEach((nail, index) => { nail.drop = 3 * Math.max(0, step - index % 3) ** 2; });
 			if (step > 3) pose('down').y += (step - 4) ** 2 * 5 - 8;
 			yield;
 		}
+		yield* nap();
 		settle();
 	}
 
@@ -250,7 +303,9 @@
 			}
 		}
 		set.nailed = false;
-		yield* swing(false);
+		yield* leave();
+		document.getElementById('pair-arrow').after(set.sign);
+		yield* nap([STUMP], true);
 		settle();
 	}
 
@@ -261,16 +316,27 @@
 		if (set.back && set.ending !== settle) run(set.ending(), 46); else settle();
 	}
 
-	// How it stays: with a sign up, or with Timburr looking over the lower edge if there is room
+	// On the floor beside the gap, below the rows. If there is little room, a pixel of the picture is only one pixel here.
+	function findSeat() {
+		const { act, wood: { width, height }, gap } = set;
+		const room = main.getBoundingClientRect().bottom - visible('.group').pop().getBoundingClientRect().bottom;
+		const fine = room < 146 ? 2 : 1;
+		Object.assign(act, { width: width * fine, height: height * fine });
+		return room > 61 && { x: act.width - gap * fine - 67, y: act.height - 43, way: 1 };
+	}
+
+	// How it stays: ajar, with a low light and Timburr asleep. After a failure he is awake and a sign is up.
 	function settle() {
 		clearTimeout(timer);
-		turnTo(false);
+		const [done, failed] = ['done', 'failed'].map((phase) => shown.phase === phase);
+		turnTo(false, done || failed);
+		app.style.removeProperty('--dusk');
 		main.style.transform = '';
 		main.classList.remove('page-swings');
-		Object.assign(set, { nailed: false, bits: [], ending: null, crew: null });
-		const room = main.getBoundingClientRect().bottom - visible('.group').pop().getBoundingClientRect().bottom;
-		if (shown.phase === 'done' && room > 70) set.crew = { x: set.act.width - 76, y: set.act.height - 13, way: 1, arm: 'down', tool: [] };
-		if (shown.phase === 'failed') document.getElementById('pair-arrow').after(set.sign);
+		Object.assign(set, { nailed: false, bits: [], ending: null, crew: null, lamp: LOW });
+		const seat = (done || failed) && findSeat();
+		if (seat) set.crew = { ...seat, arm: 'down', ...(done ? { eye: 'shut', down: 1 } : { tool: [STUMP], over: DOTS }) };
+		if (failed) document.getElementById('pair-arrow').after(set.sign);
 		else set.sign.remove();
 		draw();
 	}
@@ -281,10 +347,18 @@
 		main.style.transform = 'none';  // The page as it is from the front
 		const [home, pair] = [main, visible('.pair')[0]].map((element) => element.getBoundingClientRect());
 		const [width, height] = [Math.ceil(home.width / 2), Math.ceil(home.height / 2)];
-		if (set.act.width !== width || set.act.height !== height) {
+		if (set.size !== `${width} ${height}`) {
+			set.size = `${width} ${height}`;
 			const style = getComputedStyle(main);
 			set.ink = Object.fromEntries(Object.entries(INK).map(([letter, name]) => [letter, style.getPropertyValue(name) || name]));
-			set.edge = Math.min(14, Math.floor(visible('.top-bar')[0].offsetLeft / 2) - 2);
+			const ajar = main.classList.contains('page-ajar');
+			main.classList.remove('page-ajar');
+			const { offsetLeft } = visible('.top-bar')[0];
+			main.classList.toggle('page-ajar', ajar);
+			set.edge = Math.min(14, Math.floor(offsetLeft / 2) - 2);
+			set.gap = Math.max(4, Math.min(12, Math.floor(offsetLeft) - 22));
+			set.looks = looks();
+			main.style.setProperty('--gap', `${set.gap * 2 + 6}px`);
 			[set.wood, set.act].forEach((canvas) => { Object.assign(canvas, { width, height }).style.width = `${width * 2}px`; });
 			drawWood();
 		}
@@ -293,8 +367,10 @@
 			let area = target?.getBoundingClientRect();
 			if (index === 9 && target) {
 				const { font, letterSpacing, paddingLeft } = getComputedStyle(target);
+				const word = (target.selectedOptions?.[0] || target).textContent;
+				const round = word.search(/[ao]/);  // Developer or Releases
 				pen.font = font;
-				share = (parseFloat(paddingLeft) + pen.measureText('Devel').width + pen.measureText('o').width / 2 + 5.5 * (parseFloat(letterSpacing) || 0)) / area.width;
+				share = (parseFloat(paddingLeft) + pen.measureText(word.slice(0, round)).width + pen.measureText(word[round]).width / 2 + (round + 0.5) * (parseFloat(letterSpacing) || 0)) / area.width;
 			} else if (!target || area.bottom > home.bottom - 20) {
 				// It isn't on the page now, so the nail goes through one of the panels.
 				area = { left: pair.left, top: pair.top, width: pair.width, height: pair.height * (0.3 + index % 3 * 0.6) };
@@ -304,15 +380,17 @@
 		});
 		main.style.transform = transform;
 		if (set.back && set.crew && set.at >= 0) Object.assign(set.crew, station(set.at));
-		if (shown.phase === 'done' && !set.ending) settle(); else draw();
+		if (['done', 'failed'].includes(shown.phase) && !set.ending) settle(); else draw();
 	}
 
 	function clear() {
 		clearTimeout(timer);
-		[resized, seen].forEach((observer) => observer.disconnect());
+		[resized, seen, repaint].forEach((observer) => observer.disconnect());
 		main.removeEventListener('scroll', measure, true);
-		main.classList.remove('page-stage', 'page-back', 'page-swings');
+		main.classList.remove('page-stage', 'page-back', 'page-swings', 'page-ajar');
 		main.style.transform = '';
+		main.style.removeProperty('--gap');
+		app.style.removeProperty('--dusk');
 		main.querySelectorAll('[class^="stage-"]').forEach((element) => element.remove());
 		[set, shown] = [null, {}];
 	}
@@ -330,14 +408,16 @@
 			set = { wood, act, sign, bits: [], driven: 0, back: false };
 			sign.remove();
 			measure();
-			resized.observe(main);
+			[main, main.querySelector('.update-content')].forEach((element) => resized.observe(element));
+			repaint.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+			repaint.observe(document.body, { attributeFilter: ['class'] });
 			main.addEventListener('scroll', measure, true);  // Nails stay in what they went through.
 		}
 		if (installing) set.goal = state.percent || 0;
 		if (installing && state.phase !== last) {
 			// Whoever comes back to the tab finds the nails that are in by now.
 			settle();
-			Object.assign(set, { driven: Math.floor(set.goal / 10) * 10, at: -1, nails: null }).act.width = 0;
+			Object.assign(set, { driven: Math.floor(set.goal / 10) * 10, at: -1, nails: null, size: '' });
 			measure();
 			if (!still.matches) { run(install(), 65); return; }
 			turnTo(true);

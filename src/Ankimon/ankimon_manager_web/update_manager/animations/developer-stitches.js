@@ -1,5 +1,5 @@
 /* Developer: a pull request is a patch, so Sewaddle, the Sewing Pokémon, sews it on.
-   Each stitch between the two panels is a twelfth of the install. */
+   Each stitch between the two panels is a twelfth of the install, or an eighth where they are low. */
 (() => {
 	const STITCHES = 12;
 	const HOP = 240;
@@ -18,8 +18,10 @@
 	// All is planned from top to bottom. Where the panels stack, it runs from left to right.
 	const turned = (across, along) => (seam.stacked ? [along, across] : [across, along]);
 	const cell = (across, along) => `M${turned(across, along)}h1v1h-1z`;
+	const stitches = () => (seam.size < 140 ? 8 : STITCHES);
+	const sew = () => { seam.count = Math.floor(seam.reached * stitches() / 100); };
 	// The thread goes nearly straight over the gap, then back under the panels to the next hole.
-	const hole = (index) => 3 + Math.round((Math.floor(index / 2) + index % 2 / 4) * (seam.size - 48) / seam.unit * 2 / STITCHES);
+	const hole = (index) => 3 + Math.round((Math.floor(index / 2) + index % 2 / 4) * (seam.size - 48) / seam.unit * 2 / stitches());
 
 	function stitch(index) {
 		const { width, phase } = seam;
@@ -60,8 +62,8 @@
 		root.firstChild.setAttribute('viewBox', `0 0 ${w} ${h}`);
 		root.firstChild.style.cssText = `width:${w * unit}px;height:${h * unit}px`;
 		threads.forEach((path, index) => path.setAttribute('d', index < count ? stitch(index) : ''));
-		root.querySelector('.holes').setAttribute('d', threads.map((path, index) => cell(index % 2 ? width - 1 : 0, hole(index))).join(''));
-		const [x, y] = turned(0, hole(STITCHES));
+		root.querySelector('.holes').setAttribute('d', threads.slice(0, stitches()).map((path, index) => cell(index % 2 ? width - 1 : 0, hole(index))).join(''));
+		const [x, y] = turned(0, hole(stitches()));
 		root.querySelector('.bow').setAttribute('transform', `translate(${x - 2} ${y - 1})`);
 	}
 
@@ -99,6 +101,7 @@
 		seam = { root, tailor: root.querySelector('.tailor'), threads: [...under].flatMap((path, index) => [over[index], path]) };
 		seam.watcher = new ResizeObserver(() => {
 			if (!measure()) return;
+			sew();
 			draw();
 			seam.at = null;  // The window changed, so this is no hop.
 			move();
@@ -113,17 +116,19 @@
 		pair.classList.remove('sewing');
 	}
 
-	window.updateAnimations['developer-stitches'] = ({ view, phase, percent, offer }) => {
+	window.updateAnimations['developer-stitches'] = ({ view, section, phase, percent, offer }) => {
 		const busy = ['installing', 'done', 'failed'].includes(phase);
 		if (!['source', 'current'].includes(view) || !(busy || phase === 'idle')) return clear();
 		if (!seam) build();
 		const before = { ...seam };
 		// After a failure only the bar still knows how far it got.
 		const reached = phase === 'done' ? 100 : phase === 'failed' ? document.querySelector('#update-progress progress').value : percent || 0;
-		Object.assign(seam, { phase, count: busy ? Math.floor(reached * STITCHES / 100) : 0, name: `${offer.type} ${offer.name}` });
-		seam.root.dataset.phase = phase;
+		const moved = measure();
+		Object.assign(seam, { phase, reached: busy ? reached : 0, name: `${offer.type} ${offer.name}` });
+		sew();
+		Object.assign(seam.root.dataset, { phase, section });
 		pair.classList.toggle('sewing', phase === 'installing' || phase === 'done');
-		if (!measure() && ['phase', 'count', 'name'].every((key) => seam[key] === before[key])) return;
+		if (!moved && ['phase', 'count', 'name'].every((key) => seam[key] === before[key])) return;
 		draw();
 		move(phase === 'failed' ? 0 : 3);
 		if (still.matches || phase !== 'installing' || !(seam.count > before.count)) return;

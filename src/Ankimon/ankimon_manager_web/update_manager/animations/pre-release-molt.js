@@ -1,6 +1,7 @@
 // Pre-release: the Installed panel is an old skin. It dries and splits down its back, and a
 // fresh panel with the new version works its way out, as far as the install has come. What
-// stays behind is an empty shell with the old number on it, and that makes it a Shedinja.
+// stays behind is an empty shell with the old number on it, and that makes it a Shedinja. In the
+// end that hangs over the dialogue box by its halo, and the fresh panel, hard but for its face, shuts its eyes.
 (() => {
 	'use strict';
 	const CELL = 3;   // Size of a pixel, as in the arrow.
@@ -13,11 +14,12 @@
 	};
 	const rows = (map) => map.trim().split(/\s+/);
 	const both = (half) => rows(half).map((row) => row + [...row].reverse().join(''));
-	const [OPEN, UP, SHUT, SCARED, FEELER, PAW, ...LEGS] = [
+	const [OPEN, UP, SHUT, SCARED, GLAD, PEEK, FEELER, PAW, ...LEGS] = [
 		'.kk.......kk. kwkk.....kwkk kkkk.....kkkk .kk..kkk..kk. pp.........pp',
 		'.wk.......wk. kkkk.....kkkk kkkk..k..kkkk .kk..k.k..kk. pp....k....pp',
 		'kk.........kk ..kk.....kk.. kk..kkkkk..kk ....k.k.k.... pp..kkkkk..pp',
 		'.www.....www. wwwww...wwwww wwkww...wwkww .www..k..www. .....k.k.....',
+		'.kk.......kk. k..k.....k..k .....k.k..... pp....k....pp', '.........kwk. .kk......kkk. k..k.k.k..k.. pp....k....pp',
 		'.oo oM. oM.', '..ooo. .ommmo ommmmo omomo. .o.o..',
 		'...#####.. ###hhhhh#. hhhtt##tt# ttt##..#t# ###....#t# .......#d# ........#.', '.###. ttht# ##td# ..##.',
 		'###....... hhh##..... ttthh###.. ###ttthh#. ...###tt#. ......#d#. .......#..'].map(rows);
@@ -31,11 +33,12 @@
 		#ttttthhhtttt#. #dttttttttt##.. #ddttttt###.... .#ddttttdd##... ..##ddttthht#.. ....###dttt#... .......####....`);
 	const JAG = [0, 0, 1, 1, 0, -1, -1, 0, 1, 0, 0, -1, 0, 1, 1, 0];
 	const TEXTS = ['installed-title', 'installed-version', 'installed-from'].map((id) => document.getElementById(id));
-	const side = TEXTS[1].closest('.side');
+	const [side, box] = [TEXTS[1].closest('.side'), document.getElementById('update-dialogue')];
 	const css = getComputedStyle(document.documentElement);
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const within = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
-	let [skin, sky, onSeen, phase] = [null, null, null, ''];  // The canvas on the panel, and the one above it.
+	let state = {};
+	let [skin, sky, coat, onSeen, phase] = [null, null, null, null, ''];  // The canvas on the panel, the one above it and the one in the box.
 	let old = [];  // What the panel said before.
 	let [wide, high, middle] = [0, 0, 0];  // In cells.
 	let [target, shown, beat, timer] = [0, 0, 0, 0];
@@ -72,14 +75,25 @@
 		paint(pen, line, from, y, within(Math.max(up[0], down[0]), from + 1, to) - from);
 		paint(pen, line, right, y, to - right);
 	});
-	// The words of the panel and where they stand.
-	const read = () => TEXTS.map((element) => {
+	// The words of the panel and where they stand. In Developer it says more, and names can be long.
+	const guest = () => ['experimental', 'developer'].includes(state.section);
+	const more = () => [...side.querySelectorAll('.source-details :is(dt, dd > *, dd:not(:has(*)))')].filter((element) => element.getClientRects().length);
+	const read = () => [...TEXTS, ...more()].map((element) => {
 		const range = document.createRange();
 		range.selectNodeContents(element);
-		const [box, home, { font, color, textAlign }] = [range.getBoundingClientRect(), side.getBoundingClientRect(), getComputedStyle(element)];
+		const [box, home, { font, color, textAlign }] = [range.getBoundingClientRect(), side.getBoundingClientRect(), getComputedStyle(element.querySelector('a') || element)];
 		const align = textAlign === 'right' ? 'right' : 'left';
-		return { text: element.textContent, font, color, align, x: box[align] - home.left, y: box.top - home.top, height: box.height };
+		const limit = guest() && element === TEXTS[1] && element.clientWidth;
+		return { text: element.textContent, font, color, align, limit, x: box[align] - home.left, y: box.top - home.top, height: box.height };
 	});
+	// What the panel will say about the new version
+	function news() {
+		const { section, offer: { type, name } = {} } = state;
+		const text = (id) => document.getElementById(id).textContent;
+		if (section === 'experimental') return [name, `Experimental · ${text('release-date')}`];
+		if (section !== 'developer') return ['Pre-release', text('branch-commit')];
+		return [{ pr: `PR #${name}`, tag: `Tag ${name}`, branch: name === 'main' ? 'Pre-release' : `Branch ${name}` }[type] || name];
+	}
 	// Half the width of the split in a row, or -1 where the back is still whole.
 	const split = (y, h, open, deep) => (y >= h * deep ? -1
 		: Math.max(0, Math.round(open * 13 * (1 - y / (h * deep)) ** 0.7 + (open > 0.4 && JAG[(y * 5) % 16] * 0.8))));
@@ -87,8 +101,12 @@
 	function write(pen, words, alpha, ink) {
 		pen.save();
 		pen.scale(1 / CELL, 1 / CELL);
-		words.forEach(({ text, font, color, align, x, y, room }) => {
+		words.forEach(({ text, font, color, align, x, y, room, limit }) => {
 			Object.assign(pen, { font, textAlign: align, fillStyle: ink || color, globalAlpha: alpha });
+			if (limit && pen.measureText(text).width > limit) {
+				while (pen.measureText(`${text}…`).width > limit) text = text.slice(0, -1);
+				text += '…';
+			}
 			pen.fillText(text, x, y + pen.measureText(text).fontBoundingBoxAscent, room);
 		});
 		pen.restore();
@@ -130,6 +148,12 @@
 		[-1, 1].forEach((flip) => stamp(skin, PAW, middle + flip * out, y + press, 1, -flip));
 	}
 
+	const green = (soft, shine) => `bg-card+ice*${soft}+white*${shine * soft}+grass*${0.2 * soft}`;
+	function look(face, x, top) {
+		stamp(skin, face, x, top + 3);
+		[-1, 1].forEach((flip) => stamp(skin, FEELER, x + flip * 6, top - 3, 1, flip));
+	}
+
 	// `p` is how far the fresh panel is out, and `soft` how soft it still is.
 	function draw({ p = shown, dry = Math.round(within(p * 2.4) * 6) / 6, open = within((p - 0.06) / 0.34), deep = within(0.2 + p * 5, 0, 0.93),
 		soft = 1, dx = 0, dy = 0, face = OPEN, press = 0, sway = 0, lift = 0, drops = ROOM, paws = p > 0.1 }) {
@@ -166,7 +190,7 @@
 		spans.forEach(([from, to], y) => paint(pen, `black*${0.3 * soft}`, from + 1, y + 1, to - from));
 		spans.forEach(([from, to], y) => {
 			const [s, size] = [flat(y + top), to - from];
-			paint(pen, `bg-card+ice*${soft}+white*${(y < 3 ? 0.7 : 0.45) * soft}+grass*${0.2 * soft}`, from, y, size);
+			paint(pen, green(soft, y < 3 ? 0.7 : 0.45), from, y, size);
 			[0.86, 0.91].forEach((at, n) => paint(pen, `white*${0.35 * soft}`, Math.round(from + size * (at - y / high * 0.18)), y, Math.ceil(size * (0.035 - n * 0.02))));
 			paint(pen, `black*${0.12 * soft}`, to - 3, y, 2);
 			// Pleats, where it is still pulled together.
@@ -183,14 +207,11 @@
 		pen.rect(-ROOM, 0, 999, spans.filter((_, y) => flat(y + top) > 0.97).length);
 		pen.clip();
 		pen.translate(dx + sway, 0);
-		const texts = [old[0].text, 'Pre-release', document.getElementById('branch-commit').textContent];
+		const texts = [old[0].text, ...news()];
 		if (soft < 0.5) write(pen, read(), 1 - soft);
-		else write(pen, old.map((word, index) => ({ ...word, text: texts[index] })), soft * 0.75, 'black');
+		else write(pen, old.map((word, index) => ({ ...word, text: texts[index] || '' })), soft * 0.75, 'black');
 		pen.restore();
-		if (soft > 0.5) {
-			stamp(pen, face, middle + dx + sway, top + 3);
-			[-1, 1].forEach((flip) => stamp(pen, FEELER, middle + dx + sway * 1.5 + flip * 6, top - 3, 1, flip));
-		}
+		look(face, middle + dx + sway, top);
 		// The paws push where it comes out of the split, until nothing of the split is left to see.
 		const over = (y) => spans[y - top][1] - middle - split(y, high, open, deep);
 		let grip = Math.min(high - 8, top + spans.length - 8);
@@ -206,22 +227,47 @@
 	function ghost({ up, narrow = 1, turn = 1, front = false, halo = true }) {
 		const [pen, x, y] = [sky, middle + 20, sky.floor - up];
 		pen.clearRect(0, 0, 999, 999);
+		if (front) return shedinja(pen, x, y - 2, turn);
 		const w = Math.round((wide + (38 - wide) * narrow) * turn);
 		// Two pre-releases have the same name, so there it is the commit.
-		const text = old[1].text === 'Pre-release' ? old[2].text.split(' · ')[1] || '' : old[1].text;
+		const text = old[1].text === 'Pre-release' ? old[2].text.split(' · ')[1] || '' : guest() && old[1].text.length > 14 ? old[1].text.split(' ')[0] : old[1].text;
 		const number = { ...old[1], text, align: 'center', x: w * CELL / 2, y: 40, room: 90 };
-		if (narrow) [-1, 1].forEach((flip) => stamp(pen, WING, x + flip * Math.round((front ? 21 : 24) * turn), y + 1 - front, turn, flip));
-		if (front) stamp(pen, SHELL, x, y - 2, turn);
-		else husk(pen, x, y, w, Math.round(high + (24 - high) * narrow), { dry: 1, open: (1 - narrow * 0.45) * turn, deep: 0.9 - narrow * 0.35,
+		if (narrow) [-1, 1].forEach((flip) => stamp(pen, WING, x + flip * Math.round(24 * turn), y + 1, turn, flip));
+		husk(pen, x, y, w, Math.round(high + (24 - high) * narrow), { dry: 1, open: (1 - narrow * 0.45) * turn, deep: 0.9 - narrow * 0.35,
 			words: [number], number, fade: turn < 1 ? 0 : 0.55 });
-		if (halo) stamp(pen, HALO, x, y - 9 - front, Math.max(turn, 0.5));
+		return halo && stamp(pen, HALO, x, y - 9, Math.max(turn, 0.5));
 	}
+
+	// `sway` moves all of it but the halo.
+	function shedinja(pen, x, y, turn = 1, sway = 0) {
+		[-1, 1].forEach((flip) => stamp(pen, WING, x + sway + flip * Math.round(21 * turn), y + 2, turn, flip));
+		stamp(pen, SHELL, x + sway, y, turn);
+		stamp(pen, HALO, x, y - 8, Math.max(turn, 0.5));
+	}
+
+	// The end: the shell on the line of the dialogue box, behind its words, and the panel that is glad to
+	// be out. All of it is as hard as the page by now, only its head is still green.
+	function settled(face, sway = 0) {
+		[skin, coat].forEach((pen) => pen.clearRect(-ROOM, -ROOM, 999, 999));
+		const head = [7, 9, 10, 11, 11, 11, 11, 10, 9, 7].map((half) => [spot() - half, spot() + half + 1]);
+		head.forEach(([from, to], y) => paint(skin, green(1, y < 3 ? 0.7 : 0.45), from, y, to - from));
+		outline(skin, head, 'o');
+		look(face, spot(), 0);
+		if (sway === null) return;
+		[skin, coat].forEach((pen) => pen.canvas.classList.add('hung'));
+		shedinja(coat, 30, 9, 1, sway);
+	}
+	// The middle of the panel, or a place between the words of a narrow one
+	const spot = () => (innerWidth < 536 ? 43 : middle);
 
 	// A crack at the top, and after a failed install the paws that keep it shut.
 	function hint(shut) {
 		skin.clearRect(-ROOM, -ROOM, 999, 999);
+		skin.save();
+		if (shut && innerWidth < 536) skin.translate(-4, 0);  // Clear of the words on a phone
 		JAG.slice(0, 8).forEach((jag, y) => ['line-hover', '%'].forEach((tone, at) => paint(skin, tone, middle + jag - 1 + at, y)));
 		if (shut) hold(2, 0, 1, 0);
+		skin.restore();
 	}
 
 	// It gathers its strength, and then it is a bit further out.
@@ -232,22 +278,33 @@
 		draw({ press: Number(step < 4), dy: step === 4 ? -1 : 0, sway: [0, 2, 2, 0, 0, -2, -2][step] || 0, face: step < 4 ? SHUT : OPEN });
 	}
 
-	// It pops free, shakes itself dry, wonders about the halo and hardens. The shell leaves.
+	// It pops free, shakes itself dry, wonders about the halo and hardens. The shell floats over to the
+	// dialogue box and hangs itself up there, and the panel, which looked after it, shuts its eyes.
 	function done(t) {
 		if (t < 18) draw({ p: 1, lift: t < 3 ? 0 : -2, dx: [2, -2, 2, -2, 2, -1, 1][t - 3] || 0, dy: [-1, -3, -2][t] || 0, drops: t - 3, paws: false,
 			face: t < 10 ? SHUT : t < 12 ? OPEN : UP, soft: within((18 - t) / 4) });
-		else if (skin) skin = void skin.canvas.remove();
 		const { top, left } = side.getBoundingClientRect();
 		if (t === 3 && top > 60) {
 			sky = canvas('molt-sky', wide + 40, Math.floor(top) / CELL, document.body);
 			Object.assign(sky, { floor: Math.floor(top / CELL) }).canvas.style.left = `${Math.round(left) - 20 * CELL}px`;
 		}
-		if (!sky) return t < 18;
-		const out = Math.min(27, sky.floor - 11);  // With room for the halo.
+		if (t < 18 && !sky) return true;
+		const [out, hung] = [sky && Math.min(27, sky.floor - 11), t - (sky ? 57 : 18)];  // With room for the halo.
+		if (hung >= 0) {
+			sky = void sky?.canvas.remove();
+			settled(hung > 5 && hung !== 20 && hung !== 21 ? GLAD : hung > 5 ? PEEK : OPEN, [2, 2, -2, -2, 1, 1, -1, -1][hung]);
+			return hung < 23;
+		}
+		if (t > 17) settled(t < 39 ? UP : OPEN, null);
+		if (t > 38) {
+			const [far, home] = [(t - 38) / 19, coat.canvas.getBoundingClientRect()];
+			const way = [(home.left - left) / CELL + 30 - middle, home.top / CELL + 11 - sky.floor + out];
+			sky.canvas.style.translate = [way[0] * Math.sin(far * Math.PI / 2), way[1] * far ** 2].map((cells) => `${Math.round(cells) * CELL}px`).join(' ');
+		}
 		ghost(t < 18 ? { up: 3, narrow: 0, halo: t > 9 && (t < 12 || t > 14) }
 			: t < 29 ? { up: Math.min(out, 3 + (t - 17) * 3), narrow: within((t - 17) / 6) }
-				: t < 34 ? { up: out, turn: [0.65, 0.25, 0.25, 0.65, 1][t - 29], front: t > 30 } : { up: out + Math.max(0, t - 39) * 5, front: true });
-		return t < 47;
+				: { up: out, turn: [0.65, 0.25, 0.25, 0.65][t - 29], front: t > 30 });
+		return true;
 	}
 
 	// It shivers, backs in and pulls the split shut in three tugs, like somebody closing a coat.
@@ -282,37 +339,44 @@
 	}
 
 	function layout() {
-		const box = side.getBoundingClientRect();
-		[wide, high] = [box.width, box.height].map((size) => Math.ceil(size / CELL));
+		const area = side.getBoundingClientRect();
+		[wide, high] = [area.width, area.height].map((size) => Math.ceil(size / CELL));
 		middle = Math.floor(wide / 2);
-		if (phase === 'done' && !skin) return;  // It is over.
-		skin?.canvas.remove();
+		clean();
 		skin = canvas('molt', wide + 2 * ROOM, high + 2 * ROOM, side, ROOM);
-		if (phase !== 'done') old = read();
+		if (phase === 'done') coat = canvas('molt-coat', 60, 34, box);
+		else old = read();
 		if (phase === 'installing') draw({});
 		else if (phase !== 'done') hint(phase === 'failed');
+		else if (!timer) settled(GLAD);
 	}
+	const clean = () => { [skin, coat] = [skin, coat].map((pen) => void pen?.canvas.remove()); };
+	const again = new MutationObserver(layout);
 
-	window.updateAnimations['pre-release-molt'] = ({ view, phase: now, percent }) => {
+	window.updateAnimations['pre-release-molt'] = (next) => {
+		const { view, phase: now, percent } = state = next;
 		const before = phase;
 		phase = view === 'pre-release' ? now : '';
 		if (phase === 'installing') target = (percent || 0) / 100 * 0.97;
 		if (phase === before && !(phase === 'installing' && still.matches)) return;
 		stop();
-		if (!['idle', 'installing', 'failed'].includes(phase) && !(phase === 'done' && before && !still.matches)) {
+		// Whoever comes back to a result finds the plain page.
+		if (!['idle', 'installing'].includes(phase) && !(before && ['done', 'failed'].includes(phase))) {
 			removeEventListener('resize', layout);
-			skin = void skin?.canvas.remove();
+			again.disconnect();
+			clean();
 			return;
 		}
 		// Whoever comes back to the tab finds it as far out as it is by now.
 		if (phase === 'installing') shown = before && !still.matches ? 0 : target;
 		layout();
 		addEventListener('resize', layout);
+		again.observe(document.documentElement, { attributeFilter: ['data-theme'] });
 		if (still.matches || phase === 'idle') return;
-		if (phase === 'installing') run(working);
-		else if (before) {
-			draw(phase === 'done' ? { p: 0.97 } : { face: SCARED });
-			whenSeen(phase === 'done' ? done : failed);
-		}
+		if (phase === 'installing') return run(working);
+		[skin, coat].forEach((pen) => pen?.canvas.classList.remove('hung'));
+		coat?.clearRect(0, 0, 99, 99);
+		draw(phase === 'done' ? { p: 0.97 } : { face: SCARED });
+		whenSeen(phase === 'done' ? done : failed);
 	};
 })();

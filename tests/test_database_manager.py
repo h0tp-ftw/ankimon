@@ -13,15 +13,29 @@ import types
 # 1. SETUP CLEAN MOCKS BEFORE ANY IMPORTS
 _src = Path(__file__).parent.parent / "src"
 
+
 def setup_mocks():
     # Mock aqt/anki namespaces
     for name in [
-        "aqt", "aqt.qt", "aqt.utils", "aqt.gui_hooks", "aqt.operations", 
-        "aqt.reviewer", "aqt.webview", "aqt.main", "aqt.operations.QueryOp",
-        "anki", "anki.hooks", "anki.collection", "anki.models", "anki.notes", "anki.template", "anki.buildinfo"
+        "aqt",
+        "aqt.qt",
+        "aqt.utils",
+        "aqt.gui_hooks",
+        "aqt.operations",
+        "aqt.reviewer",
+        "aqt.webview",
+        "aqt.main",
+        "aqt.operations.QueryOp",
+        "anki",
+        "anki.hooks",
+        "anki.collection",
+        "anki.models",
+        "anki.notes",
+        "anki.template",
+        "anki.buildinfo",
     ]:
         sys.modules[name] = MagicMock()
-    
+
     # Define a robust mock for resources
     class MockResources:
         # These are used by database_manager
@@ -31,7 +45,9 @@ def setup_mocks():
         badges_path = Path("/tmp/badges.json")
         mypokemon_path = Path("/tmp/mypokemon.json")
         mainpokemon_path = Path("/tmp/mainpokemon.json")
-        def __getattr__(self, name): return Path("/tmp") / name
+
+        def __getattr__(self, name):
+            return Path("/tmp") / name
 
     # Correct package structure for sys.modules
     sys.modules["Ankimon"] = types.ModuleType("Ankimon")
@@ -40,13 +56,30 @@ def setup_mocks():
     sys.modules["Ankimon.utils"] = MagicMock()
     sys.modules["Ankimon.pyobj"] = MagicMock()
 
+
 _mock_names = [
-    "aqt", "aqt.qt", "aqt.utils", "aqt.gui_hooks", "aqt.operations",
-    "aqt.reviewer", "aqt.webview", "aqt.main", "aqt.operations.QueryOp",
-    "anki", "anki.hooks", "anki.collection", "anki.models", "anki.notes",
-    "anki.template", "anki.buildinfo",
-    "Ankimon", "Ankimon.resources", "Ankimon.singletons", "Ankimon.utils",
-    "Ankimon.pyobj", "Ankimon.pyobj.database_manager",
+    "aqt",
+    "aqt.qt",
+    "aqt.utils",
+    "aqt.gui_hooks",
+    "aqt.operations",
+    "aqt.reviewer",
+    "aqt.webview",
+    "aqt.main",
+    "aqt.operations.QueryOp",
+    "anki",
+    "anki.hooks",
+    "anki.collection",
+    "anki.models",
+    "anki.notes",
+    "anki.template",
+    "anki.buildinfo",
+    "Ankimon",
+    "Ankimon.resources",
+    "Ankimon.singletons",
+    "Ankimon.utils",
+    "Ankimon.pyobj",
+    "Ankimon.pyobj.database_manager",
 ]
 _saved_modules = {name: sys.modules.get(name) for name in _mock_names}
 setup_mocks()
@@ -71,23 +104,38 @@ sys.modules["Ankimon.pyobj.database_manager"] = _db_mod
 
 from Ankimon.pyobj.database_manager import AnkimonDB
 
+
 class MockLogger:
-    def log(self, level, msg): pass
-    def log_and_showinfo(self, level, msg): pass
-    def _log(self, level, msg): pass
+    def log(self, level, msg):
+        pass
+
+    def log_and_showinfo(self, level, msg):
+        pass
+
+    def _log(self, level, msg):
+        pass
+
 
 @pytest.fixture
 def temp_env(tmp_path):
     """Setup a temporary environment for the DB and its CSV files."""
     # Patch the resources in the database_manager namespace specifically
-    with patch.object(_db_mod, "user_path", tmp_path), \
-         patch.object(_db_mod, "csv_file_items_cost", str(tmp_path / "items.csv")), \
-         patch.object(_db_mod, "items_path", tmp_path / "items_mig.json"), \
-         patch.object(_db_mod, "badges_path", tmp_path / "badges_mig.json"):
-        
+    with (
+        patch.object(_db_mod, "user_path", tmp_path),
+        patch.object(_db_mod, "csv_file_items_cost", str(tmp_path / "items.csv")),
+        patch.object(_db_mod, "items_path", tmp_path / "items_mig.json"),
+        patch.object(_db_mod, "badges_path", tmp_path / "badges_mig.json"),
+    ):
         # Create mock items.csv
         csv_path = tmp_path / "items.csv"
-        headers = ["id", "identifier", "category_id", "cost", "fling_power", "fling_effect_id"]
+        headers = [
+            "id",
+            "identifier",
+            "category_id",
+            "cost",
+            "fling_power",
+            "fling_effect_id",
+        ]
         rows = [
             ["1", "master-ball", "34", "0", "", ""],
             ["30", "fresh-water", "1", "200", "", ""],
@@ -97,7 +145,7 @@ def temp_env(tmp_path):
             writer = csv.writer(f)
             writer.writerow(headers)
             writer.writerows(rows)
-            
+
         db = AnkimonDB(MockLogger())
         yield db, tmp_path
 
@@ -157,11 +205,20 @@ def test_database_initialization(temp_env):
     db, _ = temp_env
     conn = db._get_connection()
     cursor = conn.cursor()
-    
+
     # Table names updated based on database_manager.py _setup_database
-    tables = ["metadata", "items", "badges", "captured_pokemon", "team", "pokemon_history"]
+    tables = [
+        "metadata",
+        "items",
+        "badges",
+        "captured_pokemon",
+        "team",
+        "pokemon_history",
+    ]
     for table in tables:
-        cursor.execute(f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table}'")
+        cursor.execute(
+            f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table}'"
+        )
         assert cursor.fetchone() is not None, f"Table {table} should exist"
 
 
@@ -178,6 +235,7 @@ def test_base_stats_normalization_marker_is_internal_metadata(temp_env):
     assert db.has_config() is False
     assert db.get_all_config() == {}
 
+
 def test_item_save_and_smart_sync(temp_env):
     db, tmp_path = temp_env
     # 1. First add (uses CSV to discover metadata)
@@ -191,7 +249,8 @@ def test_item_save_and_smart_sync(temp_env):
 
     item = db.get_item("fresh-water")
     assert item["quantity"] == 10
-    assert item["cost"] == 200 # Preserved from DB cache
+    assert item["cost"] == 200  # Preserved from DB cache
+
 
 def test_tm_auto_tagging(temp_env):
     db, _ = temp_env
@@ -201,57 +260,61 @@ def test_tm_auto_tagging(temp_env):
     item = db.get_item("dragonbreath")
     assert (item.get("extra_data") or {}).get("type") == "TM"
 
+
 def test_badge_schema(temp_env):
     db, _ = temp_env
     db.save_badge("1", {"achieved": True})
-    
+
     badge = db.get_badge("1")
     assert badge["badge_id"] == "1"
     assert badge["achieved"] in [True, 1]
 
+
 def test_json_migration(temp_env):
     db, tmp_path = temp_env
-    
+
     # Setup legacy files in the paths we'll pass to migrate_from_json
     mypokemon_json = tmp_path / "mypokemon.json"
     mypokemon_json.write_text(json.dumps([]))
-    
+
     mainpokemon_json = tmp_path / "mainpokemon.json"
     mainpokemon_json.write_text(json.dumps({}))
-    
+
     items_json = tmp_path / "items_mig.json"
     items_json.write_text(json.dumps([{"item": "master-ball", "quantity": 1}]))
-    
+
     badges_json = tmp_path / "badges_mig.json"
     badges_json.write_text(json.dumps(["1", "2"]))
-    
+
     with patch("Ankimon.pyobj.database_manager.Path.is_file", return_value=True):
         db.migrate_from_json(
             mypokemon_path=mypokemon_json,
             mainpokemon_path=mainpokemon_json,
             items_path=items_json,
-            badges_path=badges_json
+            badges_path=badges_json,
         )
-        
+
     # Check items
     item = db.get_item("master-ball")
     assert item["id"] == 1
-    
+
     # Check badges
     badges = db.get_all_badges()
     achieved_ids = [b["badge_id"] for b in badges]
     assert "1" in achieved_ids
     assert "2" in achieved_ids
 
+
 def test_update_item_quantity_preserves_metadata(temp_env):
     db, _ = temp_env
     db.save_item(100, "elixir", 5, category_id=10, cost=500)
     db.update_item_quantity("elixir", -2)
-    
+
     item = db.get_item("elixir")
     assert item["quantity"] == 3
     assert item["id"] == 100
     assert item["cost"] == 500
+
 
 def test_consume_item_decrements_and_preserves_metadata(temp_env):
     """Spending one unit must not cost the row its identity."""
@@ -313,7 +376,9 @@ def test_consume_item_refuses_a_short_bag_without_partial_payment(temp_env):
     db.save_item(104, "bulk", 2)
 
     assert db.consume_item("bulk", count=3) is False
-    assert db.get_item("bulk")["quantity"] == 2, "a refused consume still charged the bag"
+    assert db.get_item("bulk")["quantity"] == 2, (
+        "a refused consume still charged the bag"
+    )
 
     assert db.consume_item("bulk", count=2) is True
     assert db.get_item("bulk") is None
@@ -334,20 +399,23 @@ def test_consume_item_rolls_back_a_failed_commit(temp_env):
     db.save_item(105, "contended-potion", 5)
 
     conn = db._get_connection()
-    with patch.object(conn, "commit",
-                      side_effect=sqlite3.OperationalError("database is locked")):
+    with patch.object(
+        conn, "commit", side_effect=sqlite3.OperationalError("database is locked")
+    ):
         with pytest.raises(sqlite3.OperationalError):
             db.consume_item("contended-potion")
 
-    assert db.get_item("contended-potion")["quantity"] == 5, \
+    assert db.get_item("contended-potion")["quantity"] == 5, (
         "the failed payment still charged the bag"
+    )
 
     # The scenario that makes it matter: some later write succeeds on the very
     # same connection. Anything still pending is committed by it.
     db.save_item(106, "unrelated", 1)
 
-    assert _quantity_on_disk(db, "contended-potion") == 5, \
+    assert _quantity_on_disk(db, "contended-potion") == 5, (
         "the pending decrement rode along on a later successful commit"
+    )
 
 
 def test_consume_item_leaves_no_transaction_open_after_a_failed_commit(temp_env):
@@ -360,12 +428,15 @@ def test_consume_item_leaves_no_transaction_open_after_a_failed_commit(temp_env)
     db.save_item(107, "doomed-potion", 2)
 
     conn = db._get_connection()
-    with patch.object(conn, "commit", side_effect=sqlite3.OperationalError("disk I/O error")):
+    with patch.object(
+        conn, "commit", side_effect=sqlite3.OperationalError("disk I/O error")
+    ):
         with pytest.raises(sqlite3.OperationalError):
             db.consume_item("doomed-potion")
 
-    assert conn.in_transaction is False, \
+    assert conn.in_transaction is False, (
         "the decrement is still pending and will be committed by the next write"
+    )
 
 
 def test_commit_does_not_report_success_after_a_repair_loses_the_transaction(temp_env):
@@ -393,18 +464,18 @@ def test_commit_does_not_report_success_after_a_repair_loses_the_transaction(tem
         # Through the wrapper, without keeping the cursor: nothing holds a lease,
         # so the repair's quiesce really does drain and the file really is
         # swapped -- the case where the old code returned success.
-        conn.execute(
-            "UPDATE items SET quantity = 1 WHERE item_name = 'cursed-potion'"
-        )
+        conn.execute("UPDATE items SET quantity = 1 WHERE item_name = 'cursed-potion'")
         assert conn._lease_count == 0
         with pytest.raises(sqlite3.DatabaseError, match="malformed"):
             conn.commit()
         assert fake.commit_attempts == 1
 
-    assert backup.exists(), \
+    assert backup.exists(), (
         "the repair never ran, so this asserts nothing about the repair branch"
-    assert _quantity_on_disk(db, "cursed-potion") == 3, \
+    )
+    assert _quantity_on_disk(db, "cursed-potion") == 3, (
         "the pending write survived the repair -- premise of the test is wrong"
+    )
 
 
 def test_consume_item_pays_nothing_when_the_commit_finds_corruption(temp_env):
@@ -424,24 +495,28 @@ def test_consume_item_pays_nothing_when_the_commit_finds_corruption(temp_env):
         with pytest.raises(sqlite3.DatabaseError, match="malformed"):
             db.consume_item("hexed-potion")
 
-    assert db.get_item("hexed-potion")["quantity"] == 2, \
+    assert db.get_item("hexed-potion")["quantity"] == 2, (
         "the failed payment still charged the bag"
+    )
 
     db.save_item(110, "unrelated-after-corruption", 1)
 
-    assert _quantity_on_disk(db, "hexed-potion") == 2, \
+    assert _quantity_on_disk(db, "hexed-potion") == 2, (
         "the pending decrement rode along on a later successful commit"
+    )
 
 
 def test_get_item_returns_empty_dict_extras(temp_env):
     db, _ = temp_env
     # Inject a row with NULL data manually to test the default extra_data logic
     conn = db._get_connection()
-    conn.execute("INSERT INTO items (id, item_name, quantity, data) VALUES (999, 'null-item', 1, NULL)")
+    conn.execute(
+        "INSERT INTO items (id, item_name, quantity, data) VALUES (999, 'null-item', 1, NULL)"
+    )
     conn.commit()
 
     item = db.get_item("null-item")
-    assert item["extra_data"] == {} # Should be {} not None
+    assert item["extra_data"] == {}  # Should be {} not None
 
 
 def test_busy_timeout_set_on_gui_connection(temp_env):
@@ -473,16 +548,22 @@ def test_database_corruption_self_healing(temp_env):
     with the highest progress) and recovers the unique PRIMARY KEY index constraint."""
     db, _ = temp_env
     # Save base pokemon
-    pk1 = {"individual_id": "duplicate-uuid", "name": "archen", "id": 566, "level": 5, "xp": 100}
+    pk1 = {
+        "individual_id": "duplicate-uuid",
+        "name": "archen",
+        "id": 566,
+        "level": 5,
+        "xp": 100,
+    }
     db.save_pokemon(pk1)
     db.set_main_pokemon("duplicate-uuid")
-    
+
     # Close connections so we can bypass constraints with a custom raw connection
     db.close()
-    
+
     raw_conn = sqlite3.connect(str(db.db_path))
     cursor = raw_conn.cursor()
-    
+
     # Temporarily drop constraint by renaming and copying to a non-constrained table
     cursor.execute("ALTER TABLE captured_pokemon RENAME TO captured_pokemon_old")
     cursor.execute("""
@@ -496,78 +577,104 @@ def test_database_corruption_self_healing(temp_env):
             level INTEGER GENERATED ALWAYS AS (json_extract(data, '$.level')) VIRTUAL
         )
     """)
-    cursor.execute("INSERT INTO captured_pokemon (individual_id, is_main, data) SELECT individual_id, is_main, data FROM captured_pokemon_old")
+    cursor.execute(
+        "INSERT INTO captured_pokemon (individual_id, is_main, data) SELECT individual_id, is_main, data FROM captured_pokemon_old"
+    )
     cursor.execute("DROP TABLE captured_pokemon_old")
-    
+
     # Insert a duplicate with a higher level (Level 34)
-    pk2 = {"individual_id": "duplicate-uuid", "name": "archen", "id": 566, "level": 34, "xp": 1000}
-    cursor.execute("INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)", 
-                   ("duplicate-uuid", json.dumps(pk2)))
-                   
+    pk2 = {
+        "individual_id": "duplicate-uuid",
+        "name": "archen",
+        "id": 566,
+        "level": 34,
+        "xp": 1000,
+    }
+    cursor.execute(
+        "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
+        ("duplicate-uuid", json.dumps(pk2)),
+    )
+
     # Insert another duplicate with intermediate level (Level 30)
-    pk3 = {"individual_id": "duplicate-uuid", "name": "archen", "id": 566, "level": 30, "xp": 500}
-    cursor.execute("INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)", 
-                   ("duplicate-uuid", json.dumps(pk3)))
-    
+    pk3 = {
+        "individual_id": "duplicate-uuid",
+        "name": "archen",
+        "id": 566,
+        "level": 30,
+        "xp": 500,
+    }
+    cursor.execute(
+        "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
+        ("duplicate-uuid", json.dumps(pk3)),
+    )
+
     raw_conn.commit()
     raw_conn.close()
-    
+
     # Trigger repair
     db.repair_database()
-    
+
     # Reopen and check: only the highest level (Level 34) should survive, constraint must be restored
     conn = db._get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT is_main, data FROM captured_pokemon WHERE individual_id = 'duplicate-uuid'")
+    cursor.execute(
+        "SELECT is_main, data FROM captured_pokemon WHERE individual_id = 'duplicate-uuid'"
+    )
     rows = cursor.fetchall()
     assert len(rows) == 1
     is_main, data = rows[0]
     saved_pk = json.loads(data)
     assert saved_pk["level"] == 34
     assert is_main == 1
-    
+
     # Confirm unique constraint is back by verifying that inserting a duplicate now raises IntegrityError
     with pytest.raises(sqlite3.IntegrityError):
-        cursor.execute("INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES ('duplicate-uuid', 0, '{}')")
+        cursor.execute(
+            "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES ('duplicate-uuid', 0, '{}')"
+        )
+
 
 def test_thread_local_connection_closes_and_reopens(temp_env):
     import threading
+
     db, _ = temp_env
-    
+
     results = {}
     event_start = threading.Event()
     event_closed = threading.Event()
-    
+
     def thread_func():
-        with patch("Ankimon.pyobj.database_manager._is_main_thread", return_value=False):
+        with patch(
+            "Ankimon.pyobj.database_manager._is_main_thread", return_value=False
+        ):
             # Get connection and verify it works
             conn = db._get_connection()
             with conn.cursor() as cursor:
                 cursor.execute("SELECT 1")
                 assert cursor.fetchone()[0] == 1
-            
+
             # Notify main thread
             event_start.set()
             assert event_closed.wait(timeout=5), "database close was not signaled"
-            
+
             # Get connection again. It should be refreshed automatically
             conn2 = db._get_connection()
             with conn2.cursor() as cursor2:
                 cursor2.execute("SELECT 1")
-                results["success"] = (cursor2.fetchone()[0] == 1)
-            
+                results["success"] = cursor2.fetchone()[0] == 1
+
     t = threading.Thread(target=thread_func)
     t.start()
-    
+
     assert event_start.wait(timeout=5), "worker did not initialize"
-    
+
     # Close database from main thread
     db.close()
-    
+
     event_closed.set()
     t.join(timeout=5)
     assert not t.is_alive(), "worker did not finish"
-    
+
     assert results.get("success") is True
 
 
@@ -612,10 +719,13 @@ def test_failed_close_preserves_active_transaction_generation(temp_env):
             ("after_failed_close", "2"),
         ).close()
 
-    assert db.execute(
-        "SELECT value FROM metadata WHERE key = ?",
-        ("after_failed_close",),
-    ).fetchone()[0] == "2"
+    assert (
+        db.execute(
+            "SELECT value FROM metadata WHERE key = ?",
+            ("after_failed_close",),
+        ).fetchone()[0]
+        == "2"
+    )
 
 
 def test_switch_database_aborts_when_connections_do_not_drain(temp_env):
@@ -862,7 +972,7 @@ def test_epoch_double_read_race(temp_env):
     db, _ = temp_env
     original_prepare = db._prepare_connection
     close_called = False
-    
+
     def patched_prepare(conn):
         nonlocal close_called
         res = original_prepare(conn)
@@ -870,23 +980,26 @@ def test_epoch_double_read_race(temp_env):
             close_called = True
             db.close()
         return res
-        
+
     db._prepare_connection = patched_prepare
-    
+
     import threading
+
     results = {}
-    
+
     def thread_func():
         try:
-            with patch("Ankimon.pyobj.database_manager._is_main_thread", return_value=False):
+            with patch(
+                "Ankimon.pyobj.database_manager._is_main_thread", return_value=False
+            ):
                 conn1 = db._get_connection()
                 conn2 = db._get_connection()
                 with conn2.cursor() as cursor:
                     cursor.execute("SELECT 1")
-                    results["success"] = (cursor.fetchone()[0] == 1)
+                    results["success"] = cursor.fetchone()[0] == 1
         except Exception as e:
             results["error"] = str(e)
-            
+
     t = threading.Thread(target=thread_func)
     t.start()
     t.join(timeout=5)
@@ -900,7 +1013,7 @@ def test_retry_on_closed_database_error(temp_env):
     conn = db._get_connection()
     conn._conn.close()
     db._connection_epoch += 1
-    
+
     with conn.cursor() as cursor:
         cursor.execute("SELECT 1")
         assert cursor.fetchone()[0] == 1
@@ -1007,7 +1120,7 @@ def test_legacy_base_stats_normalization(temp_env):
         "xp": 100,
         "stats": {"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90},
         "iv": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
-        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0}
+        "ev": {"hp": 0, "atk": 0, "def": 0, "spa": 0, "spd": 0, "spe": 0},
     }
 
     # Save manually to bypass the save_pokemon normalization/check
@@ -1025,7 +1138,10 @@ def test_legacy_base_stats_normalization(temp_env):
     assert "base_stats" not in pk_loaded
 
     mock_base_stats = {"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90}
-    with patch("Ankimon.functions.pokedex_functions.search_pokedex", return_value=mock_base_stats) as mock_search:
+    with patch(
+        "Ankimon.functions.pokedex_functions.search_pokedex",
+        return_value=mock_base_stats,
+    ) as mock_search:
         db.repair_database()
     mock_search.assert_called_once_with("pikachu", "baseStats")
 
@@ -1049,12 +1165,15 @@ def test_base_stats_normalization_startup_sweep(temp_env):
     conn = db._get_connection()
     conn.cursor().execute(
         "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
-        ("legacy-uuid-2", db._obfuscate(legacy_pk))
+        ("legacy-uuid-2", db._obfuscate(legacy_pk)),
     )
     conn.commit()
 
     mock_base_stats = {"hp": 35, "atk": 55, "def": 40, "spa": 50, "spd": 50, "spe": 90}
-    with patch("Ankimon.functions.pokedex_functions.search_pokedex", return_value=mock_base_stats):
+    with patch(
+        "Ankimon.functions.pokedex_functions.search_pokedex",
+        return_value=mock_base_stats,
+    ):
         db._normalize_pokemon_base_stats()
 
     assert db.get_pokemon("legacy-uuid-2")["base_stats"] == mock_base_stats
@@ -1073,7 +1192,7 @@ def test_unresolvable_base_stats_record_left_untouched(temp_env):
     conn = db._get_connection()
     conn.cursor().execute(
         "INSERT INTO captured_pokemon (individual_id, is_main, data) VALUES (?, 0, ?)",
-        ("legacy-uuid-3", db._obfuscate(legacy_pk))
+        ("legacy-uuid-3", db._obfuscate(legacy_pk)),
     )
     conn.commit()
 
@@ -1134,17 +1253,26 @@ def test_user_data_to_config_migration_rolls_back_on_write_failure(temp_env):
     assert db.get_user_data("api_key") == "legacy-key"
 
 
-
 @pytest.mark.parametrize("status", [0, 1, 2])
 @pytest.mark.parametrize("failure", ["metadata", "commit"])
 @pytest.mark.parametrize("existing", [False, True])
-def test_monthly_award_rolls_back_collection_and_decision_then_retries(temp_env, status, failure, existing):
+def test_monthly_award_rolls_back_collection_and_decision_then_retries(
+    temp_env, status, failure, existing
+):
     db, _ = temp_env
-    pokemon = {"individual_id": "atomic-monthly", "id": 25, "name": "pikachu", "level": 5}
+    pokemon = {
+        "individual_id": "atomic-monthly",
+        "id": 25,
+        "name": "pikachu",
+        "level": 5,
+    }
     original = {**pokemon, "id": 7, "name": "squirtle", "level": 70}
     if existing:
         db.save_pokemon(original)
-        db.execute("UPDATE captured_pokemon SET is_main = 1 WHERE individual_id = ?", (pokemon["individual_id"],)).close()
+        db.execute(
+            "UPDATE captured_pokemon SET is_main = 1 WHERE individual_id = ?",
+            (pokemon["individual_id"],),
+        ).close()
         db._get_connection().commit()
     db.set_monthly_challenge_state("previous-month", status)
     conn = db._get_connection()
@@ -1155,9 +1283,17 @@ def test_monthly_award_rolls_back_collection_and_decision_then_retries(temp_env,
         conn.commit()
         fail_commit = contextlib.nullcontext()
     else:
-        fail_commit = patch.object(conn, "commit", side_effect=sqlite3.OperationalError("database is locked"))
-    with patch.object(db, "_clear_reviewer_ownership_cache", wraps=db._clear_reviewer_ownership_cache) as clear_cache, \
-         patch.object(db, "mark_as_caught", wraps=db.mark_as_caught) as mark_caught:
+        fail_commit = patch.object(
+            conn, "commit", side_effect=sqlite3.OperationalError("database is locked")
+        )
+    with (
+        patch.object(
+            db,
+            "_clear_reviewer_ownership_cache",
+            wraps=db._clear_reviewer_ownership_cache,
+        ) as clear_cache,
+        patch.object(db, "mark_as_caught", wraps=db.mark_as_caught) as mark_caught,
+    ):
         with fail_commit, pytest.raises(sqlite3.DatabaseError):
             db.save_pokemon(pokemon, accept_monthly_challenge=True)
         clear_cache.assert_not_called()
@@ -1168,10 +1304,18 @@ def test_monthly_award_rolls_back_collection_and_decision_then_retries(temp_env,
     # An unrelated later commit must not accidentally persist the failed award.
     db.set_user_data("unrelated-write", True)
     with sqlite3.connect(str(db.db_path)) as reader:
-        assert dict(reader.execute("SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'")) == {
-            "monthly_challenge_id": "previous-month", "monthly_challenge": str(status),
+        assert dict(
+            reader.execute(
+                "SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'"
+            )
+        ) == {
+            "monthly_challenge_id": "previous-month",
+            "monthly_challenge": str(status),
         }
-        row = reader.execute("SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?", (pokemon["individual_id"],)).fetchone()
+        row = reader.execute(
+            "SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?",
+            (pokemon["individual_id"],),
+        ).fetchone()
         if existing:
             assert db._deobfuscate(row[0]) == original and row[1] == 1
         else:
@@ -1182,12 +1326,21 @@ def test_monthly_award_rolls_back_collection_and_decision_then_retries(temp_env,
     assert db.save_pokemon(pokemon, accept_monthly_challenge=True) is True
     assert 25 in db.get_caught_ids()
     with sqlite3.connect(str(db.db_path)) as reader:
-        assert dict(reader.execute("SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'")) == {
-            "monthly_challenge_id": pokemon["individual_id"], "monthly_challenge": "1",
+        assert dict(
+            reader.execute(
+                "SELECT key, value FROM user_data WHERE key LIKE 'monthly_challenge%'"
+            )
+        ) == {
+            "monthly_challenge_id": pokemon["individual_id"],
+            "monthly_challenge": "1",
         }
-        row = reader.execute("SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?", (pokemon["individual_id"],)).fetchone()
+        row = reader.execute(
+            "SELECT data, is_main FROM captured_pokemon WHERE individual_id = ?",
+            (pokemon["individual_id"],),
+        ).fetchone()
         assert db._deobfuscate(row[0]) == pokemon
         assert row[1] == int(existing)
+
 
 def test_delete_config_value_is_durable_for_other_connections(temp_env):
     """The sync-removal notice keys off a config row and deletes it so it cannot
@@ -1216,62 +1369,87 @@ def test_delete_config_value_is_durable_for_other_connections(temp_env):
 
     assert _row_on_disk() is None
     assert db._get_connection()._conn.in_transaction is False
-    db.delete_config_value(key)          # absent: a no-op, not an error
+    db.delete_config_value(key)  # absent: a no-op, not an error
     assert _row_on_disk() is None
 
 
 # --- update_animations: which animations of the Update Manager have played ----
 
-ANIMATIONS = ("sprites-squares", "sprites-booth", "sprites-album")
+ANIMATIONS = {
+    "stable-one": ("stable",),
+    "stable-two": ("stable", "experimental"),
+    "stable-three": ("stable", "experimental"),
+    "experimental-gem": ("experimental",),
+}
+OPENINGS = {"stable": "stable-one"}
 
 
-def _play(db, turns, names=ANIMATIONS):
+def _play(db, section, turns, animations=ANIMATIONS):
     played = []
     for _ in range(turns):
-        played.append(db.next_update_animation("sprites", names))
+        played.append(db.next_update_animations(animations, OPENINGS)[section])
         db.record_update_animation(played[-1])
     return played
 
 
 def test_update_animations_go_round_in_a_circle(temp_env):
     db, _ = temp_env
-    first = _play(db, 3)
-    assert sorted(first) == sorted(ANIMATIONS), "every one plays before any repeats"
+    first = _play(db, "stable", 3)
+    assert first[0] == "stable-one", "a section starts with its opening"
+    assert sorted(first[1:]) == ["stable-three", "stable-two"]
     # After that, always the one whose last turn is the longest ago.
-    assert _play(db, 6) == first * 2
+    assert _play(db, "stable", 6) == first * 2
+
+
+def test_a_turn_counts_in_every_section(temp_env):
+    db, _ = temp_env
+    first = _play(db, "experimental", 3)
+    assert first[0] == "experimental-gem", "its own come before its guests"
+    shared = first[1:]
+    assert sorted(shared) == ["stable-three", "stable-two"]
+    # The opening still comes first, and then what Experimental showed the longest ago.
+    assert _play(db, "stable", 3) == ["stable-one", *shared]
+    assert _play(db, "experimental", 1) == ["experimental-gem"]
 
 
 def test_update_animation_table_lists_the_unused_ones_too(temp_env):
     db, _ = temp_env
-    (played,) = _play(db, 1)
-    rows = db.execute("SELECT * FROM update_animations").fetchall()
-    assert {row["name"] for row in rows} == set(ANIMATIONS)
-    assert {row["section"] for row in rows} == {"sprites"}
-    assert {row["name"]: row["times_used"] for row in rows if row["times_used"]} == {
-        played: 1
+    _play(db, "stable", 1)
+    rows = {row["name"]: row for row in db.execute("SELECT * FROM update_animations")}
+    assert {name: row["section"] for name, row in rows.items()} == {
+        name: " ".join(places) for name, places in ANIMATIONS.items()
     }
-    assert [row["last_used"] is None for row in rows].count(True) == 2
+    used = {name: row["times_used"] for name, row in rows.items()}
+    assert used == {**dict.fromkeys(ANIMATIONS, 0), "stable-one": 1}
+    assert [name for name, row in rows.items() if row["last_used"]] == ["stable-one"]
 
 
 def test_asking_twice_without_playing_is_not_a_turn(temp_env):
     db, _ = temp_env
-    order = _play(db, 3)
-    assert {db.next_update_animation("sprites", ANIMATIONS) for _ in range(9)} == {
-        order[0]
-    }
+    order = _play(db, "stable", 3)
+    assert {
+        db.next_update_animations(ANIMATIONS, OPENINGS)["stable"] for _ in range(9)
+    } == {order[0]}
 
 
-def test_a_new_update_animation_gets_its_turn_next(temp_env):
+def test_new_removed_and_moved_update_animations(temp_env):
     db, _ = temp_env
-    order = _play(db, 5)
-    names = (*ANIMATIONS, "sprites-new")
-    assert _play(db, 2, names) == ["sprites-new", order[2]]
+    order = _play(db, "stable", 5)
+    animations = {**ANIMATIONS, "stable-new": ("stable",)}
+    assert _play(db, "stable", 2, animations) == ["stable-new", order[2]]
+    del animations["stable-new"]
+    animations["experimental-gem"] = ("experimental", "stable")
+    assert _play(db, "stable", 1, animations) == ["experimental-gem"]
+    row = db.execute(
+        "SELECT section FROM update_animations WHERE name = 'experimental-gem'"
+    ).fetchone()
+    assert row["section"] == "experimental stable"
 
 
 def test_update_animations_keep_their_order_when_the_clock_goes_back(temp_env):
     db, _ = temp_env
     with patch.object(_db_mod.time, "time", side_effect=[900, 500, 100, 50, 40, 30]):
-        order = _play(db, 6)
+        order = _play(db, "stable", 6)
     assert order[:3] == order[3:]
 
 

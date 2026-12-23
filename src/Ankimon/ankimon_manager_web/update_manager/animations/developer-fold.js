@@ -1,6 +1,7 @@
 /* Developer: the To install panel is a sheet of origami paper, purple underneath like
    the Toxic Orb. Kartana, itself made of paper, folds it into a crane. Every fold is a real one:
-   what is beyond the crease is mirrored over it. An install makes 16 of the 17 folds. */
+   what is beyond the crease is mirrored over it. An install makes 16 of the 17 folds. The last
+   one it makes when all is done, on a small crane, which stays on the edge of the panel. */
 (() => {
 	const FOLDS = 16;
 	const CELL = 2;  // A pixel of the paper, in px
@@ -10,6 +11,7 @@
 	const hash = (n) => abs(sin(n * 91.7) * 4375.85) % 1;  // Looks random but stays the same
 	const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 	const add = (a, b) => a.map((v, i) => v + b[i]);
+	const plain = () => document.body.classList.contains('ankimon-sprites-hidden');  // Then the paper folds itself.
 	const wave = (list, t) => list[t % list.length];
 	const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 	let [s, ctx, unit] = [null, null, CELL];  // The scene, its canvas and the size of a pixel on it
@@ -120,9 +122,18 @@
 		line(at.map((p) => add(p, [0, 1])), 'white', 0.12 * strength);
 	});
 
+	// The small crane, which sits on the upper edge of the panel, after so many folds
+	function crane(folds = FOLDS + 1) {
+		const { states, steps, d } = s.plan;
+		const k = floor(folds);
+		const layers = folds % 1 ? fold(states[k], steps[k], cos(PI * (folds % 1))) : states[k];
+		const low = max(...layers.flatMap(({ points }) => points.map((p) => p[1])));
+		layers.forEach(({ points, tone }) => shape(points.map(([x, y]) => [s.nest + x * 17 / d, 2 + (y - low) * 17 / d]), ink('type-poison'), tone, 0.6));
+	}
+
 	// The picture is 57 by 60 pixels. Its rows move to lean over, its left blade moves by columns.
 	function kartana([x, y], lean = 0, arm = 0, thin = 1) {
-		if (!s.picture.naturalWidth || thin <= 0) return;
+		if (plain() || !s.picture.naturalWidth || thin <= 0) return;
 		const put = (sx, sy, w, h, dx, dy) => ctx.drawImage(s.picture, 18 + sx, 18 + sy, w, h,
 			(round(x + 28 + (sx - 28) * thin) + round(dx)) * unit, (round(y) - 60 + sy + round(dy)) * unit, max(1, round(w * thin)) * unit, h * unit);
 		paint('black');
@@ -131,7 +142,7 @@
 	}
 	// The instructions hang on Kartana's right blade, upside down (turn 0.5). Later it folds them in half.
 	function instructions([x, y], turn, sway = 0, half = false) {
-		if (!s.picture.naturalWidth) return;
+		if (plain() || !s.picture.naturalWidth) return;
 		const [c, n] = [cos(turn * 2 * PI), sin(turn * 2 * PI)];
 		const place = (points) => points.map(([px, py]) => [x + 72 + px * c - py * n + sway * (py * c + 37) / 37, y - 23 + px * n + py * c]);
 		shape(place(box(-29, -37, 58, half ? 37 : 74)), 'white', 0, 0.6);
@@ -203,6 +214,7 @@
 			const [back, right, corner, left] = box(x + w - 9, y + h - 9, 9, 9);
 			shape([left, right, corner], ink('bg-dark'), 0, 0);
 			shape([left, right, back], ink('type-poison'));
+			if (s.phase === 'done') small(crane);
 		},
 
 		work(t) {
@@ -221,16 +233,20 @@
 			const after = (from, long) => min(1, max(0, (t - from) / long));
 			const arc = (a, b, u, high) => add(mix(a, b, u), [0, -4 * high * u * (1 - u)]);
 			const drop = max(0, t - 9) ** 2;
-			const at = add(mix(s.floor, [desk[0] / zoom - 28, desk[1] / zoom + 34], after(12, 3)), [0, [5, 6, 7, 38, 39, 42, 43].includes(t) ? -5 : 0]);
-			const [lean, arm] = t < 5 ? [-4, 0] : t < 15 ? [0, 0] : t < 21 ? [t % 2 * 6 - 3, t % 2 * 10] : t < 24 ? [6, -12] : t < 38 ? [-6, 8] : [0, 0];
+			const spot = add(mix(s.floor, [desk[0] / zoom - 28, desk[1] / zoom + 34], after(12, 3)), [0, [5, 6, 7, 38, 39, 42, 43, 86, 87].includes(t) ? -5 : 0]);
+			const at = arc(spot, s.perch, after(44, 7), 20);  // Up on the edge again
+			const [lean, arm] = t < 5 ? [-4, 0] : t < 15 ? [0, 0] : t < 21 ? [t % 2 * 6 - 3, t % 2 * 10] : t < 24 ? [6, -12] : t < 38 ? [-6, 8] : t < 52 ? [0, 0] : t < 70 ? [4, t % 3 * 5] : t < 81 ? [t < 77 ? -4 : 5, 0] : [0, 0];
 			if (t < 15) sheet(FOLDS, drop);
 			else if (t < 58) s.offer.style.clipPath = t < 50 ? 'inset(50%)' : `inset(0 0 ${100 - 12.5 * (t - 50)}% 0)`;
 			if (t > 14 && t < 54) cursor();
 			small(() => {
 				if (t < 45) clock(1, t < 14 ? t % 2 : 0);
 				if (t < 20) instructions(add(hang(s.floor), [0, drop]), 0.5 + drop / 900);
-				kartana(at, lean, arm, 1 - after(44, 5));
-				if (t > 4 && t < 12 && !s.plain) [box(at[0] + 14, at[1] - 68, 3, 5), box(at[0] + 14, at[1] - 61, 3, 2)].forEach((part) => shape(part, ink('danger'), 0, 0));
+				// Now there is time: all the small folds again, a pause, and the one that was missing.
+				// Once that is alone, the crane nods.
+				if (t > 51) crane(t < 70 ? 10 + (t - 52) / 3 : FOLDS + ([0.75, 0.5, 0.5, 0.75][t - 98] || after(77, 4)));
+				kartana(at, lean, arm, 1 - after(90, 5));
+				if (t > 4 && t < 12 && !plain()) [box(at[0] + 14, at[1] - 68, 3, 5), box(at[0] + 14, at[1] - 61, 3, 2)].forEach((part) => shape(part, ink('danger'), 0, 0));
 			});
 			const [hand, rim] = [add(desk, [2, -44 * zoom]), [x + w * 0.66, y - 9 * zoom]];
 			const ball = t < 24 ? mix(desk, hand, after(20, 3)) : t < 34 ? arc(hand, rim, after(24, 10), 24)
@@ -246,7 +262,7 @@
 			if (t > 49) creases(FOLDS, s.own, strength);
 			const roll = (t - 49) * s.plan.h / 8;  // The next sheet rolls down.
 			if (t > 49 && t < 58) [[6, 0, 0.45], [3, -0.2, 0]].forEach(([size, tone, edge]) => shape(box(-1, roll - size, s.plan.w + 2, size), ink('type-poison'), tone, edge));
-			return t > 70;
+			return t > 102;
 		},
 
 		// Every crease pops open again, the last one first. Perhaps the instructions help.
@@ -298,11 +314,13 @@
 		if (s.offer) s.offer.style.clipPath = '';  // The page can still show the other view's panel at first.
 		const size = own.bottom <= top ? 1 : 2;
 		const margin = max(0, w * CELL / size - 145) / 2;
+		const perch = size === 1 ? [w * CELL - max(106, h + 45), 2] : [(button.left - left) / 2 - 105, 9];
+		const tabs = max(...[...main.querySelectorAll('.section-tabs button')].map((tab) => tab.getBoundingClientRect().right));
 		Object.assign(s, {
 			key, offer, size, width: frame.width, plan: plan(w, h), origin: [left - round(frame.left), down],
 			own: [own.left - left, own.top - top, own.width, own.height].map((v) => round(v / CELL)),
 			desk: [round((margin + 25) * size / CELL), round(h / 2)], floor: [margin + 43, h * CELL / size],
-			perch: size === 1 ? [w * CELL - max(106, h + 45), 2] : [(button.left - left) / 2 - 105, 9], wall: size === 1 ? [w - 40, -14] : [(own.right - left) / 4, 24],
+			perch, nest: round(max(perch[0] + 72, size === 1 ? 0 : (tabs - left) / 2 + 27)), wall: size === 1 ? [w - 40, -14] : [(own.right - left) / 4, 24],
 		});
 		s.canvas.height = s.origin[1] + panel.height + 10;
 		return true;
@@ -326,22 +344,23 @@
 		main.append(canvas);
 		ctx = canvas.getContext('2d');
 		s = { view, canvas, colors: getComputedStyle(canvas), picture: new Image(), act: 'rest', folds: 0, goal: 0, t: 0, percent: 0, shown: 4 };
-		s.plain = document.body.classList.contains('ankimon-sprites-hidden');  // Then the paper folds itself.
 		s.picture.onload = () => s && draw();
-		if (!s.plain) s.picture.src = '../../user_files/sprites/front_default/798.png';
+		if (!plain()) s.picture.src = '../../user_files/sprites/front_default/798.png';
 		s.watchers = [new MutationObserver(tick), new ResizeObserver(resize), new MutationObserver(() => draw())];
 		s.watchers[0].observe(popup, { attributeFilter: ['class'] });
 		[main, main.querySelector('.pair')].forEach((part) => s.watchers[1].observe(part));
 		s.watchers[2].observe(main.querySelector('#source-type-row'), { attributeFilter: ['class'] });  // The cursor
+		[document.documentElement, document.body].forEach((part) => s.watchers[2].observe(part, { attributeFilter: ['class', 'data-theme'] }));
 		scroller.addEventListener('scroll', measure, { passive: true });
 	}
 
-	window.updateAnimations['developer-fold'] = ({ view, phase, percent }) => {
+	window.updateAnimations['developer-fold'] = ({ view, section, phase, percent }) => {
 		const mine = ['source', 'current'].includes(view);
 		if (!mine || s?.view !== view) clear();
 		if (!mine) return;
 		const before = s?.phase;
 		if (!s) build(view);
+		s.canvas.dataset.section = section;
 		measure();
 		s.phase = phase;
 		if (phase === 'installing') {

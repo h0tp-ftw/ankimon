@@ -1,10 +1,12 @@
 // Pre-release: the feature freeze. The window freezes over from its corners, exactly as
-// far as the install is, and next to it a Lickitung is less and less able not to lick it.
+// far as the install is, and next to it a Lickitung is less and less able not to lick it. In the end
+// it thaws back into its corners, and Lickitung sits in a puddle with the last piece of ice.
 (() => {
 	'use strict';
 	const PACE = 70;  // Milliseconds from one picture to the next
 	const CELL = 2;  // Pixels of the window in one square of ice
-	const LAST = { done: 44, failed: 46 };  // The endings, in pictures
+	const LAST = { done: 66, failed: 46 };  // The endings, in pictures
+	const [SEAT, LOLLY] = [6, 17];  // How deep it sits in the puddle, and the height of the last piece of ice
 	// The sprite has its tongue out. These parts are painted over it in its own colors, taken from these
 	// places: the body behind the tongue, then a mouth and eyes. Each part has its place and its rows,
 	// where a number repeats the letter before it, _ leaves the sprite and . makes a hole.
@@ -34,7 +36,7 @@
 	const modal = document.getElementById('update-modal');
 	const sprite = new Image(), looks = new Map();
 	const watched = new MutationObserver(run), changed = new MutationObserver(again), resized = new ResizeObserver(again);
-	let scene = null, timer = 0, soon = 0, beat = 0, reach = 0;
+	let scene = null, timer = 0, soon = 0, later = 0, beat = 0, reach = 0;
 	let phase = '', ending = '', level = 0, goal = 0, frame = 0;
 	const mix = (from, to, part) => from + (to - from) * part;
 	const luck = (n) => Math.abs(Math.sin(n * 12.9898) * 43758.5) % 1;
@@ -108,7 +110,7 @@
 			const seam = plate[at] !== plate[at + 1] || plate[at] !== (plate[at + w] ?? plate[at]);
 			ink[at] = twigs[twig[at] || (seam ? 2 : 0)] || films[Math.min(4, Math.floor(away[at] / 4 + grain))][time[at] < 45 + 20 * grain ? 1 : 0];
 		}
-		return { time, ink, rim: color(ice, water, 0.7, 0.9), shine: twigs[3], thinner: [0, color(ice, water, 0.6, 0.3), color(ice, water, 0.5, 0.14)] };
+		return { time, twig, ink, rim: color(ice, water, 0.7, 0.9), shine: twigs[3], thinner: [0, color(ice, water, 0.6, 0.3), color(ice, water, 0.5, 0.14)] };
 	}
 
 	// The words of the page with their lines, except in the dialogue box.
@@ -125,7 +127,7 @@
 	// that the page can be read all the way.
 	function thinIce(w, h, top) {
 		const thin = new Uint8Array(w * h);
-		const parts = [...document.querySelectorAll('.app-logo, .nav-chevron, .px-nav img, .px-tab, #github-link, #section-select, .px-badge, .px-link, .pair-arrow, .px-stepper > *, .px-switch')];
+		const parts = [...document.querySelectorAll('.app-logo, .nav-chevron, .px-nav img, .px-tab, #github-link, #section-select, .px-badge, .px-link, .pair-arrow, .px-stepper > *, .px-switch, .custom-select-trigger')];
 		const areas = [...words().flatMap(({ element, lines }) => lines.map((rect) => [element, rect])), ...parts.map((element) => [element, element.getBoundingClientRect()])];
 		areas.filter(([, rect]) => rect.width).forEach(([element, rect]) => {
 			// Only the right end of a switch has a picture in it.
@@ -153,13 +155,13 @@
 			Object.assign(ice.canvas, { width: w, height: h });
 			scene.frost = null;
 		}
-		if (!scene.frost && phase === 'installing') {
+		if (!scene.frost && (phase === 'installing' || ending === 'done')) {
 			['ice', 'water', 'white'].forEach((color, n) => dab(ice, color, n, 0));
 			const { data } = ice.getImageData(0, 0, 3, 1);
 			scene.frost = grow(w, h, data.slice(0, 3), data.slice(4, 7), data.slice(8, 11));
 		}
 		const [{ top }] = rects('.content-scroll'), [box] = rects('#update-dialogue'), [github] = rects('#github-link');
-		const [title] = rects('#section-title, #section-select'), sides = rects('.side'), tabs = rects('#release-subtabs .px-tab').pop();
+		const [title] = rects('#section-title, #section-select'), sides = rects('.side'), tabs = rects('.section-tabs .px-tab').pop() || title;
 		// The dialogue box never freezes. The focus and the page's row melt holes of their own, and the
 		// gold cursor that hangs to the left of a name is part of them.
 		const hole = cells(box, 0), melted = [...document.querySelectorAll(':focus-visible, .current .px-name')].map((element) => {
@@ -183,21 +185,22 @@
 		});
 		// It stands on the panels, beside the tabs. Without its picture there is only a very long tongue from outside.
 		const ledge = Math.max(sides[0].top, top), pixel = github.left - tabs.right >= 114 && ledge >= 104 ? 2 : 1;
-		const home = Math.round((pixel > 1 ? github.left : sides[1].right - 4) / pixel) - 58, width = Math.ceil(innerWidth / pixel);
+		const seat = Math.round((pixel > 1 ? github.left : sides[1].right - 4) / pixel) - 58, width = Math.ceil(innerWidth / pixel);
 		Object.assign(stage.canvas, { width, height: Math.ceil(innerHeight / pixel) });
 		ice.canvas.style.width = `${w * CELL}px`;
 		stage.canvas.style.width = `${width * pixel}px`;
-		Object.assign(scene, { pixel, width, wet: home + 30, home: here() ? home : width - 12, feet: Math.round(ledge / pixel), drawn: -1,
+		Object.assign(scene, { pixel, width, wet: seat + 30, home: here() ? seat : width - 12, feet: Math.round(ledge / pixel), drawn: -1, gone: sides[0].top < top - 24,
 			pin: [(title.left + title.width * 0.7) / innerWidth, (title.top + title.height * 0.55) / innerHeight] });
 		draw();
 	}
 
-	// `thaws` counts the pictures since the ice broke into round lumps, which slide off in their own time.
-	function drawIce(thaws) {
+	// `front` is how far it is frozen now, in percent. `thaws` counts the pictures since the ice broke into round
+	// lumps, which slide off in their own time.
+	function drawIce(thaws, front) {
 		const { ice, frost: { time, ink, rim, shine, thinner }, thin, holes, icicles } = scene, { width: w, height: h } = ice.canvas;
 		const picture = ice.createImageData(w, h), out = new Uint32Array(picture.data.buffer), falls = [];
 		for (let at = 0; at < out.length; at += 1) {
-			if (time[at] > level) continue;
+			if (time[at] > front) continue;
 			if (!thaws) {
 				out[at] = thinner[thin[at]] || ink[at];
 				continue;
@@ -210,7 +213,7 @@
 		}
 		ice.putImageData(picture, 0, 0);
 		icicles.forEach(({ x, y, long, when }, index) => {
-			const now = Math.round(long * Math.min(1, (level - when) / 25)), fall = Math.max(0, thaws - luck(index) * 11) ** 2 * 1.6;
+			const now = Math.round(long * Math.min(1, (front - when) / 25)), fall = Math.max(0, thaws - luck(index) * 11) ** 2 * 1.6;
 			for (let row = 0; row < now; row += 1) {
 				const half = Math.round(Math.min(3, 1 + long / 7) * (1 - row / now));
 				dab(ice, 'ice', x - half, y + row + fall, 2 * half + 1);
@@ -245,7 +248,7 @@
 		stage.save();
 		stage.translate(Math.round(x) + (flip ? 58 : 0), feet - 54);
 		if (flip) stage.scale(-1, 1);
-		for (let row = 0; here() && row < 56; row += 1) stage.drawImage(look(parts), 0, row, 58, 1, Math.round((54 - row) * lean), row, 58, 1);
+		for (let row = 0; here() && row < 56 - Math.max(0, feet - scene.feet); row += 1) stage.drawImage(look(parts), 0, row, 58, 1, Math.round((54 - row) * lean), row, 58, 1);
 		stage.restore();
 		return [Math.round(x + 18 + 36 * lean), feet - 37];
 	}
@@ -332,23 +335,26 @@
 		if (licks) tongue(from, [from[0] - 6 - reach, from[1] + 5 + reach * slope + 3 * Math.sin(beat)], reach / 9);
 	}
 
-	// Done: it licks the title, is stuck, pulls, and takes the whole sheet of ice along.
+	const tiny = () => Math.sqrt(33000 / (innerWidth * innerHeight)) * (scene.pixel > 1 ? 1 : 0.7);
+	// Done: it licks the title, is stuck, pulls, and takes the whole sheet of ice along. That melts on its tongue.
 	function takeAway() {
 		const { pixel, feet, home, pin, width } = scene, n = frame;
 		const title = [pin[0] * innerWidth / pixel, pin[1] * innerHeight / pixel];
-		const scale = Math.sqrt(33000 / (innerWidth * innerHeight)) * (pixel > 1 ? 1 : 0.7);
+		const scale = tiny();
 		scene.sheet ||= castSheet(1 / CELL);
 		scene.small ||= castSheet(scale / pixel);
 		// The sheet hangs by the title, so its middle comes to be under the tongue.
 		const { width: wide, height: high } = scene.small;
 		const hang = Math.PI / 2 - Math.atan2(high * (0.5 - pin[1]), wide * (0.5 - pin[0]));
-		const room = wide * (1 - pin[0]) * Math.cos(hang) + high * pin[1] * Math.sin(hang) + 6;
-		// Three tugs, each to a new place and a little back, and then it hops out of the window.
+		const size = here() ? mix(1, LOLLY / high, Math.max(0, Math.min(1, Math.floor((n - 30) / 2) / 12))) : 1;
+		const room = (wide * (1 - pin[0]) * Math.cos(hang) + high * pin[1] * Math.sin(hang)) * size + 6;
+		// Three tugs, each to a new place and a little back, and then it hops home. A tongue alone just goes.
 		const tug = Math.floor((n - 8) / 4), strain = (n - 8) % 4, hop = Math.max(0, n - 33), edge = Math.max(home, width - 62);
-		const x = n < 8 ? home : n < 20 ? mix(home, edge, Math.min(1, (tug + [0.3, 1.1, 1.2, 1][strain]) / 3)) : edge + hop * (room + wide + 20) / 11;
+		const x = n < 8 ? home : n < 20 ? mix(home, edge, Math.min(1, (tug + [0.3, 1.1, 1.2, 1][strain]) / 3)) : here() ? mix(edge, home, Math.min(1, hop / 9)) : edge + hop * (room + wide + 20) / 11;
+		if (n > 54) return resting(n === 60 || n === 61 ? 'wide' : 'happy');
 		const lean = n < 8 || n > 23 ? 0 : n < 20 ? [0.06, 0.3, 0.36, 0.2][strain] : 0.42 - (n - 20) * 0.1;
 		const eyes = n < 4 || n === 7 || (n > 19 && n < 25) ? 'wide' : n < 7 || n > 24 ? 'happy' : strain === 3 ? 'wide' : 'tight';
-		const floor = feet - hop % 2 * 4, from = [Math.round(x + 18 + 36 * lean), floor - 37];
+		const floor = feet - (hop < 9 && hop % 2 * 4) + Math.max(0, Math.min(SEAT, n - 44)), from = [Math.round(x + 18 + 36 * lean), floor - 37];
 		const out = Math.min(1, (n + 1) / 4), way = Math.max(0, Math.min(1, (n - 20) / 7));
 		let tip = [mix(from[0], title[0], out), mix(from[1], title[1], out)];
 		if (n < 20) cracks(title, (n - 8) / 11);
@@ -356,51 +362,74 @@
 			tip = [mix(title[0], from[0] - room, way), mix(title[1], from[1] + 10, way) - 12 * Math.sin(Math.PI * way)];
 			const swing = way < 1 ? 1.35 * hang * way * way - 0.25 * Math.sin(way * 3) : hang * (1 + 0.35 * Math.cos((n - 27) * 0.9) * 0.86 ** (n - 27));
 			const now = mix(1, scale, way ** 0.6);
-			drawSheet(way < 0.5 ? scene.sheet : scene.small, tip, swing, way < 0.5 ? now * CELL / pixel : now / scale, pin);
+			drawSheet(way < 0.5 ? scene.sheet : scene.small, tip, swing, way < 0.5 ? now * CELL / pixel : now / scale * size, pin);
 			if (n < 30) chips(width / 2, 0, n - 19, width, 90);
 		}
 		lickitung(x, floor, ['body', 'open', eyes], lean);
-		tongue(from, tip, n < 8 ? 12 : n < 20 ? [6, 0, 0, 3][strain] + (n % 2 ? 2 : -2) : way < 1 ? 4 : 6);
+		tongue(from, tip, n < 8 ? 12 : n < 20 ? [6, 0, 0, 3][strain] + (n % 2 ? 2 : -2) : way < 1 ? 4 : 6 * size);
 		if (n === 3 || n === 4) chips(...title, n - 2, 0, 0);
+		if (here() && n > 32 && n % 3) drop(tip[0] + n * 7 % 9 - 4, Math.min(feet - 4, tip[1] + 30 * size + n % 3 * 12));
+		puddle(n - 36);
+	}
+	// It sits in what is left of the ice, with one piece to lick.
+	function resting(eyes) {
+		const { home, feet, pixel } = scene;
+		scene.small ||= castSheet(tiny() / pixel);
+		lickitung(home, feet + SEAT, [eyes]);
+		if (here()) drawSheet(scene.small, [home + 8, feet - 9], 0.2, LOLLY / scene.small.height, [0.5, 0.5]);
+		puddle(99);
 	}
 
-	// Failed: a thaw. One drip lands on the tongue that was out already.
+	function drop(right, down) {
+		dab(scene.stage, 'water', right + 1, down, 1, 4);
+		dab(scene.stage, 'water', right, down + 1, 3, 2);
+	}
+	// Failed: a thaw. One drip lands on the tongue that was out already, and it stays there, sadly.
 	function thaw() {
-		const { stage, home, feet, wet, width } = scene, n = frame, walk = Math.max(0, n - 28), x = mix(home, width + 6, walk / 18);
-		const drop = (right, down) => {
-			dab(stage, 'water', right + 1, down, 1, 4);
-			dab(stage, 'water', right, down + 1, 3, 2);
-		};
-		puddle(n / 18);
-		lickitung(x, feet + walk % 2, n < 16 ? [] : ['body', n > 22 ? 'frown' : n % 4 < 2 ? 'full' : 'shut', n > 22 ? 'sad' : 'happy'], 0, walk > 0);
+		const { home, feet, wet } = scene, n = frame;
+		lickitung(home, feet + Math.max(0, Math.min(SEAT, n - 28)), n < 16 ? [] : ['body', n > 22 ? 'frown' : n % 4 < 2 ? 'full' : 'shut', n > 22 && (n < 38 || n > 40) ? 'sad' : 'happy']);
+		puddle(n);
 		if (here() && n > 8 && n < 16) drop(wet - 21, mix(-6, feet - 26, (n - 8) / 7));
 		if (here() && n === 16) [[-6, -4], [4, -5], [-1, -8]].forEach(([right, up]) => drop(wet - 21 + right, feet - 24 + up));
-		if (here() && walk % 2 && x < wet + 40) [[4, -2], [12, -6], [44, -5], [52, -1]].forEach(([right, up]) => drop(x + right, feet - 5 + up));
 	}
-	function puddle(part) {
-		const { stage, wet, feet } = scene, half = Math.round(50 * Math.min(1, part));
-		for (let x = -half; x < half; x += 1) {
-			const deep = Math.round(2.6 * Math.sqrt(1 - (x / half) ** 2) + 0.4 * Math.sin(x / 4)), drip = x % 17 === 5 ? 2 + Math.abs(x) % 5 : 0;
-			dab(stage, 'water', wet + x, feet - deep, 1, deep + 1 + drip);
-			if (deep > 1 && x % 13 > 4) dab(stage, 'ice', wet + x, feet - deep);
+	// It lies on the edge of the panel, behind Lickitung and in front of it. Without Lickitung an ice cube melts in it.
+	function puddle(n) {
+		const { stage, wet, feet } = scene, wide = 38 * Math.min(1, n / 18), y = feet - 12 - 8 * Math.max(0, 18 - n);
+		if (n < 1) return;
+		if (!here()) [['water', 0, 15], ['ice', 1, 13], ['white', 2, 4]].forEach(([color, edge, size]) => dab(stage, color, wet - 8 + edge, y + edge, size, size));
+		const line = (color, x, row, long, alpha = 1) => {
+			Object.assign(stage, { globalAlpha: alpha, globalCompositeOperation: row < 1 ? 'destination-over' : 'source-over' });
+			dab(stage, color, wet + x, feet + row, long);
+		};
+		if (n > 17) [[-24, 1, 8], [13, 2, 11], [22, -1, 7]].forEach(([x, row, long]) => line('ice', x, row, long));
+		for (let row = -3; row < 4; row += 1) {
+			const half = Math.round(wide * Math.sqrt(1 - (row / 3.6) ** 2) + Math.sin(row * 2)), rim = Math.abs(row) === 3 ? half : 2;
+			[-half, half - rim].forEach((x) => line('water', x, row, rim));
+			line('water', rim - half, row, 2 * (half - rim), 0.5);
 		}
+		Object.assign(stage, { globalAlpha: 1, globalCompositeOperation: 'source-over' });
 	}
 
 	function draw() {
 		const { stage, ice, home, feet } = scene, over = frame > LAST[ending], thaws = ending === 'failed' ? frame : 0;
-		const cold = over || (ending === 'done' && frame > 19) ? 0 : level;
+		const cold = thaws > LAST.failed ? 0 : level;
+		// When the sheet of ice is off, there is still frost. It goes back the way it came.
+		const melted = ending === 'done' ? Math.max(0, Math.min(1, (frame - 19) / 38)) : 0, front = mix(cold, innerWidth > 535 ? 7 : 3, melted ** 1.25);
 		stage.clearRect(0, 0, stage.canvas.width, stage.canvas.height);
-		if (scene.drawn !== cold + thaws * 1000) {
-			scene.drawn = cold + thaws * 1000;
-			if (cold) drawIce(thaws);
+		if (scene.drawn !== front + thaws * 1000) {
+			scene.drawn = front + thaws * 1000;
+			if (cold) drawIce(thaws, front);
 			else ice.clearRect(0, 0, ice.canvas.width, ice.canvas.height);
-			scene.root.classList.toggle('solid', cold > 70);
+			ice.canvas.style.opacity = melted ? 1 - 0.55 * melted : '';
+			scene.root.classList.toggle('solid', cold > 70 && !melted);
 		}
+		if (over && scene.gone) return;  // The panel is scrolled away, and so is what sits on it.
 		if (over) {
-			if (ending === 'failed') puddle(0.7);
-			if (!still.matches) return;
-			lickitung(home, feet, ending === 'done' ? ['happy'] : ['body', 'frown', 'sad']);
-			if (ending === 'done') drawSheet(scene.small, [home + 8, feet - 14], 0.2, 0.18, [0.5, 0.5]);
+			if (ending === 'done') resting('happy');
+			else {
+				lickitung(home, feet + SEAT, ['body', 'frown', 'sad']);
+				puddle(99);
+			}
 		} else if (ending && frame) (ending === 'done' ? takeAway : thaw)();
 		else if (ending === 'failed') lickitung(home, feet, ['wide']);
 		else tempted();
@@ -421,7 +450,6 @@
 		if (!scene || timer) return;
 		if (still.matches) {
 			level = goal;
-			if (ending === 'done') scene.small ||= castSheet(0.2);
 			if (ending && modal.classList.contains('hidden')) frame = 99;
 		} else if (level < goal || phase === 'installing' || frame <= LAST[ending]) timer = setInterval(tick, PACE);
 		draw();
@@ -430,7 +458,10 @@
 	// Many changes at once are one new look at the page.
 	function again() {
 		cancelAnimationFrame(soon);
-		soon = requestAnimationFrame(place);
+		clearTimeout(later);
+		// Frost for another size takes a moment to grow. At rest it waits until the window has its new size.
+		if (frame > LAST[ending] && scene.ice.canvas.width !== Math.ceil(innerWidth / CELL)) later = setTimeout(place, 200);
+		else soon = requestAnimationFrame(place);
 	}
 	function build() {
 		const root = Object.assign(document.createElement('div'), { className: 'freeze', ariaHidden: 'true' });
@@ -445,12 +476,14 @@
 		sprite.src = '../../user_files/sprites/front_default/108.png';
 		document.querySelectorAll('.pair, #update-dialogue').forEach((part) => resized.observe(part));
 		watched.observe(modal, { attributeFilter: ['class'] });
+		changed.observe(document.body, { attributeFilter: ['class'] });  // Sprites can be hidden at any time.
 		changed.observe(document.querySelector('.update-content'), { attributeFilter: ['class'], childList: true, subtree: true });
 		place();
 	}
 	function clear() {
 		stop();
 		cancelAnimationFrame(soon);
+		clearTimeout(later);
 		watched.disconnect();
 		changed.disconnect();
 		resized.disconnect();
@@ -469,9 +502,11 @@
 		if (!scene) build();
 		if (phase === 'done' || phase === 'failed') {
 			if (before === phase) return;
+			if (before !== 'installing') return clear();
 			ending = phase;
-			frame = before === 'installing' ? 0 : 99;
+			frame = 0;
 			goal = phase === 'done' ? 100 : level;
+			place();
 		} else {
 			ending = '';
 			goal = phase === 'installing' ? percent || 0 : 0;

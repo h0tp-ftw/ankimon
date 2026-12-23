@@ -10,10 +10,14 @@
 .stage-act { z-index: 2; }
 .stage-wood canvas, .stage-act { display: block; image-rendering: pixelated; }
 .page-stage:not(.page-back) .stage-wood { display: none; }
+/* The gap for the light behind it takes its place from both margins, so that no line breaks differently. */
+.page-ajar { --page-width: min(calc(100% + var(--gap) - 2 * var(--gutter)), 940px); padding-right: var(--gap); }
+@media (max-width: 535px) { .page-ajar { --page-width: calc(100% - 2 * var(--gutter)); } }
 .page-swings { background: var(--bg-dark); box-shadow: inset 0 0 0 2px var(--line-hover); }
 .app-container:has(> .page-swings) {
 	background: linear-gradient(transparent calc(100% - 40px), black 0 calc(100% - 36px), var(--type-dark) 0),
 		repeating-linear-gradient(90deg, transparent 0 26px, black 0 30px, transparent 0 44px, black 0 52px), var(--type-fighting);
+	box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--bg-dark) calc(var(--dusk, 0) * 80%), transparent);
 }
 
 /* The page itself is what turns round: its text shows through the wood, and the dialogue box faces the player. */
@@ -48,6 +52,10 @@
 .stage-price { top: 14px; display: grid; padding: 10px 14px 6px; background: white; box-shadow: inset 0 6px var(--type-fighting), 4px 4px black; }
 .stage-price b { font-size: 1.5rem; }
 .stage-up { bottom: 40px; font-size: 1.7rem; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; opacity: 0.55; translate: -50%; rotate: 180deg; }
+/* Releases has a third tab in the place of the price, and Pre-release a list below. */
+.page-stage:has(#release-subtabs:not([hidden])) .stage-price { translate: -110px; }
+.page-stage:has(#release-subtabs:not([hidden])):has(#recent-changes:not(.hidden, [hidden])) .stage-up { display: none; }
+@media (max-width: 950px) { .page-stage:has(#release-subtabs:not([hidden])) .stage-price { display: none; } }
 /* It hangs where the arrow is, also when the panels are above each other. */
 .pair-arrow:has(+ .stage-sign) { visibility: hidden; }
 .stage-sign {

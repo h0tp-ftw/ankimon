@@ -164,7 +164,7 @@
 			const bent = [middle + side * (mine ? 18 : 18 - 13 * Math.max(0, -Math.sin(lean))), mix(-8, -17, hug)];
 			const elbow = line(bent, [mix(shoulder[0], middle, 0.5), -3])(limp);
 			const wrist = line(line([middle + side * 13, grip[1]], grip)(near), [middle + side * (stacked ? 12 : 7.5), stacked ? -10 : -6])(limp);
-			const [x, y] = stacked ? [-HALF, mine ? shoulder[1] - 1 : -HIGH] : [mine ? left - 1 : -HALF, -HIGH];
+			const [x, y] = stacked ? [-HALF, mine && !place.low ? shoulder[1] - 1 : -HIGH] : [mine ? left - 1 : -HALF, -HIGH];
 			const clip = [x, y, stacked || mine ? 2 * HALF : HALF + right + 1, stacked && !mine ? HIGH + 1 : 2 * HIGH];
 			const [from, to] = [elbow, wrist].map((point) => line(shoulder, point)(pose.grow));
 			arm(side, shoulder, from, to, clip);
@@ -271,14 +271,17 @@
 			return text.getBoundingClientRect().right - mine.getBoundingClientRect().left;
 		});
 		// The panels make room: they step aside, and what is empty in the player's one folds away.
-		const free = stacked ? mine.offsetHeight - mine.querySelector('.source-details').offsetTop - 4 : Math.min(56, mine.offsetWidth - Math.max(...ends) - 16);
+		// In Releases that is only two lines high. It stays whole there, and they wrestle in front of it.
+		const details = mine.querySelector('.source-details');
+		const low = stacked && !details.offsetHeight;
+		const free = low ? 0 : stacked ? mine.offsetHeight - details.offsetTop - 4 : Math.min(56, mine.offsetWidth - Math.max(...ends) - 16);
 		place = {
-			stacked, left: mine.offsetWidth - middle, right: offer.offsetLeft - middle, high: offer.offsetTop - mine.offsetHeight, tuck: Math.max(0, free),
+			stacked, low, left: mine.offsetWidth - middle, right: offer.offsetLeft - middle, high: offer.offsetTop - mine.offsetHeight, tuck: Math.max(0, free),
 			// How far a degree of sulking moves the edge where the arm starts
 			skew: stacked ? (middle - 34 * PX - mine.offsetWidth / 2) * Math.PI / 180 / PX : 1.6,
 			out: stacked ? 0 : Math.min(24, home.left - pair.closest('.content-scroll').getBoundingClientRect().left - 8),
 		};
-		place.lift = Math.min(71, (stacked ? place.high + place.tuck : top) / PX - 2);
+		place.lift = Math.min(71, (stacked ? place.high + (low ? mine.offsetHeight : place.tuck) : top) / PX - 2);
 		scene.forEach((canvas) => Object.assign(canvas.style, {
 			left: `${Math.round(home.left + middle - HALF * PX) - home.left}px`, top: `${Math.round(home.top + top - HIGH * PX) - home.top}px`,
 		}));

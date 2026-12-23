@@ -25,3 +25,4 @@
 .sawn .pale { fill: white; opacity: 0.62; }
 .sawn .light { fill: white; opacity: 0.3; }
 .sawn .dim { fill: black; opacity: 0.32; }
+.sawn-low #installed-from { justify-content: start; text-align: left; }  /* It makes room for the ears. */

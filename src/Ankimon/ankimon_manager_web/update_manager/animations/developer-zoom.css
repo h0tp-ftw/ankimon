@@ -3,3 +3,11 @@
 :root[data-theme="light"] .zoom { --leaf: var(--type-grass); }
 .zoom > * { position: absolute; top: 0; left: 0; }
 .zoom > canvas { image-rendering: pixelated; }
+
+/* In the end the bowl is a part of the page: it stands between the panels, or in the dialogue box. */
+.zoom-bowl { position: absolute; bottom: -17px; left: 50%; translate: -50%; pointer-events: none; image-rendering: pixelated; }
+.zoom-bowl:not([data-on]) { visibility: hidden; }
+#update-dialogue > .zoom-bowl { right: 4px; bottom: 0; left: auto; translate: none; }
+#update-dialogue > .zoom-bowl[data-on="failed"] { right: auto; left: 4px; }  /* The button is on the right. */
+#update-dialogue:has(> .zoom-bowl) { position: relative; }
+@media (max-width: 950px) { .pair > .zoom-bowl { bottom: -13px; } }
