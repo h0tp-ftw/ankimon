@@ -692,14 +692,51 @@ def main():
             click(f'[data-release-view="{view}"]')
             QTest.qWait(80)
             before[view] = js(whole)
-        # Left before its files are there, an animation keeps its styles to itself (#1285).
-        receive(animations={"developer": "developer-shove"})
+
+        # An animation has its styles while it is on the page, and only then (#1285).
+        def styles_on():
+            return js("""[...document.querySelectorAll('link[href^="animations/"]')]
+                .filter((link) => link.sheet && !link.sheet.disabled)
+                .map((link) => link.getAttribute('href').slice(11, -4))""")
+
+        def link_of(name):
+            return f"document.querySelector('link[href=\"animations/{name}.css\"]')"
+
+        def new_to_the_page(section):
+            """An animation of the section whose files are not loaded yet."""
+            return next(
+                name
+                for name in web._ANIMATIONS
+                if name.startswith(section) and not js(f"Boolean({link_of(name)})")
+            )
+
+        # The section is left before the files are there.
+        name = new_to_the_page("developer")
+        receive(animations={"developer": name})
         js("""['developer', 'releases'].forEach((tab) => {
             document.querySelector(`[data-tab="${tab}"]`).click();
         })""")
-        wait("Boolean(window.updateAnimations['developer-shove'])")
+        wait(f"Boolean(window.updateAnimations['{name}'] && {link_of(name)}.sheet)")
         QTest.qWait(40)
-        assert js("getComputedStyle(document.documentElement).overflowY") != "hidden"
+        assert styles_on() == [], name
+
+        # The stylesheet comes after the script.
+        name = new_to_the_page("sprites")
+        receive(animations={"sprites": name})
+        js("""(() => {
+            const { head } = document;
+            head.append = (link, script) => {
+                delete head.append;
+                script.addEventListener('load', () => setTimeout(() => head.append(link), 20));
+                head.append(script);
+            };
+            document.querySelector('[data-tab="sprites"]').click();
+        })()""")
+        wait(f"Boolean({link_of(name)}?.sheet)")
+        QTest.qWait(40)
+        assert styles_on() == [name]
+        click('[data-tab="releases"]')
+        assert styles_on() == []
 
         for name, sections in web._ANIMATIONS.items():
             for section in sections:
@@ -744,6 +781,7 @@ def main():
                 QTest.qWait(40)
                 assert js(whole) == before[rest], (name, section, "left something")
                 assert js("window.problems") == [], (name, js("window.problems"))
+                assert styles_on() == [], (name, section, "left its styles on")
 
         # However fast the sections change, an animation is never without its styles (#1285).
         receive(animations={"sprites": "sprites-album"})
