@@ -875,6 +875,7 @@
                 else {
                     const custom = node('div', 'px-key', other);
                     custom.classList.toggle('used', !!keyOf(action));
+                    custom.classList.toggle('wide', keyOf(action).length > 3);
                     // Players see that it's not on a key. Screen readers need the words.
                     node('b', keyOf(action) ? '' : 'sr-only', custom).textContent = keyOf(action) || 'No key';
                     custom.append(token);

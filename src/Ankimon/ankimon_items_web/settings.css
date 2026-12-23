@@ -153,15 +153,21 @@
 
 .key-other { align-items: start; }  /* On the columns of the keys above */
 .key-other:not(:empty) { margin-top: 5px; }
-.key-other div { grid-column: span 2; }
-/* An action without a key: a low key with its icon and name in the middle. */
-.key-other div:not(.used) { height: 48px; }
-.key-other div:not(.used) .key-token { inset: 2px 2px 7px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 9px; }
-.ankimon-sprites-hidden .key-other div:not(.used) img { display: none; }
+.key-other .wide { grid-column: span 2; }  /* A long name, such as Shift+K */
+/* An action without a key: as wide as a key, but low and flat. */
+.key-other div:not(.used) { --lip: var(--face); height: 60px; }
+.key-other div:not(.used) .key-token { inset: 4px 2px 2px; }  /* The same space over the icon as under the name */
+.ankimon-sprites-hidden .key-other img { display: none; }
 @media (max-width: 950px) {
     .keycap, .key-other div { padding: 7px 8px; }
     .key-row .px-key, .key-token.ghost { --step: 3px; }
-    .key-other div { grid-column: span 3; }
+    .key-other .wide { grid-column: span 3; }
+    .key-token { font-size: 0.7rem; }  /* "Defeat" fits between the lines. */
+}
+/* Here a key is narrower than a name, so the name goes beside the icon. */
+@media (min-width: 761px) and (max-width: 950px) {
+    .key-other div:not(.used) { grid-column: span 2; height: 44px; }
+    .key-other div:not(.used) .key-token { inset: 2px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; }
 }
 @media (max-width: 760px) {
     .keyboard, .key-other { gap: 3px; }
@@ -170,7 +176,7 @@
 }
 @media (max-width: 535px) {
     .keyboard, .key-other { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-    .key-other div { grid-column: span 2; }
+    .key-other .wide { grid-column: span 2; }
 }
 @media (prefers-reduced-motion: reduce) { .keyboard .keycap.refused { animation: none; } }
 
