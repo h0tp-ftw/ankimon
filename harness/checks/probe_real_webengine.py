@@ -399,13 +399,13 @@ def _check_settings_key_row(page, settings):
     assert result["unusable"][1] == "6" and "can't use" in result["unusable"][3], result
     assert result["custom"][1] == "Shift+K" and result["free"][1] == "0", result
     assert result["own"] == ["No key", "No key"], result
-    assert result["bound"] == ["Catch is now on 7.", "No key", "7"], result
+    assert result["bound"] == ["Manual Catch is on 7.", "No key", "7"], result
     # Defeat had no key to give back, so Items waits for a new one.
-    assert result["noKeyToSwap"] == ["Defeat is now on 0.", "0", "7", "No key"], result
-    assert result["removed"] == ["Defeat has no key now.", "No key", "7"], result
+    assert result["noKeyToSwap"] == ["Manual Defeat is on 0.", "0", "7", "No key"], result
+    assert result["removed"] == ["Manual Defeat has no key now.", "No key", "7"], result
     assert result["refused"] == [
         "4 grades cards Easy, so it can't be used.",
-        "Defeat still has no key.",
+        "Manual Defeat still has no key.",
     ], result
     assert result["deleted"] == "No key" and result["restored"] == "5", result
     assert result["items"] == "0", result

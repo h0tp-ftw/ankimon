@@ -95,7 +95,7 @@
 
 /* Number row for the battle actions */
 .key-row { width: 100%; }
-.keyboard { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
+.keyboard, .key-other { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 5px; }
 .keycap, .key-other div {
     position: relative;
     height: 92px;
@@ -151,26 +151,32 @@
     40%, 80% { transform: translateX(4px); }
 }
 
-.key-other { display: flex; flex-wrap: wrap; gap: 8px; }
-.key-other:not(:empty) { margin-top: 8px; }
-.key-other div { min-width: 96px; }
-/* An action without a key: icon and name in one line, then "No key". */
+.key-other { align-items: start; }  /* On the columns of the keys above */
+.key-other:not(:empty) { margin-top: 5px; }
+.key-other div { grid-column: span 2; }
+/* An action without a key: its icon, then "No key" under its name. The button covers
+   the whole box and shares its padding, so the two lines start at the same place. */
 .key-other div:not(.used) {
-    display: flex;
-    flex-direction: row-reverse;
+    display: grid;
+    grid-template-rows: repeat(2, 1fr);
     align-items: center;
-    gap: 10px;
-    height: 46px;
-    padding: 2px 12px 7px 9px;
+    height: 48px;
+    padding: 6px 10px 11px 46px;
 }
-.key-other div:not(.used) b { font-size: 0.78rem; font-weight: 400; color: var(--text-hint, #93a2b6); }
-.key-other div:not(.used) .key-token { position: static; display: flex; align-items: center; gap: 7px; height: 100%; }
+.key-other div:not(.used) b { grid-row: 2; font-size: 0.78rem; font-weight: 400; line-height: 1.2; color: var(--text-hint, #93a2b6); }
+.key-other div:not(.used) .key-token { inset: 0; grid-template-rows: inherit; align-content: stretch; align-items: center; justify-items: start; gap: 0; padding: inherit; }
+.key-other div:not(.used) .key-token img { position: absolute; top: 8px; left: 10px; }
+.ankimon-sprites-hidden .key-other div:not(.used) { padding-left: 10px; }
+@media (max-width: 950px) { .key-other div { grid-column: span 3; } }
 @media (max-width: 760px) {
-    .keyboard { gap: 3px; }
+    .keyboard, .key-other { gap: 3px; }
     .keycap { height: 76px; padding: 4px; }
-    .keycap small, .key-token { font-size: 0.65rem; }
+    .keycap small, .key-token, .key-other div:not(.used) b { font-size: 0.65rem; }
 }
-@media (max-width: 535px) { .keyboard { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (max-width: 535px) {
+    .keyboard, .key-other { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .key-other div { grid-column: span 2; }
+}
 @media (prefers-reduced-motion: reduce) { .keyboard .keycap.refused { animation: none; } }
 
 /* HUD picture */

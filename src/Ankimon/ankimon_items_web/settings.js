@@ -96,8 +96,8 @@
         '__keys__': 'Battle keys',
         'controls.defeat_key': 'Flee or defeat',
         'controls.catch_key': 'Items or catch',
-        'controls.defeat_only_key': 'Defeat',
-        'controls.catch_only_key': 'Catch',
+        'controls.defeat_only_key': 'Manual Defeat',
+        'controls.catch_only_key': 'Manual Catch',
         'controls.team_cycle_key': 'Next teammate',
         'controls.key_for_opening_closing_ankimon': 'Open or close Ankimon',
         'gui.team_deck_view': 'Team on deck overview',
@@ -798,6 +798,18 @@
             if (!held && !armed) explainPart(null);
         }
 
+        // An action that moves takes the mouse's "leave" to its new key, although the
+        // mouse was never there. That must not wipe the message about the move.
+        function letGoOnLeave(key) {
+            let entered = false;
+            key.addEventListener('pointerenter', () => { entered = true; });
+            key.addEventListener('pointerleave', () => {
+                if (entered && key === held && !armed) held = null;
+                entered = false;
+                rest();
+            });
+        }
+
         for (const name of KEY_ROW) {
             const cap = node('div', 'keycap px-key', board);
             cap.dataset.cap = name;
@@ -815,10 +827,7 @@
                     else tell(`${name} ${use}.`, name in TAKEN_KEYS ? 'Not available for battle actions.' : 'An action here replaces it.');
                 });
             });
-            cap.addEventListener('pointerleave', () => {
-                if (cap === held && !armed) held = null;
-                rest();
-            });
+            letGoOnLeave(cap);
             caps[name] = cap;
         }
 
@@ -868,10 +877,7 @@
                     custom.classList.toggle('used', !!keyOf(action));
                     node('b', '', custom).textContent = keyOf(action) || 'No key';
                     custom.append(token);
-                    custom.addEventListener('pointerleave', () => {
-                        if (custom === held && !armed) held = null;
-                        rest();
-                    });
+                    letGoOnLeave(custom);
                 }
             }
             for (const cap of Object.values(caps)) cap.classList.toggle('used', !!cap.querySelector('.key-token'));
@@ -896,7 +902,7 @@
             paint();
             updateDirtyUI();
             held = cap || other;
-            tell(`${menuLabel(action)} is now on ${name}.`,
+            tell(`${menuLabel(action)} is on ${name}.`,
                 swapped ? `${menuLabel(swapped)} ${from ? `moved to ${from}` : 'has no key now'}.`
                     : cap && !AUDIO_KEYS[name] ? 'Save to keep it.' : 'It replaces the Anki shortcut on that key, if any.',
                 action);
@@ -928,7 +934,9 @@
 
         function startDrag(event, action, token) {
             if (event.button) return;
-            const {left, top, width} = token.getBoundingClientRect();
+            const {top} = token.getBoundingClientRect();
+            const width = Math.min(token.offsetWidth, board.firstChild.offsetWidth);  // At most one key
+            const left = event.clientX - width / 2;
             let ghost = null;
             let over = null;
             const move = e => {
