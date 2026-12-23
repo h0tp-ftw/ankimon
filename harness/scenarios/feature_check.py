@@ -829,6 +829,7 @@ def _check_item_box_and_other_addons(d, app, open_picker):
 
 def check_reviewer_item_pages(d, app, db, pc, pool):
     """Typing filters by name. A number moves the cursor, and Return uses that item."""
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from PyQt6.QtCore import QEvent, QPointF, Qt
@@ -1043,10 +1044,60 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         assert labels == [dialog.about.text(), dialog.page_label.text()], labels
         assert dialog.search.y() < 2 * dialog.SHADOW
         assert not any(b.text() == "Cancel" for b in dialog.findChildren(QPushButton))
+        # What it holds is the first row of the second page.
+        plus = Qt.Key.Key_Plus
+        press(dialog, plus)
+        row = dialog.items.topLevelItem(0)
+        assert dialog.page == 1 and row is dialog.items.currentItem()
+        assert (row.text(1), row.text(3)) == ("Flame Plate", "Equipped")
+        assert dialog.use.text() == "Unequip" and dialog.use.isEnabled()
+        assert row.text(2) == "×1"  # There is one more in the bag.
+        # Its name finds it too, and says what it does.
         search(dialog, "flame plate")
-        assert not dialog.use.isEnabled()
-        press(dialog, Qt.Key.Key_Escape)
+        row = dialog.items.topLevelItem(0)
+        assert len(dialog.matches) == 1 and row.text(3) == "Equipped"
+        assert "Fire-type" in dialog.about.text(), dialog.about.text()
+        # The same number twice takes it off. Nothing is lost and no turn is spent.
+        press(dialog, Qt.Key.Key_1)
+        assert dialog.note.text == "Press again to unequip" and main.held_item
+        from Ankimon.battle_loop import _state
+
+        engine = SimpleNamespace(
+            _ankimon_main_individual_id=main.individual_id,
+            user=SimpleNamespace(active=SimpleNamespace(item="flameplate")),
+        )
+        with patch.object(_state, "new_state", engine):
+            press(dialog, Qt.Key.Key_1)
+        assert engine.user.active.item is None
         assert not dialog.isVisible() and s.tracker.cards_battle_round == round_cards
+        assert main.held_item is None and not db.get_main_pokemon()["held_item"]
+        assert db.get_item("flame-plate")["quantity"] == 2
+        dialog = open_picker()
+        assert dialog.note.text == ""
+        assert not any(c.action == "equipped" for c in dialog.choices)
+        # The last copy went out of the bag when it was equipped. It comes back whole.
+        db.save_item(None, "metal-coat", 1, category_id=19, cost=2000)
+        dialog.reject()
+        for equipped in ("metal-coat", None):
+            dialog = open_picker()
+            search(dialog, "metal coat")
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+            assert main.held_item == equipped == db.get_main_pokemon()["held_item"]
+            assert bool(db.get_item("metal-coat")) == (equipped is None)
+        assert db.get_item("metal-coat")["category_id"] is not None
+        # A Pokémon that changed in the meantime keeps its item.
+        db.save_item(None, "metal-coat", 2, category_id=19, cost=2000)
+        dialog = open_picker()
+        search(dialog, "metal coat")
+        press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+        dialog = open_picker()
+        search(dialog, "metal coat")
+        stored = db.get_main_pokemon()
+        db.save_main_pokemon({**stored, "held_item": "leftovers"})
+        press(dialog, Qt.Key.Key_1, Qt.Key.Key_1)
+        assert db.get_main_pokemon()["held_item"] == "leftovers"
+        assert db.get_item("metal-coat")["quantity"] == 1
+        db.save_main_pokemon(stored)
     return (
         "reviewer_item_pages",
         True,
@@ -1094,7 +1145,13 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         before = deepcopy((main.to_dict(), enemy.to_dict()))
         choices = _battle_items(bag, main, enemy)
         assert before == (main.to_dict(), enemy.to_dict())
-        assert sorted(c.key for c in choices) == sorted(stacks)
+        held = (main.held_item or "").lower()
+        equipped = [c for c in choices if c.action == "equipped"]
+        assert [c.key.lower() for c in equipped] == ([held] if held else [])
+        if held:
+            assert choices.index(equipped[0]) == 10 and equipped[0].quantity == 2
+            choices.remove(equipped[0])
+        assert sorted(c.key for c in choices) == sorted(k for k in stacks if k != held)
         assert [c.usable for c in choices] == sorted(
             (c.usable for c in choices), reverse=True
         )
@@ -1132,6 +1189,14 @@ def check_reviewer_item_priority(d, app, db, pc, pool):
         held = order(0)
         assert "choice-specs" not in held
         assert held[:2] == ["leftovers", "smoke-ball"]  # Avoid suggesting a downgrade.
+        # Holding one Smoke Ball or Berry Juice doesn't use up the others.
+        for key, action in (("smoke-ball", "escape"), ("berry-juice", "heal")):
+            main.held_item = key
+            main.current_hp = main.hp = 1
+            rows = [c for c in _battle_items(bag, main, enemy) if c.key == key]
+            assert [c.action for c in rows] == [action, "equipped"], rows
+            assert rows[0].usable and rows[0].quantity == stacks[key]
+            assert rows[1].quantity == 0
         main.held_item = None
         enemy.ability = "Shadow Tag"
         assert order(89)[0] == "smoke-ball"

@@ -400,7 +400,9 @@ the cursor, but only a click, a key or **Use** chooses.
   bar where the button is, and is invisible until then, but has the keys at once.
 - It has only the search field, the items and a footer. What the HUD already shows, such
   as the name and HP, isn't repeated. The held item is a small note in the footer, in
-  `--value`, the color for what is set.
+  `--hp`, the green of what is good for a Pokémon. Blue would look like a button.
+- The held item is also a row, always the first on the second page, or found by its name.
+  The same digit or click twice takes it off.
 - It isn't modal, because the system swallows clicks beside a modal window. A widget
   over all of Anki takes those clicks and closes the picker. The picker has to keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of

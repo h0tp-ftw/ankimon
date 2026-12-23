@@ -26,7 +26,7 @@ Open **Items** and start typing a name, or press a number to pick that row. The 
 
 For example, type `plate` to see the [matching rows](screenshots/reviewer-battle-actions/item-search.png), press `2` for the second one and `2` again to equip it. Equipping it returns the previous held item to your bag.
 
-The text under the list explains the row you are on. The small blue note beside the button says [what your Pokémon is holding](screenshots/reviewer-battle-actions/held-items.png). [Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Berries and gems show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
+The text under the list explains the row you are on. The small green note beside the button says [what your Pokémon is holding](screenshots/reviewer-battle-actions/held-items.png). To see what that item does or to take it off, search for it or press `+`: it is the first item on the second page. [Dimmed rows](screenshots/reviewer-battle-actions/bag-items.png) cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. Passive items work automatically. Berries and gems show [**Unavailable**](screenshots/reviewer-battle-actions/unavailable-items.png) until Ankimon supports their effects. You can still return one to the Bag if a Pokémon already holds it.
 
 ## Why the first page changes
 

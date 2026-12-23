@@ -18,7 +18,8 @@ class BattleItemChoice(NamedTuple):
 
     @property
     def usable(self):
-        return self.action in ("escape", "equip") or self.heal > 0
+        # An equipped item can be taken off.
+        return self.action in ("escape", "equip", "equipped") or self.heal > 0
 
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break

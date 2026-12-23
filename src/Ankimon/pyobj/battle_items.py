@@ -38,6 +38,7 @@ from PyQt6.QtWidgets import (
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
 from ..functions.hp_recovery import heal_item_amount, heal_item_summary
+from ..functions.item_usage import is_unavailable_in_picker
 from ..functions.pokedex_functions import (
     _load_moves_cache,
     load_items_cost_index,
@@ -80,13 +81,16 @@ _CHORD = (
     | Qt.KeyboardModifier.AltModifier
     | Qt.KeyboardModifier.MetaModifier
 )
+# What the button does with an item. It uses all others.
+_VERBS = {"heal": "use", "equip": "equip", "equipped": "unequip"}
 EFFECT = 190  # The most room that a row has for what the item does
 
 
 def _battle_items(bag, main, enemy, battle=None):
     """Take one battle snapshot so page keys stay stable until the picker closes."""
     missing = max(0, main.max_hp - main.current_hp) if main.current_hp > 0 else 0
-    held = (main.held_item or "").lower()
+    held = main.held_item or ""
+    equipped = [BattleItemChoice(held, item_name(held), 0, "equipped")] if held else []
     choices = []
     for entry in bag.read_items_file():
         key = entry["item"]
@@ -99,15 +103,28 @@ def _battle_items(bag, main, enemy, battle=None):
             )
             continue
         action = bag.battle_item_action(key, entry.get("category_id"))
-        if action == "equip" and key.lower() == held:
-            action = "equipped"
+        if key.lower() == held.lower() and action not in ("heal", "escape"):
+            # More of what it holds, which has no other use here. One row is enough.
+            more = equipped[0].quantity + quantity
+            equipped = [equipped[0]._replace(quantity=more)]
+            continue
         amount = heal_item_amount(key.lower(), main.max_hp) if action == "heal" else 0
         heal = min(missing, amount)
         choices.append(
             BattleItemChoice(key, item_name(key), quantity, action, heal, amount - heal)
         )
 
-    return rank_battle_items(choices, main, enemy, len(_PAGE_KEYS), battle)
+    size = _page_size(choices)
+    choices = rank_battle_items(choices, main, enemy, len(_PAGE_KEYS), battle)
+    # What it holds isn't what the player opens the menu for, but has a fixed place:
+    # the top of the second page.
+    return choices[:size] + equipped + choices[size:]
+
+
+def _page_size(choices):
+    """How many rows a page has: ten, or what there is besides the equipped item."""
+    others = sum(choice.action != "equipped" for choice in choices)
+    return min(len(_PAGE_KEYS), max(1, others))
 
 
 @lru_cache(maxsize=1)
@@ -127,7 +144,9 @@ def _tm_move(key):
 
 def _describe(choice):
     key = choice.key
-    if choice.action == "unavailable":
+    if choice.action == "unavailable" or (
+        choice.action == "equipped" and is_unavailable_in_picker(key.lower())
+    ):
         return services.translator.translate("item_effect_unavailable")
     if choice.action == "tm":
         return move_description(key, _tm_move(key).get("shortDesc", ""))
@@ -214,7 +233,8 @@ class _ItemList(QTreeWidget):
             rest.setLeft(rest.x() + size + self.GAP)
         effect = QRect(rest)
         effect.setLeft(rest.right() + 1 - min(EFFECT, _text_width(row.text(3))))
-        draw_text(painter, effect, row.text(3), ink, right=True)
+        equipped = row.data(0, Qt.ItemDataRole.UserRole).action == "equipped"
+        draw_text(painter, effect, row.text(3), "hp" if equipped else ink, right=True)
         quantity = _text_width(row.text(2))
         rest.setRight(effect.x() - self.GAP - quantity - 6)
         name = row.text(1)
@@ -227,7 +247,7 @@ class _ItemList(QTreeWidget):
 
 
 class _FooterNote(QWidget):
-    """What the Pokémon is holding, small and blue beside the main button. Once an item
+    """What the Pokémon is holding, small and green beside the main button. Once an item
     is picked, "① Press again to equip" is there instead."""
 
     MARK, GAP = 18, 6
@@ -276,8 +296,8 @@ class _FooterNote(QWidget):
             painter.setFont(pixel_font(12, bold=True))
             painter.drawText(mark, Qt.AlignmentFlag.AlignCenter, self.key)
         rest.setLeft(rest.x() + room)
-        # What it holds is the only text in blue, so that it isn't taken for a caption.
-        color = "text-muted" if self.again else "value"
+        # Green like "Equipped" in the list, and not blue, which looks like a button.
+        color = "text-muted" if self.again else "hp"
         draw_text(painter, rest, self.text, color, size=12)
 
 
@@ -408,11 +428,13 @@ class BattleItemsDialog(PixelDialog):
             footer.addWidget(part)
         footer.addWidget(self.note)
         footer.addSpacing(4)
-        self.use = RoundButton(self.tr_text("battle_item_equip"))
-        equip_width = self.use.sizeHint().width()
-        self.use.setText(self.tr_text("battle_item_use"))
+        self.use = RoundButton("")
+        widths = []
+        for verb in _VERBS.values():
+            self.use.setText(self.tr_text(f"battle_item_{verb}"))
+            widths.append(self.use.sizeHint().width())
         # Keep the note in its place when the button's word changes.
-        self.use.setFixedWidth(max(equip_width, self.use.sizeHint().width()))
+        self.use.setFixedWidth(max(widths))
         footer.addWidget(self.use)
         bottom.addLayout(footer)
         # Set the default after parenting the buttons. Otherwise Return can turn the
@@ -436,7 +458,7 @@ class BattleItemsDialog(PixelDialog):
 
     def _fit(self, available):
         """Show all the rows. On a low screen the list is shorter and scrolls."""
-        rows = min(len(_PAGE_KEYS), len(self.choices))
+        rows = _page_size(self.choices)
         self.items.setFixedHeight(rows * self.items.ROW)
         spare = min(0, available - self.sizeHint().height())
         # Whole rows only, and at least three.
@@ -589,8 +611,8 @@ class BattleItemsDialog(PixelDialog):
         choice = row.data(0, Qt.ItemDataRole.UserRole)
         if choice and choice.usable:
             self.picked = row
-            equip = "equip" if choice.action == "equip" else "use"
-            self.note.ask_again(row.text(0), self.tr_text(f"battle_item_again_{equip}"))
+            verb = _VERBS.get(choice.action, "use")
+            self.note.ask_again(row.text(0), self.tr_text(f"battle_item_again_{verb}"))
 
     def _forget_pick(self):
         self.picked = None
@@ -630,7 +652,7 @@ class BattleItemsDialog(PixelDialog):
 
     def _turn_page(self, step):
         page = self.page + step
-        if 0 <= page * len(_PAGE_KEYS) < len(self.matches):
+        if 0 <= page * _page_size(self.choices) < len(self.matches):
             self.page = page
             self._show_page()
         self.search.setFocus()
@@ -663,7 +685,7 @@ class BattleItemsDialog(PixelDialog):
 
     def _show_page(self):
         self.items.clear()
-        size = len(_PAGE_KEYS)
+        size = _page_size(self.choices)
         start = self.page * size
         pages = (len(self.matches) + size - 1) // size
         self.previous.setEnabled(self.page > 0)
@@ -672,7 +694,12 @@ class BattleItemsDialog(PixelDialog):
         rows = []
         for digit, choice in zip(_PAGE_KEYS, self.matches[start : start + size]):
             row = QTreeWidgetItem(
-                [digit, choice.label, f"×{choice.quantity}", self._effect(choice)]
+                [
+                    digit,
+                    choice.label,
+                    f"×{choice.quantity}" if choice.quantity else "",
+                    self._effect(choice),
+                ]
             )
             row.setData(0, Qt.ItemDataRole.UserRole, choice)
             if self.items.sprites:
@@ -698,10 +725,8 @@ class BattleItemsDialog(PixelDialog):
         if not usable and self.use.hasFocus():
             self.search.setFocus()
         self.use.setEnabled(usable)
-        equip = choice and choice.action == "equip"
-        self.use.setText(
-            self.tr_text("battle_item_equip" if equip else "battle_item_use")
-        )
+        verb = _VERBS.get(choice and choice.action, "use")
+        self.use.setText(self.tr_text(f"battle_item_{verb}"))
         self.about.explain(self._explain(choice) if choice else "")
 
     def _explain(self, choice):
@@ -732,12 +757,14 @@ class BattleItemsDialog(PixelDialog):
         # Close before dispatch. A second activation (even from a nested event
         # loop in an item handler) cannot spend another unit.
         self.accept()
-        result = self.bag.dispatch_use(choice.key, from_reviewer=True)
-        message = (
-            "battle_item_equipped_now"
-            if choice.action == "equip"
-            else "battle_item_used"
-        )
-        if not result["ok"]:
+        if choice.action == "equipped":
+            done = self.bag.unequip_for_battle()
+        else:
+            done = self.bag.dispatch_use(choice.key, from_reviewer=True)["ok"]
+        message = {
+            "equip": "battle_item_equipped_now",
+            "equipped": "battle_item_unequipped_now",
+        }.get(choice.action, "battle_item_used")
+        if not done:
             message = "battle_item_failed"
         reviewer_tooltip(self.tr_text(message, item=choice.label))
