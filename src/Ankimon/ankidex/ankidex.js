@@ -248,6 +248,7 @@ const ONE_NAME_SPECIES = new Set([
   "Pumpkaboo",
   "Gourgeist",
   "Oricorio",
+  "Lycanroc",
   "Minior",
   "Basculegion",
   "Squawkabilly",
@@ -1415,7 +1416,10 @@ function getWildInfo(p, id) {
   const source = getSource(p);
   if (source) return getSourceInfo(source);
   const only = onlyRegions(id);
-  const onlyThere = `It only appears while you are in ${only.join(" or ")}.`;
+  const evening = (state.regionalData.evening || []).includes(id)
+    ? ", in the last hour before night"
+    : "";
+  const onlyThere = `It only appears while you are in ${only.join(" or ")}${evening}.`;
   if (state.collection.encounterable.has(resolveActualId(id))) {
     const regions = only.length ? [] : boostedRegions(p, id);
     return {

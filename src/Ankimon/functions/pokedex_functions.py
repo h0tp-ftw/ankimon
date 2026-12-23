@@ -661,6 +661,7 @@ _ONE_NAME_SPECIES = {
     "Pumpkaboo",
     "Gourgeist",
     "Oricorio",
+    "Lycanroc",
     "Minior",
     "Basculegion",
     "Squawkabilly",

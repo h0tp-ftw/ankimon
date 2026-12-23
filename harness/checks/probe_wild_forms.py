@@ -7,6 +7,7 @@ import os
 import random
 import sys
 from collections import Counter
+from datetime import datetime
 from unittest.mock import patch
 
 sys.path.insert(
@@ -79,6 +80,33 @@ def check_frequencies(driver):
     for region in ("hisui", "Paldea"):
         close(wild(driver, 550, region), {550: third, 10016: third, 10247: third})
         close(wild(driver, 902, region), {902: 0.5, 10248: 0.5})
+    driver.set_setting("misc.active_region", "No Region")
+
+
+def check_dusk_lycanroc(driver):
+    """Dusk Form is wild in Paldea, in the last hour before night, and only then."""
+    from Ankimon.ankidex.ankidex_data import build_encounterable_ids
+    from Ankimon.functions import friendship_evolution
+
+    for region, hour, night, appears in (
+        ("Paldea", 17, 18, True),
+        ("paldea", 19, 20, True),
+        ("Paldea", 16, 18, False),
+        ("Paldea", 18, 18, False),
+        ("Paldea", 17, 20, False),
+        ("Alola", 17, 18, False),
+        ("No Region", 17, 18, False),
+    ):
+        case = (region, hour, night)
+        driver.set_setting("evolution.night_start_hour", night)
+        now = datetime(2026, 1, 1, hour, 30)
+        with patch.object(friendship_evolution, "_now_in_configured_tz", lambda: now):
+            shares = wild(driver, 745, region, 600)
+            in_dex = 10152 in build_encounterable_ids(driver.services.settings)
+        assert set(shares) == ({745, 10152} if appears else {745}), (case, shares)
+        assert not appears or abs(shares[10152] - 0.5) < 0.1, (case, shares)
+        assert in_dex == appears, case
+    driver.set_setting("evolution.night_start_hour", 18)
     driver.set_setting("misc.active_region", "No Region")
 
 
@@ -179,6 +207,7 @@ def check_mobile():
 def main():
     random.seed(1)
     check_frequencies(Driver(settings_overrides={"misc.gen9": True}))
+    check_dusk_lycanroc(Driver(settings_overrides={"misc.gen9": True}))
     check_cloaks("Burmy")
     check_cloaks("Twiggy")
     check_evolution()

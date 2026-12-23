@@ -202,6 +202,17 @@ def get_time_of_day(now: Optional[datetime] = None) -> str:
     return "day" if day_start <= hour < night_start else "night"
 
 
+def is_evening(now: Optional[datetime] = None) -> bool:
+    """Whether it is the last hour before night (17:00-17:59 by default).
+
+    That is when Own Tempo Rockruff evolves in Ultra Sun and Ultra Moon. It is
+    still ``"day"`` to :func:`get_time_of_day`, so nothing else changes.
+    """
+    moment = now if now is not None else _now_in_configured_tz()
+    night_start = _coerce_hour(_settings().get("evolution.night_start_hour", 18), 18)
+    return moment.hour == (night_start - 1) % 24
+
+
 def current_time_label(now: Optional[datetime] = None) -> str:
     """Return a human-readable label for the current time of day.
 

@@ -357,6 +357,7 @@ def get_ankidex_data(db, settings, tracker=None):
             },
             "forms": encounter_data.REGIONAL_FORM_REGION,
             "only": encounter_data.FORM_REGIONS,
+            "evening": sorted(encounter_data.EVENING_FORMS),
         },
         "evolutionNote": "Evolutions in Ankimon can trigger via Level, Friendship, Evolution Stones/Items, Time of Day, or knowing specific Moves.",
     }

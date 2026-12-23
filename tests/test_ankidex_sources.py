@@ -232,8 +232,8 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     const away = look(10247);
     const wash = state.speciesMap[10009];
     const {text, status, detail} = getWildInfo(wash, 10009);
-    state.collection.encounterable = new Set([550, 10247]);
-    console.log(JSON.stringify({ away, there: look(10247), rotom: {text, status, detail, seal: getSeal(wash, 10009)},
+    state.collection.encounterable = new Set([550, 10247, 745]);
+    console.log(JSON.stringify({ away, there: look(10247), dusk: look(10152), rotom: {text, status, detail, seal: getSeal(wash, 10009)},
       names: Object.fromEntries(state.allPokemon.map(p => [p.actual_id, formatLoreName(p._enName || p.name)])),
       sprites: [getSpritePath(20001, 'animated'), getSpritePath(412, 'animated')] }));
   })();
@@ -250,6 +250,9 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     where = "It only appears while you are in Hisui or Paldea."
     assert page["away"] == {"status": "Can't appear now", "detail": where}
     assert page["there"] == {"status": "Can appear now", "detail": where, "regions": []}
+    assert page["dusk"]["detail"] == (
+        "It only appears while you are in Paldea, in the last hour before night."
+    )
     assert page["sprites"] == [
         "../addon_sprites/pokemon/front_default_gif/20001.gif",
         "../user_files/sprites/front_default_gif/412.gif",

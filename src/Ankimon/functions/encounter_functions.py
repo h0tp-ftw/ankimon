@@ -35,6 +35,7 @@ from ..functions.pokedex_functions import (
 )
 from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
+    is_evening,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
 from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
@@ -869,17 +870,20 @@ def get_boosted_pool_chance(region: str) -> float:
     return 0.40 if region == "hisui" else 0.30
 
 
-def _form_in_region(form_id: int, region: Optional[str]) -> bool:
+def _form_appears(form_id: int, region: Optional[str]) -> bool:
+    """Whether a form is in the wild in ``region`` at this time of day."""
     regions = encounter_data.FORM_REGIONS.get(form_id)
-    return regions is None or region in regions
+    if regions is not None and region not in regions:
+        return False
+    return form_id not in encounter_data.EVENING_FORMS or is_evening()
 
 
 def get_wild_forms(species_id: int, region: Optional[str]) -> dict[int, int]:
-    """The forms that share this species' encounters in ``region``, by weight."""
+    """The forms that share this species' encounters in ``region`` now, by weight."""
     return {
         form_id: weight
         for form_id, weight in encounter_data.FORM_WEIGHTS.get(species_id, {}).items()
-        if _form_in_region(form_id, region)
+        if _form_appears(form_id, region)
     }
 
 

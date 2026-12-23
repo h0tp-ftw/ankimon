@@ -1301,6 +1301,7 @@ FORM_WEIGHTS: dict[int, dict[int, int]] = {
     711: {711: 10, 10030: 1, 10031: 10, 10032: 1},
     # oricorio: baile, pom-pom, pa'u, sensu
     741: {741: 1, 10123: 1, 10124: 1, 10125: 1},
+    745: {745: 1, 10152: 1},  # lycanroc: midday, dusk
     # minior: meteor, then the red, orange, yellow, green, blue, indigo and violet core
     774: {774: 1, **{core: 1 for core in range(10136, 10143)}},
     902: {902: 1, 10248: 1},  # basculegion: male, female
@@ -1313,7 +1314,11 @@ FORM_WEIGHTS: dict[int, dict[int, int]] = {
 FORM_REGIONS: dict[int, tuple[str, ...]] = {
     10247: ("hisui", "paldea"),  # basculin-white-striped
     10248: ("hisui", "paldea"),  # basculegion-female
+    10152: ("paldea",),  # lycanroc-dusk
 }
+
+# Forms that are only in the wild in the evening, the last hour before night.
+EVENING_FORMS = frozenset({10152})  # lycanroc-dusk
 
 UNAVAILABLE = [
     # Fossil Pokemon & Evolutions
@@ -1387,7 +1392,6 @@ UNAVAILABLE = [
     10127,  # lycanrocmidnight, wishiwashischool
     10143,
     10148,  # mimikyubusted, pikachupartner
-    10152,  # lycanrocdusk
     10158,
     10159,
     10160,  # pikachustarter, eeveestarter, pikachuworld
