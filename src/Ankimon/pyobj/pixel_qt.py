@@ -86,37 +86,38 @@ def draw_text(painter, rect, text, color, *, size=14, bold=False, right=False):
     )
 
 
-def draw_cursor(painter, x, center, color="cursor"):
-    """Paint the cursor. ``x`` is its left edge, ``center`` its middle.
-
-    It is gold, unless the keyboard is somewhere else in the window.
-    """
+def draw_cursor(painter, x, center):
+    """Paint the gold cursor. ``x`` is its left edge, ``center`` its middle."""
     for column, half in enumerate((7, 5, 3)):
         painter.fillRect(
-            QRect(x + 3 * column, center - half, 3, 2 * half), QColor(theme()[color])
+            QRect(x + 3 * column, center - half, 3, 2 * half), QColor(theme()["cursor"])
         )
 
 
 class About(QLabel):
-    """What the current row is. Its height is fixed, so that a longer text never
-    moves the rows above it."""
+    """What the current row is. It has room for the longest of ``texts``, so that no
+    row moves when another one is explained."""
 
-    LINES = 3
-
-    def __init__(self):
+    def __init__(self, texts=()):
         super().__init__()
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        self.room = self.LINES * QFontMetrics(pixel_font(14)).lineSpacing()
-        self.setFixedSize(WIDTH - 2 * EDGE, self.room + 2)
+        self.setFixedWidth(WIDTH - 2 * EDGE)
+        line = QFontMetrics(pixel_font(13)).lineSpacing()
+        self.room = min(3 * line, max([line, *map(self._height, texts)]))
+        self.setFixedHeight(self.room + 2)
+
+    def _height(self, text):
+        return (
+            QFontMetrics(pixel_font(13))
+            .boundingRect(QRect(0, 0, self.width(), 0), Qt.TextFlag.TextWordWrap, text)
+            .height()
+        )
 
     def explain(self, text):
         # The longest texts of the games only fit in a smaller size.
-        needed = QFontMetrics(pixel_font(14)).boundingRect(
-            QRect(0, 0, self.width(), 0), Qt.TextFlag.TextWordWrap, text
-        )
-        self.setFont(pixel_font(14 if needed.height() <= self.room else 12))
+        self.setFont(pixel_font(13 if self._height(text) <= self.room else 11))
         self.setText(text)
 
 
@@ -157,10 +158,10 @@ class PixelDialog(QDialog):
         self.setFixedWidth(WIDTH)
         self._paint()
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(EDGE - GUTTER, 16, EDGE, 18)
-        self.body.setSpacing(10)
+        self.body.setContentsMargins(EDGE - GUTTER, 16, EDGE, 14)
+        self.body.setSpacing(8)
 
-    def add_block(self, spacing=12):
+    def add_block(self, spacing=10):
         """A column that starts where the rows' names do, right of the cursor."""
         block = QVBoxLayout()
         block.setContentsMargins(GUTTER, 0, 0, 0)

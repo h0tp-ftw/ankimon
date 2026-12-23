@@ -256,9 +256,11 @@ field, and share [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). The gold cur
 marks the current row and the text below the list explains it. Pointing at a row moves
 the cursor, but only a click, a key or **Use** chooses.
 
-- Keep picker shortcuts local to the dialog. While the user types in the
-  search field, digits and punctuation belong to the query. Return focus to
-  the card when the picker closes.
+- Keep picker shortcuts local to the dialog. The search field of the Items picker has
+  the focus from the start. Letters filter by name, a digit moves the cursor to that
+  row, and `-` and `+` turn the page. Return focus to the card when the picker closes.
+- The Items picker isn't modal, because the system swallows clicks beside a modal
+  window. A shade over Anki takes those clicks and closes the picker.
 - Rank items when the picker opens. Search preserves the relative order of
   matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known

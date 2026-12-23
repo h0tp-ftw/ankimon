@@ -3,17 +3,18 @@
 import csv
 from functools import lru_cache, partial
 
-from PyQt6.QtCore import QEvent, QItemSelectionModel, QRect, QSize, Qt
-from PyQt6.QtGui import QFontMetrics, QIcon, QKeySequence, QShortcut
+from PyQt6.QtCore import QEvent, QItemSelectionModel, QRect, QRectF, QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QFontMetrics, QIcon, QKeySequence, QPainter, QShortcut
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
+    QLayout,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..functions.battle_item_priority import BattleItemChoice, rank_battle_items
@@ -51,6 +52,7 @@ from .pixel_qt import (
 from .settings import shortcut_labels_visible
 
 _PAGE_KEYS = "1234567890"
+_TYPED = {"-": -1, "+": 1, "=": 1}  # Which way a key turns the page
 EFFECT = 190  # The most room that a row has for what the item does
 
 
@@ -123,7 +125,7 @@ def _text_width(text):
 class _ItemList(QTreeWidget):
     """The bag as a table without lines. Pointing at a row moves the cursor there."""
 
-    ROW, KEY, SPRITE, GAP = 34, 10, 28, 12
+    ROW, KEY, SPRITE, GAP = 30, 10, 26, 12
 
     def __init__(self, show_keys, sprites):
         super().__init__()
@@ -140,15 +142,8 @@ class _ItemList(QTreeWidget):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setMouseTracking(True)
         self.itemEntered.connect(self.point_at)
-
-    def fit(self, rows):
-        # On a low screen the list gets shorter and scrolls with the cursor.
-        self.setMinimumHeight(min(rows, 3) * self.ROW)
-        self.setMaximumHeight(rows * self.ROW)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-
-    def sizeHint(self):
-        return QSize(super().sizeHint().width(), self.maximumHeight())
+        # Qt only redraws some of the columns, but a row is drawn as one piece.
+        self.currentItemChanged.connect(lambda: self.viewport().update())
 
     def point_at(self, row):
         """Move the cursor to a row. Unlike ``setCurrentItem``, also to a disabled one."""
@@ -175,7 +170,7 @@ class _ItemList(QTreeWidget):
             draw_text(painter, rest, row.text(1), ink)
             return
         if current:
-            draw_cursor(painter, 0, middle, "cursor" if self.hasFocus() else "text-off")
+            draw_cursor(painter, 0, middle)
         if not self.isColumnHidden(0):
             key = QRect(rest.x(), rest.y(), self.KEY, self.ROW)
             number = "text-muted" if usable else ink
@@ -201,9 +196,45 @@ class _ItemList(QTreeWidget):
         draw_text(painter, rest, row.text(2), "text-muted" if usable else ink)
 
 
+class _Shade(QWidget):
+    """Dims Anki behind the item box. A click on it closes the box."""
+
+    def __init__(self, box):
+        super().__init__(box.parentWidget())
+        self.box = box
+        self.parentWidget().installEventFilter(self)
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+
+    def paintEvent(self, event):
+        QPainter(self).fillRect(self.rect(), QColor(0, 0, 0, 60))
+
+    def mousePressEvent(self, event):
+        event.accept()
+        self.box.reject()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            self.setGeometry(watched.rect())
+        elif event.type() == QEvent.Type.WindowActivate and self.box.isVisible():
+            # A click on Anki's title bar doesn't reach this widget. The keys must
+            # not go to the card while the box is open.
+            QTimer.singleShot(0, self._take_back)
+        return super().eventFilter(watched, event)
+
+    def _take_back(self):
+        self.box.activateWindow()
+
+
 class BattleItemsDialog(PixelDialog):
+    """It isn't modal: the system would swallow the clicks beside a modal window."""
+
     def __init__(self, bag, parent):
         super().__init__(parent)
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.shade = None
         self.bag = bag
         main = services.main_pokemon
         self.companion_id = main.individual_id
@@ -221,6 +252,7 @@ class BattleItemsDialog(PixelDialog):
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
         cancel = QPushButton(self.tr_text("battle_item_cancel"))
         cancel.setAutoDefault(False)
+        self._shortcut("Esc", self.reject)
         cancel.clicked.connect(self.reject)
         footer = QHBoxLayout()
         if not self.choices:
@@ -231,9 +263,8 @@ class BattleItemsDialog(PixelDialog):
             return
 
         self.search = QLineEdit()
-        find = QKeySequence(QKeySequence.StandardKey.Find)
-        hint = find.toString(QKeySequence.SequenceFormat.NativeText)
-        self.search.setPlaceholderText(f"{self.tr_text('battle_item_search')} ({hint})")
+        self.search.setPlaceholderText(self.tr_text("battle_item_search"))
+        self.search.setTextMargins(6, 2, 6, 2)
         self.search.setAccessibleName(self.tr_text("battle_item_search"))
         self.search.setClearButtonEnabled(True)
         self.search.installEventFilter(self)
@@ -243,26 +274,22 @@ class BattleItemsDialog(PixelDialog):
             show_keys, services.settings.get("gui.show_sprites_across_ankimon", True)
         )
         self.items.setAccessibleName(self.windowTitle())
-        self.items.fit(min(len(_PAGE_KEYS), len(self.choices)))
         self.body.addWidget(self.items)
         bottom = self.add_block()
-        self.about = About()
+        self.about = About(map(self._explain, self.choices))
         bottom.addWidget(self.about)
-        self.previous, self.next = QPushButton("‹"), QPushButton("›")
+        self.previous, self.next = QPushButton("−"), QPushButton("+")
         self.page_label = pixel_label(color="text-bright")
-        for button, step, name, key in (
-            (self.previous, -1, "battle_item_previous", "−"),
-            (self.next, 1, "battle_item_next", "="),
+        for button, step, name in (
+            (self.previous, -1, "battle_item_previous"),
+            (self.next, 1, "battle_item_next"),
         ):
-            name = self.tr_text(name)
-            button.setAccessibleName(name)
-            button.setToolTip(f"{name} · {key}" if show_keys else name)
+            button.setAccessibleName(self.tr_text(name))
+            button.setToolTip(self.tr_text(name))
             button.setFixedWidth(40)
             button.clicked.connect(partial(self._turn_page, step))
         for part in (self.previous, self.page_label, self.next):
             footer.addWidget(part)
-            if len(self.choices) <= len(_PAGE_KEYS):
-                part.hide()
         footer.addStretch()
         footer.addWidget(cancel)
         self.use = QPushButton(self.tr_text("battle_item_equip"))
@@ -279,18 +306,45 @@ class BattleItemsDialog(PixelDialog):
         self.items.itemActivated.connect(self._use_selected)
         self.use.clicked.connect(self._use_selected)
         self.search.textChanged.connect(self._filter)
-        self._shortcut(find, self._focus_search)
-        self._shortcut("-", partial(self._turn_page, -1))
-        self._shortcut("=", partial(self._turn_page, 1))
-        for index, key in enumerate(_PAGE_KEYS):
-            self._shortcut(key, partial(self._use_number, index))
+        self._shortcut(QKeySequence.StandardKey.Find, self._find)
+        # For when a button has the focus. While the player types, eventFilter
+        # takes these keys.
+        for key in (*_TYPED, *_PAGE_KEYS):
+            self._shortcut(key, partial(self._press, key))
         self._filter("")
-        self.items.setFocus()
-        height = self.sizeHint().height()
-        self.setMaximumHeight(height)
-        if self.screen() is not None:
-            height = min(height, self.screen().availableGeometry().height() - 40)
-        self.resize(self.width(), height)
+        self.search.setFocus()
+        # The window always has the size of what is in it.
+        self.body.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        self._fit(self.screen().availableGeometry().height() - 60)
+
+    def _fit(self, available):
+        """Show all the rows. On a low screen the list is shorter and scrolls."""
+        rows = min(len(_PAGE_KEYS), len(self.choices)) * self.items.ROW
+        self.items.setFixedHeight(rows)
+        spare = available - self.sizeHint().height()
+        self.items.setFixedHeight(
+            max(min(rows, 3 * self.items.ROW), rows + min(0, spare))
+        )
+
+    def showEvent(self, event):
+        if self.shade is None and self.parentWidget() is not None:
+            self.shade = _Shade(self)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        if self.shade is not None:
+            self.shade.hide()
+            self.shade.deleteLater()
+            self.shade = None
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor(128, 128, 128, 110))
+        painter.setBrush(self.palette().window())
+        edge = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        painter.drawRoundedRect(edge, 12, 12)
 
     def _add_health(self, block, main):
         hp, maximum = main.current_hp, main.max_hp
@@ -320,27 +374,41 @@ class BattleItemsDialog(PixelDialog):
         shortcut.setAutoRepeat(False)
         shortcut.activated.connect(callback)
 
-    def _focus_search(self):
+    def _find(self):
         self.search.setFocus()
         self.search.selectAll()
 
+    def _press(self, key):
+        """A number moves the cursor to that row, and − and + turn the page."""
+        if key in _TYPED:
+            self._turn_page(_TYPED[key])
+            return
+        row = self.items.topLevelItem(_PAGE_KEYS.index(key))
+        if row is not None and row.data(0, Qt.ItemDataRole.UserRole):
+            self.items.point_at(row)
+
     def eventFilter(self, watched, event):
-        # While typing, digits and hyphens belong to the query. Return or
-        # Down takes the user into the results without spending anything.
+        # The player types into the search field, but the keys of the list work there
+        # too. Return presses Use, which is the default button.
         if watched is self.search and event.type() == QEvent.Type.KeyPress:
-            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Down):
-                self.items.setFocus()
+            if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                self.items.keyPressEvent(event)
+                return True
+            if event.text() in _TYPED or event.text() in tuple(_PAGE_KEYS):
+                self._press(event.text())
                 return True
         return super().eventFilter(watched, event)
 
     def _filter(self, text):
-        query = normalize_item_identifier(text)
+        # Without spaces and hyphens: "-" turns the page, so it can't be typed.
+        def plain(name):
+            return normalize_item_identifier(name).replace("-", "")
+
+        query = plain(text)
         self.matches = [
             c
             for c in self.choices
-            if not query
-            or query in normalize_item_identifier(c.label)
-            or query in normalize_item_identifier(c.key)
+            if not query or query in plain(c.label) or query in plain(c.key)
         ]
         self.page = 0
         self._show_page()
@@ -350,7 +418,7 @@ class BattleItemsDialog(PixelDialog):
         if 0 <= page * len(_PAGE_KEYS) < len(self.matches):
             self.page = page
             self._show_page()
-        self.items.setFocus()
+        self.search.setFocus()
 
     def _equipment_hint(self, choice):
         match = choice.match
@@ -411,27 +479,20 @@ class BattleItemsDialog(PixelDialog):
         choice = row and row.data(0, Qt.ItemDataRole.UserRole)
         usable = bool(choice and choice.usable)
         if not usable and self.use.hasFocus():
-            self.items.setFocus()  # Or else Qt moves it to the search field.
+            self.search.setFocus()
         self.use.setEnabled(usable)
         equip = choice and choice.action == "equip"
         self.use.setText(
             self.tr_text("battle_item_equip" if equip else "battle_item_use")
         )
-        if not choice:
-            self.about.explain("")
-            return
-        about, effect = _describe(choice), row.text(3)
-        if not about:
-            about = effect
-        elif _text_width(effect) > EFFECT:  # Cut off in the row
-            about = f"{effect}\n{about}"
-        self.about.explain(about)
+        self.about.explain(self._explain(choice) if choice else "")
 
-    def _use_number(self, index):
-        row = self.items.topLevelItem(index)
-        if row is not None and not row.isDisabled():
-            self.items.setCurrentItem(row)
-            self._use_selected()
+    def _explain(self, choice):
+        about, effect = _describe(choice), self._effect(choice)
+        if not about:
+            return effect
+        # An effect that is too long for its row
+        return f"{effect}\n{about}" if _text_width(effect) > EFFECT else about
 
     def _use_selected(self):
         row = self.items.currentItem()

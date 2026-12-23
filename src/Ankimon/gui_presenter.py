@@ -12,7 +12,7 @@ never be imported headless. See :mod:`Ankimon.ui_port` for the contract.
 
 from __future__ import annotations
 
-from aqt import mw
+from aqt import gui_hooks, mw
 from aqt.qt import QDialog, QTimer
 from aqt.utils import showInfo, showWarning
 
@@ -38,9 +38,12 @@ class QtPresenter:
         dialog = BattleItemsDialog(get_item_window(), parent=mw)
         self._battle_items = dialog
         dialog.finished.connect(self._battle_items_closed)
-        dialog.open()
+        gui_hooks.reviewer_will_end.append(dialog.reject)
+        dialog.show()
+        dialog.activateWindow()
 
     def _battle_items_closed(self) -> None:
+        gui_hooks.reviewer_will_end.remove(self._battle_items.reject)
         self._battle_items.deleteLater()
         self._battle_items = None
         if getattr(mw, "state", None) == "review":

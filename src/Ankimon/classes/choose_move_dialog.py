@@ -107,16 +107,18 @@ class MoveSelectionDialog(PixelDialog):
         self._accept_timer.timeout.connect(self.accept)
 
         self.move_labels = []
-        self.about = About()
         if not self.choices:
             # Say what the dialog is and how to leave it.
-            self.about.explain("No moves available.\nPress Escape or Enter to close.")
+            text = "No moves available.\nPress Escape or Enter to close."
+            self.about = About([text])
+            self.about.explain(text)
             self.add_block().addWidget(self.about)
             return
 
         moves = [self._read_move(move) for move in self.mainpokemon_attacks]
         flee = (translate("reviewer_flee"), translate("choose_move_flee"), "", ())
         self.explanations = [about for _, about, _, _ in (*moves, flee)]
+        self.about = About(self.explanations)
         headings = ("", "", translate("move_power"), translate("move_accuracy"))
         text, small = QFontMetrics(pixel_font(14)), QFontMetrics(pixel_font(12))
         widths = [

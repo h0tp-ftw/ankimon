@@ -72,11 +72,11 @@ While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP
 
 Open **Items** during a fight. Using an item closes the picker and returns to the same card. Equipping an item returns the previous held item to your bag.
 
-- **`1`–`9`, `0`** use or equip the corresponding row immediately. `0` is row ten. While the list has focus, these keys act on items, even if you normally use them to grade cards or switch Pokémon.
-- **`-` and `=`** go to the previous and next pages.
-- **`Ctrl+F`** (`⌘F` on Mac) searches the whole bag. While typing, numbers and punctuation go into the search box. Press `Return` or `↓` to focus the results without using an item.
+- **`1`–`9`, `0`** jump to the corresponding row. `0` is row ten. `Return` uses or equips the item on that row. While the item box is open, these keys act on items, even if you normally use them to grade cards or switch Pokémon.
+- **`-` and `+`** (or `=`) go to the previous and next pages.
+- **Letters** search the whole bag by name. You can start typing right away.
 - **`↑` and `↓`** move through the list. Press `Return` to use or equip the selected item.
-- **`Esc`** goes back to the card without using anything.
+- **`Esc`**, or a click outside the box, goes back to the card without using anything.
 
 Dimmed rows cannot be used here. For **Bag only** items, open **Ankimon → Game → Item Bag**. **Passive** items work automatically. Berries and gems are **Unavailable** until Ankimon supports their effects. You can still remove one that a Pokémon already holds.
 
@@ -110,7 +110,7 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 
 `controls.shortcut_labels` controls the labels beside reviewer actions and the item row and page keys. Hiding labels leaves shortcuts active, including any keys you changed.
 
-- **Hide reviewer keys** (`hide_reviewer`, default) hides `5`, `6` and `9` on the card. The item list still shows `1`–`9`, `0`, `-` and `=`.
+- **Hide reviewer keys** (`hide_reviewer`, default) hides `5`, `6` and `9` on the card. The item list still shows `1`–`9` and `0`.
 - **Show all** (`all`) shows both groups.
 - **Hide item keys** (`hide_items`) shows only reviewer keys.
 - **Hide both** (`hide_both`) hides both groups.

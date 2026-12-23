@@ -398,7 +398,7 @@ SELECT_OPTIONS = {
         },
         {
             "value": "hide_items",
-            "label": "Hide item keys (1–9, 0, -, =)",
+            "label": "Hide item keys (1–9, 0)",
             "menu_label": "Hide item keys",
             "description": "Show keys only on reviewer buttons.\nItem and page shortcuts still work.",
         },

@@ -584,7 +584,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
         smoke_balls = db.get_item("smoke-ball")["quantity"]
         dialog, rows = open_picker()
         dialog.items.setCurrentItem(rows["smoke-ball"])
-        QTest.keyClick(dialog.items, Qt.Key.Key_Return)
+        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
         assert db.get_item("smoke-ball")["quantity"] == smoke_balls - 1
         assert s.enemy_pokemon._ankimon_encounter_token is not token
 
@@ -619,7 +619,7 @@ def check_reviewer_battle_actions(d, app, db, pc, pool):
 
 
 def check_reviewer_item_pages(d, app, db, pc, pool):
-    """Number keys act on the visible page only, and never while typing a query."""
+    """Typing filters by name. A number moves the cursor, and Return uses that item."""
     from unittest.mock import patch
 
     from PyQt6.QtCore import QEvent, QPointF, Qt
@@ -642,19 +642,21 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
 
     def open_picker():
         dialog = BattleItemsDialog(get_item_window(), mw)
-        dialog.open()
+        dialog.show()
         dialog.activateWindow()
         app.processEvents()
-        assert dialog.items.hasFocus() and not dialog.windowIcon().isNull()
+        assert dialog.search.hasFocus() and not dialog.windowIcon().isNull()
         return dialog
 
     def search(dialog, text):
-        QTest.keyClick(dialog.items, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
-        assert dialog.search.hasFocus()
+        QTest.keyClick(dialog.search, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
         QTest.keyClicks(dialog.search, text)
-        assert dialog.search.text() == text
-        QTest.keyClick(dialog.search, Qt.Key.Key_Return)
-        assert dialog.isVisible() and dialog.items.hasFocus() and dialog.page == 0
+        assert dialog.search.text() == text and dialog.search.hasFocus()
+        assert dialog.isVisible() and dialog.page == 0
+
+    def press(dialog, *keys):
+        for key in keys:
+            QTest.keyClick(dialog.search, key)
 
     with (
         patch.object(mw, "state", "review", create=True),
@@ -666,13 +668,11 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                 hidden = mode in ("hide_items", "hide_both")
                 dialog = open_picker()
                 assert dialog.items.isColumnHidden(0) == hidden
-                assert ("=" in dialog.next.toolTip()) != hidden
-                assert ("−" in dialog.previous.toolTip()) != hidden
-                QTest.keyClick(dialog.items, Qt.Key.Key_Equal)
-                assert dialog.page == 1
-                QTest.keyClick(dialog.items, Qt.Key.Key_Minus)
-                assert dialog.page == 0
-                search(dialog, "z-56")
+                assert (dialog.previous.text(), dialog.next.text()) == ("−", "+")
+                for key, page in ((Qt.Key.Key_Equal, 1), (Qt.Key.Key_Minus, 0)) * 2:
+                    press(dialog, key)
+                    assert dialog.page == page and dialog.search.text() == ""
+                search(dialog, "zzz")
                 empty = dialog.items.topLevelItem(0)
                 assert not dialog.matches and not dialog.use.isEnabled()
                 assert any(
@@ -680,7 +680,14 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
                     and empty.text(i) == dialog.tr_text("battle_item_no_matches")
                     for i in range(dialog.items.columnCount())
                 )
-                QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
+                press(dialog, Qt.Key.Key_Escape)
+                assert not dialog.isVisible() and dialog.shade is None
+        # A click beside the box closes it too, and nothing else gets that click.
+        dialog = open_picker()
+        shade = dialog.shade
+        assert shade.parentWidget() is mw and shade.geometry() == mw.rect()
+        QTest.mouseClick(shade, Qt.MouseButton.LeftButton)
+        assert not dialog.isVisible()
         dialog = open_picker()
         tree = dialog.items
         assert "".join(tree.topLevelItem(i).text(0) for i in range(10)) == "1234567890"
@@ -691,27 +698,37 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         tenth = tree.topLevelItem(9).data(0, Qt.ItemDataRole.UserRole)
         assert tenth.action == "heal" and not dialog.previous.isEnabled()
         # On a low screen the list gets shorter and the buttons stay on it.
-        assert dialog.minimumSizeHint().height() < 450
+        full = dialog.sizeHint().height()
+        assert tree.height() == 10 * tree.ROW
+        dialog._fit(450)
+        assert dialog.sizeHint().height() <= 450 and dialog.use.isEnabled()
+        dialog._fit(2000)
+        assert dialog.sizeHint().height() == full
         # Return works the button that has the gold line, and spends nothing.
         dialog.next.setFocus()
         QTest.keyClick(dialog.next, Qt.Key.Key_Return)
-        assert dialog.isVisible() and tree.hasFocus()
+        assert dialog.isVisible() and dialog.search.hasFocus()
         assert dialog.page == 1 and not dialog.next.isEnabled()
-        QTest.keyClick(tree, Qt.Key.Key_Equal)
-        QTest.keyClick(tree, Qt.Key.Key_0)  # no tenth row on the last page
+        current = tree.currentItem()
+        press(dialog, Qt.Key.Key_Equal, Qt.Key.Key_0)  # no tenth row on the last page
         assert dialog.isVisible() and dialog.page == 1
-        QTest.keyClick(tree, Qt.Key.Key_Minus)
+        assert tree.currentItem() is current
+        press(dialog, Qt.Key.Key_Minus)
         assert dialog.page == 0
-        QTest.keyClick(tree, Qt.Key.Key_0)
+        press(dialog, Qt.Key.Key_3)
+        assert tree.currentItem() is tree.topLevelItem(2)
+        press(dialog, Qt.Key.Key_0)
+        assert dialog.isVisible() and tree.currentItem() is tree.topLevelItem(9)
+        assert dialog.search.text() == ""
+        press(dialog, Qt.Key.Key_Return)
         assert not dialog.isVisible()
         assert db.get_item(tenth.key)["quantity"] == tenth.quantity - 1
         assert db.get_main_pokemon()["current_hp"] == min(main.max_hp, 1 + tenth.heal)
         dialog = open_picker()
         for query in ("revive", "oran-berry"):
-            search(dialog, query)
+            search(dialog, query.replace("-", " "))
             assert dialog.items.topLevelItem(0).isDisabled()
-            for key in (Qt.Key.Key_1, Qt.Key.Key_Return):
-                QTest.keyClick(dialog.items, key)
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
             assert dialog.isVisible() and db.get_item(query)["quantity"] == 2
         # Pointing at a row or walking to it explains it, and spends nothing.
         dialog.search.clear()
@@ -739,7 +756,7 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         count = dialog.items.topLevelItemCount()
         assert dialog.items.topLevelItem(count - 1).isDisabled()
         for _ in range(count):
-            QTest.keyClick(dialog.items, Qt.Key.Key_Down)
+            press(dialog, Qt.Key.Key_Down)
         last = dialog.items.currentItem()
         assert last is dialog.items.topLevelItem(count - 1)
         assert dialog.about.text() == explained(last) and not dialog.use.isEnabled()
@@ -748,29 +765,33 @@ def check_reviewer_item_pages(d, app, db, pc, pool):
         dialog.use.setFocus()
         assert dialog.use.hasFocus()
         dialog.items.point_at(last)
-        assert dialog.items.hasFocus()
+        assert dialog.search.hasFocus()
         assert dialog.isVisible()
         assert bag == {i["item_name"]: i["quantity"] for i in db.get_all_items()}
-        search(dialog, "x-speed")
+        search(dialog, "xspeed")
         assert dialog.use.isEnabled()
         # A profile switch or save recovery can invalidate the dialog while
         # the reviewer still has the same companion and wild Pokémon.
         with patch.object(db, "identity_token", return_value=object()):
-            QTest.keyClick(dialog.items, Qt.Key.Key_1)
+            press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
         assert not dialog.isVisible() and db.get_item("x-speed")["quantity"] == 2
         with patch.dict(s.settings.config, {"controls.shortcut_labels": "hide_both"}):
             dialog = open_picker()
-        search(dialog, "flame-plate")
-        QTest.keyClick(dialog.items, Qt.Key.Key_1)
+        search(dialog, "flame plate")
+        press(dialog, Qt.Key.Key_1, Qt.Key.Key_Return)
         assert not dialog.isVisible()
         assert main.held_item == db.get_main_pokemon()["held_item"] == "flame-plate"
         assert db.get_item("flame-plate")["quantity"] == 1
         dialog = open_picker()
-        search(dialog, "flame-plate")
+        search(dialog, "flame plate")
         assert not dialog.use.isEnabled()
-        QTest.keyClick(dialog.items, Qt.Key.Key_Escape)
+        press(dialog, Qt.Key.Key_Escape)
         assert not dialog.isVisible() and s.tracker.cards_battle_round == round_cards
-    return "reviewer_item_pages", True, "1–0, −/=, search, heal, equip and cancel"
+    return (
+        "reviewer_item_pages",
+        True,
+        "typing, 1–0, − and +, outside click, heal, equip",
+    )
 
 
 def check_reviewer_item_priority(d, app, db, pc, pool):
