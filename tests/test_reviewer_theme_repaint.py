@@ -129,10 +129,6 @@ def _load_reviewer_obj(hooks, fake_services):
         sys.modules[name] = MagicMock()
     sys.modules["aqt"].gui_hooks = hooks
 
-    const_mod = types.ModuleType("Ankimon.const")
-    const_mod.status_colors_html = {}
-    sys.modules["Ankimon.const"] = const_mod
-
     services_mod = types.ModuleType("Ankimon.services")
     services_mod.services = fake_services
     sys.modules["Ankimon.services"] = services_mod
@@ -140,14 +136,15 @@ def _load_reviewer_obj(hooks, fake_services):
     events_mod.events = MagicMock()
     sys.modules["Ankimon.events"] = events_mod
 
-    for sub in [
-        "Ankimon.pyobj.pokemon_obj",
-        "Ankimon.functions.pokemon_functions",
+    for sub in ["Ankimon.functions.pokemon_functions", "Ankimon.resources"]:
+        sys.modules[sub] = MagicMock()
+    # The HUD's markup and styles don't need Anki, so load the real ones.
+    for real in [
+        "Ankimon.const",
         "Ankimon.functions.create_css_for_reviewer",
         "Ankimon.functions.create_gui_functions",
-        "Ankimon.resources",
     ]:
-        sys.modules[sub] = MagicMock()
+        sys.modules.pop(real, None)
 
     spec = importlib.util.spec_from_file_location(
         "Ankimon.pyobj.reviewer_obj", _src / "Ankimon" / "pyobj" / "reviewer_obj.py"
@@ -156,10 +153,6 @@ def _load_reviewer_obj(hooks, fake_services):
     sys.modules["Ankimon.pyobj.reviewer_obj"] = mod
     spec.loader.exec_module(mod)
 
-    # Render helpers come from now-mocked modules; make them concrete so
-    # update_life_bar runs end to end and emits real markup.
-    mod.create_status_html = lambda *a, **k: ""
-    mod.create_css_for_reviewer = lambda *a, **k: ""
     mod.find_experience_for_level = lambda *a, **k: 100
     return mod
 
@@ -250,29 +243,32 @@ def test_flipping_the_theme_repaints_rather_than_being_cached_away():
 
 def test_hud_escapes_pokemon_display_data_but_preserves_generated_markup():
     """Imported nicknames/data are text, not markup, in the reviewer HUD."""
-    mod, mgr, _, _ = _manager()
+    _, mgr, _, _ = _manager()
     mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
 
     enemy_payload = "<img src=x onerror=pycmd(1)>&"
     main_payload = "<svg/onload=pycmd(2)>"
     mgr.enemy_pokemon.display_name = enemy_payload
     mgr.main_pokemon.display_name = main_payload
+    # The parts around the name are deliberate markup and must survive.
+    mgr.enemy_pokemon.battle_status = "psn"
+    mgr.enemy_pokemon.to_engine_format = lambda: {"attack_boost": 2}
 
-    # These two helpers own deliberate HUD markup. Escaping the completed name
-    # or HUD fragment would break it, so keep this behavior under regression.
-    mgr.get_boost_values_string = lambda *a, **k: "<em>BOOST</em>"
-    mod.create_status_html = lambda *a, **k: "<strong>STATUS</strong>"
+    for styled in (True, False):
+        mgr.settings.values["gui.hud_styling"] = styled
+        reviewer = MagicMock()
+        mgr.update_life_bar(reviewer, 0, 0)
+        html = _last_hud_html(reviewer)
 
-    reviewer = MagicMock()
-    mgr.update_life_bar(reviewer, 0, 0)
-    painted = _painted_markup(reviewer)
-
-    assert enemy_payload not in painted
-    assert main_payload not in painted
-    assert "&lt;img src=x onerror=pycmd(1)&gt;&amp;" in painted
-    assert "&lt;svg/onload=pycmd(2)&gt;" in painted
-    assert "<em>BOOST</em>" in painted
-    assert "<strong>STATUS</strong>" in painted
+        assert enemy_payload not in html
+        assert main_payload not in html
+        assert "&lt;img src=x onerror=pycmd(1)&gt;&amp;" in html
+        assert "&lt;svg/onload=pycmd(2)&gt;" in html
+        if styled:
+            assert ">Poisoned</span>" in html
+            assert '<i class="up"></i>Atk ×2</span>' in html
+        else:
+            assert " | atk x2 |  | *POISONED</div>" in html
 
 
 # ---------------------------------------------------------------------------
@@ -301,9 +297,12 @@ def _last_hud_html(reviewer):
 
 
 def _name_line(html, element_id):
-    match = re.search(rf'<div id="{element_id}" class="Ankimon">([^<]*)', html)
+    """The text of a name line, as the player reads it."""
+    match = re.search(
+        rf'<div id="{element_id}" class="name-line">(.*?</span>)</div>', html
+    )
     assert match, f"#{element_id} missing from the HUD markup"
-    return match.group(1)
+    return " ".join(re.sub(r"<[^>]*>", "", match.group(1)).split())
 
 
 def _gender_manager(enemy_gender, main_gender="M"):
@@ -324,8 +323,8 @@ def test_gender_symbol_follows_each_pokemon_name():
     mgr.update_life_bar(reviewer, 0, 0)
     html = _last_hud_html(reviewer)
 
-    assert "Snorunt ♀ (Gen 1)" in _name_line(html, "name-display")
-    assert "Bulbasaur ♂ (Gen 1)" in _name_line(html, "myname-display")
+    assert _name_line(html, "name-display") == "#25 Snorunt ♀ Gen 1 Lv. 5"
+    assert _name_line(html, "myname-display") == "#1 Bulbasaur ♂ Gen 1 Lv. 5"
 
 
 def test_gender_symbol_defaults_on_for_saves_without_the_key():
@@ -347,7 +346,7 @@ def test_genderless_or_missing_gender_shows_no_symbol(gender):
 
     for line in (_name_line(html, "name-display"), _name_line(html, "myname-display")):
         assert "♂" not in line and "♀" not in line
-        assert "  " not in line, "an empty gender part left a double space"
+    assert 'class="gender"' not in html, "an empty gender part left a gap"
 
 
 @pytest.mark.parametrize("gender,symbol", [("Male", "♂"), ("female", "♀")])
@@ -410,56 +409,111 @@ def test_same_species_with_another_gender_repaints_the_hud():
 
 
 # ---------------------------------------------------------------------------
-# Player status badge (styled HUD)
+# Conditions (styled HUD)
 # ---------------------------------------------------------------------------
 
 
+def _painted(mgr):
+    reviewer = MagicMock()
+    mgr.update_life_bar(reviewer, 0, 0)
+    return _last_hud_html(reviewer)
+
+
 def _status_manager(main_status):
-    mod, mgr, _, _ = _manager()
+    _, mgr, _, _ = _manager()
     mgr.settings.values["gui.show_mainpkmn_in_reviewer"] = 1
+    mgr.settings.values["gui.hud_player_sprite"] = False
     mgr.main_pokemon.battle_status = main_status
-    mod.status_colors_html = {"psn": {}, "fighting": {}, "fainted": {}}
-    mod.create_status_html = lambda status, *a, **k: f"<b>BADGE:{status}</b>"
     return mgr
 
 
-def test_player_status_badge_shows_above_its_name():
+def test_player_status_is_text_above_its_name():
     mgr = _status_manager("psn")
-    reviewer = MagicMock()
-    mgr.update_life_bar(reviewer, 0, 0)
-    html = _last_hud_html(reviewer)
+    mgr.main_pokemon.to_engine_format = lambda: {"attack_boost": 2}
+    assert re.search(
+        r'<div id="main-details" class="side player"><div class="field">'
+        r'<div class="state"><span id="mypokestatus" class="status">Poisoned</span> '
+        r'<span class="boost"><i class="up"></i>Atk ×2</span> </div></div>'
+        r'<div class="stats"><div class="info"><div id="myname-display"',
+        _painted(mgr),
+    )
 
-    assert (
-        '<div id="main-details" class="Ankimon">'
-        '<div id="main-status-row" class="Ankimon"><b>BADGE:psn</b></div>'
-        '<div id="myname-display"'
-    ) in html
 
-
-def test_player_status_badge_shows_fainted_at_zero_hp():
+def test_player_status_shows_fainted_at_zero_hp():
     mgr = _status_manager("psn")
     mgr.main_pokemon.hp = 0
-    reviewer = MagicMock()
-    mgr.update_life_bar(reviewer, 0, 0)
-    assert "<b>BADGE:fainted</b>" in _last_hud_html(reviewer)
+    html = _painted(mgr)
+    assert re.search(r'id="mypokestatus"[^>]*>Fainted<', html)
+    assert "Poisoned" not in html
 
 
 # "fainted" outlives the faint: the Pokémon is healed at once, but its status is
 # only reset by the next round. FakePokemon has 10 HP, so it must not show.
 @pytest.mark.parametrize("status", ["fighting", "", "not-a-status", "fainted"])
-def test_player_status_badge_hidden_without_a_condition(status):
-    mgr = _status_manager(status)
-    reviewer = MagicMock()
-    mgr.update_life_bar(reviewer, 0, 0)
-    html = _last_hud_html(reviewer)
+def test_player_status_hidden_without_a_condition(status):
+    html = _painted(_status_manager(status))
 
-    assert "main-status-row" not in html
+    assert "mypokestatus" not in html
+    assert 'class="state"' not in html
     assert '<div id="myname-display"' in html
 
 
-def test_player_status_badge_respects_the_badge_toggle():
+def test_player_status_respects_the_badge_toggle():
     mgr = _status_manager("psn")
     mgr.settings.values["gui.hud_status_badge"] = False
-    reviewer = MagicMock()
-    mgr.update_life_bar(reviewer, 0, 0)
-    assert "main-status-row" not in _last_hud_html(reviewer)
+    assert "mypokestatus" not in _painted(mgr)
+
+
+def test_nothing_says_that_the_wild_pokemon_is_battling():
+    mgr = _status_manager("fighting")
+    mgr.enemy_pokemon.battle_status = "Fighting"
+    for styled in (True, False):
+        mgr.settings.values["gui.hud_styling"] = styled
+        html = _painted(mgr)
+        assert "battling" not in html.lower() and "pokestatus" not in html
+
+
+# ---------------------------------------------------------------------------
+# HP and XP (styled HUD)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "hp,level,color",
+    [
+        (100, "max(5px, 100%)", "hp"),
+        (51, "max(5px, 51%)", "hp"),
+        (50, "max(5px, 50%)", "hp-half"),
+        (26, "max(5px, 26%)", "hp-half"),
+        (25, "max(5px, 25%)", "danger"),
+        (1, "max(5px, 1%)", "danger"),
+        (0, "0%", "danger"),
+    ],
+)
+def test_hp_bar_level_and_color(hp, level, color):
+    _, mgr, _, _ = _manager()
+    mgr.enemy_pokemon.hp, mgr.enemy_pokemon.max_hp = hp, 100
+    html = _painted(mgr)
+    assert (
+        f'id="life-bar" class="bar" style="--level: {level}; --fill: var(--{color})"'
+        in html
+    )
+    assert f'<span id="hp-display" class="value">{hp}/100 HP</span>' in html
+
+
+def test_xp_strip_has_an_empty_bar_when_there_is_no_xp_to_gain():
+    """At the level cap the XP table can answer 0, which is no divisor (#101)."""
+    mod, mgr, _, _ = _manager()
+    mod.find_experience_for_level = lambda *a, **k: 0
+    mgr.main_pokemon.xp = 50
+    assert 'id="xp-bar" class="bar" style="--level: 0%;' in _painted(mgr)
+
+
+@pytest.mark.parametrize(
+    "key,value", [("gui.xp_bar_location", 1), ("gui.review_hp_bar_thickness", 5)]
+)
+def test_a_new_look_from_settings_repaints_the_hud(key, value):
+    _, mgr, _, _ = _manager()
+    before = _painted(mgr)
+    mgr.settings.values[key] = value
+    assert _painted(mgr) != before

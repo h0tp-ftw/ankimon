@@ -459,7 +459,7 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
-                            "Show Status Badge",
+                            "Show Status",
                             "Show Pokéball Icon",
                             "Show Enemy Shiny Star",
                             "Show Player Shiny Star",

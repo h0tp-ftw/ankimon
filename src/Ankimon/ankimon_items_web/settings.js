@@ -253,29 +253,29 @@
     // hud-preview.png as [left, top, width, height] on a 900 by 190 canvas.
     const HUD_GROUPS = {
         'On screen': {
-            'gui.hud_player_sprite': [[26, 21, 41, 53]],
-            'gui.hud_enemy_sprite': [[815, 20, 44, 53]],
-            'gui.reviewer_text_message_box': [[360, 66, 180, 34]],
+            'gui.hud_player_sprite': [[30, 57, 38, 51]],
+            'gui.hud_enemy_sprite': [[825, 59, 42, 50]],
+            'gui.reviewer_text_message_box': [[330, 100, 84, 20], [487, 100, 44, 20], [554, 134, 28, 18]],
             'gui.hud_styling': [],
         },
         'HP and XP': {
-            'gui.hud_hp_bars': [[652, 142, 243, 8], [5, 142, 351, 8]],
-            'gui.hud_hp_text': [[495, 110, 88, 26], [317, 110, 88, 26]],
-            'gui.hud_xp_bar': [[25, 164, 850, 10]],
-            'gui.hud_xp_values': [[389, 156, 123, 26]],
+            'gui.hud_hp_bars': [[453, 155, 441, 10], [6, 155, 441, 10]],
+            'gui.hud_hp_text': [[487, 134, 64, 18], [349, 134, 64, 18]],
+            'gui.hud_xp_bar': [[29, 172, 787, 10]],
+            'gui.hud_xp_values': [[821, 169, 75, 16]],
         },
         'Name tag': {
-            'gui.hud_pokemon_name': [[684, 114, 45, 18], [58, 114, 57, 18]],
-            'gui.hud_pokemon_lvl': [[830, 114, 52, 18], [215, 114, 52, 18]],
-            'gui.hud_pokemon_gender': [[734, 114, 12, 18], [119, 114, 12, 18]],
-            'gui.hud_pokemon_id': [[635, 114, 44, 18], [18, 114, 36, 18]],
-            'gui.hud_pokemon_gen': [[771, 114, 54, 18], [156, 114, 54, 18]],
+            'gui.hud_pokemon_name': [[729, 134, 48, 18], [34, 134, 62, 18]],
+            'gui.hud_pokemon_lvl': [[855, 134, 41, 18], [174, 134, 40, 18]],
+            'gui.hud_pokemon_gender': [[780, 134, 13, 18], [99, 134, 13, 18]],
+            'gui.hud_pokemon_id': [[694, 134, 33, 18], [4, 134, 28, 18]],
+            'gui.hud_pokemon_gen': [[816, 134, 37, 18], [134, 134, 38, 18]],
         },
         'Markers': {
-            'gui.hud_player_shiny_indicator': [[136, 114, 16, 18]],
-            'gui.hud_enemy_shiny_indicator': [[750, 114, 16, 18]],
-            'gui.hud_owned_indicator': [[597, 112, 22, 22]],
-            'gui.hud_status_badge': [[627, 77, 58, 23]],
+            'gui.hud_player_shiny_indicator': [[116, 135, 15, 15]],
+            'gui.hud_enemy_shiny_indicator': [[798, 135, 15, 15]],
+            'gui.hud_owned_indicator': [[676, 135, 15, 15]],
+            'gui.hud_status_badge': [[741, 111, 49, 18]],
         },
     };
 

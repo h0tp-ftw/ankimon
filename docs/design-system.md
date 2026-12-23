@@ -137,17 +137,23 @@ When the player must choose what happens next, place a second `px-box` beside th
 
 ## Qt windows
 
-Prefer a web screen for new interfaces. For a small native window, use the same colors, square corners, 2px lines, and gold focus. Set the [Poké Ball icon](design.md#window-icon) as well.
+Prefer a web screen for new interfaces. Small native windows that open over a card should follow Anki's own appearance: use its window colors, buttons, and search field, without dark boxes or extra frames.
 
-```css
-QDialog { background: #0d1117; color: #f1f5fb; }
-QLineEdit, QComboBox, QPushButton {
-    background: #080a0c; color: #f1f5fb;
-    border: 2px solid #3b495c; border-radius: 0; padding: 7px 11px;
-}
-QLineEdit:focus, QComboBox:focus, QPushButton:focus { border-color: #ffce63; }
-QPushButton:default { background: #58a6ff; color: #081422; border-color: #2f6fb5; }
-```
+Start from [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py):
+
+| Part | Purpose |
+| --- | --- |
+| `PixelDialog` | Window with the pixel font and [Poké Ball icon](design.md#window-icon) |
+| `pixel_label` | Displays a piece of text |
+| `About` | Explains the current row; its height stays fixed |
+| `PixelBar` | Displays an HP bar |
+| `draw_text`, `draw_cursor` | Draw text and the cursor in custom-painted lists |
+
+These windows follow Anki's theme, not **Color theme**.
+
+## The reviewer
+
+The reviewer HUD lives in a closed shadow root and cannot link the stylesheet. It and the Qt components get their colors from [`pixel_theme.py`](../src/Ankimon/pixel_theme.py), which reads them from `pixel-ui.css`. See [Reviewer controls](design.md#reviewer-controls) for the appearance.
 
 ## Before opening a pull request
 

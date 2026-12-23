@@ -318,15 +318,97 @@ the [settings reference](../src/Ankimon/config.md#reviewer-display) for the
 saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
 [daily tips](../src/Ankimon/addon_files/tips.json) in sync with the UI.
 
+The card stays the easiest thing to read, and everything around it looks like part of
+Anki. Put plain text on Anki's own background and line it up. Don't add dark boxes,
+frames or stepped outlines here: over the card they look heavy and restless. The pixel
+UI shows in the font, the bars, the arrows and the cursor.
+
+**HUD.** [`create_gui_functions.py`](../src/Ankimon/functions/create_gui_functions.py)
+builds the markup and
+[`create_css_for_reviewer.py`](../src/Ankimon/functions/create_css_for_reviewer.py)
+the styles.
+
+- The text stands on the card itself, over an HP bar for each half of the window. XP
+  is one more line along the bottom or top edge.
+- Conditions such as Burned are text too, beside the sprite and before the stat boosts
+  with their arrows. Nothing says that a Pokémon is battling.
+- The part of a bar that is gone is the same color, only faint. Bars are bright in
+  both themes.
+- The layout is a grid, not fixed positions, so parts can't cover each other. A
+  switch in Settings removes its part and the rest closes up. On a narrow side, the
+  number, generation and HP go under the name.
+- Behind each text and bar is the card's own color (`--card`). It can't be seen on a
+  short card, and keeps a long one's text from running through the HUD.
+- The card decides between light and dark text, not Anki's theme: a note type or
+  another add-on can have white cards in dark mode.
+- Clicks go through the HUD to the card.
+- **Styling** off is plain text without a style sheet, apart from the text color in
+  dark mode.
+- If the HUD changes, also update the [Settings picture](#settings).
+
+**Battle messages.**
+[`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn on
+two sides: what your Pokémon did over its HP, and what the wild one did over its own.
+
+- The move is the main line. What else happened to that Pokémon is small and gray below
+  it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
+  Window.
+- The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
+  text moves. Without room there, it is the first line of the message.
+- The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
+  or without that Pokémon, they are full sentences.
+- A `BattleLine` in
+  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
+  and its short text.
+- A new wild Pokémon clears the wild side. Other news, such as a catch or a level-up, is
+  centered above.
+- The text has the card's own background behind it, so that it reads over a long card.
+- Messages never cover HP or the answer buttons. Over the card, `battleLogPlace` in
+  [`ankimon_hud_portal.js`](../src/Ankimon/web/ankimon_hud_portal.js) finds the lowest
+  place where they fit. Below the card, they take at most a quarter of the window.
+- There is no scroll bar. A small arrow says that there is more.
+- Messages never take the focus from the card.
+
+**Buttons.** Ankimon's buttons are Anki's standard ones, on the same line.
+
 - Keep the four grading buttons together. When space runs out, move Ankimon
   actions to a separate row. Keep their order stable when their labels change.
   Let the bar grow or shrink when longer shortcuts wrap or are hidden.
 - By default, **Shortcut Labels** hides reviewer keys and shows the item row
   and paging keys. Hiding a label leaves the shortcut active. Describe each
   mode in Settings, including button names and actions moved to **More**.
-- Keep picker shortcuts local to the dialog. While the user types in the
-  search field, digits and punctuation belong to the query. Return focus to
-  the card when the picker closes.
+- A queued Flee has a check mark and the blue of the item box's main button. The button
+  says enough, so the message about it only shows the first three times on a computer
+  (`first_times`), or always if the buttons are hidden.
+- A click on an Ankimon button gives the focus back to the card, because the card's
+  page reads `8`.
+
+- Other add-ons change this bar too: fewer, more or wider answer buttons, no Edit or
+  More, other margins. Measure what is there instead of assuming Anki's buttons, and
+  never push one out of the window.
+
+**Pickers.** The Items and move pickers have Anki's window color and share
+[`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). Their buttons are round like Anki's
+below the card (`RoundButton`), and so is the search field (`SearchField`). Don't use Qt's
+own buttons there: Anki's windows give them square corners. The gold cursor
+marks the current row and the text below the list explains it. Pointing at a row moves
+the cursor, but only a click, a key or **Use** chooses.
+
+- Keep picker shortcuts local to the dialog. The search field of the Items picker has
+  the focus from the start. Letters filter by name, a digit moves the cursor to that
+  row, and `-` and `+` turn the page. The same digit or click again uses the item. A
+  sign in the footer says so after the first one. A key that is held down doesn't
+  count. Return focus to the card when the picker closes.
+- The Items picker is a quick menu, not another window: it opens above the Items button
+  and points at it, nothing is dimmed, and it goes away after one use. It asks the bottom
+  bar where the button is, and is invisible until then, but has the keys at once.
+- It has only the search field, the items and a footer. What the HUD already shows, such
+  as the name and HP, isn't repeated. The held item is a small note in the footer, in
+  `--hp`, the green for good. Blue would look like a button.
+- The held item is also a row, always the first on the second page, or found by its name.
+  The same digit or click twice takes it off.
+- It isn't modal, because the system swallows clicks beside a modal window. A widget
+  over all of Anki takes those clicks and closes the picker. The picker has to keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of
   matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known
@@ -334,8 +416,8 @@ saved options. Keep the [Help Guide](../assets/HelpInfos/HelpInfos.html) and
   heal, an escape and different effects before repeating similar equipment.
   Use stable item identifiers to break ties between equally useful items
   across languages.
-- Use native palette colors for selection, disabled rows and progress. Include
-  a text label or value so color alone never conveys the action or state.
+- Dimmed rows say why they can't be used. Color alone never conveys an action or
+  a state.
 
 Run the [reviewer battle action checks](../harness/README.md#reviewer-battle-actions)
 to verify keyboard behavior, item rankings, settings and the reviewer layout.
@@ -347,6 +429,9 @@ narrow windows, keyboard use and the layout with sprites turned off.
 
 | Review state | Reference |
 | --- | --- |
+| HUD | [Battle view with conditions and boosts](screenshots/reviewer-battle-actions/battle-view.png) · [Narrow, in light mode](screenshots/reviewer-battle-actions/narrow-light.png) |
+| Battle messages | [Over the card](screenshots/reviewer-battle-actions/messages-over.png) · [Below the card](screenshots/reviewer-battle-actions/messages-below.png) |
+| Move picker | [Four moves and Flee](screenshots/reviewer-battle-actions/move-picker.png) |
 | Fighting | [Default with reviewer keys hidden](screenshots/reviewer-battle-actions/hidden-reviewer-keys.png) · [Show all](screenshots/reviewer-battle-actions/flee-queued.png) |
 | Wild Pokémon at 0 HP | [Grading and actions on separate rows](screenshots/reviewer-battle-actions/fainted-narrow.png) · [Styling off](screenshots/reviewer-battle-actions/fainted-plain.png) |
 | Automatic battle | [One-encounter override in More](screenshots/reviewer-battle-actions/more-menu.png) |
