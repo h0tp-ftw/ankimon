@@ -19,6 +19,8 @@
     "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.key_for_opening_closing_ankimon": "Ctrl+N",
     "controls.allow_to_choose_moves": false,

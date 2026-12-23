@@ -61,13 +61,18 @@ On the card, these are the default keys for **Show Pokémon Buttons → On**. Th
 - **`9` · Cycle Team** (`controls.team_cycle_key`). Switch to the next Pokémon in your rotation. In **Ankimon → Collection → Pokémon Team**, set **Rotation** to include at least two team members.
 - **`8` · Toggle the battle display**. Hide or show the Pokémon and their stats on the card.
 
-To reassign the three battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Save your changes. Each of the first two keys controls both actions in its pair. Anki audio commands that share those keys remain available in **More**.
+Two more actions have no key until you choose one:
+
+- **Catch** (`controls.catch_only_key`, empty by default). Catch this Pokémon at 0 HP, even if automatic battle would defeat it. Press it at any time during the fight. Press again to cancel.
+- **Defeat** (`controls.defeat_only_key`, empty by default). The same, but defeat it for XP.
+
+To reassign the battle actions, open **Ankimon → Settings… → Shortcuts**. Drag an action to another key, or click it and press the key you want. Actions on used keys swap. To remove a key, click the action and press Backspace. Save your changes. The Flee and Items keys still defeat and catch at 0 HP, even if Defeat and Catch have their own. Anki audio commands that share those keys remain available in **More**.
 
 The separate battle window uses `controls.key_for_opening_closing_ankimon`. New Ankimon profiles default to `Ctrl+Shift+P` (`⇧⌘P` on Mac). Restart Anki after changing this shortcut. Check **Ankimon → Game → Battle Window** for the active shortcut.
 
 ### Override automatic battle for one encounter
 
-While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it. In Manual mode these commands stay disabled until the opponent faints.
+While the opponent still has HP, open **More** (`M`) and choose **Defeat at 0 HP** or **Catch at 0 HP**. Choose the checked action again to clear it. In Manual mode these commands stay disabled until the opponent faints. To do this with one key press, give **Catch** or **Defeat** its own key under **Settings… → Shortcuts**.
 
 **An explicit Defeat can override shiny and wishlist auto-catches.** Enabled **Always Catch Tiers** still protect their Pokémon.
 

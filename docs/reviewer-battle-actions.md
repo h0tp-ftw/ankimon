@@ -47,6 +47,10 @@ A crowded first page makes room for different effects and an escape before repea
 
 With **Automatic Battle** enabled, open [**More**](screenshots/reviewer-battle-actions/more-menu.png) with `M` before the wild Pokémon faints. Choose **Catch at 0 HP** or **Defeat at 0 HP** for this encounter. Choose the checked action again to clear it. In Manual mode these choices are disabled until the wild Pokémon faints.
 
+For one key press instead, open **Ankimon → Settings… → Shortcuts** and give **Catch** or **Defeat** its own key. With **Catch if uncollected**, for example, a Catch key saves a Pokémon you already own from being defeated. Press it at any time during the fight, and again to cancel. It works for this Pokémon only.
+
+![Catch is on 7. Defeat has no key yet and waits below the number row.](screenshots/settings/shortcuts.png)
+
 **Defeat at 0 HP can override shiny and wishlist auto-catches.** Pokémon protected by enabled **Always Catch Tiers** are still caught.
 
 ## Change the buttons and shortcuts
@@ -62,7 +66,7 @@ Open **Ankimon → Settings… → Shortcuts**. [**Shortcut Labels**](screenshot
 
 [**Show Pokémon Buttons**](screenshots/reviewer-battle-actions/button-settings.png) defaults to **On**. **Disabled** hides the buttons and keeps the shortcuts above. **Legacy** keeps Defeat and Catch throughout battle, so `6` no longer opens Items. In any mode, **Ankimon → Game → Flee from Wild Pokémon** queues or cancels an escape.
 
-To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. The label setting applies to your new keys too.
+To reassign `5`, `6` or `9`, open **Ankimon → Settings… → Shortcuts**, drag an action to another key and save your changes. Actions on used keys swap, so you can put **Catch** back on `6` and move **Items** elsewhere. To remove a key, click the action and press Backspace. The label setting applies to your new keys too.
 
 If **Cycle Team** does nothing, open **Ankimon → Collection → Pokémon Team**. Set **Rotation** to include at least two team members.
 

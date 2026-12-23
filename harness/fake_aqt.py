@@ -334,7 +334,11 @@ def _make_fake_mw(app, user_path):
             super().__init__()
             self.app = app
             self.col = _Col()
-            self.reviewer = SimpleNamespace(web=_Web(), card=None, mw=self)
+            self.reviewer = SimpleNamespace(
+                web=_Web(), card=None, mw=self,
+                _shortcutKeys=lambda: sys.modules["aqt.reviewer"].Reviewer()._shortcutKeys(),
+            )
+            self.stateShortcuts = {}
             self.taskman = _Taskman()
             self.addonManager = _AddonManager()
             self.pm = SimpleNamespace(name="headless", profileFolder=lambda: str(user_path),
@@ -345,6 +349,13 @@ def _make_fake_mw(app, user_path):
                 single_shot=lambda *a, **k: None,
             )
             self.form = MagicMock()
+
+        def clearStateShortcuts(self):
+            self.stateShortcuts = {}
+
+        def setStateShortcuts(self, shortcuts):
+            # As in Anki, the last action on a key wins.
+            self.stateShortcuts = dict(shortcuts)
 
         def _increase_background_ops(self):
             pass

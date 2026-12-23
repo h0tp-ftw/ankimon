@@ -28,6 +28,8 @@
     "controls.shortcut_labels": "Shortcut Labels",
     "controls.defeat_key": "Key for Flee or Defeat",
     "controls.catch_key": "Key for Items or Catch",
+    "controls.defeat_only_key": "Key for Defeat",
+    "controls.catch_only_key": "Key for Catch",
     "controls.team_cycle_key": "Key for Team Cycling",
     "controls.key_for_opening_closing_ankimon": "Key for Opening/Closing Ankimon",
     "controls.allow_to_choose_moves": "Allow Choosing Moves",

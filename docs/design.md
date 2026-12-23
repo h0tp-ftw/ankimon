@@ -63,6 +63,11 @@ in `GROUPS` in `settings_schema.py`. `settings.css` holds layout only.
 `pixel-shell.css` holds the layout that Settings, Items and Mobile & Web Reviews
 share.
 
+In **Shortcuts**, the number row holds the battle actions. An action without a key, or
+on a key that isn't in the row, waits below it. **Flee** and **Items** turn into Defeat
+and Catch at 0 HP. **Defeat** and **Catch** also have [keys of their
+own](screenshots/settings/shortcuts.png) that work at any time.
+
 The **Elements** page outlines each switch's element on `hud-preview.png`. If
 the HUD changes, replace that picture and update `HUD_GROUPS` in `settings.js`.
 

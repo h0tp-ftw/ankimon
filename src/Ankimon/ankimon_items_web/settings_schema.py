@@ -254,6 +254,8 @@ GROUPS = [
                 "key_row": [
                     "Key for Flee or Defeat",
                     "Key for Items or Catch",
+                    "Key for Defeat",
+                    "Key for Catch",
                     "Key for Team Cycling",
                 ],
                 "label": "Battle Keys",

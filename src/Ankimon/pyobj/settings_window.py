@@ -404,6 +404,8 @@ class SettingsWindow(QMainWindow):
                         "settings": [
                             "Key for Flee or Defeat",
                             "Key for Items or Catch",
+                            "Key for Defeat",
+                            "Key for Catch",
                             "Key for Team Cycling",
                             "Key for Opening/Closing Ankimon",
                             "Allow Choosing Moves",
