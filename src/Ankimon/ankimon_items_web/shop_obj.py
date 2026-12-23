@@ -124,7 +124,11 @@ from ..functions.pokedex_functions import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
-from ..functions.item_usage import is_berry_or_gem, is_unavailable_consumable
+from ..functions.item_usage import (
+    ONE_TIME_ITEMS,
+    is_berry_or_gem,
+    is_unavailable_consumable,
+)
 from ..ankimon_profile_web.profile_data import ProfileData
 from .. import update_notice
 from ..services import services
@@ -3096,7 +3100,7 @@ class AnkimonItemsWeb(QDialog):
 
     def _categorize(self, name, is_tm):
         """Bucket items into the same groups the legacy bag exposed."""
-        from ..functions import encounter_data
+        from ..functions import encounter_data, rotom
 
         if is_tm:
             return "tm"
@@ -3108,6 +3112,8 @@ class AnkimonItemsWeb(QDialog):
                 return "heal"
             if name in encounter_data.FOSSIL_HALVES or name in getattr(bag, "fossil_pokemon", {}):
                 return "fossil"
+            if name == rotom.CATALOG:
+                return "form"
             # Smoke Ball is also in pokeball_chances. Match dispatch_use.
             if name in getattr(bag, "escape_items", {}):
                 return "escape"
@@ -3205,7 +3211,7 @@ class AnkimonItemsWeb(QDialog):
         price = int(item.get("price") or 0)
         cash = int(self.shop_manager.get_callback("trainer.cash") or 0)
 
-        if (is_tm or item_name.lower() == "shiny-charm") and item.get(
+        if (is_tm or item_name.lower() in ONE_TIME_ITEMS) and item.get(
             "owned_quantity", 0
         ) > 0:
             return {"ok": False, "message": f"{ui_name} is already owned."}
@@ -3305,15 +3311,18 @@ class AnkimonItemsWeb(QDialog):
           for repeated opens with non-evolution items.
         """
         # Determine if we need specific eligibility data
-        is_evo_item = False
+        is_evo_item = is_form_item = False
         if item_name:
             # We assume non-TM here; if it was a TM, useItemOnPokemon wouldn't be called.
-            is_evo_item = self._categorize(item_name, False) == "evolution"
+            category = self._categorize(item_name, False)
+            is_evo_item = category == "evolution"
+            is_form_item = category == "form"
+        is_picky = is_evo_item or is_form_item
 
         cached = getattr(self, "_pokemon_choices_cache", None)
         # If not an evolution item, we can safely return the base cache (if it exists).
         # This keeps the "Give Item" picker snappy even with 10k+ Pokémon.
-        if not is_evo_item and cached is not None:
+        if not is_picky and cached is not None:
             return cached
 
         try:
@@ -3334,6 +3343,7 @@ class AnkimonItemsWeb(QDialog):
             main_individual_id = getattr(bag.main_pokemon, "individual_id", None)
 
         pokedex_data = _load_pokedex_cache()
+        from ..functions import rotom
         from ..functions.pokedex_functions import (
             get_pretty_name_for_name,
             resolve_display_name,
@@ -3414,6 +3424,9 @@ class AnkimonItemsWeb(QDialog):
                         seen_names.add(alias.casefold())
                 if aliases:
                     entry["a"] = " ".join(aliases)
+
+                if is_form_item and pokedex_id in rotom.DEVICES:
+                    entry["e"] = 1
 
                 # Evolution eligibility (Optimized inline to avoid file I/O)
                 if is_evo_item and item_name and p_details:
@@ -3511,7 +3524,7 @@ class AnkimonItemsWeb(QDialog):
         )
         result = {"choices": choices}
         # Update the base cache if this was a non-evolution run.
-        if not is_evo_item:
+        if not is_picky:
             self._pokemon_choices_cache = result
         return result
 
@@ -3541,6 +3554,8 @@ class AnkimonItemsWeb(QDialog):
         # so invalidate up front regardless of which path runs.
         self._invalidate_pokemon_cache()
         try:
+            if item.get("category") == "form":
+                return bag.change_rotom(individual_id)
             if item.get("category") == "evolution":
                 # Check_Evo_Item needs the pre-evo's pokedex id to match
                 # against the evolution table. Pull it from the proven

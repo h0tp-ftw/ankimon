@@ -91,6 +91,14 @@ def _moves_gained_on_evolution(species_name, level):
     return moves
 
 
+def _shown_name(pokemon_id, fallback) -> str:
+    """The name the player knows it by, never an internal one like "wormadam-sandy"."""
+    from ..functions.pokedex_functions import get_pretty_name_for_id
+
+    name = get_pretty_name_for_id(pokemon_id)
+    return name if name != "Pokémon not found" else str(fallback).capitalize()
+
+
 class EvoWindow(QWidget):
     def __init__(
         self,
@@ -467,7 +475,8 @@ class EvoWindow(QWidget):
         # custom font
         custom_font = load_custom_font(20, int(self.settings_obj.get("misc.language")))
         message_box_text = (
-            f"{(prevo_name).capitalize()} has evolved to {(evo_name).capitalize()} !"
+            f"{_shown_name(prevo_id, prevo_name)} has evolved to "
+            f"{_shown_name(evo_id, evo_name)} !"
         )
         self.logger.log("game", message_box_text)
         # Draw the text on top of the image
@@ -613,7 +622,10 @@ class EvoWindow(QWidget):
         painter.setFont(font)
         painter.setPen(QPen(QColor(255, 255, 255)))
         painter.drawText(
-            150, 35, f"{prevo_name.capitalize()} is evolving to {evo_name.capitalize()}"
+            150,
+            35,
+            f"{_shown_name(prevo_id, prevo_name)} is evolving to "
+            f"{_shown_name(evo_id, evo_name)}",
         )
         painter.drawText(
             95, 430, "Choose to evolve your Pokémon, or cancel to keep it as is"
@@ -959,7 +971,9 @@ class EvoWindow(QWidget):
             self.logger.log_and_showinfo(
                 "info",
                 self.translator.translate(
-                    "mainpokemon_has_evolved", prevo_name=prevo_name, evo_name=evo_name
+                    "mainpokemon_has_evolved",
+                    prevo_name=_shown_name(prevo_id, prevo_name),
+                    evo_name=_shown_name(evo_id, evo_name),
                 ),
             )
 
@@ -1092,7 +1106,7 @@ class EvoWindow(QWidget):
 
             self.logger.log_and_showinfo(
                 "info",
-                f"Evolution rejected for {prevo_name}. You can still evolve it anytime from the Pokémon PC.",
+                f"Evolution rejected for {_shown_name(pokemon_to_update.get('id'), prevo_name)}. You can still evolve it anytime from the Pokémon PC.",
             )
             self.close()
 

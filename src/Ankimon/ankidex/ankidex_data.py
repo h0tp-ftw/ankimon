@@ -7,7 +7,7 @@ here; the heavy ``encounter_functions`` import is done lazily so this module
 stays cheap to import and easy to stub in tests.
 """
 
-from ..functions import encounter_data
+from ..functions import encounter_data, rotom
 from ..study_day import study_day_key
 
 
@@ -47,6 +47,12 @@ def _ankidex_i18n(settings, flavor_species_ids=None):
             set(getattr(encounter_data, "REGIONAL_FORM_REGION", {}))
             | set(getattr(encounter_data, "MEGA", ()))
             | set(getattr(encounter_data, "GMAX", ()))
+            | set(rotom.DEVICES)
+            | {
+                form
+                for forms in getattr(encounter_data, "FORM_WEIGHTS", {}).values()
+                for form in forms
+            }
         )
         for fid in form_ids:
             try:
@@ -169,6 +175,12 @@ def _sources(db):
             }
             for pid, (item, other) in encounter_data.FOSSIL_PAIRS.items()
         },
+        # Forms that an item gives to a Pokemon the player has
+        "changes": {
+            str(form): {"item": rotom.CATALOG, "owned": owned.get(rotom.CATALOG, 0)}
+            for form in rotom.DEVICES
+            if form != rotom.ROTOM
+        },
         "events": list(encounter_data.STARTERS),
         "unavailable": [i for i in encounter_data.UNAVAILABLE if i < 10000],
     }
@@ -182,7 +194,7 @@ def _empty_payload():
         "seen": [],
         "encounterable": [],
         "prerequisites": {},
-        "sources": {"fossils": {}, "events": [], "unavailable": []},
+        "sources": {"fossils": {}, "changes": {}, "events": [], "unavailable": []},
         "prefs": {
             "viewMode": "grid",
             "sortMode": "id-asc",

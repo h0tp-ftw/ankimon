@@ -651,10 +651,36 @@ def search_pokedex_by_id(species_id):
     return id_index.get(safe_int(species_id), "Pokémon not found")
 
 
+# The games call every form of these by the species' name alone, whatever its cloak,
+# size, color or device. ankidex.js has the same list.
+_ONE_NAME_SPECIES = {
+    "Burmy",
+    "Wormadam",
+    "Rotom",
+    "Basculin",
+    "Pumpkaboo",
+    "Gourgeist",
+    "Oricorio",
+    "Minior",
+    "Basculegion",
+    "Squawkabilly",
+    "Tatsugiri",
+}
+
+
+def _has_one_name(name: str) -> bool:
+    """Whether a name like "Rotom-Wash" is a form that the games don't name."""
+    species, _, form = name.partition("-")
+    return bool(form) and species in _ONE_NAME_SPECIES and "Mega" not in form
+
+
 def format_lore_name(name: str) -> str:
     """Transform internal hyphenated names into lore-accurate ones (e.g. Venusaur-Mega -> Mega Venusaur)."""
     if not name or not isinstance(name, str):
         return name
+
+    if _has_one_name(name):
+        return name.partition("-")[0]
 
     if name.lower() == "eternatus-eternamax":
         return "Eternamax"
@@ -691,32 +717,7 @@ def format_lore_name(name: str) -> str:
         "-Pirouette": "Pirouette ",
         "-Resolute": "Resolute ",
         "-Black": "Black ",
-        "-White-Striped": "White-Striped ",
-        "-Blue-Striped": "Blue-Striped ",
         "-White": "White ",
-        "-Sandy": "Sandy ",
-        "-Trash": "Trash ",
-        "-Small": "Small ",
-        "-Large": "Large ",
-        "-Super": "Jumbo ",
-        "-Heat": "Heat ",
-        "-Wash": "Wash ",
-        "-Frost": "Frost ",
-        "-Fancy": "Fancy ",
-        "-Fan": "Fan ",
-        "-Mow": "Mow ",
-        "-Pom-Pom": "Pom-Pom ",
-        "-Pa'u": "Pa'u ",
-        "-Sensu": "Sensu ",
-        "-Meteor": "Meteor ",
-        "-Orange": "Orange ",
-        "-Yellow": "Yellow ",
-        "-Green": "Green ",
-        "-Blue": "Blue ",
-        "-Indigo": "Indigo ",
-        "-Violet": "Violet ",
-        "-Droopy": "Droopy ",
-        "-Stretchy": "Stretchy ",
         "-Crowned": "Crowned ",
         "-Ice": "Ice Rider ",
         "-Shadow": "Shadow Rider ",
@@ -1030,6 +1031,8 @@ def get_pokemon_diff_lang_name(pokemon_id: int, language: int):
             base_lang_name = names_cache.get((species_id, language))
             if base_lang_name:
                 # If we have a hyphenated name, reconstruct with translated base
+                if _has_one_name(raw_pokedex_name):
+                    return base_lang_name
                 if "-" in raw_pokedex_name:
                     suffix = raw_pokedex_name[raw_pokedex_name.find("-") :]
                     localized = _localize_form_name(base_lang_name, suffix, language)

@@ -28,12 +28,7 @@ def cloak_for(types) -> int:
 
 def change_cloak(record: dict, defeated_id) -> bool:
     """Put the new cloak on a saved Burmy. False when nothing changes."""
-    from .pokedex_functions import (
-        get_pretty_name_for_id,
-        safe_int,
-        search_pokedex,
-        search_pokedex_by_id,
-    )
+    from .pokedex_functions import safe_int, search_pokedex, search_pokedex_by_id
 
     old = safe_int(record.get("id"))
     if old not in CLOAKS or not defeated_id:
@@ -42,9 +37,6 @@ def change_cloak(record: dict, defeated_id) -> bool:
     new = cloak_for(types)
     if not types or new == old:
         return False
-    # The name it was caught with is not a nickname, so it changes too.
-    if record.get("nickname") in {get_pretty_name_for_id(cloak) for cloak in CLOAKS}:
-        record["nickname"] = get_pretty_name_for_id(new)
     record["id"] = new
     record["name"] = search_pokedex_by_id(new)
     return True
@@ -60,7 +52,7 @@ def is_same_burmy(one_id, other_id) -> bool:
 def refresh_cloak(pokemon, record: dict) -> None:
     """Make the live Pokémon wear the cloak of its saved record."""
     if is_same_burmy(getattr(pokemon, "id", None), record.get("id")):
-        for field in ("id", "name", "nickname"):
+        for field in ("id", "name"):
             setattr(pokemon, field, record.get(field))
 
 

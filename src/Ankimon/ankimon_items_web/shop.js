@@ -18,19 +18,20 @@
         {id: 'evolution', label: 'Evolution', icon: 'fire-stone', types: ['evolution']},
         {id: 'ev', label: 'EV training', icon: 'protein', types: ['ev']},
         {id: 'fossil', label: 'Fossils', icon: 'helix-fossil', types: ['fossil']},
-        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape']},
+        {id: 'other', label: 'Held and other', icon: 'leftovers', types: ['other', 'escape', 'form']},
         {id: 'tm', label: 'TMs', icon: 'Bag_TM_normal_SV_Sprite', types: ['tm']},
     ];
 
     // What kind of item this is, under its name in the panel.
     const KINDS = {
         tm: 'TM', heal: 'Healing', pokeball: 'Poké Ball', escape: 'Escape',
-        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training',
+        evolution: 'Evolution', fossil: 'Fossil', ev: 'EV training', form: 'Form change',
     };
 
     const USE_LABELS = {
         heal: 'Use on active Pokémon', fossil: 'Revive fossil', escape: 'Escape from battle',
         pokeball: 'Throw at wild Pokémon', evolution: 'Evolve a Pokémon', ev: 'Train active Pokémon',
+        form: 'Change a Rotom',
     };
 
     const ITEM_SPRITES = '../user_files/sprites/items/';
@@ -272,9 +273,9 @@
     }
 
     // ---------- Panel ----------
-    // TMs and the Shiny Charm can only be bought once.
+    // TMs and items that are never used up can only be bought once.
     function isComplete(item) {
-        return item.owned_quantity > 0 && (item.is_tm || isCharm(item));
+        return item.owned_quantity > 0 && (item.is_tm || isCharm(item) || item.category === 'form');
     }
 
     function isShort(item) {
@@ -393,7 +394,7 @@
     function onUse() {
         const item = itemNamed(state.selected);
         // These need a Pokémon. The rest act on the active or the wild one.
-        if (item.category === 'evolution' || item.category === 'other') openPicker(item);
+        if (isPicky(item) || item.category === 'other') openPicker(item);
         else request('useItem', item.name);
     }
 
@@ -453,7 +454,8 @@
         const evolving = item.category === 'evolution' && !taking;
         if (picker.choicesContext !== choicesContext(item)) picker.choices = null;
         Object.assign(picker, {item, taking, search: ''});
-        $('picker-title').textContent = evolving ? 'Evolve which Pokémon?'
+        $('picker-title').textContent = item.category === 'form' ? 'Change which Pokémon?'
+            : evolving ? 'Evolve which Pokémon?'
             : taking ? 'Take it back from which Pokémon?' : 'Give it to which Pokémon?';
         $('picker-subtitle').textContent = item.ui_name || item.name;
         $('picker-search').value = '';
@@ -464,8 +466,13 @@
         $('picker-search').focus();
     }
 
+    // Only some Pokémon can use it.
+    function isPicky(item) {
+        return item.category === 'evolution' || item.category === 'form';
+    }
+
     function choicesContext(item) {
-        return item.category === 'evolution' ? item.name : '__base__';
+        return isPicky(item) ? item.name : '__base__';
     }
 
     function loadPickerChoices() {
@@ -493,7 +500,7 @@
         const item = itemNamed(state.picker.item.name) || state.picker.item;  // Its holders can change.
         const held = new Set(holders(item).map((holder) => holder.individual_id));
         const eligible = (choices || []).filter((choice) => (
-            taking ? held.has(choice.id) : item.category !== 'evolution' || choice.e === 1
+            taking ? held.has(choice.id) : !isPicky(item) || choice.e === 1
         ));
         const query = state.picker.search.trim().toLowerCase();
         const found = eligible.filter((choice) => (

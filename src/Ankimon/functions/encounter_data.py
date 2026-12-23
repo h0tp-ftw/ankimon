@@ -1294,8 +1294,6 @@ FOSSIL_HALVES = frozenset(item for pair in FOSSIL_PAIRS.values() for item in pai
 FORM_WEIGHTS: dict[int, dict[int, int]] = {
     412: {412: 1, 20001: 1, 20002: 1},  # burmy: plant, sandy, trash
     413: {413: 1, 10004: 1, 10005: 1},  # wormadam: plant, sandy, trash
-    # rotom: normal, heat, wash, frost, fan, mow
-    479: {479: 1, 10008: 1, 10009: 1, 10010: 1, 10011: 1, 10012: 1},
     # basculin: red-striped, blue-striped, white-striped
     550: {550: 1, 10016: 1, 10247: 1},
     # pumpkaboo and gourgeist: medium, small, large, jumbo
@@ -1361,7 +1359,12 @@ UNAVAILABLE = [
     10153,
     10154,  # ribombeetotem, araquanidtotem, togedemarutotem
     10256,  # palafinhero
-    # Alternate Species Forms
+    # Alternate Species Forms (the Rotom Catalog makes the first five)
+    10008,
+    10009,  # rotomheat, rotomwash
+    10010,
+    10011,
+    10012,  # rotomfrost, rotomfan, rotommow
     10013,
     10014,
     10015,  # castform sunny, castformrainy, castformsnowy

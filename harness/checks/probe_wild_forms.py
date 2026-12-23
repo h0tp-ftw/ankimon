@@ -62,7 +62,6 @@ def check_frequencies(driver):
     close(wild(driver, BURMY, "No Region"), {BURMY: third, SANDY: third, TRASH: third})
     close(wild(driver, 413, "No Region"), {413: third, 10004: third, 10005: third})
     for forms in (
-        [479, *range(10008, 10013)],  # Rotom and its appliances
         [741, 10123, 10124, 10125],  # Oricorio's styles
         [774, *range(10136, 10143)],  # Minior's shell and cores
         [931, 10260, 10261, 10262],  # Squawkabilly's plumages
@@ -72,6 +71,8 @@ def check_frequencies(driver):
             wild(driver, forms[0], "No Region"),
             {form: 1 / len(forms) for form in forms},
         )
+    # Only the Rotom Catalog changes Rotom.
+    assert set(wild(driver, 479, "No Region", 200)) == {479}
     for region in ("No Region", "Unova", "Galar", "Alola"):
         close(wild(driver, 550, region), {550: 0.5, 10016: 0.5})
         assert set(wild(driver, 902, region, 100)) == {902}, region
@@ -81,7 +82,7 @@ def check_frequencies(driver):
     driver.set_setting("misc.active_region", "No Region")
 
 
-def check_cloaks(nickname, others):
+def check_cloaks(nickname):
     d = Driver(seed={"main": {"id": BURMY, "level": 10, "gender": "F"}})
     main, db = d.services.main_pokemon, d.services.db
     record = db.get_main_pokemon()
@@ -103,7 +104,8 @@ def check_cloaks(nickname, others):
         saved = db.get_main_pokemon()
         assert main.id == saved["id"] == cloak, (foe, main.id, saved["id"])
         assert main.name == saved["name"]
-        assert main.nickname == saved["nickname"] == others.get(cloak, nickname)
+        assert main.nickname == saved["nickname"] == nickname
+        assert main.display_name == nickname
         assert cloak in db.get_caught_ids()
 
     # Catching is not defeating.
@@ -149,9 +151,10 @@ def check_forms_fight():
     """Every new form has moves and gets through a battle in the engine."""
     d = Driver(settings_overrides={"battle.cards_per_round": 1})
     from Ankimon.functions.encounter_data import FORM_WEIGHTS, FOSSIL_PAIRS
+    from Ankimon.functions.rotom import DEVICES
 
     forms = [form for weights in FORM_WEIGHTS.values() for form in weights]
-    for form in (*forms, 696, 698, *FOSSIL_PAIRS):
+    for form in (*forms, 696, 698, *FOSSIL_PAIRS, *DEVICES):
         d.set_enemy(id=form, level=30)
         enemy = d.services.enemy_pokemon
         assert enemy.id == form and enemy.attacks, (form, enemy.attacks)
@@ -176,8 +179,8 @@ def check_mobile():
 def main():
     random.seed(1)
     check_frequencies(Driver(settings_overrides={"misc.gen9": True}))
-    check_cloaks("Burmy", {SANDY: "Sandy Burmy", TRASH: "Trash Burmy"})
-    check_cloaks("Twiggy", {})
+    check_cloaks("Burmy")
+    check_cloaks("Twiggy")
     check_evolution()
     check_moves_and_genders()
     check_forms_fight()

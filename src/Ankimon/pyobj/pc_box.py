@@ -67,7 +67,6 @@ from ..business import calculate_cp_from_dict
 from ..functions.pokedex_functions import (
     find_details_move,
     get_all_pokemon_moves,
-    format_lore_name,
     get_pretty_name_for_name,
     search_pokedex_by_id,
 )
@@ -1569,7 +1568,7 @@ class PokemonPC(QDialog):
                     )
                 else:
                     # TEXT MODE: Show species name and level
-                    display_name = pokemon.get("nickname") or format_lore_name(
+                    display_name = pokemon.get("nickname") or get_pretty_name_for_name(
                         pokemon.get("name") or "???"
                     )
 

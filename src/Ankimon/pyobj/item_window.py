@@ -33,6 +33,7 @@ from ..business import get_id_and_description_by_item_name
 from ..functions.pokedex_functions import (
     get_pretty_name_for_id,
     safe_int,
+    search_pokedex,
     search_pokedex_by_id,
     return_id_for_item_name,
     check_evolution_by_item,
@@ -43,6 +44,7 @@ from ..functions.pokedex_functions import (
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.encounter_data import FOSSIL_HALVES, FOSSIL_PAIRS, FOSSILS
+from ..functions import rotom
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -59,6 +61,7 @@ from ..functions.item_usage import (
     is_non_holdable,
     is_unavailable_in_picker,
 )
+from ..move_names import format_move_name
 from ..services import services
 from ..utils import get_item_sprite_path, play_effect_sound, is_alive
 from .error_handler import show_warning_with_traceback
@@ -412,6 +415,9 @@ class ItemWindow(QWidget):
         elif name in FOSSIL_HALVES:
             use_item_button = QPushButton("Combine with another fossil")
             use_item_button.clicked.connect(lambda: self._show_fossil_pair(item_name))
+        elif name == rotom.CATALOG:
+            use_item_button = QPushButton("Change a Rotom's form")
+            use_item_button.clicked.connect(self._show_rotom_change)
         elif name in self.escape_items:
             use_item_button = QPushButton("Escape from battle")
             use_item_button.clicked.connect(lambda: self.Handle_EscapeItem(item_name))
@@ -647,6 +653,8 @@ class ItemWindow(QWidget):
                 }
             if name in FOSSIL_HALVES:
                 return self._combine_fossils(item_name)
+            if name == rotom.CATALOG:
+                return self._prompt_and_change_rotom()
             if name in self.escape_items:
                 if self.Handle_EscapeItem(item_name, from_reviewer=from_reviewer):
                     return {"ok": True, "message": f"Escaped using {name}."}
@@ -734,8 +742,13 @@ class ItemWindow(QWidget):
         self._pokemon_choices_cache = choices
         return choices
 
-    def _select_pokemon(self, title: str):
-        choices = self._load_pokemon_choices()
+    def _select_pokemon(self, title: str, ids=None):
+        """Ask for one of the player's Pokémon, or one with these Pokédex ids."""
+        choices = [
+            choice
+            for choice in self._load_pokemon_choices()
+            if ids is None or choice[2] in ids
+        ]
         if not choices:
             self.logger.log_and_showinfo("error", "No Pokemon available.")
             return None
@@ -763,6 +776,113 @@ class ItemWindow(QWidget):
             return
         individual_id, prevo_id = selected
         self.Check_Evo_Item(individual_id, prevo_id, item_name)
+
+    def _show_rotom_change(self):
+        """The old bag has no place for the answer, so show it in a popup."""
+        result = self._prompt_and_change_rotom()
+        if result["message"]:
+            self.logger.log_and_showinfo("info", result["message"])
+
+    def _prompt_and_change_rotom(self) -> dict:
+        selected = self._select_pokemon("Rotom Catalog", rotom.DEVICES)
+        if not selected:
+            return {"ok": False, "message": ""}
+        return self.change_rotom(selected[0])
+
+    def change_rotom(self, individual_id: str) -> dict:
+        """Ask for a device and put this Rotom in it. The catalog is not used up."""
+        from ..functions.mobile_sync import MobileSyncBusy, mobile_sync_guard
+
+        db = services.db
+        identity = db.identity_token()
+        before = db.get_pokemon(individual_id)
+        if not before or before.get("id") not in rotom.DEVICES:
+            return {"ok": False, "message": "The catalog only works on a Rotom."}
+        forms = [form for form in rotom.DEVICES if form != before["id"]]
+        labels = [
+            f"{rotom.DEVICES[form][0]} "
+            f"({'/'.join(search_pokedex(search_pokedex_by_id(form), 'types'))})"
+            for form in forms
+        ]
+        choice = services.ui.choose_sync(
+            "Rotom Catalog", "Which device should Rotom hop into?", labels
+        )
+        if choice is None:
+            return {"ok": False, "message": ""}
+        form, forget = forms[choice], None
+        device, move = rotom.DEVICES[form]
+        if rotom.must_forget_a_move(before, form):
+            moves = list(before["attacks"])
+            choice = services.ui.choose_sync(
+                f"Rotom can learn {format_move_name(move)}",
+                "It already knows four moves. Which one should it forget?",
+                [format_move_name(known) for known in moves]
+                + [f"Don't learn {format_move_name(move)}"],
+            )
+            if choice is None:
+                return {"ok": False, "message": ""}
+            forget = moves[choice] if choice < len(moves) else None
+
+        main = self.main_pokemon
+        is_main = main is not None and main.individual_id == individual_id
+        try:
+            with mobile_sync_guard():
+                # The save or this Rotom can change while the questions are open.
+                record = db.get_pokemon(individual_id)
+                if (
+                    services.db is not db
+                    or db.identity_token() != identity
+                    or not record
+                    or record.get("id") != before["id"]
+                    or record.get("attacks") != before.get("attacks")
+                ):
+                    return {"ok": False, "message": "Rotom changed. Try again."}
+                rotom.change_form(record, form, forget)
+                if is_main:
+                    record["current_hp"] = main.current_hp
+                if not db.save_pokemon(record):
+                    return {"ok": False, "message": "Rotom could not be saved."}
+                if is_main:
+                    main.update_stats(
+                        **{
+                            field: record[field]
+                            for field in (
+                                "id",
+                                "name",
+                                "type",
+                                "attacks",
+                                "base_stats",
+                                "base_experience",
+                            )
+                        }
+                    )
+                    main.invalidate_cp_cache()
+        except MobileSyncBusy as busy:
+            return {"ok": False, "message": str(busy)}
+        self._pokemon_choices_cache = None
+        self._refresh_after_rotom_change(individual_id, is_main)
+        return {"ok": True, "message": f"Rotom changed its form: {device}."}
+
+    def _refresh_after_rotom_change(self, individual_id, is_main):
+        try:
+            from ..events import events
+            from ..singletons import notify_stats_changed
+
+            events.emit(
+                "stats_changed",
+                source="form",
+                pokemon=individual_id,
+                item=rotom.CATALOG,
+            )
+            if is_alive(services.pokemon_pc):
+                services.pokemon_pc.refresh_gui()
+            notify_stats_changed()
+            if is_main and services.reviewer is not None:
+                services.reviewer.refresh_hud()
+        except Exception as exc:
+            self.logger.log(
+                "warning", f"Rotom changed but the display could not refresh: {exc}"
+            )
 
     def _show_fossil_pair(self, item_name: str):
         """The old bag has no place for the answer, so show it in a popup."""

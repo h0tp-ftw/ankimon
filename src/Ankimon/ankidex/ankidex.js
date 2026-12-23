@@ -37,7 +37,7 @@ const state = {
   abilities: {}, // ability_id -> description
   flavor: {}, // species_id -> Ankidex entry
   prerequisites: {}, // target_id -> [required_ids]
-  sources: { fossils: {}, events: new Set(), unavailable: new Set() }, // Never wild
+  sources: { fossils: {}, changes: {}, events: new Set(), unavailable: new Set() }, // Never wild
   regionalData: {
     boosts: {},
     forms: {},
@@ -165,9 +165,11 @@ window.initializeAnkidex = async function (data) {
   state.today = data.today || "";
   state.prerequisites = data.prerequisites || {};
   state.regionalData = data.regional_data || { boosts: {}, forms: {} };
-  const { fossils = {}, events = [], unavailable = [] } = data.sources || {};
+  const { fossils = {}, changes = {}, events = [], unavailable = [] } =
+    data.sources || {};
   state.sources = {
     fossils,
+    changes,
     events: new Set(events),
     unavailable: new Set(unavailable),
   };
@@ -236,8 +238,27 @@ function localTypeLabel(p, t, i) {
   return (p && p.typesLocal && p.typesLocal[i]) || t;
 }
 
+// The games call every form of these by the species' name alone. pokedex_functions.py
+// has the same list.
+const ONE_NAME_SPECIES = new Set([
+  "Burmy",
+  "Wormadam",
+  "Rotom",
+  "Basculin",
+  "Pumpkaboo",
+  "Gourgeist",
+  "Oricorio",
+  "Minior",
+  "Basculegion",
+  "Squawkabilly",
+  "Tatsugiri",
+]);
+
 function formatLoreName(name) {
   if (!name || typeof name !== "string") return name;
+
+  const species = name.split("-")[0];
+  if (ONE_NAME_SPECIES.has(species) && !name.includes("-Mega")) return species;
 
   if (name.includes("-Mega-X"))
     return "Mega " + name.replace("-Mega-X", "") + " X";
@@ -263,32 +284,7 @@ function formatLoreName(name) {
     "-Pirouette": "Pirouette ",
     "-Resolute": "Resolute ",
     "-Black": "Black ",
-    "-White-Striped": "White-Striped ",
-    "-Blue-Striped": "Blue-Striped ",
     "-White": "White ",
-    "-Sandy": "Sandy ",
-    "-Trash": "Trash ",
-    "-Small": "Small ",
-    "-Large": "Large ",
-    "-Super": "Jumbo ",
-    "-Heat": "Heat ",
-    "-Wash": "Wash ",
-    "-Frost": "Frost ",
-    "-Fancy": "Fancy ",
-    "-Fan": "Fan ",
-    "-Mow": "Mow ",
-    "-Pom-Pom": "Pom-Pom ",
-    "-Pa'u": "Pa'u ",
-    "-Sensu": "Sensu ",
-    "-Meteor": "Meteor ",
-    "-Orange": "Orange ",
-    "-Yellow": "Yellow ",
-    "-Green": "Green ",
-    "-Blue": "Blue ",
-    "-Indigo": "Indigo ",
-    "-Violet": "Violet ",
-    "-Droopy": "Droopy ",
-    "-Stretchy": "Stretchy ",
     "-Crowned": "Crowned ",
     "-Ice": "Ice Rider ",
     "-Shadow": "Shadow Rider ",
@@ -1328,10 +1324,13 @@ function listNames(ids, lastWord = "and") {
 }
 
 // How the player gets a Pokémon that is never in the wild, whatever the settings are:
-// from a "fossil", at an "event", by "evolving" one they have had, or not "yet".
+// from a "fossil", at an "event", by "evolving" one they have had, by a "change" of
+// form, or not "yet".
 function getSource(p) {
-  const { fossils, events, unavailable } = state.sources;
+  const { fossils, changes = {}, events, unavailable } = state.sources;
   const id = p.species_id;
+  const change = changes[p.actual_id];
+  if (change) return { kind: "change", ...change, prevo: state.speciesMap[id] };
   if (p.actual_id !== id || !(events.has(id) || unavailable.has(id))) return null;
   const prevo = p.prevo && findByName(p.prevo);
   if (prevo && isOwned(prevo.actual_id)) return { kind: "evolving", prevo };
@@ -1358,6 +1357,12 @@ function getSourceInfo({ kind, item, owned, other, prevo }) {
       status: "By evolving",
       text: `Evolve ${formatLoreName(prevo.name)} to get it.`,
       detail: "",
+    };
+  if (kind === "change")
+    return {
+      status: "By changing form",
+      text: `Use a ${itemName(item)} on a ${formatLoreName(prevo.name)} to get it.`,
+      detail: owned ? "You have one in your Bag." : "Look for one in the Mart.",
     };
   if (kind === "event")
     return {

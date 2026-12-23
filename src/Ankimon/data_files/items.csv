@@ -1067,7 +1067,7 @@ id,identifier,category_id,cost,fling_power,fling_effect_id
 1326,old-letter,22,0,,
 1327,band-autograph,23,0,,
 1328,sonias-book,22,0,,
-1329,rotom-catalog,21,0,,
+1329,rotom-catalog,21,10000,,
 1330,dynamax-crystal-and458,49,20,,
 1331,dynamax-crystal-and15,49,20,,
 1332,dynamax-crystal-and337,49,20,,

@@ -16,7 +16,7 @@ from .pyobj.settings import Settings
 from .pyobj.InfoLogger import ShowInfoLogger
 
 from .functions.battle_functions import calculate_hp
-from .functions.item_usage import KUBFU_SCROLLS, is_berry_or_gem
+from .functions.item_usage import KUBFU_SCROLLS, ONE_TIME_ITEMS, is_berry_or_gem
 from .functions.pokedex_functions import (
     find_details_move,
     items_cost_index_for,
@@ -415,7 +415,7 @@ _BUNDLED_FOSSILS = (
 )
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
-    for name in ("linking-cord", "shiny-charm", *_BUNDLED_FOSSILS, *KUBFU_SCROLLS)
+    for name in ("linking-cord", *_BUNDLED_FOSSILS, *ONE_TIME_ITEMS, *KUBFU_SCROLLS)
 }
 for _prefix in (
     "health",
@@ -467,8 +467,7 @@ def random_item() -> Optional[str]:
             seen_names.add(name)
 
             # The EV reset is sold through the rotating Mart.
-            # prevents shiny-charm to be dropped random.
-            if name in ("fresh-start-mochi", "shiny-charm") or name in USELESS_ITEMS:
+            if name == "fresh-start-mochi" or name in ONE_TIME_ITEMS | USELESS_ITEMS:
                 return
             if name.endswith(
                 ("-ball", "-repel", "-incense", "-fang", "dust", "-piece", "-nugget")

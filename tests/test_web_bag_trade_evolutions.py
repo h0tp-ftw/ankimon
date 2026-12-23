@@ -239,6 +239,24 @@ def test_rhydon_is_offered_the_protector(shop_obj):
     assert choices[rhydon["individual_id"]].get("e") == 1
 
 
+def test_only_a_rotom_can_use_the_rotom_catalog(shop_obj):
+    wash, gloom = _pokemon("rotomwash", 10009), _pokemon("gloom", 44)
+
+    class CatalogHost(_StubHost):
+        _categorize = lambda self, name, is_tm: "form"  # noqa: E731
+
+    host = CatalogHost()
+    monkeypatched = shop_obj.services.db
+    shop_obj.services.db = types.SimpleNamespace(get_all_pokemon=lambda: [wash, gloom])
+    try:
+        choices = shop_obj.AnkimonItemsWeb.get_pokemon_choices(host, "rotom-catalog")
+    finally:
+        shop_obj.services.db = monkeypatched
+    assert [c["id"] for c in choices["choices"] if c.get("e")] == [
+        wash["individual_id"]
+    ]
+
+
 def test_use_item_evolutions_are_still_offered(shop_obj):
     """The other branch of the predicate must keep working (Gloom + Leaf Stone)."""
     gloom = _pokemon("gloom", 44)
@@ -254,6 +272,7 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
         ("Super-Potion", "heal"),
         ("Helix-Fossil", "fossil"),
         ("Fossilized-Bird", "fossil"),
+        ("Rotom-Catalog", "form"),
         ("Net-Ball", "pokeball"),
         ("Smoke-Ball", "escape"),
         ("Fresh-Start-Mochi", "ev"),

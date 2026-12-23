@@ -51,6 +51,7 @@ def _exercise_bag(profile):
     _check_evolution(driver, bag, db, singletons)
     _check_consumables(driver, bag, db)
     _check_fossil_halves(driver, bag, db)
+    _check_rotom_catalog(driver, bag, db)
     _check_held_item(driver.services.main_pokemon, bag, db)
     _check_battle_equipment(driver, bag, db)
 
@@ -173,6 +174,83 @@ def _check_fossil_halves(driver, bag, db):
         with answer(0):
             assert use("fossilized-dino")["ok"]
         assert sorted(revived()) == [880, 881] and not owned()
+
+
+def _check_rotom_catalog(driver, bag, db):
+    from harness.fixtures import build_pokemon
+
+    answers = []
+
+    def choose(title, message, options):
+        wanted = answers.pop(0)
+        if wanted is None:
+            return None
+        return next(i for i, option in enumerate(options) if option.startswith(wanted))
+
+    def change(individual_id, *replies):
+        answers[:] = replies
+        with patch.object(driver.services.ui, "choose_sync", choose):
+            result = bag.change_rotom(individual_id)
+        assert not answers, answers
+        return result
+
+    db.add_item("rotom-catalog", 1)
+    benched = build_pokemon({"species": "Rotom", "level": 30, "moves": ["Astonish"]})
+    assert db.save_pokemon(benched.to_dict())
+    id_ = benched.individual_id
+    assert change(id_, "Washing machine")["ok"]
+    saved = db.get_pokemon(id_)
+    assert (saved["id"], saved["type"]) == (10009, ["Electric", "Water"])
+    assert [move.lower() for move in saved["attacks"]] == ["astonish", "hydropump"]
+    assert saved["base_stats"]["def"] == 107
+    assert 10009 in db.get_caught_ids()
+    # The next device's move takes the place of this one's.
+    assert change(id_, "Lawn mower")["ok"]
+    assert db.get_pokemon(id_)["attacks"][1:] == ["leafstorm"]
+    # Leaving a device forgets its move, and Rotom always has one left.
+    record = db.get_pokemon(id_)
+    record["attacks"] = ["leafstorm"]
+    db.save_pokemon(record)
+    assert change(id_, "Light bulb")["ok"]
+    saved = db.get_pokemon(id_)
+    assert (saved["id"], saved["attacks"]) == (479, ["thundershock"])
+    assert saved["base_stats"]["def"] == 77
+
+    # With four moves, the player picks which one goes, or none.
+    four = ["thundershock", "astonish", "confuseray", "charge"]
+    record = dict(saved, attacks=four)
+    db.save_pokemon(record)
+    for replies in ((None,), ("Microwave oven", None)):
+        assert change(id_, *replies) == {"ok": False, "message": ""}
+        assert db.get_pokemon(id_) == db.get_pokemon(id_) | {"id": 479, "attacks": four}
+    assert change(id_, "Microwave oven", "Don't learn")["ok"]
+    assert db.get_pokemon(id_)["attacks"] == four
+    assert change(id_, "Light bulb")["ok"]
+    assert change(id_, "Microwave oven", "Astonish")["ok"]
+    assert db.get_pokemon(id_)["attacks"][1] == "overheat"
+
+    # The active one changes in the middle of a battle and keeps its HP.
+    main = driver.services.main_pokemon
+    before = main.to_dict()
+    rotom = build_pokemon({"species": "Rotom", "level": 50, "moves": ["Astonish"]})
+    main.update_stats(**dict(before, **rotom.to_dict()))
+    main.individual_id = before["individual_id"]
+    main.hp = main.current_hp = 30
+    assert db.save_main_pokemon(main.to_dict())
+    old_defense = main.stats["def"]
+    assert change(main.individual_id, "Refrigerator")["ok"]
+    assert (main.id, main.name, main.current_hp) == (10010, "rotomfrost", 30)
+    assert main.type == ["Electric", "Ice"] and "blizzard" in main.attacks
+    assert main.stats["def"] > old_defense and main.display_name == "Rotom"
+    assert db.get_main_pokemon()["id"] == 10010
+    driver.answer("good")
+    assert main.id == 10010 and db.get_main_pokemon()["id"] == 10010
+
+    # It stays in the bag, and only works on a Rotom.
+    assert db.get_item("rotom-catalog")["quantity"] == 1
+    scyther = build_pokemon({"species": "Scyther", "level": 10, "moves": ["Tackle"]})
+    db.save_pokemon(scyther.to_dict())
+    assert not change(scyther.individual_id)["ok"]
 
 
 def _check_consumables(driver, bag, db):

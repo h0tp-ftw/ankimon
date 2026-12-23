@@ -40,9 +40,9 @@ def _should_use_gif() -> bool:
 
 def _local_species_name(internal_name, pokedex_id):
     """Localized species name for the current language, English fallback."""
-    from ..functions.pokedex_functions import format_lore_name
+    from ..functions.pokedex_functions import get_pretty_name_for_name
 
-    fallback = format_lore_name(internal_name or "?")
+    fallback = get_pretty_name_for_name(internal_name or "?")
     try:
         from ..services import services
         from ..functions.pokedex_functions import get_pokemon_diff_lang_name

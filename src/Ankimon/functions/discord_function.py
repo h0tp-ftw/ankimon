@@ -255,19 +255,21 @@ class DiscordPresence:
             self._rpc_lock.release()
 
     def _get_special_quotes(self):
+        main = self.ankimon_tracker.main_pokemon
+        enemy = self.ankimon_tracker.enemy_pokemon
         return [
-            f"In battle with {self.ankimon_tracker.main_pokemon.name.capitalize()} Lvl {self.ankimon_tracker.main_pokemon.level}",
-            f"{self.ankimon_tracker.main_pokemon.name.capitalize()} is fired up and ready to fight!",
-            f"{self.ankimon_tracker.main_pokemon.name.capitalize()} is waiting for your next move!",
-            f"The battle is intense, but {self.ankimon_tracker.main_pokemon.name.capitalize()} won't back down!",
-            f"The stakes are high! {self.ankimon_tracker.main_pokemon.name.capitalize()} needs your help to win this fight!",
-            f"Victory is within reach for {self.ankimon_tracker.main_pokemon.nickname or self.ankimon_tracker.main_pokemon.name.capitalize()}!",
-            f"{self.ankimon_tracker.main_pokemon.name.capitalize()} is determined to show its strength!",
-            f"Keep your guard up! {self.ankimon_tracker.enemy_pokemon.name.capitalize()} is no pushover.",
-            f"Strategy is key! Plan your moves wisely against {self.ankimon_tracker.enemy_pokemon.name.capitalize()}!",
-            f"Currently battling {self.ankimon_tracker.enemy_pokemon.name.capitalize()} Lvl {self.ankimon_tracker.enemy_pokemon.level}",
-            f"The opponent {self.ankimon_tracker.enemy_pokemon.name.capitalize()} seems tough—stay sharp!",
-            f"Level up and take down {self.ankimon_tracker.enemy_pokemon.name.capitalize()}!",
+            f"In battle with {main.display_name} Lvl {self.ankimon_tracker.main_pokemon.level}",
+            f"{main.display_name} is fired up and ready to fight!",
+            f"{main.display_name} is waiting for your next move!",
+            f"The battle is intense, but {main.display_name} won't back down!",
+            f"The stakes are high! {main.display_name} needs your help to win this fight!",
+            f"Victory is within reach for {main.display_name}!",
+            f"{main.display_name} is determined to show its strength!",
+            f"Keep your guard up! {enemy.display_name} is no pushover.",
+            f"Strategy is key! Plan your moves wisely against {enemy.display_name}!",
+            f"Currently battling {enemy.display_name} Lvl {self.ankimon_tracker.enemy_pokemon.level}",
+            f"The opponent {enemy.display_name} seems tough—stay sharp!",
+            f"Level up and take down {enemy.display_name}!",
             f"Total reviews completed: {self.ankimon_tracker.get_total_reviews()}",
             f"{self.ankimon_tracker.card_ratings_count['good']} good reviews so far—keep it up!",
             f"You've marked {self.ankimon_tracker.card_ratings_count['again']} cards as Again—let's focus and improve!",

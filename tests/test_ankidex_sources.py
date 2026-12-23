@@ -223,20 +223,24 @@ global.window = {};
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
 eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
   (async () => {
-    state.regionalData = JSON.parse(payload);
+    const {regional_data, sources} = JSON.parse(payload);
+    state.regionalData = regional_data;
+    state.sources = {fossils: {}, changes: sources.changes, events: new Set(), unavailable: new Set()};
     await loadSpeciesData();
     const look = id => { const {status, detail, regions} = getWildInfo(state.speciesMap[id], id); return {status, detail, regions}; };
     state.collection.encounterable = new Set([550]);
     const away = look(10247);
+    const wash = state.speciesMap[10009];
+    const {text, status, detail} = getWildInfo(wash, 10009);
     state.collection.encounterable = new Set([550, 10247]);
-    console.log(JSON.stringify({ away, there: look(10247),
+    console.log(JSON.stringify({ away, there: look(10247), rotom: {text, status, detail, seal: getSeal(wash, 10009)},
       names: Object.fromEntries(state.allPokemon.map(p => [p.actual_id, formatLoreName(p._enName || p.name)])),
       sprites: [getSpritePath(20001, 'animated'), getSpritePath(412, 'animated')] }));
   })();
 `);
 """
     result = subprocess.run(
-        ["node", "-e", script, str(ANKIDEX), json.dumps(_payload()["regional_data"])],
+        ["node", "-e", script, str(ANKIDEX), json.dumps(_payload())],
         check=True,
         capture_output=True,
         text=True,
@@ -252,17 +256,23 @@ eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
     ]
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
 
-    for id_, name in {
-        10247: "White-Striped Basculin",
-        10016: "Blue-Striped Basculin",
-        10029: "Jumbo Pumpkaboo",
-        20001: "Sandy Burmy",
-        10011: "Fan Rotom",
-        10124: "Pa'u Oricorio",
-        774: "Meteor Minior",
-        10140: "Blue Minior",
-        10261: "Yellow Squawkabilly",
-        10259: "Stretchy Tatsugiri",
-        10324: "Mega Tatsugiri-Stretchy",
-    }.items():
+    from Ankimon.functions.encounter_data import FORM_WEIGHTS
+    from Ankimon.functions.rotom import DEVICES
+
+    # The games give these forms no names of their own.
+    for base, forms in {**FORM_WEIGHTS, 479: DEVICES}.items():
+        name = get_pretty_name_for_id(base)
+        assert "-" not in name and " " not in name
+        for id_ in forms:
+            assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_), id_
+    for id_, name in {10023: "White Kyurem", 10091: "Alolan Rattata"}.items():
         assert page["names"][str(id_)] == name == get_pretty_name_for_id(id_)
+
+    # Only the Rotom Catalog makes these.
+    where = {"text": "Use a Rotom Catalog on a Rotom to get it."}
+    assert page["rotom"] == {
+        **where,
+        "status": "By changing form",
+        "detail": "Look for one in the Mart.",
+        "seal": "",
+    }

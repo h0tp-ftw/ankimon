@@ -1701,7 +1701,7 @@ def rename_pkmn(
             db.save_pokemon(pokemon)
             logger.log_and_showinfo(
                 "info",
-                f"Your {pkmn_name.capitalize()} has been renamed to {nickname}!",
+                f"Your {get_pretty_name_for_name(pkmn_name)} has been renamed to {nickname}!",
             )
             refresh_callback()
         else:
@@ -1773,6 +1773,8 @@ def PokemonFree(
 
     # Delete from database
     db.delete_pokemon(individual_id)
-    logger.log_and_showinfo("info", f"{name.capitalize()} has been let free.")
+    logger.log_and_showinfo(
+        "info", f"{get_pretty_name_for_name(name)} has been let free."
+    )
 
     refresh_callback()
