@@ -17,7 +17,8 @@
 			+ '<div class="castform"></div><svg class="rain" shape-rendering="crispEdges"><path/></svg>',
 	});
 	const [cloud, castform, rain] = scene.children;
-	const resized = new ResizeObserver(place);
+	// One frame later, because its own place can change the size of the panel.
+	const resized = new ResizeObserver(() => requestAnimationFrame(() => scene.isConnected && place()));
 	const reworded = new MutationObserver(place);
 	let shown = {};
 
@@ -80,6 +81,7 @@
 		}
 		if (!scene.isConnected) {
 			panel.querySelector('.side-frame').after(scene);
+			place();
 			resized.observe(panel);
 			// Its line gets longer once a pre-release is installed.
 			if (section === 'pre-release') reworded.observe(document.getElementById('installed-from'), { childList: true, characterData: true, subtree: true });

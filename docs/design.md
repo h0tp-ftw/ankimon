@@ -172,9 +172,10 @@ in all of them. Code jokes stay in Developer, Stable shows only its own, and a p
 first Stable install always opens with [the Darumaka that won't tip
 over](screenshots/update-manager/tumbler.png). The save keeps count in the
 `update_animations` table, which lists every animation, where it may play, how often it
-has played and when. It stays on that computer. Two of them: [Electrode on a
-fuse](screenshots/update-manager/electrode.png) and [settling a merge
-conflict](screenshots/update-manager/merge-conflict.png).
+has played and when. It stays on that computer. Three of them: [Electrode on a
+fuse](screenshots/update-manager/electrode.png), [settling a merge
+conflict](screenshots/update-manager/merge-conflict.png) and [new sprites in the
+wash](screenshots/update-manager/laundry.png).
 
 The place stays at the end. After the big moment the light and the movement go down
 together, and what is left is a calm, still picture behind the page, like [the barn

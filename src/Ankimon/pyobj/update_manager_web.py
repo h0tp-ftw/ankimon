@@ -100,6 +100,9 @@ _ANIMATIONS = {
     "sprites-squares": ("sprites",),
     "sprites-booth": ("sprites",),
     "sprites-album": ("sprites",),
+    "sprites-laundry": ("sprites",),
+    "sprites-sunbeam": ("sprites",),
+    "sprites-mixup": ("sprites",),
 }
 _ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
 # What a player sees at the very first install in a section. It plays nowhere else.
