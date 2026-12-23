@@ -13,6 +13,7 @@ from ..services import services
 
 PLANT, SANDY, TRASH = 412, 20001, 20002
 CLOAKS = (PLANT, SANDY, TRASH)
+_WORMADAM = {PLANT: 413, SANDY: 10004, TRASH: 10005}
 
 _SANDY_TYPES = {"water", "ground", "rock", "dark", "ice"}  # Caves and beaches
 _TRASH_TYPES = {"poison", "electric", "ghost", "steel"}  # Buildings
@@ -47,6 +48,15 @@ def is_same_burmy(one_id, other_id) -> bool:
     from .pokedex_functions import safe_int
 
     return safe_int(one_id) in CLOAKS and safe_int(other_id) in CLOAKS
+
+
+def evolution_in_cloak(evo_id, burmy_id):
+    """``evo_id``, or for a Wormadam, the one in the cloak that this Burmy wears."""
+    from .pokedex_functions import safe_int
+
+    if safe_int(evo_id) not in _WORMADAM.values():
+        return evo_id  # Mothim has no cloak.
+    return _WORMADAM.get(safe_int(burmy_id), evo_id)
 
 
 def refresh_cloak(pokemon, record: dict) -> None:

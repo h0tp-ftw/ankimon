@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 
 from ..services import services
 from ..functions.item_evolution import save_item_evolution
-from ..functions.burmy import is_same_burmy
+from ..functions.burmy import evolution_in_cloak, is_same_burmy
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
@@ -729,6 +729,9 @@ class EvoWindow(QWidget):
                 return
 
             prevo_id = pokemon["id"]  # The cloak it wears now
+            in_cloak = evolution_in_cloak(evo_id, prevo_id)
+            if in_cloak != evo_id:
+                evo_id, evo_name = in_cloak, return_name_for_id(in_cloak)
 
             # Detect record changes made during move dialogs’ nested event loops.
             expected_pokemon = deepcopy(pokemon) if item_name else None
