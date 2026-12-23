@@ -227,7 +227,7 @@ class _ItemList(QTreeWidget):
 
 
 class _FooterNote(QWidget):
-    """What the Pokémon is holding, small and gray beside the main button. Once an item
+    """What the Pokémon is holding, small and blue beside the main button. Once an item
     is picked, "① Press again to equip" is there instead."""
 
     MARK, GAP = 18, 6
@@ -276,7 +276,9 @@ class _FooterNote(QWidget):
             painter.setFont(pixel_font(12, bold=True))
             painter.drawText(mark, Qt.AlignmentFlag.AlignCenter, self.key)
         rest.setLeft(rest.x() + room)
-        draw_text(painter, rest, self.text, "text-muted", size=12)
+        # What it holds is the only text in blue, so that it isn't taken for a caption.
+        color = "text-muted" if self.again else "value"
+        draw_text(painter, rest, self.text, color, size=12)
 
 
 class _Outside(QWidget):
@@ -387,7 +389,10 @@ class BattleItemsDialog(PixelDialog):
         self.items = _ItemList(show_keys, sprites)
         self.items.setAccessibleName(self.windowTitle())
         self.body.addWidget(self.items)
-        bottom = self.add_block()
+        # Further from the rows than they are from each other, so that it isn't read as
+        # one more, and as far from the buttons.
+        self.body.addSpacing(6)
+        bottom = self.add_block(spacing=14)
         self.about = About(map(self._explain, self.choices))
         bottom.addWidget(self.about)
         self.previous, self.next = RoundButton("−"), RoundButton("+")
