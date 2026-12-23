@@ -5,6 +5,7 @@ checks that:
 
 * each screen shows the same title and the same eight places at 1180 x 720,
   840 x 590 and 420 x 640, and neither they nor the menu's frame are cut off;
+* the title has the same room at both ends, and its sparkle touches nothing;
 * there is one cursor for the mouse and the keys. It starts on the current
   place and stays in view, also on the title;
 * Escape, Tab, a click on the dimmed page and the current place close the menu
@@ -184,6 +185,24 @@ def main() -> int:
                 })()
                 """)
             )
+            room = js("""
+                (() => {
+                    const title = document.getElementById('nav-trigger');
+                    const box = part => title.querySelector(part).getBoundingClientRect();
+                    const words = document.createRange();
+                    words.selectNodeContents(title.querySelector('h1'));
+                    const name = words.getBoundingClientRect(), picture = box('.app-logo');
+                    const mark = box('.px-alert'), arrow = box('.nav-chevron');
+                    const {left, right} = title.getBoundingClientRect();
+                    return {
+                        // Update Manager hides its picture when the sprites are missing.
+                        ends: [(picture.width ? picture : name).left - left, right - arrow.right],
+                        mark: [mark.left - name.right, arrow.left - mark.right],
+                    };
+                })()
+            """)
+            assert abs(room["ends"][0] - room["ends"][1]) < 1, (screen, size, room)
+            assert min(room["mark"]) >= 8, (screen, size, "the title is cramped", room)
             if shots:
                 directory = pathlib.Path(shots)
                 directory.mkdir(parents=True, exist_ok=True)

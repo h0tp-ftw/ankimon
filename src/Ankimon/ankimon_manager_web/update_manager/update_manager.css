@@ -297,7 +297,7 @@ details[open] .row-value .px-arrow { transform: rotate(90deg); }
 }
 
 @media (max-width: 950px) {
-	:root { --sidebar-width: 220px; }  /* The title stays on one line. */
+	:root { --sidebar-width: 195px; }
 	.sidebar { padding: 0 11px; }
 	.sidebar-nav .px-nav { padding-inline: 11px; gap: 10px; font-size: 0.88rem; }
 	.section-tabs { gap: 22px; }
