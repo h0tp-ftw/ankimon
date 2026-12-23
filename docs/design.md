@@ -286,6 +286,10 @@ the styles.
 - The layout is a grid, not fixed positions, so parts can't cover each other. A
   switch in Settings removes its part and the rest closes up. On a narrow side, the
   number, generation and HP go under the name.
+- Behind each text and bar is the card's own color (`--card`). It can't be seen on a
+  short card, and keeps a long one's text from running through the HUD.
+- The card decides between light and dark text, not Anki's theme: a note type or
+  another add-on can have white cards in dark mode.
 - Clicks go through the HUD to the card.
 - **Styling** off is plain text without a style sheet, apart from the text color in
   dark mode.
@@ -328,6 +332,10 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
 - A click on an Ankimon button gives the focus back to the card, because the card's
   page reads `8`.
 
+- Other add-ons change this bar too: fewer, more or wider answer buttons, no Edit or
+  More, other margins. Measure what is there instead of assuming Anki's buttons, and
+  never push one out of the window.
+
 **Pickers.** The Items and move pickers have Anki's window color and share
 [`pixel_qt.py`](../src/Ankimon/pyobj/pixel_qt.py). Their buttons are round like Anki's
 below the card (`RoundButton`), and so is the search field (`SearchField`). Don't use Qt's
@@ -338,9 +346,11 @@ the cursor, but only a click, a key or **Use** chooses.
 - Keep picker shortcuts local to the dialog. The search field of the Items picker has
   the focus from the start. Letters filter by name, a digit moves the cursor to that
   row, and `-` and `+` turn the page. The same digit or click again uses the item. A
-  sign in the footer says so after the first one. A key that is held down doesn't count. Return focus to the card when the picker closes.
+  sign in the footer says so after the first one. A key that is held down doesn't
+  count. Return focus to the card when the picker closes.
 - The Items picker isn't modal, because the system swallows clicks beside a modal
-  window. A shade over Anki takes those clicks and closes the picker.
+  window. A shade over Anki takes those clicks and closes the picker. The picker has to
+  keep `F11` and other add-ons' shortcuts away from Anki by itself.
 - Rank items when the picker opens. Search preserves the relative order of
   matches. Each page assigns the digits to the rows currently visible.
   Show the HP a heal can restore. Use `↑` for a boost and `vs` for a known
