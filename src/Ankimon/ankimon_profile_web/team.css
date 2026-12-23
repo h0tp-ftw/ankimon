@@ -69,7 +69,7 @@ main { flex: 1; min-height: 0; }
 .fact .px-switch[aria-checked="true"] { color: var(--value); }
 .fact :is(.dropdown, .px-field, .px-button) { height: 56px; }  /* The tallest picture stays clear of the frame. */
 .dropdown { position: relative; width: 122px; }
-.dropdown select { appearance: none; padding-right: 38px; }
+.dropdown select { padding-right: 38px; background-image: none; }  /* It has its own arrow. */
 .fact select.px-field { background: none; box-shadow: none; }
 .fact .dropdown:has(:focus-visible) { --line: var(--cursor); }
 #xp-share { display: flex; align-items: center; gap: 6px; width: 212px; padding: 0 13px 0 5px; font-size: 1rem; font-weight: 400; text-align: left; color: var(--text-bright); }

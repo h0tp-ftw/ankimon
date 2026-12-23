@@ -20,23 +20,18 @@ HISTORY_JS = ROOT / "src" / "Ankimon" / "ankimon_mobile_web" / "history.js"
 NODE = shutil.which("node")
 
 
-@pytest.fixture(params=[PROFILE_JS, TEAM_JS], ids=["profile", "team"])
-def profile_team_source(request):
-    return request.param.read_text(encoding="utf-8")
-
-
 def _function_block(source: str, name: str, next_name: str) -> str:
     start = source.index(f"function {name}(")
     end = source.index(f"function {next_name}(", start)
     return source[start:end]
 
 
-def test_profile_and_team_escape_text_and_quoted_attributes(profile_team_source):
+def test_team_escapes_text_and_quoted_attributes():
     """Quotes must be escaped too: text-node serialisation alone is unsafe in
     ``src``, ``alt``, and ``data-*`` attributes built with template strings.
     """
 
-    helper = _function_block(profile_team_source, "esc", "num")
+    helper = _function_block(TEAM_JS.read_text(encoding="utf-8"), "esc", "num")
 
     assert re.search(r"replace\(/\[&<>\"'\]/g", helper)
     for entity in ("&amp;", "&lt;", "&gt;", "&quot;", "&#39;"):
@@ -46,11 +41,10 @@ def test_profile_and_team_escape_text_and_quoted_attributes(profile_team_source)
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required for the JavaScript proof")
-@pytest.mark.parametrize("path", [PROFILE_JS, TEAM_JS], ids=["profile", "team"])
-def test_shipped_escape_helper_blocks_attribute_breakout(path):
+def test_shipped_escape_helper_blocks_attribute_breakout():
     """Execute the exact shipped helper against a quote-breakout payload."""
 
-    source = path.read_text(encoding="utf-8")
+    source = TEAM_JS.read_text(encoding="utf-8")
     helper = _function_block(source, "esc", "num").strip()
     payload = "\"><img src=x onerror=globalThis.pwned=1 data-test='"
     expected = "&quot;&gt;&lt;img src=x onerror=globalThis.pwned=1 data-test=&#39;"
@@ -72,23 +66,16 @@ process.stdout.write(esc(input.payload));
     assert result.stdout == expected
 
 
-def test_profile_escapes_every_dynamic_image_path():
+def test_profile_never_builds_html_from_a_string():
+    """Names and image paths are set as DOM properties, so nothing needs escaping.
+
+    ``harness.checks.probe_real_profile`` shows a hostile name in the real page.
+    """
     source = PROFILE_JS.read_text(encoding="utf-8")
 
-    assert 'src="${esc(data.sprite_url)}"' in source
-    assert 'src="${esc(stub.sprite)}"' in source
-    assert source.count('src="${esc(m.sprite || pkmnSprite(m))}"') == 2
-    assert 'src="${BADGE_BASE}/${esc(b.id)}.png"' in source
-    assert 'src="${esc(s.url)}"' in source
-
-    assert 'src="${m.sprite || pkmnSprite(m)}"' not in source
-    assert 'src="${BADGE_BASE}/${b.id}.png"' not in source
-
-    assert source.count('alt="${esc(data.name)}"') == 1
-    assert source.count('alt="${esc(m.n)}"') == 2
-    assert source.count('alt="${esc(b.name)}"') == 1
-    assert source.count('alt="${esc(s.label)}"') == 1
-    assert 'data-val="${esc(val)}"' in source
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert sink not in source
+    assert "element.textContent = text" in source
 
 
 def test_team_escapes_every_value_from_the_save():

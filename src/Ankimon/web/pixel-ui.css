@@ -183,6 +183,28 @@
     box-shadow: none;
 }
 
+/* Two steps on each corner, like the large frame. The part itself is the line, so
+   that the line follows the steps, and a plate covers the inside. */
+.px-panel, .px-button.jagged {
+    --step: 3px;
+    --deep: calc(2 * var(--step));
+    position: relative;
+    isolation: isolate;
+    background: var(--line);
+    box-shadow: none;
+    clip-path: polygon(
+        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
+        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
+        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
+        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
+    );
+}
+:is(.px-panel, .px-button.jagged)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+
+/* Panel: a quiet plate behind one block of a page, such as a team or a set of
+   stats. Its line is clear but darker and thinner than the dialogue box's. */
+.px-panel { --step: 4px; --plate: var(--bg-card); padding: 10px 22px; }
+
 /* Fields and buttons */
 .px-field, .px-button { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
 :is(.px-field, .px-button):hover { --line: var(--line-hover); }
@@ -211,30 +233,14 @@
     color: var(--text-disabled, #8c9bad);
     box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
-/* Two steps on each corner, like the large frame. The button itself is the line,
-   so that the line follows the steps, and a plate covers the inside. */
-.px-button.jagged {
-    --step: 3px;
-    --deep: calc(2 * var(--step));
-    position: relative;
-    isolation: isolate;
-    padding-inline: 16px;
-    background: var(--line);
-    box-shadow: none;
-    clip-path: polygon(
-        0 var(--deep), var(--step) var(--deep), var(--step) var(--step), var(--deep) var(--step), var(--deep) 0,
-        calc(100% - var(--deep)) 0, calc(100% - var(--deep)) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) var(--deep), 100% var(--deep),
-        100% calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--deep)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--deep)) calc(100% - var(--step)), calc(100% - var(--deep)) 100%,
-        var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
-    );
-}
-.px-button.jagged::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--bg-darker); clip-path: inherit; }
+.px-button.jagged { padding-inline: 16px; background: var(--line); box-shadow: none; }
 .px-button.jagged:disabled { --line: var(--line-soft, #2a3543); }
 .px-button.jagged:disabled::before { background: var(--disabled, #131922); }
 
-/* Dropdown: a px-select button and a px-menu inside a px-box. A `select` would
-   open the system's own list, which doesn't look like the game. The cursor
-   follows the focus, so focus the choice under the mouse. */
+/* Dropdown: a px-select button and a px-menu inside a px-box. The cursor follows
+   the focus, so focus the choice under the mouse. A `select` would open the system's
+   own list, which doesn't look like the game. So pixel-menu.js opens the choices of
+   every select outside a stepper in a px-menu that floats `over` the page. */
 .px-select {
     display: flex;
     align-items: center;
@@ -271,6 +277,20 @@
 }
 .px-menu button[aria-selected="true"] { font-weight: 600; color: var(--value); }
 .px-menu button:focus { outline: none; color: var(--text-active, white); }
+.px-menu button[aria-disabled="true"] { color: var(--text-disabled, #8c9bad); cursor: default; }
+.px-menu.over { position: fixed; z-index: 3000; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* It counts as one class, so that a page can still change it. */
+.pixel-ui select:not(:where(.px-stepper select)) {
+    --chevron: linear-gradient(var(--arrow, var(--switch-off, #8797ad)) 0 0);
+    appearance: none;
+    padding-right: 30px;
+    text-overflow: ellipsis;
+    background-image: var(--chevron), var(--chevron), var(--chevron);
+    background-position: right 11px top calc(50% - 2px), right 13px top 50%, right 15px top calc(50% + 2px);
+    background-size: 10px 2px, 6px 2px, 2px 2px;
+    background-repeat: no-repeat;
+}
+select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 
 /* Badge: a short cost such as "Half XP" beside a name */
 .px-badge {

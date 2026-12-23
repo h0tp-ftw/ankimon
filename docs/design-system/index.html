@@ -125,13 +125,26 @@
 
     <section>
         <h2>Dropdown</h2>
-        <div style="width: 190px">
-            <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
-            <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
-                <button role="option" aria-selected="true">Lowest number</button>
-                <button role="option" aria-selected="false">Name A–Z</button>
-                <button role="option" aria-selected="false">Highest stats</button>
+        <p>For more than four choices. Load <code>pixel-menu.js</code> and a normal <code>select</code> opens this menu too. The arrow keys, typing and Escape work in it.</p>
+        <div class="line" style="align-items: flex-start; gap: 48px">
+            <div style="width: 190px">
+                <button class="px-field px-select" style="width: 100%" aria-haspopup="listbox" aria-expanded="true">Lowest number</button>
+                <div class="px-box px-menu" id="menu" role="listbox" style="margin-top: 6px">
+                    <button role="option" aria-selected="true">Lowest number</button>
+                    <button role="option" aria-selected="false">Name A–Z</button>
+                    <button role="option" aria-selected="false">Highest stats</button>
+                </div>
             </div>
+            <select class="px-field" aria-label="Type" style="width: 170px"><option>All types</option><option>Characters</option><option>Trainer</option><option>Athletic</option><option>Outdoors</option><option>Mystic</option></select>
+        </div>
+    </section>
+
+    <section>
+        <h2>Panels</h2>
+        <p>A quiet plate behind each block, when a page shows several different things at once.</p>
+        <div class="line" style="align-items: stretch">
+            <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Team</h3><p>Pikachu, Eevee and Charizard</p></div>
+            <div class="px-panel" style="flex: 1"><h3 style="color: var(--text-bright)">Recent catches</h3><p>Sylveon and Lucario</p></div>
         </div>
     </section>
 
@@ -220,6 +233,7 @@
         <div class="px-notch" style="padding: 14px 18px; background: var(--selection); box-shadow: inset 0 0 0 2px var(--selection-line)">A custom part with a 2px line</div>
     </section>
 </main>
+<script src="../../src/Ankimon/web/pixel-menu.js"></script>
 <script>
     const colors = ['bg-dark', 'bg-darker', 'bg-side', 'bg-card', 'selection', 'line', 'text-bright', 'text-main', 'text-muted', 'text-off', 'value', 'accent-blue', 'cursor', 'badge', 'reward', 'danger', 'shiny', 'line-hover'];
     document.getElementById('swatches').innerHTML = colors.map(name =>
