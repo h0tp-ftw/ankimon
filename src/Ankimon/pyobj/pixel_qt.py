@@ -214,37 +214,32 @@ class RoundButton(QPushButton):
         painter.drawText(shape, Qt.AlignmentFlag.AlignCenter, self.text())
 
 
-def _icon(draw):
-    """A round gray icon that both themes can have. ``draw`` works on 16 × 16."""
+GRAY = "#8a8a8a"  # For icons, in both themes
+
+
+def _clear_icon():
+    """A round gray cross. Qt's own is a hard black."""
     picture = QPixmap(64, 64)
     picture.fill(Qt.GlobalColor.transparent)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.scale(4, 4)
-    draw(painter, QColor("#8a8a8a"))
-    painter.end()
-    return QIcon(picture)
-
-
-def _magnifier(painter, color):
-    painter.setPen(QPen(color, 1.6, cap=Qt.PenCapStyle.RoundCap))
-    painter.drawEllipse(QRectF(2.5, 2.5, 8, 8))
-    painter.drawLine(QPointF(9.6, 9.6), QPointF(13.2, 13.2))
-
-
-def _cross(painter, color):
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(color)
+    painter.setBrush(QColor(GRAY))
     painter.drawEllipse(QRectF(1.5, 1.5, 13, 13))
     painter.setPen(QPen(Qt.GlobalColor.white, 1.4, cap=Qt.PenCapStyle.RoundCap))
     painter.drawLine(QPointF(5.8, 5.8), QPointF(10.2, 10.2))
     painter.drawLine(QPointF(10.2, 5.8), QPointF(5.8, 10.2))
+    painter.end()
+    return QIcon(picture)
 
 
 class SearchField(QLineEdit):
     """A round field with a magnifier. ``PixelDialog`` gives it the buttons' colors."""
 
     HEIGHT = 32
+    ICON, SIZE = 11, 11  # Where the magnifier is
+    TEXT = ICON + SIZE + 7 - 3  # Qt adds the border and 2 pixels
 
     def __init__(self, hint):
         super().__init__()
@@ -252,11 +247,21 @@ class SearchField(QLineEdit):
         self.setAccessibleName(hint)
         self.setFixedHeight(self.HEIGHT)
         self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
-        self.addAction(_icon(_magnifier), QLineEdit.ActionPosition.LeadingPosition)
         self.setClearButtonEnabled(True)
         clear = self.findChild(QAction, "_q_qlineeditclearaction")
-        if clear is not None:  # Qt's own is a hard black.
-            clear.setIcon(_icon(_cross))
+        if clear is not None:
+            clear.setIcon(_clear_icon())
+
+    def paintEvent(self, event):
+        # An icon that Qt places is too far from the text, and not equally far on
+        # every system.
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.ICON, (self.HEIGHT - self.SIZE) / 2)
+        painter.setPen(QPen(QColor(GRAY), 1.6, cap=Qt.PenCapStyle.RoundCap))
+        painter.drawEllipse(QRectF(0.8, 0.8, 7.6, 7.6))
+        painter.drawLine(QPointF(7.4, 7.4), QPointF(10.2, 10.2))
 
 
 class PixelDialog(QDialog):
@@ -295,7 +300,8 @@ class PixelDialog(QDialog):
             else ("#ffffff", "#c4c4c4", "#999999")
         )
         sheet += (
-            f"QLineEdit {{ font-family: '{FONT}'; font-size: 14px; padding: 0 8px;"
+            f"QLineEdit {{ font-family: '{FONT}'; font-size: 14px;"
+            f" padding: 0 8px 0 {SearchField.TEXT}px;"
             f" color: {palette['text-bright']}; background: {fill};"
             f" border: 1px solid {border}; border-radius: {SearchField.HEIGHT // 2}px; }}"
             f"QLineEdit:focus {{ border: 1px solid {focused}; }}"
