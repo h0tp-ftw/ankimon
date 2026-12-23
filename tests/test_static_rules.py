@@ -119,6 +119,33 @@ def test_review_path_reads_no_files():
     assert not bad, "file reads in the review path:\n" + "\n".join(bad)
 
 
+# Functions that another add-on replaces with its own, as (module, Class.method or
+# function): the parameters that its replacement takes. Onigiri's HUD does this.
+REPLACED_BY_ADD_ONS = {
+    (
+        "functions/drawing_utils.py",
+        "tooltipWithColour",
+    ): "msg, color, x=0, y=20, xref=1, parent=None, width=0, height=0, centered=False",
+    (
+        "pyobj/reviewer_obj.py",
+        "Reviewer_Manager.update_life_bar",
+    ): "self, reviewer, card, ease",
+}
+
+
+def test_functions_that_add_ons_replace_keep_their_parameters():
+    """An argument that the replacement doesn't know is an error in every review
+    (#1289, #1290). Send new data along in one that it has, as BattleLog does."""
+    for (module, name), parameters in REPLACED_BY_ADD_ONS.items():
+        args = _find_def(_tree(SRC / module), name).args
+        for arg in ast.walk(args):
+            if isinstance(arg, ast.arg):
+                arg.annotation = None  # A type hint changes nothing for a caller.
+        found = ast.unparse(args)
+        wanted = ast.unparse(ast.parse(f"def f({parameters}): pass").body[0].args)
+        assert found == wanted, f"{module}: {name}({found}) must stay ({wanted})"
+
+
 def _is_addon_module(name):
     """True for Ankimon or any of its modules outside the engine itself."""
     parts = name.split(".")

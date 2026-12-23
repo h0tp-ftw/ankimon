@@ -425,9 +425,10 @@ two sides: what your Pokémon did over its HP, and what the wild one did over it
   it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
   Window.
 - The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
-  text moves. Without room there, it is the first line of the message.
+  text moves. Without room there, it is the first line of the message. The text is
+  "-5 HP" in every language: the HUD of the Onigiri add-on looks for exactly that.
 - The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
-  or without that Pokémon, they are full sentences.
+  or without that Pokémon, they are full sentences, apart from the HP change.
 - A `BattleLine` in
   [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
   and its short text.

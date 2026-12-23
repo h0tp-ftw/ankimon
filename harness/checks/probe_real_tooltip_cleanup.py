@@ -41,33 +41,33 @@ def _find(messages, text):
 
 
 def check_hp_changes(driver):
-    """Real turns name the Pokémon that was hurt or healed, on its own side."""
+    """Real turns show the damage of each Pokémon on its own side."""
     from Ankimon import battle_loop
 
-    main, enemy = driver.services.main_pokemon, driver.services.enemy_pokemon
     shown = []
     sides = set()
     with patch.object(
         battle_loop,
         "tooltipWithColour",
-        lambda message, color, x=0, lines=(): shown.append((message, color, x)),
+        lambda message, color, x=0: shown.append((message, color, x)),
     ):
         for turn in range(100):
             if turn % 10 == 0:
                 # Not a Ghost, which the starter can't hurt.
                 wild = {"species": "Pidgey", "level": 5, "moves": ["tackle"]}
                 set_enemy(driver.services, driver.events, wild)
-            names = {-1: main.display_name, 1: enemy.display_name}
             shown.clear()
-            driver.answer("good" if turn % 2 else "again")
+            events = driver.answer("good" if turn % 2 else "again")
+            (battle,) = (e for e in events if e["type"] == "battle")
+            damage = {-1: battle["dmg_to_user"], 1: battle["dmg_to_enemy"]}
             for message, color, x in shown:
                 if not x:
                     continue
                 side = 1 if x > 0 else -1
-                name, amount = message.removesuffix(" HP").rsplit(" ", 1)
-                assert name == names[side], (message, names)
-                assert color == ("#68FA94" if amount[0] == "+" else "#F06060")
-                assert amount[0] in "+−" and amount[1:].isdigit(), message
+                amount = int(message.removesuffix(" HP"))
+                assert message == f"{amount:+d} HP" and amount, message
+                assert color == ("#68FA94" if amount > 0 else "#F06060")
+                assert amount > 0 or -amount == damage[side], (message, battle)
                 sides.add(side)
             if len(sides) == 2:
                 return
@@ -116,7 +116,7 @@ def check_reviewer_position(driver):
     settings.on_save()
     assert driver.services.settings.get("gui.battle_log_position") == "below"
     tooltipWithColour("2.0x Multiplier\nBulbasaur used Tackle!", "#F0B27A")
-    tooltipWithColour("Pidgeot −5 HP", "#F06060", x=200)
+    tooltipWithColour("-5 HP", "#F06060", x=200)
     tooltipWithColour("Bulbasaur grew to level 6!", "#6A4DAC")
     tooltipWithColour("Bulbasaur gained 64 XP!", "#a17cf7")
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -125,9 +125,9 @@ def check_reviewer_position(driver):
     row = mw.findChild(ReviewerMessages)
     assert row and row.isVisible()
     labels = {label.text(): label for label in row.findChildren(BattleMessage)}
-    # There is no HUD here, so the change has the name of the Pokémon.
+    # There is no HUD here, so the change is on the side of the Pokémon.
     mine, wild = row.sides
-    assert wild.text() == "Pidgeot −5 HP" and wild.isVisible() and mine.isHidden()
+    assert wild.text() == "-5 HP" and wild.isVisible() and mine.isHidden()
     level = labels["Bulbasaur grew to level 6!"]
     xp = labels["Bulbasaur gained 64 XP!"]
     assert level.isVisible() and xp.isVisible()
@@ -223,12 +223,11 @@ def check_reviewer_position(driver):
 def check_overlay(driver, row):
     from Ankimon import battle_loop
     from Ankimon.functions.drawing_utils import tooltipWithColour
-    from Ankimon.functions.battle_functions import BattleLine
+    from Ankimon.functions.battle_functions import BattleLine, BattleLog
     from Ankimon.pyobj.reviewer_messages import (
         PAD,
         BattleMessage,
         ReviewerMessages,
-        Side,
     )
     from Ankimon.singletons import get_settings_window
 
@@ -272,7 +271,7 @@ def check_overlay(driver, row):
     driver.set_setting("gui.reviewer_text_message_box_time", 60)
     card.zoomFactor = lambda: 1.25
     tooltipWithColour("Over the card", "#F0B27A")
-    tooltipWithColour("Pidgeot −5 HP", "#F06060", x=200)
+    tooltipWithColour("-5 HP", "#F06060", x=200)
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     QTest.qWait(100)  # Removing the old row resizes the webview.
     overlay = card.findChild(ReviewerMessages)
@@ -288,7 +287,7 @@ def check_overlay(driver, row):
     # Both messages share one measurement. It is made again once, because the page
     # said that the HUD has room for the HP change.
     assert len(measurements) == 2 and "hpChanges" in scripts[-1]
-    assert '[], ["\\u22125"]' in scripts[-1], scripts[-1]
+    assert '[], ["-5"]' in scripts[-1], scripts[-1]
     assert bottom_gap == 60 + 14
     assert overlay.width() < card.width()
     assert len(overlay.messages()) == 1
@@ -310,13 +309,13 @@ def check_overlay(driver, row):
         BattleLine("Espeon's Speed decreased!", "user", short="Speed fell"),
         BattleLine("It is still raining!", "opponent"),
     ]
-    text = "\n".join(turn)
+    text = BattleLog("\n".join(turn), turn)
 
     def play():
-        tooltipWithColour(text, "#F0B27A", lines=turn)
-        tooltipWithColour("Espeon −30 HP", "#F06060", x=-100)
-        tooltipWithColour("Pidgeot −41 HP", "#F06060", x=100)
-        tooltipWithColour("Espeon +12 HP", "#68FA94", x=-250)
+        tooltipWithColour(text, "#F0B27A")
+        tooltipWithColour("-30 HP", "#F06060", x=-100)
+        tooltipWithColour("-41 HP", "#F06060", x=100)
+        tooltipWithColour("+12 HP", "#68FA94", x=-250)
         QTest.qWait(60)
 
     mine, wild = overlay.sides
@@ -325,7 +324,7 @@ def check_overlay(driver, row):
         mine.text() == "Bite\nSpeed fell"
         and wild.text() == "Gust\nIt is still raining!"
     )
-    assert (mine.amounts(), wild.amounts()) == (["−30", "+12"], ["−41"])
+    assert (mine.amounts(), wild.amounts()) == (["-30", "+12"], ["-41"])
     assert mine.y() == wild.y() > overlay.box.geometry().bottom()
     # They end where the HP numbers do: 24 CSS pixels from the middle, zoomed.
     middle = card.width() / 2
@@ -377,19 +376,19 @@ def check_overlay(driver, row):
         ), (own, overlay._covered())
     # Another turn replaces the last one instead of adding to it.
     play()
-    assert mine.amounts() == ["−30", "+12"] and len(mine.lines) == 2
+    assert mine.amounts() == ["-30", "+12"] and len(mine.lines) == 2
 
     # Without room beside the number, the change comes first here.
     hud[0][1] = False
     play()
-    assert mine.text() == "−30 HP\n+12 HP\nBite\nSpeed fell"
+    assert mine.text() == "-30 HP\n+12 HP\nBite\nSpeed fell"
     assert [tone for *_, tone in mine.rows()][:2] == ["danger", "hp"]
-    # Without the HUD, everything has its name again.
+    # Without the HUD, the messages have the names again.
     hud[:] = [[False, False, None], [False, False, None]]
     play()
     assert mine.text().split("\n") == [
-        "Espeon −30 HP",
-        "Espeon +12 HP",
+        "-30 HP",
+        "+12 HP",
         "Espeon used Bite!",
         "Espeon's Speed decreased!",
     ]
@@ -415,20 +414,17 @@ def check_overlay(driver, row):
     overlay.new_opponent(healed=False)
     QTest.qWait(60)
     assert wild.isHidden() and not wild.amounts() and mine.isVisible()
-    assert mine.amounts() == ["−30", "+12"]
+    assert mine.amounts() == ["-30", "+12"]
     play()
     overlay.new_opponent(healed=True)  # Yours fainted and is well again.
     QTest.qWait(60)
     assert mine.isVisible() and not mine.amounts()
 
-    # Every language's wording still splits into a name and an amount.
+    # Every language has the short texts with the stat in them.
     languages = sorted((Path(battle_loop.__file__).parent / "lang").glob("*_text.json"))
     assert len(languages) == 11
     for path in languages:
         words = json.loads(path.read_text(encoding="utf-8"))
-        change = words["battle_hp_change"].format(pokemon_name="Mr. Mime", amount="−30")
-        amount = Side.CHANGE.fullmatch(change)
-        assert amount and "Mime" not in amount[1] and "−30" in amount[1], path.name
         for key in ("stat_rose_short", "stat_fell_short"):
             assert "{stat}" in words[key], (path.name, key)
 
