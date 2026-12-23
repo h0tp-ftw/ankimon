@@ -48,6 +48,7 @@ from .update_manager import (
     resume_sounds_after_update,
 )
 
+from .. import update_notice
 from ..resources import addon_ver, IS_EXPERIMENTAL_BUILD
 from ..services import services
 
@@ -1906,6 +1907,7 @@ class BranchUpdatePromptDialog(QDialog):
 
             one_week_later = time.time() + 604800
             set_update_skip_until(one_week_later)
+            update_notice.set_waiting("version", False)
 
         QMessageBox.information(
             self,
@@ -1920,7 +1922,7 @@ class BranchUpdateProgressDialog(QDialog):
 
     DOWNLOAD_PROGRESS_MAX = 40  # Download uses 0-40% of the total progress
     INSTALL_PROGRESS_START = 40  # Installation starts at 40%
-    INSTALL_PROGRESS_MAX = 100  # Installation ends at 100%
+    INSTALL_PROGRESS_MAX = 90  # Installation ends at 90%. New sprites are the rest.
 
     def __init__(
         self, branch_name: str, remote_sha: str, parent=None, release: dict = None
@@ -2030,6 +2032,8 @@ class BranchUpdateProgressDialog(QDialog):
             mw.close()
 
     def start_update(self):
+        # Loaded before the install replaces the files they come from.
+        from .sprite_updater import refresh_sprites, update_sprites_with_version
         from .update_manager import (
             _download_branch_zip,
             _download_zip_to_temp,
@@ -2085,7 +2089,7 @@ class BranchUpdateProgressDialog(QDialog):
                     # Regular status message
                     mw.taskman.run_on_main(lambda: self.status_label.setText(msg))
 
-            return apply_update(
+            result = apply_update(
                 zip_path,
                 source_type=source_type,
                 source_name=source_name,
@@ -2093,19 +2097,39 @@ class BranchUpdateProgressDialog(QDialog):
                 published_at=published_at,
                 status_cb=status_update,
             )
+            sprites = None
+            if result[0]:
+                # Main thread, which is where meta.json has to be written — see the
+                # matching note on the release/tag path. Not after the sprites: they
+                # can take long, and Anki may close before they are done.
+                mw.taskman.run_on_main(lambda: installed(result[2]))
+                start = BranchUpdateProgressDialog.INSTALL_PROGRESS_MAX
+                sprites = update_sprites_with_version(
+                    lambda percent: mw.taskman.run_on_main(
+                        lambda: self.progress_bar.setValue(
+                            start + int(percent * (100 - start) / 100)
+                        )
+                    ),
+                    status_update,
+                )
+            return *result, sprites
+
+        def installed(pending_mod):
+            if pending_mod:
+                stamp_addon_mod(pending_mod)
+            update_notice.set_waiting("version", False)
 
         def on_done(result):
             resume_sounds_after_update()
             try:
-                success, msg, pending_mod = result
+                success, msg, _pending_mod, sprites = result
             except Exception as exc:
                 on_failed(exc)
                 return
-            # Main thread (QueryOp guarantees it), which is where meta.json has
-            # to be written — see the matching note on the release/tag path.
-            if success and pending_mod:
-                stamp_addon_mod(pending_mod)
-
+            if sprites is not None:
+                refresh_sprites()
+            if success and sprites is not False:
+                update_notice.set_waiting("sprites", None)
             self._update_succeeded = bool(success)
             self.btn_close.setText("Close Anki" if success else "Close")
             self.btn_close.setEnabled(True)
@@ -2114,6 +2138,12 @@ class BranchUpdateProgressDialog(QDialog):
                 self.status_label.setText(
                     "Update applied successfully! Close Anki, then reopen it "
                     "for the changes to take effect."
+                    + (
+                        " The sprites could not be updated. You can try again in "
+                        "the Update Manager."
+                        if sprites is False
+                        else ""
+                    )
                 )
                 self.progress_bar.setValue(100)
                 QMessageBox.information(
@@ -2396,6 +2426,7 @@ def show_release_update_prompt(channel: str, release: dict):
             from .update_manager import set_update_skip_until
 
             set_update_skip_until(time.time() + 604800)
+            update_notice.set_waiting("version", False)
 
     def on_update():
         dialog.accept()

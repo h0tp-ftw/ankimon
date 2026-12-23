@@ -84,6 +84,7 @@ def main() -> int:
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
+    from Ankimon import update_notice
     from Ankimon.singletons import get_items_window
 
     db = session.services.db
@@ -158,6 +159,18 @@ def main() -> int:
         window.resize(*SIZES[0])
         open_screen(screen)
         expect("the pending reviews have a mark", marks=["2 battles are waiting"] * 2)
+        # Updates have one too, on every page that is loaded, and the title says both.
+        update_notice.set_waiting("version", True)
+        expect(
+            "waiting updates have a mark",
+            marks=[
+                "2 battles are waiting. A new version is waiting",
+                "2 battles are waiting",
+                "A new version is waiting",
+            ],
+        )
+        update_notice.clear_waiting()
+        expect("the mark goes away", marks=["2 battles are waiting"] * 2)
         for size in SIZES:
             window.resize(*size)
             wait(lambda size=size: js("[innerWidth, innerHeight]") == list(size), size)
