@@ -26,6 +26,24 @@ def reviewer_tooltip(message):
     tooltip(message)
 
 
+def first_times(name, times):
+    """Whether a hint is still new on this computer. Counts each call.
+
+    Anki's global preferences stay on the computer, unlike the save, which can be
+    synced. They are shared by its profiles.
+    """
+    pm = getattr(getattr(sys.modules.get("aqt"), "mw", None), "pm", None)
+    meta = getattr(pm, "meta", None)
+    if not isinstance(meta, dict):
+        return True
+    key = f"ankimon.hints.{name}"
+    count = meta.get(key, 0)
+    if count >= times:
+        return False
+    meta[key] = count + 1
+    return True
+
+
 def show_battle_info(logger, message):
     """Keep the battle record even when its informational dialog is muted."""
     if reviewer_popups_muted():

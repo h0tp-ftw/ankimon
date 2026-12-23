@@ -170,7 +170,7 @@ def _install_common_mocks(fake_services):
         sys.modules[name] = MagicMock()
 
     const_mod = types.ModuleType("Ankimon.const")
-    const_mod.status_colors_html = {}
+    const_mod.status_names = {}
     sys.modules["Ankimon.const"] = const_mod
 
     services_mod = types.ModuleType("Ankimon.services")
@@ -192,20 +192,17 @@ def _load_module(mod_name, rel_path):
 
 def _load_reviewer_obj(fake_services):
     _install_common_mocks(fake_services)
-    for sub in [
-        "Ankimon.pyobj.pokemon_obj",
-        "Ankimon.functions.pokemon_functions",
+    for sub in ["Ankimon.functions.pokemon_functions", "Ankimon.resources"]:
+        sys.modules[sub] = MagicMock()
+    # The HUD's markup and styles don't need Anki, so load the real ones.
+    for real in [
+        "Ankimon.const",
         "Ankimon.functions.create_css_for_reviewer",
         "Ankimon.functions.create_gui_functions",
-        "Ankimon.resources",
     ]:
-        sys.modules[sub] = MagicMock()
+        sys.modules.pop(real, None)
 
     mod = _load_module("Ankimon.pyobj.reviewer_obj", "Ankimon/pyobj/reviewer_obj.py")
-    # Render helpers are imported from now-mocked modules; make them return
-    # concrete strings/ints so update_life_bar runs end to end.
-    mod.create_status_html = lambda *a, **k: ""
-    mod.create_css_for_reviewer = lambda *a, **k: ""
     mod.find_experience_for_level = lambda *a, **k: 100
     return mod
 
