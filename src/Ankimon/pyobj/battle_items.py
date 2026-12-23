@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
     QLayout,
     QTreeWidget,
     QTreeWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -49,7 +48,6 @@ from .database_manager import coerce_item_quantity
 from .pixel_qt import (
     GUTTER,
     About,
-    PixelBar,
     PixelDialog,
     RoundButton,
     SearchField,
@@ -317,7 +315,7 @@ class BattleItemsDialog(PixelDialog):
         self.tr_text = services.translator.translate
         self.setWindowTitle(self.tr_text("battle_items"))
         top = self.add_block()
-        self._add_health(top, main)
+        self._add_header(top, main)
         from ..battle_loop import _state
 
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
@@ -430,12 +428,10 @@ class BattleItemsDialog(PixelDialog):
         edge = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         painter.drawRoundedRect(edge, 12, 12)
 
-    def _add_health(self, block, main):
-        hp, maximum = main.current_hp, main.max_hp
-        layout = QVBoxLayout()
-        layout.setSpacing(6)
-        block.addLayout(layout)
+    def _add_header(self, block, main):
+        """Who gets the item. The HUD has the HP bar, so there is only the number."""
         header = QHBoxLayout()
+        block.addLayout(header)
         name = pixel_label(size=18, color="text-bright", bold=True)
         name.setText(
             name.fontMetrics().elidedText(
@@ -447,10 +443,10 @@ class BattleItemsDialog(PixelDialog):
             held = self.tr_text("battle_item_holding", item=item_name(self.held))
             header.addWidget(pixel_label(held, 13, "text-muted"))
         header.addStretch()
-        amount = self.tr_text("battle_item_hp", current=hp, maximum=maximum)
-        header.addWidget(pixel_label(amount, 13))
-        layout.addLayout(header)
-        layout.addWidget(PixelBar(hp, maximum))
+        hp = self.tr_text(
+            "battle_item_hp", current=main.current_hp, maximum=main.max_hp
+        )
+        header.addWidget(pixel_label(hp, 13))
 
     def _shortcut(self, key, callback):
         # Window-local shortcuts leave Anki's grade and bury keys alone.

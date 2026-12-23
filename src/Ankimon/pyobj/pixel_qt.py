@@ -19,7 +19,6 @@ from PyQt6.QtGui import (
     QPainter,
     QPen,
     QPixmap,
-    QRegion,
     qGray,
 )
 from PyQt6.QtWidgets import (
@@ -29,7 +28,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from ..pixel_theme import FONT, colors
@@ -148,32 +146,6 @@ class About(QLabel):
         self.setFont(pixel_font(size))
         keep_size(self, size)
         self.setText(text)
-
-
-class PixelBar(QWidget):
-    """An HP bar like the reviewer HUD's: no frame, and what is lost is faint."""
-
-    def __init__(self, value, maximum, parent=None):
-        super().__init__(parent)
-        self.level = min(1.0, max(0.0, value / max(1, maximum)))
-        self.setFixedHeight(8)
-
-    def paintEvent(self, event):
-        # Bright in both themes, except for the red of a low bar.
-        name, palette = "danger", theme()
-        if self.level > 0.25:
-            name, palette = "hp" if self.level > 0.5 else "hp-half", colors(True)
-        bar = self.rect()
-        painter = QPainter(self)
-        painter.setClipRegion(  # The corners are stepped.
-            QRegion(bar.adjusted(0, 2, 0, -2)) | QRegion(bar.adjusted(2, 0, -2, 0))
-        )
-        color = QColor(palette[name])
-        color.setAlphaF(0.25)
-        painter.fillRect(bar, color)
-        # A Pokémon that hasn't fainted always has something left.
-        bar.setWidth(max(5, round(bar.width() * self.level)) if self.level else 0)
-        painter.fillRect(bar, QColor(palette[name]))
 
 
 class RoundButton(QPushButton):
