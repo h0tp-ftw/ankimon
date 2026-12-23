@@ -202,6 +202,8 @@
   "enemy_side": "the opposing team",
   "stat_increased": "increased",
   "stat_decreased": "decreased",
+  "stat_rose_short": "{stat} rose",
+  "stat_fell_short": "{stat} fell",
   "invalid_battle_data_error": "Battle data is invalid!",
   "battle_effects_error": "Error processing battle effects: {error}",
   "battle_processing_error": "Error in battle processing: {error}",

@@ -186,6 +186,8 @@
   "enemy_side": "la squadra avversaria",
   "stat_increased": "aumenta",
   "stat_decreased": "diminuisce",
+  "stat_rose_short": "{stat} aumenta",
+  "stat_fell_short": "{stat} diminuisce",
   "invalid_battle_data_error": "I dati di battaglia non sono validi!",
   "battle_effects_error": "Errore nell'elaborazione degli effetti di battaglia: {error}",
   "battle_processing_error": "Errore nell'elaborazione della battaglia: {error}",

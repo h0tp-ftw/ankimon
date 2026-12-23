@@ -186,6 +186,8 @@
   "enemy_side": "对方队伍",
   "stat_increased": "提升",
   "stat_decreased": "降低",
+  "stat_rose_short": "{stat}提升了",
+  "stat_fell_short": "{stat}降低了",
   "invalid_battle_data_error": "战斗数据无效！",
   "battle_effects_error": "处理战斗效果时出错：{error}",
   "battle_processing_error": "战斗处理出错：{error}",

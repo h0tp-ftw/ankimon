@@ -48,7 +48,7 @@ def check_hp_changes(driver):
     with patch.object(
         battle_loop,
         "tooltipWithColour",
-        lambda message, color, x=0: shown.append((message, color, x)),
+        lambda message, color, x=0, lines=(): shown.append((message, color, x)),
     ):
         for turn in range(100):
             if turn % 10 == 0:
@@ -123,15 +123,17 @@ def check_reviewer_position(driver):
     row = mw.findChild(ReviewerMessages)
     assert row and row.isVisible()
     labels = {label.text(): label for label in row.findChildren(BattleMessage)}
-    assert len(labels) == 4
-    assert [change.text() for change in row.changes] == ["Pidgeot −5 HP"]
+    # There is no HUD here, so the change has the name of the Pokémon.
+    mine, wild = row.sides
+    assert wild.text() == "Pidgeot −5 HP" and wild.isVisible() and mine.isHidden()
     level = labels["Bulbasaur grew to level 6!"]
     xp = labels["Bulbasaur gained 64 XP!"]
     assert level.isVisible() and xp.isVisible()
     assert level.geometry().bottom() < xp.geometry().top()
     # Three tones of text: normal, reward and problem.
     assert [m.tone for m in row.messages()] == ["text-bright", "value", "value"]
-    assert row.changes[0].tone == "danger"
+    assert [tone for _, _, tone in wild.rows()] == ["danger"]
+    assert wild.geometry().bottom() < row.box.y()
     assert not _custom_labels(QApplication.instance())
 
     tooltipWithColour("\n".join(["A long turn log"] * 30), "#F0B27A")
@@ -146,7 +148,6 @@ def check_reviewer_position(driver):
     QTest.mouseClick(level, Qt.MouseButton.LeftButton)
     _settle()
     assert xp in row.messages() and len(row.messages()) == 3
-    assert xp.isVisible()
     for label in row.findChildren(BattleMessage):
         if label.isVisible():
             QTest.mouseClick(label, Qt.MouseButton.LeftButton)
@@ -156,18 +157,18 @@ def check_reviewer_position(driver):
     driver.set_setting("gui.reviewer_text_message_box_time", 0)
     tooltipWithColour("Next turn", "#D2B4DE")
     _settle()
-    assert row.isHidden() and not row.changes and not row.messages()
+    assert row.isHidden() and not row.something_left()
 
     driver.set_setting("gui.reviewer_text_message_box", False)
     tooltipWithColour("Disabled", "#F0B27A")
-    assert row.isHidden() and not row.changes and not row.messages()
+    assert row.isHidden() and not row.something_left()
 
     driver.set_setting("gui.reviewer_text_message_box", True)
     driver.set_setting("gui.reviewer_text_message_box_time", 3)
     driver.set_setting("gui.show_reviewer_popups", False)
     tooltipWithColour("Muted battle log", "#F0B27A")
     tooltipWithColour("Muted floating label", "#F06060", parent=mw)
-    assert row.isHidden() and not row.changes and not row.messages()
+    assert row.isHidden() and not row.something_left()
     assert not _custom_labels(QApplication.instance())
 
     logger = Mock()
@@ -192,7 +193,9 @@ def check_reviewer_position(driver):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     _settle()
     assert not card.findChildren(ReviewerMessages)
-    pending_measurement([[80, 700], None])  # Chromium may answer after the overlay was deleted.
+    pending_measurement(
+        [[80, 700], None, None]
+    )  # Chromium may answer after the overlay was deleted.
     row = mw.findChild(ReviewerMessages)
     assert row.isVisible() and card.geometry().bottom() < row.geometry().top()
     assert row.box.isVisible() and row.rect().contains(row.box.geometry())
@@ -218,11 +221,8 @@ def check_reviewer_position(driver):
 def check_overlay(driver, row):
     from Ankimon import battle_loop
     from Ankimon.functions.drawing_utils import tooltipWithColour
-    from Ankimon.pyobj.reviewer_messages import (
-        BattleMessage,
-        HpChange,
-        ReviewerMessages,
-    )
+    from Ankimon.functions.battle_functions import BattleLine
+    from Ankimon.pyobj.reviewer_messages import BattleMessage, ReviewerMessages, Side
     from Ankimon.singletons import get_settings_window
 
     mw = driver.aqt.mw
@@ -244,14 +244,22 @@ def check_overlay(driver, row):
     assert driver.services.settings.get("gui.battle_log_position") == "below"
     settings.on_save()
     assert driver.services.settings.get("gui.battle_log_position") == "overlay"
-    measurements = []
+    measurements, scripts, cleared = [], [], []
+    # Both Pokémon in the HUD, their HP changes beside numbers that end 24 CSS pixels
+    # from the middle of the card.
+    center = card.width() / 1.25 / 2
+    in_hud = [[True, True, center - 24], [True, True, center + 24]]
+    hud = [side[:] for side in in_hud]
 
     def measure_hud(script, callback):
         assert "battleLogPlace" in script and "backgroundColor" in script
         measurements.append(callback)
-        callback([[48, 700], "rgb(12, 34, 56)"])
+        scripts.append(script)
+        callback([[48, 700], "rgb(12, 34, 56)", hud])
 
     card.evalWithCallback = measure_hud
+    card.eval = cleared.append
+    driver.set_setting("gui.reviewer_text_message_box_time", 60)
     card.zoomFactor = lambda: 1.25
     tooltipWithColour("Over the card", "#F0B27A")
     tooltipWithColour("Pidgeot −5 HP", "#F06060", x=200)
@@ -259,83 +267,128 @@ def check_overlay(driver, row):
     QTest.qWait(100)  # Removing the old row resizes the webview.
     overlay = card.findChild(ReviewerMessages)
     assert overlay and overlay.isVisible()
+    assert len(cleared) == 1  # By the old row, when it closed.
+    cleared.clear()
     assert mw.mainLayout.count() == 2
     assert card.geometry() == card_rect
     assert mw.bottomWeb.geometry() == controls_rect
     assert overlay.geometry().center().x() == card.rect().center().x()
     assert overlay.y() > card.height() // 2
     bottom_gap = card.height() - overlay.geometry().bottom() - 1
-    assert len(measurements) == 1  # Both messages share one HUD measurement.
+    # Both messages share one measurement. It is made again once, because the page
+    # said that the HUD has room for the HP change.
+    assert len(measurements) == 2 and "hpChanges" in scripts[-1]
+    assert '[], ["\\u22125"]' in scripts[-1], scripts[-1]
     assert bottom_gap == 60 + 14
     assert overlay.width() < card.width()
-    assert len(overlay.findChildren(BattleMessage)) == 2
+    assert len(overlay.messages()) == 1
     assert not _custom_labels(QApplication.instance())
     for widget in [overlay, *overlay.findChildren(QWidget)]:
         assert widget.focusPolicy() == Qt.FocusPolicy.NoFocus
     # It asks again while it is up, because the HUD can change under it.
     QTest.qWait(300)
-    assert len(measurements) == 2
+    assert len(measurements) == 3
 
-    # The HP changes stand over the log, on the same middle line.
-    [damage] = overlay.changes
-    middle = overlay.rect().center().x()
-    assert abs(damage.geometry().center().x() - middle) <= 1
     assert overlay.grab().toImage().pixelColor(1, 1).getRgb()[:3] == (12, 34, 56)
-    assert damage.geometry().bottom() < overlay.box.y()
-    tooltipWithColour("Espeon −30 HP", "#F06060", x=-200)
-    tooltipWithColour("Espeon +12 HP", "#68FA94", x=-250)
-    _settle()
-    hurt, healed = (_find(overlay.changes, f"Espeon {n} HP") for n in ("−30", "+12"))
-    # Yours come first, then the wild one's, all on one line.
-    assert hurt.y() == healed.y() == damage.y()
-    assert hurt.x() < healed.x() < damage.x()
-    middle = overlay.rect().center().x()
-    assert abs((hurt.x() + damage.geometry().right()) // 2 - middle) <= 1
-    assert (hurt.name, hurt.amount) == ("Espeon", "−30 HP")
+
+    # A turn: each side has its own Pokémon's part, without the name, beside its HP.
+    turn = [
+        BattleLine("0.8x Multiplier"),
+        BattleLine("Pidgeot used Gust!", "opponent", short="Gust", headline=True),
+        BattleLine("Espeon used Bite!", "user", short="Bite", headline=True),
+        BattleLine("Pidgeot is still burned!", "opponent", short=""),
+        BattleLine("Espeon's Speed decreased!", "user", short="Speed fell"),
+        BattleLine("It is still raining!", "opponent"),
+    ]
+    text = "\n".join(turn)
+
+    def play():
+        tooltipWithColour(text, "#F0B27A", lines=turn)
+        tooltipWithColour("Espeon −30 HP", "#F06060", x=-100)
+        tooltipWithColour("Pidgeot −41 HP", "#F06060", x=100)
+        tooltipWithColour("Espeon +12 HP", "#68FA94", x=-250)
+        QTest.qWait(60)
+
+    mine, wild = overlay.sides
+    play()
+    assert (
+        mine.text() == "Bite\nSpeed fell"
+        and wild.text() == "Gust\nIt is still raining!"
+    )
+    assert (mine.amounts(), wild.amounts()) == (["−30", "+12"], ["−41"])
+    assert mine.y() == wild.y() > overlay.box.geometry().bottom()
+    # They end where the HP numbers do: 24 CSS pixels from the middle, zoomed.
+    middle = card.width() / 2
+    assert abs(middle - (overlay.x() + mine.geometry().right() + 1) - 30) <= 1
+    assert abs(overlay.x() + wild.x() - middle - 30) <= 1
+    # The move stands out, and what came of it is small.
+    assert [tone for *_, tone in mine.rows()] == ["text-bright", "text-muted"]
+    # Another turn replaces the last one instead of adding to it.
+    play()
+    assert mine.amounts() == ["−30", "+12"] and len(mine.lines) == 2
+
+    # Without room beside the number, the change comes first here.
+    hud[0][1] = False
+    play()
+    assert mine.text() == "−30 HP\n+12 HP\nBite\nSpeed fell"
+    assert [tone for *_, tone in mine.rows()][:2] == ["danger", "hp"]
+    # Without the HUD, everything has its name again.
+    hud[:] = [[False, False, None], [False, False, None]]
+    play()
+    assert mine.text().split("\n") == [
+        "Espeon −30 HP",
+        "Espeon +12 HP",
+        "Espeon used Bite!",
+        "Espeon's Speed decreased!",
+    ]
+    assert wild.text().split("\n")[1:] == [
+        "Pidgeot used Gust!",
+        "Pidgeot is still burned!",
+        "It is still raining!",
+    ]
+    assert "Multiplier" not in mine.text() + wild.text()
+    # At the narrowest size, both still fit and wrap on their own side.
+    mw.resize(420, 640)
+    QTest.qWait(80)
+    assert overlay.rect().contains(mine.geometry() | wild.geometry())
+    assert mine.geometry().right() < wild.x()
+    for side in (mine, wild):
+        assert side.height() == side.height_for(side.width())
+    mw.resize(800, 600)
+    QTest.qWait(80)
+
+    # A new wild Pokémon takes the old one's part with it, but not yours.
+    hud[:] = in_hud
+    play()
+    overlay.new_opponent(healed=False)
+    QTest.qWait(60)
+    assert wild.isHidden() and not wild.amounts() and mine.isVisible()
+    assert mine.amounts() == ["−30", "+12"]
+    play()
+    overlay.new_opponent(healed=True)  # Yours fainted and is well again.
+    QTest.qWait(60)
+    assert mine.isVisible() and not mine.amounts()
+
     # Every language's wording still splits into a name and an amount.
     languages = sorted((Path(battle_loop.__file__).parent / "lang").glob("*_text.json"))
     assert len(languages) == 11
     for path in languages:
-        text = json.loads(path.read_text(encoding="utf-8"))["battle_hp_change"]
-        parts = HpChange.PARTS.fullmatch(
-            text.format(pokemon_name="Mr. Mime", amount="−30")
-        )
-        assert parts and parts[1] == "Mr. Mime" and "−30" in parts[2], path.name
-    assert (hurt.tone, healed.tone) == ("danger", "hp")
-    for label in (hurt, healed):
-        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
-    _settle()
-    assert overlay.changes == [damage]
+        words = json.loads(path.read_text(encoding="utf-8"))
+        change = words["battle_hp_change"].format(pokemon_name="Mr. Mime", amount="−30")
+        amount = Side.CHANGE.fullmatch(change)
+        assert amount and "Mime" not in amount[1] and "−30" in amount[1], path.name
+        for key in ("stat_rose_short", "stat_fell_short"):
+            assert "{stat}" in words[key], (path.name, key)
 
-    # Two long names with a loss and a heal each fit at the narrowest size.
-    mw.resize(420, 640)
+    # A click closes one side.
+    play()
+    QTest.mouseClick(wild, Qt.MouseButton.LeftButton)
     _settle()
-    for side, name in ((-1, "Crabominable"), (1, "Fletchinder")):
-        tooltipWithColour(f"{name} −130 HP", "#F06060", x=200 * side)
-        tooltipWithColour(f"{name} +112 HP", "#68FA94", x=250 * side)
-    QTest.mouseClick(damage, Qt.MouseButton.LeftButton)
-    _settle()
-    boxes = [change.geometry() for change in overlay.changes]
-    assert len(boxes) == 4
-    for i, change in enumerate(overlay.changes):
-        assert change.width() >= change.full_width
-        assert overlay.rect().contains(boxes[i])
-        assert not any(boxes[i].intersects(other) for other in boxes[i + 1 :])
-    middle = overlay.rect().center().x()
-    for mine, wild in zip(boxes[:2], boxes[2:]):
-        assert mine.y() == wild.y() and mine.right() < wild.left()
-        assert abs((mine.left() + wild.right()) // 2 - middle) <= 1
-    # Quick reviews don't pile them up.
-    tooltipWithColour("Fletchinder −9 HP", "#F06060", x=200)
-    _settle()
-    assert len(overlay.changes) == 4
-    assert overlay.changes[-1].amount == "−9 HP"
-    for change in list(overlay.changes):
-        QTest.mouseClick(change, Qt.MouseButton.LeftButton)
-    mw.resize(800, 600)
-    tooltipWithColour("Pidgeot −5 HP", "#F06060", x=200)
-    QTest.qWait(100)
-    [damage] = overlay.changes
+    assert wild.isHidden() and mine.isVisible()
+    QTest.mouseClick(mine, Qt.MouseButton.LeftButton)
+    QTest.qWait(60)
+    assert mine.isHidden() and overlay.isVisible()
+    assert not cleared, cleared
     assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
 
     # A turn reads nothing from the disk. The first message loaded the font.
@@ -354,41 +407,47 @@ def check_overlay(driver, row):
     assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
     mw.resize(360, 240)
     _settle()
-    measurements[0]([[100, 700], None])  # Ignore a stale measurement for the previous size.
+    measurements[0](
+        [[100, 700], None, None]
+    )  # Ignore a stale measurement for the previous size.
     assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
     assert overlay.geometry().center().x() == card.rect().center().x()
     assert card.rect().contains(overlay.geometry())
     assert overlay.box.bar.maximum() > 0
-    assert overlay.rect().contains(damage.geometry())
     long_log = overlay.messages()[1]
     assert long_log.height() >= long_log.heightForWidth(long_log.width())
-    for label in (damage, long_log):
-        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(long_log, Qt.MouseButton.LeftButton)
     _settle()
-    assert len(overlay.messages()) == 1 and not overlay.changes
+    assert len(overlay.messages()) == 1
     assert overlay.box.bar.maximum() == 0
     mw.resize(1280, 800)
     QTest.qWait(100)
     assert card.height() - overlay.geometry().bottom() - 1 == bottom_gap
     assert overlay.geometry().center().x() == card.rect().center().x()
-    measurements[-1]([[0, 700], None])  # Hidden HUD
+    measurements[-1]([[0, 700], None, None])  # Hidden HUD
     assert card.height() - overlay.geometry().bottom() - 1 == 14
 
     driver.set_setting("gui.reviewer_text_message_box_time", 0)
     tooltipWithColour("Expires immediately", "#F06060", x=-200)
     _settle()
-    assert len(overlay.messages()) == 1 and not overlay.changes
+    assert len(overlay.messages()) == 1 and not (mine.changes or wild.changes)
     driver.set_setting("gui.reviewer_text_message_box_time", 3)
     driver.set_setting("gui.show_reviewer_popups", False)
     tooltipWithColour("Muted", "#F06060")
     driver.set_setting("gui.show_reviewer_popups", True)
     driver.set_setting("gui.reviewer_text_message_box", False)
     tooltipWithColour("Battle log off", "#F06060")
-    assert len(overlay.messages()) == 1 and not overlay.changes
+    assert len(overlay.messages()) == 1 and not (mine.changes or wild.changes)
     # Every message that closed is gone, along with its timer.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     widgets = QApplication.instance().allWidgets()
-    assert [w for w in widgets if isinstance(w, BattleMessage)] == overlay.messages()
+    left = {w for w in widgets if isinstance(w, BattleMessage)}
+    assert not cleared
+    QTest.mouseClick(overlay.messages()[0], Qt.MouseButton.LeftButton)
+    _settle()
+    # The HUD forgets the changes when the last message closes.
+    assert overlay.isHidden() and "hpChanges?.([], [])" in cleared[-1]
+    assert len(left) == 3 and {mine, wild} < left
     assert not _custom_labels(QApplication.instance())
     driver.set_setting("gui.reviewer_text_message_box", True)
     return measurements[-1]

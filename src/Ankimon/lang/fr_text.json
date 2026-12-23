@@ -186,6 +186,8 @@
   "enemy_side": "l'équipe adverse",
   "stat_increased": "augmente",
   "stat_decreased": "diminue",
+  "stat_rose_short": "{stat} augmente",
+  "stat_fell_short": "{stat} diminue",
   "invalid_battle_data_error": "Les données de combat sont invalides !",
   "battle_effects_error": "Erreur lors du traitement des effets de combat : {error}",
   "battle_processing_error": "Erreur lors du traitement du combat : {error}",

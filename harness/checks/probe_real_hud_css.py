@@ -434,6 +434,57 @@ def _check_surroundings(hud):
     hud.draw(hud_styling=True)
 
 
+def _check_hp_changes(hud):
+    """What a Pokémon lost or gained stands beside its HP and moves nothing."""
+    look = """(() => {
+        const root = window.testHudRoot;
+        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+        const all = (selector) => [...root.querySelectorAll(selector)];
+        return {parts: all('.stats, .sprite, .value, .name-line > *, .bar').map(box),
+                changes: all('.change').map(el => [el.parentNode.id, el.textContent, box(el), box(el.parentNode)])};
+    })()"""
+    set_changes = "window.__ankimonHud.hpChanges(['−130', '+112'], ['−9'])"
+    for layout in (0, 1, 2):
+        for width in (1180, 840, 420):
+            case = (layout, width)
+            hud.resize(width)
+            hud.draw(show_mainpkmn_in_reviewer=layout)
+            before = _run_javascript(hud.page, look)
+            assert not before["changes"], case
+            sides = _run_javascript(hud.page, set_changes)
+            after = _run_javascript(hud.page, look)
+            assert after["parts"] == before["parts"], case
+            assert [side[0] for side in sides] == [layout > 0, True], (case, sides)
+            shown = {name: (text, box, hp) for name, text, box, hp in after["changes"]}
+            for name, i, text in (
+                ("myhp-display", 0, "−130+112"),
+                ("hp-display", 1, "−9"),
+            ):
+                assert (name in shown) == sides[i][1], (case, sides, shown)
+                if name not in shown:
+                    continue
+                words, box, hp = shown[name]
+                assert words == text and box[0] >= 0 and box[2] <= width, (case, shown)
+                # On the outer side of the number.
+                assert box[2] < hp[0] if i == 0 else box[0] > hp[2], (case, shown)
+            # The battle view gives its big sprites the space.
+            assert sides[1][1] or layout == 2, (case, "room for a small change")
+            # They stay when the HUD is drawn again, and go when they are over.
+            _run_javascript(
+                hud.page,
+                "window.__ankimonHud.update(window.__ankimonHudData.html, window.__ankimonHudData.css)",
+            )
+            again = _run_javascript(hud.page, look)["changes"]
+            assert again == after["changes"], case
+            _run_javascript(hud.page, "window.__ankimonHud.hpChanges([], [])")
+            assert _run_javascript(hud.page, look) == before, case
+    hud.draw(show_mainpkmn_in_reviewer=1, hud_hp_text=False)
+    sides = _run_javascript(hud.page, set_changes)
+    assert [side[:2] for side in sides] == [[True, False], [True, False]], sides
+    _run_javascript(hud.page, "window.__ankimonHud.hpChanges([], [])")
+    hud.draw(hud_hp_text=True)
+
+
 def _check_bar_heights(hud):
     """The four sizes are the height of the whole bar. 1 HP still shows."""
     hud.resize(840)
@@ -777,6 +828,7 @@ def main():
     switches = _check_switches(hud)
     _check_surroundings(hud)
     _check_bar_heights(hud)
+    _check_hp_changes(hud)
     _run_javascript(page, "window.__ankimonHud.clear()")
     assert _run_javascript(page, "window.__ankimonHud.battleLogPlace(220, 90)") == [
         0,

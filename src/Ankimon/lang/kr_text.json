@@ -186,6 +186,8 @@
   "enemy_side": "상대방의 팀",
   "stat_increased": "올랐다",
   "stat_decreased": "내려갔다",
+  "stat_rose_short": "{stat}이(가) 올랐다",
+  "stat_fell_short": "{stat}이(가) 내려갔다",
   "invalid_battle_data_error": "배틀 데이터가 유효하지 않습니다!",
   "battle_effects_error": "배틀 효과 처리 오류: {error}",
   "battle_processing_error": "배틀 처리 오류: {error}",

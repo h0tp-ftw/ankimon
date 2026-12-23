@@ -72,7 +72,7 @@ class Reviewer_Manager:
             _hook.append(_handler)
         setattr(services, _RECORD_ATTR, _handlers)
 
-    def show_battle_message(self, message, color, position, period):
+    def show_battle_message(self, message, color, position, period, lines=()):
         if getattr(mw, "state", None) != "review":
             return False
         active_window = mw.app.activeWindow()
@@ -98,7 +98,7 @@ class Reviewer_Manager:
                     return False
                 self._battle_messages = ReviewerMessages(layout.parentWidget())
                 layout.insertWidget(index, self._battle_messages)
-        self._battle_messages.display(message, color, position, period)
+        self._battle_messages.display(message, color, position, period, lines)
         return True
 
     def _clear_battle_messages(self):
@@ -146,6 +146,10 @@ class Reviewer_Manager:
         self._hp_sync_key = None
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
+        messages = getattr(self, "_battle_messages", None)
+        if messages is not None:
+            main = self.main_pokemon
+            messages.new_opponent(healed=main.hp >= main.max_hp)
 
     def inject_life_bar(self, web_content, context):
         """This function is now a no-op. The HUD is injected via the Shadow DOM portal."""

@@ -20,7 +20,8 @@ from .functions.badges_functions import (
 from .functions.battle_functions import (
     update_pokemon_battle_status,
     validate_pokemon_status,
-    process_battle_data,
+    BattleLine,
+    battle_lines,
 )
 from .functions.drawing_utils import tooltipWithColour
 from .utils import (
@@ -662,7 +663,7 @@ def on_review_card(*args):
             # A status that landed this round starts resting toward a cure.
             _rest_active_status(main_pokemon, s.new_state)
 
-            formatted_battle_log = process_battle_data(
+            lines = battle_lines(
                 battle_info=battle_info,
                 multiplier=multiplier,
                 main_pokemon=main_pokemon,
@@ -687,12 +688,11 @@ def on_review_card(*args):
                 swapped_name = (
                     getattr(main_pokemon, "display_name", None) or main_pokemon.name
                 )
-                formatted_battle_log = (
-                    f"{swapped_name} is switching in and lost its turn!\n"
-                    + (formatted_battle_log or "")
-                )
+                text = f"{swapped_name} is switching in and lost its turn!"
+                lines.insert(0, BattleLine(text, "user", headline=True))
 
-            tooltipWithColour(formatted_battle_log, color)
+            formatted_battle_log = "\n".join(lines)
+            tooltipWithColour(formatted_battle_log, color, lines=lines)
 
             # Observable turn outcome for the agent harness.
             events.emit(

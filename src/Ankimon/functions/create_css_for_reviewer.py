@@ -94,6 +94,15 @@ _STYLED = f"""
 #ankimon-hud .player .value {{ margin-right: 4vw; }}
 #ankimon-hud .wild .value {{ margin-left: 4vw; }}
 
+/* The HP it just lost or gained, on the outer side of the number. It takes no space,
+   so nothing moves when it comes and goes. */
+#ankimon-hud .value {{ position: relative; }}
+#ankimon-hud .change {{ position: absolute; top: 0; display: flex; gap: 6px; }}
+#ankimon-hud .player .change {{ right: 100%; margin-right: 7px; }}
+#ankimon-hud .wild .change {{ left: 100%; margin-left: 7px; }}
+#ankimon-hud .change i {{ font-style: normal; color: var(--danger); }}
+#ankimon-hud .change .up {{ color: var(--hp); }}
+
 /* A condition and the boosts, as one line of text beside the sprite */
 #ankimon-hud .state {{ display: flex; flex: 1; flex-wrap: wrap-reverse; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }}
 #ankimon-hud .boost i {{

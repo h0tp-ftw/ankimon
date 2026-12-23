@@ -186,6 +186,8 @@
   "enemy_side": "das gegnerische Team",
   "stat_increased": "steigt",
   "stat_decreased": "sinkt",
+  "stat_rose_short": "{stat} steigt",
+  "stat_fell_short": "{stat} sinkt",
   "invalid_battle_data_error": "Kampfdaten sind ungültig!",
   "battle_effects_error": "Fehler beim Verarbeiten der Kampfeffekte: {error}",
   "battle_processing_error": "Fehler bei der Kampfverarbeitung: {error}",

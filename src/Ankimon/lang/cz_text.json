@@ -186,6 +186,8 @@
   "enemy_side": "protivníkův tým",
   "stat_increased": "zvýšil",
   "stat_decreased": "snížil",
+  "stat_rose_short": "{stat} stoupá",
+  "stat_fell_short": "{stat} klesá",
   "invalid_battle_data_error": "Data bitvy jsou neplatná!",
   "battle_effects_error": "Chyba při zpracování bojových efektů: {error}",
   "battle_processing_error": "Chyba při zpracování bitvy: {error}",

@@ -186,6 +186,8 @@
   "enemy_side": "相手のチーム",
   "stat_increased": "上がった",
   "stat_decreased": "下がった",
+  "stat_rose_short": "{stat}が上がった",
+  "stat_fell_short": "{stat}が下がった",
   "invalid_battle_data_error": "バトルデータが無効です！",
   "battle_effects_error": "バトル効果の処理エラー：{error}",
   "battle_processing_error": "バトル処理エラー：{error}",

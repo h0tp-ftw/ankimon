@@ -44,6 +44,35 @@
     hudRoot.id = "hud-root";
     root.append(baseStyle, hudStyle, hudRoot);
 
+    // The HP that your Pokémon and the wild one just lost or gained: ["−30", "+12"].
+    let changes = [[], []];
+    const tooClose = (a, b) =>
+      a.left < b.right + 5 && b.left < a.right + 5 && a.top < b.bottom && b.top < a.bottom;
+    // Shows them beside the HP numbers. For each Pokémon, returns whether the HUD shows
+    // it, whether there was room for its changes, and the inner edge of its HP number.
+    const showChanges = () => [".player", ".wild"].map((name, i) => {
+      const side = host.isConnected && hudRoot.querySelector(`${name} :is(.stats, .sprite)`);
+      const hp = side && hudRoot.querySelector(`${name} .value`);
+      if (!hp) return [Boolean(side), false, null];
+      hp.querySelector(".change")?.remove();
+      const box = document.createElement("span");
+      box.className = "change";
+      for (const amount of changes[i]) {
+        const part = document.createElement("i");
+        part.className = amount.startsWith("+") ? "up" : "down";
+        part.textContent = amount;
+        box.append(part);
+      }
+      const { left, right } = hp.getBoundingClientRect();
+      hp.append(box);
+      const place = box.getBoundingClientRect();
+      const fits = place.left >= 0 && place.right <= innerWidth
+        && ![...hudRoot.querySelectorAll(`${name} .name-line > *, .sprite`)]
+          .some((part) => tooClose(place, part.getBoundingClientRect()));
+      if (!fits || !changes[i].length) box.remove();
+      return [true, fits, i ? left : right];
+    });
+
     // Public API used by Python to render/update HUD content
     window.__ankimonHud = {
       // Where a centered battle log fits without covering a part of the HUD:
@@ -75,9 +104,14 @@
         try {
           hudStyle.textContent = css || "";
           hudRoot.innerHTML = html || "";
+          showChanges();
         } catch (e) {
           try { console.error("Ankimon HUD update failed:", e); } catch (_) {}
         }
+      },
+      hpChanges: (mine, wild) => {
+        changes = [mine, wild];
+        return showChanges();
       },
       clear: () => {
         try { hudRoot.textContent = ""; } catch (_) {}

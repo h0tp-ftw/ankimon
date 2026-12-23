@@ -228,10 +228,21 @@ the styles.
 - If the HUD changes, also update the [Settings picture](#settings).
 
 **Battle messages.**
-[`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn in
-centered lines. The first line names the Pokémon that lost or gained HP, yours before
-the wild one.
+[`reviewer_messages.py`](../src/Ankimon/pyobj/reviewer_messages.py) shows the turn on
+two sides: what your Pokémon did over its HP, and what the wild one did over its own.
 
+- The move is the main line. What else happened to that Pokémon is small and gray below
+  it. Weather stands with the wild one. The damage multiplier is only in the Ankimon
+  Window.
+- The HP a Pokémon lost or gained is beside its HP number, on the outer side, so that no
+  text moves. Without room there, it is the first line of the message.
+- The HUD has the names, so the messages don't repeat them. If the HUD is hidden, plain
+  or without that Pokémon, they are full sentences.
+- A `BattleLine` in
+  [`battle_functions.py`](../src/Ankimon/functions/battle_functions.py) knows its side
+  and its short text.
+- A new wild Pokémon clears the wild side. Other news, such as a catch or a level-up, is
+  centered above.
 - The text has the card's own background behind it, so that it reads over a long card.
 - Messages never cover HP or the answer buttons. Over the card, `battleLogPlace` in
   [`ankimon_hud_portal.js`](../src/Ankimon/web/ankimon_hud_portal.js) finds the lowest
