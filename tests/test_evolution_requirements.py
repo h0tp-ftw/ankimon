@@ -329,6 +329,17 @@ def test_bundled_evolution_items_have_a_picture_and_a_price():
         assert costs[item] > 0, item
 
 
+def test_evolution_items_in_the_mart_say_what_they_do():
+    from Ankimon import utils
+
+    with open(
+        SRC / "data_files" / "item_flavor_text.csv", encoding="utf-8"
+    ) as file:
+        english = {r["item_id"] for r in csv.DictReader(file) if r["language_id"] == "9"}
+    for item in (*utils._BUNDLED_EVOLUTION_ITEMS, "peat-block", "black-augurite"):
+        assert str(ITEM_IDS[item]) in english, item
+
+
 def test_items_for_equivalent_evolutions_cost_the_same():
     with open(SRC / "data_files" / "items.csv", encoding="utf-8") as file:
         costs = {row["identifier"]: int(row["cost"]) for row in csv.DictReader(file)}
