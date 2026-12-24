@@ -93,6 +93,7 @@ def _run(directory):
         for pokedex_id in (25, 143, 281)
     ]
     rows[0]["nickname"] = "Sparky"
+    rows[1]["shiny"] = True
     rows[2]["gender"] = "F"  # A female Kirlia can't use a Dawn Stone.
     for row in rows:
         db.save_pokemon(row)
@@ -388,6 +389,14 @@ def _run(directory):
             click(tile("leftovers"))
             click("#use-btn")
             wait("document.querySelectorAll('#picker-grid .item-tile').length === 3")
+            # Only the shiny one asks for the shiny sprite first.
+            pictures = js(
+                "Object.fromEntries([...document.querySelectorAll('#picker-grid .item-tile')]"
+                ".map(tile => [tile.dataset.id,"
+                " tile.querySelector('img').dataset.sprite.split('front_default/')[1]]))"
+            )
+            assert pictures[snorlax] == "shiny/143.png", pictures
+            assert pictures[pikachu] == "25.png", pictures
             press(Qt.Key.Key_Escape)
             settle()
             assert closed() and owned("leftovers") == 2

@@ -171,7 +171,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
+.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -222,6 +222,7 @@
 :is(.px-field, .px-button):focus-visible, .px-field:focus-within { --line: var(--cursor); outline: none; }
 .px-field[aria-invalid="true"] { --line: var(--danger); }
 :is(input, select).px-field { width: 100%; height: 35px; padding: 7px 11px; color: var(--text-bright); }
+:is(.px-field, .px-field input)::placeholder { color: var(--text-hint, #94a1b3); opacity: 1; }
 
 .px-button {
     --step: 4px;
@@ -462,6 +463,8 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-stepper > * { height: 34px; }
 :where(.px-row) .px-stepper { width: 100%; margin-right: -11px; }  /* Puts the arrow, not its padding, on the edge. */
 .px-stepper > *:hover { background-color: var(--stepper-hover, #26374b); color: var(--text-active, white); }
+.px-arrow:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+.px-stepper:focus-visible { outline: none; }  /* It is one button, and its name has the cursor. */
 .px-stepper select {
     appearance: none;
     pointer-events: none;  /* A click moves to the next choice, like the row. */
