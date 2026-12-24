@@ -234,3 +234,42 @@ def test_a_gift_shows_up_in_an_open_pc(trade, monkeypatch, window_open):
     assert told == (["callback", True] if window_open else ["callback"])
     # The gift is saved, so a screen that can't refresh is not worth a message.
     assert trade.messages == []
+
+
+def test_the_trade_window_shows_sprites_only_when_they_are_on(trade, monkeypatch):
+    from PyQt6.QtGui import QColor, QImage
+
+    red = trade.db.db_path.parent / "red.png"
+    image = QImage(32, 16, QImage.Format.Format_ARGB32)
+    image.fill(QColor(200, 0, 0))
+    image.save(str(red))
+    module = importlib.import_module("Ankimon.pyobj.pokemon_trade")
+    asked = []
+    monkeypatch.setattr(
+        module, "get_sprite_path", lambda **kwargs: asked.append(kwargs) or str(red)
+    )
+    shown = trade.window.other_pokemon_sprite_label
+    code = trade.window.trade_code_input.text()
+
+    # Hidden sprites leave an empty picture, so nothing moves in the window.
+    assert (shown.pixmap().width(), shown.pixmap().height()) == (64, 64)
+    assert shown.pixmap().toImage().pixelColor(32, 32).alpha() == 0
+
+    trade.config["gui.show_sprites_across_ankimon"] = True
+    trade.config["gui.gif_in_collection"] = False
+    trade.window.update_other_pokemon_sprite(code)
+    assert (shown.pixmap().width(), shown.pixmap().height()) == (64, 32)
+    assert shown.pixmap().toImage().pixelColor(32, 16) == QColor(200, 0, 0)
+
+    trade.window.open_trade_window()
+    [yours] = [
+        label.pixmap().toImage().pixelColor(32, 16)
+        for label in trade.window.trade_window.findChildren(type(shown))
+        if label.pixmap().width() == 64
+    ]
+    assert yours.red() == yours.green() == yours.blue() == 59
+
+    # A Spinda's spots need the Pokémon, painted before the window opens.
+    assert [ask["sprite_type"] for ask in asked] == ["png", "png"]
+    assert asked[0]["individual"]["iv"] and asked[1]["individual"] is trade.window
+    assert all(ask["wait"] for ask in asked)

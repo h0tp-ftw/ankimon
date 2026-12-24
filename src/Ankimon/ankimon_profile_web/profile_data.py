@@ -9,6 +9,7 @@ payloads the profile.js / team.js pages consume.
 import json
 import re
 
+from ..functions.sprite_settings import dex_sprite_mode, sprites_animated
 from ..services import services
 
 from ..utils import get_all_sprites, POKEMON_NAME_LOOKUP
@@ -623,8 +624,8 @@ class ProfileData:
                 )
 
             if p.get("id") == SPINDA_ID and (
-                services.settings.get("gui.gif_in_collection", True)
-                or self._team_sprite_mode() == "animated"
+                sprites_animated(services.settings)
+                or dex_sprite_mode(self.settings_obj) == "animated"
             ):
                 # The team page derives the animated URL from the static one.
                 # Have that file painted; the page falls back until it is told
@@ -704,18 +705,6 @@ class ProfileData:
             out.append(stub)
         return out
 
-    def _team_sprite_mode(self):
-        """Whether the team page shows "animated" or "static" sprites."""
-        return self.settings_obj.get(
-            "ankidex.spriteMode",
-            self.settings_obj.get(
-                "pokedex_v2.spriteMode",
-                "animated"
-                if self.settings_obj.get("gui.gif_in_collection", True)
-                else "static",
-            ),
-        )
-
     def get_team_data(self):
         saved_ids, members = self._read_team()
         for m in members:
@@ -726,7 +715,7 @@ class ProfileData:
             xp_share_mode = self.settings_obj.get("trainer.xp_share_mode", "classic")
             cycle_count = self.settings_obj.get("controls.team_cycle_count", 3)
             cycle_key = self.settings_obj.get("controls.team_cycle_key", "9")
-            sprite_mode = self._team_sprite_mode()
+            sprite_mode = dex_sprite_mode(self.settings_obj)
         except Exception:
             xp_share = None
             xp_share_mode = "classic"

@@ -64,6 +64,7 @@ from ..functions.pokedex_functions import (
 )
 from ..functions.pokemon_functions import find_experience_for_level
 from ..functions.sprite_functions import get_sprite_path
+from ..functions.sprite_settings import sprites_animated
 from ..functions.tm_learnset import get_tm_learnset
 from ..localized_text import (
     ability_description,
@@ -560,7 +561,7 @@ class PcData:
         )
 
     def _sprite(self, species, name, shiny, gender, individual=None):
-        animated = self._setting("gui.gif_in_collection", True) and not self._is_still()
+        animated = sprites_animated(services.settings) and not self._is_still()
         kind = "gif" if animated else "png"
         path = get_sprite_path(
             "front", kind, species, shiny, gender or "N", name, individual

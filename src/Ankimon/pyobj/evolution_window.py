@@ -34,6 +34,7 @@ from ..functions.evolution_requirements import (
 from ..functions.item_evolution import save_item_evolution
 from ..functions.burmy import evolution_in_cloak, is_same_burmy
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
+from ..functions.sprite_settings import sprites_animated, sprites_shown
 from ..functions.auto_move_replacement import (
     MAX_MOVES,
     auto_move_replacement_enabled,
@@ -173,23 +174,6 @@ class EvoWindow(QWidget):
 
     def open_dynamic_window(self):
         self.show()
-
-    def _should_show_sprites(self) -> bool:
-        """Check if sprites should be shown based on the global setting."""
-        if self.settings_obj is None:
-            return True
-        try:
-            return self.settings_obj.get("gui.show_sprites_across_ankimon", True)
-        except Exception:
-            return True
-
-    def _should_show_gifs(self) -> bool:
-        if self.settings_obj is None:
-            return True
-        try:
-            return self.settings_obj.get("gui.gif_in_collection", True)
-        except Exception:
-            return True
 
     @staticmethod
     def _fit_evolution_sprite_box(
@@ -448,9 +432,9 @@ class EvoWindow(QWidget):
             is_shiny (bool): Shiny status from the successfully saved Pokémon.
         """
         load = None
-        if self._should_show_sprites():
+        if sprites_shown(self.settings_obj):
             load = lambda _col: _load_evolution_sprite(
-                evo_id, is_shiny, self._should_show_gifs()
+                evo_id, is_shiny, sprites_animated(self.settings_obj)
             )
         self._start_display(
             load,
@@ -500,7 +484,7 @@ class EvoWindow(QWidget):
         # Load the background image
         pixmap_bckg = QPixmap()
         pixmap_bckg.load(str(bckgimage_path))
-        show_sprites = self._should_show_sprites()
+        show_sprites = sprites_shown(self.settings_obj)
 
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
@@ -564,7 +548,7 @@ class EvoWindow(QWidget):
 
         db = services.db
         load = None
-        if self._should_show_sprites():
+        if sprites_shown(self.settings_obj):
 
             def load(_col):
                 pokemon = db.get_pokemon(individual_id)
@@ -580,10 +564,10 @@ class EvoWindow(QWidget):
                 is_shiny = bool(pokemon.get("shiny", False))
                 return (
                     _load_evolution_sprite(
-                        prevo_id, is_shiny, self._should_show_gifs()
+                        prevo_id, is_shiny, sprites_animated(self.settings_obj)
                     ),
                     _load_evolution_sprite(
-                        evo_id, is_shiny, self._should_show_gifs()
+                        evo_id, is_shiny, sprites_animated(self.settings_obj)
                     ),
                 )
 
@@ -639,7 +623,7 @@ class EvoWindow(QWidget):
         evo_name = return_name_for_id(evo_id)
 
         # Check if sprites should be shown
-        show_sprites = self._should_show_sprites()
+        show_sprites = sprites_shown(self.settings_obj)
 
         # Load the background image
         pixmap_bckg = QPixmap()

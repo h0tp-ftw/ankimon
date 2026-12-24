@@ -15,7 +15,8 @@ const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
-eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+const read = file => fs.readFileSync(path.join(folder, file), 'utf8');
+eval(read('../web/pokemon-sprites.js') + read('ankidex.js') + `
   (async () => {
     const {sources, prerequisites, owned} = JSON.parse(payload);
     state.sources = {
@@ -221,7 +222,8 @@ const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
-eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+const read = file => fs.readFileSync(path.join(folder, file), 'utf8');
+eval(read('../web/pokemon-sprites.js') + read('ankidex.js') + `
   (async () => {
     const {regional_data, sources} = JSON.parse(payload);
     state.regionalData = regional_data;
@@ -289,7 +291,8 @@ const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
-eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+const read = file => fs.readFileSync(path.join(folder, file), 'utf8');
+eval(read('../web/pokemon-sprites.js') + read('ankidex.js') + `
   (async () => {
     syncControls = renderGrid = showProgress = () => {};
     state.registry = {};
@@ -370,7 +373,8 @@ const fs = require('fs'), path = require('path');
 const [folder, payload] = process.argv.slice(1);
 global.window = {};
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
-eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+const read = file => fs.readFileSync(path.join(folder, file), 'utf8');
+eval(read('../web/pokemon-sprites.js') + read('ankidex.js') + `
   (async () => {
     const chosen = [];
     syncControls = renderGrid = showProgress = renderDexNav = showHelp = () => {};

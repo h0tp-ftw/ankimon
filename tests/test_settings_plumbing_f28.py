@@ -560,7 +560,7 @@ def test_mobile_sprites_follow_master_gif_setting_not_ankidex_mode():
     ):
         text = path.read_text(encoding="utf-8")
         assert 'if sprite_mode == "animated" else "png"' not in text
-        assert 'settings_obj.get("gui.gif_in_collection", True)' in text
+        assert "sprite_format = sprite_type(settings_obj)" in text
 
 
 def test_unchanged_ankidex_mode_save_preserves_override(isolated_env):

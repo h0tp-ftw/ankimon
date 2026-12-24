@@ -12,6 +12,8 @@ from ..functions.create_gui_functions import (
 )
 from ..functions.hp_values import safe_hp_pair
 from ..functions.pokemon_functions import find_experience_for_level
+from ..functions.sprite_functions import path_in_addon
+from ..functions.sprite_settings import sprites_animated, sprites_shown
 from ..localized_text import type_name
 from ..pixel_theme import TYPES
 from ..services import services
@@ -517,8 +519,8 @@ class Reviewer_Manager:
             self.main_pokemon.battle_status,
             self.main_pokemon.xp,
             self.settings.get("gui.show_mainpkmn_in_reviewer"),
-            self.settings.get("gui.gif_in_collection"),
-            self.settings.get("gui.show_sprites_across_ankimon"),
+            sprites_animated(self.settings),
+            sprites_shown(self.settings),
             self.settings.get("gui.reviewer_image_gif"),
             self.settings.get("misc.language"),
             _boost_snapshot(self.enemy_pokemon),
@@ -569,12 +571,9 @@ class Reviewer_Manager:
         # inlining base64 — a large repaint-cost saving on every HUD refresh.
         def get_sprite_url(pkmn, side):
             try:
-                abs_path = pkmn.get_sprite_path(side, image_format)
-                norm = str(abs_path).replace("\\", "/")
-                for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
-                    idx = norm.find(marker)
-                    if idx != -1:
-                        return f"/_addons/{addon_package}/{norm[idx:]}"
+                path = path_in_addon(pkmn.get_sprite_path(side, image_format))
+                if path:
+                    return f"/_addons/{addon_package}/{path}"
             except Exception:
                 pass
             return ""

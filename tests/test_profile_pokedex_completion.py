@@ -125,6 +125,12 @@ def profile_env(tmp_path, monkeypatch):
         monkeypatch,
     )
 
+    _load_module(
+        "Ankimon.functions.sprite_settings",
+        _src / "Ankimon" / "functions" / "sprite_settings.py",
+        monkeypatch,
+    )
+
     profile_mod = _load_module(
         "Ankimon.ankimon_profile_web.profile_data",
         _src / "Ankimon" / "ankimon_profile_web" / "profile_data.py",
