@@ -1,4 +1,5 @@
-"""Damage that no attack deals, and the abilities that keep it out.
+"""Damage that no attack deals, what a move costs its user, and the abilities that
+keep the damage out.
 
 Magic Guard leaves its holder to be hurt by attacks only. The engine knows that
 for weather, poison, burn and Leech Seed, and not for recoil, Life Orb, binding
@@ -6,6 +7,10 @@ moves, Salt Cure, Liquid Ooze, Black Sludge, or what Rough Skin, Rocky Helmet,
 Spiky Shield and moves like Steel Beam do to the attacker. What a move costs its
 user on purpose, as Belly Drum does, is not damage. Overcoat keeps out weather
 damage only.
+
+A move has room for one loss of its user's HP, so a Life Orb's tenth took the place
+of what Explosion, Mind Blown or Steel Beam cost. And the engine charges only for a
+move that did something, while these cost their user whether or not they do.
 
 ``guards_indirect`` is the one Magic Guard check. The engine's own checks read
 the ability straight off the Pokémon, so they are shown a switched-off ability
@@ -51,6 +56,14 @@ _AT_END_OF_TURN = frozenset(
 )
 #: How a move that makes its user faint, such as Explosion, says so.
 _FAINTS = [-1, 1]
+#: What part of its HP a move costs its user even if it fails.
+_PAID_ANYWAY = {
+    "explosion": 1,
+    "mindblown": 1 / 2,
+    "mistyexplosion": 1,
+    "selfdestruct": 1,
+    "steelbeam": 1 / 2,
+}
 
 #: What the engine is shown of the end of the turn being resolved.
 _view = ContextVar("ankimon_end_of_turn_view", default=None)
@@ -143,17 +156,30 @@ def _no_recoil(
     return attacking_move
 
 
-def _life_orb_without_cost(original):
+def _life_orb(original):
+    """The orb's cost comes on top of the move's own, and Magic Guard keeps it out."""
+
     def lifeorb(attacking_move, attacking_pokemon, defending_pokemon):
+        if attacking_move[constants.ID] == "painsplit":
+            # An attack only to the engine, which evens out the HP that way.
+            return attacking_move
         powered = original(attacking_move, attacking_pokemon, defending_pokemon)
-        if powered is attacking_move or not guards_indirect(
-            attacking_pokemon, defending_pokemon
-        ):
+        if powered is attacking_move:
             return powered
-        # The orb's cost took the place of anything the move itself does to its user.
+        own = attacking_move.get(constants.HEAL)
+        if guards_indirect(attacking_pokemon, defending_pokemon):
+            cost = own
+        elif own and attacking_move.get(constants.HEAL_TARGET) == constants.SELF:
+            lost, of = own
+            orb, tenth = powered[constants.HEAL]
+            cost = [lost * tenth + orb * of, of * tenth]
+            if cost[0] <= -cost[1]:
+                cost = _FAINTS
+        else:
+            return powered
         return {
             **powered,
-            constants.HEAL: attacking_move.get(constants.HEAL),
+            constants.HEAL: cost,
             constants.HEAL_TARGET: attacking_move.get(constants.HEAL_TARGET),
         }
 
@@ -198,12 +224,54 @@ def _black_sludge(original):
     return blacksludge
 
 
+def _charge_anyway(mutator, defender, attacking_move, results):
+    """Have the user pay on every outcome on which the move did nothing: a miss, a
+    Protect or an immunity. The engine charges for the others itself."""
+    part = _PAID_ANYWAY.get(attacking_move.get(constants.ID))
+    # Damp stops the move, and says so by a cost of zero.
+    if not part or (attacking_move.get(constants.HEAL) or [-1])[0] == 0:
+        return
+    user = _OPPOSITE[defender]
+    for outcome in results:
+        if not outcome.frozen:
+            continue
+        mutator.apply(outcome.instructions)
+        try:
+            striker = _ACTIVE(mutator.state, user).active
+            target = _ACTIVE(mutator.state, defender).active
+            lost = min(striker.hp, striker.maxhp * part)
+            # Once the other Pokémon has fainted, the battle ends before the move.
+            # Magic Guard keeps out a loss that is damage, but not fainting.
+            due = target.hp > 0 and (part == 1 or not guards_indirect(striker, target))
+        finally:
+            mutator.reverse(outcome.instructions)
+        if due and lost:
+            outcome.add_instruction((constants.MUTATOR_HEAL, user, -lost))
+
+
+def _running(original):
+    # An Electric move ends here against a Ground type, and never gets to its damage.
+    def get_instructions_from_statuses_that_freeze_the_state(
+        mutator, attacker, defender, move, opponent_move, instruction
+    ):
+        stopped = instruction.frozen
+        outcomes = original(mutator, attacker, defender, move, opponent_move, instruction)
+        if instruction.frozen and not stopped:
+            # The outcomes on which the user slept or was paralysed are copies.
+            _charge_anyway(mutator, defender, move, [instruction])
+        return outcomes
+
+    return get_instructions_from_statuses_that_freeze_the_state
+
+
 def _damage(original):
     def get_instructions_from_damage(
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
         start = strike_start(instruction)
         results = original(mutator, defender, damage, accuracy, attacking_move, instruction)
+        if start is not None and damage is not None:
+            _charge_anyway(mutator, defender, attacking_move, results)
         if start is not None and attacking_move.get(constants.DRAIN):
             attacker = _OPPOSITE[defender]
             striker = _ACTIVE(mutator.state, attacker).active
@@ -226,10 +294,16 @@ def _damage(original):
 
 def install():
     modify_attack_being_used.ability_lookup[MAGIC_GUARD] = _no_recoil
-    layer(items_being_used, LIFE_ORB, "residual.life_orb", _life_orb_without_cost)
+    layer(items_being_used, LIFE_ORB, "residual.life_orb", _life_orb)
     layer(find_state_instructions, "update_attacking_move", "residual.self_damage", _move)
     layer(end_of_turn, "blacksludge", "residual.black_sludge", _black_sludge)
     layer(instruction_generator, "get_instructions_from_damage", "residual", _damage)
+    layer(
+        instruction_generator,
+        "get_instructions_from_statuses_that_freeze_the_state",
+        "residual.running",
+        _running,
+    )
     layer(instruction_generator, "get_end_of_turn_instructions", "residual", _end_of_turn)
     layer(
         damage_calculator,
