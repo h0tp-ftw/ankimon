@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
     <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224.1">
     <link rel="stylesheet" href="../ankimon_items_web/pixel-shell.css?v=20261224.1">
-    <link rel="stylesheet" href="mobile.css?v=20261224.1">
+    <link rel="stylesheet" href="mobile.css?v=20261224.2">
     <link rel="stylesheet" href="wreck.css?v=20261222">
     <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224">
 </head>
@@ -236,10 +236,12 @@
     <!-- Found after a few rare entrances in a replay -->
     <dialog id="entrances-modal" class="modal-overlay" aria-labelledby="entrances-title" aria-describedby="entrances-text">
         <div class="px-box modal">
-            <h3 id="entrances-title">Rare entrances</h3>
+            <div class="modal-head">
+                <h3 id="entrances-title">Rare entrances</h3>
+                <button class="px-button" onclick="byId('entrances-modal').close()" autofocus>Close</button>
+            </div>
             <p id="entrances-text"></p>
             <div id="entrance-list" class="scroll-list"></div>
-            <div class="modal-foot"><button class="px-button primary" onclick="byId('entrances-modal').close()" autofocus>Done</button></div>
         </div>
     </dialog>
 
@@ -259,7 +261,7 @@
 
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
     <script src="../ankimon_items_web/nav-switcher.js?v=20261223.9"></script>
-    <script src="menu.js?v=20261223"></script>
+    <script src="menu.js?v=20261224.2"></script>
     <script src="wreck-tools.js?v=20261224.1"></script>
     <script src="wreck-3d.js?v=20261222"></script>
     <script src="wreck-glass.js?v=20261222"></script>
@@ -269,8 +271,8 @@
     <script src="wreck-legendary.js?v=20261222"></script>
     <script src="wreck-shiny.js?v=20261222"></script>
     <script src="wreck-mythical.js?v=20261222"></script>
-    <script src="rare.js?v=20261222"></script>
-    <script src="mobile.js?v=20261224.1"></script>
+    <script src="rare.js?v=20261224.2"></script>
+    <script src="mobile.js?v=20261224.2"></script>
     <script src="entrances.js?v=20261222"></script>
 </body>
 </html>

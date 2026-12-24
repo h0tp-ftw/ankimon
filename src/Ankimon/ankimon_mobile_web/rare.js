@@ -42,7 +42,7 @@ const RareEntrance = (() => {
         const jewels = kind === 'Diancie';
         const tiers = jewels ? [kind] : String(tier || '').split(',').map(name => name.trim()).filter(name => LIGHT[name]);
         const colors = LIGHT[kind] || LIGHT.Legendary;
-        return {jewels, light: colors.map(rgb), bright: colors[2], label: [shiny && 'Shiny', ...tiers].filter(Boolean).join(' ') || 'Rare'};
+        return {jewels, light: colors.map(rgb), bright: colors[2], label: [shiny && 'Shiny', ...tiers].filter(Boolean).join(' ') || 'Rare', tiers: tiers.join(' ')};
     }
 
     // Distance and angle of every pixel from the Pokémon, worked out once.
@@ -222,9 +222,9 @@ const RareEntrance = (() => {
         Wreck.clear();
         const still = calm();
         begin(pokemon, 0);
-        const {scene, label} = show;
+        const {scene, tiers} = show;
         const reveal = () => {
-            if (!show.revealed) onReveal(label);
+            if (!show.revealed) onReveal(tiers);  // Gold already says that it is shiny.
             show.revealed = true;
         };
         const end = () => {

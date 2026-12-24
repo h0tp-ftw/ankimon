@@ -39,7 +39,7 @@
     }
 
     // `card` has {name, league, level, xp, percent, stats: [[value, label]],
-    // trainer, partner, team: [{name, note, src}], badges: [src], badgeCount}.
+    // trainer, partner, team: [{name, shiny, note, src}], badges: [src], badgeCount}.
     // `images` has a data URL for each picture path on the card.
     window.drawTrainerCard = async function (card, images) {
         const style = getComputedStyle(document.body);
@@ -132,7 +132,8 @@
         card.team.forEach((pokemon, index) => {
             const center = LEFT + 69 + index * 138.6;
             stand(team[index], center, 474, {width: 134, height: 100, most: 1});
-            text(pokemon.name, center, 494, {size: 16, weight: 600, align: 'center', max: 130, least: 12});
+            const look = pokemon.shiny ? {weight: 700, fill: 'shiny'} : {weight: 600};  // As in px-shiny
+            text(pokemon.name, center, 494, {size: 16, ...look, align: 'center', max: 130, least: 12});
             text(pokemon.note, center, 511, {size: 13.5, fill: 'text-muted', align: 'center'});
         });
 

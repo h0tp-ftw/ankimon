@@ -1,8 +1,9 @@
 // The cursor, the dialogue box and pop-ups, shared by mobile.html and history.html.
 //
 // Anything with data-help="sentence|detail" is explained in the dialogue box
-// while the player points at it, or data-off while it is disabled. Otherwise the
-// box shows the page's own message.
+// while the player points at it, or data-off while it is disabled. A sentence with a
+// Pokémon's name can be a list of text and elements in the property `sentence`, with
+// data-help="|detail". Otherwise the box shows the page's own message.
 const Menu = (() => {
     'use strict';
 
@@ -28,7 +29,7 @@ const Menu = (() => {
     }
 
     function paint({text, detail = '', icon = ''}) {
-        byId('narration-text').textContent = text;
+        byId('narration-text').replaceChildren(...[text].flat());
         byId('narration-detail').textContent = detail;
         setIcon(icon);
     }
@@ -66,8 +67,9 @@ const Menu = (() => {
         if (!explaining || !source || source === explained) return;
         explained = source;
         const {help, off} = source.dataset;
-        const [text, detail] = (source.disabled && off ? off : help).split('|');
-        paint({text, detail, icon: source.dataset.icon || message.icon});
+        const refused = source.disabled && off;
+        const [text, detail] = (refused || help).split('|');
+        paint({text: refused ? text : source.sentence || text, detail, icon: source.dataset.icon || message.icon});
     }
 
     // After an action, its result matters more than what the player points at.

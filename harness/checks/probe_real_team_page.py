@@ -94,7 +94,7 @@ def main() -> int:
             ".map((tag) => tag.textContent)"
         )
 
-    assert _wait_until(lambda: text("#team-count") == "3 / 6"), text("#team-count")
+    assert _wait_until(lambda: text("#team-count") == "3/6"), text("#team-count")
     assert [tags(0), tags(1), tags(2)] == [["Rotation"], ["In battle", "Rotation"], []]
 
     # The tiles start under the title picture and end under Save Team, and the
@@ -186,7 +186,7 @@ def main() -> int:
     window.close()
     window.show()
     window.load_screen("team")
-    assert _wait_until(lambda: text("#team-count") == "4 / 6"), text("#team-count")
+    assert _wait_until(lambda: text("#team-count") == "4/6"), text("#team-count")
     names = [text(f"#slot-{slot} .px-name") for slot in range(6)]
     assert names == [
         "Snorlax",

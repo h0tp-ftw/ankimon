@@ -215,7 +215,7 @@ class _SwitchDB:
 
 
 def _run_switch(monkeypatch, db, settings_extra=None):
-    """Force a switch from "a" to "b" (Lv. 48, 30 HP, no held item)."""
+    """Force a switch from "a" to "b" (Lv 48, 30 HP, no held item)."""
     record = {"individual_id": "b", "name": "eevee", "level": 48, "hp": 30,
               "base_stats": {"hp": 55}}
     monkeypatch.setattr(sts.services, "db", db, raising=False)
@@ -253,7 +253,7 @@ def test_switch_applies_the_new_members_held_item(monkeypatch):
     db = _SwitchDB()
     main, msg, _ = _run_switch(monkeypatch, db)
 
-    assert msg and "Lv. 48" in msg
+    assert msg and "Lv 48" in msg
     # The team record had no held item, so the old Leftovers must not carry over.
     assert main.held_item is None
     assert db.calls[-1][0] == "incoming" and db.calls[-1][1]["held_item"] is None

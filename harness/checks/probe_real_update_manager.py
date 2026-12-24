@@ -239,7 +239,7 @@ def main():
         window.show()
         wait("document.querySelector('#release-value')?.textContent === '2.5.2-E'")
         assert text("#installed-version") == "2.5.2-E"
-        assert text("#installed-from") == "Experimental · 18 Dec 2026"
+        assert text("#installed-from") == "Experimental 18 Dec 2026"
         assert text("#update-question") == "You’re up to date"
         assert not shown("#latest-release-btn")
         capture("experimental")
@@ -249,7 +249,7 @@ def main():
         assert js("document.querySelector('#channel-select').value") == "experimental"
         assert text("#latest-release-btn") == "Install 2.03"
         assert js(
-            "[...document.querySelectorAll('#release-select [role=option] span')].map(el => el.textContent)"
+            "[...document.querySelectorAll('#release-select [role=option] .px-name')].map(el => el.textContent)"
         ) == ["2.03", "2.0"]
         assert text("#update-question").startswith("2.03 is older than your 2.5.2-E.")
         capture("stable")
@@ -410,9 +410,7 @@ def main():
                 field.dispatchEvent(new Event('input'));
             }})()""")
 
-        highlighted = (
-            "document.querySelector('#source-target .is-active')?.dataset.value"
-        )
+        highlighted = "document.querySelector('#source-target .current')?.dataset.value"
         click("#source-target-trigger")
         search("1180")
         wait(
@@ -422,6 +420,15 @@ def main():
         # the number. It is asked for once.
         search("111")
         assert js(highlighted) == "1111"
+        # The choice is marked by the gold cursor alone, for the mouse as well.
+        assert js("""(() => {
+            const [option] = document.querySelectorAll('#source-target [role=option]');
+            option.classList.remove('current');
+            option.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }));
+            const cursor = getComputedStyle(option.querySelector('.px-name'), '::before');
+            return option.classList.contains('current') && cursor.content !== 'none'
+                && getComputedStyle(option).backgroundColor === 'rgba(0, 0, 0, 0)';
+        })()""")
         wait(f"{highlighted} === '111'")
         press("Enter")
         assert text("#source-target-value") == "#111"
@@ -651,7 +658,7 @@ def main():
         click('[data-tab="developer"]')
         assert not shown("#branch-update-btn")
         assert not shown('[data-developer-view="current"]')
-        assert text("#git-info") == "feature-x · bbbbbbb"
+        assert text("#git-info") == "feature-x bbbbbbb"
         click("#git-pull-btn")
         assert text("#modal-title") == "Fast-forward branch feature-x?"
         click("#modal-cancel")

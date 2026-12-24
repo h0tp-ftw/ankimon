@@ -74,10 +74,16 @@
 		return element;
 	}
 
-	/** Every fact about a save is a name over its detail. */
-	function pair(className, name, detail) {
+	/** Every fact about a save is a name over its detail. A shiny Pokémon's name is
+	 * in foil, and only screen readers get the word. */
+	function pair(className, name, detail, shiny) {
 		const cell = node('span', `save-pair ${className}`);
-		node('strong', '', cell, name);
+		const title = node('strong', '', cell, shiny ? '' : name);
+		if (shiny) {
+			const foil = node('span', 'px-shiny', title);
+			node('span', 'sr-only', foil, 'Shiny ');
+			foil.append(name);
+		}
 		if (detail) node('span', '', cell, detail);
 		return cell;
 	}
@@ -99,11 +105,11 @@
 		}
 		const known = (value) => value && value !== 'N/A';
 		lead.append(known(save.main_pokemon_name)
-			? pair('', save.main_pokemon_name, `Lv. ${save.main_pokemon_level}`)
+			? pair('', save.main_pokemon_name, `Lv ${save.main_pokemon_level}`, save.main_pokemon_shiny)
 			: pair('', 'No lead Pokémon'));
 		return [
 			lead,
-			pair('backup-trainer', known(save.trainer_name) ? save.trainer_name : 'Unknown trainer', `$${number(save.trainer_cash || 0)}`),
+			pair('backup-trainer', known(save.trainer_name) ? save.trainer_name : 'Unknown trainer', `${number(save.trainer_cash || 0)}¥`),
 			pair('backup-collection', `${number(save.pokemon_count || 0)} Pokémon`, `${number(save.item_count || 0)} ${save.item_count === 1 ? 'item' : 'items'}`),
 		];
 	}

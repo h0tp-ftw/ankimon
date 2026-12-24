@@ -76,7 +76,8 @@ main { flex: 1; min-height: 0; }
 #xp-share .sprite { flex: none; width: 48px; height: 48px; }
 #xp-share .item { flex: none; width: 30px; height: 30px; margin-inline: 9px; }
 #xp-share .px-shiny { pointer-events: none; }  /* The tip of the holder says more. */
-#xp-share > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share > span, #xp-share .px-shiny { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#xp-share .px-shiny { display: block; }  /* Its dots are gold too. */
 /* The arrow of a dropdown: five rows of pixels, each 4px narrower than the last */
 :is(#xp-share, .dropdown)::after {
     content: "";
@@ -253,10 +254,13 @@ main { flex: 1; min-height: 0; }
 /* The tile keeps the room of the picture, so that the names stay in line. */
 .ankimon-sprites-hidden :is(.item, #xp-share .sprite, .pick .sprite) { display: none; }
 .ankimon-sprites-hidden #xp-share { padding-left: 13px; }
+/* The tag was over the picture. Now it goes under the types. */
+.ankimon-sprites-hidden .pick.pick { min-height: 106px; }
+.ankimon-sprites-hidden .pick.pick .px-tag { position: relative; inset: auto; }
 .ankimon-sprites-hidden .slot .sprite { width: 0; }
 
 /* It explains a control and never takes the mouse. */
-.tip { position: fixed; z-index: 700; width: max-content; max-width: min(320px, 100vw - 16px); font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
+.tip { position: fixed; z-index: 700; width: max-content; max-width: min(340px, 100vw - 16px); padding: 4px 10px; font-size: 0.88rem; line-height: 1.35; color: var(--text-bright); pointer-events: none; }
 
 /* Two choices, so the whole control is one button that takes the other. */
 .choice { display: grid; place-items: center; pointer-events: none; }  /* Only the arrows light up. */
@@ -264,15 +268,16 @@ main { flex: 1; min-height: 0; }
 
 /* Pop-ups */
 .scrim { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--scrim, rgba(15, 23, 42, 0.85)); }
-.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(640px, 94vh); }
-.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; padding-inline: 12px; }
+.picker, .unsaved { padding: 12px 16px 14px; }
+.picker { display: flex; flex-direction: column; width: min(900px, 95vw); height: min(660px, 94vh); }
+.picker-head, .picker-tools, .picker-foot { display: flex; align-items: center; gap: 12px; flex: none; }
 .picker-head { justify-content: space-between; }
-.scrim h3 { font-size: 1.15rem; font-weight: 600; color: var(--text-bright); }
+.scrim h3 { font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
 .picker-tools { padding-block: 10px; }
 .picker-tools #picker-search { flex: 1; }
 .picker-tools .dropdown { width: 150px; }
 .picker-tools .px-stepper { width: 190px; flex: none; }
-.picker-body { flex: 1; min-height: 0; overflow-y: auto; padding-inline: 4px; scrollbar-width: none; }
+.picker-body { flex: 1; min-height: 0; overflow-y: auto; margin-inline: -8px; scrollbar-width: none; }
 .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
 .pick { display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; min-height: 158px; padding: 8px 6px 10px; }
 .pick b { font-weight: 600; color: var(--text-bright); }
@@ -286,13 +291,12 @@ main { flex: 1; min-height: 0; }
 .note { grid-column: 1 / -1; padding: 12px; text-align: center; color: var(--text-muted); }
 .picker-empty { padding: 48px 12px; text-align: center; }
 .picker-empty .px-button { margin-top: 14px; }
-.picker-foot { justify-content: space-between; min-height: 40px; padding-top: 6px; color: var(--text-bright); }
+.picker-foot { justify-content: space-between; min-height: 34px; padding-top: 10px; color: var(--text-bright); }
 #picker-count { flex: none; font-size: 0.88rem; color: var(--text-muted); }
 #picker-count b { font-weight: 600; color: var(--text-bright); }
-.unsaved { width: min(92vw, 440px); padding-top: 8px; }
+.unsaved { width: min(92vw, 440px); }
 .unsaved p { margin-block: 6px 16px; }
-.unsaved > * { margin-inline: 12px; }
-.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; padding-bottom: 8px; }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 .toast {
     position: fixed;
@@ -380,4 +384,8 @@ main { flex: 1; min-height: 0; }
     .picker-tools .dropdown { flex: 1; }
     .picker-foot { min-height: 46px; }  /* Room for two lines */
 }
-@media (max-width: 535px) { :root { --side: 13px; } }
+@media (max-width: 535px) {
+    :root { --side: 13px; }
+    .picker { padding-inline: 4px; }
+    .picker-body { margin-inline: 0; }
+}

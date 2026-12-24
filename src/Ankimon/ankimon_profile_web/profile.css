@@ -155,7 +155,7 @@ body {
    width and still has space on the right. */
 .badge { gap: 6px; width: calc(100% + 6px); min-height: 42px; padding: 3px 4px 3px 6px; font-size: 0.82rem; }
 [data-part="team"] .mon { cursor: pointer; }
-.label { min-width: 0; }
+.label { position: relative; min-width: 0; }
 .label b { display: block; font-weight: 600; overflow-wrap: break-word; color: var(--text-bright); }
 .label .short { white-space: nowrap; }
 .label small { display: block; font-size: 0.78rem; white-space: nowrap; color: var(--text-muted); }
@@ -179,7 +179,7 @@ body {
 .just-caught { animation: just-caught 0.8s steps(1) 4; }
 @keyframes just-caught { 0% { background: var(--selection); } 50% { background: none; } }
 .changed { animation: changed 0.4s steps(1) 3; }
-@keyframes changed { 0% { color: var(--value); } 50% { color: var(--text-bright); } }
+@keyframes changed { 0% { color: var(--text-muted); } 50% { color: var(--text-bright); } }
 
 #profile-help {
     position: relative;
@@ -219,7 +219,7 @@ body {
     gap: 12px;
     width: min(900px, 94vw);
     height: min(640px, 92vh);
-    padding: 4px 10px;
+    padding: 12px 16px 14px;
 }
 .chooser-head { display: flex; align-items: center; gap: 14px; }
 .chooser-head h2 { font-size: 1.2rem; color: var(--text-bright); }
@@ -333,7 +333,7 @@ body {
     .friends .mon { flex-direction: column; justify-content: end; gap: 0; text-align: center; }
     #profile-help { gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
     #profile-help img { width: 29px; height: 29px; }
-    .chooser { padding: 0 2px; }
+    .chooser { padding-inline: 4px; }
     #sprite-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {

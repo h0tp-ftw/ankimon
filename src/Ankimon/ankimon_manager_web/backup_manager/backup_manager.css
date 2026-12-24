@@ -54,9 +54,9 @@
 
 /* Everything known about a save is a pair: a name over its detail. */
 .save-pair { display: block; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.save-pair :is(strong, span) { display: block; }
+.save-pair > * { display: block; }
 .save-pair strong { font-weight: 500; color: var(--text-bright); }
-.save-pair span { font-size: 0.88rem; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.save-pair > span { font-size: 0.88rem; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .save-sprite { flex: none; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
 
 /* The save being played, beside the ones it can go back to. Its portrait has the
@@ -109,9 +109,9 @@
 }
 .backup-modal-card { width: min(100%, 480px); max-height: 100%; overflow: auto; }
 .backup-modal-card:has(.save-flow) { width: auto; min-width: min(100%, 380px); max-width: min(100%, 560px); }
-.backup-modal-card > * { margin-inline: 14px; }
-.backup-modal-card h2 { margin-top: 4px; font-size: 1.25rem; font-weight: 600; color: var(--text-bright); }
-.backup-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block: 24px 8px; }
+.backup-modal-card > * { margin-inline: 16px; }
+.backup-modal-card h2 { margin-top: 10px; font-size: 1.2rem; font-weight: 700; color: var(--text-bright); }
+.backup-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block: 24px 16px; }
 #backup-modal-message { white-space: pre-line; }
 #backup-modal-message:empty { display: none; }
 
@@ -132,7 +132,7 @@
 /* With portraits, the arrows are centered between them. The first save's text can
    be wider than its portrait, so it runs over and under the arrows. */
 @media (min-height: 481px) {
-	body:not(.ankimon-sprites-hidden) #backup-modal-saves:has(.save-card:first-child .save-sprite):has(.save-flow) { grid-template-columns: 112px auto auto; align-items: start; }
+	body:not(.ankimon-sprites-hidden) #backup-modal-saves:has(.save-card:first-child .save-sprite):has(.save-flow) { grid-template-columns: 112px auto minmax(112px, auto); align-items: start; }
 	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite):has(+ .save-flow) { grid-area: 1 / 1 / 2 / 3; padding-right: 24px; }
 	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite) + .save-flow { grid-area: 1 / 2; place-self: start center; margin-top: 72px; }
 }
@@ -226,7 +226,7 @@
 	:root { --gutter: 13px; }
 	.save-flow { gap: 4px; margin-inline: 14px; }
 	.save-flow i { width: 9px; height: 14px; }
-	[data-kind="restart"] .backup-modal-card > * { margin-inline: 8px; }
+	[data-kind="restart"] .backup-modal-card > * { margin-inline: 16px; }
 	[data-kind="restart"] h2 { font-size: 1.4rem; }
 	[data-kind="restart"] .save-card .save-sprite { width: 112px; height: 112px; margin-right: 16px; padding: 8px; }
 	[data-kind="restart"] .primary { min-width: 130px; }

@@ -607,11 +607,11 @@ def setup_ankimon_sync_hooks(
                                     else ""
                                 )
                                 tooltip(
-                                    f"⚔ Auto-resolved {resolved} mobile/web reviews! +{xp_gained} XP, +{cash_gained}¥.{caught_str}"
+                                    f"⚔ Auto-resolved {resolved} mobile/web reviews! +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str}"
                                 )
                                 logger.log(
                                     "info",
-                                    f"Auto-resolved {resolved} mobile/web reviews on active DB. +{xp_gained} XP, +{cash_gained}¥.{caught_str}",
+                                    f"Auto-resolved {resolved} mobile/web reviews on active DB. +{xp_gained:,} XP, +{cash_gained:,}¥.{caught_str}",
                                 )
                             else:
                                 error_msg = result.get("error", "Unknown error")
