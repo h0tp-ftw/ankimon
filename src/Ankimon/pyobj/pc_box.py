@@ -2739,7 +2739,7 @@ class PokemonPC(QDialog):
         Opens a window to select and give a held item to the specified Pokémon.
 
         This function reads the available items from the database, filters out
-        non-holdable items (items with a non-None "type"), and presents the user with a
+        TMs and items that only work from the bag, and presents the user with a
         selection window. Once an item is selected, it is assigned to the Pokémon, a
         confirmation message is shown, and the GUI is refreshed to reflect the change.
 
@@ -2760,12 +2760,11 @@ class PokemonPC(QDialog):
             return
 
         items_list = services.db.get_all_items()
-        # Filter to holdable items (items without a type, stored in data field)
+        # A TM is not a held item
         items_names = []
         for item in items_list:
-            item_data = item.get("data") or {}
-            if item_data.get("type") is None:
-                name = item.get("item_name") or item_data.get("item", "")
+            if (item.get("extra_data") or {}).get("type") != "TM":
+                name = item.get("item_name")
                 if name and name.lower() not in BAG_ONLY_ITEMS:
                     items_names.append(name)
 
