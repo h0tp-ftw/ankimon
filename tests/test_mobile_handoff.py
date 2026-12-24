@@ -353,6 +353,27 @@ def test_undo_returns_the_exact_game_and_reviews_once(mobile, action):
     assert s.rows() == before
 
 
+def test_undo_still_works_after_the_start_up_cp_repair(mobile):
+    """Start-up rewrites a saved CP that doesn't fit its Pokémon, and Undo refuses
+    a Pokémon that has changed, so a reward must leave nothing to repair (#1409)."""
+    from Ankimon.business import calculate_cp_from_dict, pokemon_cp_is_stale
+
+    s = mobile
+    main_id = s.main.individual_id
+    with s.db.pokemon_reward_transaction(main_id) as row:
+        row["xp"] = 10**5
+        row["cp"] = old_cp = calculate_cp_from_dict(row)
+    before = s.rows()
+    assert s.bulk()["success"]
+    assert calculate_cp_from_dict(s.db.get_pokemon(main_id)) > old_cp
+    for pokemon in s.db.get_all_pokemon():
+        if pokemon_cp_is_stale(pokemon):
+            with s.db.pokemon_reward_transaction(pokemon["individual_id"]) as row:
+                row["cp"] = calculate_cp_from_dict(row)
+    assert s.undo.undo(s.db, s.undo.latest(s.db)["id"]) == 3
+    assert s.rows() == before
+
+
 @pytest.mark.parametrize(
     "change", ["cash", "training", "nickname", "team", "xp-share", "history"]
 )

@@ -3101,6 +3101,7 @@ def _calculate_mobile_reward(
         saved_moves,
     )
     from .trainer_functions import auto_learn_moves
+    from ..business import update_saved_cp
     from ..pyobj.pokemon_obj import PokemonObject
 
     raw_current_hp = pkmndata.get("current_hp")
@@ -3289,6 +3290,9 @@ def _calculate_mobile_reward(
         # Unscaled stats give no maximum to clamp against. Keep the HP the
         # record arrived with, which the dropped legacy key may have held.
         pkmndata["current_hp"] = saved_current_hp
+
+    # The level, EVs, IVs and base stats are final from here on.
+    update_saved_cp(pkmndata)
 
     friendship = int(pkmndata.get("friendship", 0))
     friendship_gain = random.randint(1, 2) if xp_share else random.randint(5, 9)

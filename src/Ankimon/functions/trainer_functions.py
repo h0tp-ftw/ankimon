@@ -563,6 +563,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
     grants it to every other team member). Returns False if the Pokémon
     no longer exists (released/traded since it was selected/added to the
     team), True otherwise."""
+    from ..business import update_saved_cp
+
     db = services.db
     db_identity = db.identity_token()
     remove_level_cap = settings_obj.get("misc.remove_level_cap")
@@ -654,6 +656,8 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
         if pokemon.get("held_item") == "soothe-bell":
             friendship_gain = int(friendship_gain * 1.5)
         pokemon["friendship"] = pokemon.get("friendship", 0) + friendship_gain
+
+        update_saved_cp(pokemon)
 
     if levels_gained > 0:
         try:
