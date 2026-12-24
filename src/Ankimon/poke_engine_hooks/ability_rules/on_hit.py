@@ -15,6 +15,7 @@ resolves the move instead.
 from ...poke_engine import (
     constants,
     damage_calculator,
+    find_state_instructions,
     instruction_generator,
 )
 from ...poke_engine.special_effects.abilities import modify_attack_against
@@ -191,6 +192,31 @@ def _damage(original):
     return get_instructions_from_damage
 
 
+def _move(original):
+    # Water Absorb and the like turn a move into one that heals their holder, and
+    # the engine heals even a holder that was protected from it.
+    def update_attacking_move(
+        side, attacker, defender, move, other_move, first, weather, terrain
+    ):
+        resolved = original(
+            side, attacker, defender, move, other_move, first, weather, terrain
+        )
+        if (
+            resolved.get(constants.HEAL)
+            and resolved.get(constants.HEAL_TARGET) in constants.MOVE_TARGET_OPPONENT
+            and constants.PROTECT in resolved[constants.FLAGS]
+            and not defender.volatile_status.isdisjoint(constants.PROTECT_VOLATILE_STATUSES)
+            and not (
+                attacker.ability == "unseenfist"
+                and constants.CONTACT in resolved[constants.FLAGS]
+            )
+        ):
+            resolved = {**resolved, constants.HEAL: None}
+        return resolved
+
+    return update_attacking_move
+
+
 def _running(original):
     """Where the engine lets a move run: what a move turned away gives the holder.
 
@@ -263,6 +289,7 @@ def install():
         modify_attack_against.ability_lookup.pop(ability, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
     on_switch_in.ability_lookup[_WIND_RIDER] = _enters_with_tailwind
+    layer(find_state_instructions, "update_attacking_move", "on_hit.move", _move)
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
     layer(
         instruction_generator,

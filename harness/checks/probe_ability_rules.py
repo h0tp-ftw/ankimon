@@ -1066,6 +1066,21 @@ class Rules(unittest.TestCase):
         gassed = damage(mon(speed=200, ability=GAS), mon(ability="dryskin"), "flamethrower")
         self.assertRatio(1.0, gassed / damage(mon(speed=200, ability=GAS), mon(), "flamethrower"), 0.01)
 
+    def test_nothing_is_absorbed_through_protect(self):
+        cases = (
+            ("dryskin", "surf"), ("waterabsorb", "surf"), ("waterabsorb", "aquajet"),
+            ("voltabsorb", "thunderbolt"), ("eartheater", "earthquake"),
+        )
+        for ability, move in cases:
+            hurt = mon(ability=ability, types=["normal"], speed=200, hp=500)
+            with self.subTest(ability=ability, move=move):
+                self.assertEqual(self.hp(self.turn(mon(speed=1), hurt, move), FOE), {750.0})
+                for shield in ("protect", "banefulbunker", "spikyshield", "silktrap"):
+                    self.assertEqual(self.hp(self.turn(mon(speed=1), hurt, move, shield), FOE), {500}, shield)
+        fist = mon(ability="unseenfist", speed=1)
+        hurt = mon(ability="waterabsorb", types=["normal"], speed=200, hp=500)
+        self.assertEqual(self.hp(self.turn(fist, hurt, "aquajet", "protect"), FOE), {750.0}, "Unseen Fist gets past it")
+
     def test_unaware_on_the_defender_reads_the_plain_special_attack(self):
         for attribute in ("special_attack_boost", "attack_boost"):
             with self.subTest(stat=attribute):
