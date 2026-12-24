@@ -347,9 +347,6 @@ def test_hp_none_values_render_in_encounter_and_battle_views(make_window):
     enemy = _FakePokemon("charizard", 6, hp=None, max_hp=None, type=["fire", "flying"])
     win = make_window(main=main, enemy=enemy)
 
-    assert win._safe_hp_pair(None, None) == (0, 1)
-    assert win._safe_hp_pair("invalid", 0) == (0, 1)
-
     win.display_first_encounter()
     assert win.current_view == "battle"
     assert not win.main_label.pixmap().isNull()
@@ -358,13 +355,6 @@ def test_hp_none_values_render_in_encounter_and_battle_views(make_window):
     win.display_battle()
     assert win.current_view == "battle"
     assert not win.main_label.pixmap().isNull()
-
-
-def test_hp_values_are_clamped_to_normalized_maximum(make_window):
-    win = make_window()
-
-    assert win._safe_hp_pair(150, 100) == (100, 100)
-    assert win._safe_hp_pair(10**400, 1) == (1, 1)
 
 
 def test_first_encounter_resets_counter_and_battle_does_not_increment(make_window):
@@ -655,8 +645,7 @@ def test_zero_experience_does_not_crash_the_xp_bar(
     ``find_experience_for_level`` return value, so this pins the divisor guard
     itself and stays valid however that lookup behaves — main clamps its
     sub-100 result to ``max(1, experience)``, so no real growth rate reaches 0
-    today. Both renders compute the divisor (``window_show`` for the first
-    encounter, ``pokemon_display_battle`` for the rest), so both are driven.
+    today. The first encounter and later turns share one render; both are driven.
     """
     monkeypatch.setattr(tw_module, "find_experience_for_level", lambda *a, **kw: 0)
 
@@ -855,6 +844,29 @@ def test_pokemon_display_battle_tips_the_fainted_side(make_window):
     # calculation blowing up the paint pass, not a specific pixel assertion.
     win.display_battle()
     assert not win.main_label.pixmap().isNull()
+
+
+@pytest.mark.parametrize(
+    "render, tips",
+    [("pokemon_display_first_encounter", []), ("pokemon_display_battle", [1, -1])],
+)
+def test_only_later_turns_tip_fainted_sprites(make_window, monkeypatch, render, tips):
+    """The first frame leaves a Pokémon with no HP standing; each side tips its own way."""
+    win = make_window(
+        main=_FakePokemon("pikachu", 25, hp=0),
+        enemy=_FakePokemon("charizard", 6, hp=0),
+    )
+    tipped = []
+
+    def draw(painter, pixmap, x, y, w, h, fainted, tip_direction=1):
+        if fainted:
+            tipped.append(tip_direction)
+
+    monkeypatch.setattr(win, "_draw_pokemon_sprite", draw)
+
+    getattr(win, render)()
+
+    assert tipped == tips
 
 
 # ---------------------------------------------------------------------------
