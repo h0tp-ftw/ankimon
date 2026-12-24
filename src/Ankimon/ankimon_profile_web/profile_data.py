@@ -1102,12 +1102,13 @@ class ProfileData:
         if loaded_team_ids is not None:
             try:
                 current = get_team_ids(services.db, strict=True)
+                live = existing_ids(services.db, current)
             except Exception as e:
                 return {"ok": False, "message": f"Failed to read the current team: {e}"}
             expected = [str(x) for x in loaded_team_ids if x]
             if current != expected:
                 return {"ok": False, "stale": True, "message": self.STALE_TEAM_MESSAGE}
-            if len(current) > MAX_TEAM_SIZE:
+            if len(live) > MAX_TEAM_SIZE:
                 # An imported team can be larger than the page shows. Saving
                 # would drop members that the player never saw here.
                 return {

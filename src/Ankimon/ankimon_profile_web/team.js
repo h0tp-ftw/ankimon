@@ -246,7 +246,13 @@
         if (kept.length < members.length) toast('A Pokémon that is no longer in your collection was left out.', true);
         if (!changeCount()) $('save-btn').textContent = 'Saved';
         // Nothing to keep here, so follow the change that came in.
-        if (state.outdated && !changeCount()) bridge?.getTeam?.().then(load);
+        if (state.outdated && !changeCount()) {
+            bridge?.getTeam?.().then((data) => {
+                if (changeCount()) return;  // Edited in the meantime; Reload is still there.
+                closePicker();
+                load(data);
+            });
+        }
         return true;
     }
 

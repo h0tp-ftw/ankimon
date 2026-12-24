@@ -402,3 +402,14 @@ def test_an_unreadable_xp_share_holder_is_kept(env):
     assert env.profile.get_team_data()["xp_share"] == "c"
     assert env.db.delete_pokemon("c")
     assert env.profile.get_team_data()["xp_share"] is None
+
+
+def test_a_dead_seventh_row_does_not_block_the_save(env):
+    """Six members and an id without a Pokémon are a full team, not one too many."""
+    team = [f"m{i}" for i in range(6)]
+    for ind_id in team:
+        env.db.save_pokemon({"individual_id": ind_id, "name": "pikachu", "id": 25, "level": 5})
+    env.db.save_team([{"individual_id": i} for i in [*team, "ghost"]])
+    res = env.profile.handle_save_team(team[::-1], None, None, loaded_team_ids=[*team, "ghost"])
+    assert res["ok"] is True
+    assert _team(env.db) == team[::-1]
