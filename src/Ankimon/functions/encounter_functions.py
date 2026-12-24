@@ -42,7 +42,10 @@ from ..functions.friendship_evolution import (
     is_evening,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.auto_move_replacement import saved_moves
+from ..functions.auto_move_replacement import (
+    auto_move_replacement_enabled,
+    saved_moves,
+)
 from ..functions.trainer_functions import (
     fit_new_moves,
     learned_moves_message,
@@ -54,7 +57,6 @@ from ..utils import (
     get_ev_spread,
     get_tier_by_id,
     has_tier,
-    is_alive,
     limit_ev_yield,
     load_collected_pokemon_ids,
     play_effect_sound,
@@ -91,7 +93,6 @@ trainer_card = None
 settings_obj = None
 translator = None
 ankimon_db = None
-pokemon_pc = None
 RARE_ENCOUNTER_TIERS = frozenset(
     {"Starter", "Ultra", "Gmax", "Legendary", "Mega", "Mythical", "Paradox"}
 )
@@ -1639,6 +1640,7 @@ def save_main_pokemon_progress(
                             1,
                             xp_share=False,
                             defeated_id=defeated_id,
+                            moves_before=moves_before,
                         )
                     )
                     notes += reward_notes
@@ -1708,6 +1710,7 @@ def save_main_pokemon_progress(
     attacks = list(record.get("attacks") or [])
     # Taken before any prompt opens, so a save switched meanwhile is refused.
     save_identity = db.identity_token()
+    automatic = auto_move_replacement_enabled(services.settings)
     chosen = (
         fit_new_moves(
             logger, _disp_name(main_pokemon), attacks, pending, pokemon=record
@@ -1717,7 +1720,12 @@ def save_main_pokemon_progress(
     )
     if chosen != attacks:
         updated = db.update_pokemon_attacks(
-            individual_id, record, chosen, expected_db_identity=save_identity
+            individual_id,
+            record,
+            chosen,
+            expected_db_identity=save_identity,
+            automatic=automatic,
+            before=moves_before,
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
@@ -1739,6 +1747,12 @@ def save_main_pokemon_progress(
             record = updated
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
+            try:
+                from ..singletons import notify_stats_changed
+
+                notify_stats_changed()
+            except Exception:
+                pass  # An open Ankimon window shows the moves at its next refresh.
 
     # Compare with the moves known before the reward. The checklist or a later
     # reward can replace a move that had only just filled a free slot.
@@ -2176,9 +2190,6 @@ def catch_pokemon(
             show_warning_with_traceback(
                 exception=e, message="Error while catching Pokemon:"
             )  # Display a message when the Pokémon is caught
-
-    if is_alive(pokemon_pc):
-        pokemon_pc.refresh_pokemon_grid()
 
 
 def is_on_catch_wishlist(pokemon_id: int, wishlist) -> bool:

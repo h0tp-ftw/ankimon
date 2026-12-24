@@ -1,9 +1,9 @@
 """
-Tier-2 scenario: screenshot the real Ankimon windows (offscreen).
+Tier-2 scenario: screenshot the real battle window (offscreen).
 
-Boots the real add-on, plays a couple of turns, and grabs PNGs of the real
-battle window and the PC box — so you can *see* the genuine UI (real sprites,
-layout) with no display.
+Boots the real add-on, plays a couple of turns, and grabs a PNG of the real battle
+window — so you can *see* the genuine UI (real sprites, layout) with no display.
+``pc_moves`` does the same for the Pokémon PC.
 
     source .tier2/env.sh
     python -m harness.scenarios.screenshots

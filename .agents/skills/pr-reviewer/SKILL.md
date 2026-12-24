@@ -102,7 +102,7 @@ python tests/proofs/proof_pr_818_tier2.py
 ```
 Use the PR number being reviewed in the filename. The template demonstrates a real rename and checks the resulting SQLite record. Adapt its fixture, interaction, and assertions to the PR's claim; passing the unchanged rename sample proves only that sample.
 
-`RealDriver` has no `seed=` argument. For a collection-only fixture, boot a throwaway session, construct a Pokemon with `harness.fixtures.build_pokemon`, and save it through `d.services.db`. Access the application through `d.env.app` and the PC through `d.services.pokemon_pc`. If a scenario needs a live main Pokemon, initialize the live state as well as its DB record using the existing harness APIs.
+`RealDriver` has no `seed=` argument. For a collection-only fixture, boot a throwaway session, construct a Pokemon with `harness.fixtures.build_pokemon`, and save it through `d.services.db`. Access the application through `d.env.app` and the Pokémon PC through `Ankimon.singletons.get_items_window()`: `pc_bridge` has what its page can do, and `webview_pc` is the page. If a scenario needs a live main Pokemon, initialize the live state as well as its DB record using the existing harness APIs.
 
 For WebEngine changes, use `RealDriver(webengine=True, require_webengine=True)` so a missing Chromium dependency cannot silently fall back to a stub.
 

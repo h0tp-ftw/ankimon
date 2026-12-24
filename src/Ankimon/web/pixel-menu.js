@@ -4,7 +4,8 @@
 // Load this file on a pixel UI page that has a dropdown. There is nothing to set
 // up, and it also works for dropdowns that are added later. The <select> stays in
 // charge: it keeps the label and the value, and fires its usual input and change
-// events. A stepper has no menu and is left alone. Group labels are not shown.
+// events. A stepper has no menu and is left alone. Group labels are not shown. With
+// `data-dpad`, the arrow keys go on to the next control, so only Enter and Space open it.
 (function () {
     'use strict';
 
@@ -13,6 +14,7 @@
     let typed = '';        // Letters typed to find a choice
     let typedTimer = null;
     let swallowClick = false;
+    let held = null;       // Where the mouse took the scroll bar: {y, top}
 
     const dropdownAt = target => target.closest?.('.pixel-ui select:not(.px-stepper select, [multiple], :disabled)');
     const choices = () => Array.from(menu.querySelectorAll('[role="option"]:not([aria-disabled="true"])'));
@@ -53,7 +55,28 @@
         const upward = menu.offsetHeight > below && above > below;
         menu.style.maxHeight = `${upward ? above : below}px`;
         menu.style.top = `${upward ? field.top - gap - menu.offsetHeight : field.bottom + gap}px`;
+        addBar();
         menu.style.left = `${Math.max(gap, Math.min(field.left, innerWidth - menu.offsetWidth - gap))}px`;
+    }
+
+    // A long menu has a scroll bar in pixels. It is no control for the keyboard.
+    function addBar() {
+        if (menu.scrollHeight <= menu.clientHeight + 1) return;
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        bar.setAttribute('aria-hidden', 'true');
+        const thumb = document.createElement('i');
+        thumb.className = 'px-notch';
+        bar.append(thumb);
+        menu.prepend(bar);
+        const list = menu;
+        const move = () => {
+            const share = list.clientHeight / list.scrollHeight;
+            bar.style.setProperty('--from', `${Math.round(list.scrollTop * share)}px`);
+            bar.style.setProperty('--length', `${Math.round(list.clientHeight * share)}px`);
+        };
+        list.addEventListener('scroll', move);
+        move();
     }
 
     function focus(choice, block = 'nearest') {
@@ -105,7 +128,9 @@
         }
         if (!menu) {
             const dropdown = dropdownAt(event.target);
-            if (!dropdown || !['Enter', ' ', 'ArrowDown', 'ArrowUp', 'F4'].includes(event.key)) return;
+            const keys = ['Enter', ' ', 'F4'];
+            if (!dropdown?.matches('[data-dpad]')) keys.push('ArrowDown', 'ArrowUp');
+            if (!dropdown || !keys.includes(event.key)) return;
             open(dropdown);
         } else {
             const list = choices();
@@ -128,6 +153,11 @@
         swallowClick = false;
         if (menu?.contains(event.target)) {
             event.preventDefault();
+            const bar = event.target.closest('.bar');
+            if (bar) {
+                held = {y: event.clientY, top: menu.scrollTop};
+                bar.classList.add('held');
+            }
             return;
         }
         const dropdown = dropdownAt(event.target);
@@ -143,7 +173,18 @@
             swallowClick = !event.button;
         }
     }, true);
+    addEventListener('mousemove', event => {
+        if (held && menu) menu.scrollTop = held.top + (event.clientY - held.y) * (menu.scrollHeight / menu.clientHeight);
+    });
     addEventListener('mouseup', event => {
+        if (held) {
+            held = null;
+            menu?.querySelector('.bar')?.classList.remove('held');
+            // The click that follows is not for the page, wherever the mouse is by now.
+            swallowClick = true;
+            setTimeout(() => { swallowClick = false; });
+            return;
+        }
         if (!event.button && menu?.contains(event.target)) choose(event.target.closest('[role="option"]'));
         setTimeout(() => { swallowClick = false; });
     }, true);

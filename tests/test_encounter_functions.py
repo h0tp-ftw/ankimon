@@ -1104,7 +1104,6 @@ def test_a_catch_that_could_not_be_saved_can_be_tried_again(monkeypatch):
     save = mock.Mock(side_effect=[refused, None])
     monkeypatch.setattr(ef, "save_caught_pokemon", save)
     monkeypatch.setattr(ef, "translator", mock.Mock())
-    monkeypatch.setattr(ef, "is_alive", lambda window: False)
     tracker = types.SimpleNamespace(caught=0)
     enemy = types.SimpleNamespace(id=25, name="pikachu", tier="Normal", shiny=False)
     collected_ids = set()

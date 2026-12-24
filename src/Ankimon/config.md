@@ -44,7 +44,7 @@ By default, Ankimon fills empty slots and asks which moves to keep once a Pokém
 
 Ankimon compares the current moves with newly offered moves. It weighs what each move does in an Ankimon battle, accuracy, Attack and Special Attack, same-type bonuses and coverage against different types. It favors moves needed for evolution and keeps the current set on a tie. Eevee never picks up a Fairy move this way, because that would rule out Espeon and Umbreon.
 
-Automatic choices can replace moves you taught manually. A message names the forgotten move. To teach an available move yourself, open the **Pokémon PC**, select the Pokémon and click the move you want to replace. Turning the setting on also settles move choices from mobile reviews that were still waiting.
+Automatic choices never replace a locked move. You lock and unlock moves in the **Pokémon PC**, and a move you teach there yourself is locked right away. If all four moves are locked, nothing changes. Otherwise a message names the forgotten move, and the Pokémon PC lets you take back the last automatic change. To teach an available move yourself, open the Pokémon PC, select the Pokémon and click the move you want to replace. Turning the setting on also settles move choices from mobile reviews that were still waiting.
 
 ### Level cap
 
@@ -138,17 +138,9 @@ Open **Ankimon → Settings… → Shortcuts** to change the buttons and key lab
 - `gui.view_main_front` [true/false]: Show your main Pokémon from the front when reviewer GIFs are enabled. Disable it to show the back view.
 - `gui.animate_time` [true/false]: Play a brief animation when either Pokémon takes damage.
 - `gui.ankidex_type_colors` [true/false]: Color the links on the Ankidex's Discovery Map by Pokémon type. Turn it off to make them all blue.
-- `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the PC box, during reviews, and other windows.
+- `gui.gif_in_collection` [true/false]: Show animated sprites (GIFs) instead of static sprites in the Pokémon PC, during reviews, and other windows.
 - `gui.show_sprites_across_ankimon` defaults to `true`. Turn it off for a text-only display without sprites, GIFs or HP and XP bars. The separate Ankimon window keeps its graphics.
-- **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. **Match Anki** (`auto`, default) uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Choose **Dark** (`dark`) or **Light** (`light`) to keep one theme. Saving applies it right away.
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:7b2cf85308cc5aee9fc2abb95a322f6f058758f6a51fbdce027bf1eb5d419dce -->
-
-When animated sprites are off and sprites are shown, the PC box Pokémon details view scales static PNG sprites to fit within 150 × 150 pixels while preserving their aspect ratio.
-
-<!-- /coderabbit-ai-generated:v1 -->
+- **Color Theme** (`gui.web_theme`) in **Settings → General** sets the look of Items, Ankidex, Team, the Pokémon PC, Profile, Settings, Mobile & Web Reviews, Update Manager and Backup Manager. **Match Anki** (`auto`, default) uses the theme from Anki's own preferences. If Anki is set to follow your system, these screens change with Windows, macOS or Linux too. Choose **Dark** (`dark`) or **Light** (`light`) to keep one theme. Saving applies it right away.
 
 ### Messages
 

@@ -52,6 +52,8 @@
 .nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 4px 4px 17px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
 .nav-menu-item.current::before { left: 4px; width: 9px; height: 14px; }
 .nav-menu-item img { flex: none; width: 30px; height: 30px; }
+/* All of the places fit in the lowest window. */
+@media (max-height: 345px) { .nav-menu { gap: 0; } .nav-menu-item.nav-menu-item { min-height: 36px; padding-block: 2px; } }
 
 .icon-item-sprite { image-rendering: pixelated; object-fit: contain; }
 body.ankimon-sprites-hidden .nav-trigger .app-logo, body.ankimon-sprites-hidden .nav-menu-item img { display: none; }

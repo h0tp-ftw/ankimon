@@ -177,6 +177,7 @@ class MainLevelUpMoveset(unittest.TestCase):
             rate = self.main.growth_rate
             return sum(int(find_experience_for_level(rate, n, False)) for n in levels)
 
+        before = self.saved()["attacks"]
         # Two rewards that a busy save kept back. The first fills the free slot
         # with Smokescreen and the second replaces it.
         key = (str(self.db.db_path), self.main.individual_id)
@@ -190,6 +191,53 @@ class MainLevelUpMoveset(unittest.TestCase):
         self.assertEqual(self.main.attacks, attacks)
         (message,) = learned_messages(events)
         self.assertNotIn("Smokescreen", message)
+        self.assertEqual(
+            self.saved()["last_auto_moves"], {"before": before, "after": attacks}
+        )
+
+    def test_a_locked_move_stays_and_the_change_can_be_taken_back(self):
+        from Ankimon.functions.move_locks import take_back
+
+        moves = ["tackle", "growl", "vinewhip", "leechseed"]
+        self.boot("Bulbasaur", 14, moves)
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        with self.db.pokemon_reward_transaction(self.main.individual_id) as record:
+            record["locked_moves"] = ["growl"]
+        self.defeat()
+        saved = self.saved()
+        self.assertEqual(self.asked, [])
+        self.assertIn("growl", saved["attacks"])
+        self.assertNotEqual(saved["attacks"], moves)
+        self.assertEqual(saved["locked_moves"], ["growl"])
+        self.assertEqual(
+            saved["last_auto_moves"], {"before": moves, "after": saved["attacks"]}
+        )
+        self.assertTrue(take_back(saved))
+        self.assertEqual(saved["attacks"], moves)
+
+    def test_four_locked_moves_stay_without_a_prompt(self):
+        moves = ["tackle", "growl", "vinewhip", "leechseed"]
+        self.boot("Bulbasaur", 14, moves)
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        with self.db.pokemon_reward_transaction(self.main.individual_id) as record:
+            record["locked_moves"] = sorted(moves)
+        events = self.defeat()
+        self.assertEqual((self.asked, learned_messages(events)), ([], []))
+        saved = self.saved()
+        self.assertEqual((saved["level"], saved["attacks"]), (15, moves))
+        self.assertEqual(self.main.attacks, moves)
+        self.assertEqual(saved["locked_moves"], sorted(moves))
+        self.assertNotIn("last_auto_moves", saved)
+
+    def test_an_answer_in_the_checklist_can_give_up_a_locked_move(self):
+        self.boot("Bulbasaur", 14, ["tackle", "growl", "vinewhip", "leechseed"])
+        with self.db.pokemon_reward_transaction(self.main.individual_id) as record:
+            record["locked_moves"] = ["growl", "tackle"]
+        self.defeat(answer=["tackle", "poisonpowder", "vinewhip", "leechseed"])
+        saved = self.saved()
+        self.assertEqual(saved["attacks"][1], "poisonpowder")
+        self.assertEqual(saved["locked_moves"], ["tackle"])
+        self.assertNotIn("last_auto_moves", saved)
 
     def test_an_unreadable_moveset_is_kept_without_a_prompt(self):
         for auto in (False, True):
