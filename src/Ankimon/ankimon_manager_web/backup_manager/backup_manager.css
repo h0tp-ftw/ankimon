@@ -44,9 +44,13 @@
 	max-width: 90vw;
 	z-index: 1600;  /* Above the prompts and the restart screen */
 	white-space: pre-line;
-	box-shadow: inset 0 0 0 2px var(--accent-green);
+	--step: 4px;
+	--plate: var(--bg-card);
+	--line: var(--accent-green);
+	background: var(--box);
+	box-shadow: none;
 }
-.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
+.shop-toast.error { --line: var(--accent-red); box-shadow: none; }
 
 /* Everything known about a save is a pair: a name over its detail. */
 .save-pair { display: block; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }

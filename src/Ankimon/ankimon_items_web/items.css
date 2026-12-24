@@ -66,9 +66,9 @@ output, .count, .tile-figure { font-variant-numeric: tabular-nums; }
 /* Panel: the item, then its actions. Three lines of room for the description
    keep the buttons in one place for most items. */
 #item-panel { position: relative; display: flex; flex-direction: column; gap: 18px; }
-#close-panel { position: absolute; z-index: 1; top: 18px; right: 18px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--text-muted); }
+#close-panel { position: absolute; z-index: 1; top: 18px; right: 18px; display: grid; place-items: center; width: 34px; height: 34px; color: var(--text-muted); --step: 4px; }
 #close-panel:hover { background: var(--bg-card); color: var(--text-bright); }
-#close-panel:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+#close-panel:focus-visible { --plate: var(--bg-side); --line: var(--cursor); outline: none; background: var(--box); }
 #close-panel svg { width: 14px; height: 14px; fill: currentColor; shape-rendering: crispEdges; }
 #item-text { font-size: 1rem; line-height: 1.5; }
 #det-sprite { display: block; width: 90px; height: 90px; margin: 8px auto 20px; object-fit: contain; image-rendering: auto; }
