@@ -259,7 +259,9 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     _set_region("No Region")
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
     assert result["ready"] is False
-    assert result["status_text"] == "Bring Stantler to Hisui!"
+    assert result["status_text"] == (
+        "To evolve, set Active region to Hisui in Settings → Wild Pokémon → Encounters"
+    )
 
     _set_region("Hisui")
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
@@ -268,7 +270,9 @@ def test_stantler_manual_evolution_readiness_uses_persisted_move_count():
     _set_region("galar")
     result = fe.evolution_readiness(stantler, now=datetime(2026, 1, 1, 12, 0))
     assert result["ready"] is False
-    assert result["status_text"] == "Bring Stantler to Hisui!"
+    assert result["status_text"] == (
+        "To evolve, set Active region to Hisui in Settings → Wild Pokémon → Encounters"
+    )
 
 
 # --------------------------------------------------------------------------- #

@@ -332,10 +332,35 @@ def test_requirement_text_names_landed_uses_then_the_region(db):
     ) == "Need to land Psyshield Bash 1 more time to evolve (current: 19/20)"
     assert ce.move_use_requirement_text(
         {"individual_id": "x", "evo_condition": 20}, _wyrdeer(), "Johto"
-    ) == "Bring Stantler to Hisui!"
+    ) == "To evolve, set Active region to Hisui in Settings → Wild Pokémon → Encounters"
     assert ce.move_use_requirement_text(
         {"individual_id": "x", "evo_condition": 20}, _wyrdeer(), "hisui"
     ) == ""
+
+
+def test_the_region_text_leads_to_the_setting(db):
+    """Moving or renaming the setting must change the text too (#1405)."""
+    import json
+    from pathlib import Path
+
+    from Ankimon.ankimon_items_web.settings_schema import GROUPS
+
+    root = Path(ce.__file__).resolve().parents[1]
+    names = json.loads((root / "lang" / "setting_name.json").read_text(encoding="utf-8"))
+    path = next(
+        f"Settings → {group['label']} → {page['label']}"
+        for group in GROUPS
+        for page in group.get("subgroups", ())
+        if names["misc.active_region"] in page["settings"]
+    )
+    text = ce.move_use_requirement_text(
+        {"individual_id": "x", "evo_condition": 20}, _wyrdeer(), None
+    )
+    assert text == f"To evolve, set Active region to Hisui in {path}"
+    # The Settings screen shows its own, shorter labels.
+    assert "'misc.active_region': 'Active region'" in (
+        root / "ankimon_items_web" / "settings.js"
+    ).read_text(encoding="utf-8")
 
 
 def test_galarian_yamask_must_lose_enough_hp_in_one_battle(db):

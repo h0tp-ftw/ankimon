@@ -281,7 +281,7 @@ def refresh_live_move_uses(db, db_identity, individual_id):
 
 
 def move_use_requirement_text(pokemon, target_data, active_region) -> str:
-    """Describe the move uses or travel still needed for this evolution."""
+    """Describe the move uses or active region still needed for this evolution."""
     from .pokedex_functions import format_lore_name, safe_int
 
     hp_lost = safe_int(target_data.get("evoHpLost"))
@@ -308,5 +308,9 @@ def move_use_requirement_text(pokemon, target_data, active_region) -> str:
 
     region = target_data.get("evoRegion")
     if region and region.casefold() != (active_region or "").casefold():
-        return f"Bring {target_data['prevo']} to {region}!"
+        # Name the setting as the Settings screen does, and say where it is (#1405).
+        return (
+            f"To evolve, set Active region to {region} "
+            "in Settings → Wild Pokémon → Encounters"
+        )
     return ""
