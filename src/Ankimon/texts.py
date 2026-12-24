@@ -28,6 +28,33 @@ _bottomHTML_template = """
             @media (max-width: 624px) {
                 #innertable .stat > button { min-width: 3em; margin-inline: 5px; }
             }
+            /* Onigiri holds the bar at the height of one row. Python makes room for the
+               second one, and this lets the page fill it. Anki measures the page to show
+               a hidden bar again, so it can't have the height of the window. */
+            .ankimon-onigiri, .ankimon-onigiri body, .ankimon-onigiri body #outer {
+                height: var(--ankimon-bar-height) !important;
+                min-height: 0 !important;
+                max-height: none !important;
+            }
+            /* Its own button style centers every cell, but Anki's padding pushes Show
+               Answer and the grading buttons 5px below the others. Put all on one line. */
+            .ankimon-onigiri-row #innertable > tbody > tr {
+                height: var(--onigiri-reviewer-bottom-bar-height) !important;
+                min-height: 0 !important;
+                padding-block: 0 !important;
+                box-sizing: border-box;
+            }
+            .ankimon-onigiri-row #middle td,
+            .ankimon-onigiri-row #innertable #ankimon-actions { padding-block: 0 !important; }
+            .ankimon-onigiri-row #ankimon-actions > span:not([hidden]) { display: flex; }
+            .ankimon-onigiri-row #innertable > tbody > #ankimon-extra-row {
+                height: auto !important;
+                padding-bottom: 8px !important;
+            }
+            .ankimon-onigiri-row #innertable #ankimon-extra-row > #ankimon-actions {
+                justify-content: center !important;
+                padding: 0 !important;
+            }
         </style>
         <template id="ankimon-actions-template">
         <td align=center valign=top id="ankimon-actions">
@@ -53,7 +80,28 @@ _bottomHTML_template = """
             let below = false, tooLong = 0;
             const extra = document.createElement("tr");
             extra.id = "ankimon-extra-row";
+            // The height at which the Onigiri add-on holds the bar, or 0 without it.
+            const root = document.documentElement;
+            const onigiri = parseFloat(getComputedStyle(root)
+                .getPropertyValue("--onigiri-reviewer-bottom-bar-height")) || 0;
+            // Onigiri sets its own height again now and then, such as when the bar comes
+            // back after it was hidden. That is a resize too, so this runs again. While
+            // the page loads, Onigiri can also be the last one without a resize, so look
+            // again a few times.
+            let waiting;
+            function askForRoom(tries = 5) {
+                clearTimeout(waiting);
+                if (!onigiri) return;
+                const height = onigiri + extra.offsetHeight;
+                root.style.setProperty("--ankimon-bar-height", height + "px");
+                if (!innerHeight || innerHeight === height) return;
+                window.pycmd?.("ankimon_resize:" + height);
+                if (tries > 0) waiting = setTimeout(askForRoom, 100, tries - 1);
+            }
             function place(enabled) {
+                root.classList.toggle("ankimon-onigiri", enabled && onigiri > 0);
+                root.classList.toggle("ankimon-onigiri-row", enabled && onigiri > 0
+                    && getComputedStyle(middle.parentElement).display === "flex");
                 extra.remove();
                 actions.remove();
                 if (!enabled) return;
@@ -101,7 +149,10 @@ _bottomHTML_template = """
                     .some((r) => r.width && (r.left < -1 || r.right > innerWidth + 1));
                 if (!below && pushedOut) move(true);
             }
-            addEventListener("resize", moveActions);
+            addEventListener("resize", () => {
+                moveActions();
+                askForRoom();
+            });
             new ResizeObserver(() => requestAnimationFrame(moveActions)).observe(middle);
             window.ankimonSetKeys = (keys, titles) => {
                 for (const button of actions.querySelectorAll("button[data-binding]")) {
@@ -127,6 +178,7 @@ _bottomHTML_template = """
                 flee.firstElementChild.hidden = !queued;
             };
             window.ankimonSetActions(...%(actions)s);
+            askForRoom();
             // Anki sizes the bar once on load. Long shortcuts can wrap even
             // without crossing the breakpoint. Watch only the extra row so
             // changing the webview's own height can't feed back into sizing.
@@ -135,7 +187,8 @@ _bottomHTML_template = """
                 const height = extra.offsetHeight;
                 if (height === extraHeight) return;
                 extraHeight = height;
-                pycmd("ankimon_resize");
+                if (onigiri) askForRoom();
+                else pycmd("ankimon_resize");
             }).observe(extra);
         })();
         </script>
