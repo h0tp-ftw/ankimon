@@ -33,7 +33,6 @@
         'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison', 'Ground',
         'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
     ];
-    const DARK_TYPES = ['Fighting', 'Poison', 'Ghost', 'Dragon', 'Dark'];  // Their labels need light text.
     const TIERS = ['Normal', 'Legendary', 'Mythical', 'Baby', 'Ultra', 'Paradox', 'Fossil', 'Starter', 'Mega', 'Gmax'];
     const NO_FILTERS = {search: '', type: '', gen: 0, tier: '', favorite: false, shiny: false, holding: false};
 
@@ -127,7 +126,7 @@
 
     const typeColor = (type) => `var(--type-${(TYPES.includes(type) ? type : 'Normal').toLowerCase()})`;
     const typeLabel = (type, label) => el('span', {
-        class: `px-type${DARK_TYPES.includes(type) ? ' light' : ''}`, style: `--type: ${typeColor(type)}`, text: label || type,
+        class: 'px-type', style: `--type: ${typeColor(type)}`, text: label || type,
     });
 
     // A picture that is missing leaves its place empty.

@@ -63,8 +63,8 @@
     --line: #3b495c;          /* Frame of a field or button */
     --line-hover: #7d9ab9;    /* Also the color of the large frame */
 
-    /* Pokémon types, for px-type and the links on the Discovery Map. Both themes
-       share them. */
+    /* Pokémon types, for the scene in Matchups and the links on the Discovery Map. Both
+       themes share them. A px-type has its own shade of the ones that need it. */
     --type-normal: #a8a77a; --type-fire: #ee8130; --type-water: #6390f0;
     --type-electric: #f7d02c; --type-grass: #7ac74c; --type-ice: #96d9d6;
     --type-fighting: #c22e28; --type-poison: #a33ea1; --type-ground: #e2bf65;
@@ -411,8 +411,8 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     81% { opacity: 1; clip-path: polygon(6px 4px, 8px 4px, 8px 6px, 10px 6px, 10px 8px, 8px 8px, 8px 10px, 6px 10px, 6px 8px, 4px 8px, 4px 6px, 6px 6px); }
 }
 
-/* Pokémon type. Set --type to one of the type colors. Dark types need `light`
-   so that the word stays readable. The same in both themes. */
+/* Pokémon type. Set --type to one of the type colors. The word is white on dark and
+   black on light, so a type on which it would be hard to read is deeper or paler here. */
 .px-type {
     display: inline-block;
     padding: 2px 9px 3px;
@@ -420,11 +420,22 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
     font-weight: 650;
     line-height: 1.35;
     white-space: nowrap;
-    color: var(--type-ink);
+    color: var(--type-paper);
     background: var(--type);
     box-shadow: inset 0 -2px rgba(0, 0, 0, 0.28);
 }
-.px-type.light { color: var(--type-paper); }
+:root:not([data-theme="light"]) .px-type {
+    --type-normal: #6f6e48; --type-fire: #bf5601; --type-water: #436fd1;
+    --type-electric: #8c7404; --type-grass: #0b881a; --type-ice: #0e817f;
+    --type-ground: #8d5700; --type-flying: #8060ca; --type-psychic: #d5306a;
+    --type-bug: #647505; --type-rock: #6b5c01; --type-steel: #6d6d88;
+    --type-fairy: #a2527c;
+}
+:root[data-theme="light"] .px-type {
+    --type-fighting: #e85448; --type-poison: #c55fc2; --type-ghost: #967abc;
+    --type-dragon: #8770fe; --type-dark: #9c816f;
+    color: var(--type-ink);
+}
 
 /* Meter: how much of something is done. Set --level to the percentage. It says
    nothing by itself, so always put the number beside it. */

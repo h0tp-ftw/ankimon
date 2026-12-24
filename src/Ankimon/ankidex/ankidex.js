@@ -83,9 +83,6 @@ const TYPES = [
   "Fairy",
 ];
 
-// White is easier to read than black on these.
-const DARK_TYPES = ["Fighting", "Poison", "Ghost", "Dragon", "Dark"];
-
 // Pokémon in the dialogue box when the subject isn't one itself
 const ROTOM = 479; // Lives in the Pokédex, so it explains the controls.
 const DITTO = 132; // Can be any of them: All Pokémon.
@@ -585,8 +582,7 @@ function typesHtml(p) {
 }
 
 function typeHtml(type, label) {
-  const light = DARK_TYPES.includes(type) ? " light" : "";
-  return `<span class="px-type${light}" style="--type: var(--type-${type.toLowerCase()})">${escapeHtml(label)}</span>`;
+  return `<span class="px-type" style="--type: var(--type-${type.toLowerCase()})">${escapeHtml(label)}</span>`;
 }
 
 // ============================================================

@@ -398,10 +398,9 @@
         const on = flip(event.currentTarget.querySelector('.px-switch'));
         document.documentElement.dataset.theme = on ? 'light' : 'dark';
     });
-    const light = ['fighting', 'poison', 'ghost', 'dragon', 'dark'];
     const types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy'];
     document.getElementById('types').innerHTML = types.map(type =>
-        `<span class="px-type${light.includes(type) ? ' light' : ''}" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
+        `<span class="px-type" style="--type: var(--type-${type})">${type[0].toUpperCase() + type.slice(1)}</span>`).join('');
     const rows = document.getElementById('rows');
     const pick = event => {
         const row = event.target.closest('.px-row');

@@ -94,9 +94,9 @@ def test_every_modifier_is_documented_and_shown():
     assert {"primary", "chosen", "framed", "used"} <= modifiers
     for name in modifiers - {"over"}:  # pixel-menu.js adds that one by itself.
         assert f"`{name}`" in GUIDE, f"describe {name} in docs/design-system.md"
-        assert re.search(rf'class="px-[^"]*\b{name}\b', EXAMPLES) or (
-            name == "light" and "' light'" in EXAMPLES
-        ), f"show {name} in docs/design-system/index.html"
+        assert re.search(rf'class="px-[^"]*\b{name}\b', EXAMPLES), (
+            f"show {name} in docs/design-system/index.html"
+        )
 
 
 @pytest.mark.parametrize("name", [*SCREENS, "pixel-shell"])

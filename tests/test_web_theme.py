@@ -224,6 +224,21 @@ def test_button_text_is_readable_on_accent_fills(color):
         assert _contrast(LIGHT["--on-accent"], LIGHT[fill]) >= 4.5
 
 
+@pytest.mark.parametrize(
+    "theme, text",
+    [(':root:not([data-theme="light"])', "#ffffff"), (':root[data-theme="light"]', "")],
+    ids=["dark", "light"],
+)
+def test_every_type_is_readable_on_its_own_color(theme, text):
+    """White on dark and black on light, on the shades that a px-type has there."""
+    shared = _variables(PIXEL, ":root")
+    own = _variables(PIXEL, f"{theme} .px-type")
+    types = {n: c for n, c in shared.items() if re.match("--type-(?!ink|paper)", n)}
+    assert len(types) == 18 and own and set(own) < set(types)
+    for name, color in {**types, **own}.items():
+        assert _contrast(text or shared["--type-ink"], color) >= 4.5, name
+
+
 @pytest.mark.parametrize("surface", ["bg-darker", "bg-dark", "bg-side", "bg-card"])
 def test_pixel_ui_is_readable_in_light_mode(surface):
     background = PIXEL_LIGHT[f"--{surface}"]

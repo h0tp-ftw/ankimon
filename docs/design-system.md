@@ -255,7 +255,7 @@ none of these has the right meaning.
 | `--status-brn` and the other 8 | A Pokémon's condition, in its box in the reviewer. The text on them is `--type-ink`, or `--type-paper` on the dark ones |
 | `--line`, `--line-hover` | Frames of fields, buttons and panels. `--line-hover` is also the large frame |
 | `--tile-on` | A tile that the player has chosen, through `chosen` |
-| `--type-fire` and the other 17 | The Pokémon type, in a `px-type` or on a Discovery Map link |
+| `--type-fire` and the other 17 | The Pokémon type, in a `px-type`, on a Discovery Map link or in the scene in Matchups. A `px-type` has its own shade of some of them |
 
 ### Light mode
 
@@ -305,7 +305,7 @@ the example page to compare them.
 | `sr-only` | Words for screen readers only | The word Shiny before a gold name, or a status that is not on the page |
 | `px-tag` | A state such as **In battle** | Add `on` for the one state that matters most |
 | `px-alert` | Sparkle on something good that is waiting, such as battles to collect | Give it a label. It twinkles by itself. Never use it for an error or a cost |
-| `px-type` | Pokémon type | Set `--type`. Add `light` to Fighting, Poison, Ghost, Dragon and Dark. Write the whole word |
+| `px-type` | Pokémon type | Set `--type`. The word is white in dark mode and black in light mode, on a deeper or paler shade of the types where that would be hard to read. Write the whole word |
 | `px-meter` | Progress or a stat | Set `--level` to the percentage. Put the number beside it. `framed` is larger, for a value that moves while the player watches. `hp` is health and looks as in the reviewer: no frame, and what is gone is faint. Add `half` from 50% and `low` from 25% |
 | `px-chart` | The six stats of a Pokémon, in their places from the games | Load [`pixel-chart.js`](../src/Ankimon/web/pixel-chart.js) and call `pixelChart`. Draw it again when its place gets another size. The words keep theirs, so it needs 238px by 150px |
 | `px-tile` | Item in a small list or grid | Fills with blue under the mouse. Mark the one that is open with `aria-current="true"`, and what the player picked from several with `chosen` |
