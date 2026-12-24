@@ -195,6 +195,11 @@ class Player:
         self.js("window.frames_passed = 0; requestAnimationFrame(() => requestAnimationFrame(() => { frames_passed = 2; }));")
         self.until(lambda: self.read("window.frames_passed"), 2, "frames")
 
+    def problems(self):
+        """What doesn't fit. The box can still get its Pokémon, so it has a second for that."""
+        _wait_until(lambda: not self.js(PROBLEMS), 1)
+        return self.js(PROBLEMS)
+
     def tiles(self):
         return self.read(
             "[...document.querySelectorAll('.mon:not(.vacant)')].map(tile => ({"
@@ -1814,8 +1819,7 @@ def sizes(pc, look_of):
 
     def look(place):
         pc.move(QPoint(2, 2))
-        _wait_until(lambda: not pc.js(PROBLEMS), 1)  # The box can still get its Pokémon.
-        problems.extend(f"{place}: {problem}" for problem in pc.js(PROBLEMS))
+        problems.extend(f"{place}: {problem}" for problem in pc.problems())
         pc.picture(place)
 
     def tile_edges(place):
@@ -1904,7 +1908,7 @@ def large_windows(pc):
             elif place != "box":
                 pc.click("#chart-choice .next")
             pc.move(QPoint(2, 2))
-            found = pc.js(PROBLEMS)
+            found = pc.problems()
             found += [f"{words} {edge}px from the edge of a tile" for words, edge in pc.js(TILE_EDGES).items() if edge < 6]
             problems.extend(f"{size[0]}x{size[1]}-{place}: {problem}" for problem in found)
             pc.picture(f"{size[0]}-{size[1]}-{place}")
@@ -2004,7 +2008,7 @@ def odd_sizes(pc):
             if room < 0:
                 found.append(f"the sprite is {-room}px over the types")
         pc.move(QPoint(2, 2))
-        problems.extend(f"{place}: {problem}" for problem in found + pc.js(PROBLEMS))
+        problems.extend(f"{place}: {problem}" for problem in found + pc.problems())
         pc.picture(place)
         if size[0] <= 760:
             pc.click('[data-filter="shiny"]')
@@ -2013,7 +2017,7 @@ def odd_sizes(pc):
             pc.click("#clear-search")
             pc.until(lambda: len(pc.ids()), pc.room(), "Pokémon in the box")
             assert pc.visible("#panel")
-            problems.extend(f"{place}-open: {problem}" for problem in pc.js(PROBLEMS))
+            problems.extend(f"{place}-open: {problem}" for problem in pc.problems())
     assert not problems, "\n" + "\n".join(problems)
 
 

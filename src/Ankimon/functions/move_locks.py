@@ -20,17 +20,15 @@ LAST_CHANGE = "last_auto_moves"
 
 
 def _move_list(value):
-    """A copy of a list of moves without broken entries, or None if it can't be read."""
+    """A copy of a list of moves, or None if it can't be read."""
     if isinstance(value, str):
         try:
             value = json.loads(value)
         except ValueError:
             return None
-    if not isinstance(value, list):
+    if not isinstance(value, list) or not all(isinstance(m, str) for m in value):
         return None
-    # One broken entry must not hide the others, or a change would overwrite them.
-    moves = [move for move in value if isinstance(move, str)]
-    return moves if moves or not value else None
+    return list(value)
 
 
 def saved_moves(pokemon):
@@ -38,9 +36,24 @@ def saved_moves(pokemon):
     return _move_list(pokemon.get("attacks", []))
 
 
+def known_moves(pokemon):
+    """The saved moves without broken entries, for where the player looks and chooses.
+
+    Anything that changes moves by itself uses ``saved_moves``, and leaves a list with a
+    broken entry alone.
+    """
+    moves = pokemon.get("attacks")
+    if isinstance(moves, str):
+        try:
+            moves = json.loads(moves)
+        except ValueError:
+            return []
+    return [m for m in moves if isinstance(m, str)] if isinstance(moves, list) else []
+
+
 def locked_move_ids(pokemon):
     """The locked moves that the Pokémon knows. Compare them with ``normalize_key``."""
-    known = {normalize_key(move) for move in saved_moves(pokemon) or ()}
+    known = {normalize_key(move) for move in known_moves(pokemon)}
     return known.intersection(map(normalize_key, _move_list(pokemon.get(LOCKS)) or ()))
 
 

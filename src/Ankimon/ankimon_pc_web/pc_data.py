@@ -39,9 +39,9 @@ from ..functions.item_usage import (
 from ..functions.learnset_retrieval import get_all_pokemon_moves
 from ..functions.move_locks import (
     change_moves,
+    known_moves,
     last_change,
     locked_move_ids,
-    saved_moves,
     set_lock,
     take_back,
 )
@@ -534,7 +534,7 @@ class PcData:
     def _details(self, individual_id):
         record, entry = self._record(individual_id)
         species = _species_name(entry.species, entry.name, self._language())
-        moves = saved_moves(record) or []
+        moves = known_moves(record)
         locked = locked_move_ids(record)
         change = last_change(record)
         readiness = self._safely({}, evolution_readiness, record)
@@ -666,7 +666,7 @@ class PcData:
         record, entry = self._record(individual_id)
         tms, note = self._tm_moves(entry)
         learnable = self._learnable(record, entry)
-        known = {normalize_key(move): move for move in saved_moves(record) or []}
+        known = {normalize_key(move): move for move in known_moves(record)}
 
         def rows(moves):
             return sorted(
@@ -703,14 +703,14 @@ class PcData:
                 setattr(main, name, value)
 
     def _moves_saved(self, individual_id, pokemon):
-        moves = saved_moves(pokemon)
+        moves = known_moves(pokemon)
         self._saved(individual_id, pokemon, attacks=moves)
         events.emit("moves_changed", individual_id=individual_id, attacks=moves)
 
     @staticmethod
     def _shown_moves(pokemon, expected_json):
         """The moves of a record, if they are still the ones on the page."""
-        moves = saved_moves(pokemon) or []
+        moves = known_moves(pokemon)
         if moves != json.loads(expected_json):
             raise Refused("Its moves have changed in the meantime. Nothing was saved.")
         return moves
@@ -764,7 +764,7 @@ class PcData:
     def _lock(self, individual_id, move, locked):
         with self._editing(individual_id) as pokemon:
             if normalize_key(move) not in map(
-                normalize_key, saved_moves(pokemon) or []
+                normalize_key, known_moves(pokemon)
             ):
                 shown = self._entry(0, individual_id, pokemon).shown
                 raise Refused(f"{shown} doesn't know {format_move_name(move)} anymore.")

@@ -22,6 +22,7 @@ from test_xp_share_moves import BULBASAUR, FULL_BULBASAUR_SET, xp_share  # noqa:
 from Ankimon.functions.move_locks import (
     carry,
     change_moves,
+    known_moves,
     last_change,
     locked_move_ids,
     saved_moves,
@@ -110,11 +111,14 @@ def test_locks_compare_display_names_and_ignore_what_is_unreadable():
 def test_a_broken_entry_does_not_hide_the_other_moves():
     moves = [MOVES[0], None, MOVES[1], 7, MOVES[2]]
     for attacks in (moves, json.dumps(moves)):
-        assert saved_moves(_pokemon(attacks=attacks)) == MOVES[:3]
-    assert saved_moves(_pokemon(attacks=[])) == []
-    # Nothing to go by. Whoever asks must not take these for a Pokémon without moves.
-    for attacks in (None, [None], {"a": 1}, "[unreadable"):
-        assert saved_moves(_pokemon(attacks=attacks)) is None
+        pokemon = _pokemon(attacks=attacks)
+        assert known_moves(pokemon) == MOVES[:3]
+        set_lock(pokemon, MOVES[1], True)
+        assert locked_move_ids(pokemon) == {MOVES[1]}
+        # What changes moves by itself doesn't guess.
+        assert saved_moves(pokemon) is None
+    for attacks in (None, [], [None], {"a": 1}, "[unreadable"):
+        assert known_moves(_pokemon(attacks=attacks)) == []
 
 
 def test_carry_only_fills_in_what_still_fits():
