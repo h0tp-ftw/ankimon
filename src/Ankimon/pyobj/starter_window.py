@@ -406,7 +406,7 @@ class StarterWindow(QWidget):
         painter = QPainter(merged_pixmap)
         if sprites_shown(self.settings_obj):
             painter.drawPixmap(0, 0, pixmap_bckg)
-            painter.drawPixmap(125,10,image_pixmap)
+            painter.drawPixmap(125, 10, image_pixmap)
 
         language = int(self.settings_obj.get("misc.language"))
         _draw_confirmation_text(painter, merged_pixmap, message_box_text, language)
