@@ -263,6 +263,51 @@ def check_mobile():
     assert SANDY in db.get_caught_ids()
 
 
+def check_undo():
+    """Undo takes back a mobile Resolve All that gave Burmy a new cloak."""
+    everything = {*range(1, 1026), *range(10001, 10400)} - {SANDY, TRASH}
+    for known in (everything, everything - set(range(100, 140))):
+        d = Driver(
+            seed={"main": {"id": BURMY, "level": 5, "moves": ["tackle"]}},
+            settings_overrides={
+                "battle.cards_per_round": 1,
+                "battle.automatic_battle": 3,
+            },
+            first_encounter=False,
+        )
+        from Ankimon.functions import mobile_sync, mobile_undo
+
+        services, db = d.services, d.services.db
+        # Only the new cloak is news to the Ankidex, or a caught species is too.
+        db.set_user_data("pokedex_caught", sorted(known))
+        db.set_user_data("pokedex_seen", sorted(known))
+        db.queue_mobile_battles(
+            [
+                {"id": 1760000000000 + i, "cid": 7, "ease": 4, "time": 900, "type": 1}
+                for i in range(120)
+            ]
+        )
+        before = db.get_main_pokemon()
+        random.seed(4)
+        result = mobile_sync.resolve_all(
+            db,
+            services.settings,
+            services.tracker,
+            services.trainer_card,
+            services.main_pokemon,
+            logger=services.logger,
+        )
+        assert result["success"], result
+        cloak = db.get_main_pokemon()["id"]
+        assert services.main_pokemon.id == cloak
+        new = db.get_caught_ids() - known
+        assert cloak != BURMY and cloak in new, (cloak, new)
+        assert (new == {cloak}) == (known is everything), new
+        mobile_undo.undo(db, mobile_undo.latest(db)["id"])
+        assert db.get_caught_ids() == db.get_seen_ids() == known
+        assert db.get_main_pokemon() == before and services.main_pokemon.id == BURMY
+
+
 def check_names():
     """Messages use the name that the player knows, never one like "burmysandy"."""
     from Ankimon.functions.mobile_sync import _attribute_xp_and_evs_to_companion
@@ -313,6 +358,7 @@ def main():
     check_forms_fight()
     check_mobile()
     check_names()
+    check_undo()
     print("probe_wild_forms: OK")
 
 

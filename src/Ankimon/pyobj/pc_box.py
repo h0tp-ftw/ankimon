@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QStyle,
 )
 from PyQt6.QtCore import QSize, pyqtSignal, QTimer, QByteArray
-from PyQt6.QtGui import QIcon, QFont, QAction, QMovie, QCloseEvent, QResizeEvent
+from PyQt6.QtGui import QIcon, QFont, QAction, QCloseEvent, QResizeEvent
 
 from ..services import services
 from ..pyobj.pokemon_obj import PokemonObject
@@ -73,6 +73,7 @@ from ..functions.pokedex_functions import (
 )
 from ..functions.tm_learnset import get_tm_learnset
 from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
+from .animation import Animation
 
 MOVE_TYPE_COLORS = {
     "Normal": "#A8A878",
@@ -691,7 +692,7 @@ class ScaledMovieLabel(QLabel):
         super().__init__(parent)
         self.target_width = width
         self.target_height = height
-        self.movie = QMovie(gif_path, parent=self)
+        self.movie = Animation(gif_path, self)
         self.movie.frameChanged.connect(self.on_frame_changed)
         self.setFixedSize(width, height)
 

@@ -8,6 +8,8 @@ from contextlib import nullcontext
 import os
 from pathlib import Path
 import random
+import shutil
+import tempfile
 from unittest.mock import patch
 
 from harness.real_driver import RealDriver
@@ -210,6 +212,8 @@ def run_proof():
 
 def check_forms_in_pc(driver):
     """#1291: the PC finds, describes, names and redraws a form as its species."""
+    from PyQt6.QtCore import QBuffer
+    from PyQt6.QtGui import QMovie
     from PyQt6.QtWidgets import QLabel, QMenu, QMessageBox
     from Ankimon.functions import encounter_functions
     from Ankimon.gui_classes import pokemon_details
@@ -344,6 +348,46 @@ def check_forms_in_pc(driver):
         pc.close()
         pc.show()
     redraw.assert_not_called()  # Nothing has changed since.
+
+    # Its animation ships with the add-on. An update deletes that file, which Windows
+    # refuses while it is open, so the PC plays it from memory.
+    from Ankimon.functions.sprite_functions import OWN_SPRITES
+    from Ankimon.gui_entities import MovieSplashLabel
+    from Ankimon.pyobj.animation import Animation
+    from Ankimon.pyobj.pc_box import ScaledMovieLabel
+
+    services.settings.set("gui.gif_in_collection", True)
+    pc.refresh_gui()
+    pc.show_pokemon_details(db.get_pokemon(burmy["individual_id"]))
+    process()
+    for kind in (ScaledMovieLabel, MovieSplashLabel):  # The grid and the details
+        animations = [label.movie for label in pc.findChildren(kind)]
+        animations = [movie for movie in animations if movie.isValid()]
+        assert animations, f"Burmy is not animated in {kind.__name__}"
+        for movie in animations:
+            assert isinstance(movie.device(), QBuffer) and not movie.fileName()
+    folder = Path(tempfile.mkdtemp())
+    copy = shutil.copy(f"{OWN_SPRITES}/front_default_gif/20001.gif", folder)
+
+    def frames(movie):
+        """What it shows until past its end, and after it was hidden and shown."""
+        shown = []
+        for steps in (1, 12, movie.frameCount() + 2):
+            movie.start()
+            for _ in range(steps):
+                image = movie.currentImage()
+                pixels = image.constBits().asstring(image.sizeInBytes())
+                shown.append((movie.currentFrameNumber(), pixels))
+                movie.jumpToNextFrame()
+            movie.stop()
+        return shown
+
+    from_file = frames(QMovie(copy))
+    assert len({number for number, _ in from_file}) > 12
+    movie = Animation(copy)
+    shutil.rmtree(folder)
+    assert frames(movie) == from_file
+    assert not Animation(copy).isValid()  # A missing file is no error.
 
     # Undoing a mobile battle takes the cloak off again.
     from Ankimon.functions.mobile_undo import _refresh

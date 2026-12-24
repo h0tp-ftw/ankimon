@@ -2977,6 +2977,11 @@ def _attribute_xp_and_evs_to_companion(
         if pending:
             db.queue_mobile_moves(pokemon, pending)
 
+    has_new_cloak = pokemon.get("id") != old_id
+    if has_new_cloak and after_commit is not None:
+        # Part of the caller's transaction, so that Undo knows of it.
+        mark_cloak_as_caught(db, pokemon["id"])
+
     def still_active():
         return (
             services.db is db
@@ -2987,7 +2992,7 @@ def _attribute_xp_and_evs_to_companion(
         )
 
     def refresh_committed_reward():
-        if pokemon.get("id") != old_id and db.identity_token() == identity:
+        if has_new_cloak and after_commit is None and db.identity_token() == identity:
             mark_cloak_as_caught(db, pokemon["id"])
         if still_active():
             committed = db.get_pokemon(companion_id)
@@ -2995,7 +3000,7 @@ def _attribute_xp_and_evs_to_companion(
                 refresh_companion(
                     main, committed, heal=heal_pending, active_logger=active_logger
                 )
-        if pokemon.get("id") != old_id:
+        if has_new_cloak:
             show_cloak_in_pc()
 
     def replaced_moves():
@@ -3055,7 +3060,7 @@ def _attribute_xp_and_evs_to_companion(
     # Standalone rewards have no batch callback. Publish their UI and live
     # state on the main thread too, with each step isolated from UI failures.
     callbacks = []
-    if still_active() or pokemon.get("id") != old_id:
+    if still_active() or has_new_cloak:
         callbacks.extend([refresh_committed_reward, notify_level_up])
     if auto_moves:
         callbacks.append(replaced_moves)
