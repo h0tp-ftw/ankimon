@@ -611,8 +611,10 @@ def search_pokedex(pokemon_name, variable):
 
             # 2. Try normalized version (no spaces, hyphens, apostrophes, dots or colons)
             # This handles cases like "Venusaur-Mega" matching "venusaurmega"
+            # pokemon.csv's "basculegion-female" is "basculegionf" here.
             normalized_name = (
-                current_name.replace(" ", "")
+                re.sub(r"-female$", "f", current_name)
+                .replace(" ", "")
                 .replace("-", "")
                 .replace("'", "")
                 .replace("’", "")

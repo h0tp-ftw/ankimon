@@ -48,9 +48,12 @@ def game(monkeypatch):
     return state
 
 
-def _id(name):
-    entry = DEX[name]
+def _id_of(entry):
     return entry.get("actual_id") or entry["species_id"]
+
+
+def _id(name):
+    return _id_of(DEX[name])
 
 
 def _pokemon(species, **changes):
@@ -269,6 +272,20 @@ def test_every_evolution_is_possible(game, monkeypatch):
             if key not in skipped and not possible(species, target):
                 impossible.append(f"{species} -> {name}")
     assert impossible == []
+
+
+def test_evolving_gives_the_stats_of_the_new_form():
+    """EvoWindow looks a form up by its name in pokemon.csv.
+
+    Basculegion-F and Oinkologne-F have a name of their own there, and once got
+    the stats and abilities of the male.
+    """
+    for entry in DEX.values():
+        for name in entry.get("evos") or ():
+            key = pf.search_pokedex_by_id(_id_of(pf.evolution_target(DEX, name)))
+            csv_name = pf.return_name_for_id(_id_of(DEX[key]))
+            for field in ("types", "baseStats", "abilities"):
+                assert pf.search_pokedex(csv_name, field) == DEX[key][field], csv_name
 
 
 def test_every_evolution_item_can_be_used_and_shown():
