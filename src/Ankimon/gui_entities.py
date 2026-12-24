@@ -1,6 +1,6 @@
 import markdown
 import json
-from PyQt6.QtGui import QMovie, QIcon
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QLabel,
     QVBoxLayout,
@@ -21,6 +21,7 @@ from PyQt6.QtCore import Qt
 from .resources import (
     icon_path,
     addon_dir,
+    addon_ver,
     eff_chart_html_path,
     table_gen_id_html_path,
     nature_chart_html_path,
@@ -35,12 +36,15 @@ from .utils import (
     read_html_file,
 )
 from .pyobj.error_handler import show_warning_with_traceback
+from .services import services
+from .functions.gui_functions import set_window_icon
+from .pyobj.animation import Animation
 
 
 class MovieSplashLabel(QLabel):
     def __init__(self, gif_path, parent=None):
         super().__init__(parent)
-        self.movie = QMovie(gif_path)
+        self.movie = Animation(gif_path, self)
         self.movie.jumpToFrame(0)
         self.setMovie(self.movie)
         self.movie.frameChanged.connect(self.repaint)
@@ -100,6 +104,8 @@ class UpdateNotificationWindow(QDialog):
 class AgreementDialog(QDialog):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
+        self.setWindowTitle("Ankimon")
 
         # Setup the dialog layout
         layout = QVBoxLayout()
@@ -138,11 +144,11 @@ class AgreementDialog(QDialog):
 
 
 class Version_Dialog(QDialog):
-    """Custom Dialog class"""
+    """Show the installed version even before the first changelog download."""
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Ankimon Notifications")
+        self.setWindowTitle(f"Ankimon {addon_ver}")
         self.setGeometry(100, 100, 600, 400)
         layout = QVBoxLayout()
         self.text_browser = QTextBrowser()
@@ -162,19 +168,24 @@ class Version_Dialog(QDialog):
         if not self.loaded:
             self.local_file_path = addon_dir / "updateinfos.md"
             self.local_content = read_local_file(self.local_file_path) or ""
-            self.html_content = markdown.markdown(self.local_content)
-            self.text_browser.setHtml(self.html_content)
-            self.loaded = True
+            if self.local_content.strip():
+                self.html_content = markdown.markdown(self.local_content)
+                self.text_browser.setHtml(self.html_content)
+                self.loaded = True
+            else:
+                # Retry on the next open if the background fetch was still running.
+                self.text_browser.setPlainText(f"Ankimon {addon_ver}")
         self.exec()
 
 
 class License(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
-        self.setWindowTitle("AnkiMon License")
+        self.setWindowTitle("Ankimon License")
 
         # Create a label and set HTML content
         label = QLabel()
@@ -225,10 +236,11 @@ class License(QWidget):
 class Credits(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
-        self.setWindowTitle("AnkiMon License")
+        self.setWindowTitle("Ankimon Credits")
 
         # Create a label and set HTML content
         label = QLabel()
@@ -334,6 +346,7 @@ class HelpWindow(QDialog):
 class TableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -377,6 +390,7 @@ class TableWidget(QWidget):
 class IDTableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -420,6 +434,7 @@ class IDTableWidget(QWidget):
 class NatureTableWidget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.initialized = False
 
     def initUI(self):
@@ -463,11 +478,12 @@ class NatureTableWidget(QWidget):
 class Pokedex_Widget(QWidget):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.read_poke_coll()
         self.initUI()
 
     def read_poke_coll(self):
-        db = mw.ankimon_db
+        db = services.db
         self.available_pokedex_ids = db.get_all_pokemon_ids()
 
     def initUI(self):
@@ -518,10 +534,13 @@ class Pokedex_Widget(QWidget):
 class CheckFiles(QDialog):
     def __init__(self):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("Ankimon Files Checker")
-        check_files_message = "Ankimon Files:"
-        check_files_message += " \n Sprite Resource Files incomplete. \n  Please go to Ankimon => 'Help' => 'Download Resources' to download the needed files"
-        check_files_message += "\n Once all files have been downloaded: Restart Anki"
+        check_files_message = (
+            "Some sprite files are missing.\n"
+            "Open Ankimon → Tools → Download Resources, then restart Anki "
+            "when the download finishes."
+        )
 
         # Create a QLabel instance
         self.label = QLabel(f"{check_files_message}", self)

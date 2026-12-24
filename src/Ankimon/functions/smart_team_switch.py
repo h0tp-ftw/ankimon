@@ -144,6 +144,7 @@ def _load_candidate(main_pokemon, individual_id):
     """A throwaway PokemonObject for a team member (main_pokemon untouched)."""
     from .pokedex_functions import search_pokedex, search_pokedex_by_id
     from .update_main_pokemon import _apply_loaded_hp
+    from ..pyobj.pokemon_obj import with_session_status
 
     data = services.db.get_pokemon(individual_id)
     if not data or not data.get("id"):
@@ -157,13 +158,13 @@ def _load_candidate(main_pokemon, individual_id):
     data = _with_row_defaults(data)
 
     pkmn = copy.copy(main_pokemon)
-    pkmn.update_stats(**data)
+    # A preview: main_pokemon may stay out, so nothing goes to the bench.
+    pkmn.update_stats(bench=False, **with_session_status(data))
     _apply_loaded_hp(pkmn, dict(data))
     pkmn.reset_bonuses()
-    # Status is not saved with a team row, so it would be the outgoing
-    # Pokémon's (see _switch_to).
-    pkmn.reset_stats()
     pkmn.volatile_status = set()
+    # No reset_stats(): update_stats gave the candidate its own lasting status
+    # (the one it had when benched), not the outgoing Pokémon's.
     pkmn.held_item = data.get("held_item")
     return pkmn, data
 
@@ -179,7 +180,9 @@ def _team_ids(settings):
 
 def _switch_to(main_pokemon, incoming_id, data, settings):
     """Make ``incoming_id`` the active Pokémon. Returns the record it was
-    loaded from, or None if the switch was refused (nothing changed).
+    loaded from, or None if the switch was refused: the active Pokémon is
+    unchanged, but the rest the incoming one earned on the bench stays
+    credited, with the cure it brings (credit_rest commits both first).
 
     Same contract as the Cycle Team hotkey (reviewer_ui.cycle_team_pokemon):
     save the outgoing Pokémon's HP, credit the incoming one's bench rest,
@@ -190,6 +193,7 @@ def _switch_to(main_pokemon, incoming_id, data, settings):
     """
     from .hp_recovery import credit_rest, swap_heals
     from .update_main_pokemon import _apply_loaded_hp
+    from ..pyobj.pokemon_obj import bench_outgoing, with_session_status
     from ..battle_loop import (
         _cancel_main_faint_deferral,
         mark_swap_turn_lost,
@@ -216,7 +220,8 @@ def _switch_to(main_pokemon, incoming_id, data, settings):
             return None
 
     incoming = copy.copy(main_pokemon)
-    incoming.update_stats(**data)
+    # The outgoing Pokémon is benched only once the switch is saved.
+    incoming.update_stats(bench=False, **with_session_status(data))
     # update_stats skips keys the team record lacks, so set the held item
     # explicitly: the switched-in Pokémon must not keep the previous one's.
     incoming.held_item = data.get("held_item")
@@ -224,17 +229,17 @@ def _switch_to(main_pokemon, incoming_id, data, settings):
     if swap_heals(settings):
         # Classic swap rule: the incoming Pokémon arrives fully healed.
         incoming.hp = incoming.current_hp = incoming.max_hp
+        incoming.battle_status = "fighting"
     incoming.reset_bonuses()
-    # A status condition is not saved with a team row, so the copy would keep
-    # the OUTGOING Pokémon's (paralysis, burn, even "fainted"). Arrive without
-    # one, as a Pokémon picked from the PC does.
-    incoming.reset_stats()
     incoming.volatile_status = set()
+    # No reset_stats(): update_stats gave the incoming Pokémon its own lasting
+    # status (the one it had when benched), not the outgoing Pokémon's.
 
     # to_dict() carries no rest clock, so the save keeps the stored one.
     if not db.save_main_pokemon(incoming.to_dict()):
         return None
     _cancel_main_faint_deferral()
+    bench_outgoing(main_pokemon)
     main_pokemon.__dict__.update(incoming.__dict__)
     # Both are no-ops at the start of an encounter (new_pokemon() has just
     # cleared the engine state); kept so this stays the hotkey's contract.
@@ -359,8 +364,8 @@ def smart_switch_for_new_enemy(main_pokemon, enemy_pokemon, settings):
         name = getattr(main_pokemon, "display_name", None) or data.get("name", "?")
         level = data.get("level", "?")
         if benched:
-            return f"Smart Battle: Go, {name}! (Lv. {level}, levelling up the team)"
-        return f"Smart Battle: Go, {name}! (Lv. {level})"
+            return f"Smart Battle: Go, {name}! (Lv {level}, levelling up the team)"
+        return f"Smart Battle: Go, {name}! (Lv {level})"
     except Exception as e:
         print(f"[Ankimon] Smart team switch skipped: {e}")
         return None

@@ -1,4 +1,4 @@
-"""PR #838: purchase and use the remapped items through real WebEngine + Qt.
+"""Exercise remapped item evolutions through real WebEngine + Qt (#838, #904).
 
 Run: QT_QPA_PLATFORM=offscreen python3 -m harness.checks.probe_real_item_evolutions
 Optional screenshot directory: ANKIMON_PROOF_SCREENSHOTS=/tmp/pr838-screenshots
@@ -13,14 +13,8 @@ import tempfile
 from unittest.mock import patch
 
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
-from harness.checks.probe_item_evolutions import LINKING_CORD_EVOLUTIONS
+from harness.checks.probe_item_evolutions import ITEM_EVOLUTIONS
 from harness.real_driver import RealDriver
-
-
-class _ShopClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2026, 10, 15, 12, tzinfo=tz)
 
 
 def run_proof():
@@ -62,19 +56,32 @@ def _run(directory, fixtures):
     from harness.fixtures import build_pokemon
     from Ankimon import utils
     from Ankimon.functions import pokedex_functions
-    from Ankimon.singletons import get_items_window, get_item_window, get_evo_window
+    from Ankimon.singletons import (
+        get_items_window,
+        get_item_window,
+        get_evo_window,
+        get_pokemon_pc,
+    )
     from Ankimon.functions.pokedex_functions import get_pretty_name_for_id
     from Ankimon.ankimon_items_web.shop_obj import SCREEN_ITEMS
     from Ankimon.pyobj import ankimon_shop
+    from Ankimon.pyobj.pc_box import GiveItemWindow
 
     db = d.services.db
     utils.items_path.mkdir(parents=True, exist_ok=True)
+    for name in ("oran-berry", "psychic-gem", "berry-juice"):
+        (utils.items_path / f"{name}.png").touch()
+    pool = {entry["name"] for entry in utils.daily_item_list()}
+    assert "berry-juice" in pool and not {"oran-berry", "psychic-gem"} & pool
     assert not (utils.items_path / "linking-cord.png").exists()
     assert not QPixmap(str(utils.get_item_sprite_path("linking-cord"))).isNull()
     # This proof buys a Cord before testing evolutions. Owning one does not
     # put it in the shop view, and the rotating stock can omit it as the pool
     # grows. Seed the real shop entry and hold its date through every refresh.
-    fixtures.enter_context(patch.object(ankimon_shop, "datetime", _ShopClock))
+    sched = d.aqt.mw.col.sched
+    fixtures.enter_context(
+        patch.object(sched, "day_cutoff", int(datetime(2026, 10, 16, 4).timestamp()))
+    )
     cord = next(
         (
             item
@@ -87,25 +94,23 @@ def _run(directory, fixtures):
     db.set_user_data(
         "todays_shop",
         {
-            "date": _ShopClock.now().strftime("%Y-%m-%d"),
-            "items": [cord],
+            "date": "2026-10-15",
+            "items": [cord, {"name": "Psychic-Gem", "price": 200}],
             "technical_machines": [],
         },
     )
-    pairs = [
-        (prevo, evolved, "linking-cord") for prevo, evolved in LINKING_CORD_EVOLUTIONS
-    ]
-    pairs.append((440, 113, "oval-stone"))
     records = []
-    for prevo, evolved, item in pairs:
-        mon = build_pokemon({"id": prevo, "level": 30, "moves": ["Tackle"]}).to_dict()
-        mon["nickname"] = f"Proof {prevo}"
-        db.save_pokemon(mon)
-        records.append((mon, evolved, item))
-    db.save_item(2160, "linking-cord", 12)
-    db.save_item(110, "oval-stone", 1)
+    for item, pairs, item_id in ITEM_EVOLUTIONS:
+        db.save_item(item_id, item, len(pairs))
+        for prevo, evolved in pairs:
+            mon = build_pokemon(
+                {"id": prevo, "level": 30, "moves": ["Tackle"]}
+            ).to_dict()
+            mon["nickname"] = f"Proof {prevo}-{evolved}"
+            db.save_pokemon(mon)
+            records.append((mon, evolved, item))
     bag = get_item_window()
-    assert {"linking-cord", "oval-stone"} <= bag.evolution_items
+    assert {item for item, _, _ in ITEM_EVOLUTIONS} <= bag.evolution_items
     native_card = bag.ItemLabel("linking-cord", 12, None)
     assert any(
         not label.pixmap().isNull() for label in native_card.findChildren(QLabel)
@@ -148,16 +153,37 @@ def _run(directory, fixtures):
             "(() => { const i = document.querySelector('[data-item-name=\"linking-cord\"] img'); return !!i && i.complete && i.naturalWidth === 88 && i.naturalHeight === 87; })()"
         )
     ), "Bundled icon did not load in Chromium"
+    # A shop saved by a previous version must not sell unusable gems.
+    assert not window.handle_buy("Psychic-Gem", False)["ok"]
+    assert d.services.settings.get("trainer.cash") == 20000
     click('[data-item-name="linking-cord"]')
-    click(".det-action-btn.buy")
+    click("#buy-btn")
     assert _wait_until(lambda: db.get_item("linking-cord")["quantity"] == 13)
     assert d.services.settings.get("trainer.cash") == 20000 - cord["price"]
     screenshot("linking-cord-shop")
 
+    # A paid reroll and its confirmation preference share the stock's study day.
+    click("#reroll-btn")
+    assert _wait_until(
+        lambda: js("!!document.querySelector('#confirm-modal[open]')")
+    )
+    click("#confirm-skip")
+    click("#confirm-ok")
+    manager = window.shop_manager
+    expected = 20000 - cord["price"] - manager.daily_items_reroll_cost
+    assert _wait_until(lambda: d.services.settings.get("trainer.cash") == expected)
+    stock = db.get_user_data("todays_shop")
+    assert stock["date"] == "2026-10-15"
+    assert manager.get_daily_items() == stock["items"]
+    assert manager.get_daily_tms() == stock["technical_machines"]
+    assert window.get_inventory_data()["skip_reroll_confirm"]
+    sched.day_cutoff = int(datetime(2026, 10, 17, 4).timestamp())
+    assert not window.get_inventory_data()["skip_reroll_confirm"]
+
     def open_picker(item):
         """Select an owned item and open its populated evolution picker."""
         # Bag view includes the Oval Stone, which need not be in today's stock.
-        click('.nav-item[data-filter="owned"]')
+        click('.view[data-view="owned"]')
         assert _wait_until(
             lambda: js(
                 f"Boolean(document.querySelector('[data-item-name=\"{item}\"]'))"
@@ -165,19 +191,19 @@ def _run(directory, fixtures):
         )
         click(f'[data-item-name="{item}"]')
         assert "Evolve a Pokémon" in js(
-            "document.querySelector('.det-action-btn.use')?.textContent || ''"
+            "document.querySelector('#use-btn')?.textContent || ''"
         )
-        click(".det-action-btn.use")
+        click("#use-btn")
         assert _wait_until(
             lambda: (
-                js("document.querySelectorAll('#picker-grid .pokemon-card').length") > 0
+                js("document.querySelectorAll('#picker-grid .item-tile').length") > 0
             )
         )
 
     def choose(mon):
         """Select a fixture Pokemon and wait for its native evolution prompt."""
         assert js(
-            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .pokemon-card')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
+            f"(() => {{ const c = [...document.querySelectorAll('#picker-grid .item-tile')].find(c => c.textContent.includes({json.dumps(mon['nickname'])})); if (!c) return false; c.click(); return true; }})()"
         ), mon["id"]
         assert _wait_until(lambda: get_evo_window().isVisible())
 
@@ -194,7 +220,7 @@ def _run(directory, fixtures):
 
     # Cancellation must preserve both the selected Pokemon and its item.
     open_picker("linking-cord")
-    assert js("document.querySelectorAll('#picker-grid .pokemon-card').length") == 12
+    assert js("document.querySelectorAll('#picker-grid .item-tile').length") == 12
     screenshot("linking-cord-picker")
     mon, _, _ = records[0]
     choose(mon)
@@ -272,6 +298,10 @@ def _run(directory, fixtures):
         get_evo_window().close()
     print("UI time gate: delayed confirmation preserves Happiny and the Oval Stone")
 
+    scroll_results = {
+        "scroll-of-darkness": ("Single Strike", "Dark", "wickedblow"),
+        "scroll-of-waters": ("Rapid Strike", "Water", "surgingstrikes"),
+    }
     for mon, evolved, item in records:
         time_context = (
             patch.object(pokedex_functions, "get_time_of_day", return_value="day")
@@ -281,6 +311,17 @@ def _run(directory, fixtures):
         with time_context:
             before = db.get_item(item)["quantity"]
             open_picker(item)
+            if item in scroll_results:
+                assert scroll_results[item][0] in js(
+                    "document.querySelector('#det-description').textContent"
+                )
+                assert _wait_until(
+                    lambda: js(
+                        f"document.querySelector('#det-sprite').src.endsWith('/{item}.png')"
+                        " && document.querySelector('#det-sprite').naturalWidth > 0"
+                    )
+                ), item
+                screenshot(f"{item}-picker")
             choose(mon)
             press("Evolve Pokémon")
             assert _wait_until(
@@ -288,16 +329,75 @@ def _run(directory, fixtures):
             ), (mon["id"], evolved)
             saved = db.get_pokemon(mon["individual_id"])
             assert saved["nickname"] == mon["nickname"]
+            if item in scroll_results:
+                _, second_type, move = scroll_results[item]
+                assert saved["type"] == ["Fighting", second_type], saved
+                assert move in saved["attacks"], saved
+                assert saved["ability"] == "Unseen Fist", saved
             assert (db.get_item(item) or {}).get("quantity", 0) == before - 1
             print(
                 f"UI evolution: {mon['id']} -> {evolved} ({get_pretty_name_for_id(evolved)}), consumed one {item}"
             )
             get_evo_window().close()
 
+    # Check both Bag routes and the PC with mixed-case inventory keys.
+    unavailable = ("ability-capsule", "Ability-Patch", "Rowap-Berry", "psychic-gem")
+    for item in (*unavailable, "Scroll-of-Darkness", "scroll-of-waters", "leftovers"):
+        assert db.add_item(item, 1)
+    window.update_ui_data()
+    click('.view[data-view="owned"]')
+    target_id = records[0][0]["individual_id"]
+    for item in unavailable:
+        selector = f'[data-item-name="{item}"]'
+        assert _wait_until(lambda: js(f"!!document.querySelector('{selector}')"))
+        click(selector)
+        assert js("document.querySelector('#use-btn').disabled")
+        assert (
+            js("document.querySelector('#use-btn span').textContent")
+            == "Unavailable"
+        )
+        assert (
+            js(f"document.querySelector('{selector} .tile-note').textContent")
+            == "Unavailable"
+        )
+        assert js(
+            "document.getElementById('det-description').textContent"
+        ) == d.services.translator.translate("item_effect_unavailable")
+        assert not window.handle_use(item)["ok"]
+        assert not window.handle_use_with_target(item, target_id)["ok"]
+        assert not bag.dispatch_use(item)["ok"]
+        native_card = bag.ItemLabel(item, 1, None)
+        assert any(
+            label.text() == "Unavailable" for label in native_card.findChildren(QLabel)
+        )
+        native_card.deleteLater()
+        assert db.get_item(item)["quantity"] == 1
+
+    buttons = {}
+
+    def capture_give_buttons(dialog):
+        for button in dialog.findChildren(QPushButton):
+            name = button.parentWidget().findChild(QLabel).text()
+            buttons[name] = button.text(), button.isEnabled()
+        return 0
+
+    with patch.object(GiveItemWindow, "exec", capture_give_buttons):
+        get_pokemon_pc().give_held_item(db.get_pokemon(target_id))
+    for item in unavailable:
+        assert buttons[item.replace("-", " ").title()] == ("Unavailable", False)
+    assert buttons["Leftovers"] == ("Give Leftovers", True)
+    assert not any("Scroll" in label for label in buttons)
+    assert not db.get_pokemon(target_id).get("held_item")
+
+    # A gem equipped before the restriction can still be returned to the Bag.
+    db.save_pokemon(dict(db.get_pokemon(target_id), held_item="fire-gem"))
+    assert window.handle_unequip_item(target_id, "fire-gem")["ok"]
+    assert db.get_item("fire-gem")["quantity"] == 1
+    assert not db.get_pokemon(target_id).get("held_item")
     assert not [event for event in d.drain_events() if event["type"] == "error"]
     window.close()
     print(
-        "probe_real_item_evolutions: OK (real Chromium icon + purchase + 13 picker/Qt confirmations + cancellation + stale inventory + failed charge rollback + delayed time gate + SQLite checks)"
+        "probe_real_item_evolutions: OK (real Chromium icons + purchase + 15 picker/Qt confirmations + cancellation + stale inventory + failed charge rollback + delayed time gate + held items + SQLite checks)"
     )
     return True
 

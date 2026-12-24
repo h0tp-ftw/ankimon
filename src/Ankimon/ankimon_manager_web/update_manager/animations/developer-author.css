@@ -1,0 +1,92 @@
+/* Developer: the trainer and the author stand on the dialogue box, in the empty
+   space under the panels. A pixel of theirs is two of the page. */
+.visit {
+	--gap: 16px;    /* Down to the dialogue box */
+	--from: 68px;   /* The trainer walks above the progress bar, at the end of its blue part */
+	--to: 88px;
+	--pose: 36px;
+	position: absolute;
+	right: 0;
+	bottom: calc(-1 * var(--gap));
+	left: 0;
+	height: 24px;
+	pointer-events: none;
+}
+.visit > i { position: absolute; bottom: 0; width: var(--pose); height: 24px; overflow: hidden; }
+.visit svg { display: block; height: 24px; }
+
+.visit .H { fill: var(--hair); }
+.visit .S { fill: var(--type-fire); }
+.visit { --lit: white; }
+.visit .pale { fill: var(--lit); opacity: var(--light); }
+.visit .E { fill: black; }
+.visit .C { fill: var(--clothes); }
+.visit .W { fill: white; }
+.visit .P { fill: var(--type-dark); }
+.visit .B { fill: var(--selection-line); }
+.visit .V { fill: var(--text-main); }
+.visit .L { fill: var(--text-muted); }
+.visit .G { fill: var(--value); }
+.visit .M { fill: var(--text-bright); }
+
+.visit-you {
+	--hair: var(--type-dark);
+	--clothes: var(--accent-blue);
+	--light: 0.6;
+	left: calc(var(--from) + (100% - var(--from) - var(--to)) * var(--reached) / 100);
+	scale: -1 1;
+}
+:is([data-phase="installing"], [data-phase="done"]) > .visit-you { transition: left 0.12s steps(3); }
+.visit-author { right: 20px; }
+.visit-author svg { animation: visit-look 3s step-end; }
+
+/* The way is still unknown: up and down in front of the start. */
+[data-phase="preparing"] .visit-you { animation: visit-pace 2.4s 1s infinite; }
+[data-phase="preparing"] .visit-you svg { animation: visit-walk 0.48s 1s steps(4) infinite; }
+@keyframes visit-walk { to { translate: calc(-4 * var(--pose)) 0; } }
+@keyframes visit-pace {
+	0% { translate: 0; scale: -1 1; animation-timing-function: steps(10); }
+	50% { translate: 40px; scale: -1 1; animation-timing-function: step-end; }
+	50.1% { translate: 40px; scale: 1 1; animation-timing-function: steps(10); }
+	100% { translate: 0; scale: 1 1; }
+}
+
+/* Types, looks up to see whether somebody is coming, and goes on. */
+@keyframes visit-look {
+	0%, 20%, 40% { translate: 0; }
+	10%, 30% { translate: calc(-1 * var(--pose)) 0; }
+	50%, 100% { translate: calc(-2 * var(--pose)) 0; }
+}
+:is([data-phase="installing"], [data-phase="preparing"]) .visit-author svg { animation: visit-type 0.8s step-end infinite; }
+@keyframes visit-type { 50% { translate: calc(-1 * var(--pose)) 0; } }
+.near .visit-author.visit-author svg { animation: visit-notice 1s step-end; translate: calc(-2 * var(--pose)) 0; }
+@keyframes visit-notice { 0% { translate: calc(-3 * var(--pose)) 0; } }
+
+/* Somebody came! This waits until the player has closed the pop-up. */
+[data-phase="done"] .visit-author { animation: visit-hop 1.5s step-end; }
+[data-phase="done"] .visit-author svg { animation: visit-cheer 1.5s step-end; translate: calc(-4 * var(--pose)) 0; }
+body:has(#update-modal:not(.hidden)) .visit * { animation-play-state: paused; }
+@keyframes visit-hop {
+	0%, 40%, 80% { translate: 0 -4px; }
+	20%, 60%, 100% { translate: 0; }
+}
+@keyframes visit-cheer {
+	0%, 40%, 80% { translate: calc(-5 * var(--pose)) 0; }
+	20%, 60%, 100% { translate: calc(-4 * var(--pose)) 0; }
+}
+
+[data-phase="failed"] .visit-you svg { translate: calc(-4 * var(--pose)) 0; }
+
+/* Nothing new to fetch: the author is with you already. */
+[data-phase="same"] .visit-author { right: auto; left: calc(var(--from) + 44px); }
+
+/* The walk takes the place of the light in the arrow. */
+.pair:has(> .visit) > .pair-arrow { background: var(--value); animation: none; }
+
+.ankimon-sprites-hidden .visit { --from: 14px; }  /* The bar starts further left without the picture. */
+@media (max-width: 950px) { .visit { --gap: 12px; } }
+@media (max-width: 535px) { .visit { --from: 14px; --to: 84px; } }
+@media (prefers-reduced-motion: reduce) {
+	.visit * { animation: none !important; transition: none !important; }
+	.visit:not([data-phase="done"]) { --reached: 0 !important; }
+}

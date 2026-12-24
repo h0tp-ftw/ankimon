@@ -294,6 +294,13 @@ def teardown_ankimon(addon_package):
     if backup_manager is not None:
         backup_manager.invalidate_context()
 
+    # The new session restores the encounter from disk. Preserve the live HP
+    # last shown to the player and included in any outgoing save.
+    if getattr(services, "_save_sync", None):
+        from .profile_hooks import _save_encounter_on_close
+
+        _save_encounter_on_close()
+
     _remove_addon_gui_hooks(addon_package)
     _restore_reviewer_wraps()
     _delete_reload_shortcuts(services)

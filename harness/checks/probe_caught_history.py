@@ -79,31 +79,40 @@ def run_proof():
             expected = {1, 2, 25, 10034, 133}
             assert load_collected_pokemon_ids() == expected
 
-            # The startup/battle set predates the trade. Catch-if-uncollected
-            # must consult durable history, and defeat this released species.
+            # The startup/battle set predates the trade. Choosing Ankidex
+            # history must still defeat this released species.
             assert 133 not in driver.env.collected_ids
             driver.set_setting("battle.automatic_battle", 3)
+            assert (
+                driver.services.settings.get("battle.auto_catch_scope") == "collection"
+            )
+            driver.set_setting("battle.auto_catch_scope", "history")
             driver.set_setting("battle.auto_catch_wishlist", [])
-            driver.set_enemy(id=133, level=5, shiny=False)
-            state = driver.services
-            state.enemy_pokemon.hp = 0
-            state.tracker.faint_processed = False
-            driver.drain_events()
-            encounters.handle_enemy_faint(
-                state.main_pokemon,
-                state.enemy_pokemon,
-                driver.env.collected_ids,
-                state.test_window,
-                state.evo_window,
-                state.reviewer,
-                state.logger,
-                state.achievements,
-            )
-            resolved = driver.drain_events()
-            assert any(e["type"] == "defeat" and e["id"] == 133 for e in resolved), (
-                resolved
-            )
-            assert not any(e["type"] in {"catch", "error"} for e in resolved), resolved
+
+            def resolve(species_id, outcome, *, shiny=False):
+                driver.set_enemy(id=species_id, level=5, shiny=shiny)
+                state = driver.services
+                state.enemy_pokemon.hp = 0
+                state.tracker.faint_processed = False
+                driver.drain_events()
+                encounters.handle_enemy_faint(
+                    state.main_pokemon,
+                    state.enemy_pokemon,
+                    driver.env.collected_ids,
+                    state.test_window,
+                    state.evo_window,
+                    state.reviewer,
+                    state.logger,
+                    state.achievements,
+                )
+                resolved = driver.drain_events()
+                assert [
+                    (e["type"], e.get("id"))
+                    for e in resolved
+                    if e["type"] in {"catch", "defeat", "error"}
+                ] == [(outcome, species_id)], resolved
+
+            resolve(133, "defeat")
             assert db.get_all_pokemon_ids() == {2}
 
             # Released base species still unlock their Mega forms; a released
@@ -133,6 +142,33 @@ def run_proof():
             assert db.get_all_pokemon_ids() == {2}
             assert load_collected_pokemon_ids() == expected
             assert 150 in db.get_seen_ids()
+
+            # Keep saved history choices. A mode 3 profile from before #1106
+            # has no scope key and should start using the current collection.
+            settings = driver.services.settings
+            assert settings.load_config()["battle.auto_catch_scope"] == "history"
+            db.delete_config_value("battle.auto_catch_scope")
+            config = settings.load_config()
+            assert config["battle.automatic_battle"] == 3
+            assert config["battle.auto_catch_scope"] == "collection"
+            assert db.get_config_value("battle.auto_catch_scope") == "collection"
+
+            # The evolved starter, released Eevee and traded form are missing.
+            driver.set_setting("battle.auto_catch_starter", False)
+            driver.set_setting("battle.auto_catch_mega", False)
+            resolve(1, "catch")
+            resolve(133, "catch")
+            resolve(133, "defeat")
+            resolve(133, "catch", shiny=True)
+            driver.set_setting("battle.auto_catch_wishlist", [133])
+            resolve(133, "catch")
+            resolve(6, "catch")
+            resolve(10034, "catch")
+            resolve(10034, "defeat")
+            driver.set_setting("battle.auto_catch_mega", True)
+            resolve(10034, "catch")
+            assert db.get_all_pokemon_ids() == {1, 2, 6, 133, 10034}
+            assert load_collected_pokemon_ids() == expected
         finally:
             db.close()
     print(

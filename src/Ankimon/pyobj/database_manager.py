@@ -1642,6 +1642,19 @@ class AnkimonDB:
             )
         """)
 
+        # Which animations of the Update Manager have played. "section" lists the
+        # sections that one may play in, with spaces between them. A row with
+        # times_used 0 has not been used yet. Stays on this computer: save sync
+        # copies only the tables it names.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS update_animations (
+                name       TEXT PRIMARY KEY,
+                section    TEXT NOT NULL,
+                times_used INTEGER NOT NULL DEFAULT 0,
+                last_used  INTEGER
+            )
+        """)
+
         conn.commit()
         self._log("info", "AnkimonDB: Database schema initialized.")
         try:
@@ -2230,16 +2243,20 @@ class AnkimonDB:
 
         # You passed all the checks. Full steam ahead!
         # Replace the row in-place
-        cursor.execute(
-            """
-            UPDATE captured_pokemon
-            SET individual_id = ?, is_main = ?, data = ?
-            WHERE individual_id = ?
-            """,
-            (new_individual_id, is_main, obfuscated_data, old_individual_id),
-        )
-
-        conn.commit()
+        try:
+            cursor.execute(
+                """
+                UPDATE captured_pokemon
+                SET individual_id = ?, is_main = ?, data = ?
+                WHERE individual_id = ?
+                """,
+                (new_individual_id, is_main, obfuscated_data, old_individual_id),
+            )
+            conn.commit()
+        except Exception:
+            # A swap left pending would be saved by the next unrelated commit.
+            conn.rollback()
+            raise
         self._clear_reviewer_ownership_cache()
         replaced = cursor.rowcount > 0
         # Trades acquire the incoming species just like a catch. Record it now
@@ -2303,6 +2320,14 @@ class AnkimonDB:
             if pokemon:
                 results.append(pokemon)
         return results
+
+    def owns_pokemon_id(self, pokedex_id: int) -> bool:
+        """Check the exact species/form in the current collection via its index."""
+        cursor = self.execute(
+            "SELECT 1 FROM captured_pokemon WHERE pokedex_id = ? LIMIT 1",
+            (pokedex_id,),
+        )
+        return cursor.fetchone() is not None
 
     def get_all_pokemon_ids(self) -> set:
         """Returns a set of all captured pokemon's pokedex IDs using the virtual index."""
@@ -2941,11 +2966,12 @@ class AnkimonDB:
 
     def consume_item_and_save_main_pokemon(
         self,
-        item_name: str,
+        item_name: Optional[str],
         pokemon_data: Dict[str, Any],
         *,
         expected_pokemon_data: Optional[Dict[str, Any]] = None,
         expected_db_identity: Optional[tuple] = None,
+        return_held_item: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Spend one item and update the existing main Pokemon atomically.
 
@@ -2956,8 +2982,13 @@ class AnkimonDB:
         cannot recreate a deleted Pokemon or switch the main selection.
         When supplied, the expected persisted record must still match after
         acquiring the writer lock; a concurrent reward/edit is never overwritten.
+        A held-item swap also returns the old item to the bag in this transaction.
+        Without an ``item_name`` it only does that: the Pokemon gives its item back.
         """
-        if not isinstance(item_name, str) or not item_name:
+        if item_name is None:
+            if return_held_item is None:
+                return False
+        elif not isinstance(item_name, str) or not item_name:
             return False
         if not isinstance(pokemon_data, dict):
             return False
@@ -3012,18 +3043,30 @@ class AnkimonDB:
                     ):
                         conn.rollback()
                         return False
-                    cursor.execute(
-                        "UPDATE items SET quantity = quantity - 1 "
-                        "WHERE item_name = ? AND quantity >= 1",
-                        (item_name,),
-                    )
-                    if cursor.rowcount != 1:
+                    if return_held_item is not None and (
+                        not current_data.get("held_item")
+                        or current_data["held_item"]
+                        != return_held_item.get("item_name")
+                        or pokemon_data.get("held_item") != item_name
+                        or current_data["held_item"] == item_name
+                    ):
                         conn.rollback()
                         return False
-                    cursor.execute(
-                        "DELETE FROM items WHERE item_name = ? AND quantity = 0",
-                        (item_name,),
-                    )
+                    if item_name is not None:
+                        cursor.execute(
+                            "UPDATE items SET quantity = quantity - 1 "
+                            "WHERE item_name = ? AND quantity >= 1",
+                            (item_name,),
+                        )
+                        if cursor.rowcount != 1:
+                            conn.rollback()
+                            return False
+                        cursor.execute(
+                            "DELETE FROM items WHERE item_name = ? AND quantity = 0",
+                            (item_name,),
+                        )
+                    if return_held_item is not None:
+                        self._restore_item_units(cursor, return_held_item, 1)
                     cursor.execute(
                         "UPDATE captured_pokemon SET data = ? "
                         "WHERE individual_id = ? AND is_main = 1",
@@ -3044,6 +3087,25 @@ class AnkimonDB:
                 raise
         return True
 
+    def _restore_item_units(self, cursor, item, count):
+        """Return units under the caller's writer lock, preserving existing metadata."""
+        cursor.execute(
+            "UPDATE items SET quantity = quantity + ? WHERE item_name = ?",
+            (count, item["item_name"]),
+        )
+        if cursor.rowcount == 0:
+            self.save_item(
+                item.get("id"),
+                item["item_name"],
+                count,
+                extra_data=item.get("extra_data"),
+                category_id=item.get("category_id"),
+                cost=item.get("cost"),
+                fling_power=item.get("fling_power"),
+                fling_effect_id=item.get("fling_effect_id"),
+                commit=False,
+            )
+
     def refund_item(self, item: Dict[str, Any], count: int = 1) -> None:
         """Return spent units, retaining metadata if consumption deleted the row.
 
@@ -3056,22 +3118,7 @@ class AnkimonDB:
         conn = self._get_connection()
         try:
             with conn.cursor() as cursor:
-                cursor.execute(
-                    "UPDATE items SET quantity = quantity + ? WHERE item_name = ?",
-                    (count, item["item_name"]),
-                )
-                if cursor.rowcount == 0:
-                    self.save_item(
-                        item.get("id"),
-                        item["item_name"],
-                        count,
-                        extra_data=item.get("extra_data"),
-                        category_id=item.get("category_id"),
-                        cost=item.get("cost"),
-                        fling_power=item.get("fling_power"),
-                        fling_effect_id=item.get("fling_effect_id"),
-                        commit=False,
-                    )
+                self._restore_item_units(cursor, item, count)
             conn.commit()
         except Exception:
             conn.rollback()
@@ -3775,6 +3822,50 @@ class AnkimonDB:
             except Exception:
                 pass
 
+    def next_update_animations(
+        self, animations: dict[str, tuple[str, ...]], openings: dict[str, str]
+    ) -> dict[str, str]:
+        """The animation to show next in every section of the updater.
+
+        ``animations`` names the sections that each one may play in, the one it was
+        made for first, and ``openings`` the one that a section starts with. After
+        that, those that have never played come first, at random, the section's own
+        before its guests. Then it is the one whose last turn is the longest ago, no
+        matter in which section it was.
+        """
+        with self._get_connection() as conn:
+            conn.executemany(
+                """INSERT INTO update_animations (name, section) VALUES (?, ?)
+                   ON CONFLICT (name) DO UPDATE SET section = excluded.section
+                   WHERE section != excluded.section""",
+                [(name, " ".join(places)) for name, places in animations.items()],
+            )
+        rows = self.execute(
+            """SELECT name, last_used FROM update_animations
+               ORDER BY last_used IS NOT NULL, last_used, RANDOM()"""
+        ).fetchall()
+        upcoming = {}
+        for section in {place for places in animations.values() for place in places}:
+            mine = [row for row in rows if section in animations.get(row["name"], ())]
+            fresh = [row["name"] for row in mine if row["last_used"] is None]
+            own = [name for name in fresh if animations[name][0] == section]
+            opening = openings.get(section)
+            upcoming[section] = (
+                opening if opening in fresh else [*own, *fresh, mine[0]["name"]][0]
+            )
+        return upcoming
+
+    def record_update_animation(self, name: str) -> None:
+        """Count a turn. The time only moves forward, even if the clock doesn't."""
+        with self._get_connection() as conn:
+            conn.execute(
+                """UPDATE update_animations SET times_used = times_used + 1,
+                       last_used = MAX(?, 1 + (
+                           SELECT COALESCE(MAX(last_used), 0) FROM update_animations))
+                   WHERE name = ?""",
+                (int(time.time()), name),
+            )
+
     def record_desktop_processed_review(
         self, revlog_id: int, card_id: Optional[int] = None
     ) -> None:
@@ -3860,6 +3951,8 @@ class AnkimonDB:
         None for attacks means the offers were declined or no longer apply.
         A stale moveset returns False and leaves the offers for another pass.
         """
+        from ..functions.mobile_undo import include_move_choice
+
         with self.mobile_move_connection() as conn:
             if (
                 self.identity_token() != expected_db_identity
@@ -3867,7 +3960,7 @@ class AnkimonDB:
                 or conn._disable_commit
             ):
                 return False
-            with conn:
+            with conn, include_move_choice(conn, rows):
                 if attacks is not None:
                     updated = self.update_pokemon_attacks(
                         rows[0]["individual_id"],
@@ -3921,10 +4014,12 @@ class AnkimonDB:
         revlog_id = row[0] if row else None
 
         with self._get_connection():
-            self._get_connection().execute(
-                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id=?",
+            updated = self._get_connection().execute(
+                "UPDATE pending_mobile_battles SET resolved=1, resolved_at=? WHERE id=? AND resolved=0",
                 (now, queue_id),
             )
+            if updated.rowcount != 1:
+                raise ValueError("This mobile review is no longer pending.")
 
         if revlog_id:
             if self._deferred_mirror_revlog_ids is not None:
@@ -4076,8 +4171,17 @@ class AnkimonDB:
         else:
             return
 
-        other_path = user_path / other_name
+        other_path = self.db_path.with_name(other_name)
         if not other_path.is_file():
+            return
+
+        # Paired games each own their review ledger. A best-effort mirror
+        # cannot validate the other game's media or participate in its undo.
+        from ..save_sync import pairing_path
+
+        if any(
+            os.path.lexists(pairing_path(path)) for path in (self.db_path, other_path)
+        ):
             return
 
         try:

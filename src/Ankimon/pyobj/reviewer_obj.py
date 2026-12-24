@@ -1,16 +1,17 @@
 import json
 import os
-from html import escape as html_escape
 
-from aqt import gui_hooks, mw, utils
-from aqt.utils import showInfo
+from aqt import gui_hooks, mw
 
-from ..const import status_colors_html
 from ..functions.create_css_for_reviewer import create_css_for_reviewer
-from ..functions.create_gui_functions import create_status_html
+from ..functions.create_gui_functions import (
+    Battler,
+    plain_hud_html,
+    sprite_html,
+    styled_hud_html,
+)
 from ..functions.pokemon_functions import find_experience_for_level
 from ..services import services
-from .pokemon_obj import PokemonObject
 
 
 def _anki_night_mode():
@@ -23,26 +24,6 @@ def _anki_night_mode():
         return bool(theme_manager.night_mode)
     except Exception:
         return False
-
-
-def _hud_gender_symbol(pokemon, name_shown):
-    """The ♂/♀ part for a Pokémon's HUD name line, or "" for none.
-
-    Gender is stored as "M"/"F", with "N" or "Genderless" for genderless
-    species. Older saves may use "Male"/"Female", and saves can lack the field.
-    Anything unrecognised shows nothing. Some species already carry the symbol
-    in their name (Nidoran♀/♂), so skip it when the name is shown.
-    """
-    gender = str(getattr(pokemon, "gender", None) or "").strip().upper()
-    if gender in ("M", "MALE"):
-        symbol = "♂"
-    elif gender in ("F", "FEMALE"):
-        symbol = "♀"
-    else:
-        return ""
-    if name_shown and symbol in str(getattr(pokemon, "display_name", "") or ""):
-        return ""
-    return symbol
 
 
 class Reviewer_Manager:
@@ -59,6 +40,7 @@ class Reviewer_Manager:
         self._ownership_cache = {}  # {pokemon_id: bool} — cache HUD ownership DB reads
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
+        self._hp_synced = False  # whether this repaint has saved the live HP
         self._listener_registered = (
             False  # JS keydown listener registered once per view
         )
@@ -91,30 +73,44 @@ class Reviewer_Manager:
             _hook.append(_handler)
         setattr(services, _RECORD_ATTR, _handlers)
 
-    def show_battle_message(self, message, color, position, period):
+    def show_battle_message(self, message, color, position, period, lines=None):
         if getattr(mw, "state", None) != "review":
             return False
         active_window = mw.app.activeWindow()
         if active_window is not None and active_window is not mw:
             return False
+        overlay = self.settings.get("gui.battle_log_position") == "overlay"
+        if (
+            self._battle_messages is not None
+            and self._battle_messages.overlay != overlay
+        ):
+            self._clear_battle_messages()
         if self._battle_messages is None:
             from .reviewer_messages import ReviewerMessages
 
-            layout = mw.mainLayout
-            index = layout.indexOf(mw.bottomWeb)
-            if index < 0:
-                return False
-            self._battle_messages = ReviewerMessages(layout.parentWidget())
-            layout.insertWidget(index, self._battle_messages)
-        self._battle_messages.display(message, color, position, period)
+            if overlay:
+                # A child of the card can float over its content without
+                # reserving a row or covering the answer buttons.
+                self._battle_messages = ReviewerMessages(mw.web, overlay=True)
+            else:
+                layout = mw.mainLayout
+                index = layout.indexOf(mw.bottomWeb)
+                if index < 0:
+                    return False
+                self._battle_messages = ReviewerMessages(layout.parentWidget())
+                layout.insertWidget(index, self._battle_messages)
+        self._battle_messages.display(message, color, position, period, lines)
         return True
 
-    def reviewer_reset_life_bar_inject(self):
-        """Clear per-session HUD state when the battle/review session ends."""
+    def _clear_battle_messages(self):
         if self._battle_messages is not None:
             self._battle_messages.hide()
             self._battle_messages.deleteLater()
             self._battle_messages = None
+
+    def reviewer_reset_life_bar_inject(self):
+        """Clear per-session HUD state when the battle/review session ends."""
+        self._clear_battle_messages()
         self.life_bar_injected = False
         self._ownership_cache.clear()
         self._last_state = None
@@ -151,46 +147,10 @@ class Reviewer_Manager:
         self._hp_sync_key = None
         if isinstance(self._ownership_cache, dict):
             self._ownership_cache.clear()
-
-    def get_boost_values_string(
-        self, pokemon: PokemonObject, display_neutral_boost: bool = False
-    ) -> str:
-        """Generates a formatted string representing the stat boost multipliers of a Pokémon."""
-        pokemon_dict = pokemon.to_engine_format()
-        boosts = {
-            "atk": pokemon_dict.get("attack_boost", 0),
-            "def": pokemon_dict.get("defense_boost", 0),
-            "SpA": pokemon_dict.get("special_attack_boost", 0),
-            "SpD": pokemon_dict.get("special_defense_boost", 0),
-            "SPE": pokemon_dict.get("speed_boost", 0),
-            "ACC": pokemon_dict.get("accuracy_boost", 0),
-            "EVD": pokemon_dict.get("evasion_boost", 0),
-        }
-
-        boost_to_mult = {
-            0: "x1",
-            1: "x1.5",
-            2: "x2",
-            3: "x2.5",
-            4: "x3",
-            5: "x3.5",
-            6: "x4",
-            -1: "x0.67",
-            -2: "x0.5",
-            -3: "x0.4",
-            -4: "x0.33",
-            -5: "x0.29",
-            -6: "x0.25",
-        }
-
-        boost_display = " "
-        for key, boost_val in boosts.items():
-            if display_neutral_boost is False and boost_val == 0:
-                continue
-            mult_str = boost_to_mult[boost_val]
-            boost_display += f" | {key} {mult_str} | "
-
-        return boost_display
+        messages = getattr(self, "_battle_messages", None)
+        if messages is not None:
+            main = self.main_pokemon
+            messages.new_opponent(healed=main.hp >= main.max_hp)
 
     def inject_life_bar(self, web_content, context):
         """This function is now a no-op. The HUD is injected via the Shadow DOM portal."""
@@ -205,10 +165,10 @@ class Reviewer_Manager:
         fake instead of this class) — is a silent no-op, not a crash. This is the
         single entry point battle_loop / encounter_functions use to repaint.
 
-        NOTE: ``update_life_bar`` persists the live battle HP to the DB before
-        building the HUD, so callers on the ordinary battle path (battle_loop
-        line 615) get the DB sync for free by routing through here.
+        NOTE: this also saves the live battle HP and updates the buttons, so callers
+        on the battle path get both by routing through here.
         """
+        self._hp_synced = False
         try:
             from aqt import mw
 
@@ -218,6 +178,21 @@ class Reviewer_Manager:
             shim = _ReviewerShim()
             shim.web = mw.reviewer.web
             self.update_life_bar(shim, 0, 0)
+        except Exception:
+            pass
+        # update_life_bar does both of these too, but Onigiri's HUD puts its own function
+        # in its place. Damage was then undone by a restart, and Flee and Items stayed
+        # after the wild Pokémon fainted.
+        try:
+            if not self._hp_synced:
+                self._sync_live_hp()
+        except Exception:
+            pass
+        try:
+            if mw.state == "review":
+                from ..reviewer_ui import refresh_battle_buttons
+
+                refresh_battle_buttons()
         except Exception:
             pass
 
@@ -260,7 +235,7 @@ class Reviewer_Manager:
         """Write the live battle HP back to the DB so the HUD and item checks
         read the current value instead of a stale saved row.
 
-        Called from ``update_life_bar`` after the live HP has been clamped and
+        Called from ``_sync_live_hp`` after the live HP has been clamped and
         assigned back onto ``self.main_pokemon``. Only writes when the stored
         value actually differs, to avoid churn on every repaint. Any DB failure
         is non-fatal: the HUD still renders the live value, and the next turn
@@ -312,24 +287,11 @@ class Reviewer_Manager:
             getattr(main, "max_hp", None),
         )
 
-    def update_life_bar(self, reviewer, card, ease):
-        # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
-        # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
-        # Card object and a non-zero ease; those are handled by battle_loop's
-        # refresh_hud() call, so short-circuit here to avoid a redundant repaint.
-        if isinstance(ease, int) and ease != 0:
-            return  # Hook from reviewer_did_answer_card
-        if card is not None and not isinstance(card, int):
-            return  # Hook received a Card object
+    def _sync_live_hp(self):
+        """Clamp the live HP and save it, if it or the saved row has changed.
 
-        if self.enemy_pokemon is None or self.main_pokemon is None:
-            self._last_state = None
-            return
-
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
-        )
-
+        Returns it with the maximum, or None if the active Pokémon has no valid HP."""
+        self._hp_synced = True
         individual_id = getattr(self.main_pokemon, "individual_id", None)
         sync_key = self._live_hp_sync_key(individual_id)
         hp_in_sync = sync_key is not None and sync_key == self._hp_sync_key
@@ -375,28 +337,12 @@ class Reviewer_Manager:
         if live_hp is None and saved:
             live_hp = saved.get("current_hp")
         if isinstance(live_hp, bool) or live_hp is None:
-            if services.logger is not None:
-                services.logger.log(
-                    "error",
-                    "Could not read reviewer HP from database: "
-                    "Active Pokémon has invalid current_hp",
-                )
-            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
-            self._last_state = None
-            return
+            return None
 
         try:
             main_hp = max(0, min(int(live_hp), main_max))
         except (TypeError, ValueError, OverflowError):
-            if services.logger is not None:
-                services.logger.log(
-                    "error",
-                    "Could not read reviewer HP from database: "
-                    "Active Pokémon has invalid current_hp",
-                )
-            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
-            self._last_state = None
-            return
+            return None
 
         self.main_pokemon.max_hp = main_max
         self.main_pokemon.hp = main_hp
@@ -410,6 +356,45 @@ class Reviewer_Manager:
             )
         elif not hp_in_sync:
             self._hp_sync_key = None
+        return main_hp, main_max
+
+    def update_life_bar(self, reviewer, card, ease):
+        # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
+        # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
+        # Card object and a non-zero ease; those are handled by battle_loop's
+        # refresh_hud() call, so short-circuit here to avoid a redundant repaint.
+        if isinstance(ease, int) and ease != 0:
+            return  # Hook from reviewer_did_answer_card
+        if card is not None and not isinstance(card, int):
+            return  # Hook received a Card object
+
+        if self.enemy_pokemon is None or self.main_pokemon is None:
+            self._last_state = None
+            return
+
+        enemy_hp, enemy_max_hp = self._safe_hp_pair(
+            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+        )
+
+        synced = self._sync_live_hp()
+        if synced is None:
+            if services.logger is not None:
+                services.logger.log(
+                    "error",
+                    "Could not read reviewer HP from database: "
+                    "Active Pokémon has invalid current_hp",
+                )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
+            self._last_state = None
+            return
+        main_hp, main_max = synced
+
+        # The bottom bar is independent of the HUD. Update it after saving HP
+        # but before a hidden or cached HUD can skip the repaint.
+        if getattr(mw, "state", None) == "review":
+            from ..reviewer_ui import refresh_battle_buttons
+
+            refresh_battle_buttons()
 
         # Hidden HUDs still need to save damage before another UI reloads HP.
         if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 3:
@@ -535,12 +520,16 @@ class Reviewer_Manager:
             getattr(self.main_pokemon, "gender", None),
             self.settings.get("gui.hud_pokemon_lvl"),
             self.settings.get("gui.hud_pokemon_name"),
-            self.settings.get("gui.hud_status_badge"),
+            self.settings.get("gui.hud_player_status_badge"),
+            self.settings.get("gui.hud_enemy_status_badge"),
+            self.settings.get("gui.hud_status_style"),
             self.settings.get("gui.hud_owned_indicator"),
             self.settings.get("battle.automatic_battle", 0),
             self.settings.get("gui.hud_enemy_shiny_indicator"),
             self.settings.get("gui.hud_player_shiny_indicator"),
             self.settings.get("gui.reviewer_text_message_box"),
+            self.settings.get("gui.review_hp_bar_thickness"),
+            self.settings.get("gui.xp_bar_location"),
             # Anki's theme drives a class on the HUD, so a theme flip has to
             # invalidate the repaint cache or the HUD keeps the old palette
             # until some other piece of state happens to change.
@@ -561,40 +550,45 @@ class Reviewer_Manager:
             try:
                 abs_path = pkmn.get_sprite_path(side, image_format)
                 norm = str(abs_path).replace("\\", "/")
-                marker = "user_files/sprites/"
-                idx = norm.find(marker)
-                if idx != -1:
-                    rel_path = norm[idx:]
-                    return f"/_addons/{addon_package}/{rel_path}"
+                for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
+                    idx = norm.find(marker)
+                    if idx != -1:
+                        return f"/_addons/{addon_package}/{norm[idx:]}"
             except Exception:
                 pass
             return ""
 
-        enemy_sprite_url = get_sprite_url(self.enemy_pokemon, "front")
+        # The wild sprite is always the front one. The player's is the back one,
+        # except for a GIF with "view main front" on, which is turned around.
+        enemy_sprite = main_sprite = ""
+        if self.settings.get("gui.hud_enemy_sprite"):
+            enemy_sprite = sprite_html(
+                get_sprite_url(self.enemy_pokemon, "front"),
+                f'style="animation: ankimon-shake-normal {self.seconds}s ease;"',
+            )
+        layout = int(self.settings.get("gui.show_mainpkmn_in_reviewer"))
+        if layout > 0 and self.settings.get("gui.hud_player_sprite"):
+            front = self.settings.compute_special_variable("view_main_front") == -1
+            main_sprite = sprite_html(
+                get_sprite_url(self.main_pokemon, "front" if front else "back"),
+                'class="force-flip"'
+                if front
+                else f'style="animation: ankimon-shake-flipped {self.myseconds}s ease;"',
+            )
 
-        main_pkmn_sprite_url = None
-        side = "back"  # Default side
-        if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) > 0:
-            if image_format == "gif":
-                if self.settings.compute_special_variable("view_main_front") == -1:
-                    side = "front"
-                else:
-                    side = "back"
-            else:  # png
-                side = "back"
-            main_pkmn_sprite_url = get_sprite_url(self.main_pokemon, side)
-
-        pokemon_hp_percent = int((enemy_hp / enemy_max_hp) * 50)
-        if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) > 0:
-            mainpkmn_hp_percent = int((main_hp / main_max_hp) * 50)
-        else:
-            mainpkmn_hp_percent = 0  # Not used in this mode
-
-        enemy_hp_true_percent = (enemy_hp / enemy_max_hp) * 100
-        main_hp_true_percent = (main_hp / main_max_hp) * 100
-        xp_values_enabled = bool(self.settings.get("gui.hud_xp_values", False))
-        hud_styling_enabled = bool(self.settings.get("gui.hud_styling", True))
-        xp_current = int(self.main_pokemon.xp or 0)
+        enemy = Battler(
+            self.enemy_pokemon,
+            enemy_hp,
+            enemy_max_hp,
+            enemy_sprite,
+            wild=True,
+            owned=is_pokemon_owned,
+        )
+        main = None
+        if layout > 0:
+            main = Battler(
+                self.main_pokemon, main_hp, main_max_hp, main_sprite, wild=False
+            )
         experience_for_next_lvl = int(
             find_experience_for_level(
                 self.main_pokemon.growth_rate,
@@ -602,380 +596,27 @@ class Reviewer_Manager:
                 self.settings.get("misc.remove_level_cap"),
             )
         )
-        xp_values_text = (
-            "All Maxed!"
-            if xp_at_level_cap
-            else f"XP: {xp_current}/{experience_for_next_lvl}"
-        )
 
-        # Build hud_html. The HUD carries Anki's theme as its own class: its
-        # stylesheet lives in a closed shadow root, so it cannot see the
-        # night-mode class Anki sets on <body>. theme_manager.night_mode is the
-        # resolved value, so "Automatic" follows the OS correctly.
+        # The HUD carries Anki's theme as its own class: it lives in a closed
+        # shadow root, so it can't see the class that Anki sets on <body>.
+        # night_mode is the resolved value, so "Automatic" follows the OS.
+        dark = _anki_night_mode()
+        styled = bool(self.settings.get("gui.hud_styling", True))
         hud_html = (
             '<div id="ankimon-hud" class="night_mode">'
-            if _anki_night_mode()
+            if dark
             else '<div id="ankimon-hud">'
         )
-        if hud_styling_enabled and self.settings.get("gui.hud_hp_bars"):
-            hud_html += '<div id="life-bar" class="Ankimon"></div>'
-        xp_bar_enabled = bool(self.settings.get("gui.hud_xp_bar"))
-        if hud_styling_enabled and xp_bar_enabled:
-            xp_value_markup = (
-                f'<span id="xp-values" class="Ankimon">{xp_values_text}</span>'
-                if xp_values_enabled
-                else ""
-            )
-            hud_html += (
-                '<div id="xp-bar" class="Ankimon"><div id="xp-bar-fill"></div>'
-                f"{xp_value_markup}</div>"
-            )
-            if not xp_values_enabled:
-                hud_html += '<div id="xp_text" class="Ankimon">XP:</div>'
-        if not hud_styling_enabled and xp_values_enabled:
-            hud_html += f'<div id="xp-values" class="Ankimon">{xp_values_text}</div>'
-        elif hud_styling_enabled and not xp_bar_enabled and xp_values_enabled:
-            hud_html += f'<div id="xp-values" class="Ankimon">{xp_values_text}</div>'
-
-        # display_name handles translations, regional forms, megas and gmax.
-        # Every value in these lists is rendered into an HTML text-node context.
-        # Escape the data fields individually rather than the completed fragment:
-        # the boost and status helpers below intentionally return trusted markup.
-        enemy_lang_name = html_escape(str(self.enemy_pokemon.display_name))
-        pokedex_id = getattr(self.enemy_pokemon, "pokedex_id", self.enemy_pokemon.id)
-        generation = getattr(self.enemy_pokemon, "generation", 1)
-
-        enemy_parts = []
-        if self.settings.get("gui.hud_pokemon_id"):
-            enemy_parts.append(f"[#{html_escape(str(pokedex_id))}]")
-        if self.settings.get("gui.hud_pokemon_name"):
-            enemy_parts.append(enemy_lang_name)
-        if self.settings.get("gui.hud_pokemon_gender"):
-            enemy_gender = _hud_gender_symbol(
-                self.enemy_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
-            )
-            if enemy_gender:
-                enemy_parts.append(enemy_gender)
-        if self.enemy_pokemon.shiny and self.settings.get(
-            "gui.hud_enemy_shiny_indicator"
-        ):
-            enemy_parts.append("⭐")
-        if self.settings.get("gui.hud_pokemon_gen"):
-            enemy_parts.append(f"(Gen {html_escape(str(generation))})")
-        if self.settings.get("gui.hud_pokemon_lvl"):
-            enemy_parts.append(f"LvL: {html_escape(str(self.enemy_pokemon.level))}")
-
-        enemy_hud_html = ""
-        main_hud_html = ""
-        automatic_battle_enabled = int(
-            self.settings.get("battle.automatic_battle", 0) or 0
-        ) in (1, 2, 3)
-        plain_automatic_battle = not hud_styling_enabled and automatic_battle_enabled
-        show_plain_conditions = not hud_styling_enabled and bool(
-            self.settings.get("gui.hud_status_badge")
+        hud_html += (styled_hud_html if styled else plain_hud_html)(
+            enemy,
+            main,
+            self.settings,
+            int(self.main_pokemon.xp or 0),
+            experience_for_next_lvl,
+            xp_at_level_cap,
         )
-
-        def plain_condition_suffix(pokemon, hp):
-            if not show_plain_conditions or hp <= 0:
-                return ""
-            status = str(getattr(pokemon, "battle_status", "") or "").lower()
-            if status in ("", "fighting", "fainted"):
-                return ""
-            status_info = status_colors_html.get(status)
-            if not status_info:
-                return ""
-            return f" | *{status_info['name'].upper()}"
-
-        show_stat_boosts = hud_styling_enabled or bool(
-            self.settings.get("gui.hud_status_badge")
-        )
-        enemy_condition = plain_condition_suffix(self.enemy_pokemon, enemy_hp)
-        enemy_name_html = ""
-        if enemy_parts:
-            name_display_text = " ".join(enemy_parts)
-            if (
-                show_plain_conditions
-                and enemy_condition
-                and is_pokemon_owned
-                and self.settings.get("gui.hud_owned_indicator")
-            ):
-                name_display_text += ' <span id="captured-state">[CAPTURED]</span>'
-            elif (
-                plain_automatic_battle
-                and is_pokemon_owned
-                and self.settings.get("gui.hud_owned_indicator")
-            ):
-                name_display_text += ' <span id="captured-state">[CAPTURED]</span>'
-            if show_stat_boosts:
-                name_display_text += self.get_boost_values_string(
-                    self.enemy_pokemon, display_neutral_boost=False
-                )
-            name_display_text += enemy_condition
-            enemy_name_html = (
-                f'<div id="name-display" class="Ankimon">{name_display_text}</div>'
-            )
-        elif enemy_condition or (
-            plain_automatic_battle
-            and is_pokemon_owned
-            and self.settings.get("gui.hud_owned_indicator")
-        ):
-            captured_label = (
-                ' <span id="captured-state">[CAPTURED]</span>'
-                if is_pokemon_owned
-                and self.settings.get("gui.hud_owned_indicator")
-                and (enemy_condition or plain_automatic_battle)
-                else ""
-            )
-            enemy_name_html = f'<div id="name-display" class="Ankimon">{captured_label}{enemy_condition}</div>'
-
-        enemy_status_html = ""
-        if not plain_automatic_battle and not (
-            show_plain_conditions and enemy_hp > 0 and enemy_condition
-        ):
-            if enemy_hp > 0:
-                enemy_status_html = create_status_html(
-                    f"{self.enemy_pokemon.battle_status}",
-                    self.settings,
-                    is_pokemon_owned and not hud_styling_enabled,
-                    addon_package,
-                    plain_text=not hud_styling_enabled,
-                )
-            else:
-                enemy_status_html = create_status_html(
-                    "fainted",
-                    self.settings,
-                    is_pokemon_owned and not hud_styling_enabled,
-                    addon_package,
-                    plain_text=not hud_styling_enabled,
-                )
-
-        if hud_styling_enabled:
-            captured_icon = ""
-            if is_pokemon_owned and self.settings.get("gui.hud_owned_indicator"):
-                pokeball_url = f"/_addons/{addon_package}/web/images/pokeball.png"
-                captured_icon = (
-                    f'<img id="owned-indicator-badge" src="{pokeball_url}" '
-                    'alt="Captured" class="Ankimon">'
-                )
-            status_row_class = " has-captured-icon" if captured_icon else ""
-            enemy_hud_html += (
-                '<div id="enemy-details" class="Ankimon">'
-                f'<div id="enemy-status-row" class="Ankimon{status_row_class}">'
-                f"{enemy_status_html}</div>"
-                '<div id="enemy-name-row" class="Ankimon">'
-                f"{captured_icon}{enemy_name_html}"
-                "</div></div>"
-            )
-        else:
-            enemy_hud_html += enemy_name_html + enemy_status_html
-
-        if self.settings.get("gui.hud_hp_text"):
-            enemy_hud_html += f'<div id="hp-display" class="Ankimon">HP: {enemy_hp}/{enemy_max_hp}</div>'
-
-        if self.settings.get("gui.hud_enemy_sprite"):
-            enemy_poke_animation_style = (
-                f"animation: ankimon-shake-normal {self.seconds}s ease;"
-            )
-            enemy_hud_html += f'<div id="PokeImage" class="Ankimon"><img src="{enemy_sprite_url}" alt="PokeImage" style="{enemy_poke_animation_style}"></div>'
-
-        if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) > 0:
-            if self.settings.get("gui.hud_player_sprite"):
-                my_poke_html_attributes = ""
-                # SPECIAL CASE: For front-facing GIFs, the animation conflicts with the transform.
-                # We will sacrifice the animation in this case to force the flip using a static class.
-                if image_format == "gif" and side == "front":
-                    my_poke_html_attributes = 'class="force-flip"'
-                else:
-                    # For all other cases, the flipped animation works correctly.
-                    animation_style = (
-                        f"animation: ankimon-shake-flipped {self.myseconds}s ease;"
-                    )
-                    my_poke_html_attributes = f'style="{animation_style}"'
-
-                main_hud_html += (
-                    f'<div id="MyPokeImage" class="Ankimon">'
-                    f'<img src="{main_pkmn_sprite_url}" alt="MyPokeImage" {my_poke_html_attributes}>'
-                    f"</div>"
-                )
-
-            main_lang_name = html_escape(str(self.main_pokemon.display_name))
-            main_pokedex_id = getattr(
-                self.main_pokemon, "pokedex_id", self.main_pokemon.id
-            )
-            main_generation = getattr(self.main_pokemon, "generation", 1)
-
-            main_parts = []
-            if self.settings.get("gui.hud_pokemon_id"):
-                main_parts.append(f"[#{html_escape(str(main_pokedex_id))}]")
-            if self.settings.get("gui.hud_pokemon_name"):
-                main_parts.append(main_lang_name)
-            if self.settings.get("gui.hud_pokemon_gender"):
-                main_gender = _hud_gender_symbol(
-                    self.main_pokemon, bool(self.settings.get("gui.hud_pokemon_name"))
-                )
-                if main_gender:
-                    main_parts.append(main_gender)
-            if self.main_pokemon.shiny and self.settings.get(
-                "gui.hud_player_shiny_indicator"
-            ):
-                main_parts.append("⭐")
-            if self.settings.get("gui.hud_pokemon_gen"):
-                main_parts.append(f"(Gen {html_escape(str(main_generation))})")
-            if self.settings.get("gui.hud_pokemon_lvl"):
-                main_parts.append(f"LvL: {html_escape(str(self.main_pokemon.level))}")
-
-            if main_parts:
-                main_name_display_text = " ".join(main_parts)
-                main_condition = plain_condition_suffix(self.main_pokemon, main_hp)
-                if show_stat_boosts:
-                    main_name_display_text += self.get_boost_values_string(
-                        self.main_pokemon, display_neutral_boost=False
-                    )
-                main_name_display_text += main_condition
-                main_hud_html += f'<div id="myname-display" class="Ankimon">{main_name_display_text}</div>'
-            if self.settings.get("gui.hud_hp_text"):
-                main_hud_html += f'<div id="myhp-display" class="Ankimon">HP: {main_hp}/{main_max_hp}</div>'
-            if hud_styling_enabled and self.settings.get("gui.hud_hp_bars"):
-                main_hud_html += '<div id="mylife-bar" class="Ankimon"></div>'
-
-        # Styled HUD elements use fixed CSS positions, so DOM order does not
-        # affect their layout. Plain mode keeps the wild Pokémon above the
-        # player's Pokémon, after the XP display.
-        if hud_styling_enabled:
-            hud_html += main_hud_html + enemy_hud_html
-        else:
-            hud_html += enemy_hud_html + main_hud_html
         hud_html += "</div>"
-
-        # Build hud_css
-        if hud_styling_enabled:
-            xp_bar_enabled = bool(self.settings.get("gui.hud_xp_bar"))
-            xp_bar_location = self.settings.compute_special_variable(
-                "xp_bar_location"
-            ) or (
-                "top"
-                if int(self.settings.get("gui.xp_bar_location", 2)) == 1
-                else "bottom"
-            )
-            xp_bar_spacer = int(self.settings.compute_special_variable("xp_bar_spacer"))
-            if xp_bar_enabled:
-                xp_bar_spacer += 10 if xp_values_enabled else 5
-            if xp_values_enabled and not xp_bar_enabled and xp_bar_location == "bottom":
-                # The standalone XP pill is centred 21px from the bottom and
-                # is ~26px tall; 30px keeps the HP bars clear of it, the same
-                # clearance the XP bar + values layout gets (20 + 10).
-                xp_bar_spacer = 30
-            hud_css = create_css_for_reviewer(
-                int(self.settings.get("gui.show_mainpkmn_in_reviewer")),
-                pokemon_hp_percent,
-                self.settings.get("gui.review_hp_bar_thickness") * 4,
-                xp_bar_spacer,
-                -1
-                if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 1
-                else self.settings.compute_special_variable("view_main_front"),
-                mainpkmn_hp_percent,
-                int(self.settings.compute_special_variable("hp_only_spacer")),
-                int(self.settings.compute_special_variable("wild_hp_spacer")),
-                self.settings.get("gui.hud_xp_bar"),
-                self.main_pokemon,
-                experience_for_next_lvl,
-                xp_bar_location,
-                enemy_hp_true_percent,
-                main_hp_true_percent,
-                xp_values_enabled,
-                xp_at_level_cap,
-            )
-            enemy_details_bottom = (
-                20 + xp_bar_spacer
-                if int(self.settings.get("gui.show_mainpkmn_in_reviewer")) == 2
-                else 15
-                + xp_bar_spacer
-                + self.settings.get("gui.review_hp_bar_thickness") * 4
-            )
-            hud_css += f"""
-            #ankimon-hud #enemy-details {{
-                position: fixed;
-                right: 10px;
-                bottom: {enemy_details_bottom}px;
-                z-index: 9999;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 8px;
-                width: max-content;
-            }}
-            #ankimon-hud #enemy-status-row.has-captured-icon {{
-                margin-left: 30px;
-            }}
-            #ankimon-hud #enemy-status-row #pokestatus-container {{
-                position: static !important;
-                right: auto !important;
-                bottom: auto !important;
-                margin: 0 !important;
-            }}
-            #ankimon-hud #enemy-status-row #pokestatus {{
-                margin: 0 !important;
-            }}
-            #ankimon-hud #enemy-name-row {{
-                display: flex;
-                align-items: center;
-                gap: 8px;
-            }}
-            #ankimon-hud #owned-indicator-badge {{
-                display: block;
-                flex: 0 0 22px;
-                width: 22px;
-                height: 22px;
-                background-color: var(--ankimon-outline);
-                border-radius: 50%;
-                padding: 2px;
-                box-sizing: border-box;
-            }}
-            #ankimon-hud #enemy-details #name-display {{
-                position: static !important;
-                right: auto !important;
-                bottom: auto !important;
-                flex: 0 0 auto;
-                text-align: left;
-            }}
-            """
-            # Theme selectors are anchored on #ankimon-hud itself (see the
-            # ``night_mode`` class added in hud_html above), never on an
-            # ancestor such as ``.night_mode``/``html.dark``. The HUD lives in
-            # a closed shadow root whose host is appended to <html>, so a class
-            # Anki sets on <body> is neither reachable across the shadow
-            # boundary nor an ancestor of the host — those rules never matched.
-            #
-            # XP values share the HP value pill styling; only their position
-            # differs so they can sit centered over the XP track.
-            hud_css += """
-            #ankimon-hud #name-display, #ankimon-hud #myname-display, #ankimon-hud #hp-display, #ankimon-hud #myhp-display, #ankimon-hud #xp-values {
-                font-family: Arial, sans-serif;
-                background: white !important;
-                color: var(--text-fg, #6D6D6E);
-                border-radius: 5px !important;
-                padding: 4px 8px !important;
-            }
-
-            /* Dark mode keys off Anki's own theme, not the OS. There is no
-               @media (prefers-color-scheme: dark) rule here on purpose:
-               theme_manager.night_mode already resolves Anki's "Automatic"
-               setting against the OS, so a media query adds nothing when the
-               two agree and actively contradicts Anki when they differ — a
-               user on a dark OS who deliberately runs Anki in light mode got
-               dark HUD pills. */
-            #ankimon-hud.night_mode #name-display, #ankimon-hud.night_mode #myname-display,
-            #ankimon-hud.night_mode #hp-display, #ankimon-hud.night_mode #myhp-display,
-            #ankimon-hud.night_mode #xp-values {
-                font-family: Arial, sans-serif;
-                background: #1f1f1f !important;
-                color: white !important;
-                border-radius: 5px !important;
-                padding: 4px 8px !important;
-            }
-            """
-        else:
-            hud_css = ""
+        hud_css = create_css_for_reviewer(styled, dark)
 
         # Use reviewer.web.eval to call the portal
         # Store HUD data and auto-render if not hidden on startup

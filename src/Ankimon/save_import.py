@@ -379,7 +379,7 @@ def _copy_within(source: Path, dest: Path, deadline: float = None) -> None:
 
 
 def _prepare_incoming(
-    path: Path, token: str, *, sanitize_credentials: bool = True
+    path: Path, token: str, *, sanitize_credentials: bool = True, rebase: bool = True
 ) -> None:
     """Prepare a staged save for installation.
 
@@ -422,7 +422,9 @@ def _prepare_incoming(
                 "INSERT OR REPLACE INTO metadata VALUES (?, ?)",
                 [
                     ("import_token", token),
-                    ("import_rebase_pending", "1"),
+                    # Paired devices carry the same collection's review ledger.
+                    # Rebasing there would silently skip reviews from shutdown sync.
+                    ("import_rebase_pending", "1" if rebase else "0"),
                     # Do not merge destination legacy JSON into a whole-save import.
                     # Ordinary schema upgrades still run in AnkimonDB construction.
                     ("migrated", "true"),
@@ -459,13 +461,21 @@ def pending_import_info(target: Path) -> dict | None:
         raise ValueError("The pending import record is damaged")
     token = record.get("token", "")
     if (
-        record.get("version") != 1
+        type(record.get("version")) is not int
+        or record["version"] != (2 if "sync_guard" in record else 1)
         or record.get("target") != str(target)
         or not isinstance(token, str)
         or re.fullmatch(r"[0-9a-f]{32}", token) is None
         or not isinstance(record.get("process"), str)
         or not isinstance(record.get("digest"), str)
         or not isinstance(record.get("retain_unverified", False), bool)
+        or (
+            "sync_guard" in record
+            and (
+                not isinstance(record["sync_guard"], str)
+                or not re.fullmatch("[a-f0-9]{64}", record["sync_guard"])
+            )
+        )
         or ("warning" in record and not isinstance(record["warning"], str))
     ):
         raise ValueError("The pending import record does not match this save")
@@ -511,6 +521,7 @@ def stage_import(
     publish_guard=None,
     operation=None,
     wait_for_staging: bool = True,
+    prepare_sync=None,
 ) -> dict:
     """Stage one reserved request; native GUI callers refuse a busy disk lock."""
     owned = operation is None
@@ -531,6 +542,7 @@ def stage_import(
                 retain_unverified=retain_unverified,
                 before_publish=before_publish,
                 publish_guard=publish_guard,
+                prepare_sync=prepare_sync,
             )
         finally:
             lock.release()
@@ -547,6 +559,7 @@ def _stage_import(
     retain_unverified: bool = False,
     before_publish=None,
     publish_guard=None,
+    prepare_sync=None,
 ) -> dict:
     """Durably retain the chosen save without touching the runtime database.
 
@@ -569,6 +582,10 @@ def _stage_import(
     that single rename, but never around a retry delay or snapshot copy.
     The process-wide staging lock serializes this check-and-publish path
     with other imports, rescues, and cancellations.
+
+    For a paired transfer, ``prepare_sync(token)`` records the accepted revision
+    and returns the local guard before the request can become installable.
+    Version 2 prevents earlier installers from ignoring this guard on downgrade.
 
     Raises ``ImportStagedError`` when publication succeeded but a later step
     did not: the import is armed for the next start and can only be stopped by
@@ -603,9 +620,14 @@ def _stage_import(
         fd = os.open(incoming, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
         _snapshot(Path(snapshot), incoming)
-        _prepare_incoming(incoming, token, sanitize_credentials=sanitize_credentials)
+        _prepare_incoming(
+            incoming,
+            token,
+            sanitize_credentials=sanitize_credentials,
+            rebase=prepare_sync is None,
+        )
         record = {
-            "version": 1,
+            "version": 2 if prepare_sync is not None else 1,
             "target": str(target),
             "token": token,
             "process": _process_identity(),
@@ -613,6 +635,8 @@ def _stage_import(
         }
         if retain_unverified:
             record["retain_unverified"] = True
+        if prepare_sync is not None:
+            record["sync_guard"] = prepare_sync(token)
         with temp_manifest.open("x", encoding="utf-8") as handle:
             json.dump(record, handle)
             handle.flush()
@@ -1228,7 +1252,7 @@ def _damaged_save_refusal(target: Path, error: BaseException) -> str:
     return (
         f"{target.name} failed SQLite's integrity check{detail}, so Ankimon could not "
         "keep a verified copy of it before replacing it, and restarting will not change "
-        "that. Nothing was replaced. To install anyway, use Ankimon → Game → Cancel "
+        "that. Nothing was replaced. To install anyway, use Ankimon → Saves & Backups → Cancel "
         "Pending Save Import, then choose the import or backup again: Ankimon checks the "
         "save when you do, and asks whether to keep it as it is, unverified, instead."
     )
@@ -1411,7 +1435,7 @@ def refuse_to_open_over_journals(target: Path, cause: BaseException = None) -> N
             f"be read ({unreadable}), so the journals were not moved anywhere.\n\n"
             "To continue, move the journal files listed above somewhere safe, and restart "
             "Anki if this stopped Ankimon from loading.\n"
-            "Ankimon → Game → Cancel Pending Save Import then clears the damaged record."
+            "Ankimon → Saves & Backups → Cancel Pending Save Import then clears the damaged record."
         )
     raise ImportUnsafeToOpenError(f"{exposed}\n\n{detail}") from cause
 
@@ -1603,7 +1627,7 @@ def commit_pending_import(target: Path, logger=None, deadline: float = None) -> 
     if not missing and not target.is_file():
         raise OSError(
             f"{target.name} is not a file, so the save import prepared for it "
-            "cannot be installed. Use Ankimon \u2192 Game \u2192 Cancel Pending Save "
+            "cannot be installed. Use Ankimon → Saves & Backups → Cancel Pending Save "
             "Import to discard it."
         )
 
@@ -1625,6 +1649,16 @@ def commit_pending_import(target: Path, logger=None, deadline: float = None) -> 
     _verify_save(incoming, deadline)
     if _digest(incoming, deadline) != info["digest"]:
         raise ValueError("The pending save changed after it was confirmed")
+    if "sync_guard" in info:
+        if missing:
+            raise ValueError(
+                "Local save disappeared after AnkiSync confirmation. Cancel and compare again."
+            )
+        from .save_sync import install_confirmed
+
+        recovery = install_confirmed(target, info, logger, deadline)
+        _finish_installed_import(target, recovery, logger)
+        return True
     if missing:
         # A copy kept by an earlier attempt still describes a previous save.
         recovery = _recovery_copy(info)

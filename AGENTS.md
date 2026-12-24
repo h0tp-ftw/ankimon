@@ -10,7 +10,8 @@ The addon runs inside Anki's Python/Qt environment. `aqt` is Anki's module, `mw`
 
 ```
 src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
-  __init__.py             # Entry point (~175 lines) — imports, wiring, hook registration
+  __init__.py             # Entry point — imports, wiring, hook registration
+  ankiweb_updates.py      # Leaves Ankimon out of Anki's own add-on updates (a setting, off by default)
   battle_loop.py          # Core battle loop (on_review_card), BattleState dataclass
   card_hooks.py           # Card timer + answer quality tracking hooks
   changelog.py            # GitHub changelog fetch + update notification
@@ -31,7 +32,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
   gui_classes/            # More UI classes (pokemon details, team view, etc.)
   classes/                # Additional domain classes
-  web/                    # Shared web assets (HTML/CSS/JS for QWebEngine views)
+  web/                    # Shared web assets; pixel-ui.css is the UI design system
   webshell/               # Reusable web-shell host (WebShellHost) + live-update bridge
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
   ankimon_profile_web/    # Profile web-shell screen
@@ -99,21 +100,50 @@ core modules' top-level imports (guard or lazy-import) so they stay headless-imp
 
 ### Web shell & feature surfaces
 
-Several screens now render as QWebEngine web views hosted by a shared shell:
+#### UI design system — required for every interface
 
-- **Web shell** — `webshell/host.py` `WebShellHost` (a `QDialog`) is a reusable frame:
-  a nav dropdown over a `QStackedWidget`. It was extracted from exp's monolithic
-  `AnkimonItemsWeb`, which hard-wired every screen into one class. Screens (Items/Shop/
-  Bag, Settings, Profile, Team, Ankidex, Mobile) call `host.mount(screen_id, view,
-  bridges=...)` to appear; each web view gets its own `QWebChannel` exposing the shared
-  `LiveUpdateBridge` (registered as `live`) plus any screen-specific bridge objects.
-  Push a stat change to every mounted screen with `host.notify_stats_changed(payload)`.
-  `menu_buttons._open_shell_at("ankidex"|"mobile"|"profile"|"settings"|"team")` opens the
-  shell at a screen. Nothing in the boot path imports QtWebEngine — only the leaf that
-  opens the shell does.
+**Ankimon's own windows use the pixel UI.** That covers new and restyled web screens,
+pop-ups, mock-ups, prototypes and demo pages, even throwaway ones. Whatever is **over a
+card** (HUD, battle messages, buttons, item and move pickers) looks like Anki instead.
+Read [`docs/design-system.md`](docs/design-system.md) before you write any markup or
+styles, and open `docs/design-system/index.html` to see every part.
+
+- Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
+  its `px-*` parts and color variables. A page's own stylesheet does layout only.
+- Use the guide's numbers for [space](docs/design-system.md#space) and
+  [type](docs/design-system.md#type). Uneven padding is the most common fault, so look at
+  the result at every window size before you show it.
+- Corners are stepped, never rounded (`border-radius: 0`), and the line follows the steps
+  without a gap: `background: var(--box)`, not a `box-shadow`.
+- A row gets the gold cursor, a tile a blue fill. Gold means only "you are here". Blue
+  text can be changed or pressed, so prices, stats and counts are white.
+- Say each thing once, in one sentence. Leave out boxes, dividing lines and dots between
+  facts.
+- The name of a shiny Pokémon is in `px-shiny` gold everywhere, without a star.
+- Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
+- Show a new look as working options on a local page before you build it. The pull request
+  has pictures of before and after.
+- Need a part that doesn't exist? Add it to `pixel-ui.css`, the guide and the example page
+  together. `tests/test_design_system.py` fails if they drift apart.
+- Don't restyle an older screen as a side effect of other work.
+
+See [Ankimon UI design](docs/design.md) for each screen, the Poké Ball window icon, the
+reviewer controls and screenshots from Anki.
+
+Several screens render as QWebEngine web views inside one shared window:
+
+- **Web shell** — `ankimon_items_web/shop_obj.py` `AnkimonItemsWeb` (a `QDialog`) holds
+  every web screen (Items/Shop/Bag, Ankidex, Settings, Profile, Team, Mobile, History,
+  Backup, Update) in a `QStackedWidget` behind one nav dropdown; the screen ids are its
+  `SCREEN_*` constants. The menu opens it at a screen through `_open_shell_at(screen)`,
+  a callback inside `menu_buttons.create_menu_actions`. Screens that react to gameplay are listed in its `_live_refreshers` (see
+  `ankimon_items_web/LIVE_UPDATES.md`). `singletons.get_items_window()` imports it lazily,
+  so QtWebEngine loads only when the shell first opens. `webshell/host.py` `WebShellHost`
+  is an unused generic frame, exercised only by `tests/test_scaffolding_smoke.py`; don't
+  build on it without consolidating the two first.
 - **Ankidex** (`ankidex/`) — the web Pokedex (successor to the older "Pokedex V2"). Keep
-  terminology consistent with the UI: **Capture Requirements** (not "Prerequisites"),
-  **Registry Progress** (not "Completion Status"), **Unseen Species** (not "Locked").
+  terminology consistent with the UI: **Capture Requirements** (not "Prerequisites") and
+  **Total Progress** (not "Registry Progress" or "Completion Status").
 - **Mobile sync** (`ankimon_mobile_web/` + `pyobj/ankimon_sync.py`) — syncs Pokemon data
   across devices via Anki's media sync and replays mobile-recorded battles on desktop.
 - **Encounter overhaul** (`functions/encounter_functions.py`) — the EP / Mastery-Index
@@ -146,9 +176,17 @@ python -m pytest tests/
 
 # Run just the integrity test (imports every module)
 python -m pytest tests/test_addon_integrity.py 
+
+# Faster: split the files between processes (needs `pip install pytest-xdist`)
+python -m pytest tests/ -n auto --dist loadfile
 ```
 
-All tests should pass. The integrity test dynamically imports every module to catch ImportError/AttributeError at load time.
+Files can run in any order, in any split, or alone, and so can the tests inside them.
+`tests/conftest.py` gives each file its own `sys.modules`, environment and save folder, and
+undoes what each test changed. Set up what a test needs in the test or a fixture, never by
+relying on an earlier one. See [`tests/README.md`](tests/README.md#keeping-tests-independent).
+
+All tests should pass. The integrity test imports every module in `src/Ankimon` to catch ImportError/AttributeError at load time.
 
 ## Running Anki for Manual Testing
 
@@ -234,8 +272,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 **Harness rules (important):**
 - It MUST stay outside `src/`. **Never move harness/test tooling into `src/Ankimon`** —
   that directory is the shipped add-on.
-- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse. (`src/`
-  only *mentions* the harness in explanatory comments.)
+- Dependency is one-way: `harness/` imports `src/Ankimon`, never the reverse.
 - `.tier2/` is gitignored (large, machine-specific); recreate with `setup_tier2.sh` /
   `fetch_sprites.py`.
 - Tier 2 prerequisites: PyQt6 + native Qt libs (the setup script handles both without
@@ -250,7 +287,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Never modify user data files (anything gitignored).
 - The `__init__.py` is a thin orchestrator — add new logic to the appropriate extracted module, not to init.
 - `singletons.py` / `core.py` instantiate objects — don't add game logic there.
-- Imports from `poke_engine/` should only happen via `functions/ankimon_hooks_to_poke_engine.py` (the bridge file). The engine itself has zero ankimon imports.
+- Imports from `poke_engine/` should stay within `src/Ankimon/poke_engine_hooks/`, which owns the Ankimon integration. The engine itself has zero ankimon imports.
 - Keep core modules aqt-free: read db/logger/settings/state from `services`, route dialogs/popups through `services.ui`, and guard or lazy-import any `aqt`/`PyQt6` so the modules stay headless-importable.
 - You can validate most logic changes WITHOUT launching Anki via the headless harness (see "Headless agent harness") — much faster than the Anki smoke test.
 
@@ -265,24 +302,22 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - `aqt` and `anki` modules are only available inside Anki runtime. Tests must mock them.
 - Qt widgets can only be created/accessed on the main thread.
 - `settings_obj.get()` is called live everywhere — values are not cached at startup.
-- `poke_engine/` contains the battle simulation engine. Only `functions/ankimon_hooks_to_poke_engine.py` bridges it to ankimon — the engine itself has zero ankimon imports.
 - Sprites are gitignored and downloaded on first run. Source of truth: `h0tp-ftw/ankimon-sprites` repo.
-- The `user_files/` directory is for runtime data. Never commit files there.
-- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`), never `json.load(open(...))` mid-review.
+- No synchronous disk I/O in the review path. Static data (pokedex/learnsets/sprites) is parsed once at startup — use the cached lookups (`search_pokedex_by_id`, `_get_learnset_moves`).
 - Background `QueryOp` workers must never touch Qt widgets — return plain data and do all UI work in the main-thread success callback.
 - Mega/Gmax/alternate-form IDs ≥ 10000 must be resolved to a base species via `check_id_ok()` for gen-toggle and dex checks.
-- Encounter prerequisite chains must form a strict DAG — a cycle recurses infinitely and hangs Anki.
+- Ids from 20001 are Ankimon's own forms (Burmy's cloaks), which the games give no id. Their sprites ship in `addon_sprites/pokemon`, not in the downloaded pack.
+- Forms that share a species' wild encounters (cloaks, sizes) go in `encounter_data.FORM_WEIGHTS`, not in a tier list, so the species doesn't become more common.
+- The games don't name such forms (or Rotom's), so show the species' name: `_ONE_NAME_SPECIES` in `pokedex_functions.py` and `ankidex.js`. Never show a raw `name` like "rotomwash"; use `display_name` or `get_pretty_name_for_id`. Where a player looks at one or chooses one, add its form with `add_form_to_name`.
+- Module-level state (a dict/set/list, a `global`, an `lru_cache`) outlives a profile: Anki switches and reopens profiles without reloading the add-on. Per-profile state must be cleared from `profile_hooks._on_profile_close` or `_on_profile_did_open`.
+- Saved data is untrusted: a loader returns `None` for anything the game cannot use, rather than letting it fail later in battle.
 - Lowercase name keys (and strip hyphens where applicable) before DB saves / cache lookups — capitalized-name JSON lookups fail silently.
-- Web views: avoid `backdrop-filter: blur()` — it causes Windows DWM compositor flicker under QWebEngine.
 
-### Test Integrity Ignore List
+### Checked rules
 
-The integrity test skips these modules (they require full Anki runtime):
-- `Ankimon.singletons` (StopIteration from mock Qt widgets)
-- `Ankimon.pyobj.tip_of_the_day` (uses `from aqt.qt import *` at class level)
-- `Ankimon.poke_engine.tests.*` / `Ankimon.poke_engine.setup` (upstream test files)
-
-If you add a new module that crashes during import without Anki, add it to `ignore_modules` in `test_addon_integrity.py` AND explain why.
+Many rules are checked by `tests/test_static_rules.py`, `tests/test_addon_integrity.py`
+and the harness probes, and are not repeated here. Run `python3 harness/check.py` and
+`pytest tests/`; a failing check explains its rule.
 
 ## External Repos
 

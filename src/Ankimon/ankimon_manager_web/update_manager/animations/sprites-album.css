@@ -1,0 +1,53 @@
+/* Sprites: the photo album in the two panels. See section_animation.js. */
+.album {
+	--pixel: 3px;
+	--paper: var(--text-bright);
+	position: absolute;
+	top: 2px;
+	right: 18px;
+	left: 160px;  /* Clear of the date */
+	display: flex;
+	flex-wrap: wrap;  /* A slot without room goes to the next line, which is cut off. */
+	place-content: flex-start flex-end;
+	gap: 0 var(--pixel);
+	height: calc(26px + 18 * var(--pixel));
+	padding-top: 26px;
+	overflow: hidden;
+	pointer-events: none;
+}
+:root[data-theme="light"] .album { --paper: var(--bg-card); }
+.album svg { display: block; width: 100%; height: 100%; }
+
+.album-slot { --sky: var(--type-water); position: relative; flex: none; width: calc(16 * var(--pixel)); height: calc(18 * var(--pixel)); }
+.album-slot:nth-child(2) { --sky: var(--type-psychic); }
+.album-slot:nth-child(3) { --sky: var(--type-grass); }
+.album-slot:nth-child(4) { --sky: var(--type-flying); }
+
+.album-print { position: absolute; inset: var(--pixel); }
+.album-print b { position: absolute; inset: 0; box-shadow: 0 0 0 1px var(--line); transition: scale 0.12s steps(2, jump-start) 0.12s; }
+/* Turning over: one side gets narrow, then the other side gets wide. */
+.album-slot:not(.turned) b + b, .turned .album-print:not(.over) b:first-child { scale: 0 1; transition: scale 0.12s steps(2); }
+[data-under="empty"] .album-print, .album-print.over { visibility: hidden; }
+.album-print.on { visibility: visible; }
+
+.album .paper, .album .paw, .album .bag { fill: var(--paper); }
+.album .sky { fill: var(--sky); }
+.album .ink { fill: var(--line-hover); }
+.album-slot:not(.item) .bag, .item .paw { display: none; }
+/* A print that is about to be replaced or removed has faded. */
+:is([data-under="old"] .album-print:not(.over), .removed .over) { --sky: var(--line); --paper: var(--text-off); }
+.album-print.stuck { --sky: var(--danger); }
+
+/* The pictures come to you, so the arrow turns to your side. */
+.pair:has(.receiving) .pair-arrow.moving { --nudge: -9px 0; rotate: 180deg; }
+
+@media (max-width: 950px) {
+	.album { --pixel: 2px; right: 14px; height: calc(39px + 18 * var(--pixel)); padding-top: 39px; }
+	.pair:has(.receiving) .pair-arrow.moving { --nudge: -6px 0; }
+}
+@media (max-width: 535px) {
+	.album { height: calc(31px + 18 * var(--pixel)); padding-top: 31px; }
+	.side:not(.offer) .album { top: auto; bottom: 2px; flex-wrap: wrap-reverse; height: calc(6px + 18 * var(--pixel)); padding: 0 0 6px; }
+	.pair:has(.receiving) .pair-arrow.moving { --nudge: 0 -3px; }
+}
+@media (prefers-reduced-motion: reduce) { .album-print b { transition: none !important; } }

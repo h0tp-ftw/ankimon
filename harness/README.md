@@ -125,8 +125,13 @@ bash harness/setup_webengine.sh
 source .tier2/env.sh
 export LD_LIBRARY_PATH="$PWD/.tier2/we-libs/extract/usr/lib/$(uname -m)-linux-gnu:$LD_LIBRARY_PATH"
 python -m harness.checks.probe_real_webengine  # real Chromium Settings page + DOM save
+python -m harness.checks.probe_real_items_screen  # buy, reroll, give, take back, cancel and window sizes
 python -m harness.checks.probe_real_item_picker_names  # nicknames + localized/English species search
 python -m harness.checks.probe_real_hud_css    # reviewer styles in the real closed shadow root
+python -m harness.checks.probe_real_web_theme  # light, dark and Match Anki on every web screen
+python -m harness.checks.probe_real_profile    # rename, sprite chooser, export, live updates and arrow keys
+python -m harness.checks.probe_real_team_page  # Team: commands, picker, XP Share, rotation, save + reopen
+python -m harness.checks.probe_real_menu_selector  # title menu with real keys on every web screen
 python -m harness.checks.probe_real_mobile_replay  # mobile replay Defeat clicks: commit once, stale refusal
 ```
 
@@ -152,6 +157,33 @@ python -m harness.scenarios.screenshots    # PNGs of the real battle window + PC
 `widget.grab()` — offscreen Qt still paints to a buffer, so you get the genuine UI
 (real sprites + layout) with no display.
 
+### Reviewer battle actions
+
+With the Tier 2 environment active, run these from the repository root.
+Compare the results with the [player guide](../docs/reviewer-battle-actions.md)
+and the [reviewer screenshots](../docs/design.md#visual-references).
+
+```bash
+python -m harness.scenarios.feature_check           # shortcuts, overrides, search and item use
+python -m harness.scenarios.reviewer_item_priority  # ranking and battle state
+
+# Also run these with the WebEngine setup above.
+python -m harness.checks.probe_real_hud_css         # grading buttons, wrapped keys and layout
+python -m harness.checks.probe_real_webengine       # settings controls and saved values
+```
+
+The [ranking scenario](scenarios/reviewer_item_priority.py) runs in Tier 2 CI.
+It checks whether a target item or an equivalent appears in the first ten
+rows for the expected reason. It varies HP and inventory across 30 battle
+examples, using 40 stacks, 90 stacks and the full catalogue. Cases without
+a target in the bag are skipped. Each supported language must give the
+target the same position.
+
+The scenario also checks healing thresholds and combinations of healing
+items, Shadow Tag and its exceptions, reward limits and whether previewing
+gear leaves the live battle unchanged. It uses a disposable profile and a
+fixed seed for the HP deficits. The results measure these cases only.
+
 ### Real sprites (pixel-accurate)
 
 By default a fresh profile has no sprites, so `real_env` seeds one placeholder
@@ -174,10 +206,12 @@ fall back, opens the real HTML Settings shell, edits Trainer Name through the
 DOM, clicks Save, and verifies the SQLite-backed Settings service changed.
 
 `probe_real_hud_css` captures the real reviewer's generated JavaScript and runs
-it through the shipped HUD portal in Chromium. It checks computed XP/HP text
-styles, bar positioning, and a trailing-rule sentinel for all three layouts,
-both Anki themes, and both XP-bar positions. It prints the Chromium version;
-an optional PNG path saves a screenshot. CI runs it in the WebEngine job.
+it through the shipped HUD portal in Chromium. At several window sizes, in all
+three layouts, both Anki themes and both XP-bar positions, it checks that no part
+of the HUD covers another or leaves the window, that each switch removes only its
+own part, that the battle log clears HP, and that a trailing rule still applies. It
+prints the Chromium version; an optional PNG path saves a screenshot. CI runs it in
+the WebEngine job.
 
 For issue #864, the `font-color` typo and missing semicolon were already fixed
 on main by #795. Chromium 140 ignores the unknown declaration rather than
@@ -187,10 +221,10 @@ An unclosed block can instead swallow later rules, which the sentinel detects.
 
 The fuller report describes missing HP/XP bars and plain black text aligned
 left. Disabling **Styling** reproduces that presentation: the reviewer emits
-no CSS, the empty bar elements have zero height, and text uses normal flow.
+no layout or bars, and text uses normal flow.
 The probe verifies this state and recovery after enabling Styling again.
-If Styling is disabled, restore the normal display via **Ankimon Settings → HUD and Reviewer →
-HUD Element Toggles**, enable **Styling**, **HP Bars**, and **XP Progress Bar**,
+If Styling is disabled, restore the normal display via **Ankimon Settings → HUD & reviewer →
+Elements**, enable **Styling**, **HP Bars**, and **XP Progress Bar**,
 then save and reopen the reviewer. If those toggles are already enabled, this
 reproduction does not establish the reporter's cause; collect the exact Anki
 and Ankimon versions, a screenshot, and any reviewer console errors.
@@ -358,6 +392,7 @@ for _ in range(50):
 | `dialog` | a move/attack/evolution choice point | dialog, options, chosen |
 | `error` | an exception in the game loop (= Anki's error dialog) | message, exception, traceback |
 | `buy` | shop purchase | item, ok, price/reason |
+| `badge` | the hidden Settings badge is earned | badge |
 
 So: drive an action, scan the returned events for `error` (a real crash), and
 assert invariants from `get_state()` (HP in `[0, max]`, caught-count grows, …).

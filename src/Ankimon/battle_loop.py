@@ -6,6 +6,7 @@ from typing import Any, NamedTuple, Optional
 from .services import services
 from .events import events
 from .ui_port import FLEE_CHOICE
+from .functions.encounter_persistence import changes_encounter
 from .functions.encounter_functions import (
     handle_enemy_faint,
     handle_main_pokemon_faint,
@@ -19,9 +20,11 @@ from .functions.badges_functions import (
 from .functions.battle_functions import (
     update_pokemon_battle_status,
     validate_pokemon_status,
-    process_battle_data,
+    BattleLine,
+    BattleLog,
+    battle_lines,
 )
-from .functions.drawing_utils import tooltipWithColour
+from .functions.drawing_utils import show_message
 from .utils import (
     safe_get_random_move,
     play_effect_sound,
@@ -29,14 +32,18 @@ from .utils import (
     is_alive,
     random_item,
 )
-from .functions.ankimon_hooks_to_poke_engine import (
+from .poke_engine_hooks import (
     COMPANION_SWITCH,
+    clear_active_pokemon_status,
+    round_interrupts_status_rest,
     locked_in_moves,
     pending_two_turn_moves,
+    sample_me_first_copy_source,
     simulate_battle_with_poke_engine,
+    switch_out_ability,
     sync_active_pokemon_hp,
 )
-from .functions.battle_abilities import traps_player
+from .poke_engine_hooks.patches.abilities import traps_player
 from .functions.hp_recovery import (
     REGEN_TICK_SECONDS,
     current_timestamp,
@@ -46,8 +53,10 @@ from .functions.hp_recovery import (
 from .functions.smart_battle import smart_battle_enabled
 from .functions.smart_move_selection import choose_best_move
 from .functions.condition_evolutions import (
+    add_hp_lost,
     flush_unsaved_move_uses,
     move_use_evolution_due,
+    record_hp_lost,
     record_move_use,
     tracked_move,
 )
@@ -104,6 +113,11 @@ def mark_swap_turn_lost():
             _state.swap_turn_pending = True
 
 
+def outgoing_ability_for_swap(main_pokemon):
+    """Read the active ability before a committed switch resets the battle."""
+    return switch_out_ability(_state.new_state, main_pokemon, _state.mutator_full_reset)
+
+
 def outgoing_hp_for_swap(main_pokemon):
     """HP to save for the active Pokemon as it is swapped out.
 
@@ -134,6 +148,27 @@ def publish_active_hp(main_pokemon):
         return False
 
 
+def publish_active_status(main_pokemon):
+    """Cure the engine's status for this individual if it no longer has one.
+
+    For a status cured outside a battle round (rest credited while reloading
+    the active Pokemon): the next round would otherwise continue the snapshot
+    that still has it.
+    """
+    from .pyobj.pokemon_obj import is_lasting_status
+
+    try:
+        if is_lasting_status(getattr(main_pokemon, "battle_status", None)):
+            return False
+        return clear_active_pokemon_status(_state.new_state, main_pokemon)
+    except Exception as error:
+        if logger is not None:
+            logger.log(
+                "warning", f"Could not publish the active Pokemon's status: {error}"
+            )
+        return False
+
+
 # (individual_id, timestamp) of the last regeneration credited to the active
 # Pokemon, so the per-card loop touches the database once a tick, not per card.
 _last_rest_credit = None
@@ -144,21 +179,22 @@ def _credit_rest_to_active(main_pokemon, state):
 
     Runs before a battle round so the engine fights with the regenerated HP.
     A fainted Pokemon does not rest. With regeneration off
-    (battle.hp_regeneration) the rest is settled without a gain.
+    (battle.hp_regeneration) the rest is settled without a gain. Returns True
+    when regeneration has just brought the Pokemon back to full HP.
     """
     global _last_rest_credit
     individual_id = getattr(main_pokemon, "individual_id", None)
     db = services.db
     if not individual_id or db is None:
-        return
+        return False
     now = current_timestamp()
     if _last_rest_credit is not None:
         last_id, last_at = _last_rest_credit
         if last_id == str(individual_id) and 0 <= now - last_at < REGEN_TICK_SECONDS:
-            return
+            return False
     try:
         if int(main_pokemon.current_hp) <= 0:
-            return
+            return False
         _last_rest_credit = (str(individual_id), now)
         gained = db.regenerate_pokemon_hp(
             str(individual_id), now=now, heal=regenerates(settings_obj)
@@ -170,8 +206,37 @@ def _credit_rest_to_active(main_pokemon, state):
             main_pokemon.hp = main_pokemon.current_hp = healed
             sync_active_pokemon_hp(state, main_pokemon)
             events.emit("regen", pokemon=main_pokemon.name, gained=gained, hp=healed)
+            return healed >= int(main_pokemon.max_hp)
     except Exception as error:
         logger.log("warning", f"Could not regenerate the active Pokemon's HP: {error}")
+    return False
+
+
+def _rest_active_status(main_pokemon, state, reached_full=False):
+    """Credit rest toward curing the active Pokemon's lasting status.
+
+    Runs before every round (not throttled like HP: it touches no database),
+    so a clock left over from a status that has since ended is dropped before
+    a new status can land, and again after it, so a status that lands starts
+    resting at once. Returns the cured status, or None.
+    """
+    from .pyobj.pokemon_obj import rest_lasting_status
+
+    try:
+        status = getattr(main_pokemon, "battle_status", None)
+        if not rest_lasting_status(
+            main_pokemon,
+            current_timestamp(),
+            heal=regenerates(settings_obj),
+            reached_full=reached_full,
+        ):
+            return None
+        clear_active_pokemon_status(state, main_pokemon)
+        events.emit("status_cured", pokemon=main_pokemon.name, status=status)
+        return status
+    except Exception as error:
+        logger.log("warning", f"Could not rest the active Pokemon's status: {error}")
+        return None
 
 
 def _main_faint_pending_for(main_pokemon, individual_id):
@@ -285,6 +350,9 @@ class BattleState:
     # Set when the active Pokemon is swapped mid-battle: the incoming Pokemon
     # spends the next battle round switching in and does not attack.
     swap_turn_pending: bool = False
+    # HP the active Pokemon (by individual_id) has lost in this battle.
+    hp_lost: int = 0
+    hp_lost_by: Any = None
 
 
 _state = BattleState()
@@ -314,6 +382,7 @@ def _get_cards_per_round() -> int:
     return 2
 
 
+@changes_encounter
 def on_review_card(*args):
     # Startup-readiness gate: a review that arrives before the async boot has
     # finished cannot be battled. Instead of reading exp's raw
@@ -335,7 +404,7 @@ def on_review_card(*args):
         ankimon_tracker_obj.cards_battle_round += 1
         ankimon_tracker_obj.cry_counter += 1
         cry_counter = ankimon_tracker_obj.cry_counter
-        total_reviews = ankimon_tracker_obj.get_total_reviews()
+        today_str, total_reviews = ankimon_tracker_obj.refresh_study_day()
         reviewer_obj.seconds = 0
         reviewer_obj.myseconds = 0
         ankimon_tracker_obj.general_card_count_for_battle += 1
@@ -385,9 +454,6 @@ def on_review_card(*args):
         if getattr(main_pokemon, "held_item", None) in ("amulet-coin", "luck-incense"):
             cash_amount *= 2
         if cash_interval > 0 and total_reviews % cash_interval == 0:
-            from datetime import date
-
-            today_str = str(date.today())
             last_reward_date = settings_obj.get("trainer.last_cash_reward_date", "")
             cash_earned_today = settings_obj.get("trainer.cash_earned_today", 0)
 
@@ -449,7 +515,11 @@ def on_review_card(*args):
             is_review_based_damage_enabled = settings_obj.get(
                 "battle.review_based_damage", True
             )
-            _credit_rest_to_active(main_pokemon, s.new_state)
+            _rest_active_status(
+                main_pokemon,
+                s.new_state,
+                reached_full=_credit_rest_to_active(main_pokemon, s.new_state),
+            )
 
             user_forced, opponent_forced = pending_two_turn_moves(
                 s.new_state, main_pokemon, s.mutator_full_reset
@@ -514,6 +584,17 @@ def on_review_card(*args):
                 )
                 color = {"Status": "#F7DC6F", "Special": "#D2B4DE"}.get(category, color)
 
+            # A correct answer makes the wild Pokemon sit out (it uses Splash),
+            # which would leave Me First nothing to copy. Let it copy a damaging
+            # move from the wild Pokemon's moveset instead.
+            me_first_copy_source = None
+            if enemy_active and not (opponent_forced or multiplier < 1):
+                me_first_copy_source = sample_me_first_copy_source(
+                    enemy_pokemon, user_attack
+                )
+
+            # A new battle, or a switch: also one back to the same Pokemon.
+            fresh_start = s.mutator_full_reset != 0
             results = simulate_battle_with_poke_engine(
                 main_pokemon,
                 enemy_pokemon,
@@ -523,6 +604,7 @@ def on_review_card(*args):
                 s.new_state,
                 review_grade,
                 track_move=tracked_move(main_pokemon.id),
+                me_first_copy_source=me_first_copy_source,
             )
 
             battle_info = results[0]
@@ -558,9 +640,21 @@ def on_review_card(*args):
             # Wyrdeer). Offer it on the use that completes it, and again at the
             # start of each battle while it stays due (say, until the player
             # travels to the required region).
-            if record_move_use(main_pokemon, battle_info) or (
-                ankimon_tracker_obj.pokemon_encounter == 1
-                and move_use_evolution_due(main_pokemon)
+            #
+            # Galarian Yamask counts the HP it lost in this battle instead. A
+            # switch or a faint starts over.
+            if fresh_start or s.hp_lost_by != main_pokemon.individual_id:
+                s.hp_lost, s.hp_lost_by = 0, main_pokemon.individual_id
+            s.hp_lost = add_hp_lost(
+                s.hp_lost, s.new_state.user.active.hp, battle_info
+            )
+            if (
+                record_move_use(main_pokemon, battle_info)
+                or record_hp_lost(main_pokemon, s.hp_lost)
+                or (
+                    ankimon_tracker_obj.pokemon_encounter == 1
+                    and move_use_evolution_due(main_pokemon)
+                )
             ):
                 move_use_offer = _MoveUseOffer(
                     main_pokemon.individual_id,
@@ -579,8 +673,17 @@ def on_review_card(*args):
             )
             enemy_pokemon.battle_status = validate_pokemon_status(enemy_pokemon)
             main_pokemon.battle_status = validate_pokemon_status(main_pokemon)
+            if round_interrupts_status_rest(battle_info):
+                # Rest counts from the last hit or the end of the last status,
+                # even if the round healed it back to full or put it back to
+                # sleep.
+                from .pyobj.pokemon_obj import restart_status_rest
 
-            formatted_battle_log = process_battle_data(
+                restart_status_rest(getattr(main_pokemon, "individual_id", None))
+            # A status that landed this round starts resting toward a cure.
+            _rest_active_status(main_pokemon, s.new_state)
+
+            lines = battle_lines(
                 battle_info=battle_info,
                 multiplier=multiplier,
                 main_pokemon=main_pokemon,
@@ -605,12 +708,11 @@ def on_review_card(*args):
                 swapped_name = (
                     getattr(main_pokemon, "display_name", None) or main_pokemon.name
                 )
-                formatted_battle_log = (
-                    f"{swapped_name} is switching in and lost its turn!\n"
-                    + (formatted_battle_log or "")
-                )
+                text = f"{swapped_name} is switching in and lost its turn!"
+                lines.insert(0, BattleLine(text, "user", headline=True))
 
-            tooltipWithColour(formatted_battle_log, color)
+            formatted_battle_log = BattleLog("\n".join(lines), lines)
+            show_message(formatted_battle_log, color)
 
             # Observable turn outcome for the agent harness.
             events.emit(
@@ -626,12 +728,11 @@ def on_review_card(*args):
                 multiplier=multiplier,
             )
 
+            if true_dmg_from_enemy_move > 0:
+                _show_hp_change(-int(true_dmg_from_enemy_move), x=-150)
             if true_dmg_from_enemy_move > 0 and (multiplier < 1 or opponent_forced):
                 reviewer_obj.myseconds = settings_obj.compute_special_variable(
                     "animate_time"
-                )
-                tooltipWithColour(
-                    f" -{true_dmg_from_enemy_move} HP ", "#F06060", x=-200
                 )
                 play_effect_sound(settings_obj, "HurtNormal")
 
@@ -639,7 +740,7 @@ def on_review_card(*args):
                 reviewer_obj.seconds = settings_obj.compute_special_variable(
                     "animate_time"
                 )
-                tooltipWithColour(f" -{true_dmg_from_user_move} HP ", "#F06060", x=200)
+                _show_hp_change(-int(true_dmg_from_user_move), x=150)
                 if is_review_based_damage_enabled:
                     if multiplier == 1:
                         play_effect_sound(settings_obj, "HurtNormal")
@@ -653,18 +754,10 @@ def on_review_card(*args):
                 reviewer_obj.seconds = 0
 
             if int(heals_to_user) != 0:
-                heal_color = "#68FA94" if heals_to_user > 0 else "#F06060"
-                sign = "+" if heals_to_user > 0 else ""
-                tooltipWithColour(
-                    f" {sign}{int(heals_to_user)} HP ", heal_color, x=-250
-                )
+                _show_hp_change(int(heals_to_user), x=-300)
 
             if int(heals_to_opponent) != 0:
-                heal_color = "#68FA94" if heals_to_opponent > 0 else "#F06060"
-                sign = "+" if heals_to_opponent > 0 else ""
-                tooltipWithColour(
-                    f" {sign}{int(heals_to_opponent)} HP ", heal_color, x=250
-                )
+                _show_hp_change(int(heals_to_opponent), x=300)
 
             encounter_replaced = False
             if enemy_pokemon.hp < 1:
@@ -851,6 +944,14 @@ def on_review_card(*args):
         )
 
 
+def _show_hp_change(amount, x):
+    """Show "-5 HP" or "+5 HP". ``x`` puts it on the side of the Pokémon that it is about.
+
+    Onigiri's HUD knows these messages by exactly this text, in every language."""
+    if amount:  # Shedinja's Substitute costs a quarter of 1 HP.
+        show_message(f"{amount:+d} HP", "#68FA94" if amount > 0 else "#F06060", x=x)
+
+
 def _trapped_from_fleeing():
     """Whether a wild Shadow Tag holder keeps the player in battle. If so, say why
     and drop the queued flee, so the battle simply carries on."""
@@ -864,7 +965,7 @@ def _trapped_from_fleeing():
         or str(enemy_pokemon.name).capitalize()
     )
     events.emit("flee_trapped", pokemon=enemy_pokemon.name, id=enemy_pokemon.id)
-    tooltipWithColour(
+    show_message(
         services.translator.translate(
             "flee_trapped",
             pokemon_name=name,
@@ -891,7 +992,7 @@ def _flee_from_battle():
         reviewer_obj,
         update_hud=True,
     )
-    tooltipWithColour(
+    show_message(
         services.translator.translate("flee_success", pokemon_name=name), "#5DADE2"
     )
 

@@ -1,0 +1,188 @@
+/* The playful steps before some pre-release installs, drawn in whole pixels. The
+   pop-up's card has the step's name in data-step. */
+
+/* The parts of the Install button on a bench. One pixel of the drawing is 4px.
+   --push is how far the button is down: the cap sinks and the spring gets shorter. */
+[data-step="button"] #modal-confirm, [data-step="parts"] .modal-actions { display: none; }  /* The player builds them. */
+:is(.kit-cap, .poke-figure):focus-visible, .part-grip:focus { outline: none; }  /* The step draws its own. */
+.kit-hint { margin-top: 2px; font-weight: 600; color: var(--text-bright); }
+.kit-bench { --push: 0px; --aside: 153px; position: relative; height: 180px; margin: 0 -16px; border-bottom: 4px solid var(--line); }
+.kit-bench > * { position: absolute; bottom: 0; left: 50%; }
+.kit-part { touch-action: none; }
+.kit-part:not(.loose, .kit-cap.in) { cursor: default; }
+.kit-spring { width: 48px; margin-left: -24px; translate: calc(var(--dx, 0px) - var(--aside)) var(--dy, 0px); }
+.kit-spring svg { display: block; width: 100%; height: calc(52px - var(--push)); }
+.kit-spring.in { translate: 0 -60px; }
+.kit-cap { width: 96px; height: 44px; margin-left: -48px; translate: calc(var(--dx, 0px) + var(--aside)) var(--dy, 0px); rotate: 180deg; }
+.kit-cap.in { translate: 0 -108px; rotate: none; }
+.kit-cap > span { display: grid; place-items: center; height: 100%; padding: 0 0 4px; font-size: 1.06rem; font-weight: 600; box-shadow: inset 0 -8px var(--accent-shade, var(--selection-line)), inset 0 4px var(--accent-shine, var(--value)); }
+.kit-cap.in > span { translate: 0 var(--push); }
+.kit-cap:focus-visible > span { box-shadow: inset 0 0 0 4px var(--cursor); }
+/* The next part hops. The mouse can carry it. */
+.kit-part.loose { cursor: grab; }
+.kit-part.loose:active { z-index: 1; cursor: grabbing; }
+.kit-part.loose:not(:hover, :active, :focus-visible) { animation: kit-hop 1.2s step-end infinite; }
+@keyframes kit-hop { 50% { margin-bottom: 4px; } }
+.kit-bench:has(.kit-cap.in:active) { --push: 16px; }
+/* Where the missing parts go */
+.kit-ghost { width: 96px; height: 44px; margin: 0 0 108px -48px; }
+.kit-ghost, .kit-ghost::after { border: 2px dashed var(--line); }
+.kit-ghost::after { content: ""; position: absolute; top: 100%; left: 22px; width: 48px; height: 36px; border-block: 0; }
+.kit-bench:has(.loose:active) .kit-ghost { --line: var(--line-hover); }
+.kit-bench:has(.kit-spring.in) .kit-ghost::after, .kit-bench:has(.kit-cap.in) .kit-ghost { display: none; }
+.kit-base { width: 136px; height: 72px; margin-left: -68px; pointer-events: none; }
+.kit-base svg { display: block; }
+.kit-coil { fill: var(--text-main); }
+.kit-edge, .poke-figure .cloth { fill: var(--line-hover); }
+.kit-body, .kit-lamp, .poke-figure .fold, .spare-screw .shade { fill: var(--line); }
+.kit-well { fill: var(--bg-darker); }
+.kit-trace { fill: none; stroke: var(--line); }
+.kit-commit { position: absolute; bottom: 20px; left: 16px; font-size: 0.8rem; line-height: 1; color: var(--text-muted); }
+/* Pressed: the current runs from the button to the lamp. */
+.kit[data-done="3"] .kit-bench { --push: 28px; }
+.kit[data-done="3"] .kit-trace { stroke: var(--accent-blue); stroke-dasharray: 10; animation: kit-current 0.4s steps(5); }
+.kit[data-done="3"] .kit-lamp { fill: var(--accent-blue); animation: kit-lamp 0.4s step-end; }
+@keyframes kit-current { from { stroke-dashoffset: 10; } }
+@keyframes kit-lamp { from { fill: var(--line); } }
+
+/* The stranger at the door. One pixel of the drawing is 5px. */
+.poke-step { display: grid; grid-template: auto 1fr / 180px minmax(0, 1fr); gap: 0 20px; }
+.poke-step:has(.poke-3) > p { visibility: hidden; }
+.poke-figure { --push: 1; --ink: var(--bg-darker); --paper: var(--text-bright); grid-area: 1 / 1 / span 2; }
+:root[data-theme="light"] .poke-figure { --ink: var(--text-bright); --paper: var(--bg-card); }
+.poke-figure svg { display: block; width: 100%; }
+.poke-notes { display: grid; grid-template-rows: repeat(3, 1fr); align-items: center; color: var(--text-bright); }
+.poke-figure :is(.edge, .eye, .smile, .gasp) { fill: var(--ink); }
+.poke-figure .paper { fill: var(--paper); }
+.poke-figure .buttons { fill: var(--paper); stroke: var(--ink); }
+/* A flavor is a type color under two sheets of paper: soft inside, a little darker at the rim. */
+.skin { fill: var(--flavor); }
+.topping { fill: var(--topping); opacity: 0.75; }
+.cheeks { fill: var(--type-psychic); opacity: 0.5; }
+.poke-cursor { fill: var(--cursor); transform: scaleX(var(--push)); transform-origin: 18px 0; }
+.poke-figure:not(.poke-3) .heap, .gasp, .dumpling:not(.smiles) .smile, .poke-figure:not(:hover, :focus-visible) .poke-cursor,
+.update-modal-card:has(:focus-visible:not(.poke-figure)) .poke-cursor { visibility: hidden; }
+
+/* They blink, each at its own pace. The sleepy ones only peek. */
+.eye { animation: blink var(--beat) steps(1) infinite; transform-box: fill-box; transform-origin: 100% 100%; }
+.eye.right { transform-origin: 0 100%; }
+.dozes .eye { transform: scale(2, 0.5); animation-name: peek; }
+@keyframes blink { 94% { transform: scale(2, 0.5); } }
+@keyframes peek { 70% { transform: none; } 90% { transform: scale(2, 0.5); } }
+
+.lean-2 { --lean: 1px; --sway: 0px; }
+.lean-4 { --lean: 2px; --sway: 1px; }
+.poke-figure :is(.lean-2, .lean-4) { animation: sway 2.8s steps(1) infinite; }
+.poked :is(.lean-2, .lean-4) { animation: lean 0.7s steps(1), sway 2.8s 0.7s steps(1) infinite; }
+.poked .poke-cursor { animation: jab 0.7s steps(1); }
+.poked .gasp { animation: gasp 0.7s steps(1); }
+.poked .smile, .poke-3 .heap { animation: appear 0.7s steps(1); }
+@keyframes sway { 25%, 75% { translate: 0; } 50% { translate: var(--sway); } }
+@keyframes lean { 0%, 30% { translate: calc(var(--push) * var(--lean)); } 12% { translate: calc(var(--push) * var(--lean) * 2); } 45%, 80% { translate: 0; } 60% { translate: calc(var(--push) * var(--lean) * -1); } }
+@keyframes jab { 0% { translate: calc(var(--push) * 3px); } 25% { translate: 0; } }
+@keyframes gasp { 0% { visibility: visible; } 60% { visibility: hidden; } }
+@keyframes appear { 0% { visibility: hidden; } 60% { visibility: visible; } }
+
+/* A poke knocks a button to the floor and opens the coat there. The third one takes the coat. */
+.flap, .buttons path { transition: translate 0.4s steps(4); }
+.poke-1 .coat > :nth-child(1) .flap, .poke-2 .coat > :nth-child(2) .flap { translate: var(--open); }
+.flap.left { --open: -5px; }
+.flap.right { --open: 5px; }
+.poke-1 .buttons :nth-child(1) { translate: 12px 23px; }
+.poke-2 .buttons :nth-child(2) { translate: -19px 17px; }
+.poke-3 .buttons :nth-child(3) { translate: 5px 9px; }
+.poke-3 .lean-2 { --sway: -1px; }
+.poke-3 :is(.coat, .disguise) { visibility: hidden; animation: fall 0.5s steps(1); }
+@keyframes fall { 0%, 75% { visibility: visible; } 25% { translate: 0 5px; visibility: visible; } 50% { translate: 0 14px; visibility: visible; } 75% { translate: 0 26px; } }
+/* Without the coat they plop down one after another, from the bottom up. The hat lands last. */
+.poke-3 :is(.dumpling, .hat) > g { animation: plop 0.5s calc(0.35s + var(--up, var(--top)) * 0.13s) steps(1) backwards; transform-box: fill-box; transform-origin: 50% 100%; }
+.poke-3 .hat > g { animation-name: land; }
+@keyframes plop { 0% { transform: translateY(-2px); } 20% { transform: scale(1.12, 0.8); } 50% { transform: scale(0.94, 1.1); } 75% { transform: scale(1.05, 0.9); } }
+@keyframes land { 0% { transform: translateY(-2px); } 20%, 75% { transform: translateY(1px); } 50% { transform: translateY(-1px); } }
+/* They look at who pokes them, and then at the button they wait for. */
+.poke-figure:is(:hover, :focus-visible) .face { translate: calc(var(--push) * -1px); }
+.update-modal-card:has(#modal-confirm:enabled:is(:hover, :focus-visible)) .face { translate: 1px; }
+
+/* A pop-up in parts, with the loose ones on the floor below it. --mid and --low
+   are the heights of its lower rows. */
+.update-modal:has([data-step="parts"]) { place-items: safe center center; overflow: hidden auto; }
+.update-modal:has([data-step="parts"])::before { opacity: 0.95; }
+.update-modal-card[data-step="parts"] {
+	--mid: 76px; --low: 104px; --gap: 24px; --mess: 22px;
+	display: grid; gap: 0;
+	grid-template: auto minmax(var(--mid), auto) minmax(var(--low), auto) / repeat(2, minmax(0, 1fr));
+	z-index: 0; border: 0;
+	width: min(100%, 600px); max-height: none;
+	margin-bottom: calc(var(--mid) + var(--low) + 2 * var(--gap));
+}
+[data-step="parts"] #modal-message { display: contents; }
+[data-step="parts"] #modal-message > * { margin: 0; }
+[data-step="parts"] #modal-title { grid-area: 1 / 1 / 2 / 3; z-index: 1; margin: 18px 12px 0; line-height: 26px; }
+/* Without the link, the backup advice is a longer sentence. */
+.update-modal-card[data-step="parts"]:not(:has(.part-exit .px-link)) { --low: 150px; }
+
+/* Dashes along the edge of the window show in the places that are still empty. */
+[data-step="parts"]::before { content: ""; position: absolute; z-index: -1; inset: 4px; border: 2px dashed var(--line); }
+
+/* A part has the frame on its outer sides. --n, --e, --s and --w give the other
+   sides a tab (12px) or a socket (-12px), at --x along the top and bottom. */
+.part {
+	--n: 0px; --e: 0px; --s: 0px; --w: 0px; --x: 60px; --edge: var(--line);
+	position: relative; padding: 12px;
+	line-height: 23px; text-wrap: balance; color: var(--text-bright);
+	filter: drop-shadow(2px 0 var(--edge)) drop-shadow(-2px 0 var(--edge)) drop-shadow(0 2px var(--edge)) drop-shadow(0 -2px var(--edge));
+	transition: translate 0.3s steps(6), z-index 0s 0.3s;
+}
+.part::before {
+	--t: max(var(--n), 0px); --r: calc(100% - max(var(--e), 0px)); --b: calc(100% - max(var(--s), 0px)); --l: max(var(--w), 0px);
+	--x1: calc(var(--x) - 10px); --x2: calc(var(--x) - 6px); --x3: calc(var(--x) + 6px); --x4: calc(var(--x) + 10px); --y1: calc(100% - 46px); --y2: calc(100% - 42px); --y3: calc(100% - 30px); --y4: calc(100% - 26px);
+	--t1: calc(var(--t) - var(--n) / 3); --t2: calc(var(--t) - var(--n)); --r1: calc(var(--r) + var(--e) / 3); --r2: calc(var(--r) + var(--e));
+	--b1: calc(var(--b) + var(--s) / 3); --b2: calc(var(--b) + var(--s)); --l1: calc(var(--l) - var(--w) / 3); --l2: calc(var(--l) - var(--w));
+	content: ""; position: absolute; z-index: -1;
+	inset: min(-1 * var(--n), 0px) min(-1 * var(--e), 0px) min(-1 * var(--s), 0px) min(-1 * var(--w), 0px);
+	border: 0 solid transparent; border-width: var(--sides); border-image: var(--frame) 12 fill;
+	clip-path: polygon(
+		var(--l) var(--t), var(--x2) var(--t), var(--x2) var(--t1), var(--x1) var(--t1), var(--x1) var(--t2), var(--x4) var(--t2), var(--x4) var(--t1), var(--x3) var(--t1), var(--x3) var(--t),
+		var(--r) var(--t), var(--r) var(--y2), var(--r1) var(--y2), var(--r1) var(--y1), var(--r2) var(--y1), var(--r2) var(--y4), var(--r1) var(--y4), var(--r1) var(--y3), var(--r) var(--y3),
+		var(--r) var(--b), var(--x3) var(--b), var(--x3) var(--b1), var(--x4) var(--b1), var(--x4) var(--b2), var(--x1) var(--b2), var(--x1) var(--b1), var(--x2) var(--b1), var(--x2) var(--b),
+		var(--l) var(--b), var(--l) var(--y3), var(--l1) var(--y3), var(--l1) var(--y4), var(--l2) var(--y4), var(--l2) var(--y1), var(--l1) var(--y1), var(--l1) var(--y2), var(--l) var(--y2)
+	);
+}
+.part-top { --sides: 12px 12px 0; --s: -12px; grid-area: 1 / 1 / 2 / 3; padding: 48px 28px 21px; color: var(--text-main); }
+.part-left { --sides: 0 0 0 12px; --n: 12px; --e: 12px; padding-left: 28px; }
+.part-right { --sides: 0 12px 0 0; --s: -12px; --w: -12px; --x: calc(100% - 60px); padding-inline: 24px 28px; }
+.part-exit { --sides: 0 0 12px 12px; --e: -12px; padding: 12px 20px 18px 28px; }
+.part-install { --sides: 0 12px 12px 0; --n: 12px; --w: 12px; --x: calc(100% - 60px); padding: 12px 28px 18px 12px; }
+.part-exit, .part-install { display: flex; flex-direction: column; justify-content: space-between; align-items: start; }
+.part-install #modal-confirm { flex: 1; width: 100%; font-size: 1.18rem; font-weight: 600; }
+.part.whole { filter: none; }
+.part.whole::before { clip-path: none; }
+
+/* Where the loose parts lie. They fall there, and go back in whole steps. */
+.part.loose { z-index: 2; translate: calc(var(--fx) + var(--dx, 0px)) calc(var(--fy) + var(--dy, 0px)); transition: none; animation: fall-out 0.35s steps(6) var(--late) backwards; }
+.part-left { --late: 0.75s; --fx: calc(-1 * var(--mess)); --fy: calc(var(--mid) + 2 * var(--low) + 2 * var(--gap)); }
+.part-right { --late: 0.6s; --fx: var(--mess); --fy: calc(var(--mid) + 2 * var(--low) + 1.7 * var(--gap)); }
+.part-install { --late: 0.45s; --fx: calc(var(--mess) / 2); --fy: calc(100% + var(--gap)); }
+.part-grip { position: absolute; z-index: 1; inset: 0; cursor: grab; touch-action: none; }
+.part-grip:active { cursor: grabbing; }
+.part:has(.part-grip:focus) { --edge: var(--cursor); z-index: 3; }
+.spare-screw { --from: calc(-1 * var(--low) - var(--gap)); position: absolute; z-index: -1; left: 19%; top: calc(100% + var(--gap) + var(--low) - 34px); width: 56px; height: 28px; fill: var(--text-off); animation: fall-out 0.35s steps(6) 1s backwards; }
+.spare-screw .shine { fill: var(--text-bright); }
+:root[data-theme="light"] .spare-screw { scale: 1 -1; }  /* The colors swap, so the light still comes from above. */
+@keyframes fall-out { from { translate: 0 var(--from, 0); } }
+
+@media (prefers-reduced-motion: reduce) { .update-modal-card :is(.kit, .poke-figure, .part, .spare-screw), .update-modal-card :is(.kit, .poke-figure) * { animation: none !important; transition: none !important; } }
+
+/* In a low window the parts lie closer together, so that all of them are in view. */
+@media (max-height: 535px) { .update-modal-card[data-step="parts"] { --gap: 8px; } }
+
+@media (max-width: 535px) {
+	.kit-bench { --aside: 125px; }
+	.kit-text { min-height: 74px; }  /* The longest text takes three lines. */
+	.poke-step { grid-template: auto auto / 144px minmax(0, 1fr); gap: 10px 14px; }
+	.poke-step > p { grid-column: 1 / -1; }
+	.poke-figure { grid-area: 2 / 1; }
+	.poke-notes { grid-template-rows: 1fr 1fr 1.4fr; font-size: 0.94rem; }
+	.update-modal-card[data-step="parts"] { --mid: 108px; --low: 118px; --gap: 14px; --mess: 8px; font-size: 0.94rem; }
+	.part { line-height: 21px; }
+}

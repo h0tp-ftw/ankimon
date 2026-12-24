@@ -12,9 +12,205 @@ from .database_manager import canonicalize_pokemon_record, is_shedinja
 # top-level `from ..utils import give_item` forms an import cycle that breaks
 # whichever module in it loads first. The lazy import sidesteps that entirely.
 from ..functions.sprite_functions import get_sprite_path
+from ..functions.item_usage import is_non_holdable
 
 from ..poke_engine.objects import Pokemon
 from ..resources import pkmnimgfolder, mainpokemon_path, mypokemon_path
+
+
+# Status conditions that stay with a Pokémon when it switches out, as in the
+# games. Confusion and other volatile conditions end on a switch, and fainting
+# is not a condition a Pokémon brings back.
+_LASTING_STATUSES = frozenset({"brn", "frz", "par", "psn", "tox", "slp"})
+
+# The lasting status of each benched individual, for this session. A team row
+# stores no status (nor does the active Pokémon's save), so this is where a
+# poisoned Pokémon's poison waits until it switches back in.
+_benched_statuses = {}
+
+
+def is_lasting_status(status):
+    """Whether ``status`` stays with a Pokémon through a switch."""
+    return str(status or "").strip().lower() in _LASTING_STATUSES
+
+
+def _bench_key(individual_id):
+    return None if individual_id is None else str(individual_id)
+
+
+def bench_status(individual_id, status):
+    """Remember ``individual_id``'s lasting status as it leaves, or forget it."""
+    key = _bench_key(individual_id)
+    if key is None:
+        return
+    status = str(status or "").strip().lower()
+    if status in _LASTING_STATUSES:
+        _benched_statuses[key] = status
+    else:
+        _benched_statuses.pop(key, None)
+        _status_rest_since.pop(key, None)
+
+
+def benched_status(individual_id):
+    """The lasting status ``individual_id`` took to the bench, or "fighting"."""
+    return _benched_statuses.get(_bench_key(individual_id), "fighting")
+
+
+def status_on_leaving(pokemon):
+    """The status ``pokemon`` takes to the bench as it switches out.
+
+    Natural Cure ends a status on switching out, as in the games, and so does
+    the classic swap rule (battle.heal_on_swap), which fully heals the Pokémon
+    leaving as well as the one arriving.
+    """
+    status = getattr(pokemon, "battle_status", None)
+    if not is_lasting_status(status):
+        return status
+    ability = getattr(pokemon, "ability", None)
+    if pokemon is getattr(services, "main_pokemon", None):
+        from ..battle_loop import outgoing_ability_for_swap
+
+        ability = outgoing_ability_for_swap(pokemon)
+    if str(ability or "").lower().replace(" ", "").replace("-", "") == "naturalcure":
+        return "fighting"
+    from ..functions.hp_recovery import swap_heals
+
+    if swap_heals(getattr(services, "settings", None)):
+        return "fighting"
+    return status
+
+
+def bench_outgoing(pokemon):
+    """Send ``pokemon``'s lasting status (if it keeps one) to the bench."""
+    bench_status(getattr(pokemon, "individual_id", None), status_on_leaving(pokemon))
+
+
+# Set by credit_rest on a record whose rest has just cured its status.
+REST_CURED_KEY = "rest_cured"
+
+
+def with_session_status(record):
+    """``record`` without the status a saved row may hold.
+
+    A save keeps no lasting status, and the "fighting" an old evolution or
+    trade left in a row is stale: the session's own status (the live one, or
+    the one benched with the Pokémon) is the true one. Only a cure that rest
+    has just credited (``REST_CURED_KEY``, set by credit_rest) is applied.
+    """
+    record = dict(record)
+    record.pop("battle_status", None)
+    if record.pop(REST_CURED_KEY, False):
+        record["battle_status"] = "fighting"
+    return record
+
+
+def clear_session_statuses(active=None):
+    """End every status of this session (the profile is closing).
+
+    Forgets every benched status and rest clock: both maps are keyed by
+    individual only, so they must not outlive the save their Pokémon belong
+    to. Also cures ``active``, the live active Pokémon, and the ongoing
+    battle's copy of its status. A save keeps no status, so a restart brings
+    it back healthy; reopening the profile without a restart must too, or its
+    next switch would bench the old status again.
+    """
+    _benched_statuses.clear()
+    _status_rest_since.clear()
+    _cure_active(active)
+
+
+def _cure_active(active):
+    """Cure ``active``'s live lasting status and the ongoing battle's copy."""
+    if active is None or not is_lasting_status(getattr(active, "battle_status", None)):
+        return
+    active.battle_status = "fighting"
+    from ..battle_loop import publish_active_status
+
+    publish_active_status(active)
+
+
+# Rest toward curing a lasting status, for this session: individual ->
+# (status, when it began resting at full HP with that status). Kept here, not
+# in the save, because the status itself is not saved. The clock runs on the
+# bench too; it is credited whenever the battle loop rests the active Pokémon.
+_status_rest_since = {}
+
+
+def cure_benched_status(individual_id):
+    """Forget ``individual_id``'s lasting status and its rest toward a cure."""
+    key = _bench_key(individual_id)
+    _benched_statuses.pop(key, None)
+    _status_rest_since.pop(key, None)
+
+
+def cure_status(individual_id, active=None):
+    """Cure ``individual_id``'s lasting status, wherever it is held.
+
+    Forgets its benched status and rest toward a cure and, when ``active``
+    (the live active Pokémon) is that individual, cures it and the ongoing
+    battle's copy too. A reload keeps the live status of the same individual,
+    so a cure committed elsewhere (evolution) must reach it here.
+    """
+    cure_benched_status(individual_id)
+    if active is not None and getattr(active, "individual_id", None) == individual_id:
+        _cure_active(active)
+
+
+def restart_status_rest(individual_id):
+    """Drop ``individual_id``'s rest toward a cure, keeping its status.
+
+    For a battle round that damaged it or ended its status: rest toward a
+    cure counts only from the last time either happened.
+    """
+    _status_rest_since.pop(_bench_key(individual_id), None)
+
+
+def settle_status_rest(now):
+    """Restart every status-rest clock at ``now``, crediting no time.
+
+    For HP regeneration being switched on or off: no rest is credited while it
+    is off, and a benched Pokémon's clock only settles when it rests as the
+    active Pokémon.
+    """
+    for key, (status, _since) in list(_status_rest_since.items()):
+        _status_rest_since[key] = (status, now)
+
+
+def rest_lasting_status(pokemon, now, heal=True, reached_full=False):
+    """Credit rest toward curing ``pokemon``'s lasting status; True if cured.
+
+    See ``hp_recovery.rest_status`` for the rule. ``reached_full`` says that
+    regeneration has just brought this wounded Pokémon to full HP. A cure sets
+    the Pokémon to "fighting"; the caller updates the battle engine.
+    """
+    from ..functions.hp_recovery import rest_status
+
+    key = _bench_key(getattr(pokemon, "individual_id", None))
+    if key is None:
+        return False
+    status = str(getattr(pokemon, "battle_status", "") or "").strip().lower()
+    if status not in _LASTING_STATUSES:
+        _status_rest_since.pop(key, None)
+        return False
+    clock = _status_rest_since.get(key)
+    # A clock belongs to the status it was started for.
+    since = clock[1] if clock is not None and clock[0] == status else None
+    cured, since = rest_status(
+        getattr(pokemon, "current_hp", 0),
+        getattr(pokemon, "max_hp", 0),
+        since,
+        now,
+        heal=heal,
+        reached_full=reached_full,
+    )
+    if since is None:
+        _status_rest_since.pop(key, None)
+    else:
+        _status_rest_since[key] = (status, since)
+    if cured:
+        pokemon.battle_status = "fighting"
+        cure_benched_status(key)
+    return cured
 
 
 class PokemonObject:
@@ -602,14 +798,34 @@ class PokemonObject:
 
         return max(0, min(hp_value, maximum))
 
-    def update_stats(self, **kwargs):
-        """Update the attributes of the Pokémon object with keyword arguments."""
+    def update_stats(self, *, bench=True, **kwargs):
+        """Update the attributes of the Pokémon object with keyword arguments.
+
+        Loading another individual sends this one's lasting status to the
+        bench. Pass ``bench=False`` for a preview or for a copy that may never
+        be committed: the caller then calls bench_outgoing() once it commits.
+        """
         # Switching a copied or shared live object loads a complete individual.
         # A legacy row with no move-use counter must clear the outgoing value.
         if "individual_id" in kwargs or "evo_condition" in kwargs:
             self.evo_condition = self._normalize_evo_condition(
                 kwargs.get("evo_condition")
             )
+        # Loading another individual is a switch. A team row stores no status
+        # condition or stat stages, so without this the incoming Pokémon would
+        # take over the outgoing one's poison, confusion or boosts.
+        outgoing_id = getattr(self, "individual_id", None)
+        if "individual_id" in kwargs and kwargs["individual_id"] != outgoing_id:
+            if bench:
+                bench_outgoing(self)
+            if "battle_status" not in kwargs:
+                # Read, not taken: the auto-switch loads candidates it may not
+                # switch to. An entry is rewritten whenever its Pokémon leaves.
+                self.battle_status = benched_status(kwargs["individual_id"])
+            if "volatile_status" not in kwargs:
+                self.volatile_status = set()
+            if "stat_stages" not in kwargs:
+                self.reset_bonuses()
         has_hp_kwarg = "hp" in kwargs
         has_current_hp_kwarg = "current_hp" in kwargs
         if has_hp_kwarg or has_current_hp_kwarg:
@@ -677,7 +893,13 @@ class PokemonObject:
 
     def get_sprite_path(self, side, sprite_type):
         return get_sprite_path(
-            side, sprite_type, self.id, self.shiny, self.gender, pokemon_name=self.name
+            side,
+            sprite_type,
+            self.id,
+            self.shiny,
+            self.gender,
+            pokemon_name=self.name,
+            individual=self,
         )
 
     def to_engine_format(self):
@@ -832,7 +1054,7 @@ class PokemonObject:
         If the Pokémon is already holding an item, it is removed first.
         """
         identifier = held_item.lower()
-        if identifier == "shiny-charm":
+        if is_non_holdable(identifier):
             return
 
         db = services.db

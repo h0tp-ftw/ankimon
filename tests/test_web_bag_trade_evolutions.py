@@ -106,10 +106,14 @@ def _install_qt_stubs():
             type(cls_name, (), {"__init__": lambda self, *a, **k: None}),
         )
     aqt.mw = MagicMock()
+    aqt.gui_hooks = MagicMock()
 
     aqt_qt = types.ModuleType("aqt.qt")
-    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile"):
+    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile", "QWebEngineScript"):
         setattr(aqt_qt, name, MagicMock())
+
+    aqt_theme = types.ModuleType("aqt.theme")
+    aqt_theme.theme_manager = MagicMock()
 
     aqt_utils = types.ModuleType("aqt.utils")
     aqt_utils.tooltip = lambda *a, **k: None
@@ -117,6 +121,7 @@ def _install_qt_stubs():
 
     sys.modules["aqt"] = aqt
     sys.modules["aqt.qt"] = aqt_qt
+    sys.modules["aqt.theme"] = aqt_theme
     sys.modules["aqt.utils"] = aqt_utils
 
 
@@ -234,6 +239,24 @@ def test_rhydon_is_offered_the_protector(shop_obj):
     assert choices[rhydon["individual_id"]].get("e") == 1
 
 
+def test_only_a_rotom_can_use_the_rotom_catalog(shop_obj):
+    wash, gloom = _pokemon("rotomwash", 10009), _pokemon("gloom", 44)
+
+    class CatalogHost(_StubHost):
+        _categorize = lambda self, name, is_tm: "form"  # noqa: E731
+
+    host = CatalogHost()
+    monkeypatched = shop_obj.services.db
+    shop_obj.services.db = types.SimpleNamespace(get_all_pokemon=lambda: [wash, gloom])
+    try:
+        choices = shop_obj.AnkimonItemsWeb.get_pokemon_choices(host, "rotom-catalog")
+    finally:
+        shop_obj.services.db = monkeypatched
+    assert [c["id"] for c in choices["choices"] if c.get("e")] == [
+        wash["individual_id"]
+    ]
+
+
 def test_use_item_evolutions_are_still_offered(shop_obj):
     """The other branch of the predicate must keep working (Gloom + Leaf Stone)."""
     gloom = _pokemon("gloom", 44)
@@ -248,6 +271,8 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
         ("Peat-Block", "evolution"),
         ("Super-Potion", "heal"),
         ("Helix-Fossil", "fossil"),
+        ("Fossilized-Bird", "fossil"),
+        ("Rotom-Catalog", "form"),
         ("Net-Ball", "pokeball"),
         ("Smoke-Ball", "escape"),
         ("Fresh-Start-Mochi", "ev"),
@@ -319,12 +344,14 @@ def test_black_augurite_offers_scyther_in_any_region(shop_obj, item, region):
         ("Pumpkaboo-Small", 10027, 10030, "linking-cord"),
         ("Pumpkaboo-Large", 10028, 10031, "linking-cord"),
         ("Pumpkaboo-Super", 10029, 10032, "linking-cord"),
+        ("Kubfu", 891, 892, "scroll-of-darkness"),
+        ("Kubfu", 891, 10191, "scroll-of-waters"),
     ],
 )
 def test_remapped_item_evolutions_are_offered(
     shop_obj, name, prevo_id, evolved_id, item
 ):
-    """Include regional forms and every Pumpkaboo size."""
+    """Check the exact target form as well as eligibility in the picker."""
     assert (
         shop_obj.check_evolution_by_item(
             prevo_id, shop_obj.return_id_for_item_name(item)
@@ -391,6 +418,24 @@ def test_custom_nickname_keeps_a_separate_searchable_species(
         assert choice["a"] == "pikachu"
     else:
         assert "a" not in choice
+
+
+@pytest.mark.parametrize(
+    "nickname,shown",
+    [
+        ("", None),
+        ("Pumpkaboo", None),
+        ("pumpkaboosuper", None),
+        ("Super Pumpkaboo", None),
+        ("Pie", "Pie"),
+    ],
+)
+def test_a_form_can_be_told_from_the_others_of_its_species(shop_obj, nickname, shown):
+    """Large and Super Pumpkaboo have the same picture."""
+    mon = _pokemon("pumpkaboosuper", 10029)
+    mon["nickname"] = nickname
+    choice = _choices(shop_obj, [mon], "linking-cord")[mon["individual_id"]]
+    assert (choice["n"], choice.get("nk")) == ("Super Pumpkaboo", shown)
 
 
 @pytest.mark.parametrize("nickname", ["", "PIKACHU", "ピカチュウ"])

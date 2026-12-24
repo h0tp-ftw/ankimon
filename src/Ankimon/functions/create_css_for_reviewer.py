@@ -1,524 +1,278 @@
-def create_css_for_reviewer(
-    show_mainpkmn_in_reviewer,
-    pokemon_hp_percent,
-    hp_bar_thickness,
-    xp_bar_spacer,
-    view_main_front,
-    mainpkmn_hp_percent,
-    hp_only_spacer,
-    wild_hp_spacer,
-    xp_bar_config,
-    main_pokemon,
-    experience_for_next_lvl,
-    xp_bar_location,
-    enemy_hp_true_percent,
-    main_hp_true_percent,
-    xp_values_config=False,
-    xp_at_level_cap=False,
-):
-    css = ""
+"""The reviewer HUD's stylesheet.
 
-    # Determine HP bar colors
-    if enemy_hp_true_percent <= 25:
-        enemy_hp_color = "rgba(255, 0, 0, 0.85)"  # Red
-    elif enemy_hp_true_percent <= 50:
-        enemy_hp_color = "rgba(255, 255, 0, 0.85)"  # Yellow
-    else:
-        enemy_hp_color = "rgba(114, 230, 96, 0.85)"  # Green
-
-    if main_hp_true_percent <= 25:
-        main_hp_color = "rgba(255, 0, 0, 0.85)"  # Red
-    elif main_hp_true_percent <= 50:
-        main_hp_color = "rgba(255, 255, 0, 0.85)"  # Yellow
-    else:
-        main_hp_color = "rgba(114, 230, 96, 0.85)"  # Green
-
-    # IMPORTANT: Provide clean, closed @media blocks and explicitly cancel any dark-mode inversion.
-    # Many Anki themes/extensions use filter: invert(...) for dark mode. We neutralize that for the HUD,
-    # and specifically for PokeImage/MyPokeImage. We also set vivid bars and outlined pills.
-    css += """
-/* Define custom animations to control transform property directly */
-@keyframes ankimon-shake-normal {
-  0%, 100% { transform: translateY(0); }
-  10%, 30%, 50%, 70%, 90% { transform: translateY(-2px); }
-  20%, 40%, 60%, 80% { transform: translateY(2px); }
-}
-
-@keyframes ankimon-shake-flipped {
-  0%, 100% { transform: scaleX(-1) translateY(0); }
-  10%, 30%, 50%, 70%, 90% { transform: scaleX(-1) translateY(-2px); }
-  20%, 40%, 60%, 80% { transform: scaleX(-1) translateY(2px); }
-}
-
-/* Special class to force flip without animation */
-.force-flip {
-  transform: scaleX(-1) !important;
-}
-
-/* Theme variables. Keyed off the night_mode class the HUD carries (set from
-   theme_manager.night_mode in reviewer_obj.py), not @media
-   (prefers-color-scheme: dark): the media query tracks the OS, so once the
-   pills started following Anki the outline was the one thing left following
-   the desktop -- a white pill ringed in #1F1F1F for anyone running Anki light
-   on a dark desktop, and a white ring around the black XP pill in the mirror
-   case. Every var(--ankimon-outline) consumer is a descendant of
-   #ankimon-hud, so defining it there still inherits to all of them. */
-#ankimon-hud {
-  --ankimon-outline: #FFFFFF; /* Light mode outline */
-}
-#ankimon-hud.night_mode {
-  --ankimon-outline: #1F1F1F; /* Dark mode outline */
-}
-
-/* If any parent applies invert, force HUD back to normal colors */
-#ankimon-hud {
-  filter: none !important;
-  -webkit-filter: none !important;
-  color-scheme: light dark; /* allow system forms, but no forced inversion */
-}
-
-/* Never invert or blend the Pokémon images */
-#ankimon-hud #PokeImage,
-#ankimon-hud #MyPokeImage {
-  filter: none !important;
-  -webkit-filter: none !important;
-  mix-blend-mode: normal !important;
-  opacity: 1 !important;
-  isolation: isolate; /* keep separate compositing context */
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: bottom;
-}
-
-/* NOTE: there used to be ancestor-anchored dark-mode blocks here
-   (html.dark / body.dark / .night_mode / .theme-dark, and an
-   html[style*="invert("] @supports block). They could never match: this
-   stylesheet is injected into a closed shadow root whose host is appended to
-   <html>, so a class or inline style on <body> is neither visible across the
-   shadow boundary nor an ancestor of the host. They were also redundant --
-   the unconditional #ankimon-hud rules above already force filter: none, and
-   the portal applies its own counter-filter on the host element. */
-
-/* Shared pill style (more vivid than 25%, outlined, no glow) */
-#ankimon-hud .ankimon-pill {
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  outline-offset: 0;
-  border-radius: 5px;
-  padding: 2px 6px;
-}
-
-/* Small pill for XP labels */
-#ankimon-hud .ankimon-pill--small {
-  font-size: 10px;
-  padding: 2px 4px;
-}
-
-
+It is the same for every battle: what changes (levels of the bars, status colors)
+comes from custom properties in the markup of ``create_gui_functions``. The HUD
+lives in a closed shadow root, so no selector can lean on Anki's page. Its theme
+is the ``night_mode`` class on ``#ankimon-hud`` itself.
 """
 
-    if show_mainpkmn_in_reviewer == 0:
-        css += f"""
-/* Enemy life bar - vivid matte (less transparent), outlined, no glow */
-#ankimon-hud #life-bar {{
-  width: {pokemon_hp_percent}%;
-  height: {hp_bar_thickness}px;
-  position: fixed;
-  bottom: {10 + xp_bar_spacer}px;
-  right: 5px;
-  z-index: 9999;
-  border-radius: 5px;
-  background: {enemy_hp_color};
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  max-width: calc(50% - 7px);
-}}
+from ..const import status_names
+from ..pixel_theme import FONT_STACK, NOTCH, colors, css_variables
 
-#ankimon-hud #hp-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 55%;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
+_COLORS = (
+    "bg-card",
+    "text-bright",
+    "text-main",
+    "text-muted",
+    "value",
+    "accent-blue",
+    "danger",
+    "hp",
+    "hp-half",
+    "type-ink",
+    "type-paper",
+    "shiny",
+    "shiny-glint",
+    *(f"status-{status}" for status in status_names),
+)
 
-#ankimon-hud #name-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  right: 10px;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
 
-#ankimon-hud #PokeImage {{
-  position: fixed;
-  bottom: {50 + xp_bar_spacer + hp_bar_thickness}px;
-  right: 15px;
-  z-index: 9999;
-}}
-"""
-    elif show_mainpkmn_in_reviewer == 2:
-        css += f"""
-/* Enemy life bar (top-right) */
-#ankimon-hud #life-bar {{
-  width: {pokemon_hp_percent}%;
-  height: {hp_bar_thickness}px;
-  position: fixed;
-  bottom: {130 + xp_bar_spacer}px;
-  right: 5px;
-  z-index: 9999;
-  border-radius: 5px;
-  background: {enemy_hp_color};
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  max-width: calc(50% - 7px);
-}}
-
-/* My life bar (bottom-left) */
-#ankimon-hud #mylife-bar {{
-  width: {mainpkmn_hp_percent}%;
-  height: {hp_bar_thickness}px;
-  position: fixed;
-  bottom: {25 + xp_bar_spacer}px;
-  left: 5px;
-  z-index: 9999;
-  border-radius: 5px;
-  background: {main_hp_color};
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  max-width: calc(50% - 7px);
-}}
-
-/* My HP display */
-#ankimon-hud #myhp-display {{
-  position: fixed;
-  bottom: {25 + xp_bar_spacer + hp_bar_thickness}px;
-  right: {40 + hp_only_spacer}%;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #myname-display {{
-  position: fixed;
-  bottom: {25 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 10px;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  text-align: left;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #MyPokeImage {{
-  position: fixed;
-  bottom: {50 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 15px;
-  z-index: 9999;
-}}
-
-#ankimon-hud #hp-display {{
-  position: fixed;
-  bottom: {160 - wild_hp_spacer + xp_bar_spacer}px;
-  left: {50 + hp_only_spacer}%;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #name-display {{
-  position: fixed;
-  bottom: {20 + xp_bar_spacer}px;
-  right: 10px;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #PokeImage {{
-  position: fixed;
-  bottom: {50 + xp_bar_spacer}px;
-  right: 15px;
-  z-index: 9999;
-}}
-
-"""
-    elif show_mainpkmn_in_reviewer == 1:
-        css += f"""
-/* Enemy life bar (bottom-right) */
-#ankimon-hud #life-bar {{
-  width: {pokemon_hp_percent}%;
-  height: {hp_bar_thickness}px;
-  position: fixed;
-  bottom: {10 + xp_bar_spacer}px;
-  right: 5px;
-  z-index: 9999;
-  border-radius: 5px;
-  background: {enemy_hp_color};
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  max-width: calc(50% - 7px);
-}}
-
-/* My life bar (bottom-left) */
-#ankimon-hud #mylife-bar {{
-  width: {mainpkmn_hp_percent}%;
-  height: {hp_bar_thickness}px;
-  position: fixed;
-  bottom: {10 + xp_bar_spacer}px;
-  left: 5px;
-  z-index: 9999;
-  border-radius: 5px;
-  background: {main_hp_color};
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  max-width: calc(50% - 7px);
-}}
-
-#ankimon-hud #myhp-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  right: 55%;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #myname-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 10px;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  text-align: left;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #MyPokeImage {{
-  position: fixed;
-  bottom: {50 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 3px;
-  z-index: 9999;
-}}
-
-#ankimon-hud #hp-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  left: 55%;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #name-display {{
-  position: fixed;
-  bottom: {15 + xp_bar_spacer + hp_bar_thickness}px;
-  right: 10px;
-  z-index: 9999;
-  color: #FFFFFF;
-  font-size: 16px;
-  text-align: right;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 6px;
-}}
-
-#ankimon-hud #PokeImage {{
-  position: fixed;
-  bottom: {50 + xp_bar_spacer + hp_bar_thickness}px;
-  right: 15px;
-  z-index: 9999;
-}}
-
+def _two_lines(layout=""):
+    """Rules for a narrow side: number, generation and HP under the name and level."""
+    hud = f"#ankimon-hud {layout}"
+    return f"""
+    {hud}.name-line {{ display: contents; }}
+    {hud}.info {{ justify-content: flex-start; column-gap: 5px; }}
+    {hud}.info b {{ max-width: calc(100% - 105px); }}
+    {hud}.info::before {{ content: ""; order: 1; flex-basis: 100%; }}
+    {hud}.info :is(.fact, .value) {{ order: 2; margin: 0; }}
+    {hud}.player .value {{ margin-left: auto; }}
+    {hud}.wild .info {{ flex-direction: row; justify-content: flex-end; }}
+    {hud}.wild .fact {{ order: 3; }}
+    {hud}.wild .value {{ margin-right: auto; }}
 """
 
-    if xp_bar_config:
-        # Guard the divisor: experience_for_next_lvl arrives from the caller's
-        # exp-table lookup, and a 0 (or None) would raise a ZeroDivisionError
-        # out of the HUD, so render an empty bar (issue #101).
-        _exp_next = int(experience_for_next_lvl or 0)
-        xp_bar_percent = (
-            100
-            if xp_at_level_cap
-            else (
-                min(100, max(0, int((int(main_pokemon.xp or 0) / _exp_next) * 100)))
-                if _exp_next
-                else 0
-            )
-        )
-        xp_text_alignment = (
-            "translateY(-50%)" if xp_bar_location == "top" else "translateY(50%)"
-        )
-        xp_bar_offset = 7 if xp_bar_location == "top" else 16
-        xp_label_offset = xp_bar_offset + 5
-        xp_bar_side_margin = 25 if xp_values_config else 50
-        css += f"""
-/* XP track and fill - matte, outlined, no glow */
-#ankimon-hud #xp-bar {{
-  position: fixed;
-  {xp_bar_location}: {xp_bar_offset}px;
-  left: {xp_bar_side_margin}px;
-  right: 25px;
-  z-index: 9999;
-  height: 10px;
-  box-sizing: border-box;
-  overflow: visible;
-  border: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  background: rgba(0, 191, 255, 0.2);
-  box-shadow: none !important;
-  filter: none !important;
+
+_STYLED = f"""
+#ankimon-hud {{ {css_variables(False, _COLORS)} }}
+#ankimon-hud.night_mode {{ {css_variables(True, _COLORS)} }}
+
+/* The text stands on the card itself. Behind it and around it is the card's color
+   (--card, from ankimon_hud_portal.js), so that only shows on a picture or over the
+   card's own text. */
+#ankimon-hud {{
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 4px 6px 6px;
+    font: 500 14px/18px {FONT_STACK};
+    -webkit-font-smoothing: antialiased;
+    white-space: nowrap;
+    color: var(--text-main);
+    --edge: var(--card, var(--bg-card));
+    text-shadow: 0 0 1px var(--edge), 0 0 2px var(--edge), 0 0 2px var(--edge),
+                 0 0 3px var(--edge), 0 0 4px var(--edge);
+    /* What `all: initial` doesn't reset: a right-to-left Anki would swap the two
+       Pokémon, and a note type may use the same names. */
+    direction: ltr;
+    --fill: initial;
+    --bar: initial;
+    --card: initial;
 }}
 
-#ankimon-hud #xp-bar-fill {{
-  position: relative;
-  z-index: 0;
-  width: {xp_bar_percent}%;
-  height: 100%;
-  border-radius: inherit;
-  background: rgba(0, 191, 255, 0.85);
+#ankimon-hud :is(.name-line > *, .value, .change, .status, .boost, .label) {{
+    background: var(--card);
+    box-shadow: 0 0 0 3px var(--card);
 }}
 
-#ankimon-hud #xp-values {{
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 1;
-  display: inline-flex;
-  width: max-content;
-  align-items: center;
-  justify-content: center;
-  font-weight: bold;
-  text-align: center;
-  white-space: nowrap;
-  pointer-events: none;
+/* Bars. --level is how much is left. They are bright in both themes. */
+#ankimon-hud .bar {{
+    {css_variables(True, ("hp", "hp-half", "accent-blue"))}
+    --step: 2px;
+    position: relative;
+    height: var(--bar, 6px);
+    clip-path: {NOTCH};
+    background: var(--card);
+}}
+#ankimon-hud .bar::before {{ content: ""; position: absolute; inset: 0; opacity: 0.25; background: var(--fill); }}
+#ankimon-hud .bar div {{ position: relative; width: var(--level); height: 100%; background: var(--fill); }}
+#ankimon-hud .wild .bar div {{ margin-left: auto; }}
+
+/* Each Pokémon's line of text over its bar */
+#ankimon-hud .stats {{ min-width: 0; }}
+#ankimon-hud .info {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+}}
+#ankimon-hud .info + .bar {{ margin-top: 4px; }}
+#ankimon-hud .wild .info {{ flex-direction: row-reverse; }}
+#ankimon-hud .name-line {{ display: flex; align-items: baseline; gap: 6px; max-width: 100%; }}
+#ankimon-hud .name-line b {{ overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 700; color: var(--text-bright); }}
+#ankimon-hud .name-line :is(svg, img) {{ flex: none; align-self: center; color: var(--text-bright); }}
+/* The name of a shiny Pokémon, in the gold foil of px-shiny. The foil is on the text
+   inside, because the name itself has the card's color behind it. */
+#ankimon-hud .name-line .shiny {{ color: var(--shiny); }}
+#ankimon-hud .foil {{
+    background: linear-gradient(105deg, var(--shiny) 0 44%, var(--shiny-glint) 0 50%, var(--shiny) 0 53%,
+                                var(--shiny-glint) 0 55%, var(--shiny) 0) 48% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    /* A text-shadow would lie over the foil. */
+    text-shadow: none;
+    filter: drop-shadow(0 0 1px var(--edge)) drop-shadow(0 0 2px var(--edge)) !important;
+}}
+@media (prefers-reduced-motion: no-preference) {{
+    /* The page's script turns off every other animation. */
+    #ankimon-hud .foil {{ animation: ankimon-shiny-glint 5s steps(60) infinite !important; }}
+}}
+@keyframes ankimon-shiny-glint {{
+    0%, 55% {{ background-position: 100% 0; }}
+    100% {{ background-position: 0 0; }}
+}}
+#ankimon-hud .sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }}
+#ankimon-hud .gender {{ font-size: 15px; line-height: 14px; -webkit-text-stroke: 0.5px; color: var(--text-bright); }}
+#ankimon-hud .value {{ font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-bright); }}
+#ankimon-hud .player .value {{ margin-right: 4vw; }}
+#ankimon-hud .wild .value {{ margin-left: 4vw; }}
+
+/* The HP it just lost or gained, on the outer side of the number. It takes no space,
+   so nothing moves when it comes and goes. */
+#ankimon-hud .value {{ position: relative; }}
+#ankimon-hud .change {{ position: absolute; top: 0; display: flex; gap: 6px; }}
+#ankimon-hud .player .change {{ right: 100%; margin-right: 7px; }}
+#ankimon-hud .wild .change {{ left: 100%; margin-left: 7px; }}
+#ankimon-hud .change i {{ font-style: normal; color: var(--danger); }}
+#ankimon-hud .change .up {{ color: var(--hp); }}
+
+/* A condition and the boosts, as one line of text beside the sprite */
+#ankimon-hud .state {{ display: flex; flex: 1; flex-wrap: wrap-reverse; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }}
+/* The condition in a box of its own color, with a darker line around it. The line and
+   the color are two shapes, so that the line also goes around the stepped corners. */
+#ankimon-hud .status.box {{
+    --step: 2px;
+    position: relative;
+    z-index: 0;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-shadow: none;
+    color: var(--type-ink);
+}}
+#ankimon-hud .status.box.light {{ color: var(--type-paper); }}
+#ankimon-hud .status.box::before, #ankimon-hud .status.box::after {{
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    clip-path: {NOTCH};
+    background: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)) var(--fill);
+}}
+#ankimon-hud .status.box::after {{ inset: 2px; background: var(--fill); }}
+#ankimon-hud .boost i {{
+    display: inline-block;
+    width: 10px;
+    height: 6px;
+    margin-right: 4px;
+    vertical-align: 1px;
+    clip-path: polygon(40% 0, 60% 0, 60% 33.4%, 80% 33.4%, 80% 66.7%, 100% 66.7%,
+                       100% 100%, 0 100%, 0 66.7%, 20% 66.7%, 20% 33.4%, 40% 33.4%);
+    background: var(--hp);
+}}
+#ankimon-hud .boost i.down {{ transform: scaleY(-1); background: var(--danger); }}
+
+/* Sprites */
+#ankimon-hud .sprite {{ min-width: 0; }}
+#ankimon-hud .sprite img {{ display: block; max-width: 100%; image-rendering: pixelated; }}
+#ankimon-hud .force-flip {{ transform: scaleX(-1) !important; }}
+@keyframes ankimon-shake-normal {{
+    0%, 100% {{ transform: translateY(0); }}
+    10%, 30%, 50%, 70%, 90% {{ transform: translateY(-2px); }}
+    20%, 40%, 60%, 80% {{ transform: translateY(2px); }}
+}}
+@keyframes ankimon-shake-flipped {{
+    0%, 100% {{ transform: scaleX(-1) translateY(0); }}
+    10%, 30%, 50%, 70%, 90% {{ transform: scaleX(-1) translateY(-2px); }}
+    20%, 40%, 60%, 80% {{ transform: scaleX(-1) translateY(2px); }}
 }}
 
-#ankimon-hud #xp_text {{
-  position: fixed;
-  {xp_bar_location}: {xp_label_offset}px;
-  transform: {xp_text_alignment};
-  left: 15px;
-  z-index: 9999;
-  color: rgba(0, 191, 255, 0.85);
-  /* The shadow root resets inherited styles, and #xp_text no longer shares the
-     display-pill rule in reviewer_obj.py, so it states its own font. */
-  font-family: Arial, sans-serif;
-  font-size: 10px;
-  font-weight: bold;
-  text-align: center;
-  background-color: rgba(0, 0, 0, 0.85);
-  box-shadow: none !important;
-  filter: none !important;
-  outline: 1.5px solid var(--ankimon-outline);
-  border-radius: 5px;
-  padding: 2px 4px;
+/* XP */
+#ankimon-hud .xp {{ display: flex; align-items: center; align-self: center; gap: 8px; max-width: 100%; line-height: 14px; }}
+#ankimon-hud .xp.wide {{ width: 100%; }}
+/* Between Anki's star and flag, and above the card. */
+#ankimon-hud .xp.top {{ order: -1; max-width: calc(100% - 76px); margin-bottom: auto; }}
+#ankimon-hud .xp .bar {{ flex: 1; }}
+#ankimon-hud .xp .label {{ font-size: 12px; font-weight: 700; color: var(--value); }}
+
+/* Side by side, or the wild one alone: a sprite stands on the outer end of its bar,
+   and its condition sits beside it. Only a sprite too wide for both shrinks. */
+#ankimon-hud .battle {{ display: grid; grid-template-columns: 1fr 1fr; align-items: end; column-gap: 6px; }}
+#ankimon-hud .side {{ min-width: 0; }}
+#ankimon-hud .wild {{ grid-column: 2; }}
+#ankimon-hud .field {{ display: flex; align-items: flex-end; }}
+#ankimon-hud .wild :is(.field, .state) {{ flex-direction: row-reverse; }}
+#ankimon-hud .player .sprite {{ margin-right: 10px; }}
+#ankimon-hud .wild .sprite {{ margin-left: 10px; }}
+
+#ankimon-hud .layout-0 .wild {{ grid-column: 1 / -1; justify-self: end; width: max(50%, min(340px, 100%)); }}
+
+@media (max-width: 819px) {{{_two_lines()}}}
+/* The two numbers would touch in the middle. */
+@media (max-width: 819px) {{
+    #ankimon-hud .layout-1 .player .value {{ margin-right: 8px; }}
+    #ankimon-hud .layout-1 .wild .value {{ margin-left: 8px; }}
+}}
+@media (max-width: 959px) {{{_two_lines(".layout-2 ")}}}
+@media (max-width: 479px) {{
+    #ankimon-hud {{ font-size: 13px; line-height: 16px; }}
+    #ankimon-hud .name-line b {{ font-size: 15px; }}
+    #ankimon-hud .state {{ column-gap: 6px; }}
+    /* Leaves more room for the sprite beside it. */
+    #ankimon-hud .status.box {{ padding: 4px 6px; letter-spacing: 0; }}
+}}
+
+/* Battle view: the games' diagonal, with each bar beside its sprite. A window that
+   is both narrow and low has no room for it and shows them side by side. */
+@media (min-width: 720px), (min-height: 341px) {{
+    #ankimon-hud .layout-2 .field {{ display: contents; }}
+    #ankimon-hud .layout-2 .side {{ display: grid; align-items: end; }}
+    #ankimon-hud .layout-2 .player {{ grid-template: "sprite ." 1fr "sprite state" "sprite stats" / fit-content(40%) minmax(0, 1fr); }}
+    #ankimon-hud .layout-2 .wild {{ grid-template: ". sprite" 1fr "state sprite" "stats sprite" / minmax(0, 1fr) fit-content(40%); margin-bottom: 40px; }}
+    #ankimon-hud .layout-2 .sprite {{ grid-area: sprite; }}
+    #ankimon-hud .layout-2 .state {{ grid-area: state; }}
+    #ankimon-hud .layout-2 .stats {{ grid-area: stats; }}
+}}
+/* Too narrow for two halves: the player's bar goes under the wild one. */
+@media (max-width: 719px) and (min-height: 341px) {{
+    #ankimon-hud .layout-2 {{
+        grid-template:
+            "mine . wild" 1fr
+            "mine wild-state wild"
+            "mine wild-stats wild"
+            "mine my-state wild"
+            "mine my-stats my-stats" / fit-content(30%) minmax(0, 1fr) fit-content(30%);
+        column-gap: 0;
+    }}
+    #ankimon-hud .layout-2 .side {{ display: contents; }}
+    #ankimon-hud .layout-2 .player .sprite {{ grid-area: mine; }}
+    #ankimon-hud .layout-2 .player .state {{ grid-area: my-state; }}
+    #ankimon-hud .layout-2 .player .stats {{ grid-area: my-stats; }}
+    #ankimon-hud .layout-2 .wild .sprite {{ grid-area: wild; margin-bottom: 4px; }}
+    #ankimon-hud .layout-2 .wild .state {{ grid-area: wild-state; }}
+    #ankimon-hud .layout-2 .wild .stats {{ grid-area: wild-stats; margin-bottom: 6px; }}
 }}
 """
 
-    elif xp_values_config:
-        # Keep the values visible when the track is hidden, aligned where its
-        # XP label normally sits.
-        xp_values_offset = 12 if xp_bar_location == "top" else 21
-        css += f"""
-#ankimon-hud #xp-values {{
-  position: fixed;
-  {xp_bar_location}: {xp_values_offset}px;
-  left: 50%;
-  transform: {("translate(-50%, -50%)" if xp_bar_location == "top" else "translate(-50%, 50%)")};
-  z-index: 9999;
-  color: #FFFFFF;
-  font-family: Arial, sans-serif;
-  font-size: 16px;
-  font-weight: bold;
-  text-align: center;
-  background-color: rgba(0, 0, 0, 0.85);
-  border-radius: 5px;
-  padding: 2px 6px;
+# Plain text is black, which can't be read on Anki's dark card. The dark edge is for
+# note types whose card stays white.
+_PLAIN_DARK = f"""
+#ankimon-hud.night_mode, #ankimon-hud.night_mode * {{
+    color: {colors(True)["text-bright"]} !important;
+    text-shadow: 0 0 1px #000, 0 0 2px #000, 0 0 3px #000;
 }}
 """
 
-    return css
+
+def create_css_for_reviewer(styled, dark):
+    if styled:
+        return _STYLED
+    return _PLAIN_DARK if dark else ""

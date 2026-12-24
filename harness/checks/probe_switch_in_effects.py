@@ -19,7 +19,7 @@ def mon(species, ability, item=None):
 
 def main():
     Driver(first_encounter=False)
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import simulate_battle_with_poke_engine
+    from Ankimon.poke_engine_hooks import simulate_battle_with_poke_engine
     from Ankimon.functions.smart_move_selection import _build_state
     from Ankimon.poke_engine import constants
 
@@ -54,7 +54,7 @@ def main():
 
 
 def check_intimidate():
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+    from Ankimon.poke_engine_hooks import (
         _apply_entry_ability, State, StateMutator, reset_side,
     )
     from Ankimon.poke_engine import constants

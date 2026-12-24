@@ -25,12 +25,14 @@ from aqt.qt import (
 from aqt.utils import showWarning
 from aqt import mw
 from aqt.theme import theme_manager
+from ..ankimon_items_web.settings_schema import SELECT_OPTIONS
 from ..services import services
 from ..utils import is_alive
 from .settings import (
     GIF_TOGGLE_AUTO_SYNC_KEYS,
     HUD_TOGGLE_AUTO_SYNC_KEYS,
 )
+from ..functions.gui_functions import set_window_icon
 
 
 # create_rounded_pixmap function remains the same
@@ -55,6 +57,7 @@ class SettingsWindow(QMainWindow):
         self, config, set_config_callback, save_config_callback, load_config_callback
     ):
         super().__init__()
+        set_window_icon(self)
         self.config = config
         self.original_config = config.copy()
         self.save_config_callback = save_config_callback
@@ -240,34 +243,18 @@ class SettingsWindow(QMainWindow):
         self.setting_description_widgets[key] = description_label
         created_widgets.extend([label, description_label])
 
-        if key == "misc.active_region":
-            region_options = [
-                (None, "No Region"),
-                ("kanto", "Kanto (Gen 1)"),
-                ("johto", "Johto (Gen 2)"),
-                ("hoenn", "Hoenn (Gen 3)"),
-                ("sinnoh", "Sinnoh (Gen 4)"),
-                ("unova", "Unova (Gen 5)"),
-                ("kalos", "Kalos (Gen 6)"),
-                ("alola", "Alola (Gen 7)"),
-                ("galar", "Galar (Gen 8)"),
-                ("hisui", "Hisui (Gen 8)"),
-                ("paldea", "Paldea (Gen 9)"),
-            ]
+        if key in SELECT_OPTIONS:
             combo = QComboBox()
-            for val, region_label in region_options:
-                combo.addItem(region_label, userData=val)
-            # Set current selection from config (may be None or a region
-            # string). Deliberately NOT connected to currentIndexChanged:
-            # self.config is the live Settings dict, so a live write would
-            # leak the selection even when the user never saves. on_save reads
-            # the widget via currentData() instead.
-            current = self.config.get(key)
-            for i, (val, _) in enumerate(region_options):
-                if val == current:
+            combo.setAccessibleName(friendly_name)
+            for i, option in enumerate(SELECT_OPTIONS[key]):
+                combo.addItem(option["label"], userData=option["value"])
+                if option["value"] == value:
                     combo.setCurrentIndex(i)
-                    break
+            # Keep edits local until on_save reads currentData().
+            if key == "battle.automatic_battle":
+                combo.currentIndexChanged.connect(self._update_auto_catch_scope)
             self.input_widgets[key] = combo
+            self.setting_control_widgets[key] = combo
             layout.addWidget(combo)
             created_widgets.append(combo)
             return created_widgets, friendly_name, description
@@ -376,6 +363,7 @@ class SettingsWindow(QMainWindow):
                     "Technical Settings": {
                         "settings": [
                             "Allow Background Checks",
+                            "Allow AnkiWeb Updates",
                             "Prevent Ankimon News on Startup",
                             "Developer Mode",
                         ]
@@ -391,6 +379,7 @@ class SettingsWindow(QMainWindow):
             "Battle": {
                 "settings": [
                     "Automatic Battle",
+                    "What Counts as Collected?",
                     "Smart Battle",
                     "Team Level Gap",
                     "Always Catch Wishlist",
@@ -415,8 +404,10 @@ class SettingsWindow(QMainWindow):
                 "subgroups": {
                     "Fight Hotkeys": {
                         "settings": [
+                            "Key for Flee or Defeat",
+                            "Key for Items or Catch",
                             "Key for Defeat",
-                            "Key for Catching",
+                            "Key for Catch",
                             "Key for Team Cycling",
                             "Key for Opening/Closing Ankimon",
                             "Allow Choosing Moves",
@@ -425,6 +416,7 @@ class SettingsWindow(QMainWindow):
                     "Level Settings": {
                         "settings": [
                             "Remove Level Cap",
+                            "Auto Move Replacement",
                         ]
                     },
                 },
@@ -432,9 +424,11 @@ class SettingsWindow(QMainWindow):
             "Styling": {
                 "settings": [
                     "Team Overview in Deck Overview",
+                    "Color Map Links by Type",
                     "Animate Time",
                     "Show GIFs Across Ankimon",
                     "Show Sprites Across Ankimon",
+                    "Color Theme",
                 ]
             },
             "HUD and Reviewer": {
@@ -442,7 +436,9 @@ class SettingsWindow(QMainWindow):
                     "Show Main Pokémon in Reviewer",
                     "Hide HUD on Reviewer Startup",
                     "Show Pokémon Buttons",
+                    "Shortcut Labels",
                     "Show Reviewer Pop-Ups",
+                    "Battle Log Position",
                     "Show Missed & Blocked Attacks",
                     "Message Box Display Time",
                     "HP Bar Thickness",
@@ -467,11 +463,15 @@ class SettingsWindow(QMainWindow):
                             "Show Pokémon Gender",
                             "Show Pokémon Level",
                             "Show Pokémon Name",
-                            "Show Status Badge",
+                            "Show Player Status",
+                            "Show Enemy Status",
+                            "Status Style",
                             "Show Pokéball Icon",
-                            "Show Enemy Shiny Star",
-                            "Show Player Shiny Star",
+                            "Show Enemy Shiny Name",
+                            "Show Player Shiny Name",
                             "Show Text Message Box in Reviewer",
+                            "Show Moves in Battle Log",
+                            "Show Effects in Battle Log",
                             "Styling",
                         ]
                     }
@@ -488,7 +488,6 @@ class SettingsWindow(QMainWindow):
             "Study": {
                 "settings": [
                     "Goal of Daily Average Cards",
-                    "Card Max Time",
                     "Cash Reward Per Interval",
                     "Cards Per Cash Reward",
                 ]
@@ -526,6 +525,12 @@ class SettingsWindow(QMainWindow):
                 widgets, name, desc = self._create_setting(key, scroll_area_layout)
                 if widgets:
                     l1_widgets.extend(widgets)
+                    if key == "battle.automatic_battle":
+                        # A search for the hidden choice must find its parent.
+                        scope = "battle.auto_catch_scope"
+                        desc += " " + self.friendly_names.get(scope, "")
+                        desc += " " + self.descriptions.get(scope, "")
+                        desc += " " + " ".join(o["label"] for o in SELECT_OPTIONS[key])
                     self.searchable_settings.append(
                         {
                             "widgets": widgets,
@@ -577,6 +582,7 @@ class SettingsWindow(QMainWindow):
         save_button.clicked.connect(self.on_save)
         layout.addWidget(save_button)
         self._update_hud_styling_dependent_settings()
+        self._update_auto_catch_scope()
 
     def show_window(self):
         self._apply_stylesheet()
@@ -610,6 +616,7 @@ class SettingsWindow(QMainWindow):
         if region_combo is not None:
             self._refresh_region_dropdown(region_combo)
         self._update_hud_styling_dependent_settings()
+        self._update_auto_catch_scope()
 
     def _refresh_live_windows(self):
         """Refresh native Ankimon windows that depend on sprite visibility."""
@@ -655,6 +662,7 @@ class SettingsWindow(QMainWindow):
         try:
             items_web = singletons._items_web_window
             if is_alive(items_web):
+                items_web.apply_theme()
                 show_sprites = self.config.get("gui.show_sprites_across_ankimon", True)
                 # The web shell exposes refresh_content() to rebuild its UI
                 # based on the current sprite setting.
@@ -716,7 +724,7 @@ class SettingsWindow(QMainWindow):
             else bool(self.config.get("gui.hud_styling", True))
         )
 
-        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars"):
+        for key in ("gui.hud_xp_bar", "gui.hud_hp_bars", "gui.hud_status_style"):
             for button in getattr(self.input_widgets.get(key), "buttons", lambda: [])():
                 button.setEnabled(styling_enabled)
             for widgets in (
@@ -769,6 +777,17 @@ class SettingsWindow(QMainWindow):
         if should_reset:
             combo.setCurrentIndex(0)  # Reset to "No Region"
 
+    def _update_auto_catch_scope(self):
+        mode = self.input_widgets.get("battle.automatic_battle")
+        key = "battle.auto_catch_scope"
+        if mode is None or key not in self.input_widgets:
+            return
+        # Follow the parent row through search and Battle group collapse.
+        visible = mode.currentData() == 3 and not mode.isHidden()
+        self.setting_label_widgets[key].setVisible(visible)
+        self.setting_description_widgets[key].setVisible(visible)
+        self.input_widgets[key].setVisible(visible)
+
     def _on_search_changed(self, text):
         search_term = text.lower().strip()
         if not search_term:
@@ -780,6 +799,7 @@ class SettingsWindow(QMainWindow):
                 is_expanded = self.group_states.get(title, True)
                 for w in self.group_widgets.get(title, []):
                     w.setVisible(is_expanded)
+            self._update_auto_catch_scope()
             return
 
         for setting in self.searchable_settings:
@@ -802,6 +822,7 @@ class SettingsWindow(QMainWindow):
         for title in titles_to_show:
             if title in self.title_buttons:
                 self.title_buttons[title].setVisible(True)
+        self._update_auto_catch_scope()
 
     def _toggle_group_visibility(self, title, button):
         is_expanded = not self.group_states.get(title, True)
@@ -809,6 +830,7 @@ class SettingsWindow(QMainWindow):
         if title in self.group_widgets:
             for widget in self.group_widgets[title]:
                 widget.setVisible(is_expanded)
+        self._update_auto_catch_scope()
 
     def on_save(self) -> Union[int, str]:
         # Load the CURRENT live config as our baseline
@@ -974,7 +996,7 @@ class SettingsWindow(QMainWindow):
 
                 catch_key = self.config.get("controls.catch_key", "6")
                 defeat_key = self.config.get("controls.defeat_key", "5")
-                pokemon_buttons = self.config.get("controls.pokemon_buttons", True)
+                pokemon_buttons = self.config.get("controls.pokemon_buttons", "on")
                 team_cycle_key = self.config.get("controls.team_cycle_key", "9")
                 if len(inspect.signature(setup_reviewer_ui).parameters) >= 4:
                     setup_reviewer_ui(

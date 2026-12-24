@@ -40,9 +40,9 @@ def _should_use_gif() -> bool:
 
 def _local_species_name(internal_name, pokedex_id):
     """Localized species name for the current language, English fallback."""
-    from ..functions.pokedex_functions import format_lore_name
+    from ..functions.pokedex_functions import get_pretty_name_for_name
 
-    fallback = format_lore_name(internal_name or "?")
+    fallback = get_pretty_name_for_name(internal_name or "?")
     try:
         from ..services import services
         from ..functions.pokedex_functions import get_pokemon_diff_lang_name
@@ -61,10 +61,16 @@ from ..services import services
 from ..events import events
 from ..background_ops import call_when_anki_idle, run_in_background
 import os
+from ..functions.gui_functions import set_window_icon
+from .animation import Animation
 
 
 class MonthlyChallengeDialog(QDialog):
     """Dialog that ignores Escape key to prevent accidental rejection."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        set_window_icon(self)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
@@ -115,7 +121,7 @@ def _challenge_palette():
 def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprites):
     """Build a sprite box QFrame with the given dimensions and Pokémon data."""
     from PyQt6.QtWidgets import QSizePolicy
-    from PyQt6.QtGui import QMovie, QImageReader
+    from PyQt6.QtGui import QImageReader
 
     sprite_box = QFrame()
     sprite_box.setObjectName("spriteBox")
@@ -146,11 +152,12 @@ def _build_sprite_box(container_size, sprite_size, challenge_pokemon, show_sprit
                 shiny=shiny,
                 gender=gender,
                 pokemon_name=pokemon_name,
+                individual=challenge_pokemon,
+                wait=True,
             )
 
             if os.path.exists(sprite_path):
-                movie = QMovie(sprite_path)
-                movie.setParent(sprite_label)  # Keep movie alive with the label
+                movie = Animation(sprite_path, sprite_label)
                 # Read dimensions without decoding into QMovie: caching its
                 # first frame before setting the scale leaves that frame full-size.
                 frame_size = QImageReader(sprite_path).size()
@@ -334,7 +341,6 @@ def show_monthly_challenge_dialog(challenge_pokemon, description, parent_window=
     parent = parent_window if parent_window is not None else mw
     window = MonthlyChallengeDialog(parent)
     window.setWindowTitle("Monthly Challenge Begins!")
-    window.setWindowIcon(QIcon(str(icon_path)))
     window.setWindowModality(Qt.WindowModality.ApplicationModal)
     window.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
     window.setMinimumWidth(620)
@@ -1870,8 +1876,9 @@ class PokemonTrade:
 
     def open_trade_window(self):
         parent = self.parent_window if self.parent_window is not None else mw
-        window = QDialog(parent)
+        window = self.trade_window = QDialog(parent)
         window.setWindowTitle(f"Trade Pokémon: {self.display_name}")
+        set_window_icon(window)
         window.setWindowModality(Qt.WindowModality.ApplicationModal)
         window.setMinimumSize(380, 450)
 
@@ -1889,7 +1896,7 @@ class PokemonTrade:
 
         your_pokemon_layout = QVBoxLayout()
         your_pokemon_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from PyQt6.QtGui import QMovie, QImage, QPixmap
+        from PyQt6.QtGui import QImage, QPixmap
 
         your_pokemon_sprite_label = QLabel()
         sprite_size = QSize(64, 64)
@@ -1910,9 +1917,11 @@ class PokemonTrade:
                 shiny=getattr(self, "shiny", False),
                 gender=self.gender,
                 pokemon_name=self.name,
+                individual=self,
+                wait=True,
             )
 
-            your_pokemon_movie = QMovie(your_pokemon_gif_path)
+            your_pokemon_movie = Animation(your_pokemon_gif_path)
 
             def set_bw_frame():
                 frame = your_pokemon_movie.currentImage()
@@ -2199,7 +2208,7 @@ class PokemonTrade:
         showInfo("Trade code copied to clipboard!")
 
     def update_other_pokemon_sprite(self, code):
-        from PyQt6.QtGui import QMovie, QPixmap
+        from PyQt6.QtGui import QPixmap
 
         try:
             sprite_size = QSize(64, 64)
@@ -2250,6 +2259,14 @@ class PokemonTrade:
                     shiny=other_shiny,
                     gender=other_gender,
                     pokemon_name=other_name,
+                    individual={
+                        "iv": dict(
+                            zip(("hp", "atk", "def", "spa", "spd", "spe"), parts[10:16])
+                        ),
+                        "gender": other_gender,
+                        "nature": self.nature_from_id(int(parts[16])),
+                    },
+                    wait=True,
                 )
 
                 if (
@@ -2259,7 +2276,7 @@ class PokemonTrade:
                     self._other_pokemon_movie.stop()
                     self._other_pokemon_movie.deleteLater()
                     self._other_pokemon_movie = None
-                other_pokemon_movie = QMovie(sprite_path)
+                other_pokemon_movie = Animation(sprite_path)
                 self._other_pokemon_movie = other_pokemon_movie
 
                 def set_other_frame():
@@ -2556,40 +2573,53 @@ class PokemonTrade:
         return {0: "M", 1: "F", 2: "N"}.get(gender_id, "N/A")
 
     def replace_pokemon(self, new_pokemon):
-        """Replace the traded pokemon with the new one in the database."""
+        """Swap the traded Pokémon for the new one, then close the trade window.
+
+        If the trade was not saved, say so and leave everything as it was.
+        """
         try:
-            db = services.db
-
-            try:
-                db.replace_pokemon(new_pokemon, self.individual_id)
-                # The traded-away Pokémon's individual_id is now gone from the DB
-                # (it was swapped for new_pokemon's fresh id). If it was the
-                # XP-Share target, clear the setting so xp_share_gain_exp doesn't
-                # later look up a missing Pokémon and crash. str() guards against
-                # any id type mismatch in the compare.
-                settings_obj = services.settings
-                if settings_obj is not None and str(
-                    settings_obj.get("trainer.xp_share")
-                ) == str(self.individual_id):
-                    settings_obj.set("trainer.xp_share", None)
-            except Exception as e:
-                show_warning_with_traceback(
-                    parent=self.parent_window,
-                    exception=e,
-                    message=f"An error occurred during trade: {e}",
-                )
-
-            self.logger.log_and_showinfo(
-                "warning", f"Successfully traded for {new_pokemon['name']}!"
-            )
-            self.refresh_callback()
-
+            saved = services.db.replace_pokemon(new_pokemon, self.individual_id)
         except Exception as e:
             show_warning_with_traceback(
                 parent=self.parent_window,
                 exception=e,
-                message="Error updating Pokémon data.",
+                message="The trade was not saved, so nothing changed.",
             )
+            return
+        if not saved:
+            self.logger.log_and_showinfo(
+                "warning",
+                "The trade was not saved, so nothing changed.\n\n"
+                f"Check that {self.display_name} is still in your PC.",
+            )
+            return
+
+        try:
+            # The traded-away Pokémon's individual_id is now gone from the DB
+            # (it was swapped for new_pokemon's fresh id). If it was the
+            # XP-Share target, clear the setting so xp_share_gain_exp doesn't
+            # later look up a missing Pokémon and crash. str() guards against
+            # any id type mismatch in the compare.
+            settings_obj = services.settings
+            if settings_obj is not None and str(
+                settings_obj.get("trainer.xp_share")
+            ) == str(self.individual_id):
+                settings_obj.set("trainer.xp_share", None)
+
+            self.logger.log_and_showinfo(
+                "warning",
+                "Successfully traded for "
+                f"{_local_species_name(new_pokemon['name'], new_pokemon.get('id'))}!",
+            )
+            self.refresh_callback()
+        except Exception as e:
+            show_warning_with_traceback(
+                parent=self.parent_window,
+                exception=e,
+                message="The trade was saved, but an error occurred afterwards.",
+            )
+        # The Pokémon this window trades away is gone, so it cannot trade again.
+        self.trade_window.accept()
 
     def format_gender(self):
         gender_map = {"M": 0, "F": 1, "N": 2}

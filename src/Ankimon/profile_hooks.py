@@ -6,6 +6,7 @@ except ImportError:
     remHook = None
 from aqt import gui_hooks, mw
 
+from .update_notice import clear_waiting
 from .services import services
 from .background_ops import run_in_background
 from .singletons import settings_obj, logger
@@ -26,6 +27,7 @@ from .functions.encounter_functions import (
     clear_auto_battle_override,
 )
 from .utils import clear_utils_caches
+from .pyobj.pokemon_obj import clear_session_statuses
 
 # Cache-clear-on-close (F20): the pokedex / learnset / encounter in-memory
 # caches live for the whole Python process, so without this a profile switch
@@ -53,6 +55,7 @@ def _on_profile_close():
     """Clear profile caches while retaining the bundled evolution table."""
     # Closing a profile can dismiss a modal. That isn't a decision to decline.
     services._offering_mobile_moves = False
+    clear_waiting()
     try:
         clear_pokedex_caches(preserve_evolution=True)
         clear_learnset_cache()
@@ -61,6 +64,12 @@ def _on_profile_close():
         clear_utils_caches()
     except Exception as e:
         logger.log("error", f"Error clearing caches on profile close: {e}")
+    # Separate from the caches: a failed cache clear must not let a status
+    # (benched, or the active Pokémon's) cross into the next session.
+    try:
+        clear_session_statuses(getattr(services, "main_pokemon", None))
+    except Exception as e:
+        logger.log("error", f"Error ending session statuses on profile close: {e}")
 
 
 def _save_encounter_on_close():
@@ -75,10 +84,25 @@ def _save_encounter_on_close():
         logger.log("error", f"Error saving the current encounter on close: {e}")
 
 
+def _register_save_sync(backup_manager):
+    if hasattr(gui_hooks, "sync_will_start") and hasattr(
+        gui_hooks, "media_sync_did_start_or_stop"
+    ):
+        try:
+            from .pyobj.ankiweb_sync import register_save_sync
+
+            return register_save_sync(mw, gui_hooks, backup_manager)
+        except Exception as error:
+            logger.log("error", f"Could not register AnkiSync: {error}")
+    return None
+
+
 def _on_profile_did_open(online_connectivity, backup_manager=None):
     def handler():
         profile_col = getattr(mw, "col", None)
         generation = getattr(services, "_background_generation", 0)
+        if services.tracker is not None:
+            services.tracker.refresh_study_day()
         if backup_manager is not None:
             try:
                 backup_manager.refresh_profile_path()
@@ -92,6 +116,8 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
         # release this guard is dispatched at the very end of this handler,
         # where nothing runs after it to deliver its callback re-entrantly.
         guard_media_saves_now(logger)
+
+        save_sync = _register_save_sync(backup_manager)
 
         # Establish the first-run baseline before Anki starts automatic sync.
         # A paused mobile replay must not block this GUI hook; if it owns the
@@ -128,7 +154,11 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                         rebase_after_import(
                             db, col, collection_watermark=initial_watermark
                         )
-                        if db.get_mobile_watermark() == 0:
+                        # On a paired save zero can be an actual empty ledger.
+                        # Shutdown sync may already have received its first review.
+                        if db.get_mobile_watermark() == 0 and not (
+                            save_sync and save_sync.active()
+                        ):
                             baseline = initial_watermark
                             if baseline is None:
                                 baseline = (
@@ -166,7 +196,9 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
             # desktop answers. The deferred initializer must preserve those IDs.
             clear_desktop_session()
             try:
-                initialize_mobile_reviews(detect_existing=True)
+                initialize_mobile_reviews(
+                    detect_existing=not (save_sync and save_sync.active())
+                )
             except MobileSyncBusy:
                 if mobile_col is not None:
                     initial_watermark = (
@@ -190,7 +222,7 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                 services.ui.warn(
                     "Ankimon could not install the pending imports listed below, "
                     "so those saves were not replaced. They will retry on a full "
-                    "restart, or use Ankimon → Game → Cancel Pending Save Import, "
+                    "restart, or use Ankimon → Saves & Backups → Cancel Pending Save Import, "
                     "which covers both save modes.\n\n" + "\n".join(failures)
                 )
                 services._save_import_errors = []
@@ -227,11 +259,14 @@ def _on_profile_did_open(online_connectivity, backup_manager=None):
                 settings_obj,
                 logger,
                 before_detection=initialize_mobile_reviews,
+                save_sync=save_sync,
             )
             if deferred_mobile_initialization:
                 # Use the normal detector after the deferred initialization so
                 # newly synced reviews still receive auto-resolution/notifications.
                 sync_handler()
+            elif save_sync:
+                save_sync.scan()
         except Exception as e:
             logger.log("error", f"Failed to register Ankimon sync hooks: {e}")
 
@@ -382,3 +417,16 @@ def register_profile_hooks(
         gui_hooks.profile_will_close.remove(previous_close_handler)
     gui_hooks.profile_will_close.append(_on_profile_close)
     setattr(services, _CLOSE_HANDLER_RECORD, _on_profile_close)
+
+    # Reload retires all the previous session's workers and GUI hooks, but
+    # Anki doesn't open the profile again. Restore sync without the prompts.
+    if (
+        getattr(services, "_is_reloading", False)
+        and getattr(mw, "col", None) is not None
+    ):
+        save_sync = _register_save_sync(backup_manager)
+        setup_ankimon_sync_hooks(settings_obj, logger, save_sync=save_sync)
+        if save_sync:
+            save_sync.scan()
+        register_media_migration_hooks(settings_obj, logger)
+    return on_profile_loaded, on_profile_did_open
