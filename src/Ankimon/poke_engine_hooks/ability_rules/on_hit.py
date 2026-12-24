@@ -1,15 +1,17 @@
 """What a Pokémon's ability does when an opposing move reaches it.
 
-Rattled, Cotton Down and Tangling Hair act when their holder is hit. Flash Fire
-and Wind Rider turn the move away instead and gain from it, and Wind Rider also
-gains from a Tailwind on its own side, as it starts or as its holder enters.
+Rattled, Cotton Down and Tangling Hair act when their holder is hit. Volt Absorb,
+Flash Fire, Wind Rider and their like turn the move away instead and gain from it,
+and Wind Rider also gains from a Tailwind on its own side, as it starts or as its
+holder enters.
 
 The engine's Cotton Down and Tangling Hair handlers write a Speed drop into the
 attacker's own move, where it passes for one the attacker causes itself, and the
 engine reads that part of a move only when it has no secondary effect. Rattled
-has no handler, and neither has what Flash Fire and Wind Rider gain from a move
-they turn away. This module adds what the holder's ability does where the engine
-resolves the move instead.
+has no handler. Those of the abilities that turn a move away write what the holder
+gains into the move, and leave most of what else it does in there: Thunder Wave
+healed a Volt Absorb holder and paralysed it. This module adds what the holder's
+ability does where the engine resolves the move instead.
 
 The engine folds the hits of a multi-hit move into one strike. Rattled, Cotton
 Down and Tangling Hair react to each of them.
@@ -20,7 +22,6 @@ import math
 from ...poke_engine import (
     constants,
     damage_calculator,
-    find_state_instructions,
     instruction_generator,
 )
 from ...poke_engine.special_effects.abilities import modify_attack_against
@@ -29,7 +30,7 @@ from ...poke_engine.special_effects.abilities import on_switch_in
 from ..move_tracking import MOVE_PROTECTED, _defender_guard
 from .layering import layer, strike_start
 from .stat_stages import caused_by, through_contrary
-from .suppression import aims_at_holder, effective_ability, effective_item
+from .suppression import aims_at_holder, charges_first, effective_ability, effective_item
 
 _OPPOSITE = instruction_generator.opposite_side
 _ACTIVE = instruction_generator.get_side_from_state
@@ -43,6 +44,30 @@ _TANGLING_HAIR = "tanglinghair"
 _PAIN_SPLIT = "painsplit"
 _HIT_REACTIONS = frozenset({_COTTON_DOWN, _RATTLED, _TANGLING_HAIR})
 _RATTLED_BY = frozenset({"dark", "bug", "ghost"})
+#: The type of move each of these turns away. Wind Rider goes by the move's flag.
+_TURNS_AWAY = {
+    "dryskin": "water",
+    "eartheater": "ground",
+    _FLASH_FIRE: "fire",
+    "lightningrod": "electric",
+    "motordrive": "electric",
+    "sapsipper": "grass",
+    "stormdrain": "water",
+    "voltabsorb": "electric",
+    "waterabsorb": "water",
+    "wellbakedbody": "fire",
+}
+#: What some of them raise. Flash Fire powers its holder up, and the rest heal it.
+_RAISES = {
+    "lightningrod": {constants.SPECIAL_ATTACK: 1},
+    "motordrive": {constants.SPEED: 1},
+    "sapsipper": {constants.ATTACK: 1},
+    "stormdrain": {constants.SPECIAL_ATTACK: 1},
+    "wellbakedbody": {constants.DEFENSE: 2},
+    _WIND_RIDER: {constants.ATTACK: 1},
+}
+#: Moves that cost their user HP whether or not they do anything.
+_PAID_ANYWAY = frozenset({"explosion", "mindblown", "selfdestruct"})
 #: Set on a move the holder's ability turned away, to that ability.
 _TURNED_AWAY = "_ankimon_turned_away_by"
 
@@ -53,8 +78,9 @@ def _active_with_ability(state, side):
     return pokemon, effective_ability(pokemon, _ACTIVE(state, _OPPOSITE[side]).active)
 
 
-def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
-    """Flash Fire, Wind Rider: the move does nothing to the holder, hit or miss.
+def turns_away(attacking_move, attacking_pokemon, defending_pokemon):
+    """Volt Absorb, Flash Fire, Wind Rider and their like: the move does nothing to
+    the holder, hit or miss.
 
     What is left has neither power nor effects, and is marked for ``_running``
     to recognise where the move is actually used.
@@ -62,10 +88,17 @@ def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
     ability = defending_pokemon.ability
     flags = attacking_move[constants.FLAGS]
     turned = (
-        attacking_move[constants.TYPE] == "fire" if ability == _FLASH_FIRE else _WIND in flags
+        _WIND in flags
+        if ability == _WIND_RIDER
+        else attacking_move[constants.TYPE] == _TURNS_AWAY[ability]
     )
-    if not turned or not aims_at_holder(attacking_move):
+    if (
+        not turned
+        or not aims_at_holder(attacking_move)
+        or charges_first(attacking_move, attacking_pokemon)
+    ):
         return attacking_move
+    paid = attacking_move[constants.ID] in _PAID_ANYWAY
     return {
         **attacking_move,
         _TURNED_AWAY: ability,
@@ -75,13 +108,13 @@ def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
         **dict.fromkeys(
             (
                 constants.BOOSTS,
-                constants.HEAL,
                 constants.SECONDARY,
                 constants.SIDE_CONDITIONS,
                 constants.STATUS,
                 constants.VOLATILE_STATUS,
             )
         ),
+        constants.HEAL: attacking_move.get(constants.HEAL) if paid else None,
     }
 
 
@@ -89,19 +122,32 @@ def _turns_away(attacking_move, attacking_pokemon, defending_pokemon):
 
 
 def _turned_away_gains(state, defender, attacking_move):
-    """What the holder gains from a move its ability turned away: Flash Fire's
-    boost, or Wind Rider's Attack. Nothing if the move could not reach it."""
+    """What the holder gains from a move its ability turned away, and what the move
+    costs its user all the same. Nothing if the move could not reach the holder."""
     target = _ACTIVE(state, defender).active
-    attacker = _ACTIVE(state, _OPPOSITE[defender]).active
-    if not damage_calculator.volatile_status_modifier(attacking_move, attacker, target):
-        # Underground, in the air or vanished, by the engine's own rules.
+    user = _OPPOSITE[defender]
+    attacker = _ACTIVE(state, user).active
+    if target.hp <= 0 or not damage_calculator.volatile_status_modifier(
+        attacking_move, attacker, target
+    ):
+        # Fainted, or underground, in the air or vanished by the engine's own rules.
         return []
-    if attacking_move[_TURNED_AWAY] == _WIND_RIDER:
-        return [(defender, defender, {constants.ATTACK: 1})]
-    if _FLASH_FIRE in target.volatile_status:
-        return []
-    boost = (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, _FLASH_FIRE)
-    return [(defender, defender, boost)]
+    gains = []
+    if attacking_move[constants.ID] in _PAID_ANYWAY and attacking_move[constants.HEAL]:
+        lost, of = attacking_move[constants.HEAL]
+        change = max(attacker.maxhp * lost / of, -attacker.hp)
+        gains.append((user, user, (constants.MUTATOR_HEAL, user, change)))
+    ability = attacking_move[_TURNED_AWAY]
+    if ability in _RAISES:
+        gains.append((defender, defender, _RAISES[ability]))
+    elif ability == _FLASH_FIRE:
+        if _FLASH_FIRE not in target.volatile_status:
+            boost = (constants.MUTATOR_APPLY_VOLATILE_STATUS, defender, _FLASH_FIRE)
+            gains.append((defender, defender, boost))
+    elif target.hp < target.maxhp:
+        healed = min(target.maxhp / 4, target.maxhp - target.hp)
+        gains.append((defender, defender, (constants.MUTATOR_HEAL, defender, healed)))
+    return gains
 
 
 def _hits_landed(attacking_move, striker_ability, damage, hp):
@@ -152,8 +198,7 @@ def _add(mutator, outcome, side, source, gain):
     Body and Mirror Armor treat them like any other change.
     """
     if not isinstance(gain, dict):
-        if gain not in outcome.instructions:
-            outcome.add_instruction(gain)
+        outcome.add_instruction(gain)
         return [outcome]
     sides = instruction_generator.get_side_from_state
     stages = through_contrary(
@@ -181,6 +226,9 @@ def _damage(original):
     def get_instructions_from_damage(
         mutator, defender, damage, accuracy, attacking_move, instruction
     ):
+        if damage and attacking_move.get(_TURNED_AWAY):
+            # Sonic Boom, Super Fang and the like do damage without any power.
+            damage = 0
         if (
             not damage
             or attacking_move.get(constants.ID) == _PAIN_SPLIT
@@ -221,31 +269,6 @@ def _damage(original):
     return get_instructions_from_damage
 
 
-def _move(original):
-    # Water Absorb and the like turn a move into one that heals their holder, and
-    # the engine heals even a holder that was protected from it.
-    def update_attacking_move(
-        side, attacker, defender, move, other_move, first, weather, terrain
-    ):
-        resolved = original(
-            side, attacker, defender, move, other_move, first, weather, terrain
-        )
-        if (
-            resolved.get(constants.HEAL)
-            and resolved.get(constants.HEAL_TARGET) in constants.MOVE_TARGET_OPPONENT
-            and constants.PROTECT in resolved[constants.FLAGS]
-            and not defender.volatile_status.isdisjoint(constants.PROTECT_VOLATILE_STATUSES)
-            and not (
-                attacker.ability == "unseenfist"
-                and constants.CONTACT in resolved[constants.FLAGS]
-            )
-        ):
-            resolved = {**resolved, constants.HEAL: None}
-        return resolved
-
-    return update_attacking_move
-
-
 def _running(original):
     """Where the engine lets a move run: what a move turned away gives the holder.
 
@@ -257,15 +280,21 @@ def _running(original):
     def get_instructions_from_statuses_that_freeze_the_state(
         mutator, attacker, defender, move, opponent_move, instruction
     ):
-        outcomes = original(mutator, attacker, defender, move, opponent_move, instruction)
+        if not move.get(_TURNED_AWAY):
+            return original(mutator, attacker, defender, move, opponent_move, instruction)
+        # The ability acts before an immunity of its holder's own does: a Ground type's
+        # to Electric moves, a Grass type's to powders, or one from Magnet Rise.
+        unhindered = {**move, constants.TYPE: "typeless", constants.FLAGS: {}}
+        outcomes = original(
+            mutator, attacker, defender, unhindered, opponent_move, instruction
+        )
         if (
             instruction.frozen
-            or not move.get(_TURNED_AWAY)
             or _defender_guard(mutator, defender, move, instruction) == MOVE_PROTECTED
         ):
             return outcomes
         gains = _in_state(
-            mutator, instruction, lambda state: _turned_away_gains(state, defender, move)
+            mutator, instruction, lambda state: _turned_away_gains(state, defender, unhindered)
         )
         out = []
         for outcome in outcomes:
@@ -315,13 +344,12 @@ def _enters_with_tailwind(state, side, entrant, other_side, foe):
 def install():
     # These handlers of the engine's own are replaced by this module.
     modify_attack_against.ability_lookup.update(
-        dict.fromkeys((_FLASH_FIRE, _WIND_RIDER), _turns_away)
+        dict.fromkeys((*_TURNS_AWAY, _WIND_RIDER), turns_away)
     )
     for ability in (_COTTON_DOWN, _TANGLING_HAIR):
         modify_attack_against.ability_lookup.pop(ability, None)
     modify_attack_being_used.ability_lookup.pop(_WIND_RIDER, None)
     on_switch_in.ability_lookup[_WIND_RIDER] = _enters_with_tailwind
-    layer(find_state_instructions, "update_attacking_move", "on_hit.move", _move)
     layer(instruction_generator, "get_instructions_from_damage", "on_hit", _damage)
     layer(
         instruction_generator,

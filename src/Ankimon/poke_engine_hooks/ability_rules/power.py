@@ -10,11 +10,9 @@ defenses as extra power, with the stages an Unaware user ignores still in it.
 from ...poke_engine import constants
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from ...poke_engine.special_effects.abilities import modify_attack_being_used
-from ...poke_engine.special_effects.abilities.modify_attack_against import (
-    waterabsorb,
-)
 from ...poke_engine.special_effects.moves import modify_move
 from .layering import layer_damage, layer_lookup
+from .on_hit import turns_away
 from .suppression import effective_ability, shown_as
 
 UNAWARE = "unaware"
@@ -54,7 +52,7 @@ def _reckless(
 def _dry_skin(attacking_move, attacking_pokemon, defending_pokemon):
     """Dry Skin: a Water move heals the holder as it does a Water Absorb holder, and
     Fire hurts it a quarter more."""
-    attacking_move = waterabsorb(attacking_move, attacking_pokemon, defending_pokemon)
+    attacking_move = turns_away(attacking_move, attacking_pokemon, defending_pokemon)
     if (
         attacking_move[constants.TYPE] == "fire"
         and attacking_move[constants.CATEGORY] in constants.DAMAGING_CATEGORIES

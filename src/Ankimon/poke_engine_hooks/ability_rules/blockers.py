@@ -11,7 +11,7 @@ Wings, Triage and Grassy Terrain raise only for the turn order. Oblivious
 from ...poke_engine import constants, find_state_instructions, instruction_generator
 from ...poke_engine.special_effects.abilities import modify_attack_against
 from .layering import do_nothing, layer
-from .suppression import aims_at_holder, effective_ability, stays_clear_of
+from .suppression import aims_at_holder, charges_first, effective_ability, stays_clear_of
 
 GOOD_AS_GOLD = "goodasgold"
 _PRIORITY_STOPPERS = frozenset({"armortail", "queenlymajesty"})
@@ -19,11 +19,7 @@ _PRIORITY_STOPPERS = frozenset({"armortail", "queenlymajesty"})
 
 def _outranks(attacking_side, attacking_move, terrain):
     """Whether the move goes out with raised priority, as the turn order sees it."""
-    if (
-        constants.CHARGE in attacking_move[constants.FLAGS]
-        and attacking_move[constants.ID] not in attacking_side.active.volatile_status
-    ):
-        # The turn a move charges on is not aimed at anyone yet.
+    if charges_first(attacking_move, attacking_side.active):
         return False
     priority = find_state_instructions.get_effective_priority(
         attacking_side, attacking_move, terrain
