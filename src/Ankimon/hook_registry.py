@@ -14,6 +14,7 @@ from .functions.encounter_functions import (
     kill_pokemon,
     new_pokemon,
 )
+from .functions.encounter_persistence import changes_encounter
 
 catch_pokemon_hooks = []
 defeat_pokemon_hooks = []
@@ -27,6 +28,7 @@ def add_defeat_pokemon_hook(func):
     defeat_pokemon_hooks.append(func)
 
 
+@changes_encounter
 def CatchPokemonHook(collected_pokemon_ids):
     if enemy_pokemon.hp < 1:
         catch_pokemon(
@@ -55,6 +57,7 @@ def CatchPokemonHook(collected_pokemon_ids):
         hook()
 
 
+@changes_encounter
 def DefeatPokemonHook():
     if enemy_pokemon.hp < 1:
         kill_pokemon(

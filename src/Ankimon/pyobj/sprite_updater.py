@@ -1,23 +1,17 @@
 import os
 import hashlib
+import re
 import time
 import json
-import requests
 from pathlib import Path, PurePosixPath
+from typing import Optional
 
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
-from PyQt6.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QProgressBar,
-    QLabel,
-    QPushButton,
-    QMessageBox,
-    QHBoxLayout,
-    QCheckBox,
-)
+from PyQt6.QtCore import QThread, pyqtSignal
 
 from ..resources import user_path_sprites
+from ..services import services
+from .downloads import Cancelled, DownloadError, download_files
+from .github_api import get_sprite_metadata
 
 
 _EXCLUDED_ROOTS = {".github"}
@@ -63,12 +57,43 @@ def _write_update_state(state_path: Path, commit_sha: str) -> None:
     temporary_path.replace(state_path)
 
 
+def _change_update_state(state_path: Path, change) -> None:
+    """Save ``change(state)`` and keep everything it does not touch."""
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = None
+    state = change(state if isinstance(state, dict) else {})
+    temporary_path = state_path.with_name(f"{state_path.name}.tmp")
+    try:
+        temporary_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        temporary_path.replace(state_path)
+    except OSError:
+        pass
+
+
+def _record_current_revision(state_path: Path, commit_sha: str) -> None:
+    """Remember that the installed sprites match a commit, so that the next check
+    can stop at comparing commits. Nothing was installed: the date and snooze stay."""
+
+    def matches(state):
+        state = {**state, "commit_sha": commit_sha}
+        state.pop("unverified", None)
+        return state
+
+    _change_update_state(state_path, matches)
+
+
+def mark_sprites_unverified(dest_dir: Path) -> None:
+    """The sprites came from a ZIP of unknown age, so the recorded commit may not
+    describe them. It still tells which files are obsolete."""
+    state_path = dest_dir.parent / "sprites_update_state.json"
+    if state_path.exists():
+        _change_update_state(state_path, lambda state: {**state, "unverified": True})
+
+
 def _fetch_remote_files(commit_sha: str) -> dict[str, str]:
-    tree_url = (
-        "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/git/trees/"
-        f"{commit_sha}?recursive=1"
-    )
-    response = requests.get(tree_url, timeout=15)
+    response = get_sprite_metadata(f"git/trees/{commit_sha}?recursive=1", timeout=15)
     response.raise_for_status()
     tree_data = response.json()
     if not isinstance(tree_data, dict):
@@ -94,11 +119,86 @@ def _fetch_remote_files(commit_sha: str) -> dict[str, str]:
     return remote_files
 
 
+def apply_sprite_changes(
+    added,
+    modified,
+    deleted,
+    remote_sha,
+    dest_dir: Path,
+    progress=lambda percent: None,
+    status=lambda message: None,
+    is_cancelled=lambda: False,
+) -> tuple[bool, str]:
+    """Download the added and modified sprites and remove the obsolete ones.
+
+    Runs on a worker thread and returns ``(success, message)``. The new revision is
+    recorded only when every file is in place, so a run that stopped halfway shows
+    up as an update again.
+    """
+    total_files = len(added) + len(modified)
+    total_operations = total_files + len(deleted)
+    completed_operations = 0
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Download added & modified files. The animations of the Update Manager take
+    # "Downloading (3/7)" to mean that the first two are in place.
+    paths = [*added, *modified]
+    for path in paths:
+        if not _is_managed_sprite_path(path):
+            return False, f"Unsafe sprite path rejected: {path}"
+
+    def saved(count):
+        nonlocal completed_operations
+        completed_operations = count
+        progress(int((count / total_operations) * 95))
+        if count < total_files:
+            status(f"Downloading ({count + 1}/{total_files}): {paths[count]}")
+
+    base = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/{remote_sha}"
+    if paths:
+        saved(0)
+        try:
+            download_files(
+                [(f"{base}/{path}", dest_dir / path) for path in paths],
+                saved,
+                is_cancelled,
+            )
+        except Cancelled:
+            return False, "Update cancelled."
+        except DownloadError as exc:
+            path = exc.args[0].relative_to(dest_dir).as_posix()
+            return False, f"Failed to download sprite: {path}"
+
+    # 2. Clean up files confirmed obsolete by the previous remote revision.
+    for path in deleted:
+        if is_cancelled():
+            return False, "Update cancelled."
+        if not _is_managed_sprite_path(path):
+            return False, f"Unsafe sprite path rejected: {path}"
+        file_path = dest_dir / path
+        if file_path.exists():
+            try:
+                file_path.unlink()
+            except OSError as exc:
+                return False, f"Failed to remove obsolete sprite {path}: {exc}"
+        completed_operations += 1
+        progress(int((completed_operations / total_operations) * 95))
+
+    # 3. Record success only after every file operation completed.
+    if is_cancelled():
+        return False, "Update cancelled."
+    status("Saving sprite update state...")
+    try:
+        _write_update_state(dest_dir.parent / "sprites_update_state.json", remote_sha)
+    except OSError as exc:
+        return False, f"Failed to save sprite update state: {exc}"
+    progress(100)
+    return True, f"Successfully updated {total_files} sprites."
+
+
 class SpriteUpdateDiffThread(QThread):
-    """
-    Background thread to download only added and modified sprites from raw.githubusercontent.com,
-    and remove any deleted files.
-    """
+    """Runs apply_sprite_changes for a sprite update of its own, which can be cancelled."""
 
     progress_signal = pyqtSignal(int)
     status_signal = pyqtSignal(str)
@@ -117,280 +217,63 @@ class SpriteUpdateDiffThread(QThread):
         self._is_cancelled = True
 
     def run(self):
-        total_files = len(self.added) + len(self.modified)
-        total_operations = total_files + len(self.deleted)
-        completed_operations = 0
-
-        # Ensure destination directory exists
-        self.dest_dir.mkdir(parents=True, exist_ok=True)
-
-        # 1. Download added & modified files
-        with requests.Session() as session:
-            for i, path in enumerate(self.added + self.modified):
-                if self._is_cancelled:
-                    self.finished_signal.emit(False, "Update cancelled.")
-                    return
-
-                if not _is_managed_sprite_path(path):
-                    self.finished_signal.emit(
-                        False, f"Unsafe sprite path rejected: {path}"
-                    )
-                    return
-
-                self.status_signal.emit(f"Downloading ({i + 1}/{total_files}): {path}")
-                self.progress_signal.emit(
-                    int((completed_operations / total_operations) * 95)
-                )
-                url = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/{self.remote_sha}/{path}"
-
-                success = False
-                for attempt in range(3):
-                    if self._is_cancelled:
-                        self.finished_signal.emit(False, "Update cancelled.")
-                        return
-                    try:
-                        response = session.get(url, timeout=15)
-                        response.raise_for_status()
-                        dest_file = self.dest_dir / path
-                        dest_file.parent.mkdir(parents=True, exist_ok=True)
-                        dest_file.write_bytes(response.content)
-                        success = True
-                        break
-                    except Exception:
-                        time.sleep(1)
-                if not success:
-                    self.finished_signal.emit(
-                        False, f"Failed to download sprite: {path}"
-                    )
-                    return
-
-                completed_operations += 1
-                self.progress_signal.emit(
-                    int((completed_operations / total_operations) * 95)
-                )
-
-        # 2. Clean up files confirmed obsolete by the previous remote revision.
-        for path in self.deleted:
-            if self._is_cancelled:
-                self.finished_signal.emit(False, "Update cancelled.")
-                return
-            if not _is_managed_sprite_path(path):
-                self.finished_signal.emit(False, f"Unsafe sprite path rejected: {path}")
-                return
-            file_path = self.dest_dir / path
-            if file_path.exists():
-                try:
-                    file_path.unlink()
-                except OSError as exc:
-                    self.finished_signal.emit(
-                        False, f"Failed to remove obsolete sprite {path}: {exc}"
-                    )
-                    return
-            completed_operations += 1
-            self.progress_signal.emit(
-                int((completed_operations / total_operations) * 95)
+        self.finished_signal.emit(
+            *apply_sprite_changes(
+                self.added,
+                self.modified,
+                self.deleted,
+                self.remote_sha,
+                self.dest_dir,
+                self.progress_signal.emit,
+                self.status_signal.emit,
+                lambda: self._is_cancelled,
             )
-
-        # 3. Record success only after every file operation completed.
-        if self._is_cancelled:
-            self.finished_signal.emit(False, "Update cancelled.")
-            return
-        self.status_signal.emit("Saving sprite update state...")
-        try:
-            _write_update_state(
-                self.dest_dir.parent / "sprites_update_state.json", self.remote_sha
-            )
-        except OSError as exc:
-            self.finished_signal.emit(
-                False, f"Failed to save sprite update state: {exc}"
-            )
-            return
-        self.progress_signal.emit(100)
-        self.finished_signal.emit(True, f"Successfully updated {total_files} sprites.")
-
-
-class SpriteUpdateDialog(QDialog):
-    """
-    QDialog shown to the user displaying sprite diff analysis progress,
-    update confirmation, and download progress. Used only when performing the actual updates.
-    """
-
-    def __init__(
-        self, parent=None, silent_on_up_to_date=False, precalculated_result=None
-    ):
-        super().__init__(parent)
-        self.dest_dir = Path(user_path_sprites)
-        self.silent_on_up_to_date = silent_on_up_to_date
-        self.precalculated_result = precalculated_result
-        self.setWindowTitle("Ankimon Sprites Update")
-        self.resize(450, 220)
-
-        # Ensure it modals and raises on top of parent Anki window
-        self.setWindowModality(Qt.WindowModality.WindowModal)
-
-        self.init_ui()
-
-        if self.precalculated_result:
-            self.on_diff_finished(self.precalculated_result)
-
-    def init_ui(self):
-        layout = QVBoxLayout()
-
-        self.status_label = QLabel("Ready to update...", self)
-        self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
-
-        self.progress_bar = QProgressBar(self)
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        layout.addWidget(self.progress_bar)
-
-        self.snooze_checkbox = QCheckBox("Snooze this update for 7 days", self)
-        self.snooze_checkbox.setVisible(False)
-        layout.addWidget(self.snooze_checkbox)
-
-        button_layout = QHBoxLayout()
-        self.confirm_button = QPushButton("Yes, Update", self)
-        self.confirm_button.setVisible(False)
-        self.confirm_button.clicked.connect(self.start_download)
-        button_layout.addWidget(self.confirm_button)
-
-        self.cancel_button = QPushButton("Cancel", self)
-        self.cancel_button.clicked.connect(self.reject)
-        button_layout.addWidget(self.cancel_button)
-
-        layout.addLayout(button_layout)
-        self.setLayout(layout)
-
-    def on_diff_finished(self, result):
-        status = result.get("status")
-        if status == "up_to_date":
-            if self.silent_on_up_to_date:
-                self.accept()
-            else:
-                self.status_label.setText("Sprites are already up to date!")
-                self.cancel_button.setText("Close")
-                self.progress_bar.setValue(100)
-        elif status == "error":
-            if not self.silent_on_up_to_date:
-                QMessageBox.warning(
-                    self,
-                    "Update Error",
-                    f"Failed to check for sprite updates:\n{result.get('error')}",
-                )
-            self.reject()
-        elif status == "update_available":
-            added = result.get("added", [])
-            modified = result.get("modified", [])
-            deleted = result.get("deleted", [])
-            self.remote_sha = result.get("remote_sha")
-
-            total_changes = len(added) + len(modified)
-            if total_changes == 0 and len(deleted) == 0:
-                self.save_state_only(self.remote_sha)
-                self.accept()
-                return
-
-            self.added = added
-            self.modified = modified
-            self.deleted = deleted
-
-            msg = "A sprites update is available!\n\n"
-            msg += f"  • New sprites: {len(added)}\n"
-            msg += f"  • Modified sprites: {len(modified)}\n"
-            if deleted:
-                msg += f"  • Obsolete to remove: {len(deleted)}\n"
-            msg += "\nWould you like to download the update now?"
-
-            self.status_label.setText(msg)
-            self.confirm_button.setVisible(True)
-            self.cancel_button.setText("Later")
-            self.snooze_checkbox.setVisible(True)
-            self.adjustSize()
-
-            # Ensure it is displayed on top
-            self.raise_()
-            self.activateWindow()
-
-    def reject(self):
-        # Handle 7-day snooze if user opted in and dismissed the update
-        if (
-            hasattr(self, "snooze_checkbox")
-            and self.snooze_checkbox.isVisible()
-            and self.snooze_checkbox.isChecked()
-        ):
-            try:
-                state_path = self.dest_dir.parent / "sprites_update_state.json"
-                state_data = {}
-                if state_path.exists():
-                    try:
-                        state_data = json.loads(state_path.read_text(encoding="utf-8"))
-                    except Exception:
-                        pass
-                state_data["snooze_until"] = time.time() + 7 * 24 * 60 * 60
-                state_path.write_text(
-                    json.dumps(state_data, indent=2), encoding="utf-8"
-                )
-            except Exception:
-                pass
-        super().reject()
-
-    def save_state_only(self, sha):
-        try:
-            state_path = self.dest_dir.parent / "sprites_update_state.json"
-            state_path.write_text(
-                json.dumps(
-                    {"commit_sha": sha, "updated_at": time.time(), "snooze_until": 0},
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
-        except Exception:
-            pass
-
-    def start_download(self):
-        self.confirm_button.setVisible(False)
-        self.cancel_button.setVisible(False)
-        self.snooze_checkbox.setVisible(False)
-
-        self.cancel_button.setText("Cancel Download")
-        self.cancel_button.clicked.disconnect()
-        self.cancel_button.clicked.connect(self.cancel_download)
-        self.cancel_button.setVisible(True)
-
-        self.update_thread = SpriteUpdateDiffThread(
-            self.added, self.modified, self.deleted, self.remote_sha, self.dest_dir
         )
-        self.update_thread.progress_signal.connect(self.progress_bar.setValue)
-        self.update_thread.status_signal.connect(self.status_label.setText)
-        self.update_thread.finished_signal.connect(self.on_download_finished)
 
-        self.update_thread.start()
 
-    def cancel_download(self):
-        if hasattr(self, "update_thread") and self.update_thread.isRunning():
-            self.update_thread.cancel()
-            self.status_label.setText("Cancelling download...")
+def update_sprites_with_version(progress, status) -> Optional[bool]:
+    """Bring the sprites up to date right after a new version was installed.
 
-    def on_download_finished(self, success, message):
-        # Refresh hits and misses even when an update only partially completed.
-        from ..functions.sprite_functions import _clear_sprite_cache
-        from ..utils import clear_utils_caches
+    Runs in that install's worker. Returns True when sprites were updated, None when
+    there was nothing to do, and False when it didn't work. The version is in place
+    by then, so this never raises. A player without any sprites is left alone: the
+    first download is a choice of its own (download_sprites.py).
+    """
+    try:
+        dest_dir = Path(user_path_sprites)
+        status("Checking for new sprites")
+        found = calculate_sprite_diff(dest_dir, keep_custom=True)
+        if found["status"] == "up_to_date":
+            return None
+        if found["status"] != "update_available":
+            return False
+        if not found["new"]:
+            return None
+        success, _message = apply_sprite_changes(
+            found["added"],
+            found["modified"],
+            found["deleted"],
+            found["remote_sha"],
+            dest_dir,
+            progress,
+            lambda message: status(
+                re.sub(r"^Downloading (\(.*?\)).*", r"Updating sprites \1", message)
+            ),
+        )
+        return success
+    except Exception as error:
+        if services.logger is not None:
+            services.logger.log("error", f"Could not update the sprites: {error}")
+        return False
 
-        _clear_sprite_cache()
-        clear_utils_caches()
-        if success:
-            try:
-                manifest_path = self.dest_dir.parent / "sprites_local_manifest.json"
-                if manifest_path.exists():
-                    manifest_path.unlink()
-            except Exception:
-                pass
-            QMessageBox.information(self, "Update Complete", message)
-            self.accept()
-        else:
-            QMessageBox.warning(self, "Update Failed", message)
-            self.reject()
+
+def refresh_sprites() -> None:
+    """Show the new files. Also after a run that failed: it may have replaced some."""
+    from ..functions.sprite_functions import _clear_sprite_cache
+    from ..utils import clear_utils_caches
+
+    _clear_sprite_cache()
+    clear_utils_caches()
 
 
 def get_local_sprites_manifest(dest_dir: Path) -> dict:
@@ -469,8 +352,13 @@ def calculate_sprite_diff(
     silent: bool = False,
     ignore_snooze: bool = False,
     progress_callback=None,
+    keep_custom: bool = False,
 ) -> dict:
-    """Calculates local file Git SHA-1 hashes and diffs them against the remote repository tree."""
+    """Calculates local file Git SHA-1 hashes and diffs them against the remote repository tree.
+
+    ``keep_custom`` leaves out pictures that the player replaced with their own. For
+    updates that Ankimon finds by itself. A check by hand lists them all.
+    """
 
     def report_progress(percent, message):
         if progress_callback:
@@ -489,10 +377,7 @@ def calculate_sprite_diff(
             pass
         return (
             status == 429
-            or (
-                status == 403
-                and headers.get("X-RateLimit-Remaining") == "0"
-            )
+            or (status == 403 and headers.get("X-RateLimit-Remaining") == "0")
             or "rate limit" in body
             or "secondary rate" in body
         )
@@ -501,11 +386,13 @@ def calculate_sprite_diff(
         # Read local state first to check for active snooze.
         local_sha = None
         snooze_until = None
+        verified = True
         state_path = dest_dir.parent / "sprites_update_state.json"
         if state_path.exists():
             try:
                 state_data = json.loads(state_path.read_text(encoding="utf-8"))
                 if isinstance(state_data, dict):
+                    verified = not state_data.get("unverified")
                     local_sha = state_data.get("commit_sha")
                     snooze_until = state_data.get("snooze_until")
             except (OSError, ValueError):
@@ -523,10 +410,7 @@ def calculate_sprite_diff(
 
         # 1. Fetch latest remote commit SHA
         report_progress(5, "Checking the latest sprite revision...")
-        res = requests.get(
-            "https://api.github.com/repos/h0tp-ftw/ankimon-sprites/commits/main",
-            timeout=10,
-        )
+        res = get_sprite_metadata("commits/main", timeout=10, fresh=ignore_snooze)
         res.raise_for_status()
         commit_data = res.json()
         remote_sha = commit_data.get("sha") if isinstance(commit_data, dict) else None
@@ -536,13 +420,21 @@ def calculate_sprite_diff(
                 "status": "error",
                 "error": "Invalid API response for latest commit.",
             }
+        # The sprite set has no version number, so its date stands in for one.
+        commit = commit_data.get("commit")
+        committer = commit.get("committer") if isinstance(commit, dict) else None
+        remote_date = committer.get("date") if isinstance(committer, dict) else None
         report_progress(20, "Latest sprite revision found.")
 
         # If SHA matches and sprites exist, we are up to date.
         # Bypass this shortcut on manual checks (where ignore_snooze=True) to allow verification/repair.
-        if not ignore_snooze and local_sha == remote_sha:
+        if not ignore_snooze and verified and local_sha == remote_sha:
             report_progress(100, "Sprites are already up to date.")
-            return {"status": "up_to_date", "remote_sha": remote_sha}
+            return {
+                "status": "up_to_date",
+                "remote_sha": remote_sha,
+                "remote_date": remote_date,
+            }
 
         # 2. Fetch the current managed sprite set.
         report_progress(30, "Fetching the remote sprite manifest...")
@@ -558,10 +450,14 @@ def calculate_sprite_diff(
             for path, remote_file_sha in remote_files.items()
             if path in local_files and local_files[path] != remote_file_sha
         )
+        # A newer set for sprites the player has. Otherwise the check found files to
+        # repair, or a player who never downloaded any.
+        is_new = bool(local_files) and (local_sha != remote_sha or not verified)
 
         # Delete only files proven to belong to the previously installed revision.
         # Unknown local files are user data and must not be inferred as obsolete.
         previous_remote_files = {}
+        obsolete_known = True
         if isinstance(local_sha, str) and local_sha:
             if local_sha == remote_sha:
                 previous_remote_files = remote_files
@@ -571,23 +467,43 @@ def calculate_sprite_diff(
                     previous_remote_files = _fetch_remote_files(local_sha)
                 except Exception:
                     previous_remote_files = {}
+                    obsolete_known = False
         deleted = sorted(
             path
             for path in previous_remote_files
             if path not in remote_files and path in local_files
         )
 
+        if keep_custom and not obsolete_known:
+            report_progress(100, "Sprite update check failed.")
+            return {"status": "error", "error": "The installed set is unknown."}
+        if keep_custom and verified and previous_remote_files:
+            # What differs from the set it came with is the player's own picture.
+            modified = [
+                path
+                for path in modified
+                if local_files[path] == previous_remote_files.get(path)
+            ]
+
         if not added and not modified and not deleted:
+            if obsolete_known and not (verified and local_sha == remote_sha):
+                _record_current_revision(state_path, remote_sha)
             report_progress(100, "Sprites are already up to date.")
-            return {"status": "up_to_date", "remote_sha": remote_sha}
+            return {
+                "status": "up_to_date",
+                "remote_sha": remote_sha,
+                "remote_date": remote_date,
+            }
 
         report_progress(100, "Sprite update check complete.")
         return {
             "status": "update_available",
+            "new": is_new,
             "added": added,
             "modified": modified,
             "deleted": deleted,
             "remote_sha": remote_sha,
+            "remote_date": remote_date,
         }
     except Exception as e:
         report_progress(100, "Sprite update check failed.")
@@ -598,63 +514,36 @@ def calculate_sprite_diff(
         }
 
 
-def trigger_sprites_update_check(parent=None, silent=False):
-    """Check sprites without occupying Anki's collection queue."""
-    from ..background_ops import call_when_anki_idle, run_query
-    from ..services import services
+def check_for_new_sprites() -> None:
+    """Look for new sprites after a profile opens. Nothing pops up: they are marked
+    in the menus (update_notice.py) and wait in the Update Manager."""
     from aqt import mw
 
-    dest_dir = Path(user_path_sprites)
+    from .. import update_notice
+    from ..background_ops import run_query
 
     profile_col = getattr(mw, "col", None)
     generation = getattr(services, "_background_generation", 0)
 
-    def bg_check():
-        print("Sprite update check: starting background check...")
-        return calculate_sprite_diff(dest_dir, silent=silent, ignore_snooze=not silent)
+    def check():
+        return calculate_sprite_diff(
+            Path(user_path_sprites), silent=True, keep_custom=True
+        )
 
-    def display(result):
-        status = result.get("status")
-        print(f"Sprite update check: finished with status {status}")
-        if status == "update_available":
-            dialog = SpriteUpdateDialog(
-                parent=parent or mw,
-                silent_on_up_to_date=False,
-                precalculated_result=result,
-            )
-            dialog.exec()
-        elif status == "up_to_date":
-            if not silent:
-                QMessageBox.information(
-                    parent or mw,
-                    "Ankimon Sprites Update",
-                    "Sprites are already up to date!",
-                )
-        elif status == "error":
-            print(f"Sprite update check error: {result.get('error')}")
-            if not silent:
-                QMessageBox.warning(
-                    parent or mw,
-                    "Update Error",
-                    f"Failed to check for sprite updates:\n{result.get('error')}",
-                )
-
-    def on_done(result):
+    def done(found):
         if (
             profile_col is None
             or mw.col is not profile_col
             or generation != getattr(services, "_background_generation", 0)
         ):
             return
-        if silent:
-            call_when_anki_idle(
-                lambda: display(result), reason="sprite update notification"
-            )
-        else:
-            display(result)
+        if found["status"] == "update_available" and found["new"]:
+            update_notice.set_waiting("sprites", found)
+        elif found["status"] == "error":
+            failed(found.get("error"))
 
-    run_query(
-        bg_check,
-        on_done,
-        lambda error: on_done({"status": "error", "error": str(error)}),
-    )
+    def failed(error):
+        if services.logger is not None:
+            services.logger.log("info", f"Sprite update check failed: {error}")
+
+    run_query(check, done, failed)

@@ -1,0 +1,41 @@
+"""Item restrictions shared by the Bag, PC and held-item persistence."""
+
+KUBFU_SCROLLS = ("scroll-of-darkness", "scroll-of-waters")
+
+# These work from the Bag itself, even if the inventory row lacks a category.
+BAG_ONLY_ITEMS = frozenset({"shiny-charm", *KUBFU_SCROLLS})
+
+# These consumables have no held effect and cannot change abilities yet.
+UNIMPLEMENTED_ABILITY_ITEMS = frozenset({"ability-capsule", "ability-patch"})
+
+# Other held items the native Bag, PC and reviewer already exclude.
+_UNAVAILABLE_EQUIPMENT = frozenset(
+    {
+        "focus-sash",
+        "focus-band",
+        "white-herb",
+        "mental-herb",
+        "power-herb",
+        "throat-spray",
+        "weakness-policy",
+    }
+)
+
+
+def is_berry_or_gem(name: str) -> bool:
+    """Temporary restriction until the effects tracked in #1174 are available."""
+    # Legacy stacks can use the display name instead of the catalogue key.
+    return name.strip().lower().endswith(("-berry", "-gem", " berry", " gem"))
+
+
+def is_unavailable_consumable(name: str) -> bool:
+    return name.lower() in UNIMPLEMENTED_ABILITY_ITEMS or is_berry_or_gem(name)
+
+
+def is_non_holdable(name: str) -> bool:
+    """Reject new assignments without preventing removal from older saves."""
+    return name.lower() in BAG_ONLY_ITEMS or is_unavailable_consumable(name)
+
+
+def is_unavailable_in_picker(name: str) -> bool:
+    return name.lower() in _UNAVAILABLE_EQUIPMENT or is_unavailable_consumable(name)

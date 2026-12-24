@@ -197,6 +197,11 @@ def test_integrity_rejects_db_without_core_table(tmp_path):
 # BackupManager.create_backup: per-file isolation + required_file success
 # --------------------------------------------------------------------------
 def _make_backup_manager(tmp_path, monkeypatch):
+    # A mocked profile folder is still a usable path: it made real folders in the
+    # directory pytest was started from.
+    monkeypatch.setattr(
+        BackupManager, "_active_profile_folder", staticmethod(lambda: None)
+    )
     bm = BackupManager(_Logger(), MagicMock())
     monkeypatch.setattr(bm, "user_files_path", tmp_path)
     monkeypatch.setattr(bm, "backups_path", tmp_path / "backups")

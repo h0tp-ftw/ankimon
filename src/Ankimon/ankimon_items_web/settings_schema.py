@@ -1,259 +1,328 @@
-"""Settings schema + validation for the web settings screen.
+"""Settings pages, choice labels and validation for the web shell.
 
-Mirrors the hierarchical structure of the legacy QMainWindow settings_window.py
-so users see the same groups in the same order, but exposed as data so the
-web shell can render it.
+String entries resolve via setting_name.json, just like the native window.
+A group can list rows directly or divide them into pages (subgroups).
+Between them, a heading starts a titled block, a chip_group is a checklist and
+a key_row puts its settings on the number row.
 """
 
-# Two-level group structure. Each group has a friendly-name list of settings
-# (matched against lang/setting_name.json) and optional subgroups.
 GROUPS = [
     {
         "label": "General",
         "settings": [
+            {"heading": "You"},
             "Trainer Name",
             "Language",
+            "Color Theme",
+            {"heading": "When Anki opens"},
+            "Allow Background Checks",
+            "Prevent Ankimon News on Startup",
             "Show Tip of the Day On Startup",
+            {"heading": "Advanced"},
+            "Developer Mode",
         ],
+    },
+    {
+        "label": "Battle",
+        "settings": [
+            {"heading": "Turns"},
+            "Cards per Round",
+            "Allow Choosing Moves",
+            "Smart Battle",
+            "Team Level Gap",
+            {"heading": "Damage"},
+            "Review Based Damage",
+            "Ignore Learning Cards",
+            {"heading": "Healing"},
+            "Heal on Swap",
+            "HP Regeneration",
+        ],
+    },
+    {
+        "label": "Wild Pokémon",
         "subgroups": [
             {
-                "label": "Technical Settings",
+                "label": "Catching",
                 "settings": [
-                    "Allow Background Checks",
-                    "Prevent Ankimon News on Startup",
-                    "Developer Mode",
+                    "Automatic Battle",
+                    "What Counts as Collected?",
+                    {
+                        "chip_group": {
+                            "label": "Always Catch Tiers",
+                            "description": (
+                                "Auto-battle always catches these groups, even if you choose Defeat.\n"
+                                "Defeat can override shiny and wishlist catches for other groups."
+                            ),
+                            "keys": [
+                                ("battle.auto_catch_legendary", "Legendary"),
+                                ("battle.auto_catch_mythical", "Mythical"),
+                                ("battle.auto_catch_ultra", "Ultra Beast"),
+                                ("battle.auto_catch_paradox", "Paradox"),
+                                ("battle.auto_catch_mega", "Mega"),
+                                ("battle.auto_catch_gmax", "Gigantamax"),
+                                ("battle.auto_catch_regional", "Regional Form"),
+                                ("battle.auto_catch_starter", "Starter"),
+                            ],
+                            "note": {
+                                "icon_label": "About Starter encounters",
+                                "html": (
+                                    "Starters only come from events. In the "
+                                    '<a href="https://discord.gg/BDF9XJ2mqa" '
+                                    'class="settings-note-link" '
+                                    'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a>, '
+                                    "watch #announcements for dates and giveaways, or join "
+                                    "#count-to-xxx, which sometimes gives them out."
+                                ),
+                            },
+                        }
+                    },
+                    "Always Catch Wishlist",
                 ],
             },
             {
-                "label": "Discord Integration",
+                "label": "Encounters",
                 "settings": [
-                    "Discord Rich Presence - Ankimon",
-                    "Discord Rich Presence - Quote Type",
+                    "Goal of Daily Average Cards",
+                    "Active Region",
+                    # One checklist is much faster to scan than nine rows.
+                    {
+                        "chip_group": {
+                            "label": "Enabled Generations",
+                            "description": (
+                                "Only enabled generations appear in the wild. Keep at least one on."
+                            ),
+                            "keys": [
+                                ("misc.gen1", "Gen 1"),
+                                ("misc.gen2", "Gen 2"),
+                                ("misc.gen3", "Gen 3"),
+                                ("misc.gen4", "Gen 4"),
+                                ("misc.gen5", "Gen 5"),
+                                ("misc.gen6", "Gen 6"),
+                                ("misc.gen7", "Gen 7"),
+                                ("misc.gen8", "Gen 8"),
+                                ("misc.gen9", "Gen 9"),
+                            ],
+                        }
+                    },
                 ],
             },
         ],
     },
     {
-        "label": "Battle",
-        "settings": [],
+        "label": "Training",
         "subgroups": [
             {
-                "label": "Auto-Battle Rules",
+                "label": "XP and rewards",
                 "settings": [
-                    "Automatic Battle",
-                    "Smart Battle",
-                    "Team Level Gap",
-                    "Always Catch Wishlist",
-                ],
-                "chip_group": {
-                    "label": "Always Catch Tiers",
-                    "description": (
-                        "In automatic battle mode, Pokémon of these tiers are always caught "
-                        "regardless of your collection status or mode setting. "
-                        "Shiny Pokémon are always caught automatically."
-                    ),
-                    "keys": [
-                        ("battle.auto_catch_legendary", "Legendary"),
-                        ("battle.auto_catch_mythical",  "Mythical"),
-                        ("battle.auto_catch_ultra",     "Ultra Beast"),
-                        ("battle.auto_catch_paradox",   "Paradox"),
-                        ("battle.auto_catch_mega",      "Mega"),
-                        ("battle.auto_catch_gmax",      "Gigantamax"),
-                        ("battle.auto_catch_regional",  "Regional Form"),
-                        ("battle.auto_catch_starter",   "Starter"),
-                    ],
-                    "note": {
-                        "icon_label": "About Starter encounters",
-                        "html": (
-                            "Starters are currently event-exclusive and unavailable "
-                            "through wild encounters. Keep an eye on the "
-                            '<a href="https://discord.gg/BDF9XJ2mqa" '
-                            'class="settings-note-link" '
-                            'data-url="https://discord.gg/BDF9XJ2mqa">Ankimon Discord</a> '
-                            "for events and giveaways - especially announcements in #announcements - "
-                            "and check out the many other channels for active community activities, "
-                            "such as #count-to-xxx!"
-                        ),
-                    },
-                },
-            },
-            {
-                "label": "Gameplay & Mechanics",
-                "settings": [
-                    "Cards per Round",
-                    "Review Based Damage",
-                    "Ignore Learning Cards",
-                    "Heal on Swap",
-                    "HP Regeneration",
-                    "Friendship & Time Evolution",
-                    "Count Misses for Move Evolutions",
-                    "Auto-detect Time Zone",
-                    "Time Zone UTC Offset",
+                    {"heading": "XP"},
                     {
                         "key": "trainer.xp_share_mode",
                         "label": "XP Share Mode",
-                        "description": (
-                            "Choose how XP Share splits experience:<br>"
-                            "• <strong>Classic</strong>: pick one team member as the XP Share holder — "
-                            "it splits each battle's XP 50/50 with your active Pokémon (pre-Gen-6 item behavior).<br>"
-                            "• <strong>ORAS-Style</strong>: your active Pokémon keeps its full, un-reduced XP, "
-                            "and your WHOLE active team also earns that same full amount — no holder to pick, "
-                            "just turn it on (Gen 6+ Key Item behavior)."
-                        ),
                         "type": "select",
                         "options": [
                             {
                                 "value": "classic",
-                                "label": "Classic (50/50 split, choose a holder)",
+                                "label": "Classic",
+                                "description": (
+                                    "Your active Pokémon and the holder split XP 50/50.\n"
+                                    "Choose the holder in Team."
+                                ),
                             },
                             {
                                 "value": "oras",
-                                "label": "ORAS-Style (whole team, full XP)",
+                                "label": "ORAS",
+                                "description": (
+                                    "Every Pokémon on your team gets full XP.\n"
+                                    "No holder needed."
+                                ),
+                            },
+                        ],
+                    },
+                    "Remove Level Cap",
+                    {"heading": "Moves"},
+                    "Auto Move Replacement",
+                    {"heading": "Cash"},
+                    "Cash Reward Per Interval",
+                    "Cards Per Cash Reward",
+                ],
+            },
+            {
+                "label": "Evolution",
+                "settings": [
+                    {"heading": "Conditions"},
+                    "Friendship & Time Evolution",
+                    "Count Misses for Move Evolutions",
+                    {"heading": "Day and night"},
+                    "Auto-detect Time Zone",
+                    "Time Zone UTC Offset",
+                ],
+            },
+        ],
+    },
+    {
+        "label": "HUD & reviewer",
+        "subgroups": [
+            {
+                "label": "Elements",
+                "settings": [
+                    {
+                        "chip_group": {
+                            "label": "HUD Element Toggles",
+                            "description": "Choose what appears during reviews. HP and XP bars need Styling.",
+                            "keys": [
+                                ("gui.hud_player_sprite", "Player Sprite"),
+                                ("gui.hud_enemy_sprite", "Enemy Sprite"),
+                                ("gui.hud_xp_bar", "XP Progress Bar"),
+                                ("gui.hud_xp_values", "XP Values"),
+                                ("gui.hud_hp_bars", "HP Bars"),
+                                ("gui.hud_hp_text", "HP Values"),
+                                ("gui.hud_pokemon_id", "Pokémon ID"),
+                                ("gui.hud_pokemon_gen", "Pokémon Gen"),
+                                ("gui.hud_pokemon_gender", "Pokémon Gender"),
+                                ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
+                                ("gui.hud_pokemon_name", "Pokémon Name"),
+                                ("gui.hud_player_status_badge", "Player Status"),
+                                ("gui.hud_enemy_status_badge", "Enemy Status"),
+                                ("gui.hud_owned_indicator", "Pokéball Icon"),
+                                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
+                                ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
+                                ("gui.reviewer_text_message_box", "Battle Log"),
+                                ("gui.battle_log_moves", "Moves"),
+                                ("gui.battle_log_effects", "Effects"),
+                                ("gui.hud_styling", "Styling"),
+                            ],
+                        }
+                    },
+                    "Status Style",
+                ],
+            },
+            {
+                "label": "Layout",
+                "settings": [
+                    {"heading": "HUD"},
+                    "Show Main Pokémon in Reviewer",
+                    "Hide HUD on Reviewer Startup",
+                    {"heading": "Bars"},
+                    "HP Bar Thickness",
+                    "XP Bar Location",
+                ],
+            },
+            {
+                "label": "Messages",
+                "settings": [
+                    {"heading": "Battle messages"},
+                    "Show Reviewer Pop-Ups",
+                    "Battle Log Position",
+                    "Message Box Display Time",
+                    "Show Missed & Blocked Attacks",
+                    {"heading": "Alerts"},
+                    "Pop-Up on Defeat",
+                    "Pop-Up on Special Encounter",
+                    "Pop-Up on Item Receive",
+                ],
+            },
+        ],
+    },
+    {
+        "label": "Look & sound",
+        "subgroups": [
+            {
+                "label": "Sprites",
+                "settings": [
+                    {"heading": "Everywhere"},
+                    "Show Sprites Across Ankimon",
+                    "Show GIFs Across Ankimon",
+                    {"heading": "During reviews"},
+                    "Reviewer Image as GIF",
+                    "View Main Pokémon Front",
+                    "Animate Time",
+                    {"heading": "Deck screen"},
+                    "Team Overview in Deck Overview",
+                    {"heading": "Ankidex"},
+                    "Color Map Links by Type",
+                ],
+            },
+            {
+                "label": "Sound",
+                "settings": [
+                    "Volume",
+                    "Enable Sound Effects",
+                    "Enable Sounds",
+                    "Enable Battle Sounds",
+                ],
+            },
+        ],
+    },
+    {
+        "label": "Shortcuts",
+        "settings": [
+            {
+                "key_row": [
+                    "Key for Flee or Defeat",
+                    "Key for Items or Catch",
+                    "Key for Defeat",
+                    "Key for Catch",
+                    "Key for Team Cycling",
+                ],
+                "label": "Battle Keys",
+                "description": (
+                    "Drag an action to another key, or off the keyboard to remove its key.\n"
+                    "Or click an action, then press the key you want."
+                ),
+            },
+            {"heading": "Reviewer buttons"},
+            "Show Pokémon Buttons",
+            "Shortcut Labels",
+            {"heading": "Battle window"},
+            "Key for Opening/Closing Ankimon",
+        ],
+    },
+    {
+        "label": "Online",
+        "subgroups": [
+            {
+                "label": "Mobile reviews",
+                "settings": [
+                    {
+                        "key": "mobile.enabled",
+                        "label": "Mobile Reviews Integration",
+                        "description": "Import mobile and web reviews when Anki syncs.",
+                        "type": "boolean",
+                    },
+                    {
+                        "key": "mobile.resolution_mode",
+                        "label": "Mobile Resolution Mode",
+                        "type": "select",
+                        "options": [
+                            {
+                                "value": "manual",
+                                "label": "Manual",
+                                "description": "Play one battle at a time and choose your Pokémon.",
+                            },
+                            {
+                                "value": "auto",
+                                "label": "Auto-resolve",
+                                "description": (
+                                    "Finish pending battles after sync, unless you paused a replay.\n"
+                                    "With paired desktops, open Mobile & Web Reviews to finish battles."
+                                ),
                             },
                         ],
                     },
                 ],
             },
             {
-                "label": "Fight Hotkeys",
+                "label": "Leaderboard",
+                "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
+            },
+            {
+                "label": "Discord",
                 "settings": [
-                    "Key for Defeat",
-                    "Key for Catching",
-                    "Key for Team Cycling",
-                    "Key for Opening/Closing Ankimon",
-                    "Allow Choosing Moves",
-                ],
-            },
-            {
-                "label": "Level Settings",
-                "settings": [
-                    "Remove Level Cap",
+                    "Discord Rich Presence - Ankimon",
+                    "Discord Rich Presence - Quote Type",
                 ],
             },
         ],
-    },
-    {
-        "label": "Styling",
-        "settings": [
-            "Team Overview in Deck Overview",
-            "Animate Time",
-            "Show GIFs Across Ankimon",
-            "Show Sprites Across Ankimon",
-        ],
-    },
-    {
-        "label": "HUD and Reviewer",
-        "settings": [
-            "Show Main Pokémon in Reviewer",
-            "Hide HUD on Reviewer Startup",
-            "Show Pokémon Buttons",
-            "Show Reviewer Pop-Ups",
-            "Message Box Display Time",
-            "HP Bar Thickness",
-            "Reviewer Image as GIF",
-            "View Main Pokémon Front",
-            "XP Bar Location",
-            "Pop-Up on Defeat",
-            "Pop-Up on Special Encounter",
-            "Pop-Up on Item Receive",
-        ],
-        "chip_group": {
-            "label": "HUD Element Toggles",
-            "description": "Selectively hide or show individual elements of the Ankimon HUD in the reviewer.",
-            "keys": [
-                ("gui.hud_player_sprite", "Player Sprite"),
-                ("gui.hud_enemy_sprite", "Enemy Sprite"),
-                ("gui.hud_xp_bar", "XP Progress Bar"),
-                ("gui.hud_xp_values", "XP Values"),
-                ("gui.hud_hp_bars", "HP Bars"),
-                ("gui.hud_hp_text", "HP Values"),
-                ("gui.hud_pokemon_id", "Pokémon ID"),
-                ("gui.hud_pokemon_gen", "Pokémon Gen"),
-                ("gui.hud_pokemon_gender", "Pokémon Gender"),
-                ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
-                ("gui.hud_pokemon_name", "Pokémon Name"),
-                ("gui.hud_status_badge", "Status Badge"),
-                ("gui.hud_owned_indicator", "Pokéball Icon"),
-                ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
-                ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
-                ("gui.reviewer_text_message_box", "Battle Log"),
-                ("gui.hud_styling", "Styling"),
-            ],
-        },
-    },
-    {
-        "label": "Sound",
-        "settings": [
-            "Enable Sound Effects",
-            "Enable Sounds",
-            "Enable Battle Sounds",
-            "Volume",
-        ],
-    },
-    {
-        "label": "Study",
-        "settings": [
-            "Goal of Daily Average Cards",
-            "Card Max Time",
-            "Cash Reward Per Interval",
-            "Cards Per Cash Reward",
-        ],
-    },
-    {
-        "label": "Generations",
-        "settings": [
-            "Active Region",
-        ],
-        # The 9 per-generation booleans render as a single chip row instead of
-        # 9 separate Enabled/Disabled rows — much faster to scan and toggle.
-        "chip_group": {
-            "label": "Enabled Generations",
-            "description": (
-                "Toggle which generations can spawn. Disabled gens are "
-                "excluded from the encounter pool entirely; the Active Region "
-                "only biases spawns within the enabled set."
-            ),
-            "keys": [
-                ("misc.gen1", "Gen 1"),
-                ("misc.gen2", "Gen 2"),
-                ("misc.gen3", "Gen 3"),
-                ("misc.gen4", "Gen 4"),
-                ("misc.gen5", "Gen 5"),
-                ("misc.gen6", "Gen 6"),
-                ("misc.gen7", "Gen 7"),
-                ("misc.gen8", "Gen 8"),
-                ("misc.gen9", "Gen 9"),
-            ],
-        },
-    },
-    {
-        "label": "Mobile Reviews",
-        "settings": [
-            {
-                "key": "mobile.enabled",
-                "label": "Mobile Reviews Integration",
-                "description": "Expose reviews completed on AnkiMobile during syncing.",
-                "type": "boolean",
-            },
-            {
-                "key": "mobile.resolution_mode",
-                "label": "Mobile Resolution Mode",
-                "description": (
-                    "Choose how your synced mobile reviews are processed:<br>"
-                    "• <strong>Manual</strong>: Play through battles one-by-one with full combat animations under the Mobile Reviews tab, with the choice to manually override your active companion before starting each battle.<br>"
-                    "• <strong>Auto-Resolve</strong>: Automatically and silently resolve all pending battles in the background immediately after syncing, using optimal team matchups and payouts."
-                ),
-                "type": "select",
-                "options": [
-                    {"value": "manual", "label": "Manual"},
-                    {"value": "auto", "label": "Auto-Resolve"},
-                ],
-            },
-        ],
-    },
-    {
-        "label": "Leaderboard",
-        "settings": ["Enable Leaderboard Sync", "Username", "API Key"],
     },
 ]
 
@@ -298,6 +367,186 @@ ACTIVE_REGION_OPTIONS = [
     {"value": "hisui", "label": "Hisui (Gen 8)"},
     {"value": "paldea", "label": "Paldea (Gen 9)"},
 ]
+
+
+# The native window uses the full labels. Short menu labels fit between
+# the shell's arrows, and the full ones stay searchable in both windows.
+SELECT_OPTIONS = {
+    "controls.pokemon_buttons": [
+        {
+            "value": "disabled",
+            "label": "Disabled",
+            "description": "Hide the buttons. Flee, Items and Cycle Team still have shortcuts.\nFind auto-battle overrides in More.",
+        },
+        {
+            "value": "legacy",
+            "label": "Legacy",
+            "description": "Always show Defeat, Catch and Cycle Team.\nFind auto-battle overrides in More.",
+        },
+        {
+            "value": "on",
+            "label": "On",
+            "description": (
+                "Flee and Items become Defeat and Catch at 0 HP. Cycle Team stays visible.\n"
+                "Find auto-battle overrides in More."
+            ),
+        },
+    ],
+    "controls.shortcut_labels": [
+        {
+            "value": "all",
+            "label": "Show all",
+            "description": "Show shortcut keys on reviewer buttons, items and page controls.",
+        },
+        {
+            "value": "hide_reviewer",
+            "label": "Hide reviewer keys (5, 6, 9)",
+            "menu_label": "Hide reviewer keys",
+            "description": "Show keys only on items and page controls.\nReviewer shortcuts still work.",
+        },
+        {
+            "value": "hide_items",
+            "label": "Hide item keys (1–9, 0)",
+            "menu_label": "Hide item keys",
+            "description": "Show keys only on reviewer buttons.\nItem and page shortcuts still work.",
+        },
+        {
+            "value": "hide_both",
+            "label": "Hide both",
+            "description": "Hide all shortcut labels. All keys still work.",
+        },
+    ],
+    "battle.automatic_battle": [
+        {
+            "value": 0,
+            "label": "Manual",
+            "description": "Choose whether to catch or defeat each wild Pokémon.",
+        },
+        {
+            "value": 1,
+            "label": "Auto-catch",
+            "description": "Catch every wild Pokémon at 0 HP.",
+        },
+        {
+            "value": 2,
+            "label": "Auto-defeat (gain XP)",
+            "menu_label": "Auto-defeat",
+            "description": "Defeat wild Pokémon for XP unless a catch rule applies.",
+        },
+        {
+            "value": 3,
+            "label": "Catch if uncollected",
+            "description": "Catch missing forms and defeat duplicates for XP.",
+        },
+    ],
+    "battle.auto_catch_scope": [
+        {
+            "value": "collection",
+            "label": "Current collection (Living Dex)",
+            "menu_label": "Owned now",
+            "description": (
+                "Defeat a Pokémon only while you own one.\n"
+                "If you evolve your only Shinx, the next wild Shinx is caught."
+            ),
+        },
+        {
+            "value": "history",
+            "label": "Ankidex history",
+            "menu_label": "Ever caught",
+            "description": (
+                "Defeat a Pokémon if you have ever caught one.\n"
+                "If you evolve your only Shinx, the next wild Shinx is still defeated."
+            ),
+        },
+    ],
+    "gui.battle_log_position": [
+        {
+            "value": "below",
+            "label": "Below card",
+            "description": "Keep messages below the card so they never cover the text.",
+        },
+        {
+            "value": "overlay",
+            "label": "Over card (classic)",
+            "menu_label": "Over card",
+            "description": "Float messages above the HP bars without moving the card.",
+        },
+    ],
+    "gui.hud_status_style": [
+        {
+            "value": "box",
+            "label": "Box",
+            "description": "Show conditions such as Burned in a box of their own color.\nNeeds Styling.",
+        },
+        {
+            "value": "minimal",
+            "label": "Minimal",
+            "description": "Show conditions such as Burned as plain text.\nNeeds Styling.",
+        },
+    ],
+    "gui.web_theme": [
+        {
+            "value": "dark",
+            "label": "Dark",
+            "description": "Show Items, Ankidex, Settings and the other menu screens in dark mode.",
+        },
+        {
+            "value": "light",
+            "label": "Light",
+            "description": "Show Items, Ankidex, Settings and the other menu screens in light mode.",
+        },
+        {
+            "value": "auto",
+            "label": "Match Anki",
+            "description": (
+                "Use the same theme as Anki for the menu screens.\n"
+                "If Anki follows your system, they do too."
+            ),
+        },
+    ],
+    "misc.active_region": ACTIVE_REGION_OPTIONS,
+}
+
+
+# The native window still accepts numeric IDs for these settings. In the shell,
+# show names and keep the underlying numbers (including zero) on the wire.
+WEB_NUMBER_CHOICES = {
+    "misc.language": (
+        "Language for Pokémon names and descriptions.",
+        {
+            1: "Japanese (kana)",
+            2: "Japanese (rōmaji)",
+            3: "Korean",
+            4: "Chinese (Traditional)",
+            5: "French",
+            6: "German",
+            7: "Spanish",
+            8: "Italian",
+            9: "English",
+            10: "Czech",
+            11: "Japanese (kanji)",
+            12: "Chinese (Simplified)",
+            13: "Portuguese (Brazil)",
+            14: "Spanish (Latin America)",
+        },
+    ),
+    "misc.discord_rich_presence_text": (
+        "Show an Ankimon quote or the Pokémon in your battle on Discord.",
+        {1: "Quotes", 2: "Battle"},
+    ),
+    "gui.review_hp_bar_thickness": (
+        "Set the height of both HP bars.",
+        {2: "8 px", 3: "12 px", 4: "16 px", 5: "20 px"},
+    ),
+    "gui.show_mainpkmn_in_reviewer": (
+        "Choose how the two Pokémon appear during reviews.",
+        {0: "Wild Pokémon only", 1: "Side by side", 2: "Battle view", 3: "Hide HUD"},
+    ),
+    "gui.xp_bar_location": (
+        "Place the XP bar at the top or bottom of the reviewer.",
+        {1: "Top", 2: "Bottom"},
+    ),
+}
 
 
 def validate_and_clamp(config, original=None):

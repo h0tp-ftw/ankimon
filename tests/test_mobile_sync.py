@@ -947,6 +947,7 @@ def test_replay_history_uses_selected_companion(friendship_companion, monkeypatc
     encounter = main.to_dict()
     encounter.update(base_experience=7, battle_status="fighting", ev_yield={})
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
+    _bash_turns(monkeypatch, state, lambda turn: False, win_on=1)
     settings = _Settings({"battle.cards_per_round": 1})
     replay = state.sync.resolve_next(
         selected.individual_id, state.db, settings, None, None, main, day_cutoff=1,
@@ -999,7 +1000,7 @@ def _bash_turns(monkeypatch, state, landed, *, win_on=None):
     """Script the engine: turn N lands per ``landed``; the enemy faints on ``win_on``."""
     import importlib
 
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     tracked = []
 
     def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
@@ -1054,8 +1055,8 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     db.save_team([{"individual_id": battler.individual_id}])
     _queue(db, 3)
     _encounter(monkeypatch, state, battler)
-    # A miss, then two hits; nobody faints.
-    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1)
+    # A miss, then two hits. The last one wins.
+    tracked = _bash_turns(monkeypatch, state, lambda turn: turn != 1, win_on=3)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, battler.individual_id, main, settings)
@@ -1086,6 +1087,62 @@ def test_mobile_counts_landed_uses_once_with_the_battle(
     assert again["success"] is False and again["stale"] is True
     assert db.get_pokemon(battler.individual_id)["evo_condition"] == 20
     assert len(db.get_mobile_history()) == history
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["replay", "bulk"])
+@pytest.mark.parametrize(
+    ("damage", "faint_on", "win_on", "counts"),
+    [
+        ([30, 19], None, 2, True),
+        ([30, 18], None, 2, False),
+        ([30, -10, 19], None, 3, True),  # Pain Split's healing gives none back
+        ([30, 30], 2, None, False),
+        ([30, 30], None, 1, False),  # two battles
+    ],
+    ids=["enough", "too-little", "healed", "fainted", "two-battles"],
+)
+def test_mobile_counts_the_hp_a_galarian_yamask_loses(
+    friendship_companion, monkeypatch, bulk, damage, faint_on, win_on, counts,
+):
+    import importlib
+
+    state = friendship_companion
+    db = state.db
+    _stub_mobile_host()
+    yamask = state.create(individual_id="YAMASK", active=True)
+    yamask.id, yamask.name = 10179, "yamaskgalar"
+    db.save_main_pokemon(yamask.to_dict())
+    db.save_team([{"individual_id": "YAMASK"}])
+    _queue(db, len(damage))
+    _encounter(monkeypatch, state, yamask)
+    turns = iter(damage)
+
+    def simulate(companion, enemy, user_move, enemy_move, reset, engine_state, grade,
+                 track_move=None):
+        turn = (engine_state or 0) + 1
+        if turn == faint_on:
+            companion.hp = 0
+        if turn == win_on:
+            enemy.hp = 0
+        info = {"instructions": [["damage", "user", next(turns)], ["damage", "opponent", 99]]}
+        return info, turn, 0, 1, 0, []
+
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
+    monkeypatch.setattr(bridge, "simulate_battle_with_poke_engine", simulate)
+    monkeypatch.setattr(state.sync, "_mobile_turn_moves", lambda *args: ("tackle", "tackle"))
+    settings = _Settings({"battle.cards_per_round": 1})
+
+    if bulk:
+        result = state.sync.resolve_all(db, settings, None, None, yamask, day_cutoff=1)
+        assert result.get("success"), result
+    else:
+        while db.get_pending_mobile_count():
+            pending = _preview(state, "YAMASK", yamask, settings)
+            result = state.sync.commit_replay_outcome(
+                "defeat", pending, db, settings, None, yamask
+            )
+            assert result.get("success"), result
+    assert (db.get_pokemon("YAMASK").get("evo_condition") or 0) == int(counts)
 
 
 @pytest.mark.parametrize("ending", ["catch", "lost"])
@@ -1286,7 +1343,7 @@ def test_a_preview_resolved_by_a_bulk_run_is_stale(friendship_companion, monkeyp
     db.save_team([{"individual_id": main.individual_id}])
     _queue(db, 2)
     _encounter(monkeypatch, state, main)
-    _bash_turns(monkeypatch, state, lambda turn: True)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=2)
     settings = _Settings({"battle.cards_per_round": 1})
 
     pending = _preview(state, main.individual_id, main, settings)
@@ -1420,16 +1477,16 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     main.level = 30
     db.save_main_pokemon(main.to_dict())
     db.save_team([{"individual_id": main.individual_id}])
-    _queue(db, 6)
+    _queue(db, 60)  # more than the battle needs, so that it ends
     encounter = main.to_dict()
     encounter.update(
-        id=143, name="snorlax", level=60, attacks=["splash"], base_experience=7,
+        id=143, name="snorlax", level=30, attacks=["splash"], base_experience=7,
         battle_status="fighting", ev_yield={}, individual_id="WILD",
         base_stats={"hp": 160, "atk": 110, "def": 65, "spa": 65, "spd": 110, "spe": 30},
         type=["Normal"], ability="thickfat",
     )
     monkeypatch.setattr(state.sync, "_generate_encounter", lambda *args: encounter.copy())
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     simulate = bridge.simulate_battle_with_poke_engine
     landed = []
 
@@ -1442,6 +1499,7 @@ def test_the_real_engine_reports_the_landed_uses_mobile_counts(
     settings = _Settings({"battle.cards_per_round": 1})
     pending = _preview(state, main.individual_id, main, settings)
 
+    assert not pending["unfinished"]
     assert landed and all(move == "psyshieldbash" for move, _ in landed)
     hits = sum(1 for _, hit in landed if hit)
     assert pending["move_uses"].get(main.individual_id, [234, 0])[1] == hits
@@ -1596,7 +1654,7 @@ def test_bulk_xp_share_uses_reduced_friendship_once_per_batch(
         "battle.cards_per_round": 1, "battle.automatic_battle": 2,
         "trainer.xp_share": target.individual_id, "trainer.xp_share_mode": mode,
     })
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     # Fix only encounter selection and battle outcome; exercise the production
     # history aggregation, share routing, friendship awards and SQLite writes.
     encounter = companion.to_dict()

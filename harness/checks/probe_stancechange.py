@@ -20,7 +20,7 @@ from harness.bootstrap import bootstrap
 _PROFILE = tempfile.TemporaryDirectory(prefix="ankimon_stancechange_")
 bootstrap(_PROFILE.name)
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
 from Ankimon.poke_engine.battle import Pokemon as BattlePokemon
 from Ankimon.poke_engine.config import ShowdownConfig
 from Ankimon.poke_engine.data import all_move_json

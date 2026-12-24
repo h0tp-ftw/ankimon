@@ -54,6 +54,8 @@ from ..pyobj.evolution_window import EvoWindow
 
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
+from ..functions.item_usage import BAG_ONLY_ITEMS, is_unavailable_in_picker
+from ..functions.spinda import SPINDA_ID
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -80,7 +82,7 @@ from ..functions.pokedex_functions import (
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
-from ..functions.gui_functions import type_icon_path, move_category_path
+from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
 from ..functions.team_functions import (
     MAX_TEAM_SIZE,
     add_to_party,
@@ -1217,6 +1219,7 @@ class PokemonPC(QDialog):
             Owning window; defaults to Anki's main window.
         """
         super().__init__(parent)
+        set_window_icon(self)
 
         self.logger = logger
         self.translator = translator
@@ -2127,6 +2130,7 @@ class PokemonPC(QDialog):
                         is_shiny,
                         pokemon["gender"],
                         pokemon.get("name"),
+                        pokemon,
                     )
                 else:
                     # TEXT MODE: Show species name and level
@@ -2355,8 +2359,12 @@ class PokemonPC(QDialog):
                     and readiness["friendship_remaining"] == 0
                     and not readiness["time_ok"]
                     and readiness["required_time"]
+                    and readiness.get("level_ok", True)
                 ):
-                    wait_icon = "🌙" if readiness["required_time"] == "night" else "☀️"
+                    required_time = readiness["required_time"]
+                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(
+                        required_time, "☀️"
+                    )
                     wait_badge = QLabel(wait_icon, self.grid_container)
                     wait_badge.setAttribute(
                         Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -2377,11 +2385,10 @@ class PokemonPC(QDialog):
                         alignment=Qt.AlignmentFlag.AlignTop
                         | Qt.AlignmentFlag.AlignRight,
                     )
-                    key = (
-                        "badge_wait_night"
-                        if readiness["required_time"] == "night"
-                        else "badge_wait_day"
-                    )
+                    key = {
+                        "night": "badge_wait_night",
+                        "evening": "badge_wait_evening",
+                    }.get(required_time, "badge_wait_day")
                     badge_tooltips.append(self.translator.translate(key))
                 # In text mode the name may have been elided to fit the slot, so
                 # the tooltip leads with the full name before any badge text.
@@ -3080,6 +3087,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
             "json_extract(data, '$.evo_condition') as evo_condition, "
+            "json_extract(data, '$.ability') as ability, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -3218,11 +3226,16 @@ class PokemonPC(QDialog):
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
                     "evo_condition": row["evo_condition"] or 0,
+                    "ability": row["ability"],
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
                     "pokemon_defeated": int(row["pokemon_defeated"] or 0),
                 }
+                if row["id"] == SPINDA_ID:
+                    # Its spots depend on these.
+                    p["iv"] = json.loads(row["iv_json"]) if row["iv_json"] else None
+                    p["nature"] = row["nature"]
 
                 # Pre-calculate sums/stats for sorting if needed
                 if use_python_sort:
@@ -3695,7 +3708,7 @@ class PokemonPC(QDialog):
             ),
             initial_tab_index=self.current_stats_tab_index,
             tab_changed_callback=self.on_stats_tab_changed,
-            nature=pokemon.get("nature", "serious"),
+            nature=pokemon.get("nature"),
             base_stats=pokemon.get("base_stats"),
             old_stats=old_stats,
             friendship=pokemon.get("friendship", 0),
@@ -3975,7 +3988,7 @@ class PokemonPC(QDialog):
             item_data = item.get("data") or {}
             if item_data.get("type") is None:
                 name = item.get("item_name") or item_data.get("item", "")
-                if name and name != "shiny-charm":
+                if name and name.lower() not in BAG_ONLY_ITEMS:
                     items_names.append(name)
 
         items_names = [n for n in items_names if n]  # Remove empty strings
@@ -4115,10 +4128,12 @@ class PokemonPC(QDialog):
             "xp": 0,
             "friendship": 0,
             "pokemon_defeated": 0,
-            "tier": lambda p: repair_pokemon_tier(p)
-            or p.get("tier")
-            or get_tier_by_id(p.get("id", 0))
-            or "Normal",
+            "tier": lambda p: (
+                repair_pokemon_tier(p)
+                or p.get("tier")
+                or get_tier_by_id(p.get("id", 0))
+                or "Normal"
+            ),
             "is_favorite": False,
             "held_item": None,
             "cp": lambda p: calculate_cp_from_dict(p),
@@ -4214,19 +4229,9 @@ class GiveItemWindow(QDialog):
     Small window that opens up when the user gives an item to the Pokemon from a PC box
     """
 
-    # Make it a class variable so it can be accessed from other classes
-    NOT_YET_IMPLEMENTED_ITEMS = {
-        "focus-sash",
-        "focus-band",
-        "white-herb",
-        "mental-herb",
-        "power-herb",
-        "throat-spray",
-        "weakness-policy",
-    }
-
     def __init__(self, item_list: list[str], give_item_func: Callable, logger):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("Give an Item")
         self.resize(400, 400)
 
@@ -4250,25 +4255,17 @@ class GiveItemWindow(QDialog):
 
             item_label = QLabel(format_item_name(item))
             give_button = QPushButton(f"Give {format_item_name(item)}")
-            give_button.clicked.connect(
-                lambda clicked, i=item: self.expanded_give_item_func(i)
-            )
-            if (
-                item in GiveItemWindow.NOT_YET_IMPLEMENTED_ITEMS
-                or item.endswith("-berry")
-                or item.endswith("-gem")
-            ):
-                # NOTE (Axil): As time of writing, single use items are not yet implemented.
-                # It seems to me that, actually, they are not even implemented in the Poke-engine. Although
-                # I haven't dug too much.
-                # Therefore, for now, and hopefully as a not too permanent temporary fix, I will prevent the
-                # user from giving out single-use items.
-                give_button.setToolTip("Single use held items are not yet implemented.")
+            if is_unavailable_in_picker(item):
+                give_button.setText(
+                    services.translator.translate("battle_item_unavailable")
+                )
+                give_button.setToolTip(
+                    services.translator.translate("item_effect_unavailable")
+                )
                 give_button.setEnabled(False)
+            else:
                 give_button.clicked.connect(
-                    lambda clicked: self.logger.log_and_showinfo(
-                        "info", "Single use held items are not yet implemented."
-                    )
+                    lambda clicked, i=item: self.expanded_give_item_func(i)
                 )
 
             row_layout.addWidget(item_label)

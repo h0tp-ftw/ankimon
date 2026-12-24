@@ -22,6 +22,7 @@ has mocked PyQt6. Run standalone with::
 
 import importlib.util
 import json
+import sqlite3
 import sys
 import types
 from pathlib import Path
@@ -170,6 +171,7 @@ def pc_box(qapp):
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
         },
     }
 
@@ -215,6 +217,65 @@ def pc_box(qapp):
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = val
+
+
+@pytest.mark.parametrize("saved", [{}, {"nature": "serious"}])
+def test_toxel_preview_and_evolve_use_same_nature(pc_box, monkeypatch, saved):
+    """A missing nature must stay distinct from a saved Serious nature."""
+    pokemon = {
+        "individual_id": "toxel-1",
+        "id": 848,
+        "name": "toxel",
+        "level": 30,
+        "stats": {"hp": 40},
+        "ability": "static",
+        "type": ["Electric", "Poison"],
+        "attacks": [],
+        "base_experience": 48,
+        "growth_rate": "medium",
+        "iv": {},
+        "ev": {},
+        "gender": "M",
+        **saved,
+    }
+    pc = mock.MagicMock()
+    pc._selected_individual_id = pokemon["individual_id"]
+    pc_box._services_obj.db = mock.Mock()
+    pc_box._services_obj.db.get_pokemon.return_value = pokemon
+    panel = mock.Mock(return_value=(None, None, None, {}))
+    readiness = mock.Mock(return_value={"ready": False})
+    monkeypatch.setattr(pc_box, "PokemonCollectionDetailsSplit", panel)
+    monkeypatch.setattr(pc_box, "evolution_readiness", readiness)
+
+    pc_box.PokemonPC.show_pokemon_details(pc, pokemon)
+    preview = panel.call_args.kwargs
+    preview["trigger_evo_callback"]("level")
+    assert preview["nature"] == saved.get("nature")
+    assert readiness.call_args.args[0].get("nature") == preview["nature"]
+
+
+def test_grid_knows_the_ability(pc_box):
+    """Only a Rockruff with Own Tempo waits for the evening, so its badge needs it."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE captured_pokemon"
+        " (individual_id, name, level, pokedex_id, shiny, captured_date, data)"
+    )
+    conn.execute(
+        "INSERT INTO captured_pokemon VALUES ('r', 'rockruff', 25, 744, 0, '', ?)",
+        (json.dumps({"ability": "Own Tempo"}),),
+    )
+    pc_box._services_obj.db = types.SimpleNamespace(execute=conn.execute)
+    pc = types.SimpleNamespace(logger=None, _pokemon_cache=None)
+    for widget in (
+        "search_edit type_combo generation_combo tier_combo filter_shiny"
+        " filter_favorites filter_is_holding_item sort_combo desc_sort"
+    ).split():
+        setattr(pc, widget, None)
+
+    (rockruff,) = pc_box.PokemonPC.fetch_filtered_pokemon(pc)
+    assert rockruff["ability"] == "Own Tempo"
 
 
 def test_integrate_move_manager_replaces_evolution_button(pc_box, monkeypatch):

@@ -18,6 +18,12 @@ import functools
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Optional
 
+from .evolution_requirements import (
+    ability_allows,
+    individual_evolution,
+    party_allows,
+    party_requirement,
+)
 from .pokedex_functions import (
     _LEVEL_EVO_TRIGGERS,
     _ITEM_EVO_TRIGGERS,
@@ -26,6 +32,7 @@ from .pokedex_functions import (
     _load_moves_cache,
     evolution_rows_for_evolved_species,
     filter_gender_split_forms,
+    filter_nature_split_forms,
     gender_allows_evolution,
     pokemon_evolves_from_id,
     return_name_for_id,
@@ -68,11 +75,13 @@ class ItemEvolution(NamedTuple):
         evo_id: National Pokédex id of the evolved species.
         evo_name: Capitalised display name of the evolved species.
         required_item: The item needed to trigger the evolution.
+        time_of_day: ``"day"``, ``"night"``, or ``None`` (any time).
     """
 
     evo_id: int
     evo_name: str
     required_item: str
+    time_of_day: Optional[str] = None
 
 
 class LevelEvolution(NamedTuple):
@@ -200,6 +209,17 @@ def get_time_of_day(now: Optional[datetime] = None) -> str:
     return "day" if day_start <= hour < night_start else "night"
 
 
+def is_evening(now: Optional[datetime] = None) -> bool:
+    """Whether it is the last hour before night (17:00-17:59 by default).
+
+    That is when Own Tempo Rockruff evolves in Ultra Sun and Ultra Moon. It is
+    still ``"day"`` to :func:`get_time_of_day`, so nothing else changes.
+    """
+    moment = now if now is not None else _now_in_configured_tz()
+    night_start = _coerce_hour(_settings().get("evolution.night_start_hour", 18), 18)
+    return moment.hour == (night_start - 1) % 24
+
+
 def current_time_label(now: Optional[datetime] = None) -> str:
     """Return a human-readable label for the current time of day.
 
@@ -296,6 +316,36 @@ def _is_plain_level_row(row: dict) -> bool:
         return False
 
 
+def _form_friendship_evolutions(pokemon_id) -> list[FriendshipEvolution]:
+    """Friendship evolutions into regional forms (Alolan Meowth -> Persian).
+
+    The species CSVs know no form ids, so these come from pokedex.json. The
+    friendship needed is on the row of the form's species.
+    """
+    from .pokedex_functions import (
+        _load_pokedex_cache,
+        evolution_target,
+        safe_int,
+        search_pokedex_by_id,
+    )
+
+    pokedex = _load_pokedex_cache() or {}
+    found = []
+    for name in (pokedex.get(search_pokedex_by_id(pokemon_id)) or {}).get("evos") or ():
+        target = evolution_target(pokedex, name) or {}
+        evo_id = safe_int(target.get("actual_id"))
+        if target.get("evoType") != "levelFriendship" or evo_id < 10000:
+            continue
+        for row in evolution_rows_for_evolved_species(target.get("species_id")):
+            min_happiness = safe_int(row.get("minimum_happiness"))
+            if min_happiness > 0:
+                found.append(
+                    FriendshipEvolution(evo_id, target["name"], min_happiness, None)
+                )
+                break
+    return found
+
+
 @functools.lru_cache(maxsize=None)
 def get_friendship_evolutions_for_species(
     pokemon_id: int,
@@ -370,6 +420,7 @@ def get_friendship_evolutions_for_species(
             )
             break  # one friendship row per evolved species is enough
 
+    evolutions.extend(_form_friendship_evolutions(pokemon_id))
     evolutions.sort(key=lambda e: e.evo_id)
     return tuple(evolutions)
 
@@ -385,6 +436,8 @@ def get_item_evolutions_for_species(
     """
     from .pokedex_functions import (
         _load_pokedex_cache,
+        evolution_target,
+        evolution_required_time,
         safe_int,
         search_pokedex_by_id,
     )
@@ -397,17 +450,7 @@ def get_item_evolutions_for_species(
         evo_list = pokedex_data[internal_name].get("evos")
         if evo_list:
             for target_evo_name in evo_list:
-                normalized = (
-                    target_evo_name.lower()
-                    .replace(" ", "")
-                    .replace("-", "")
-                    .replace("'", "")
-                    .replace(".", "")
-                    .replace(":", "")
-                )
-                target_data = pokedex_data.get(normalized) or pokedex_data.get(
-                    target_evo_name.lower()
-                )
+                target_data = evolution_target(pokedex_data, target_evo_name)
                 if not target_data:
                     continue
 
@@ -430,6 +473,7 @@ def get_item_evolutions_for_species(
                                 evo_id=target_id,
                                 evo_name=target_data.get("name", target_evo_name),
                                 required_item=evo_item,
+                                time_of_day=evolution_required_time(target_data),
                             )
                         )
 
@@ -464,6 +508,8 @@ def get_level_evolutions_for_species(
     # id lookup on ``pokedex_functions`` without a stale module-level binding.
     from .pokedex_functions import (
         _load_pokedex_cache,
+        evolution_required_time,
+        evolution_target,
         safe_int,
         search_pokedex_by_id,
     )
@@ -481,17 +527,7 @@ def get_level_evolutions_for_species(
         evo_list = pokedex_data[internal_name].get("evos")
         if evo_list:
             for target_evo_name in evo_list:
-                normalized = (
-                    target_evo_name.lower()
-                    .replace(" ", "")
-                    .replace("-", "")
-                    .replace("'", "")
-                    .replace(".", "")
-                    .replace(":", "")
-                )
-                target_data = pokedex_data.get(normalized) or pokedex_data.get(
-                    target_evo_name.lower()
-                )
+                target_data = evolution_target(pokedex_data, target_evo_name)
                 if not target_data:
                     continue
 
@@ -513,19 +549,22 @@ def get_level_evolutions_for_species(
                     if min_level <= 0:
                         min_level = 1
 
-                if target_id > 0 and is_eligible:
-                    time_of_day = None
-                    if "day" in condition:
-                        time_of_day = "day"
-                    elif "night" in condition:
-                        time_of_day = "night"
+                # Mantyke has no level either, only a teammate to bring, and
+                # Galarian Yamask only has HP to lose.
+                if (
+                    party_requirement(target_id) is not None
+                    or safe_int(target_data.get("evoHpLost")) > 0
+                ):
+                    is_eligible = True
+                    min_level = max(min_level, 1)
 
+                if target_id > 0 and is_eligible:
                     evolutions.append(
                         LevelEvolution(
                             evo_id=target_id,
                             evo_name=target_data.get("name", target_evo_name),
                             min_level=min_level,
-                            time_of_day=time_of_day,
+                            time_of_day=evolution_required_time(target_data),
                         )
                     )
 
@@ -645,6 +684,15 @@ def _known_move_types(pokemon: Any) -> frozenset:
 _GENDER_LABELS = {1: "Female", 2: "Male"}
 
 
+def _pokemon_attr(pokemon: Any, field: str) -> Any:
+    """Return a raw attribute from a Pokémon dict or object, or ``None``."""
+    if pokemon is None:
+        return None
+    if isinstance(pokemon, dict):
+        return pokemon.get(field)
+    return getattr(pokemon, field, None)
+
+
 def _pokemon_gender(pokemon: Any) -> Any:
     """Return the raw ``gender`` of a Pokémon dict/object, or ``None``.
 
@@ -652,11 +700,7 @@ def _pokemon_gender(pokemon: Any) -> Any:
     straight to :func:`_csv_gender_id`, which is what decides whether it is
     recognised ("M"/"F") or degrades to "no gate".
     """
-    if pokemon is None:
-        return None
-    if isinstance(pokemon, dict):
-        return pokemon.get("gender")
-    return getattr(pokemon, "gender", None)
+    return _pokemon_attr(pokemon, "gender")
 
 
 def _level_gender_gate(evo_id: int, caller_gender_id: Optional[int]) -> bool:
@@ -769,7 +813,9 @@ def _select_evolution(
     return min(valid_evos, key=lambda e: e.evo_id)
 
 
-def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
+def evolution_readiness(
+    pokemon: Any, now: Optional[datetime] = None, check_team: bool = True
+) -> dict:
     """Compute manual-evolution readiness for a single Pokémon.
 
     Covers friendship/time, item-based, and plain level-up evolutions, so the PC's
@@ -781,6 +827,8 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
     Args:
         pokemon: A Pokémon dict or object.
         now: Optional :class:`datetime` for the time-of-day check.
+        check_team: False leaves out the teammate that Mantyke and Pancham
+            need, which is read from the save.
 
     Returns:
         A readiness dict with keys: ``evolvable, ready, method, evo_id,
@@ -848,7 +896,9 @@ def evolution_readiness(pokemon: Any, now: Optional[datetime] = None) -> dict:
             evolution_rejected=evolution_rejected,
             not_evolvable=not_evolvable,
             time_of_day=time_of_day,
+            evening=is_evening(now),
             pokemon=pokemon,
+            check_team=check_team,
         )
         item_readiness = _item_readiness(
             species_id=species_id,
@@ -1101,7 +1151,11 @@ def _item_readiness(
             required_gender = "Female" if caller_gender_id == 2 else "Male"
             representative_gender_gate = f"Needs to be {required_gender} to evolve into {evo.evo_name}"
         else:
-            status_parts.append(f"Evolves into {evo.evo_name} using a {evo.required_item}")
+            when = {"day": " during the day", "night": " at night"}
+            status_parts.append(
+                f"Evolves into {evo.evo_name} using a {evo.required_item}"
+                f"{when.get(evo.time_of_day, '')}"
+            )
 
     if everstone:
         status_text = "Everstone prevents evolution"
@@ -1138,7 +1192,9 @@ def _level_readiness(
     evolution_rejected: bool,
     not_evolvable: dict,
     time_of_day: str,
+    evening: bool = False,
     pokemon: Any = None,
+    check_team: bool = True,
 ) -> dict:
     """Compute readiness for a plain level-up evolution.
 
@@ -1158,6 +1214,9 @@ def _level_readiness(
     from .pokedex_functions import _load_pokedex_cache, safe_int, search_pokedex_by_id
 
     level_evos = get_level_evolutions_for_species(species_id)
+    level_evos = tuple(
+        e for e in level_evos if ability_allows(species_id, e.evo_id, pokemon)
+    )
     if not level_evos:
         return not_evolvable
 
@@ -1185,19 +1244,22 @@ def _level_readiness(
     if gendered:
         level_evos = tuple(gendered)
 
-    # Second gender source, for splits pokemon_evolution.csv cannot express as
-    # gendered rows: veekun models Espurr -> Meowstic/Meowstic-F and Lechonk ->
-    # Oinkologne/Oinkologne-F as FORMS of one species, so neither carries a
-    # gender_id and the gate above sees no split — leaving the lowest-evo_id
-    # tie-break to hand every Espurr the male Meowstic. pokedex.json does carry
-    # it, on each evolved form's own `gender`. Narrows siblings only (see
-    # filter_gender_split_forms), so it can never empty the candidate list and
-    # `gender_ok` below stays driven by the CSV gate alone.
-    split = set(
-        filter_gender_split_forms([e.evo_id for e in level_evos], pokemon_gender)
-    )
-    if split:
-        level_evos = tuple(e for e in level_evos if e.evo_id in split)
+    # Second gender/nature sources for form splits pokemon_evolution.csv
+    # cannot express as separate gated rows (Espurr -> Meowstic/Meowstic-F,
+    # Lechonk -> Oinkologne/Oinkologne-F, Toxel -> Toxtricity Amped/Low-Key).
+    # Narrows siblings only; never empties the candidate list.
+    pokemon_nature = _pokemon_attr(pokemon, "nature")
+    for splitter, value in (
+        (filter_gender_split_forms, pokemon_gender),
+        (filter_nature_split_forms, pokemon_nature),
+    ):
+        split = set(splitter([e.evo_id for e in level_evos], value))
+        if split:
+            level_evos = tuple(e for e in level_evos if e.evo_id in split)
+
+    # Tyrogue, Wurmple and others: the individual decides.
+    wanted = individual_evolution(species_id, pokemon)
+    level_evos = tuple(e for e in level_evos if e.evo_id == wanted) or level_evos
 
     # Among the surviving targets prefer one eligible right now (its time matches
     # or it has no time requirement); an explicit-time row beats a blank-time one.
@@ -1222,7 +1284,10 @@ def _level_readiness(
         )
     )
 
-    time_ok = required_time is None or required_time == time_of_day
+    if required_time == "evening":
+        time_ok = evening
+    else:
+        time_ok = required_time is None or required_time == time_of_day
     ready = (not everstone) and level >= min_level and time_ok and gender_ok
 
     # Move-based (levelMove) and defeat-based (minimumDefeated) gating from the
@@ -1237,7 +1302,13 @@ def _level_readiness(
     target_name = search_pokedex_by_id(chosen.evo_id)
     target_data = pokedex_data.get(target_name)
     if target_data:
-        if target_data.get("evoType") == "levelMove":
+        if safe_int(target_data.get("evoHpLost")) > 0:
+            from .condition_evolutions import move_use_requirement_text
+
+            condition_text = move_use_requirement_text(
+                pokemon, target_data, active_region
+            )
+        elif target_data.get("evoType") == "levelMove":
             required_move = target_data.get("evoMove")
             if required_move and safe_int(target_data.get("evoMoveUses")) > 0:
                 from .condition_evolutions import move_use_requirement_text
@@ -1268,6 +1339,10 @@ def _level_readiness(
                 elif pokemon is not None:
                     defeated_count = safe_int(getattr(pokemon, "pokemon_defeated", 0))
                 defeated_ok = defeated_count >= required_defeated
+
+    party = party_requirement(chosen.evo_id)
+    if check_team and level >= min_level and not party_allows(party):
+        condition_text = f"Needs {party.text} to evolve into {evo_name}"
 
     if condition_text or not knows_move or not defeated_ok:
         ready = False
@@ -1312,6 +1387,8 @@ def _level_readiness(
             status_text = f"Evolves into {evo_name} knowing {required_move}"
         else:
             status_text = f"Evolves into {evo_name} at Lv{min_level}"
+            if party is not None:
+                status_text += f" with {party.text}"
         if required_time is not None:
             status_text += f" · needs {required_time.capitalize()}"
 
@@ -1326,9 +1403,12 @@ def _level_readiness(
         "friendship_remaining": 0,
         "required_time": required_time,
         "time_ok": time_ok,
+        "level_ok": level >= min_level,
         "status_text": status_text,
         # Move-use progress (e.g. "12/20") reads green rather than pink.
-        "move_use_progress": bool(condition_text) and status_text == condition_text,
+        "move_use_progress": safe_int((target_data or {}).get("evoMoveUses")) > 0
+        and bool(condition_text)
+        and status_text == condition_text,
         "bar_max": MAX_FRIENDSHIP,
         "rejected": evolution_rejected,
         # Shape parity with the friendship path. Level evolutions gate on a
@@ -1429,6 +1509,7 @@ def check_friendship_evolution_for_pokemon(
     now: Optional[datetime] = None,
     attacks: Optional[list] = None,
     pokemon_defeated: Optional[int] = None,
+    gender: Optional[str] = None,
 ) -> Optional[int]:
     """Prompt a friendship (or defeat-milestone) evolution for a Pokémon if ready.
 
@@ -1464,6 +1545,7 @@ def check_friendship_evolution_for_pokemon(
             guideline: never do synchronous disk I/O mid-review). ``None``
             keeps the legacy behavior of one guarded DB read for the value(s)
             the caller didn't supply.
+        gender: Optional gender, which decides Basculegion's form.
 
     Returns:
         The evolved species id if the evolution was triggered, else ``None``.
@@ -1511,8 +1593,10 @@ def check_friendship_evolution_for_pokemon(
         # The live moveset lets _select_evolution honor move-type gates
         # (e.g. Sylveon) instead of offering them on unconfirmed data.
         "attacks": attacks,
+        "gender": gender,
     }
-    readiness = evolution_readiness(shim, now)
+    # Neither kind needs a teammate, so the team is not read during a review.
+    readiness = evolution_readiness(shim, now, check_team=False)
 
     # 1. Friendship/time evolution auto-prompts here.
     if readiness["method"] == "friendship" and readiness["ready"]:

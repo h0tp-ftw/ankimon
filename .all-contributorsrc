@@ -302,8 +302,8 @@
       "contributions": [
         "code"
       ],
-      "nickname": "PENDING_REVIEW",
-      "discord_id": "PENDING_REVIEW"
+      "nickname": "Erzzy",
+      "discord_id": "208764983050371072"
     },
     {
       "login": "NamelessGO",
@@ -313,8 +313,8 @@
       "contributions": [
         "code"
       ],
-      "nickname": "PENDING_REVIEW",
-      "discord_id": "PENDING_REVIEW"
+      "nickname": "namelessgo",
+      "discord_id": "1136023491032916018"
     },
     {
       "login": "squirtleai",
@@ -326,6 +326,28 @@
       ],
       "nickname": "PENDING_REVIEW",
       "discord_id": "PENDING_REVIEW"
+    },
+    {
+      "login": "limeefun",
+      "name": "limeefun",
+      "avatar_url": "https://github.com/limeefun.png",
+      "profile": "https://github.com/limeefun",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "PENDING_REVIEW",
+      "discord_id": "PENDING_REVIEW"
+    },
+    {
+      "login": "AlbertY123",
+      "name": "AlbertY123",
+      "avatar_url": "https://github.com/AlbertY123.png",
+      "profile": "https://github.com/AlbertY123",
+      "contributions": [
+        "code"
+      ],
+      "nickname": "alberty123",
+      "discord_id": ""
     }
   ],
   "contributorsPerLine": 5

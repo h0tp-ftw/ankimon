@@ -39,6 +39,7 @@ from .functions.pokedex_functions import warm_evolution_caches
 from .functions.tm_learnset import warm_tm_learnset_cache
 from .functions.badges_functions import get_achieved_badges
 from .functions.rate_addon_functions import rate_this_addon
+from .functions.spinda_sprites import schedule_cleanup
 from .gui_entities import CheckFiles
 from .pyobj.download_sprites import show_agreement_and_download_dialog
 from .pyobj.backup_files import run_backup
@@ -221,7 +222,7 @@ def run_startup_ui_callbacks(results):
             rate_path,
         )
 
-        show_migration_dialog_if_needed(
+        migrated = show_migration_dialog_if_needed(
             ankimon_db,
             mypokemon_path,
             mainpokemon_path,
@@ -234,8 +235,19 @@ def run_startup_ui_callbacks(results):
             rate_path,
         )
 
-        if _main_window_deleted():
+        if _main_window_deleted() or not migrated:
+            # A partial database must not trigger starter selection or gameplay.
             return None
+
+        # Core loaded a JSON preview before the dialog. Refresh the object
+        # already shared by the tracker and windows with the verified identity
+        # and any progress preserved from an earlier import.
+        from .functions.update_main_pokemon import update_main_pokemon
+
+        refreshed, _ = update_main_pokemon(main_pokemon)
+        if refreshed is not main_pokemon:
+            # The starter may have been released since an earlier attempt.
+            main_pokemon.update_stats(**refreshed.to_dict())
 
         # The background half (run_startup_background_checks) computed
         # collected_pokemon_ids and needs_starter against the still-empty
@@ -275,6 +287,10 @@ def run_startup_ui_callbacks(results):
         rate_this_addon()
         if _main_window_deleted():
             return None
+
+    # Painted Spinda that a crash, a release or a mobile battle left behind.
+    if results["database_complete"]:
+        schedule_cleanup()
 
     # Reset the encounter counter for the new session.
     ankimon_tracker_obj.pokemon_encounter = 0

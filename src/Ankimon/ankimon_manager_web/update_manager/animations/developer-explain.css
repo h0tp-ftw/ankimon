@@ -1,0 +1,60 @@
+/* Developer: Psyduck stands on the dialogue box between the panels and listens to the one
+   on the right. A pixel is two of the page. The big bubble is a canvas over everything. */
+.explain { pointer-events: none; }
+.explain > * { position: absolute; }
+.explain svg { overflow: visible; shape-rendering: crispEdges; }
+
+.explain-duck { right: calc(100% - 4px); bottom: -16px; width: 68px; height: 90px; scale: var(--face, -1) 1; }
+.explain-duck > * { position: absolute; top: 0; left: 0; width: 100%; }
+/* The picture is 96 x 96 and Psyduck is 34 x 45 of it. */
+.explain-duck img { width: 34px; height: 45px; object-fit: none; object-position: -33px -24px; scale: 2; transform-origin: 0 0; image-rendering: pixelated; }
+.explain-duck .white { fill: white; }
+.explain-duck .pupils { translate: var(--ahead, -1px) var(--below, 0); }
+.explain-duck .lid { fill: var(--type-electric); }
+.explain-duck :is(.sketch, .gone) { fill: var(--text-main); }
+.explain-duck :is(.lids, .sketch, .gone), .explain-start, .explain-berry { visibility: hidden; }
+
+.explain-start { top: 30px; right: calc(100% - 10px); width: 50px; height: 50px; }
+.explain-start :is(.line, .ink) { fill: var(--text-bright); }
+.explain-start .fill { fill: var(--bg-card); }
+.explain-start .under, .explain:not([data-phase="done"]) .mark, .explain[data-phase="done"] .dots { display: none; }
+.explain-berry { bottom: -14px; left: 6px; width: 26px; }
+
+.explain-page { position: fixed; z-index: 100; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+
+/* The panel clears its throat until it knows how far it is, and nods along while it talks. */
+.explain:is([data-phase="installing"], [data-phase="done"], [data-phase="failed"]):not(.big) .explain-start { visibility: visible; }
+.explain[data-phase="installing"]:not(.big) .dots path { animation: explain-dot 1.6s step-end infinite; }
+.explain .dots path:nth-child(2) { animation-delay: 0.4s; }
+.explain .dots path:nth-child(3) { animation-delay: 0.8s; }
+@keyframes explain-dot { 0% { visibility: hidden; } 25% { visibility: visible; } }
+.offer:has(> .talking) > :not(.explain) { animation: explain-talk 0.42s step-end infinite; }
+@keyframes explain-talk { 50% { translate: 0 -2px; } }
+.explain[data-phase="installing"] .lids { animation: explain-blink 3.5s step-end infinite; }
+@keyframes explain-blink { 60% { visibility: visible; } 64% { visibility: hidden; } }
+
+/* All it wanted to say was this. Psyduck gets a berry for its help. */
+.explain[data-phase="done"] { --below: 1px; }
+.explain[data-phase="done"]:not(.big) .explain-berry { visibility: visible; }
+.fresh .lids { animation: explain-blink 3.5s step-end; }
+.fresh .mark { animation: explain-mark 0.8s step-end; }
+.fresh .explain-berry { animation: explain-berry 0.9s steps(3); }
+@keyframes explain-mark { 0%, 40% { translate: 0 -2px; } 20%, 60% { translate: 0; } }
+@keyframes explain-berry { 0% { translate: 24px -150px; } 50%, 100% { translate: 0; } 70% { translate: 0 -16px; } }
+
+/* Nobody is listening any more. Without pictures, Psyduck is a drawing too. */
+:is(.ankimon-sprites-hidden .explain, .explain:is([data-plain], [data-phase="failed"])) :is(img, .eyes) { display: none; }
+:is(.ankimon-sprites-hidden .explain, .explain[data-plain]):not([data-phase="failed"]) .sketch, .explain[data-phase="failed"] .gone { visibility: visible; }
+
+@media (max-width: 950px) {
+	.explain-duck { right: calc(100% - 9px); bottom: -12px; }
+	.explain-start { top: 28px; right: calc(100% - 8px); }
+	.explain-berry { bottom: -11px; left: 10px; width: 22px; }
+}
+/* One panel above the other: Psyduck stands on the one that talks. */
+@media (max-width: 535px) {
+	.explain-duck { right: 8px; bottom: calc(100% - 2px); scale: var(--face, 1) 1; }
+	.explain-start { top: auto; right: 90px; bottom: calc(100% - 14px); & .beside { display: none; } & .under { display: inline; } }
+	.explain-berry { right: 80px; bottom: calc(100% - 3px); left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .explain *, .offer:has(> .explain) > * { animation: none !important; } }

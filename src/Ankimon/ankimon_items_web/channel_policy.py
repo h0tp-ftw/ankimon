@@ -13,7 +13,7 @@ from typing import Any
 
 SCREEN_BRIDGE_NAMES = {
     "items": ("bridge", "nav"),
-    "ankidex": ("nav",),
+    "ankidex": ("dex", "nav"),
     "settings": ("settings", "nav"),
     "profile": ("trainer", "nav"),
     "team": ("team", "nav"),

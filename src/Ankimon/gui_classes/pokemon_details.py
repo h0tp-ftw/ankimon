@@ -1,5 +1,5 @@
 import math
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 import re
 
 from aqt import mw, qconnect
@@ -56,6 +56,7 @@ from ..functions.friendship_evolution import evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
+from .pixel_font_label import PixelFontLabel
 from ..utils import format_move_name, load_custom_font
 from ..resources import (
     icon_path,
@@ -111,7 +112,7 @@ def PokemonCollectionDetailsSplit(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
@@ -146,9 +147,18 @@ def PokemonCollectionDetailsSplit(
             "pokemon_defeated": pokemon_defeated,
             "evo_condition": evo_condition,
             # Needed for the CSV gender_id gate (Wormadam/Mothim, Vespiquen,
-            # Salazzle): without it this panel's status line would silently skip
-            # a gate the PC grid and the automatic level-up path both enforce.
+            # Salazzle) and nature-split forms (Toxel -> Toxtricity Amped/Low-Key):
+            # without them this panel's status line would silently skip gates
+            # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
+            "nature": nature,
+            # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
+            # evolves into.
+            "iv": iv,
+            # Tyrogue compares its Attack and Defense, which EVs raise.
+            "ev": ev,
+            # Rockruff with Own Tempo.
+            "ability": ability,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -177,7 +187,15 @@ def PokemonCollectionDetailsSplit(
         sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
-            "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
+            "front",
+            "gif" if gif_in_collection else "png",
+            id,
+            shiny,
+            gender,
+            name,
+            {"iv": iv, "gender": gender, "nature": nature},
+            # The panel is not drawn again once an animation is painted.
+            wait=True,
         )
 
         if not show_sprites:
@@ -245,8 +263,6 @@ def PokemonCollectionDetailsSplit(
 
         # Custom font
         custom_font = load_custom_font(20, language)
-        namefont = load_custom_font(30, language)
-        namefont.setUnderline(True)
 
         # Resolve species_id for the [No. XXX] display. We use the internal
         # 'name' to look up the species_id because forms share dex numbers.
@@ -297,10 +313,14 @@ def PokemonCollectionDetailsSplit(
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
         from ..localized_text import ability_name, ability_description, nature_name
+
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
         ability_txt = f" Ability: {ability_local}"
         ability_desc_local = ability_description(ability) if ability else ""
-        nature_display = nature_name(nature or "serious", (nature or "serious").strip().title())
+        # Apply the neutral fallback only after readiness. A saved Serious
+        # nature selects Low-Key Toxtricity, while a missing one keeps Amped.
+        nature = nature or "serious"
+        nature_display = nature_name(nature, nature.strip().title())
         nature_txt = f" Nature: {nature_display}"
         _stats_dict = {}
         for key in ("hp", "atk", "def", "spa", "spd", "spe"):
@@ -357,12 +377,12 @@ def PokemonCollectionDetailsSplit(
             if gender_symbol
             else capitalized_name
         )
-        name_label = QLabel(display_full_name)
-        name_label.setFont(namefont)
-        # A long nickname must wrap inside the panel instead of raising the
+        name_label = PixelFontLabel(display_full_name, 30, language, underline=True)
+        # A long nickname must stay inside the panel instead of raising the
         # window's minimum width (the Pokémon PC derives its minimum from this
         # panel's content). Ignored horizontally: the label never claims width.
-        name_label.setWordWrap(True)
+        if name_label._runs is None:  # a self-painted label is always one line
+            name_label.setWordWrap(True)
         name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         description_label = QLabel(description_txt)
         description_label.setWordWrap(True)
@@ -481,7 +501,11 @@ def PokemonCollectionDetailsSplit(
                 item_hint_widget.setStyleSheet("color: #FF69B4;")
 
         status_color = "#008000" if readiness.get("move_use_progress") else "#FF69B4"
-        if show_evolution_ui and not readiness["ready"] and readiness.get("status_text"):
+        if (
+            show_evolution_ui
+            and not readiness["ready"]
+            and readiness.get("status_text")
+        ):
             evolution_req_label = QLabel(readiness["status_text"])
             evolution_req_label.setFont(custom_font)
             evolution_req_label.setWordWrap(True)
@@ -803,7 +827,7 @@ def PokemonCollectionDetails(
     refresh_callback,
     initial_tab_index: int = 0,
     tab_changed_callback=None,
-    nature: str = "serious",
+    nature: Optional[str] = None,
     base_stats: dict = None,
     old_stats: dict = None,
     friendship: int = 0,
@@ -1330,6 +1354,7 @@ def _create_iv_ev_bar(color: QColor, filled_width: int, max_width: int) -> QPixm
 
 def attack_details_window(attacks):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     layout = QVBoxLayout()
     # HTML content
@@ -1367,6 +1392,7 @@ def remember_attack_details_window(
     individual_id, attack_set, all_attacks, logger, refresh_callback=None
 ):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
@@ -1430,6 +1456,7 @@ def forget_attack_details_window(
         None
     """
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()

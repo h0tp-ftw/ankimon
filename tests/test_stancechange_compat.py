@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 _SRC = Path(__file__).parent.parent / "src"
-_HOOK_PATH = _SRC / "Ankimon" / "functions" / "ankimon_hooks_to_poke_engine.py"
+_HOOK_PATH = _SRC / "Ankimon" / "poke_engine_hooks" / "patches" / "moves.py"
 
 
 def _module(name, **attrs):
@@ -131,12 +131,82 @@ def hook_env(monkeypatch):
         _module("Ankimon.functions.ramping_moves", MOVE_POWERS={}),
     )
 
+    hooks = _package("Ankimon.poke_engine_hooks")
+    hooks.__path__ = [str(_SRC / "Ankimon" / "poke_engine_hooks")]
+    monkeypatch.setitem(sys.modules, hooks.__name__, hooks)
+    patches = _package("Ankimon.poke_engine_hooks.patches")
+    patches.__path__ = [str(_SRC / "Ankimon" / "poke_engine_hooks" / "patches")]
+    monkeypatch.setitem(sys.modules, patches.__name__, patches)
+
+    mechanics = _module(
+        "Ankimon.poke_engine_hooks.ankimon_mechanics",
+        review_scaled_damage=lambda *a, **k: 0,
+        _install_damage_mechanics=lambda: None,
+    )
+    tracking = _module(
+        "Ankimon.poke_engine_hooks.move_tracking",
+        _ACTED={},
+        _MOVE_MARKERS={},
+        _charging_turn=lambda *a, **k: False,
+        _is_tracked_move=lambda *a, **k: False,
+        _mark_unfrozen=lambda *a, **k: None,
+        _tracks_move_outcomes=lambda *a, **k: False,
+    )
+    patch_modules = {
+        "conditions": {
+            "_install_curse_compat": lambda: None,
+            "_install_leaf_guard_compat": lambda: None,
+        },
+        "items": {
+            "_install_on_hit_boost_items": lambda: None,
+            "_ability_suppressed": lambda *a, **k: False,
+        },
+        "moves": {
+            "_install_fixed_damage_moves": lambda: None,
+            "_install_nihil_light": lambda: None,
+            "_install_ohko_reversal_flail_logic": lambda: None,
+            "_install_ramping_moves": lambda: None,
+            "_install_stancechange_compat": lambda: None,
+            "_install_two_turn_release": lambda: None,
+        },
+        "abilities": {"install": lambda: None},
+    }
+    for module_name, attrs in patch_modules.items():
+        module = _module(
+            f"Ankimon.poke_engine_hooks.patches.{module_name}", **attrs
+        )
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        setattr(patches, module_name, module)
+    conversion = _module(
+        "Ankimon.poke_engine_hooks.pokemon_conversion",
+        _patch_engine_constants=lambda: None,
+        _install_form_tolerant_pokedex=lambda: None,
+    )
+    monkeypatch.setitem(sys.modules, conversion.__name__, conversion)
+    setattr(hooks, "pokemon_conversion", conversion)
+    monkeypatch.setitem(sys.modules, mechanics.__name__, mechanics)
+    monkeypatch.setitem(sys.modules, tracking.__name__, tracking)
+
     spec = importlib.util.spec_from_file_location(
-        "Ankimon.functions.ankimon_hooks_to_poke_engine", _HOOK_PATH
+        "Ankimon.poke_engine_hooks.patches.moves_under_test", _HOOK_PATH
     )
     hook = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, hook)
     spec.loader.exec_module(hook)
+
+    services = _module(
+        "Ankimon.services", services=SimpleNamespace(logger=None)
+    )
+    monkeypatch.setitem(sys.modules, services.__name__, services)
+    registry_spec = importlib.util.spec_from_file_location(
+        "Ankimon.poke_engine_hooks.patch_registry_under_test",
+        _SRC / "Ankimon" / "poke_engine_hooks" / "patch_registry.py",
+    )
+    registry = importlib.util.module_from_spec(registry_spec)
+    monkeypatch.setitem(sys.modules, registry_spec.name, registry)
+    registry_spec.loader.exec_module(registry)
+    hook._apply_engine_patch = registry._apply_engine_patch
+    hook.services = services.services
     return hook, before_move
 
 

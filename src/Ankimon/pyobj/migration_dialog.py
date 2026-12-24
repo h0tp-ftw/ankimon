@@ -23,7 +23,8 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
 from pathlib import Path
 
-from ..resources import user_path
+from ..resources import addon_ver, user_path
+from ..functions.gui_functions import set_window_icon
 
 
 class MigrationDialog(QDialog):
@@ -43,6 +44,7 @@ class MigrationDialog(QDialog):
         rate_path=None,
     ):
         super().__init__(parent)
+        set_window_icon(self)
         self.db = db
         self.mypokemon_path = Path(mypokemon_path)
         self.mainpokemon_path = Path(mainpokemon_path)
@@ -78,7 +80,7 @@ class MigrationDialog(QDialog):
         desc = QLabel(
             "Ankimon is upgrading to a new, faster storage system!\n\n"
             "Your Pokemon collection, teams, and history will be migrated.\n"
-            "This is a one-time process."
+            "If you cancel, Ankimon will stay off until you restart Anki."
         )
         desc.setWordWrap(True)
         desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -92,6 +94,8 @@ class MigrationDialog(QDialog):
 
         # Status label
         self.status_label = QLabel("Click 'Start Migration' to begin.")
+        self.status_label.setWordWrap(True)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status_label)
 
@@ -182,9 +186,12 @@ class MigrationDialog(QDialog):
             if stats.get("errors") or stats.get("integrity_issues"):
                 for error in stats.get("errors", []):
                     self.log_area.append(error)
+                sources = ", ".join(stats.get("failed_sources", ()))
                 self._update_progress(
                     0,
-                    "Migration incomplete. Original files preserved. See errors above, then Retry.",
+                    f"Migration incomplete in Ankimon {addon_ver}.\n"
+                    + (f"Failed to import {sources}.\n" if sources else "")
+                    + "Keep the original files and database unchanged. See the log for details.",
                 )
                 self.start_button.setEnabled(True)
                 self.start_button.setText("🔄 Retry")

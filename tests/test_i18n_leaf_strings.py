@@ -52,6 +52,7 @@ FRIENDSHIP_KEYS = [
     "evolve_now_button",
     "badge_ready",
     "badge_wait_day",
+    "badge_wait_evening",
     "badge_wait_night",
 ]
 
@@ -67,13 +68,14 @@ TEXT_GUARD_KEYS = [
 
 # English reference values (byte-exact) that every other language falls back to.
 EN_EXPECTED = {
-    "nature_chart_button": "Check Nature Chart",
+    "nature_chart_button": "Pokémon Natures",
     "friendship_label": "Friendship",
     "friendship_tooltip": "Measures the bond between you and your Pokémon.",
     "bff_tooltip": "💖 Best Friend (Highest Friendship)",
     "evolve_now_button": "⇈ Evolve into {evo_name}! ⇈",
     "badge_ready": "⇈ Ready to evolve!",
     "badge_wait_day": "☀️ Ready to evolve during the day",
+    "badge_wait_evening": "🌇 Ready to evolve in the evening",
     "badge_wait_night": "🌙 Ready to evolve at night",
     # Guard values (main's pre-existing English text, must not be overwritten).
     "pokemon_about_to_evolve_friendship": (

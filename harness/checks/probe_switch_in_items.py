@@ -18,7 +18,7 @@ def mon(species, ability, item=None):
 
 def main():
     Driver(first_encounter=False)
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+    from Ankimon import poke_engine_hooks as bridge
     from Ankimon.functions.smart_move_selection import _build_state
     from Ankimon.poke_engine import constants
 
@@ -115,7 +115,7 @@ def main():
 
 def check_weather_move_order():
     import copy
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+    from Ankimon import poke_engine_hooks as bridge
     from Ankimon.poke_engine import constants
     from Ankimon.poke_engine.config import ShowdownConfig
 

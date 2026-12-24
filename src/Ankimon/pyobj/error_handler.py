@@ -176,10 +176,11 @@ def build_dialog_ui(
     friendly_label.setWordWrap(True)
     left_layout.addWidget(friendly_label)
 
-    # Report links
+    from ..functions.url_functions import BUG_REPORT_URL
+
     links = (
         '<a href="https://discord.gg/rGNywfX436"><b>Report on Discord</b></a> | '
-        '<a href="https://github.com/Unlucky-Life/ankimon/issues">Report on GitHub</a>'
+        f'<a href="{BUG_REPORT_URL}">Report on GitHub</a>'
     )
     links_label = QLabel(links)
     links_label.setTextFormat(Qt.TextFormat.RichText)
@@ -340,7 +341,10 @@ def show_warning_with_traceback(
     chosen_image = load_error_images(error_json_path)
 
     # Create and configure dialog
+    from ..functions.gui_functions import set_window_icon
+
     dialog = QDialog(parent)
+    set_window_icon(dialog)
     dialog.setWindowTitle("Ankimon Error")
     dialog.setModal(True)
 
@@ -354,7 +358,9 @@ def show_warning_with_traceback(
 
     def copy_debug_info():
         # Wrap in triple backticks for markdown code block formatting
-        full_debug = f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
+        full_debug = (
+            f"```python\n{env_info}\n\n{message} {exception!s}\n\n{tb_text}\n```"
+        )
         if _mw is not None:
             _mw.app.clipboard().setText(full_debug)
 

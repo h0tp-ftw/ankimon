@@ -18,6 +18,7 @@ Runs under pytest (CI) or as a plain script:  python3 tests/test_headless_harnes
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -153,6 +154,62 @@ def test_battle_loop_survives_dead_windows():
     assert result["errors"] == 0, (
         "dead-window touch raised instead of being guarded: %s" % result["first_error"]
     )
+
+
+def test_review_survives_an_add_on_that_replaces_the_tooltip():
+    """#1289, #1290: Onigiri puts its own function in place of ``tooltipWithColour``,
+    with the parameters that Ankimon's had when it was written. An argument that it
+    doesn't know stopped the turn before the faint, the catch and the next Pokémon."""
+    result = _subrun(
+        """
+from collections import Counter
+from harness.driver import Driver
+
+d = Driver(
+    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 1},
+)
+from Ankimon import battle_loop
+from Ankimon.functions import drawing_utils, encounter_functions, trainer_functions
+
+original = drawing_utils.tooltipWithColour
+shown = []
+
+def replacement(
+    msg, color, x=0, y=20, xref=1, parent=None, width=0, height=0, centered=False
+):
+    shown.append((msg, x))
+    return original(
+        msg, color, x=x, y=y, xref=xref, parent=parent,
+        width=width, height=height, centered=centered,
+    )
+
+for module in (drawing_utils, battle_loop, encounter_functions, trainer_functions):
+    module.tooltipWithColour = replacement
+
+d.set_enemy(species="Magikarp", hp=1, moves=["splash"])
+events = d.answer("good")
+turn = next((msg for msg, _ in shown if getattr(msg, "lines", ())), "")
+print("HARNESS_RESULT:" + json.dumps({
+    "kinds": Counter(e["type"] for e in events),
+    "errors": [str(e.get("exception")) for e in events if e["type"] == "error"],
+    "turn": turn,
+    "lines": [[line, line.side] for line in getattr(turn, "lines", ())],
+    "changes": [msg for msg, x in shown if x],
+}))
+"""
+    )
+    assert not result["errors"], result["errors"]
+    for kind in ("battle", "faint", "encounter"):
+        assert result["kinds"].get(kind), f"the turn ended without a {kind} event"
+    # The replacement passes the message on, so each line still knows its Pokémon.
+    assert result["turn"] == "\n".join(text for text, _ in result["lines"])
+    assert "user" in [side for _, side in result["lines"]]
+    # Onigiri shows these on its own sprites. It knows them by exactly this text.
+    assert result["changes"]
+    for text in result["changes"]:
+        assert re.fullmatch(r"[+-]\d+ HP", text), text
 
 
 def test_victory_path_move_gate_sees_moves_learned_at_level_up():
@@ -456,3 +513,82 @@ def test_victory_path_still_consults_the_store_when_there_is_no_main_record():
     # The reward reads this Pokemon's own record by individual_id, so a missing
     # is_main flag no longer matters: the checker gets the real moveset.
     assert result["none_passed"] == 0
+
+
+def test_toxel_evolves_by_nature_on_level_up():
+    """Toxel (848) leveling to 30+ in battle and via XP share offers
+    10184 (Low-Key) or 849 (Amped) according to its nature."""
+    result = _subrun(
+        "from harness.driver import Driver\n"
+        "def run_case(nature):\n"
+        "    d = Driver(seed={'main': {'species': 'Toxel', 'level': 29, 'nature': nature}},\n"
+        "               settings_overrides={'battle.cards_per_round': 1},\n"
+        "               evolution_policy='ignore')\n"
+        "    rec = d.services.db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "    rec['xp'] = 2300\n"
+        "    d.services.db.save_pokemon(rec)\n"
+        "    d.drain_events()\n"
+        "    d.set_enemy(species='Caterpie', level=50)\n"
+        "    d.services.enemy_pokemon.hp = 0\n"
+        "    events = d.defeat()\n"
+        "    return [e['evo_id'] for e in events if e['type'] == 'evolution_offered']\n"
+        "d_xp = Driver(seed={'main': {'species': 'Pikachu', 'level': 30},\n"
+        "                    'team': [{'species': 'Toxel', 'level': 29, 'nature': 'Modest'}]},\n"
+        "              evolution_policy='ignore')\n"
+        "from Ankimon.functions import trainer_functions as tf\n"
+        "toxel_full = next(\n"
+        "    rec for slot in (d_xp.services.db.get_team() or [])\n"
+        "    for rec in [d_xp.services.db.get_pokemon(slot['individual_id'])]\n"
+        "    if rec and rec.get('id') == 848\n"
+        ")\n"
+        "toxel_full['xp'] = 2300\n"
+        "d_xp.services.db.save_pokemon(toxel_full)\n"
+        "seen_xp = []\n"
+        "class _SpyEvo:\n"
+        "    def ask_pokemon_evo(self, ind_id, pid, evo_id):\n"
+        "        seen_xp.append(evo_id)\n"
+        "tf._grant_xp_to_pokemon(d_xp.services.logger, d_xp.services.settings, _SpyEvo(), toxel_full['individual_id'], 500)\n"
+        "print(%r + json.dumps({'modest': run_case('Modest'), 'adamant': run_case('Adamant'), 'xp_share_modest': seen_xp}))"
+        % _MARKER
+    )
+    assert result["modest"] == [10184]
+    assert result["adamant"] == [849]
+    assert result["xp_share_modest"] == [10184]
+
+
+def test_constant_decides_evolution_on_both_paths():
+    """The level-up prompt and "Evolve now" offer an individual the same form."""
+    result = _subrun(
+        "import random\n"
+        "from harness.driver import Driver\n"
+        "d = Driver(seed={'main': {'species': 'Pikachu', 'level': 50}})\n"
+        "from Ankimon.functions.pokedex_functions import check_evolution_for_pokemon\n"
+        "from Ankimon.functions.friendship_evolution import evolution_readiness\n"
+        "db = d.services.db\n"
+        "base = db.get_pokemon(d.services.main_pokemon.individual_id)\n"
+        "class _Window:\n"
+        "    def ask_pokemon_evo(self, *args):\n"
+        "        pass\n"
+        "chance = random.Random(0)\n"
+        "offers = {}\n"
+        "for species in (265, 206, 924):\n"
+        "    pairs = set()\n"
+        "    for _ in range(600):\n"
+        "        record = {**base, 'id': species, 'level': 50, 'everstone': False,\n"
+        "                  'attacks': ['hyperdrill'], 'gender': chance.choice('MF'),\n"
+        "                  'nature': chance.choice(['Hardy', 'Lonely']),\n"
+        "                  'iv': {s: chance.randrange(32) for s in base['iv']}}\n"
+        "        db.save_pokemon(record)\n"
+        "        prompt = check_evolution_for_pokemon(\n"
+        "            record['individual_id'], species, 50, _Window(),\n"
+        "            current_attacks=record['attacks'], gender=record['gender'])\n"
+        "        pairs.add((prompt, evolution_readiness(record)['evo_id']))\n"
+        "    offers[species] = sorted(pairs)\n"
+        f"print({_MARKER!r} + json.dumps(offers))"
+    )
+    assert result == {
+        "265": [[266, 266], [268, 268]],
+        "206": [[982, 982], [10255, 10255]],
+        "924": [[925, 925], [10257, 10257]],
+    }
+

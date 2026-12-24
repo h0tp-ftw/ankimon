@@ -240,3 +240,110 @@ def test_a_failed_save_leaves_the_legacy_row_alone(isolated_env):
 
     recovered, _ = _boot(env)
     assert recovered.get(NEW_KEY) is False
+
+
+OLD_STATUS = "gui.hud_status_badge"
+STATUS_KEYS = ("gui.hud_player_status_badge", "gui.hud_enemy_status_badge")
+
+
+@pytest.mark.parametrize("stored_value", [True, False])
+def test_one_status_switch_becomes_one_for_each_side(isolated_env, stored_value):
+    env = isolated_env
+    settings, _ = _boot(env, {OLD_STATUS: stored_value})
+    assert [settings.get(key) for key in STATUS_KEYS] == [stored_value] * 2
+    assert settings.get("gui.hud_status_style") == "box"
+    stored = env["db_mod"].AnkimonDB().get_all_config()
+    assert [stored[key] for key in STATUS_KEYS] == [stored_value] * 2
+    assert OLD_STATUS not in stored
+
+    # Each side is on its own from then on, also after a restart.
+    settings.set(STATUS_KEYS[0], not stored_value)
+    reloaded, _ = _boot(env)
+    assert [reloaded.get(key) for key in STATUS_KEYS] == [
+        not stored_value,
+        stored_value,
+    ]
+
+
+def test_a_reappearing_status_row_changes_nothing(isolated_env):
+    env = isolated_env
+    settings, db = _boot(env, {OLD_STATUS: True, LEGACY_KEY: False})
+    assert settings.get(NEW_KEY) is False
+    settings.set(STATUS_KEYS[1], False)
+    db.set_config_value(OLD_STATUS, True)
+    reloaded, _ = _boot(env)
+    assert [reloaded.get(key) for key in STATUS_KEYS] == [True, False]
+    assert OLD_STATUS not in env["db_mod"].AnkimonDB().get_all_config()
+
+
+@pytest.mark.parametrize("text, expected", [("False", False), ("True", True)])
+def test_a_switch_that_an_old_build_stored_as_text(isolated_env, text, expected):
+    """Old builds wrote Python's spelling. Only a key with a boolean default is
+    read back as one, and a renamed key has no default any more."""
+    settings, db = _boot(isolated_env, {"trainer.name": "Red"})
+    db.delete_config_value(STATUS_KEYS[0])
+    db.delete_config_value(STATUS_KEYS[1])
+    db.set_config_value(OLD_STATUS, text)
+    settings.load_config()
+    assert [settings.get(key) for key in STATUS_KEYS] == [expected] * 2
+
+
+@pytest.mark.parametrize(
+    "previous, expected",
+    [
+        (False, "disabled"),
+        ("False", "disabled"),
+        (True, "on"),
+        ("True", "on"),
+        ("legacy", "legacy"),
+        ("disabled", "disabled"),
+        ("on", "on"),
+    ],
+)
+def test_reviewer_button_modes_survive_reload(isolated_env, previous, expected):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    assert settings.get(key) == "on"
+    db.set_config_value(key, previous)
+    settings.load_config()
+    assert settings.get(key) == expected
+    assert db.get_config_value(key) is (expected != "disabled")
+    assert settings.get("controls.defeat_key") == "5"
+    assert settings.get("controls.catch_key") == "6"
+    writes = db.write_token()
+    settings.load_config()
+    assert db.write_token() == writes
+    settings.set(key, "legacy")
+    settings.set("controls.catch_key", "Ctrl+J")
+    settings.load_config()
+    assert settings.get(key) == "legacy"
+    assert settings.get("controls.catch_key") == "Ctrl+J"
+    assert db.get_config_value(key) is True
+    settings.save_config({**settings.config, key: "disabled"})
+    assert db.get_config_value(key) is False
+    assert settings.load_config()[key] == "disabled"
+    settings.set(key, "on")
+    assert settings.load_config()[key] == "on"
+    assert db.get_config_value(key) is True
+
+
+def test_shortcut_labels_default_and_saved_preference(isolated_env):
+    key = "controls.shortcut_labels"
+    settings, db = _boot(isolated_env, {"controls.pokemon_buttons": True})
+    assert settings.get(key) == db.get_config_value(key) == "hide_reviewer"
+    settings.set(key, "all")
+    restarted, _ = _boot(isolated_env)
+    assert restarted.get(key) == "all"
+
+
+def test_reviewer_button_visibility_after_rollback(isolated_env):
+    settings, db = _boot(isolated_env)
+    key = "controls.pokemon_buttons"
+    settings.save_config({**settings.config, key: "legacy"})
+    assert db.get_all_config()[key] is True
+    assert settings.load_config()[key] == "legacy"
+    # The old checkbox writes only the visibility flag.
+    db.set_config_value(key, False)
+    writes = db.write_token()
+    assert settings.load_config()[key] == "disabled"
+    assert db.write_token() == writes

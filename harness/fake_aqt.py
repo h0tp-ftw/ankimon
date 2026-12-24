@@ -90,6 +90,9 @@ def _make_webengine_stubs(QWidget):
         def __getattr__(self, _):
             return lambda *a, **k: None
 
+    class _StubWebEngineScript:
+        pass
+
     class _StubWebEngineSettings:
         class WebAttribute:
             JavascriptEnabled = 0
@@ -132,6 +135,7 @@ def _make_webengine_stubs(QWidget):
         _StubWebEnginePage,
         _StubWebEngineSettings,
         _StubWebEngineProfile,
+        _StubWebEngineScript,
     )
 
 
@@ -330,7 +334,11 @@ def _make_fake_mw(app, user_path):
             super().__init__()
             self.app = app
             self.col = _Col()
-            self.reviewer = SimpleNamespace(web=_Web(), card=None, mw=self)
+            self.reviewer = SimpleNamespace(
+                web=_Web(), card=None, mw=self,
+                _shortcutKeys=lambda: sys.modules["aqt.reviewer"].Reviewer()._shortcutKeys(),
+            )
+            self.stateShortcuts = {}
             self.taskman = _Taskman()
             self.addonManager = _AddonManager()
             self.pm = SimpleNamespace(name="headless", profileFolder=lambda: str(user_path),
@@ -341,6 +349,13 @@ def _make_fake_mw(app, user_path):
                 single_shot=lambda *a, **k: None,
             )
             self.form = MagicMock()
+
+        def clearStateShortcuts(self):
+            self.stateShortcuts = {}
+
+        def setStateShortcuts(self, shortcuts):
+            # As in Anki, the last action on a key wins.
+            self.stateShortcuts = dict(shortcuts)
 
         def _increase_background_ops(self):
             pass
@@ -379,12 +394,15 @@ def install(app, user_path, real_webengine=False):
             from PyQt6.QtWebEngineCore import (
                 QWebEnginePage as web_page,
                 QWebEngineProfile as web_profile,
+                QWebEngineScript as web_script,
                 QWebEngineSettings as web_settings,
             )
         except Exception:
             web_view = web_page = web_settings = web_profile = None
     if web_view is None:
-        web_view, web_page, web_settings, web_profile = _make_webengine_stubs(QWidget)
+        web_view, web_page, web_settings, web_profile, web_script = (
+            _make_webengine_stubs(QWidget)
+        )
 
     # aqt.qt — faithful re-export of real PyQt6 (+ qconnect, sip, webengine stubs).
     qt = ModuleType("aqt.qt")
@@ -398,6 +416,7 @@ def install(app, user_path, real_webengine=False):
     qt.QWebEnginePage = web_page
     qt.QWebEngineSettings = web_settings
     qt.QWebEngineProfile = web_profile
+    qt.QWebEngineScript = web_script
 
     # aqt.utils
     utils = ModuleType("aqt.utils")

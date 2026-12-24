@@ -181,6 +181,7 @@ def details(qapp, tmp_path):
         "Ankimon.utils",
         "Ankimon.resources",
         "Ankimon.texts",
+        "Ankimon.gui_classes.pixel_font_label",
         "aqt",
         _MODULE_NAME,
     )
@@ -324,11 +325,14 @@ def details(qapp, tmp_path):
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()
     gf.move_category_path = lambda c: _NoIconPath()
+    gf.set_window_icon = lambda window: None
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     sf = types.ModuleType("Ankimon.functions.sprite_functions")
-    sf.get_sprite_path = lambda side, fmt, pid, shiny, gender, name=None: (
-        tmp_path / "missing.png"
+    sf.get_sprite_path = (
+        lambda side, fmt, pid, shiny, gender, name=None, individual=None, wait=False: (
+            tmp_path / "missing.png"
+        )
     )
     sys.modules["Ankimon.functions.sprite_functions"] = sf
 
@@ -345,6 +349,8 @@ def details(qapp, tmp_path):
     rs.icon_path = tmp_path / "icon.png"
     rs.addon_dir = tmp_path
     rs.pokemon_tm_learnset_path = tmp_path / "tm_learnset.json"
+    # No pkmn_w.ttf here, so PixelFontLabel falls back to a plain QLabel.
+    rs.font_path = tmp_path
     sys.modules["Ankimon.resources"] = rs
 
     tx = types.ModuleType("Ankimon.texts")
@@ -353,6 +359,10 @@ def details(qapp, tmp_path):
     tx.remember_attack_details_window_template = "<table>"
     tx.remember_attack_details_window_template_end = "</table>"
     sys.modules["Ankimon.texts"] = tx
+
+    # pokemon_details imports this real module; drop any copy an earlier test
+    # built against other stubs so it is re-imported against these.
+    sys.modules.pop("Ankimon.gui_classes.pixel_font_label", None)
 
     spec = importlib.util.spec_from_file_location(
         _MODULE_NAME, _SRC / "Ankimon" / "gui_classes" / "pokemon_details.py"
@@ -486,7 +496,7 @@ def test_png_sprite_fits_details_label(
     sprite = QPixmap(*source_size)
     sprite.fill()
     assert sprite.save(str(path))
-    monkeypatch.setattr(details, "get_sprite_path", lambda *args: path)
+    monkeypatch.setattr(details, "get_sprite_path", lambda *args, **kwargs: path)
 
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     header.adjustSize()
@@ -524,8 +534,7 @@ def test_stats_calculation_is_told_the_species(details):
         **_details_kwargs(name="shedinja", id=292)
     )
     assert details._test_calc_stat_calls == [
-        (stat, 292, "shedinja")
-        for stat in ("hp", "atk", "def", "spa", "spd", "spe")
+        (stat, 292, "shedinja") for stat in ("hp", "atk", "def", "spa", "spd", "spe")
     ]
 
 
@@ -596,7 +605,9 @@ def test_item_only_route_shows_requirement_without_held_item_button(details):
 
 def test_ready_level_route_shows_item_alternative(details):
     _make_ready(details, method="level")
-    details._test_readiness["item_status_text"] = "Evolves into Gallade using a Dawn Stone"
+    details._test_readiness["item_status_text"] = (
+        "Evolves into Gallade using a Dawn Stone"
+    )
     header, _, _, _ = details.PokemonCollectionDetailsSplit(**_details_kwargs())
     assert any("Evolve into Raichu now" in b.text() for b in _buttons(header))
     assert "Evolves into Gallade using a Dawn Stone" in _labels(header)
@@ -651,9 +662,7 @@ def test_move_evolution_progress_is_passed_to_readiness_and_displayed(details):
     )
 
     assert seen["evo_condition"] == 12
-    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(
-        header
-    )
+    assert "Need to land Psyshield Bash 8 more times to evolve" in _labels(header)
     evolution_label = next(
         label
         for label in header.findChildren(QLabel)
@@ -688,9 +697,7 @@ def test_callback_path_keeps_requirement_text_when_not_ready(
     )
 
     assert status_text in _labels(header)
-    assert not any(
-        b.objectName() == "evolveNowButton" for b in _buttons(header)
-    )
+    assert not any(b.objectName() == "evolveNowButton" for b in _buttons(header))
 
 
 def test_callback_path_renders_button_and_invokes_callback(details):
@@ -717,6 +724,26 @@ def test_callback_path_falls_back_when_evo_name_missing(details):
     )
     button = next(b for b in _buttons(header) if b.objectName() == "evolveNowButton")
     assert "THE NEXT FORM" in button.text()
+
+
+@pytest.mark.parametrize("nature", ["Modest", "serious", None])
+def test_split_forwards_nature_to_evolution_readiness(details, monkeypatch, nature):
+    seen = []
+
+    def _capture_readiness(pokemon, now=None):
+        seen.append(dict(pokemon))
+        return dict(_NOT_READY)
+
+    monkeypatch.setattr(details, "evolution_readiness", _capture_readiness)
+    header, _, _, _ = details.PokemonCollectionDetailsSplit(
+        **_details_kwargs(nature=nature)
+    )
+    assert len(seen) == 1
+    assert seen[0]["nature"] == nature
+    assert seen[0]["iv"] == _details_kwargs()["iv"]
+    assert seen[0]["ev"] == _details_kwargs()["ev"]
+    if nature is None:
+        assert any("Nature: Serious" in t for t in _labels(header))
 
 
 # ---------------------------------------------------------------------------

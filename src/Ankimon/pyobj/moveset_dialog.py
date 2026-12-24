@@ -12,6 +12,7 @@ import re
 from ..functions.pokedex_functions import _load_moves_cache
 from ..move_names import format_move_description, normalize_move_id
 from ..utils import format_move_name
+from ..functions.gui_functions import set_window_icon
 
 MAX_MOVES = 4
 
@@ -102,6 +103,7 @@ class MovesetDialog(QDialog):
 
     def __init__(self, pokemon_name, attacks, new_attacks, parent=None):
         super().__init__(parent)
+        set_window_icon(self)
         self.pokemon_name = pokemon_name
         # Legacy/traded records can contain multiple spellings of one move.
         # Display each identity once while retaining the first original raw ID.
@@ -120,7 +122,10 @@ class MovesetDialog(QDialog):
 
     def initUI(self):
         """Build the checklist: current moves pre-checked, new moves unchecked."""
-        display_name = str(self.pokemon_name).capitalize()
+        # Only the first letter: display names and nicknames ("Mr. Mime",
+        # "McQueen") keep their own casing.
+        display_name = str(self.pokemon_name)
+        display_name = display_name[:1].upper() + display_name[1:]
         self.setWindowTitle(f"{display_name} wants to learn new moves")
         layout = QVBoxLayout()
         layout.addWidget(

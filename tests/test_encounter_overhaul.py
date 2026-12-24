@@ -4,13 +4,12 @@ from pathlib import Path
 import importlib.util
 import pytest
 
-# Mock necessary modules
-sys.modules["aqt"] = mock.MagicMock()
-sys.modules["aqt.qt"] = mock.MagicMock()
-sys.modules["aqt.utils"] = mock.MagicMock()
-
-# Mock internal dependencies of encounter_functions
-for module in [
+# Mock necessary modules, restoring the previous sys.modules entries afterwards
+# so these stubs do not leak into other test files.
+_mocked_modules = [
+    "aqt",
+    "aqt.qt",
+    "aqt.utils",
     "Ankimon.pyobj.ankimon_tracker",
     "Ankimon.pyobj.pokemon_obj",
     "Ankimon.pyobj.reviewer_obj",
@@ -33,7 +32,12 @@ for module in [
     "Ankimon.const",
     "Ankimon.singletons",
     "Ankimon.resources",
-]:
+]
+_saved_modules = {
+    name: sys.modules.get(name)
+    for name in (*_mocked_modules, "Ankimon.reviewer_notifications")
+}
+for module in _mocked_modules:
     sys.modules[module] = mock.MagicMock()
 
 # Import the module under test
@@ -45,9 +49,16 @@ spec = importlib.util.spec_from_file_location(
 ef = importlib.util.module_from_spec(spec)
 
 # Execute the module
-with pytest.MonkeyPatch.context() as stubs:
-    stubs.setitem(sys.modules, "Ankimon.reviewer_notifications", mock.MagicMock())
-    spec.loader.exec_module(ef)
+try:
+    with pytest.MonkeyPatch.context() as stubs:
+        stubs.setitem(sys.modules, "Ankimon.reviewer_notifications", mock.MagicMock())
+        spec.loader.exec_module(ef)
+finally:
+    for name, previous in _saved_modules.items():
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
 
 # The module's bare globals (bind_runtime_globals targets) are None after exec;
 # rebind them to mocks. The DB now flows through the services registry (the seam

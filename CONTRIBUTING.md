@@ -189,7 +189,7 @@ Please adhere to the following rules when developing features or fixing bugs:
 - **Keep `__init__.py` Thin**: The entry point should only handle wiring, hook registration, and imports. Add new logic to dedicated, extracted modules.
 - **Do Not Add Logic to `singletons.py`**: It should only instantiate and expose objects.
 - **Never Modify User Data Files**: Never modify or check in files in `src/Ankimon/user_files/` (sprites, DBs, configuration files, etc.) as they are gitignored and managed at runtime.
-- **Bridge File for `poke_engine/`**: The battle simulation engine is a submodule. Imports from `poke_engine/` must only happen via `src/Ankimon/functions/ankimon_hooks_to_poke_engine.py` (the bridge file). The engine itself has zero `Ankimon` imports.
+- **Bridge Package for `poke_engine/`**: The battle simulation engine is a submodule. The `src/Ankimon/poke_engine_hooks/` package owns Ankimon's integration with it. The engine itself has zero `Ankimon` imports.
 - **Error Handling**: Use the custom error handler `show_warning_with_traceback` (imported from `src/Ankimon/pyobj/error_handler.py`) when catching exceptions. This utility logs the error, automatically scrubs user paths from the traceback for privacy, and displays a styled warning dialog featuring report links and a "Copy Debug Info" button.
 
 ### Common Pitfalls
@@ -205,6 +205,9 @@ Please adhere to the following rules when developing features or fixing bugs:
 - **No Direct Pushes**: Every change must go through a Pull Request, even small ones.
 - **External PRs**: For external contributors, if `maintainerCanModify` is set to true, maintainers may push adapted code directly to the branch before merging to ensure credit is given.
 - **Contributor Profile**: If this is your first contribution, please add/update your profile in `.all-contributorsrc` in the root of the repository as part of your PR. You can specify a custom `"nickname"` and your `"discord_id"` (optional, if you'd like to be pinged on the Discord server when your contribution is released).
+- **Release credits** determine the order of the thank-you list. Each PR in the changelog earns its author 5 points if its title starts with `MAJOR`, 3 if it starts with `CRIT`, and 1 otherwise. These prefixes are case-sensitive and include longer words such as `CRITICAL`.
+- **Co-authors** each earn half the PR's value (2.5, 1.5 or 0.5 points) once per PR. The author keeps full credit. To credit a co-author, add a `Co-authored-by: Name <12345+login@users.noreply.github.com>` trailer to a commit using their GitHub noreply address.
+- **Bots and AI assistants** receive no release credit. Their trailers leave every human's share unchanged. If an agent uses an ordinary GitHub account, add its exact lowercase login to `_BOT_LOGINS` in `scripts/prepare_release.py`.
 - **Commit Messages**: Reference the original issue or PR number in commit messages, e.g., `fix: nickname bug (#361)`.
 
 ---

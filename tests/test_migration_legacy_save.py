@@ -567,6 +567,86 @@ def _dialog(db, paths):
     return MigrationDialog(db, **paths)
 
 
+@pytest.mark.parametrize("identified", [False, True])
+def test_restart_after_item_failure_preserves_verified_main(
+    qapp, tmp_path, monkeypatch, identified
+):
+    from Ankimon.functions import update_main_pokemon as loader
+    from Ankimon.resources import addon_ver
+
+    starter = _pokemon("Charizard", 6, 8, current_hp=12)
+    if identified:
+        starter["individual_id"] = "starter"
+    else:
+        starter.update(iv={"hp": 5}, ev={"hp": 56})
+    box = [starter] + [_pokemon("Pikachu", 25, i + 1) for i in range(31)]
+    paths = _write_save(tmp_path, box, [starter], ["potion", "potion"], [1])
+    paths["team_path"] = tmp_path / "team.json"
+    paths["team_path"].write_text(json.dumps(box[:6]))
+    monkeypatch.setattr(loader, "mainpokemon_path", paths["mainpokemon_path"])
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    monkeypatch.setattr(loader.services, "db", db)
+
+    # 2.03 could fail on a string item after committing the Pokemon.
+    dialog = _dialog(db, paths)
+    with patch.object(
+        db,
+        "add_item",
+        side_effect=AttributeError("'str' object has no attribute 'get'"),
+    ):
+        dialog._run_migration()
+    assert not db.is_migrated()
+    assert paths["mypokemon_path"].is_file()
+    saved = db.get_main_pokemon()
+    assert db.save_main_pokemon(dict(saved, level=20))
+    db.close()
+
+    # Core loads the JSON fallback before the migration dialog on every boot.
+    reopened = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    monkeypatch.setattr(loader.services, "db", reopened)
+    live, empty = loader.update_main_pokemon()
+    assert not empty
+    assert reopened.get_pokemon_count() == 32
+    assert reopened.get_main_pokemon()["level"] == 20
+    assert "items.json" in dialog.status_label.text()
+    assert addon_ver in dialog.status_label.text()
+
+    retry = _dialog(reopened, paths)
+    retry._run_migration()
+    assert retry.migration_successful, retry.log_area.toPlainText()
+    refreshed, empty = loader.update_main_pokemon(live)
+    assert refreshed is live and not empty
+    assert live.individual_id == saved["individual_id"]
+    assert live.level == 20
+    if not identified:
+        assert live.iv["atk"] == 15 and live.ev["atk"] == 0
+        assert reopened.get_main_pokemon()["iv"] == {"hp": 5}
+    assert reopened.get_pokemon_count() == 32
+    assert reopened.get_team()[0]["individual_id"] == live.individual_id
+    assert len(reopened.get_team()) == 6
+    assert reopened.get_caught_ids() == {6, 25}
+    assert reopened.get_item("potion")["quantity"] == 2
+    reopened.close()
+
+
+def test_migration_reports_all_failing_files_without_archiving(qapp, tmp_path):
+    db = AnkimonDB(db_path=tmp_path / "ankimon.db")
+    starter = _pokemon("Charizard", 6, 8)
+    paths = _write_save(tmp_path, [starter], [starter], ["potion"], [1])
+    paths["team_path"] = tmp_path / "team.json"
+    paths["history_path"] = tmp_path / "pokemon_history.json"
+    for key in ("team_path", "history_path"):
+        paths[key].write_text('["unknown"]')
+    dialog = _dialog(db, paths)
+    dialog._run_migration()
+    assert not db.is_migrated()
+    assert all(path.is_file() for path in paths.values())
+    assert "team.json" in dialog.status_label.text()
+    assert "pokemon_history.json" in dialog.status_label.text()
+    assert "history entry 1" in dialog.log_area.toPlainText()
+    db.close()
+
+
 def test_migration_dialog_legacy_files(qapp, tmp_path):
     db = AnkimonDB(db_path=tmp_path / "ankimon.db")
     charizard = _pokemon("Charizard", 6, 59)

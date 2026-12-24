@@ -448,3 +448,67 @@ def test_reward_committed_during_writer_lock_wait_is_not_overwritten(training_db
     assert db.get_item("protein") == stock
     assert not conn.in_transaction
     _assert_no_leaked_training(db, rewarded, stock)
+
+
+def _holding(db, before, item="everstone"):
+    held = dict(before, held_item=item, everstone=True)
+    db.save_main_pokemon(held)
+    return db.get_main_pokemon(), {"item_name": item, "id": 206, "category_id": 19}
+
+
+@pytest.mark.parametrize("in_bag", [0, 2])
+def test_giving_back_a_held_item_moves_it_to_the_bag_once(training_db, in_bag):
+    db, before, _ = training_db
+    held, item = _holding(db, before)
+    if in_bag:
+        db.save_item(206, "everstone", in_bag)
+    empty = dict(held, held_item=None, everstone=False)
+
+    assert db.consume_item_and_save_main_pokemon(
+        None, empty, expected_pokemon_data=held, return_held_item=item
+    )
+    assert db.get_main_pokemon()["held_item"] is None
+    assert db.get_item("everstone")["quantity"] == in_bag + 1
+
+    # The same request again finds nothing to give back.
+    assert not db.consume_item_and_save_main_pokemon(
+        None, empty, expected_pokemon_data=held, return_held_item=item
+    )
+    assert db.get_item("everstone")["quantity"] == in_bag + 1
+
+
+def test_giving_back_is_refused_unless_it_is_exactly_that(training_db):
+    db, before, _ = training_db
+    held, item = _holding(db, before)
+    empty = dict(held, held_item=None)
+    original = _on_disk(db)
+    for payload, returned in (
+        (empty, None),  # Nothing to spend and nothing to return
+        (empty, dict(item, item_name="leftovers")),  # It holds something else
+        (held, item),  # It would keep the item and have it in the bag too
+    ):
+        assert not db.consume_item_and_save_main_pokemon(
+            None, payload, expected_pokemon_data=held, return_held_item=returned
+        )
+        assert _on_disk(db) == original
+        assert not db._get_connection().in_transaction
+
+
+def test_a_failed_return_leaves_the_item_with_the_pokemon(training_db, monkeypatch):
+    db, before, _ = training_db
+    held, item = _holding(db, before)
+    original = _on_disk(db)
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(db, "_restore_item_units", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        db.consume_item_and_save_main_pokemon(
+            None,
+            dict(held, held_item=None),
+            expected_pokemon_data=held,
+            return_held_item=item,
+        )
+    assert _on_disk(db) == original
+    assert not db._get_connection().in_transaction

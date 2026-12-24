@@ -3,7 +3,7 @@
 The engine resolves each turn on its own, so the history lives on the two sides of
 the battle state. A new encounter builds new sides, and any faint clears them, so
 nothing built up here reaches the next fight. The bridge
-(ankimon_hooks_to_poke_engine) registers the powers and reports each turn.
+(poke_engine_hooks) registers the powers and reports each turn.
 """
 
 from ..poke_engine import constants
@@ -23,7 +23,7 @@ _ECHO_MAX_STEPS = 4  # 40, 80, 120, 160, 200
 class RampingSide(Side):
     """A battle side that remembers its successive hits."""
 
-    __slots__ = ("hit_streak", "echo_turns")
+    __slots__ = ("hit_streak", "echo_turns", "roll_caller")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -33,12 +33,14 @@ class RampingSide(Side):
 def clear_side(side):
     side.hit_streak = (None, 0)
     side.echo_turns = 0
+    side.roll_caller = None
 
 
 def break_hit_streak(side):
     """The active Pokémon left. Echoed Voice belongs to the field and carries on."""
     if isinstance(side, RampingSide):
         side.hit_streak = (None, 0)
+        side.roll_caller = None
 
 
 def _successive_hits(side, move_id):
@@ -75,10 +77,11 @@ MOVE_POWERS = {
 }
 
 
-def record_turn(state, turn):
+def record_turn(state, turn, *, user_caller=None):
     """Update both sides after a turn.
 
     ``turn`` maps each side's name to (move id, whether it was used, whether it hit).
+    ``user_caller`` is the known move that called a different attack this turn.
     """
     sides = {constants.USER: state.user, constants.OPPONENT: state.opponent}
     if not all(isinstance(side, RampingSide) for side in sides.values()):
@@ -94,13 +97,23 @@ def record_turn(state, turn):
         hits = _successive_hits(side, move) + 1 if hit else 0
         if move in ROLLING_MOVES and hits >= _ROLLING_HITS:
             hits = 0
+        if not hits or move not in ROLLING_MOVES:
+            side.roll_caller = None
+        elif hits == 1:
+            side.roll_caller = user_caller if name == constants.USER else None
         side.hit_streak = (move, hits) if hits else (None, 0)
         side.echo_turns = side.echo_turns + 1 if echoed else 0
 
 
 def rolling_move(side, attacks):
-    """The Rollout or Ice Ball this side is locked into, if it still knows it."""
+    """The Rollout or Ice Ball this side is locked into, while it knows the initiating move."""
     move, hits = getattr(side, "hit_streak", (None, 0))
     if not hits or move not in ROLLING_MOVES:
         return None
-    return next((name for name in attacks or () if normalize_name(name) == move), None)
+    # A copy needs only its caller in the moveset. The forced follow-up is
+    # the original rolling attack, with no new target selection or copy boost.
+    caller = getattr(side, "roll_caller", None)
+    for name in attacks or ():
+        if normalize_name(name) == (caller or move):
+            return move if caller else name
+    return None

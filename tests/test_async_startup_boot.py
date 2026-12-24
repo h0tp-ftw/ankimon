@@ -642,6 +642,49 @@ def test_migration_dialog_shown_only_when_not_migrated(startup_env):
     assert len(_called(env, "show_migration_dialog_if_needed")) == 1
 
 
+@pytest.mark.parametrize("released", [False, True])
+def test_successful_migration_refreshes_the_shared_main(
+    startup_env, monkeypatch, released
+):
+    env = startup_env
+    env.db.migrated = False
+    results = env.mod.run_startup_background_checks()
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: True)
+    refreshed = []
+    placeholder = SimpleNamespace(to_dict=lambda: {"level": 5})
+    env.main_pokemon.update_stats = lambda **fields: vars(env.main_pokemon).update(
+        fields
+    )
+
+    def refresh(main):
+        refreshed.append(main)
+        return (placeholder if released else main), released
+
+    monkeypatch.setitem(
+        sys.modules,
+        "Ankimon.functions.update_main_pokemon",
+        _stub_module(
+            "Ankimon.functions.update_main_pokemon",
+            update_main_pokemon=refresh,
+        ),
+    )
+    env.mod.run_startup_ui_callbacks(results)
+    assert refreshed == [env.main_pokemon]
+    assert env.main_pokemon.level == (5 if released else 32)
+
+
+def test_cancelled_migration_does_not_start_a_new_save(startup_env, monkeypatch):
+    env = startup_env
+    env.db.migrated = False
+    env.db.pokemon_count = 0
+    results = env.mod.run_startup_background_checks()
+    dialog = sys.modules["Ankimon.pyobj.migration_dialog"]
+    monkeypatch.setattr(dialog, "show_migration_dialog_if_needed", lambda *args: False)
+    assert env.mod.run_startup_ui_callbacks(results) is None
+    assert not env.starter_window.calls
+
+
 def test_developer_archive_backup_is_deferred_until_after_readiness(startup_env):
     env = startup_env
     env.settings.config["misc.developer_mode"] = True

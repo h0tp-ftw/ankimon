@@ -14,7 +14,7 @@ from harness.fixtures import build_pokemon
 _PROFILE = tempfile.TemporaryDirectory()
 bootstrap(_PROFILE.name)
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
 from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
 from Ankimon.functions.mobile_sync import select_best_companion
 from Ankimon.functions.smart_move_selection import choose_best_move
@@ -44,6 +44,9 @@ class NihilLightTests(unittest.TestCase):
         self.assertEqual(format_move_name("nihillight"), "Nihil Light")
         details = find_details_move("Nihil Light")
         self.assertEqual(details["num"], 920)
+        # Legends: Z-A gives it 200 power, double Core Enforcer's (#1159).
+        self.assertEqual(details["basePower"], 200)
+        self.assertEqual(all_move_json["coreenforcer"]["basePower"], 100)
         engine = all_move_json["nihillight"]
         for field in (
             "name",
@@ -82,11 +85,16 @@ class NihilLightTests(unittest.TestCase):
             with self.subTest(other_type=other_type):
                 self.target.types = [other_type]
                 self.target.special_defense_boost = self.target.evasion_boost = 0
-                # Core Enforcer has the same turn-based power, type and category.
+                # Baseline: the same target without the Fairy type or boosts.
                 (expected,) = calculate_damage(
+                    self.state, "user", "nihillight", "splash"
+                )
+                (core_enforcer,) = calculate_damage(
                     self.state, "user", "coreenforcer", "splash"
                 )
-                self.assertGreater(expected, 0)
+                # Twice Core Enforcer's power, give or take the engine's rounding.
+                self.assertGreater(core_enforcer, 0)
+                self.assertAlmostEqual(expected / core_enforcer, 2, delta=0.05)
                 self.target.types = [other_type, "fairy"]
                 self.target.special_defense_boost = self.target.evasion_boost = 6
                 self.assertEqual(
@@ -130,21 +138,25 @@ class NihilLightTests(unittest.TestCase):
                         )
                     )
 
-    def test_smart_battle_can_prefer_nihil_light_over_a_stronger_inaccurate_move(self):
-        zygarde = build_pokemon({"id": 10301, "moves": ["dracometeor", "nihillight"]})
-        mew = build_pokemon({"id": 151, "moves": ["splash"]})
-        mew.stat_stages["evasion"] = 6
+    def test_smart_battle_prefers_nihil_light_once_evasion_hurts_the_rival(self):
+        zygarde = build_pokemon({"id": 10301, "moves": ["focusblast", "nihillight"]})
+        # Registeel resists Dragon and is weak to Fighting, so the inaccurate
+        # super-effective Focus Blast out-scores Nihil Light at neutral evasion.
+        registeel = build_pokemon({"id": 379, "moves": ["splash"]})
+        registeel.stat_stages["evasion"] = 6
         # A new encounter clears old stages. A boost gained during play is live.
-        self.assertEqual(choose_best_move(zygarde, mew), "dracometeor")
-        state = bridge.prepare_battle_state(zygarde, mew, None, 1)
+        self.assertEqual(choose_best_move(zygarde, registeel), "focusblast")
+        state = bridge.prepare_battle_state(zygarde, registeel, None, 1)
         state.opponent.active.evasion_boost = 6
         self.assertEqual(
-            choose_best_move(zygarde, mew, live_state=state, mutator_full_reset=0),
+            choose_best_move(
+                zygarde, registeel, live_state=state, mutator_full_reset=0
+            ),
             "nihillight",
         )
 
     def test_mobile_companion_selection_respects_the_targets_second_type(self):
-        zygarde = build_pokemon({"id": 10301, "level": 50, "moves": ["nihillight"]})
+        zygarde = build_pokemon({"id": 10301, "level": 25, "moves": ["nihillight"]})
         gengar = build_pokemon({"id": 94, "level": 65, "moves": ["shadowball"]})
         team = [zygarde, gengar]
         # Against Klefki (Steel/Fairy), Shadow Ball beats a resisted Nihil Light.

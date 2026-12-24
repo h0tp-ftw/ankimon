@@ -3,6 +3,8 @@
 
 ---
 
+**Playing Ankimon?** [Set up your first battle](docs/HowToStart.md) · [Battle controls and item suggestions](docs/reviewer-battle-actions.md) · [Settings reference](src/Ankimon/config.md)
+
 ### GitHub Contributors
 #### Ankimon Experimental: `h0tp-ftw/ankimon`
 
@@ -51,6 +53,10 @@
       <td align="center" valign="top" width="20%"><a href="https://github.com/Euophrys"><img src="https://github.com/Euophrys.png?s=80" width="80px;" alt="Euophrys"/><br /><sub><b>Euophrys</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=Euophrys" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/NamelessGO"><img src="https://github.com/NamelessGO.png?s=80" width="80px;" alt="NamelessGO"/><br /><sub><b>NamelessGO</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=NamelessGO" title="Code">💻</a></td>
       <td align="center" valign="top" width="20%"><a href="https://github.com/squirtleai"><img src="https://github.com/squirtleai.png?s=80" width="80px;" alt="squirtleai"/><br /><sub><b>squirtleai</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=squirtleai" title="Code">💻</a></td>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/limeefun"><img src="https://github.com/limeefun.png?s=80" width="80px;" alt="limeefun"/><br /><sub><b>limeefun</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=limeefun" title="Code">💻</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="20%"><a href="https://github.com/AlbertY123"><img src="https://github.com/AlbertY123.png?s=80" width="80px;" alt="AlbertY123"/><br /><sub><b>AlbertY123</b></sub></a><br /><a href="https://github.com/h0tp-ftw/ankimon/commits?author=AlbertY123" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
@@ -187,7 +193,8 @@ Support my Caffeine Addiction (something that helps building this Addon):
    **Important:** You need to download: „Data Files, Sprite Files and Badges and Item Sprites“!
 
 2. **Catch Pokémon:** As you review your Anki cards, encounter and catch Pokémon to add to your collection.
-   Your permanent Pokédex caught history remains recorded after releasing, evolving, or trading away a Pokémon. The reviewer Pokéball indicator, encounter Capture Requirements, and “Catch if uncollected” mode use this history, not just the Pokémon currently in your PC. Incoming traded Pokémon are recorded immediately; merely seeing a Pokémon does not count as catching it. Forms retain distinct caught records.
+   Your Ankidex remembers each form you catch or receive in a trade, even after you release, evolve or trade it away. The reviewer Pokéball indicator and encounter Capture Requirements use this history. Seeing a Pokémon alone does not count as catching it.
+   Under **Battle → Automatic Battle**, select **Catch if uncollected**. By default, **Current collection (Living Dex)** catches a form again when you no longer own a copy. To skip forms you've already caught, open **What Counts as Collected?** and choose **Ankidex history**.
    Use an escape item from the Bag to leave a battle and encounter a new Pokémon. A successful escape uses one item; if the encounter cannot be replaced, Ankimon reports whether the item was returned to your Bag.
 3. **Training:** Train your Pokémon using various methods to strengthen them for battles.
 
@@ -205,12 +212,31 @@ Support my Caffeine Addiction (something that helps building this Addon):
 
    When choosing a Pokémon for an item in the web Bag, search by its custom nickname, localized species name, or English species name (including internal names such as `wooperpaldea`). Custom nicknames remain separate from species names; automatically assigned English names do not replace localized species names.
 4. **Battles:** Challenge other users on Pokémon Showdown to battles using your trained Pokémon.
-5. **Bug Reporting:** If you encounter any issues or bugs, please report them on the [GitHub Issues Page](https://github.com/Unlucky-Life/ankimon/issues). Your feedback helps improve the addon for everyone.
+5. **Bug reporting** — Choose **Ankimon → Help → Report a Bug on GitHub…** to open a [new bug report](https://github.com/h0tp-ftw/ankimon/issues/new?template=bug_report.md). To check whether someone has already reported it, choose **Browse Issues on GitHub** in the same menu.
+
+### Desktop menu
+
+Open **Ankimon** in Anki’s menu bar on Windows or in the macOS menu bar.
+
+| To do this | Open |
+| --- | --- |
+| Watch or flee a battle, use an item or visit the shop | **Game** |
+| Manage your Pokémon, change your team or view the Ankidex | **Collection** |
+| Change your trainer sprite, see badges or check the monthly challenge | **Profile** |
+| Resolve reviews from other devices | **Mobile & Web Reviews** |
+| Look up type matchups, natures or generations | **Charts** |
+| Copy Pokémon for Showdown or PokéPaste | **Share Pokémon** |
+| View the leaderboard, join Discord or rate the add-on | **Community** |
+| Sync, back up, transfer or recover a save | **Saves & Backups** |
+| Download resources, check files, repair the database or view logs | **Tools** |
+| Configure the add-on | **Settings…** |
+| Read the guide, report a bug, [check for updates](docs/update_manager.md) or see your version | **Help** |
 
 ## Important Notes
 
 - **Startup and automatic dialogs:** Ankimon's background startup checks run independently of Anki's collection work. Startup dialogs, automatic update notifications, and automatic monthly-challenge dialogs wait until an Anki profile is open, Anki's progress indicator has finished, and other modal dialogs have closed. These prompts may therefore appear after startup sync completes.
-- **Mobile & Web Reviews:** After sync, mobile-review detection waits until Anki is idle. If a mobile battle replay is still running or paused, detection retries without blocking the interface. Resume or stop the current replay to let detection continue; open **Ankimon → Mobile & Web Reviews** to resolve pending battles manually.
+- **[AnkiSync](docs/ankisync.md)** lets you continue a save on another desktop. Pair once under **Ankimon → Saves & Backups → AnkiSync…**. With Anki’s sync on open and close enabled, progress loads at startup when this game is unchanged. You can switch to manual receiving. Conflicts always need your choice.
+- **[Mobile & Web Reviews](docs/ankisync.md#mobile-reviews-on-either-computer)** detects reviews after Anki finishes syncing. If replay is paused, resume or stop it to let detection continue. On either paired computer, open **Ankimon → Mobile & Web Reviews** and choose how to resolve the battles once the shared game is ready. **Undo** returns the last batch to the queue if its rewards are unchanged. Anki keeps your answers and schedule.
 - **Linux OS** Before reporting an issue on Linux, make sure you check if it works with the package downloaded directly from the [Anki github](https://github.com/ankitects/anki/releases) as it could be a problem with the package maintained by a third party (distro maintainer or flatpak)
 - **Addon Status:** Ankimon is still in development. Please report any bugs you encounter to help improve the addon.
 - **Backup Files:** Migrating your legacy save now preserves "mypokemon.json" and "mainpokemon.json" and only archives them once the import is verified successful, so a failed or cancelled migration is safe to retry. We still recommend copying these files before updating as an extra precaution. Please check out my GitHub Ankimon Page before updating - I will let you know when an update is coming in.

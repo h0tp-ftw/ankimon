@@ -106,10 +106,14 @@ def _install_qt_stubs():
             type(cls_name, (), {"__init__": lambda self, *a, **k: None}),
         )
     aqt.mw = MagicMock()
+    aqt.gui_hooks = MagicMock()
 
     aqt_qt = types.ModuleType("aqt.qt")
-    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile"):
+    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile", "QWebEngineScript"):
         setattr(aqt_qt, name, MagicMock())
+
+    aqt_theme = types.ModuleType("aqt.theme")
+    aqt_theme.theme_manager = MagicMock()
 
     aqt_utils = types.ModuleType("aqt.utils")
     aqt_utils.tooltip = lambda *a, **k: None
@@ -117,6 +121,7 @@ def _install_qt_stubs():
 
     sys.modules["aqt"] = aqt
     sys.modules["aqt.qt"] = aqt_qt
+    sys.modules["aqt.theme"] = aqt_theme
     sys.modules["aqt.utils"] = aqt_utils
 
 
@@ -243,6 +248,68 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
 
 
 @pytest.mark.parametrize(
+    "name,category",
+    [
+        ("Peat-Block", "evolution"),
+        ("Super-Potion", "heal"),
+        ("Helix-Fossil", "fossil"),
+        ("Net-Ball", "pokeball"),
+        ("Smoke-Ball", "escape"),
+        ("Fresh-Start-Mochi", "ev"),
+        ("Leftovers", "other"),
+    ],
+)
+def test_web_bag_recognizes_sprite_cased_items(shop_obj, name, category):
+    bag = types.SimpleNamespace(
+        evolution_items={"peat-block"},
+        hp_heal_items={"super-potion": 60},
+        fossil_pokemon={"helix-fossil": 138},
+        pokeball_chances={"net-ball": 12, "smoke-ball": 1},
+        escape_items={"smoke-ball": True},
+        ev_items={"fresh-start-mochi"},
+    )
+    host = types.SimpleNamespace(item_window=bag)
+    assert shop_obj.AnkimonItemsWeb._categorize(host, name, False) == category
+    assert shop_obj.AnkimonItemsWeb._categorize(host, name, True) == "tm"
+
+
+@pytest.mark.parametrize(
+    "item,region",
+    [
+        ("Black-Augurite", None),
+        ("black-augurite", "Kanto"),
+        ("Black-Augurite", "Hisui"),
+    ],
+)
+def test_black_augurite_offers_scyther_in_any_region(shop_obj, item, region):
+    # Use the real category lookup here. Sprite drops retain their filename case.
+    class BagHost(_StubHost):
+        item_window = types.SimpleNamespace(evolution_items={"black-augurite"})
+        _categorize = shop_obj.AnkimonItemsWeb._categorize
+
+    host = BagHost()
+    assert host._categorize(item, False) == "evolution"
+    scyther = _pokemon("Scyther", 123)
+    services = _stub_services([scyther, _pokemon("Pikachu", 25)])
+    services.settings = types.SimpleNamespace(
+        get=lambda key, default=None: region if key == "misc.active_region" else default
+    )
+    dex = importlib.import_module("Ankimon.functions.pokedex_functions")
+    with (
+        patch.object(shop_obj, "services", services),
+        patch.object(dex, "services", services),
+    ):
+        assert (
+            dex.check_evolution_by_item(123, dex.return_id_for_item_name(item)) == 900
+        )
+        result = shop_obj.AnkimonItemsWeb.get_pokemon_choices(host, item)
+
+    assert [c["id"] for c in result["choices"] if c.get("e") == 1] == [
+        scyther["individual_id"]
+    ]
+
+
+@pytest.mark.parametrize(
     "name,prevo_id,evolved_id,item",
     [
         ("Kadabra", 64, 65, "linking-cord"),
@@ -257,12 +324,14 @@ def test_use_item_evolutions_are_still_offered(shop_obj):
         ("Pumpkaboo-Small", 10027, 10030, "linking-cord"),
         ("Pumpkaboo-Large", 10028, 10031, "linking-cord"),
         ("Pumpkaboo-Super", 10029, 10032, "linking-cord"),
+        ("Kubfu", 891, 892, "scroll-of-darkness"),
+        ("Kubfu", 891, 10191, "scroll-of-waters"),
     ],
 )
 def test_remapped_item_evolutions_are_offered(
     shop_obj, name, prevo_id, evolved_id, item
 ):
-    """Include regional forms and every Pumpkaboo size."""
+    """Check the exact target form as well as eligibility in the picker."""
     assert (
         shop_obj.check_evolution_by_item(
             prevo_id, shop_obj.return_id_for_item_name(item)

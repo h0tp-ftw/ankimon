@@ -141,6 +141,7 @@ def move_picker(qapp):
     gf = types.ModuleType("Ankimon.functions.gui_functions")
     gf.type_icon_path = lambda t: _NoIconPath()
     gf.move_category_path = lambda c: _NoIconPath()
+    gf.set_window_icon = lambda window: None
     sys.modules["Ankimon.functions.gui_functions"] = gf
 
     ut = types.ModuleType("Ankimon.utils")

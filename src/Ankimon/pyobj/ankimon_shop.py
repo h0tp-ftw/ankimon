@@ -1,8 +1,8 @@
 import random
-from datetime import datetime
 import json
 
 from ..services import services
+from ..study_day import study_day_key
 from ..utils import daily_item_list
 from ..resources import pokemon_tm_learnset_path
 
@@ -55,35 +55,27 @@ class PokemonShopManager:
         slots = 3 + (trainer_level // 5)
         return slots
 
-    def get_daily_items(self):
+    def get_daily_items(self, today=None):
         """Generate daily items based on the current date."""
-        db = services.db
-        shop_data = db.get_user_data("todays_shop")
-        if shop_data:
-            if shop_data.get("items") and shop_data.get(
-                "date"
-            ) == datetime.now().strftime("%Y-%m-%d"):
-                return shop_data.get("items")
+        today = today or study_day_key()
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        if shop_data.get("date") == today and shop_data.get("items"):
+            return shop_data["items"]
 
-        seed = datetime.now().strftime("%Y-%m-%d")
-        rng = random.Random(seed)
+        rng = random.Random(today)
         pool = get_daily_items_pool()
         num_items = min(self.number_of_daily_items, len(pool))
         return rng.sample(pool, num_items)
 
-    def get_daily_tms(self):
+    def get_daily_tms(self, today=None):
         """Works like get_daily_items, but for TMs"""
-        db = services.db
-        shop_data = db.get_user_data("todays_shop")
-        if shop_data:
-            if shop_data.get("technical_machines") and shop_data.get(
-                "date"
-            ) == datetime.now().strftime("%Y-%m-%d"):
-                return shop_data.get("technical_machines")
+        today = today or study_day_key()
+        shop_data = services.db.get_user_data("todays_shop") or {}
+        if shop_data.get("date") == today and shop_data.get("technical_machines"):
+            return shop_data["technical_machines"]
 
         tm_pool = self.get_tm_pool()
-        seed = datetime.now().strftime("%Y-%m-%d")
-        rng = random.Random(seed)
+        rng = random.Random(today)
         num_tms = min(self.number_of_daily_items, len(tm_pool))
         return rng.sample(tm_pool, num_tms)
 

@@ -8,6 +8,7 @@ from ..functions.hp_recovery import regenerates
 
 DEFAULT_CONFIG = {
     "battle.automatic_battle": 0,
+    "battle.auto_catch_scope": "collection",
     # Smart Battle: strongest move + best team member per new wild Pokémon.
     # Applies the same 50% XP penalty as Allow Choosing Moves.
     "battle.smart_battle": False,
@@ -25,36 +26,46 @@ DEFAULT_CONFIG = {
     "battle.auto_catch_wishlist": [25, 133],
     "battle.cards_per_round": 2,
     "battle.daily_average": 100,
-    "battle.card_max_time": 60,
     "battle.review_based_damage": True,
     "battle.ignore_learning_cards": False,
     "battle.heal_on_swap": False,
     "battle.hp_regeneration": True,
+    "battle.auto_move_replacement": False,
     "evolution.friendship_time_enabled": True,
     "evolution.count_missed_move_uses": False,
     "evolution.day_start_hour": 6,
     "evolution.night_start_hour": 18,
     "evolution.timezone_auto": True,
     "evolution.timezone_offset": 0.0,
-    "controls.pokemon_buttons": True,
+    "controls.pokemon_buttons": "on",
+    "controls.shortcut_labels": "hide_reviewer",
     "controls.defeat_key": "5",
     "controls.catch_key": "6",
+    # Keys that only defeat or only catch, at any time. Empty means no key.
+    "controls.defeat_only_key": "",
+    "controls.catch_only_key": "",
     "controls.team_cycle_key": "9",
     "controls.team_cycle_count": 3,
     "controls.key_for_opening_closing_ankimon": "Ctrl+Shift+P",
     "controls.allow_to_choose_moves": False,
     "gui.animate_time": True,
+    "gui.ankidex_type_colors": True,
     "gui.gif_in_collection": True,
     "gui.gif_mode_override": False,
     "gui.show_sprites_across_ankimon": True,
     "gui.hud_styling": True,
+    "gui.web_theme": "auto",
     "gui.pop_up_dialog_message_on_defeat": False,
     "gui.pop_up_dialog_message_on_encounter": False,
     "gui.pop_up_dialog_message_on_item": True,
     "gui.review_hp_bar_thickness": 2,
     "gui.reviewer_image_gif": True,
     "gui.show_reviewer_popups": True,
+    "gui.battle_log_position": "overlay",
+    "gui.show_missed_and_blocked_attacks": False,
     "gui.reviewer_text_message_box": True,
+    "gui.battle_log_moves": True,
+    "gui.battle_log_effects": True,
     "gui.reviewer_text_message_box_time": 3,
     "gui.show_mainpkmn_in_reviewer": 1,
     "gui.hud_hidden_on_startup": False,
@@ -72,7 +83,9 @@ DEFAULT_CONFIG = {
     "gui.hud_pokemon_gender": True,
     "gui.hud_pokemon_lvl": True,
     "gui.hud_pokemon_name": True,
-    "gui.hud_status_badge": True,
+    "gui.hud_player_status_badge": True,
+    "gui.hud_enemy_status_badge": True,
+    "gui.hud_status_style": "box",
     "gui.hud_owned_indicator": True,
     "gui.hud_enemy_shiny_indicator": True,
     "gui.hud_player_shiny_indicator": True,
@@ -121,8 +134,26 @@ DEFAULT_CONFIG = {
     "mobile.enabled": True,
     "mobile.resolution_mode": "manual",
     "mobile.inactive_companions": [],
+    # Chosen on the Mobile & Web Reviews page. None follows the battle setting.
+    "mobile.automatic_battle": None,
+    "mobile.auto_catch_rare": None,
+    # Rare entrances in battle replays: how many were seen, and the kinds turned off.
+    "mobile.entrances_seen": 0,
+    "mobile.entrances_off": [],
+    "mobile.entrances_destructive": True,
+    "mobile.entrances_more_lines": False,
     "leaderboard.username": "",
     "leaderboard.api_key": "",
+}
+
+# Switches that got a new name or were split in two. The stored value goes to every
+# new key once. From then on, only the new ones count.
+RENAMED_KEYS = {
+    "gui.styling_in_reviewer": ("gui.hud_styling",),
+    "gui.hud_status_badge": (
+        "gui.hud_player_status_badge",
+        "gui.hud_enemy_status_badge",
+    ),
 }
 
 HUD_TOGGLE_AUTO_SYNC_KEYS = (
@@ -130,7 +161,8 @@ HUD_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.hud_enemy_sprite",
     "gui.hud_xp_bar",
     "gui.hud_hp_bars",
-    "gui.hud_status_badge",
+    "gui.hud_player_status_badge",
+    "gui.hud_enemy_status_badge",
     "gui.hud_owned_indicator",
     "gui.hud_enemy_shiny_indicator",
     "gui.hud_player_shiny_indicator",
@@ -140,6 +172,32 @@ GIF_TOGGLE_AUTO_SYNC_KEYS = (
     "gui.reviewer_image_gif",
     "ankidex.spriteMode",
 )
+
+
+def reviewer_button_mode(value):
+    """Accept the old checkbox, including Python booleans stored as text."""
+    mode = str(value).strip().lower()
+    if mode in ("disabled", "false", "0"):
+        return "disabled"
+    return "legacy" if mode == "legacy" else "on"
+
+
+def shortcut_labels_visible(group):
+    """Hiding hints never unbinds the reviewer's or the picker's keys."""
+    mode = services.settings.get("controls.shortcut_labels")
+    return mode not in ("hide_both", f"hide_{group}")
+
+
+def _stored_config(config):
+    """Keep the old visibility checkbox readable if the add-on is rolled back."""
+    if "controls.pokemon_buttons" not in config:
+        return config
+    mode = reviewer_button_mode(config["controls.pokemon_buttons"])
+    return {
+        **config,
+        "controls.pokemon_buttons": mode != "disabled",
+        "controls.legacy_pokemon_buttons": mode == "legacy",
+    }
 
 
 class Settings:
@@ -219,14 +277,16 @@ class Settings:
             if default is None and config.get(key) == "None":
                 config[key] = None
 
-        # gui.styling_in_reviewer was renamed to gui.hud_styling when the
-        # setting moved into the HUD Element Toggles group. Carry the stored
-        # value across once; the new key is authoritative from then on, so a
-        # legacy row that somehow reappears can never overwrite it.
-        styling_migrated = "gui.styling_in_reviewer" in config
-        if styling_migrated:
-            legacy_styling = config.pop("gui.styling_in_reviewer")
-            config.setdefault("gui.hud_styling", legacy_styling)
+        # Carry the value of a renamed key across once. The new keys are
+        # authoritative from then on, so a legacy row that somehow reappears can
+        # never overwrite them.
+        renamed = [key for key in RENAMED_KEYS if key in config]
+        for legacy_key in renamed:
+            value = config.pop(legacy_key)
+            if isinstance(value, str):  # An old build stored the switch as text.
+                value = value.lower() == "true"
+            for key in RENAMED_KEYS[legacy_key]:
+                config.setdefault(key, value)
 
         # Ensure all default settings are present. A stored value of ``None``
         # is treated as "unset" and reseeded from the DEFAULT_CONFIG value —
@@ -246,9 +306,18 @@ class Settings:
             config["gui.gif_mode_override"] = True
 
         modified = (
-            styling_migrated
-            or legacy_sprite_mode_migrated
-            or gif_mode_override_migrated
+            bool(renamed) or legacy_sprite_mode_migrated or gif_mode_override_migrated
+        )
+        # Present one three-way choice to both settings windows. The boolean
+        # from an older build remains authoritative if it hides the buttons.
+        buttons = config.get("controls.pokemon_buttons")
+        legacy = config.pop("controls.legacy_pokemon_buttons", False)
+        if not isinstance(buttons, bool):
+            modified = True
+        config["controls.pokemon_buttons"] = (
+            "legacy"
+            if buttons is True and legacy is True
+            else reviewer_button_mode(buttons)
         )
         # A profile that stored the collection GIF choice but never a reviewer
         # one must not pick up the (now True) reviewer default against it.
@@ -270,22 +339,23 @@ class Settings:
             # GIF preferences must survive newly introduced master keys.
             self.save_config(config, apply_visibility_autosync=False)
 
-        # Drop the renamed key's row, but only once gui.hud_styling is really
-        # in the store. save_all_config upserts and never deletes, so a row left
-        # behind is read back on every load: it would re-seed the migration
-        # forever and revert the user's own Styling choice at every startup.
-        # save_config swallows a failed DB write, though, so "it returned" is
-        # not "it persisted" — deleting on a failed save would destroy the
-        # stored value outright, where leaving the row simply retries the
-        # migration on the next load.
-        if styling_migrated and services.db is not None:
+        # Drop a renamed key's row, but only once its new keys are really in the
+        # store. save_all_config upserts and never deletes, so a row left behind
+        # is read back on every load: it would re-seed the migration forever and
+        # revert the user's own choice at every startup. save_config swallows a
+        # failed DB write, though, so "it returned" is not "it persisted" —
+        # deleting on a failed save would destroy the stored value outright,
+        # where leaving the row simply retries the migration on the next load.
+        for legacy_key in renamed if services.db is not None else ():
             try:
-                if services.db.get_config_value("gui.hud_styling") is not None:
-                    services.db.delete_config_value("gui.styling_in_reviewer")
+                if all(
+                    services.db.get_config_value(key) is not None
+                    for key in RENAMED_KEYS[legacy_key]
+                ):
+                    services.db.delete_config_value(legacy_key)
             except Exception as e:
                 print(
-                    "Ankimon: Failed to delete legacy config key "
-                    f"'gui.styling_in_reviewer': {e}"
+                    f"Ankimon: Failed to delete legacy config key '{legacy_key}': {e}"
                 )
 
         # Preserve the identity of ``self.config`` across (re)loads: external
@@ -299,7 +369,18 @@ class Settings:
         return self.config
 
     def _apply_type_coercion(self, config):
-        """Apply type coercion to config values that need to be integers."""
+        """Restore setting types after decoding SQLite scalars."""
+        # Numeric hotkeys would otherwise become number fields in web settings,
+        # preventing a switch from e.g. 5 to a letter or key combination.
+        for key in (
+            "controls.defeat_key",
+            "controls.catch_key",
+            "controls.defeat_only_key",
+            "controls.catch_only_key",
+            "controls.team_cycle_key",
+        ):
+            if isinstance(config.get(key), int):
+                config[key] = str(config[key])
         keys_to_coerce_to_int = [
             "battle.automatic_battle",
             "battle.team_level_gap",
@@ -391,7 +472,8 @@ class Settings:
         return changed_keys
 
     def _restart_rest_clocks_if_toggled(self, was_regenerating):
-        """Restart every rest clock when HP regeneration is turned on or off.
+        """Restart every rest clock (HP and status) when HP regeneration is
+        turned on or off.
 
         A benched Pokémon's clock only settles at startup or when it becomes
         active, so without this, turning regeneration back on would credit it
@@ -403,6 +485,13 @@ class Settings:
             services.db.regenerate_pokemon_hp(heal=False)
         except Exception as e:
             print(f"Ankimon: Failed to restart HP regeneration clocks: {e}")
+        try:
+            from ..functions.hp_recovery import current_timestamp
+            from .pokemon_obj import settle_status_rest
+
+            settle_status_rest(current_timestamp())
+        except Exception as e:
+            print(f"Ankimon: Failed to restart status rest clocks: {e}")
 
     def save_config(
         self, config, explicit_overrides=None, apply_visibility_autosync=True
@@ -424,7 +513,7 @@ class Settings:
         # 1. Always save to database if available
         if services.db is not None:
             try:
-                services.db.save_all_config(config)
+                services.db.save_all_config(_stored_config(config))
             except Exception as e:
                 print(f"Ankimon: Failed to save config to database: {e}")
 
@@ -440,6 +529,19 @@ class Settings:
         self.compute_gui_config()
         if was_regenerating is not None:
             self._restart_rest_clocks_if_toggled(was_regenerating)
+            self._settle_waiting_moves()
+
+    def _settle_waiting_moves(self):
+        """Let Auto Move Replacement decide about mobile offers that still wait.
+
+        Left until after the next replay, the change would block that replay's
+        Undo. This does nothing if no offers are waiting.
+        """
+        if services.db is None or not self.config.get("battle.auto_move_replacement"):
+            return
+        from ..functions.mobile_moves import schedule_mobile_moves
+
+        schedule_mobile_moves(services.db)
 
     def _save_legacy_obf_if_present(self):
         """Mirror self.config into a legacy config.obf, only if one still exists
@@ -454,7 +556,7 @@ class Settings:
             from ..pyobj.ankimon_sync import AnkimonDataSync
 
             sync_handler = AnkimonDataSync()  # Re-use the obfuscation logic
-            obfuscated_str = sync_handler._obfuscate_data(self.config)
+            obfuscated_str = sync_handler._obfuscate_data(_stored_config(self.config))
             warning_message = "WARNING: This file contains important user data. Do not delete or modify this file. Deleting or modifying this file can lead to data loss in the Ankimon addon.\n---"
             file_content = warning_message + obfuscated_str
             with open(obfuscated_config_path, "w", encoding="utf-8") as f:
@@ -473,6 +575,8 @@ class Settings:
         return DEFAULT_CONFIG.get(key)
 
     def set(self, key, value, explicit_overrides=None):
+        if key == "controls.pokemon_buttons":
+            value = reviewer_button_mode(value)
         previous_value = self.config.get("gui.show_sprites_across_ankimon", True)
         previous_gif_value = self.config.get("gui.gif_in_collection", True)
         previous_sprite_mode = self.config.get("ankidex.spriteMode")
@@ -501,7 +605,11 @@ class Settings:
         # cash per review, so a single battle rewrote all of config dozens of times.
         if services.db is not None:
             try:
-                services.db.set_config_value(key, value)
+                if key == "controls.pokemon_buttons":
+                    # Upsert both parts of the choice in one transaction.
+                    services.db.save_all_config(_stored_config({key: value}))
+                else:
+                    services.db.set_config_value(key, value)
                 for changed_key in changed_keys:
                     services.db.set_config_value(changed_key, self.config[changed_key])
             except Exception as e:
@@ -556,36 +664,6 @@ class Settings:
         elif key == "animate_time":
             animate_time = self.config.get("gui.animate_time", False)
             return 0.8 if animate_time else 0
-
-        elif key == "xp_bar_location":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = int(self.config.get("gui.xp_bar_location", 2))
-
-            if xp_bar_config:
-                if xp_bar_location == 1:
-                    return "top"
-                elif xp_bar_location == 2:
-                    return "bottom"
-            return None  # Default when XP bar is disabled
-
-        elif key == "xp_bar_spacer":
-            xp_bar_config = self.config.get("gui.hud_xp_bar", True)
-            xp_bar_location = self.config.get("gui.xp_bar_location", 0)
-
-            if xp_bar_config:
-                if xp_bar_location == 2:  # Bottom
-                    return 20
-                elif xp_bar_location == 1:  # Top
-                    return 0
-            return 0  # Default spacer
-
-        elif key == "hp_only_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 15 if not hp_bar_config else 0
-
-        elif key == "wild_hp_spacer":
-            hp_bar_config = self.config.get("gui.hud_hp_bars", True)
-            return 65 if not hp_bar_config else 0
 
         else:
             raise ValueError(f"Unknown key: {key}")

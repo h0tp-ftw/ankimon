@@ -1,0 +1,30 @@
+/* Developer: a pixel of Komala and of its stamps is as large as one of the arrow's. */
+.approvals, .approval { --unit: 3px; }
+.approvals { position: fixed; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
+.approvals > i { position: absolute; }
+.komala, .approval { position: absolute; top: 0; left: 0; width: var(--unit); height: var(--unit); overflow: visible; pointer-events: none; }
+.approval { fill: var(--accent-green); }
+.approval.dry { fill: var(--text-muted); }
+/* What it stamps carries the stamp, also when the page scrolls. */
+.sidebar, .section-tabs, .content-scroll { position: relative; }
+.section-tabs > .approval { z-index: 2; }
+/* It goes behind the dialogue box, so nothing ever covers the progress. An open list comes first. */
+.app-container:not(:has(.custom-select.open)) #update-dialogue { position: relative; z-index: 3; }
+.app-container:has(.custom-select.open) ~ .approvals { visibility: hidden; }
+
+.komala { --fur: color-mix(in srgb, var(--type-ice) 55%, var(--type-water)); --wood: var(--type-ground); }
+/* Fur, its shade and outline, belly, ears, then nose, eyes and claws */
+.komala .b { fill: var(--fur); } .komala .d { fill: color-mix(in srgb, var(--fur) 76%, black); } .komala .w { fill: white; }
+.komala .o { fill: color-mix(in srgb, var(--type-water) 45%, black); } .komala .s { fill: var(--type-steel); }
+.komala .e { fill: color-mix(in srgb, var(--type-ground) 75%, white); }
+.komala .n { fill: color-mix(in srgb, black 82%, white); } .komala .h { fill: color-mix(in srgb, black 60%, white); }
+/* The log and its bark */
+.komala .t { fill: color-mix(in srgb, var(--type-dark) 80%, black); } .komala .l { fill: color-mix(in srgb, var(--wood) 82%, black); }
+.komala .m { fill: color-mix(in srgb, var(--wood) 62%, black); } .komala .c { fill: color-mix(in srgb, var(--wood) 60%, white); }
+/* The bubble, and the ink, which is darker on fur */
+.komala .a { fill: color-mix(in srgb, var(--type-ice) 60%, white); }
+.komala .g { fill: var(--accent-green); } .komala .G { fill: color-mix(in srgb, var(--accent-green) 45%, black); }
+.approvals:has(.dry) .g { fill: none; }
+
+@media (max-width: 950px) { .approvals, .approval { --unit: 2px; } }
+@media (max-width: 760px) { .sidebar > .approval { display: none; } }

@@ -92,11 +92,8 @@ trainer_card = _core.trainer_card
 ankimon_tracker_obj = _core.ankimon_tracker_obj
 achievements = _core.achievements
 
-# Back-compat shims: modules not yet migrated still read mw.<service>. These
-# mirror the registry and are removed file-by-file as call sites move to
-# `services`. (NOTE: menu_buttons.py re-creates mw.translator at its own import
-# time; __init__.py re-points mw.translator back afterwards. Both go away when
-# menu_buttons is migrated.)
+# Back-compat shims for other add-ons that read mw.<service>. Ankimon's own code
+# reads `services` instead (tests/test_static_rules.py enforces it).
 mw.ankimon_db = ankimon_db
 mw.logger = logger
 mw.translator = translator
@@ -151,7 +148,9 @@ def get_settings_window():
         from .pyobj.settings_window import SettingsWindow
 
         win = SettingsWindow(
-            config=dict(settings_obj.config),  # detached copy to avoid live mutation aliasing
+            config=dict(
+                settings_obj.config
+            ),  # detached copy to avoid live mutation aliasing
             set_config_callback=settings_obj.set,
             save_config_callback=settings_obj.save_config,
             load_config_callback=settings_obj.load_config,
@@ -373,6 +372,12 @@ def get_items_window(backup_manager=None):
     return _items_web_window
 
 
+def show_waiting_updates():
+    """Mark the updates in update_notice on the open Ankimon shell, if there is one."""
+    if is_alive(_items_web_window):
+        _items_web_window.show_waiting_updates()
+
+
 def notify_stats_changed():
     """Tell the open Ankimon shell that gameplay stats changed (a catch, XP
     gain, cash reward, level-up, ...) so it can live-refresh whichever screen is
@@ -393,6 +398,7 @@ def notify_stats_changed():
     notification. Call it from gameplay write chokepoints via a deferred
     ``from .singletons import notify_stats_changed`` wrapped in try/except."""
     from .utils import is_main_thread
+
     if not is_main_thread():
         return
 
@@ -416,7 +422,6 @@ def notify_stats_changed():
         _items_web_window.refresh_live_screen()
     except Exception as e:
         print(f"[Ankimon] notify_stats_changed failed: {e}")
-
 
 
 # The standalone Ankidex (Pokédex V2) SPA window (F16): its own QDialog +
@@ -543,6 +548,7 @@ def swap_ankimon_account():
             _ankidex_window.update_ui_data()
 
         if is_alive(_items_web_window) and _items_web_window.isVisible():
+            _items_web_window.apply_theme()
             _items_web_window.update_ui_data()
 
         # If a review is in progress, force a HUD refresh (mw.reviewer = Anki).

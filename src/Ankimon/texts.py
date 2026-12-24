@@ -1,26 +1,143 @@
 _bottomHTML_template = """
-        <center id=outer>
-        <table id=innertable width=100%% cellspacing=0 cellpadding=0>
-        <tr>
-        <td align=start valign=top class=stat>
-        <button title="%(editkey)s" onclick="pycmd('edit');">%(edit)s</button></td>
-        <td align=center valign=top id=middle>
+        <style>
+            #ankimon-actions { white-space: nowrap; padding-top: 10px; }
+            #ankimon-actions button { margin-inline: 5px; }
+            #ankimon-actions button[data-key]::after {
+                content: attr(data-key);
+                font-size: 0.85em;
+                margin-inline-start: 6px;
+                opacity: 0.72;
+            }
+            /* You will flee on the next turn. The item box's main button has this blue. */
+            #ankimon-flee[aria-pressed="true"] {
+                border-color: #3b82f6;
+                box-shadow: inset 0 0 0 1px #3b82f6, inset 0 0 0 2em rgba(59, 130, 246, 0.16);
+            }
+            /* Some themes move every span in a centered cell, even a hidden one. */
+            #ankimon-actions > span { position: static; transform: none; display: inline; }
+            #ankimon-actions > [hidden] { display: none; }
+            #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
+            #ankimon-extra-row button { margin-top: 0; }
+            /* Closer together, so that they fit beside Anki's in a smaller window. */
+            @media (max-width: 950px) {
+                #ankimon-actions button { min-width: 0; margin-inline: 2px; padding-inline: 8px; }
+                #innertable .stat > button { margin-inline: 5px; }
+            }
+            /* Anki's six standard buttons take 624px together. Keep More
+               reachable down to the width where Anki hides the side cells. */
+            @media (max-width: 624px) {
+                #innertable .stat > button { min-width: 3em; margin-inline: 5px; }
+            }
+        </style>
+        <template id="ankimon-actions-template">
+        <td align=center valign=top id="ankimon-actions">
+        <span id="ankimon-battle">
+            <button id="ankimon-flee" data-binding="flee" data-hint="%(flee_title)s" title="%(FleeKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
+            <button data-binding="items" data-hint="%(battle_items)s" title="%(ItemsKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
+        </span>
+        <span id="ankimon-decision">
+            <button data-binding="defeat" title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
+            <button data-binding="catch" title="%(CatchKey)s" onclick="pycmd('catch');">%(catch)s</button>
+        </span>
+        <button data-binding="team_cycle" title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">%(cycle_team)s</button>
         </td>
-        <td align=center valign=top class=stat>
-        <button title="%(DefeatKey)s" onclick="pycmd('defeat');">Defeat Pokemon</button>
-        <button title="%(CatchKey)s" onclick="pycmd('catch');">Catch Pokemon</button>
-        <button title="%(TeamCycleKey)s" onclick="pycmd('team_cycle');">Cycle Team</button>
-        </td>
-        <td align=end valign=top class=stat>
-        <button title="%(morekey)s" onclick="pycmd('more');">%(more)s %(downArrow)s</button>
-        <span id=time class=stattxt></span>
-        </td>
-        </tr>
-        </table>
-        </center>
+        </template>
         <script>
-        time = %(time)d;
-        timerStopped = false;
+        (() => {
+            const middle = document.getElementById("middle");
+            if (!middle) return;
+            const actions = document.getElementById("ankimon-actions-template").content.firstElementChild;
+            const battle = actions.querySelector("#ankimon-battle");
+            const decision = actions.querySelector("#ankimon-decision");
+            const flee = actions.querySelector("#ankimon-flee");
+            let below = false, tooLong = 0;
+            const extra = document.createElement("tr");
+            extra.id = "ankimon-extra-row";
+            function place(enabled) {
+                extra.remove();
+                actions.remove();
+                if (!enabled) return;
+                const row = middle.parentElement;
+                if (below) {
+                    actions.colSpan = row.cells?.length || 1;
+                    extra.append(actions);
+                    row.after(extra);
+                } else {
+                    actions.colSpan = 1;
+                    middle.after(actions);
+                }
+            }
+            // On Anki's line if everything fits, or else on a line of their own. Count
+            // both pairs of buttons, the tick and the four grading buttons, so that the
+            // line stays the same during a battle and when the answer is shown.
+            function moveActions() {
+                if (!actions.isConnected) return;
+                const width = (root) => [...root.querySelectorAll("button")].reduce((sum, b) =>
+                    sum + b.offsetWidth + 2 * parseFloat(getComputedStyle(b).marginInlineStart), 0);
+                const hidden = [battle.hidden, decision.hidden];
+                const pairs = [battle, decision].map((pair) => {
+                    battle.hidden = pair !== battle;
+                    decision.hidden = pair !== decision;
+                    return width(actions);
+                });
+                [battle.hidden, decision.hidden] = hidden;
+                const anki = [...middle.parentElement.querySelectorAll(".stat")]
+                    .reduce((sum, cell) => sum + width(cell), 0);
+                const line = middle.closest("#outer") || document.body;
+                const move = (down) => {
+                    // Stay there up to this window width. An add-on's button that only
+                    // the question has would move the line with every card.
+                    if (down) tooLong = innerWidth;
+                    below = down;
+                    place(true);
+                };
+                const fits = innerWidth > tooLong
+                    && anki + 416 + Math.max(...pairs) + 16 <= line.clientWidth;
+                if (fits === below) move(!fits);
+                // Other add-ons have wider answer buttons, or more of them, which can
+                // push a button out of the window.
+                const pushedOut = [...middle.parentElement.querySelectorAll("button")]
+                    .map((b) => b.getBoundingClientRect())
+                    .some((r) => r.width && (r.left < -1 || r.right > innerWidth + 1));
+                if (!below && pushedOut) move(true);
+            }
+            addEventListener("resize", moveActions);
+            new ResizeObserver(() => requestAnimationFrame(moveActions)).observe(middle);
+            window.ankimonSetKeys = (keys, titles) => {
+                for (const button of actions.querySelectorAll("button[data-binding]")) {
+                    const {binding, hint} = button.dataset;
+                    if (keys[binding]) button.dataset.key = keys[binding];
+                    else delete button.dataset.key;
+                    const shortcut = titles ? titles[binding] : button.title;
+                    button.title = hint && shortcut ? hint + " (" + shortcut + ")" : hint || shortcut;
+                }
+                tooLong = 0;  // Shorter keys may fit again.
+                moveActions();
+            };
+            window.ankimonSetKeys(%(keys)s);
+            window.ankimonSetActions = (enabled, alive, queued) => {
+                if (enabled !== actions.isConnected) {
+                    place(enabled);
+                    moveActions();
+                }
+                if (!enabled) return;
+                battle.hidden = !alive;
+                decision.hidden = alive;
+                flee.setAttribute("aria-pressed", queued);
+                flee.firstElementChild.hidden = !queued;
+            };
+            window.ankimonSetActions(...%(actions)s);
+            // Anki sizes the bar once on load. Long shortcuts can wrap even
+            // without crossing the breakpoint. Watch only the extra row so
+            // changing the webview's own height can't feed back into sizing.
+            let extraHeight = extra.offsetHeight;
+            new ResizeObserver(() => {
+                const height = extra.offsetHeight;
+                if (height === extraHeight) return;
+                extraHeight = height;
+                pycmd("ankimon_resize");
+            }).observe(extra);
+        })();
         </script>
         """
 
@@ -36,7 +153,7 @@ button_style = """
         }
     """
 
-pokedex_html_template = '''
+pokedex_html_template = """
         <!DOCTYPE html>
         <html lang="en">
         <head>
@@ -63,7 +180,7 @@ pokedex_html_template = '''
         </table>
         </body>
         </html>
-        '''
+        """
 
 attack_details_window_template = """
     <style>
@@ -81,6 +198,7 @@ attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -97,7 +215,6 @@ attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>
@@ -142,6 +259,7 @@ remember_attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -158,7 +276,6 @@ remember_attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>

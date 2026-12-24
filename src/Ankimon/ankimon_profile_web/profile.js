@@ -1,626 +1,763 @@
-// Profile screen — trainer identity card + badge case, with the sprite picker
-// folded in as an avatar-click modal. Python pushes data via
-// window.initializeProfile(); the sprite list is lazy-loaded when the modal
-// first opens. Opened standalone (no qt bridge) it renders mock data.
+// Profile screen: the trainer, stats, team, recent catches, badges and the
+// sprite chooser. Python pushes the data (see profile_data.py) through
+// initializeProfile when the screen opens and liveRefreshProfile after gameplay.
 
 (function () {
     'use strict';
 
-    const SPRITE_BASE = '../user_files/sprites/front_default';   // team strip
-    const BADGE_BASE = '../user_files/sprites/badges';
-    const TRAINER_BASE = '../addon_sprites/trainers';
+    const SPRITES = '../user_files/sprites';
+    const TEAM_SIZE = 6;
 
     const state = {
         data: null,
-        sprites: null,        // null = not loaded yet
-        spriteGens: [],       // [{key,label}] generation filter chips
-        spriteCats: [],       // [category] type filter chips
-        spriteGenders: [],    // [{key,label}] sex filter chips
-        spriteCurrent: '',
-        spriteSearch: '',
-        spriteGen: 'all',
-        spriteCat: 'all',
-        spriteSex: 'all',
+        sprites: null,      // A promise for every sprite, once the chooser has opened
+        renaming: false,
+        exporting: false,
+        cursor: null,       // What the mouse or keyboard is on
+        hidden: null,       // What had the focus until a resize hid it
+        noticeTimer: null,  // Set while the dialogue box shows a result
+        recent: null,       // Ids in Recent catches, to spot a new one
     };
     let trainer = null;
+    let nav = null;
 
-    // This helper is used for both text nodes and quoted HTML attributes.
-    // Serialising a temporary text node only escapes &, < and >; quotes remain
-    // dangerous when the result is interpolated into src/alt/data-* attributes.
-    function esc(value) {
-        return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;',
-        })[char]);
-    }
-    function num(n) { return (Number(n) || 0).toLocaleString(); }
-    // Pokémon names arrive lowercase from the DB ("dragonite", "mr-mime");
-    // capitalize each word segment for display.
-    function capName(s) {
-        return String(s == null ? '' : s).replace(
-            /(^|[\s\-/])([a-z])/g,
-            (_, sep, c) => sep + c.toUpperCase()
-        );
-    }
+    const $ = selector => document.querySelector(selector);
+    const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+    const part = name => $(`[data-part="${name}"]`);
 
-    function pkmnSprite(stub) {
-        if (!stub || !stub.p) return SPRITE_BASE + '/0.png';
-        return stub.s ? SPRITE_BASE + '/shiny/' + stub.p + '.png'
-                      : SPRITE_BASE + '/' + stub.p + '.png';
+    // Names can come from an imported save, so text and image paths are only
+    // ever set as properties. Nothing here builds HTML from a string.
+    function node(tag, className, parent, text) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (tag === 'button') element.type = 'button';
+        if (text != null) element.textContent = text;
+        parent?.append(element);
+        return element;
     }
+    function picture(src, parent) {
+        const image = node('img', '', parent);
+        image.alt = '';
+        image.loading = 'lazy';
+        hideIfMissing(image);
+        image.src = src;
+        return image;
+    }
+    // Sprites are downloaded after the add-on is installed.
+    function hideIfMissing(image) {
+        image.addEventListener('error', () => { image.style.visibility = 'hidden'; });
+        image.addEventListener('load', () => { image.style.visibility = ''; });
+    }
+    const number = value => (Number(value) || 0).toLocaleString();
+    const itemSprite = name => `${SPRITES}/items/${name}.png`;
+    const isVisible = element => !!element?.getClientRects().length;
 
-    // ---------------- Render ----------------
-    function render(animateRecent) {
-        const data = state.data;
-        if (!data) return;
-        const hr = new Date().getHours();
-        const part = hr < 12 ? 'Good morning' : (hr < 18 ? 'Good afternoon' : 'Good evening');
-        setText('pf-greeting', data.name ? `${part}, ${data.name}!` : `${part}!`);
-        renderRail(data);
-        renderStatTiles(data);
-        renderTeamShowcase(data.team);
-        renderRecent(data.recent, !!animateRecent);
-        renderBadges(data.badge_grid);
+    function fill(element, text) {
+        if (element.textContent !== text) element.textContent = text;
     }
 
-    function renderRail(data) {
-        const avatar = document.getElementById('avatar-btn');
-        avatar.innerHTML =
-            (data.sprite_url
-                ? `<img src="${esc(data.sprite_url)}" alt="${esc(data.name)}" onerror="this.onerror=null;this.src='${TRAINER_BASE}/red.png';">`
-                : `<div class="no-sprite">No sprite</div>`)
-            + `<span class="change-hint">✎ Change sprite</span>`;
-
-        // Fallback icons (only shown when a Pokémon sprite can't be resolved).
-        const ICON_FAV = '<svg viewBox="0 0 24 24" fill="none" stroke="#f85149" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 1 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"/></svg>';
-        const ICON_HI = '<svg viewBox="0 0 24 24" fill="none" stroke="#d29922" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>';
-        const ICON_FR = '<svg viewBox="0 0 24 24" fill="none" stroke="#3fb950" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
-        const pokeItem = (stub, fallback, nameVal, label) => {
-            const hero = (stub && stub.sprite)
-                ? `<img src="${esc(stub.sprite)}" alt="" onerror="this.onerror=null;this.src='${SPRITE_BASE}/0.png';">`
-                : fallback;
-            return `<div class="rail-poke"><div class="rail-poke-sprite">${hero}</div>` +
-                `<div class="rail-poke-name">${nameVal}</div>` +
-                `<div class="rail-poke-label">${label}</div></div>`;
-        };
-        const fav = data.favorite;
-        const hi = data.highest;
-        const fr = data.friendship;
-        const favVal = (fav && fav.n) ? esc(fav.n) : esc(data.favorite_pokemon);
-        const hiVal = (hi && hi.n) ? esc(hi.n) : esc(data.highest_level_pokemon);
-        const hiLabel = (hi && hi.l) ? `Highest · Lv ${esc(hi.l)}` : 'Highest Level';
-        const frVal = (fr && fr.n) ? esc(fr.n) : '—';
-        document.getElementById('rail-meta').innerHTML = `
-            <div class="rail-name" id="rail-name" role="button" tabindex="0" title="Click to rename">${esc(data.name)}<span class="rename-hint" aria-hidden="true">✎</span></div>
-            <span class="league-chip">★ ${esc(data.league)}</span>
-            <div class="rail-divider"></div>
-            <div class="rail-info">
-                ${pokeItem(fav, ICON_FAV, favVal, 'Favorite Pokémon')}
-                ${pokeItem(hi, ICON_HI, hiVal, hiLabel)}
-                ${pokeItem(fr, ICON_FR, frVal, 'Best Friend')}
-            </div>`;
-
-        // Level/XP + Total XP live at the bottom of the rail as a progress footer.
-        const xp = Number(data.xp) || 0;
-        const xpNext = Number(data.xp_for_next_level) || 0;
-        const pct = xpNext > 0 ? Math.min(100, Math.round((xp / xpNext) * 100)) : 0;
-        const remaining = Math.max(0, xpNext - xp);
-        document.getElementById('rail-xp').innerHTML = `
-            <div class="rail-xp-head"><span class="rail-xp-level">Level ${esc(data.level)}</span></div>
-            <div class="xp-track"><div class="xp-fill" style="width:${pct}%"></div></div>
-            <div class="rail-xp-val">${num(xp)} / ${num(xpNext)} XP</div>
-            ${xpNext > 0 ? `<div class="rail-xp-next">${num(remaining)} XP to next level</div>` : ''}`;
+    // What the dialogue box says about an element.
+    function describe(element, text, detail = '', icon = '') {
+        Object.assign(element.dataset, {help: text, detail, icon});
+        return element;
     }
 
-    function renderTeamShowcase(team) {
-        team = team || [];
-        let html = '';
-        for (let i = 0; i < 6; i++) {
-            const m = team[i];
-            if (m) {
-                html += `<div class="team-mini">
-                    <div class="tm-sprite"><img src="${esc(m.sprite || pkmnSprite(m))}" alt="${esc(m.n)}" onerror="this.onerror=null;this.src='${SPRITE_BASE}/0.png';"></div>
-                    <div class="tm-name">${esc(capName(m.n))}</div>
-                    <div class="tm-lv">Lv ${esc(m.l)}</div>
-                </div>`;
-            } else {
-                html += `<div class="team-mini empty"><div class="tm-empty">+</div></div>`;
-            }
+    // ---------------- Trainer and stats ----------------
+    const STATS = {
+        cash: {icon: 'nugget', value: d => `${number(d.cash)} ¥`, help: 'Spend it in the Mart.'},
+        total: {icon: 'rare-candy', value: d => number(d.total_xp), help: 'All the trainer XP you have earned.'},
+        caught: {icon: 'poke-ball', value: d => number(d.caught), help: 'Pokémon you own now.'},
+        dex: {icon: 'wide-lens', value: d => number(d.dex_seen), help: 'Different species you have caught.', detail: 'Pokémon you released still count.'},
+        shinies: {icon: 'shiny-stone', value: d => number(d.shinies), help: 'Shiny Pokémon you own now.'},
+        rate: {
+            icon: 'star-piece',
+            value: d => (d.caught > 0 && d.shinies > 0 ? `1 in ${number(Math.round(d.caught / d.shinies))}` : '—'),
+            help: 'How often a Pokémon you own is shiny.',
+        },
+    };
+
+    function renderTrainer(data) {
+        const portrait = part('portrait');
+        if (portrait.dataset.icon !== data.sprite_url) {
+            portrait.replaceChildren();
+            if (data.sprite_url) picture(data.sprite_url, portrait);
         }
-        document.getElementById('team-showcase').innerHTML = html;
-    }
+        describe(portrait, 'This is you!', 'Click to change your sprite.', data.sprite_url);
+        describe($('[data-action="rename"]'), 'Change your trainer name.', '', data.sprite_url);
+        describe($('[data-action="sprite"]'), 'Choose how your trainer looks.', '', data.sprite_url);
+        describe($('#export-card'), 'Make a picture of your trainer card.', 'It goes to your clipboard, ready to show off.', data.sprite_url);
+        describe($('[data-action="team"]'), 'Choose the Pokémon on your team.', '', itemSprite('great-ball'));
+        for (const [name, [text, icon]] of Object.entries(TABS)) describe(tab(name), text, '', itemSprite(icon));
 
-    // Stable keys for the Recently-Caught cards so a live update can tell which
-    // card is genuinely new (→ plays the enter animation) vs. already on screen.
-    const shownRecentKeys = new Set();
-    let shownRecentOrder = [];
-    function recentKey(m) {
-        if (!m) return '';
-        return (m.id != null) ? 'id:' + m.id : [m.p, m.n, m.l].join('|');
-    }
-    function sameOrder(a, b) {
-        if (a.length !== b.length) return false;
-        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-        return true;
-    }
-
-    function renderRecent(recent, animateNew) {
-        recent = recent || [];
-        const el = document.getElementById('recent-grid');
-        if (!recent.length) {
-            el.innerHTML = '<div style="color:var(--text-muted);padding:8px;">No Pokémon caught yet.</div>';
-            shownRecentKeys.clear();
-            shownRecentOrder = [];
-            return;
+        const name = data.name || 'Trainer';
+        const host = part('name');
+        if (!state.renaming) {
+            const button = host.firstElementChild || node('button', 'trainer-name', host);
+            button.dataset.stop = '';
+            fill(button, name);
+            describe(button, `Your trainer is called ${name}.`, 'Click to change it.', data.sprite_url);
         }
-        const keys = recent.map(recentKey);
-        // If the list is unchanged (same Pokémon, same order), leave the DOM
-        // alone — a rebuild would interrupt in-flight animations like the
-        // lingering "NEW" badge. Stat-only refreshes (cash/XP) land here.
-        if (sameOrder(keys, shownRecentOrder)) return;
-        el.innerHTML = recent.map((m, i) => {
-            const isNew = animateNew && !shownRecentKeys.has(keys[i]);
-            return `<div class="team-mini${isNew ? ' just-caught' : ''}">
-                <div class="tm-sprite"><img src="${esc(m.sprite || pkmnSprite(m))}" alt="${esc(m.n)}" onerror="this.onerror=null;this.src='${SPRITE_BASE}/0.png';"></div>
-                <div class="tm-name">${esc(capName(m.n))}${m.s ? ' <span class="shiny-dot">★</span>' : ''}</div>
-                <div class="tm-lv">Lv ${esc(m.l)}</div>
-            </div>`;
-        }).join('');
-        shownRecentKeys.clear();
-        keys.forEach((k) => shownRecentKeys.add(k));
-        shownRecentOrder = keys;
-    }
+        fill(part('league'), data.league || 'Unranked');
 
-    function renderStatTiles(data) {
-        const caught = Number(data.caught) || 0;
-        const shinies = Number(data.shinies) || 0;
-        const shinyRate = (caught > 0 && shinies > 0)
-            ? '1 in ' + Math.round(caught / shinies).toLocaleString()
-            : '—';
-        const tiles = [
-            ['Cash', num(data.cash) + ' ¥', 'var(--accent-gold)'],
-            ['Caught', num(data.caught), 'var(--accent-green)'],
-            ['Pokédex', num(data.dex_seen), 'var(--accent-blue)'],
-            ['Shinies', num(data.shinies), 'var(--accent-gold)'],
-            ['Total XP', num(data.total_xp), 'var(--accent-blue)'],
-            ['Shiny Rate', shinyRate, 'var(--accent-red)'],
-        ];
-        document.getElementById('stat-tiles').innerHTML = tiles.map((t) =>
-            `<div class="stat-tile" style="border-top:2px solid ${t[2]}">
-                <div class="st-value">${t[1]}</div>
-                <div class="st-label">${t[0]}</div>
-            </div>`
-        ).join('');
-    }
+        const {xp, next, level} = progress(data);
+        const percent = next > 0 ? Math.min(100, Math.round((xp / next) * 100)) : 0;
+        fill(part('level'), `Level ${level}`);
+        fill(part('xp'), next > 0 ? `${number(xp)} / ${number(next)} XP` : `${number(xp)} XP`);
+        const bar = part('xp-bar');
+        bar.style.setProperty('--level', `${percent}%`);
+        bar.setAttribute('aria-valuenow', percent);
+        bar.setAttribute('aria-valuetext', part('xp').textContent);
 
-    function renderBadges(grid) {
-        grid = grid || [];
-        const el = document.getElementById('badge-grid');
-        const unlocked = grid.filter((b) => b.unlocked).length;
-        setText('badge-summary', grid.length ? `${unlocked} / ${grid.length} earned` : '');
-        if (!grid.length) {
-            el.innerHTML = '<div style="color:var(--text-muted);">No badges defined.</div>';
-            return;
+        const hour = new Date().getHours();
+        fill(part('greeting'), `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, ${name}!`);
+
+        for (const [key, stat] of Object.entries(STATS)) {
+            const value = $(`[data-stat="${key}"]`);
+            const before = value.textContent;
+            fill(value, stat.value(data));
+            if (before && before !== value.textContent) flash(value);
+            describe(value.parentElement, stat.help, stat.detail, itemSprite(stat.icon));
         }
-        const frag = document.createDocumentFragment();
-        grid.forEach((b) => {
-            const cell = document.createElement('div');
-            cell.className = 'badge-cell' + (b.unlocked ? ' unlocked' : ' locked');
-            cell.innerHTML = `
-                <img src="${BADGE_BASE}/${esc(b.id)}.png" alt="${esc(b.name)}"
-                     onerror="this.onerror=null;this.src='${BADGE_BASE}/default.png';">
-                <span class="badge-tip">${esc(b.name)}</span>`;
-            frag.appendChild(cell);
-        });
-        el.replaceChildren(frag);
     }
 
-    function setText(id, text) {
-        const el = document.getElementById(id);
-        if (el) el.textContent = text;
+    function progress(data) {
+        return {xp: Number(data.xp) || 0, next: Number(data.xp_for_next_level) || 0, level: Number(data.level) || 0};
     }
 
-    // ---------------- Sprite picker modal ----------------
-    function openSpriteModal() {
-        document.getElementById('sprite-modal').classList.remove('hidden');
-        const search = document.getElementById('sprite-search');
-        search.value = '';
-        state.spriteSearch = '';
-        state.spriteGen = 'all';
-        state.spriteCat = 'all';
-        state.spriteSex = 'all';
-
-        if (state.sprites === null) {
-            renderSpriteGrid('Loading…');
-            if (trainer && trainer.getSprites) {
-                trainer.getSprites().then((res) => {
-                    state.sprites = (res && res.sprites) || [];
-                    state.spriteGens = (res && res.generations) || [];
-                    state.spriteCats = (res && res.categories) || [];
-                    state.spriteGenders = (res && res.genders) || [];
-                    state.spriteCurrent = (res && res.current) || state.spriteCurrent;
-                    buildSpriteToolbar();
-                    renderSpriteGrid();
-                });
-            } else {
-                state.sprites = [];
-                buildSpriteToolbar();
-                renderSpriteGrid();
-            }
-        } else {
-            buildSpriteToolbar();
-            renderSpriteGrid();
-        }
-        setTimeout(() => search.focus(), 0);
+    function flash(element) {
+        element.classList.remove('changed');
+        void element.offsetWidth;  // Restarts the animation.
+        element.classList.add('changed');
     }
 
-    // Condensed filters: Type / Gen / Sex each become a compact dropdown that
-    // sits inline with the search bar. Built from the lists the bridge ships.
-    function buildSpriteToolbar() {
-        const cats = (state.spriteCats || []).map((c) => ({ key: c, label: c }));
-        renderFilterSelect('fs-cat', 'cat', 'Type', cats, state.spriteCat);
-        renderFilterSelect('fs-gen', 'gen', 'Gen', state.spriteGens || [], state.spriteGen);
-        renderFilterSelect('fs-sex', 'sex', 'Sex', state.spriteGenders || [], state.spriteSex);
+    // ---------------- Pokémon and badges ----------------
+    // Rebuild a list only when it has changed, so that a live update leaves the
+    // cursor and any animation alone. Tab enters the list once.
+    function renderList(list, items, build) {
+        const signature = JSON.stringify(items);
+        if (list.signature === signature) return;
+        const cursor = list.contains(state.cursor) ? state.cursor : null;
+        const focused = cursor === document.activeElement;
+        list.signature = signature;
+        list.replaceChildren(...items.map(build));
+        setTabStops(list);
+        if (!cursor) return;
+        const stops = $$('[data-stop]', list);
+        const again = stops.find(stop => stop.dataset.key === cursor.dataset.key) || stops[0];
+        if (focused) focusOn(again);
+        else state.cursor = again;
     }
-
-    function closeAllFilterMenus() {
-        document.querySelectorAll('#sprite-toolbar .filter-select.open').forEach((s) => {
-            s.classList.remove('open');
-            const menu = s.querySelector('.fs-menu');
-            if (menu) menu.classList.add('hidden');
-            const t = s.querySelector('.fs-trigger');
-            if (t) t.setAttribute('aria-expanded', 'false');
+    function setTabStops(group, current) {
+        $$('[data-stop]', group).forEach((stop, index) => {
+            stop.tabIndex = (current ? stop === current : index === 0) ? 0 : -1;
         });
     }
 
-    // One dropdown: a trigger showing the dimension name (when "All") or the
-    // chosen value, plus a themed menu of options.
-    function renderFilterSelect(hostId, which, dimLabel, items, selected) {
-        const host = document.getElementById(hostId);
-        if (!host) return;
-        if (!items.length) { host.className = 'filter-select hidden'; host.innerHTML = ''; return; }
-        const curItem = (selected !== 'all') ? items.find((it) => it.key === selected) : null;
-        const triggerText = curItem ? curItem.label : dimLabel;
-        const active = selected !== 'all';
-        const opt = (label, val, on) =>
-            `<button class="fs-option${on ? ' active' : ''}" type="button" role="menuitem" data-val="${esc(val)}">${esc(label)}</button>`;
-        host.className = 'filter-select' + (active ? ' active' : '');
-        host.innerHTML = `
-            <button class="fs-trigger" type="button" aria-haspopup="true" aria-expanded="false">
-                <span class="fs-value">${esc(triggerText)}</span>
-                <span class="fs-chevron">▾</span>
-            </button>
-            <div class="fs-menu hidden" role="menu">
-                ${opt('All', 'all', selected === 'all')}
-                ${items.map((it) => opt(it.label, it.key, selected === it.key)).join('')}
-            </div>`;
-        const trigger = host.querySelector('.fs-trigger');
-        const menu = host.querySelector('.fs-menu');
-        trigger.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const willOpen = menu.classList.contains('hidden');
-            closeAllFilterMenus();
-            if (willOpen) {
-                menu.classList.remove('hidden');
-                host.classList.add('open');
-                trigger.setAttribute('aria-expanded', 'true');
+    // A tile with a click action is a button. The others are items to look at.
+    function tile(className, key, {src, name, note, action}) {
+        const element = node(action ? 'button' : 'div', `px-tile ${className}`);
+        if (!action) element.setAttribute('role', 'listitem');
+        element.dataset.stop = '';
+        element.dataset.key = key;
+        if (src) picture(src, element);
+        else node('span', 'slot', element);
+        const text = node('span', 'label', element);
+        node('b', name.length <= 10 ? 'short' : '', text, name);  // "Nidoran-F" stays on one line.
+        if (note) node('small', '', text, note);
+        return element;
+    }
+    const spriteOf = pokemon => pokemon.sprite || `${SPRITES}/front_default/0.png`;
+    const badgeSprite = badge => `${SPRITES}/badges/${Number(badge.id)}.png`;
+    const levelOf = pokemon => `Lv ${pokemon.l}${pokemon.s ? ' · Shiny' : ''}`;
+
+    function pokemonTile(pokemon, key, action = false) {
+        const element = tile('mon', key, {src: spriteOf(pokemon), name: pokemon.n, note: levelOf(pokemon), action});
+        return describe(element, `${pokemon.n}, Level ${pokemon.l}${pokemon.s ? ', shiny' : ''}.`, '', spriteOf(pokemon));
+    }
+
+    function renderTeam(data) {
+        const team = (data.team || []).slice(0, TEAM_SIZE);
+        fill(part('team-count'), `${team.length} of ${TEAM_SIZE}`);
+        const slots = Array.from({length: TEAM_SIZE}, (_, index) => team[index] || null);
+        renderList(part('team'), slots, (pokemon, index) => {
+            if (!pokemon) {
+                const slot = tile('mon empty', `slot:${index}`, {name: 'Empty', action: true});
+                return describe(slot, 'There is room on your team.', 'Click to add a Pokémon.', itemSprite('great-ball'));
             }
+            const element = pokemonTile(pokemon, `team:${pokemon.id}`, true);
+            const types = (pokemon.ti || pokemon.types || []).join(' and ');
+            element.dataset.detail = `${types ? `${types} type. ` : ''}Click to manage.`;
+            return element;
         });
-        menu.querySelectorAll('.fs-option').forEach((o) => {
-            o.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const val = o.getAttribute('data-val');
-                if (which === 'cat') state.spriteCat = val;
-                else if (which === 'gen') state.spriteGen = val;
-                else state.spriteSex = val;
-                buildSpriteToolbar();
-                renderSpriteGrid();
+    }
+
+    function renderRecent(data, live) {
+        const recent = (data.recent || []).slice(0, TEAM_SIZE);
+        const isNew = pokemon => live && state.recent && !state.recent.has(pokemon.id);
+        const list = part('recent');
+        renderList(list, recent.length ? recent : [null], pokemon => {
+            if (!pokemon) return node('p', 'none-yet', null, 'Pokémon you catch show up here.');
+            const element = pokemonTile(pokemon, `recent:${pokemon.id}`);
+            element.classList.toggle('just-caught', !!isNew(pokemon));
+            return element;
+        });
+        const [latest] = recent;
+        if (latest && isNew(latest) && !state.renaming) {
+            notice(`You caught ${latest.n}!`, `Level ${latest.l}${latest.s ? ', and it is shiny' : ''}.`, spriteOf(latest));
+        }
+        state.recent = new Set(recent.map(pokemon => pokemon.id));
+    }
+
+    // The Pokémon beside the trainer
+    const FRIENDS = {
+        favorite: {note: () => 'Favorite', help: () => 'Your main Pokémon.', none: 'Your main Pokémon shows up here.'},
+        highest: {note: p => `Highest level: ${p.l}`, help: p => `Your highest-level Pokémon, at Level ${p.l}.`, none: 'Your highest-level Pokémon shows up here.'},
+        friendship: {note: () => 'Best friend', help: p => `Your closest friend. Friendship: ${number(p.fr)}.`, none: 'The Pokémon that likes you most shows up here.'},
+    };
+    function renderFriends(data) {
+        for (const [key, friend] of Object.entries(FRIENDS)) {
+            const pokemon = data[key]?.n ? data[key] : null;
+            renderList($(`[data-mon="${key}"]`), [pokemon], () => {
+                const about = pokemon
+                    ? {src: spriteOf(pokemon), name: pokemon.n, note: friend.note(pokemon)}
+                    : {name: 'None yet', note: friend.note({l: 0}).split(':')[0]};
+                return describe(tile('mon', key, about), pokemon ? friend.help(pokemon) : friend.none, '', pokemon ? spriteOf(pokemon) : itemSprite('poke-ball'));
             });
+        }
+    }
+
+    function renderBadges(data) {
+        const badges = data.badge_grid || [];
+        const earned = badges.filter(badge => badge.unlocked);
+        const others = badges.filter(badge => !badge.unlocked);
+        const build = badge => {
+            const src = badgeSprite(badge);
+            const element = tile('badge', `badge:${badge.id}`, {src, name: badge.name});
+            return describe(element, badge.name, badge.unlocked ? 'You earned this badge.' : 'You have not earned this badge yet.', src);
+        };
+        fill(part('badge-count'), `${earned.length} of ${badges.length} earned`);
+        const cursor = state.cursor?.matches('.badge') ? state.cursor : null;
+        const focused = cursor === document.activeElement;
+        for (const [name, group] of [['earned', earned], ['unearned', others]]) {
+            renderList(part(name), group, build);
+            part(name).classList.toggle('hidden', !group.length);
+        }
+        if (cursor && !cursor.isConnected) {
+            // It has moved to the other group.
+            const again = $(`.badge[data-key="${cursor.dataset.key}"]`);
+            if (focused) focusOn(again);
+            else state.cursor = again;
+        }
+        // On its own, either group is explained by the count above it.
+        $('#unearned-heading').classList.toggle('hidden', !earned.length || !others.length);
+    }
+
+    function render(live = false) {
+        if (!state.data) return;
+        renderTrainer(state.data);
+        renderFriends(state.data);
+        renderTeam(state.data);
+        renderRecent(state.data, live);
+        renderBadges(state.data);
+        arrange();
+        if (!state.noticeTimer) explain();
+    }
+
+    // ---------------- Dialogue box ----------------
+    function say(text, detail = '', icon = '', isError = false) {
+        fill($('#help-text'), text);
+        fill($('#help-detail'), detail);
+        $('#profile-help').classList.toggle('error', isError);
+        const image = $('#profile-help img');
+        image.hidden = !icon;
+        if (icon && image.getAttribute('src') !== icon) image.src = icon;
+    }
+
+    // Explain what the cursor is on. Before the player points at anything, say
+    // how far the next level is.
+    function explain() {
+        if (state.noticeTimer || !state.data) return;
+        if (state.renaming) {
+            const empty = part('name').querySelector('[aria-invalid]');
+            if (empty) say('Your trainer needs a name.', 'Escape keeps the old one.', state.data.sprite_url);
+            else say('What is your name?', 'Enter saves it. Escape keeps the old one.', state.data.sprite_url);
+            return;
+        }
+        const target = state.cursor?.isConnected ? state.cursor : null;
+        if (target) {
+            say(target.dataset.help, target.dataset.detail, target.dataset.icon);
+            return;
+        }
+        const {xp, next, level} = progress(state.data);
+        const goal = next > 0 ? `${number(Math.max(0, next - xp))} XP to Level ${level + 1}.` : 'Win a battle to reach Level 1.';
+        say(goal, 'Point at anything to learn more about it.', itemSprite('water-gem'));
+    }
+
+    // Show a result for a moment, then go back to explaining.
+    function notice(text, detail, icon, isError, time = isError ? 5000 : 2800) {
+        clearTimeout(state.noticeTimer);
+        say(text, detail, icon, isError);
+        state.noticeTimer = setTimeout(() => {
+            state.noticeTimer = null;
+            explain();
+        }, time);
+    }
+    function clearNotice() {
+        clearTimeout(state.noticeTimer);
+        state.noticeTimer = null;
+    }
+
+    // ---------------- Tabs, in a window that is too small for one page ----------------
+    const TABS = {
+        overview: ['Your stats, team and recent catches.', 'poke-ball'],
+        stats: ['Your stats and special Pokémon.', 'nugget'],
+        team: ['The Pokémon on your team.', 'great-ball'],
+        recent: ['Your latest catches.', 'poke-ball'],
+        badges: ['Your badges.', 'star-piece'],
+    };
+    const NARROW = matchMedia('(max-width: 760px)');  // As in profile.css
+    const tab = name => $(`.px-tab[data-tab="${name}"]`);
+
+    function openTab(name) {
+        // A medium window shows everything except the badges in its Overview.
+        const section = name === 'overview' ? 'stats' : name;
+        const changed = $('.page').dataset.tab !== section;
+        $('.page').dataset.tab = section;
+        for (const button of $$('.px-tab')) {
+            const isOpen = button.dataset.tab === section || (button.dataset.tab === 'overview' && section !== 'badges');
+            if (isOpen) button.setAttribute('aria-current', 'true');
+            else button.removeAttribute('aria-current');
+        }
+        const current = $$('.px-tab[aria-current]').find(isVisible);
+        setTabStops($('.tabs'), current);
+        if (document.activeElement.matches('.px-tab:not([aria-current])')) focusOn(current);
+        if (changed) $('.content-scroll').scrollTop = 0;
+        hintMore();
+    }
+
+    // Put everything on one page if it fits, and use tabs if not. This measures
+    // the page, so it also holds for long names and for badges added later.
+    function arrange() {
+        const focused = state.hidden || document.activeElement;
+        state.hidden = null;
+        const scroller = $('.content-scroll');
+        const {scrollTop} = scroller;
+        const modes = document.body.classList;
+        const before = [modes.contains('tabbed'), $('#stats-section').contains($('.friends'))].join();
+
+        // A narrow window has no room for these under the trainer.
+        const place = NARROW.matches ? $('#stats-section') : $('#trainer');
+        if (!place.contains($('.friends'))) {
+            place.append($('.friends'));
+            $(NARROW.matches ? '.trainer-actions' : '.export').append($('#export-card'));
+        }
+        modes.remove('tabbed');
+        const fits = scroller.scrollHeight <= scroller.clientHeight
+            && [scroller, $('.pokemon')].every(box => box.scrollWidth <= box.clientWidth);
+        modes.toggle('tabbed', NARROW.matches || !fits);
+        scroller.scrollTop = scrollTop;
+        hintMore();
+
+        // In another layout, keep the player's place.
+        if ([modes.contains('tabbed'), NARROW.matches].join() === before) return;
+        const section = focused.closest('.page section')?.id.replace('-section', '');
+        openTab(section || $('.page').dataset.tab);
+        if (focused.matches('[data-stop]') && !focusOn(focused)) focusOn($$('.px-tab[aria-current]').find(isVisible));
+    }
+
+    // An arrow over the dialogue box says that the page goes on below it.
+    function hintMore() {
+        const {scrollHeight, scrollTop, clientHeight} = $('.content-scroll');
+        $('#profile-help').classList.toggle('more', scrollHeight - scrollTop - clientHeight > 6);
+    }
+
+    // ---------------- Changing the name and sprite ----------------
+    // Show a change at once, and take it back if it could not be saved. An answer
+    // that comes after a newer change leaves that one alone.
+    async function change(key, value, request, thanks) {
+        const before = state.data[key];
+        state.data[key] = value;
+        render();
+        let result = null;
+        try { result = await request(); } catch { /* Reported below. */ }
+        if (state.data[key] === value) {
+            state.data[key] = result?.ok ? result[key] || value : before;
+            render();
+        }
+        if (result?.ok) notice(thanks, '', state.data.sprite_url);
+        else notice(result?.message || 'That could not be saved.', 'Nothing has changed.', '', true);
+    }
+
+    // Enter saves the name. Escape or a click elsewhere keeps the old one, so a
+    // half-typed name is never saved.
+    function startRename() {
+        if (state.renaming || !state.data) return;
+        state.renaming = true;
+        clearNotice();
+        const host = part('name');
+        const input = node('input', 'px-field');
+        input.type = 'text';
+        input.maxLength = 24;
+        input.value = state.data.name || '';
+        input.setAttribute('aria-label', 'Trainer name');
+        host.replaceChildren(input);
+        input.focus();
+        input.select();
+        explain();
+
+        const finish = (save, refocus) => {
+            if (!state.renaming) return;
+            const name = input.value.trim();
+            if (save && !name) {
+                input.setAttribute('aria-invalid', 'true');
+                explain();
+                return;
+            }
+            state.renaming = false;
+            host.replaceChildren();
+            render();
+            if (refocus) focusOn(host.firstElementChild);
+            if (save && name !== state.data.name) {
+                change('name', name, () => trainer.setName(name), `You are now called ${name}.`);
+            }
+        };
+        input.addEventListener('input', () => {
+            input.removeAttribute('aria-invalid');
+            explain();
+        });
+        input.addEventListener('blur', () => finish(false, false));
+        input.addEventListener('keydown', event => {
+            if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            finish(event.key === 'Enter', true);
         });
     }
 
-    function closeSpriteModal() {
-        document.getElementById('sprite-modal').classList.add('hidden');
+    // ---------------- Exporting the trainer card ----------------
+    const SHOW_OFF_BADGE = 32;  // As in badges_functions.py
+    const GLOATS = ['Go gloat!', 'Make them jealous!', 'Time to show off!', 'Smell ya later!'];
+    let gloat = Math.floor(Math.random() * GLOATS.length);
+
+    async function exportCard() {
+        if (state.exporting || !state.data) return;
+        state.exporting = true;
+        const button = $('#export-card');
+        button.textContent = 'Exporting…';
+        const card = cardOf(state.data);  // Before a live update can change it.
+        let result = null;
+        try {
+            const images = await answer(trainer.getCardImages());
+            const canvas = await window.drawTrainerCard(card, images);
+            result = await answer(trainer.exportCard(canvas.toDataURL('image/png')));
+        } catch (error) {
+            console.error('The trainer card could not be exported', error);
+        }
+        button.textContent = 'Export card';
+        state.exporting = false;
+        if (!result?.ok) {
+            notice(result?.message || 'The card could not be made. Please try again.', '', '', true);
+            return;
+        }
+        gloat = (gloat + 1) % GLOATS.length;
+        // Say only what worked.
+        const done = result.copied ? 'Copied to your clipboard.' : 'Saved to your Pictures.';
+        let detail = 'It is also in your Pictures, in the Ankimon folder.';
+        if (result.new_badge) detail = `New badge: ${result.new_badge}!`;
+        if (!result.saved) detail = 'It could not be saved to your Pictures.';
+        if (!result.copied) detail = 'It could not be copied. Look in the Ankimon folder.';
+        notice(`${done} ${GLOATS[gloat]}`, detail, badgeSprite({id: SHOW_OFF_BADGE}), false, 7000);
     }
 
-    function renderSpriteGrid(placeholder) {
-        const grid = document.getElementById('sprite-grid');
-        const empty = document.getElementById('sprite-empty');
-        if (placeholder) {
-            if (empty) empty.classList.add('hidden');
-            grid.classList.remove('hidden');
-            grid.innerHTML = `<div style="color:var(--text-muted);padding:12px;">${esc(placeholder)}</div>`;
-            return;
-        }
-        const q = state.spriteSearch.toLowerCase();
-        const gen = state.spriteGen || 'all';
-        const cat = state.spriteCat || 'all';
-        const sex = state.spriteSex || 'all';
-        const list = (state.sprites || []).filter((s) => {
-            if (gen !== 'all' && (s.gen || 'other') !== gen) return false;
-            if (cat !== 'all' && s.category !== cat) return false;
-            if (sex !== 'all' && (s.gender || '') !== sex) return false;
-            if (q && !((s.label || '').toLowerCase().includes(q)
-                     || (s.name || '').toLowerCase().includes(q)
-                     || (s.sublabel || '').toLowerCase().includes(q))) return false;
-            return true;
+    // Gives up if Anki does not answer, so that the button never stays busy.
+    function answer(request) {
+        return Promise.race([request, new Promise((_, reject) => { setTimeout(reject, 20000, new Error('No answer')); })]);
+    }
+
+    // What trainer-card.js draws
+    function cardOf(data) {
+        const {xp, next, level} = progress(data);
+        const badges = data.badge_grid || [];
+        const earned = badges.filter(badge => badge.unlocked);
+        return {
+            name: data.name || 'Trainer',
+            league: data.league || 'Unranked',
+            level: `Level ${level}`,
+            xp: part('xp').textContent,
+            percent: next > 0 ? Math.min(100, (xp / next) * 100) : 0,
+            stats: $$('.stats div').map(stat => [stat.querySelector('dd').textContent, stat.querySelector('dt').textContent]),
+            trainer: data.sprite_url,
+            partner: data.favorite?.sprite,
+            team: (data.team || []).slice(0, TEAM_SIZE).map(pokemon => ({
+                name: pokemon.n,
+                note: levelOf(pokemon),
+                src: spriteOf(pokemon),
+            })),
+            badges: earned.map(badgeSprite),
+            badgeCount: `${earned.length} of ${badges.length} badges`,
+        };
+    }
+
+    // ---------------- Sprite chooser ----------------
+    let opener = null;    // Gets the focus back when the chooser closes
+    let spriteTiles = [];
+    const filters = () => $$('.sprite-filters select');
+    const chooserIsOpen = () => !$('#sprite-modal').classList.contains('hidden');
+
+    function openChooser() {
+        if (!chooserIsOpen()) opener = document.activeElement;
+        $('#sprite-modal').classList.remove('hidden');
+        $('.app-container').inert = true;
+        clearFilters();
+        if (state.sprites) return;
+        fill($('#sprite-count'), 'Loading…');
+        state.sprites = trainer?.getSprites().then(result => {
+            buildChooser(result || {});
+            filterSprites();
         });
-        const countEl = document.getElementById('sprite-count');
-        if (countEl) countEl.textContent = list.length + (list.length === 1 ? ' sprite' : ' sprites');
-        if (!list.length) {
-            grid.classList.add('hidden');
-            grid.innerHTML = '';
-            if (empty) empty.classList.remove('hidden');
-            return;
-        }
-        if (empty) empty.classList.add('hidden');
-        grid.classList.remove('hidden');
-        const frag = document.createDocumentFragment();
-        list.forEach((s) => {
-            const card = document.createElement('div');
-            card.className = 'sprite-card' + (s.name === state.spriteCurrent ? ' selected' : '');
-            card.innerHTML = `
-                <img src="${esc(s.url)}" alt="${esc(s.label)}" onerror="this.style.visibility='hidden';">
-                <span class="sprite-label">${esc(s.label)}</span>
-                ${s.sublabel ? `<span class="sprite-sub">${esc(s.sublabel)}</span>` : ''}`;
-            card.addEventListener('click', () => chooseSprite(s));
-            frag.appendChild(card);
+    }
+
+    function closeChooser() {
+        if (!chooserIsOpen()) return;
+        $('#sprite-modal').classList.add('hidden');
+        $('.app-container').inert = false;
+        // A live update can replace what opened the chooser.
+        (opener?.isConnected ? opener : $('[data-action="sprite"]')).focus({preventScroll: true});
+    }
+
+    function buildChooser({sprites = [], categories = [], generations = [], genders = []}) {
+        const choices = [categories.map(name => ({key: name, label: name})), generations, genders];
+        filters().forEach((select, index) => {
+            choices[index].forEach(({key, label}) => { node('option', '', select, label).value = key; });
+            select.classList.toggle('hidden', !choices[index].length);
         });
-        grid.replaceChildren(frag);
+        spriteTiles = sprites.map(sprite => {
+            const element = node('button', 'px-tile sprite');
+            picture(sprite.url, element);
+            node('b', '', element, sprite.label);
+            node('small', '', element, sprite.sublabel);
+            element.sprite = sprite;
+            element.words = `${sprite.label} ${sprite.name} ${sprite.sublabel}`.toLowerCase();
+            element.addEventListener('click', () => chooseSprite(sprite));
+            return element;
+        });
+        $('#sprite-grid').replaceChildren(...spriteTiles);
+    }
+
+    function clearFilters() {
+        $('#sprite-search').value = '';
+        filters().forEach(select => { select.value = 'all'; });
+        if (spriteTiles.length) filterSprites();
+        $('#sprite-search').focus();
+    }
+
+    const shownSprites = () => spriteTiles.filter(element => !element.classList.contains('hidden'));
+
+    function filterSprites() {
+        const words = $('#sprite-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+        const wanted = filters().map(select => select.value);
+        for (const element of spriteTiles) {
+            const {category, gen, gender, url} = element.sprite;
+            const matches = [category, gen, gender].every((value, index) => ['all', value].includes(wanted[index]))
+                && words.every(word => element.words.includes(word));
+            element.classList.toggle('hidden', !matches);
+            element.tabIndex = -1;
+            element.setAttribute('aria-pressed', String(url === state.data.sprite_url));
+        }
+        const shown = shownSprites();
+        const current = shown.find(element => element.sprite.url === state.data.sprite_url);
+        if (shown.length) (current || shown[0]).tabIndex = 0;
+        fill($('#sprite-count'), `${number(shown.length)} ${shown.length === 1 ? 'sprite' : 'sprites'}`);
+        $('#sprite-empty').classList.toggle('hidden', shown.length > 0);
+        $('#sprite-grid').scrollTop = 0;
+        if (shown.length === spriteTiles.length) current?.scrollIntoView({block: 'center'});
     }
 
     function chooseSprite(sprite) {
-        const prev = state.spriteCurrent;
-        const prevUrl = state.data ? state.data.sprite_url : null;
-        state.spriteCurrent = sprite.name;
-        // Optimistically update the avatar + close the modal.
-        if (state.data) state.data.sprite_url = sprite.url;
-        render();
-        closeSpriteModal();
-        if (trainer && trainer.setSprite) {
-            trainer.setSprite(sprite.name).then((res) => {
-                if (res && res.ok) {
-                    toast(res.message || 'Trainer sprite updated.', 'success');
-                } else {
-                    // Backend rejected it — roll the optimistic avatar back.
-                    state.spriteCurrent = prev;
-                    if (state.data) state.data.sprite_url = prevUrl;
-                    render();
-                    toast((res && res.message) || 'Failed to set sprite.', 'error');
-                }
-            });
-        } else {
-            toast('Selected (preview — no backend).', 'success');
+        closeChooser();
+        if (sprite.url === state.data.sprite_url) return;
+        change('sprite_url', sprite.url, () => trainer.setSprite(sprite.name), 'Looking good! Your new sprite is saved.');
+    }
+
+    // ---------------- Cursor and arrow keys ----------------
+    // One cursor for the mouse and the keyboard. The last one used moves it.
+    function moveCursor(target) {
+        state.cursor = target;
+        explain();
+    }
+    function focusOn(element) {
+        if (!isVisible(element)) return false;
+        element.focus({preventScroll: true});
+        element.scrollIntoView({block: 'nearest'});
+        return true;
+    }
+
+    // The closest stop in the direction of an arrow key. Left and Right only
+    // look along the row, unless `anyRow` is set.
+    function closest(from, key, stops, anyRow = false) {
+        const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+        const forward = key === 'ArrowDown' || key === 'ArrowRight';
+        const [near, far, low, high] = vertical ? ['top', 'bottom', 'left', 'right'] : ['left', 'right', 'top', 'bottom'];
+        const a = from.getBoundingClientRect();
+        let best = null;
+        let shortest = Infinity;
+        for (const stop of stops) {
+            if (stop === from) continue;
+            const b = stop.getBoundingClientRect();
+            const ahead = forward ? b[near] - a[far] : a[near] - b[far];
+            const aside = Math.max(0, b[low] - a[high], a[low] - b[high]);
+            if (ahead < -6 || (!vertical && !anyRow && aside > 0)) continue;
+            const offCenter = Math.abs(b[low] + b[high] - a[low] - a[high]) / 2;
+            const distance = Math.max(0, ahead) + aside * 3 + offCenter * 0.15;
+            if (distance < shortest) [best, shortest] = [stop, distance];
+        }
+        return best;
+    }
+
+    // The arrow keys work like a D-pad. In a wide window the trainer and the page
+    // are two columns: Up and Down stay in one, Left and Right cross over.
+    function pressArrow(key) {
+        // Coming from elsewhere, the arrows go to the open tab.
+        const stops = $$('.app-container [data-stop]:not(.px-tab), .px-tab[aria-current]').filter(isVisible);
+        const from = isVisible(state.cursor) ? state.cursor : null;
+        const top = stops.find(stop => !stop.closest('.sidebar'));
+        if (!from) return focusOn(top);
+        const column = stop => (NARROW.matches ? null : stop.closest('.sidebar'));
+        if (from.matches('.px-tab') && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+            const tabs = $$('.px-tab').filter(isVisible);
+            const next = tabs[tabs.indexOf(from) + (key === 'ArrowRight' ? 1 : -1)];
+            if (next) openTab(next.dataset.tab);
+            if (next || key === 'ArrowRight' || NARROW.matches) return focusOn(next || from);
+        }
+        const near = stops.filter(stop => column(stop) === column(from));
+        const other = stops.filter(stop => column(stop) !== column(from));
+        const across = () => (key === 'ArrowRight' && column(from) ? top : closest(from, key, other, true));
+        const next = closest(from, key, near) || (key === 'ArrowLeft' || key === 'ArrowRight' ? across() : null);
+        if (!next && key === 'ArrowUp') $('.content-scroll').scrollTop = 0;  // Shows the title above the first row.
+        return focusOn(next || from);
+    }
+
+    function pressArrowInChooser(key, target) {
+        if (target.matches('#sprite-search')) {
+            return key === 'ArrowDown' && focusOn(spriteTiles.find(element => element.tabIndex === 0));
+        }
+        if (!target.matches('.sprite')) return false;
+        return focusOn(closest(target, key, shownSprites()) || (key === 'ArrowUp' ? $('#sprite-search') : target));
+    }
+
+    function onKeyDown(event) {
+        if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey
+            || !$('#nav-menu').classList.contains('hidden')) return;
+        const target = document.activeElement;
+        const isArrow = event.key.startsWith('Arrow');
+        if (event.repeat && target.matches('#export-card') && !isArrow) {
+            event.preventDefault();  // One picture, however long Enter is held.
+            return;
+        }
+        if (isArrow || event.key === 'Tab') document.body.classList.add('using-keys');
+        if (chooserIsOpen()) {
+            const [only, ...others] = shownSprites();
+            if (event.key === 'Escape') closeChooser();
+            else if (event.key === 'Enter' && target.matches('#sprite-search') && only && !others.length) chooseSprite(only.sprite);
+            else if (!isArrow || !pressArrowInChooser(event.key, target)) return;
+            event.preventDefault();
+        } else if (isArrow && !target.matches('input, #nav-trigger')) {
+            event.preventDefault();
+            pressArrow(event.key);
+        } else if (['Enter', ' '].includes(event.key) && target === document.body && state.cursor?.matches('button')) {
+            // The mouse is on it, so it has the cursor but not the focus.
+            event.preventDefault();
+            state.cursor.click();
         }
     }
 
-    let toastTimer = null;
-    function toast(msg, kind) {
-        const el = document.getElementById('toast');
-        el.textContent = msg;
-        el.className = 'toast show' + (kind ? ' ' + kind : '');
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { el.className = 'toast'; }, 2400);
-    }
-
-    // ---------------- Rename trainer ----------------
-    // Inline edit on the rail name: click (or Enter/Space when focused) swaps it
-    // for an input; Enter commits, Escape OR blur (clicking away) cancels — so
-    // clicking elsewhere never silently saves a half-typed name. Mirrors the
-    // sprite flow: optimistic update + bridge call + toast, reverting on failure.
-    let renaming = false;
-    function startRename() {
-        if (renaming || !state.data) return;
-        const el = document.getElementById('rail-name');
-        if (!el) return;
-        renaming = true;
-        const current = state.data.name || '';
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'rail-name-input';
-        input.value = current;
-        input.maxLength = 24;
-        input.setAttribute('aria-label', 'Trainer name');
-        el.replaceWith(input);
-        input.focus();
-        input.select();
-        let done = false;
-        const finish = (commit) => {
-            if (done) return;
-            done = true;
-            renaming = false;
-            const val = input.value.trim();
-            if (commit && val && val !== current) saveName(val);
-            else render();
-        };
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-            else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-        });
-        input.addEventListener('blur', () => finish(false));
-    }
-    function saveName(name) {
-        const prev = state.data.name;
-        state.data.name = name;     // optimistic
-        render();
-        if (trainer && trainer.setName) {
-            trainer.setName(name).then((res) => {
-                if (res && res.ok) {
-                    state.data.name = res.name || name;
-                    toast(res.message || 'Trainer name updated.', 'success');
-                } else {
-                    state.data.name = prev;
-                    toast((res && res.message) || 'Failed to update name.', 'error');
-                }
-                render();
-            });
-        } else {
-            toast('Renamed (preview — no backend).', 'success');
-        }
-    }
-
-    // ---------------- Init ----------------
-    function handleAction(action) {
-        if (action === 'sprite') openSpriteModal();
-        else if (action === 'badges') {
-            const sec = document.getElementById('badges-section');
-            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-    }
+    // ---------------- Start ----------------
+    const openTeam = () => nav?.openTeam?.();
 
     window.initializeProfile = function (data) {
         state.data = data || {};
         render();
-        handleAction(state.data.action);
+        // The desktop menu can ask for a part of the page, even while the chooser
+        // is open. A normal refresh has no action and leaves the view alone.
+        const {action} = state.data;
+        if (action === 'sprite') openChooser();
+        if (action !== 'badges' && action !== 'card') return;
+        closeChooser();
+        openTab(action === 'badges' ? 'badges' : 'stats');
+        $('.content-scroll').scrollTop = 0;
+        if (action === 'badges') $('#badges-section').scrollIntoView({block: 'nearest'});
     };
 
-    // Live refresh pushed by Python after a gameplay event (catch, defeat XP,
-    // cash reward, level-up) while this screen is open — re-renders every stat.
-    // Newly caught Pokémon animate into Recently Caught; renderRecent's id-diff
-    // means unchanged cards don't re-animate, so cash/XP-only changes are quiet.
+    // Pushed after a catch, a defeat, a cash reward or a level-up.
     window.liveRefreshProfile = function (data) {
         if (!data) return;
         state.data = data;
         render(true);
     };
 
-    function wireStaticControls() {
-        // The hero avatar persists across renders, so wire it once here.
-        document.getElementById('avatar-btn').addEventListener('click', openSpriteModal);
-        // Inline rename: #rail-meta persists across renders (its children are
-        // rebuilt), so delegate the click/keydown here rather than on .rail-name.
-        const railMeta = document.getElementById('rail-meta');
-        if (railMeta) {
-            railMeta.addEventListener('click', (e) => {
-                if (e.target.closest('.rail-name')) startRename();
-            });
-            railMeta.addEventListener('keydown', (e) => {
-                const t = e.target;
-                if ((e.key === 'Enter' || e.key === ' ') && t.classList && t.classList.contains('rail-name')) {
-                    e.preventDefault();
-                    startRename();
-                }
-            });
-        }
-        const manage = document.getElementById('manage-team');
-        if (manage) {
-            manage.addEventListener('click', () => {
-                if (window.nav && window.nav.openTeam) window.nav.openTeam();
-            });
-        }
-        document.getElementById('sprite-close').addEventListener('click', closeSpriteModal);
-        document.getElementById('sprite-search').addEventListener('input', (e) => {
-            state.spriteSearch = e.target.value || '';
-            renderSpriteGrid();
+    function wire() {
+        const app = $('.app-container');
+        hideIfMissing($('#profile-help img'));
+        $$('[data-group]').forEach(group => setTabStops(group));
+        openTab('stats');
+        window.addEventListener('resize', arrange);
+        document.fonts.ready.then(arrange);
+        $('.content-scroll').addEventListener('scroll', hintMore);
+        // Played once, not each time their tab opens.
+        app.addEventListener('animationend', event => event.target.classList.remove('changed', 'just-caught'));
+        document.addEventListener('pointermove', () => document.body.classList.remove('using-keys'));
+        app.addEventListener('pointermove', event => {
+            const target = event.target.closest('[data-help]');
+            if (event.pointerType !== 'mouse' || !target || target === state.cursor) return;
+            // The keyboard gives up its focus ring, so that there is one cursor.
+            if (document.activeElement.matches('[data-stop]')) document.activeElement.blur();
+            moveCursor(target);
         });
-        const clearBtn = document.getElementById('sprite-clear-filters');
-        if (clearBtn) {
-            clearBtn.addEventListener('click', () => {
-                state.spriteSearch = '';
-                state.spriteGen = 'all';
-                state.spriteCat = 'all';
-                state.spriteSex = 'all';
-                const s = document.getElementById('sprite-search');
-                if (s) s.value = '';
-                buildSpriteToolbar();
-                renderSpriteGrid();
-            });
-        }
-        document.getElementById('sprite-modal').addEventListener('click', (e) => {
-            if (e.target.id === 'sprite-modal') closeSpriteModal();
+        app.addEventListener('focusin', event => {
+            const target = event.target.closest('[data-help]');
+            if (!target) return;
+            const group = target.closest('[data-group]');
+            if (group) setTabStops(group, target);
+            if (target !== state.cursor) clearNotice();
+            moveCursor(target);
         });
-        // Clicking anywhere else closes an open filter dropdown (trigger/option
-        // clicks stopPropagation, so they don't trigger this).
-        document.addEventListener('click', closeAllFilterMenus);
-        document.addEventListener('keydown', (e) => {
-            if (e.key !== 'Escape') return;
-            if (document.querySelector('#sprite-toolbar .filter-select.open')) {
-                closeAllFilterMenus();
-            } else {
-                closeSpriteModal();
-            }
+        app.addEventListener('focusout', event => {
+            state.hidden = isVisible(event.target) ? null : event.target;
         });
+        app.addEventListener('click', event => {
+            const target = event.target.closest('button');
+            if (!target || target.closest('.sidebar-header')) return;
+            if (target.matches('.portrait, [data-action="sprite"]')) openChooser();
+            else if (target.matches('.trainer-name, [data-action="rename"]')) startRename();
+            else if (target.matches('[data-action="team"], [data-part="team"] *')) openTeam();
+            else if (target.matches('.px-tab')) openTab(target.dataset.tab);
+            else if (target.matches('#export-card')) exportCard();
+        });
+
+        $('#sprite-grid').addEventListener('focusin', event => {
+            spriteTiles.forEach(element => { element.tabIndex = element === event.target ? 0 : -1; });
+        });
+        $('#sprite-search').addEventListener('input', filterSprites);
+        filters().forEach(select => select.addEventListener('change', filterSprites));
+        $('#sprite-clear').addEventListener('click', clearFilters);
+        $('#sprite-cancel').addEventListener('click', closeChooser);
+        $('#sprite-modal').addEventListener('click', event => {
+            if (event.target === event.currentTarget) closeChooser();
+        });
+        document.addEventListener('keydown', onKeyDown);
     }
 
-    function init() {
-        wireStaticControls();
-
-        if (typeof qt === 'undefined' || !qt.webChannelTransport) {
-            state.spriteCurrent = 'red';
-            state.sprites = [
-                { name: 'red', label: 'Red', sublabel: 'Gen 1', url: TRAINER_BASE + '/red.png', gen: '1', category: 'Characters', gender: '' },
-                { name: 'blue', label: 'Blue', sublabel: 'Gen 1 · RB Champion', url: TRAINER_BASE + '/blue.png', gen: '1', category: 'Characters', gender: '' },
-                { name: 'ethan', label: 'Ethan', sublabel: 'Gen 2', url: TRAINER_BASE + '/ethan.png', gen: '2', category: 'Characters', gender: '' },
-                { name: 'leaf', label: 'Leaf', sublabel: 'Gen 3', url: TRAINER_BASE + '/leaf.png', gen: '3', category: 'Characters', gender: '' },
-                { name: 'acetrainer', label: 'Ace Trainer', sublabel: 'Gen 6 · XY', url: TRAINER_BASE + '/ethan.png', gen: '6', category: 'Trainer', gender: 'm' },
-                { name: 'acetrainerf', label: 'Ace Trainer', sublabel: 'Gen 3', url: TRAINER_BASE + '/leaf.png', gen: '3', category: 'Trainer', gender: 'f' },
-                { name: 'acetrainercouple', label: 'Ace Trainer Couple', sublabel: 'Gen 3', url: TRAINER_BASE + '/red.png', gen: '3', category: 'Trainer', gender: '' },
-                { name: 'swimmerf', label: 'Swimmer', sublabel: 'Gen 3', url: TRAINER_BASE + '/leaf.png', gen: '3', category: 'Athletic', gender: 'f' },
-                { name: 'nurse', label: 'Nurse', sublabel: 'Gen 4', url: TRAINER_BASE + '/leaf.png', gen: '4', category: 'Medical', gender: 'f' },
-                { name: 'scientist', label: 'Scientist', sublabel: 'Gen 1', url: TRAINER_BASE + '/red.png', gen: '1', category: 'Science', gender: 'm' },
-                { name: 'youngster', label: 'Youngster', sublabel: 'Gen 2', url: TRAINER_BASE + '/ethan.png', gen: '2', category: 'Youth', gender: 'm' },
-                { name: 'gentleman', label: 'Gentleman', sublabel: 'Gen 1', url: TRAINER_BASE + '/red.png', gen: '1', category: 'Elegant', gender: 'm' },
-                { name: 'psychic', label: 'Psychic', sublabel: 'Gen 1', url: TRAINER_BASE + '/blue.png', gen: '1', category: 'Mystic', gender: 'm' },
-                { name: 'guitarist', label: 'Guitarist', sublabel: 'Gen 3', url: TRAINER_BASE + '/ethan.png', gen: '3', category: 'Performer', gender: 'm' },
-                { name: 'aaron', label: 'Aaron', sublabel: '', url: TRAINER_BASE + '/blue.png', gen: 'other', category: 'Characters', gender: '' },
-            ];
-            state.spriteGens = [
-                { key: '1', label: 'Gen 1' }, { key: '2', label: 'Gen 2' },
-                { key: '3', label: 'Gen 3' }, { key: '4', label: 'Gen 4' },
-                { key: '6', label: 'Gen 6' }, { key: 'other', label: 'Other' },
-            ];
-            state.spriteCats = ['Characters', 'Trainer', 'Athletic', 'Youth', 'Elegant', 'Mystic', 'Science', 'Performer', 'Medical'];
-            state.spriteGenders = [{ key: 'm', label: '♂ Male' }, { key: 'f', label: '♀ Female' }];
-            window.initializeProfile({
-                name: 'Red', trainer_id: 'PKMN-0001', sprite_url: TRAINER_BASE + '/red.png',
-                level: 7, xp: 320, total_xp: 5400, xp_for_next_level: 900,
-                badges: 2, cash: 12500, favorite_pokemon: 'Pikachu',
-                highest_level_pokemon: 'Charizard (Level 52)', league: 'Ace',
-                caught: 142, dex_seen: 89, shinies: 5, highest_level: 52,
-                favorite: { n: 'Pikachu', sprite: SPRITE_BASE + '/25.png' },
-                highest: { n: 'Charizard', l: 52, sprite: SPRITE_BASE + '/6.png' },
-                friendship: { n: 'Snorlax', fr: 220, sprite: SPRITE_BASE + '/143.png' },
-                recent: [
-                    { id: 'r1', p: 130, n: 'gyarados', l: 39 }, { id: 'r2', p: 94, n: 'gengar', l: 36 },
-                    { id: 'r3', p: 6, n: 'charizard', l: 52, s: 1 }, { id: 'r4', p: 3, n: 'venusaur', l: 41 },
-                    { id: 'r5', p: 143, n: 'snorlax', l: 30 }, { id: 'r6', p: 9, n: 'blastoise', l: 44 },
-                ],
-                team: [
-                    { id: '1', p: 25, n: 'Pikachu', l: 18 },
-                    { id: '2', p: 6, n: 'Charizard', l: 52, s: 1 },
-                    { id: '3', p: 9, n: 'Blastoise', l: 44 },
-                ],
-                badge_grid: [
-                    { id: 1, name: 'Boulder Badge', unlocked: true },
-                    { id: 2, name: 'Cascade Badge', unlocked: true },
-                    { id: 3, name: 'Thunder Badge', unlocked: false },
-                    { id: 4, name: 'Rainbow Badge', unlocked: false },
-                    { id: 5, name: 'Soul Badge', unlocked: false },
-                ],
-            });
-            return;
-        }
-
-        new QWebChannel(qt.webChannelTransport, function (channel) {
-            trainer = channel.objects && channel.objects.trainer;
-            const nav = channel.objects && channel.objects.nav;
+    document.addEventListener('DOMContentLoaded', () => {
+        wire();
+        if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
+        new QWebChannel(qt.webChannelTransport, channel => {
+            trainer = channel.objects?.trainer;
+            nav = channel.objects?.nav;
             window.trainer = trainer;
             window.nav = nav;
-            // Wire the dropdown from THIS channel's nav — see ankimon_items_web/nav-switcher.js
-            // for why we don't open a second channel.
-            if (window.wireNavSwitcher) window.wireNavSwitcher(nav);
-            if (trainer && trainer.getProfile) {
-                trainer.getProfile().then(window.initializeProfile);
-            }
+            // The menu shares this channel. See ankimon_items_web/nav-switcher.js.
+            window.wireNavSwitcher?.(nav);
+            trainer?.getProfile?.().then(window.initializeProfile);
         });
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
+    });
 })();
