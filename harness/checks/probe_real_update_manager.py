@@ -507,13 +507,16 @@ def main():
                 lambda token: api_module.access.replace(token) or "",
             ),
         ):
-            # Another system's store has nothing to unlock.
-            refusal[:] = [api_module.StoreError("Secret Service error 1")]
-            save_token()
-            wait(
-                "document.querySelector('#github-token-feedback').textContent.includes('error 1')"
-            )
-            assert js(closed) and not shown(keep)
+            # Another system's store has nothing to unlock, and no password helps
+            # after another error of the keychain.
+            for reason in ("Secret Service error 1", "Keychain error -25307"):
+                refusal[:] = [api_module.StoreError(reason)]
+                save_token()
+                wait(
+                    f"document.querySelector('#github-token-feedback').textContent.includes({json.dumps(reason)})"
+                )
+                wait("!document.querySelector('#github-token-remove').disabled")
+                assert js(closed) and not shown(keep), reason
 
             refusal[:] = [api_module.StoreError("Keychain locked")]
             save_token()
@@ -541,10 +544,10 @@ def main():
                     == f"keep-{row}"
                 )
 
-            # Cancelled, refused for another reason, closed, and asked again.
-            for number, answer in (
-                (-128, "Your keychain is still locked"),
-                (-25308, "-25308"),
+            # Refused for another reason, cancelled, closed, and asked again.
+            for number, answer, line in (
+                (-25308, "-25308", "Could not save the token (Keychain error -25308)."),
+                (-128, "Your keychain is still locked", "Saved until Anki restarts."),
             ):
                 refusal[1:] = [api_module.StoreError(f"Keychain error {number}")]
                 click("#keep-forever")
@@ -552,15 +555,15 @@ def main():
                     f"document.querySelector('#keep-note').textContent.includes({json.dumps(answer)})"
                 )
                 assert js(focused) == "keep-forever"
-            capture("keep-token-refused")
+                assert text("#github-token-feedback").startswith(line)
+                capture(f"keep-token{number}")
             press("Escape")
             assert js(closed)
-            assert text("#github-token-feedback") == "Saved until Anki restarts."
             fits("token until restart")
             capture("token-until-restart")
             click(keep)
             stays, refused = "Your keychain stays locked", "Your Mac refused to save it"
-            assert text("#keep-until-restart small") == refused
+            assert text("#keep-until-restart small") == stays
             click("#keep-until-restart")
             assert js(closed) and shown(keep)
             assert api_module.access.current() == "example" and not entries
@@ -604,6 +607,7 @@ def main():
             click(keep)
             for status, said in (
                 ({"reason": "Keychain error -25293"}, "To try again, your Mac locks"),
+                ({"reason": "Keychain locked"}, "Your keychain is still locked"),
                 ({}, "Your Mac did not save it"),
             ):
                 js(
@@ -617,10 +621,19 @@ def main():
                     const box = document.querySelector('.update-modal-card').getBoundingClientRect();
                     return box.top >= 0 && box.bottom <= innerHeight;
                 })()""")
-                capture(f"keep-token-again-{len(status)}")
             press("Escape")
-            js("window.onGitHubAccess({ state: 'saved' })")
-            js("document.querySelector('#github-access').open = true")
+            # A late answer leaves another token that is being entered alone.
+            js("""(() => {
+                const field = document.querySelector('#github-token');
+                field.value = 'another';
+                field.focus();
+                window.onGitHubAccess({ state: 'saved' });
+                window.onKeychainAnswer({});
+            })()""")
+            QTest.qWait(60)
+            assert js("document.querySelector('#github-token').value") == "another"
+            assert js(focused) == "github-token" and not shown(keep)
+            js("document.querySelector('#github-token').value = ''")
             wait("!document.querySelector('#github-token-remove').disabled")
             click("#github-token-remove")
             click("#modal-confirm")

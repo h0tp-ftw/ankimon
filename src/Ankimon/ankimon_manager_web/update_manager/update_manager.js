@@ -92,6 +92,11 @@
 	const SOURCE_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { ...DAY, hour: '2-digit', minute: '2-digit', hour12: false });
 	const requestCount = new Intl.NumberFormat().format;
 	const resetClock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+	const KEYCHAIN_LOCKED = ['Keychain locked', 'Keychain error -128'];  // -128 is Cancel.
+	// It is open and still refuses. Only locking and unlocking it helps, which affects
+	// every app, so say so first: Ankimon locks it only after this reason was shown.
+	const KEYCHAIN_REFUSED = 'Keychain error -25293';
+
 	// The reason names the password store and its error number, so a report says what went wrong.
 	function accessWarning({ state, reason = '' }) {
 		const why = reason && ` (${reason})`;
@@ -103,9 +108,9 @@
 		}[state];
 	}
 
-	// "Keychain locked", or "Keychain error" and its number. Only a Mac has one.
-	function keychainRefused({ state, reason = '' }) {
-		return state === 'session' && reason.startsWith('Keychain');
+	// Whether the keychain's password can help. After any other error macOS asks for none.
+	function keychainRefused({ state, reason }) {
+		return state === 'session' && [...KEYCHAIN_LOCKED, KEYCHAIN_REFUSED].includes(reason);
 	}
 
 	const byId = (id) => document.getElementById(id);
@@ -715,9 +720,6 @@
 	// A Mac did not save the token. Ask before macOS wants a password, so that it is
 	// clear why, and show in the same pop-up how it went.
 	let keepSession = null;
-	// It is open and still refuses. Only locking and unlocking it helps, which affects
-	// every app, so say so first: Ankimon locks it only after this reason was shown.
-	const KEYCHAIN_REFUSED = 'Keychain error -25293';
 
 	function askToKeepToken() {
 		const template = byId('step-keep-token');
@@ -745,8 +747,8 @@
 	}
 
 	function describeSession() {
-		const locked = ['Keychain locked', 'Keychain error -128'].includes(access.reason);  // -128 is Cancel.
-		byId('keep-until-restart').querySelector('small').textContent = locked ? 'Your keychain stays locked' : 'Your Mac refused to save it';
+		byId('keep-until-restart').querySelector('small').textContent = KEYCHAIN_LOCKED.includes(access.reason)
+			? 'Your keychain stays locked' : 'Your Mac refused to save it';
 	}
 
 	function waitForKeychain(waiting, note) {
@@ -756,23 +758,24 @@
 
 	window.onKeychainAnswer = () => {
 		const asking = Boolean(modalSession) && modalSession === keepSession;
+		showAccessWarning();
 		if (access.state === 'session') {
 			if (!asking) return;
-			waitForKeychain(false, {
-				'Keychain error -128': 'Your keychain is still locked',
-				[KEYCHAIN_REFUSED]: 'Not saved (error -25293). To try again, your Mac locks your keychain and asks for its password',
-			}[access.reason] || `Your Mac did not save it${access.reason ? ` (${access.reason})` : ''}`);
+			waitForKeychain(false, KEYCHAIN_LOCKED.includes(access.reason) ? 'Your keychain is still locked'
+				: access.reason === KEYCHAIN_REFUSED ? 'Not saved (error -25293). To try again, your Mac locks your keychain and asks for its password'
+					: `Your Mac did not save it${access.reason ? ` (${access.reason})` : ''}`);
 			describeSession();
 			byId('keep-forever').focus();
 			return;
 		}
 		if (asking) modalSession.close();
-		showAccessWarning();
 		if (access.state !== 'saved') return;
-		// The link that opened the pop-up is gone, so the row takes the focus.
+		// The link that opened the pop-up is gone, so something else takes the focus.
 		const takeFocus = asking || accessPanel.contains(document.activeElement);
-		accessPanel.open = false;
-		if (takeFocus) accessPanel.querySelector('summary').focus();
+		// Closing the editor would clear another token that is being entered.
+		const entering = Boolean(tokenInput.value);
+		if (!entering) accessPanel.open = false;
+		if (takeFocus) (entering ? tokenInput : accessPanel.querySelector('summary')).focus();
 		showToast('GitHub token saved');
 	};
 

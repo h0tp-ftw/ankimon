@@ -38,7 +38,11 @@ def unlock_keychain(lock_first=False):
     security = _security()
     if lock_first:
         _check(security.SecKeychainLock(None))
-    _check(security.SecKeychainUnlock(None, 0, None, False))
+    status = security.SecKeychainUnlock(None, 0, None, False)
+    if status == -25293 and _locked(security):
+        # A wrong password has the same number as an open keychain that refuses.
+        raise StoreError("Keychain locked")
+    _check(status)
 
 
 def _security():

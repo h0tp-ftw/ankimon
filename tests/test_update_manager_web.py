@@ -136,6 +136,7 @@ def test_token_never_leaves_its_field():
     assert sorted(use.strip() for use in uses) == [
         "bridge.setGitHubToken(tokenInput.value);",
         "byId('github-token-save').disabled = busy || !tokenInput.value.trim();",
+        "const entering = Boolean(tokenInput.value);",
         "if (!bridge || !tokenInput.value.trim()) return;",
         "tokenInput.value = '';",
     ]

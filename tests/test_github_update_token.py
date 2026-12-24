@@ -400,33 +400,49 @@ def test_the_keychain_is_only_locked_after_the_page_has_warned(keychain, monkeyp
     api.unlock_and_save()
     assert api.access.status()["reason"] == store.KEYCHAIN_REFUSED
     lock.assert_not_called()
-    # A wrong password is not a reason to lock it and ask once more.
+    # A wrong password has the same number, but is no reason to lock it.
     keychain.locked, keychain.answers = True, [-25293]
     api.unlock_and_save()
     assert keychain.answers == []
+    assert api.access.status()["reason"] == "Keychain locked"
+    keychain.answers = [0]
+    api.unlock_and_save()
+    assert api.access.status()["reason"] == store.KEYCHAIN_REFUSED
     lock.assert_not_called()
-    keychain.locked, keychain.answers = False, [0]
+    keychain.answers = [0]
     api.unlock_and_save()
     lock.assert_called_once_with(None)
     assert api.access.status() == {"state": "saved"}
 
 
+@pytest.mark.parametrize("opened_first", [True, False])
 def test_a_token_that_was_replaced_while_macos_asked_is_not_brought_back(
-    keychain, monkeypatch
+    keychain, monkeypatch, opened_first
 ):
     keychain.locked = True
     api.change_token("original")
 
     def answer(*_args):
-        keychain.locked = False
+        keychain.locked = not opened_first
         api.change_token(TOKEN)
+        keychain.locked = False
         return 0
 
     monkeypatch.setattr(keychain, "SecKeychainUnlock", answer)
     api.unlock_and_save()
+    assert api.access.current() == TOKEN
+    saved = [token for _program, token in keychain.entries.values()]
+    assert saved == ([TOKEN.encode()] if opened_first else [])
+
+
+def test_a_token_that_macos_does_not_delete_is_not_called_removed(
+    keychain, monkeypatch
+):
+    api.change_token(TOKEN)
+    monkeypatch.setattr(keychain, "SecKeychainItemDelete", lambda _item: -61)
+    assert api.change_token("") == "storage"
     assert api.access.status() == {"state": "saved"}
     assert api.UpdateToken(api.access.marker).current() == TOKEN
-    assert len(keychain.entries) == 1
 
 
 def test_an_open_keychain_is_neither_locked_nor_asks(keychain, monkeypatch):
