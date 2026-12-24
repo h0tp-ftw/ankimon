@@ -420,6 +420,15 @@ def test_xp_share_split_classic(earned, earner, holder, expected):
     assert ms._xp_share_split(earned, earner, settings) == expected
 
 
+def test_xp_share_split_classic_without_the_holder_shares_nothing():
+    settings = _Settings({"trainer.xp_share": "gone", "trainer.xp_share_mode": "classic"})
+    db = MagicMock()
+    db.get_pokemon.side_effect = {"B": {"individual_id": "B"}}.get
+    assert ms._xp_share_split(100, "A", settings, db=db) == (100, {})
+    settings = _Settings({"trainer.xp_share": "B", "trainer.xp_share_mode": "classic"})
+    assert ms._xp_share_split(100, "A", settings, db=db) == (50, {"B": 50})
+
+
 def test_xp_share_split_oras_grants_full_xp_to_every_other_team_member():
     settings = _Settings({"trainer.xp_share_mode": "oras"})
     db = MagicMock()

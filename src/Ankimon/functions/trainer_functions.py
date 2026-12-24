@@ -761,18 +761,16 @@ def xp_share_gain_exp(
     if not xp_share_individual_id or xp_share_individual_id == main_pokemon_id:
         return exp
 
-    original_exp = int(exp * 0.5)
-    half_exp = int(exp * 0.5)
-
     if services.db.get_pokemon(xp_share_individual_id) is None:
         # The XP-Share target may have been released or traded away since it
         # was selected, leaving a dangling individual_id in settings. Clear
-        # the stale setting and return the already-computed half-exp so the
-        # main Pokémon still gets its share and the review continues normally.
+        # the stale setting. Nobody shares, so the active Pokémon gets it all.
         settings_obj.set("trainer.xp_share", None)
         logger.log("info", "XP Share target no longer exists; cleared the setting.")
-        return original_exp
+        return exp
 
+    original_exp = int(exp * 0.5)
+    half_exp = int(exp * 0.5)
     _grant_xp_to_pokemon(
         logger, settings_obj, evo_window, xp_share_individual_id, half_exp
     )
