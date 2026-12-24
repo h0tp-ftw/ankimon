@@ -1309,6 +1309,11 @@ FORM_WEIGHTS: dict[int, dict[int, int]] = {
     931: {931: 1, 10260: 1, 10261: 1, 10262: 1},
     978: {978: 1, 10258: 1, 10259: 1},  # tatsugiri: curly, droopy, stretchy
 }
+FORM_SPECIES = {
+    form_id: species_id
+    for species_id, forms in FORM_WEIGHTS.items()
+    for form_id in forms
+}
 
 # Forms that are only in the wild while one of these is the Active Region.
 FORM_REGIONS: dict[int, tuple[str, ...]] = {

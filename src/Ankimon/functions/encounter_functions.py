@@ -888,9 +888,18 @@ def get_wild_forms(species_id: int, region: Optional[str]) -> dict[int, int]:
 
 
 def _has_regional_wild_form(species_id: int, region: str) -> bool:
+    """Whether the species shares the boost of ``region``, thanks to a form there.
+
+    Only while the generation of the region is on. Without it, there may be nothing
+    else to boost, and these few species would take the whole boost.
+    """
     return any(
         form_id in encounter_data.FORM_REGIONS
         for form_id in get_wild_forms(species_id, region)
+    ) and bool(
+        settings_obj.get(
+            f"misc.gen{encounter_data.REGIONAL_FORME_GEN[region.capitalize()]}"
+        )
     )
 
 
@@ -2144,6 +2153,18 @@ def catch_pokemon(
         pokemon_pc.refresh_pokemon_grid()
 
 
+def is_on_catch_wishlist(pokemon_id: int, wishlist) -> bool:
+    """Whether the player always wants to catch this Pokémon.
+
+    A species on the list stands for all the forms that share its encounters. A form
+    on the list stands for itself only.
+    """
+    if not isinstance(wishlist, list):
+        return False
+    species_id = encounter_data.FORM_SPECIES.get(pokemon_id, pokemon_id)
+    return pokemon_id in wishlist or species_id in wishlist
+
+
 def _enemy_protected_by_auto_catch(enemy_pokemon: PokemonObject) -> bool:
     """Whether enemy_pokemon's tier is covered by an "always auto-catch" setting.
 
@@ -2261,7 +2282,7 @@ def handle_enemy_faint(
 
     # --- Wishlist fast-path (runs after override check) ---
     _wishlist = settings_obj.get("battle.auto_catch_wishlist", [])
-    if isinstance(_wishlist, list) and enemy_pokemon.id in _wishlist:
+    if is_on_catch_wishlist(enemy_pokemon.id, _wishlist):
         ankimon_tracker_obj.faint_processed = True
         catch_pokemon(
             enemy_pokemon,

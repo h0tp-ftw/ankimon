@@ -85,6 +85,40 @@ def test_mobile_auto_catch_scope(
 
 
 @pytest.mark.parametrize(
+    "wishlist,catches", [([774], 2), ([10141], 2), ([10140], 0), ([], 0)]
+)
+def test_a_wishlisted_species_is_caught_in_every_form(
+    friendship_companion, monkeypatch, wishlist, catches
+):
+    state = friendship_companion
+    _stub_mobile_host()
+    db = state.db
+    main = state.create(active=True)
+    db.save_team([{"individual_id": main.individual_id}])
+    _queue(db, 2)
+    _bash_turns(monkeypatch, state, lambda turn: True, win_on=1)
+    settings = _Settings(
+        {
+            "battle.cards_per_round": 1,
+            "battle.automatic_battle": 2,
+            "battle.auto_catch_wishlist": wishlist,
+        }
+    )
+    enemy = main.to_dict()
+    enemy.update(
+        id=10141,
+        name="miniorindigo",
+        base_experience=7,
+        battle_status="fighting",
+        ev_yield={},
+    )
+    monkeypatch.setattr(state.sync, "_generate_encounter", lambda *a: enemy.copy())
+    result = state.sync.resolve_all(db, settings, None, None, main, day_cutoff=1)
+    assert result["success"], result
+    assert result["catches"] == catches
+
+
+@pytest.mark.parametrize(
     "battle,own,used",
     [
         (2, None, 2),  # Nothing chosen on the page: follow the battle setting.

@@ -210,8 +210,20 @@ window.initializeAnkidex = async function (data) {
   if (collectionChanged) state.mapDirty = true;
 
   renderDexNav();
+  const chosen = state.speciesMap[state.ui.selectedPokemonId];
+  const wasListed = chosen && state.visibleIds.includes(chosen.actual_id);
   applyFiltersAndRender(collectionChanged);
-  if (state.ui.selectedPokemonId) selectPokemon(state.ui.selectedPokemonId);
+  // Its tile may show another form now, one that the player has just met.
+  const newTile =
+    wasListed &&
+    !state.visibleIds.includes(chosen.actual_id) &&
+    state.visibleIds.find(
+      (id) =>
+        state.speciesMap[id].species_id === chosen.species_id &&
+        getVisibilityState(id) > getVisibilityState(chosen.actual_id),
+    );
+  if (state.ui.selectedPokemonId)
+    selectPokemon(newTile || state.ui.selectedPokemonId);
   showHelp(null);
   state.isInitializing = false;
 };
@@ -255,11 +267,13 @@ const ONE_NAME_SPECIES = new Set([
   "Tatsugiri",
 ]);
 
+const hasOneName = (name) =>
+  ONE_NAME_SPECIES.has(name.split("-")[0]) && !name.includes("-Mega");
+
 function formatLoreName(name) {
   if (!name || typeof name !== "string") return name;
 
-  const species = name.split("-")[0];
-  if (ONE_NAME_SPECIES.has(species) && !name.includes("-Mega")) return species;
+  if (hasOneName(name)) return name.split("-")[0];
 
   if (name.includes("-Mega-X"))
     return "Mega " + name.replace("-Mega-X", "") + " X";
@@ -418,6 +432,7 @@ function getDisplayId(p) {
   if (p.species_id === 718 && p.actual_id === 10119) return 718;
   const isBase =
     p.actual_id === p.species_id ||
+    hasOneName(p._enName || p.name) ||
     !p.forme ||
     p.forme.toLowerCase() === "base";
   return isBase ? p.species_id : p.actual_id;
@@ -747,30 +762,45 @@ function openDex(dex) {
   showHelp(null);
 }
 
+// The list has one tile for each species: the first form with this status, if any is
+// asked for. Forms that share one name count as a single Pokémon, which looks like one
+// that the player has caught, or else seen.
+function pickTiles(matches, status) {
+  const stateOf = (p) => getVisibilityState(p.actual_id);
+  const sharesTile = (p) => hasOneName(p._enName || p.name);
+  const best = new Map();
+  matches.filter(sharesTile).forEach((p) => {
+    const other = best.get(p.species_id);
+    if (!other || stateOf(p) > stateOf(other)) best.set(p.species_id, p);
+  });
+  const done = new Set();
+  return matches.filter((p) => {
+    if (done.has(p.species_id)) return false;
+    if (sharesTile(p) && best.get(p.species_id) !== p) return false;
+    if (status !== undefined && stateOf(p) !== status) return false;
+    done.add(p.species_id);
+    return true;
+  });
+}
+
 function applyFiltersAndRender(forceAll = false) {
-  const seenSpecies = new Set();
   const { currentScope, activeFilter, searchQuery, selectedTypes } = state.ui;
   const gen = GEN_RANGES.find((g) => g.id === currentScope);
-  const filtered = state.allPokemon.filter((p) => {
+  const matches = state.allPokemon.filter((p) => {
     if (gen && (p.species_id < gen.start || p.species_id > gen.end))
       return false;
-    if (seenSpecies.has(p.species_id)) return false;
-    const visState = getVisibilityState(p.actual_id);
-    if (activeFilter === "caught" && visState !== 2) return false;
-    if (activeFilter === "seen" && visState !== 1) return false;
-    if (activeFilter === "uncaught" && visState !== 0) return false;
     if (activeFilter === "shiny" && !state.collection.shinies.has(p.actual_id))
       return false;
     if (searchQuery) {
       const nameMatch = p.name.toLowerCase().includes(searchQuery);
       const number = searchQuery.replace(/^#?0*/, "");
-      if (!nameMatch && getDisplayId(p).toString() !== number) return false;
+      const numbers = [getDisplayId(p), p.actual_id].map(String);
+      if (!nameMatch && !numbers.includes(number)) return false;
     }
-    if (selectedTypes.size > 0 && !p.types.some((t) => selectedTypes.has(t)))
-      return false;
-    seenSpecies.add(p.species_id);
-    return true;
+    return !selectedTypes.size || p.types.some((t) => selectedTypes.has(t));
   });
+  const status = { caught: 2, seen: 1, uncaught: 0 }[activeFilter];
+  const filtered = pickTiles(matches, status);
 
   const statTotal = (p) =>
     Object.values(p.baseStats).reduce((sum, value) => sum + value, 0);

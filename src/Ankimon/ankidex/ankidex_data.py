@@ -53,6 +53,7 @@ def _ankidex_i18n(settings, flavor_species_ids=None):
                 for forms in getattr(encounter_data, "FORM_WEIGHTS", {}).values()
                 for form in forms
             }
+            | {10126}  # Midnight Lycanroc, never wild: Rockruff evolves into it
         )
         for fid in form_ids:
             try:

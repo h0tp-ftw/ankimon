@@ -83,6 +83,65 @@ def check_frequencies(driver):
     driver.set_setting("misc.active_region", "No Region")
 
 
+def check_boost():
+    """The few species with a form in a region don't take its boost for themselves."""
+    d = Driver()
+    from Ankimon.functions import encounter_functions as ef
+
+    for region, gen in (("paldea", 9), ("hisui", 8)):
+        d.set_setting("misc.active_region", region)
+        for is_on in (True, False):
+            d.set_setting(f"misc.gen{gen}", is_on)
+            assert ef._has_regional_wild_form(550, region) == is_on, region
+            assert 10247 in ef.get_wild_forms(550, region), region
+    # Paldea without Gen 9, which is off by default, has nothing else to boost.
+    d.set_setting("misc.gen8", True)
+    d.set_setting("misc.active_region", "paldea")
+    found = [ef.generate_random_pokemon(30, d.services.tracker)[1] for _ in range(300)]
+    assert sum(id_ in (550, 10016, 10247) for id_ in found) < 15, Counter(found)
+
+
+def check_wishlist():
+    """A wishlisted species is caught in every form, and a form only as itself."""
+    d = Driver(
+        settings_overrides={
+            "battle.cards_per_round": 1,
+            "battle.automatic_battle": 2,
+            "misc.gen9": True,
+        },
+        seed={"main": {"species": "mewtwo", "level": 90, "moves": ["psychic"]}},
+    )
+    from Ankimon.functions.battle_item_priority import _xp_opportunity
+
+    services = d.services
+    for wishlist, foe, wanted in (
+        ([774], 774, "catch"),
+        ([774], 10141, "catch"),
+        ([BURMY], TRASH, "catch"),
+        ([10141], 10141, "catch"),
+        ([10141], 10140, "defeat"),
+        ([10141], 774, "defeat"),
+        ([25], 10141, "defeat"),
+        ([], SANDY, "defeat"),
+    ):
+        case = (wishlist, foe)
+        d.set_setting("battle.auto_catch_wishlist", wishlist)
+        d.set_enemy(id=foe, level=3)
+        enemy = services.enemy_pokemon
+        enemy.shiny, enemy.hp = False, 1
+        # Lucky Egg is only worth it for a defeat.
+        is_defeat = _xp_opportunity(services.main_pokemon, enemy, None)
+        assert is_defeat == (wanted == "defeat"), case
+        ends = []
+        for _ in range(20):
+            events = d.answer("good")
+            assert not any(e["type"] == "error" for e in events), (case, events)
+            ends = [e["type"] for e in events if e["type"] in ("catch", "defeat")]
+            if ends:
+                break
+        assert ends == [wanted], (case, ends)
+
+
 def check_dusk_lycanroc(driver):
     """Dusk Form is wild in Paldea, in the last hour before night, and only then."""
     from Ankimon.ankidex.ankidex_data import build_encounterable_ids
@@ -207,7 +266,9 @@ def check_mobile():
 def main():
     random.seed(1)
     check_frequencies(Driver(settings_overrides={"misc.gen9": True}))
+    check_boost()
     check_dusk_lycanroc(Driver(settings_overrides={"misc.gen9": True}))
+    check_wishlist()
     check_cloaks("Burmy")
     check_cloaks("Twiggy")
     check_evolution()

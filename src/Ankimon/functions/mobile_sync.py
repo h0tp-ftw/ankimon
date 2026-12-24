@@ -1812,7 +1812,11 @@ def _run_mobile_battles_impl(
 
     from ..services import services
     from ..utils import load_collected_pokemon_ids
-    from .encounter_functions import auto_catch_uses_collection, save_caught_pokemon
+    from .encounter_functions import (
+        auto_catch_uses_collection,
+        is_on_catch_wishlist,
+        save_caught_pokemon,
+    )
     from .encounter_data import MEGA, GMAX, REGIONAL_FORM_REGION
     from ..business import calc_experience, calculate_cp_from_dict
     from ..pyobj.pokemon_obj import PokemonObject
@@ -2076,7 +2080,7 @@ def _run_mobile_battles_impl(
                             and "paradox" in rare_catches
                         )
                         or (is_regional and "regional" in rare_catches)
-                        or (current_enemy_pokemon.id in wishlist)
+                        or is_on_catch_wishlist(current_enemy_pokemon.id, wishlist)
                     )
 
                     caught = False
