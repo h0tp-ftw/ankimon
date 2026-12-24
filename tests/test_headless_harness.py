@@ -156,6 +156,40 @@ def test_battle_loop_survives_dead_windows():
     )
 
 
+def test_an_engine_error_is_shown_once():
+    """The round ended with a second error window about ``None``, which said nothing
+    about the real error (#1339)."""
+    result = _subrun(
+        """
+from harness.driver import Driver
+
+d = Driver(
+    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    first_encounter=False,
+    settings_overrides={"battle.cards_per_round": 1},
+)
+from Ankimon.poke_engine_hooks import battle
+
+prepare = battle.prepare_battle_state
+
+def fail(*args, **kwargs):
+    raise RuntimeError("the engine failed")
+
+d.set_enemy(species="Snorlax", moves=["splash"])
+battle.prepare_battle_state = fail
+failed = d.answer("good")
+battle.prepare_battle_state = prepare
+print("HARNESS_RESULT:" + json.dumps({
+    "errors": [str(e.get("exception")) for e in failed if e["type"] == "error"],
+    "next": [e["type"] for e in d.answer("good")],
+}))
+"""
+    )
+    assert len(result["errors"]) == 1, result["errors"]
+    assert "the engine failed" in result["errors"][0]
+    assert "battle" in result["next"] and "error" not in result["next"]
+
+
 def test_review_survives_an_add_on_that_replaces_the_tooltip():
     """#1289, #1290: Onigiri puts its own function in place of ``tooltipWithColour``,
     with the parameters that Ankimon's had when it was written. An argument that it
@@ -681,6 +715,7 @@ if __name__ == "__main__":
     test_state_snapshot_and_single_answer()
     test_auto_battle_mode_cycles()
     test_battle_loop_survives_dead_windows()
+    test_an_engine_error_is_shown_once()
     test_victory_path_move_gate_sees_moves_learned_at_level_up()
     test_amulet_coin_doubles_cash_reward_interval()
     test_item_picker_suggests_cell_battery_from_an_empty_hand()
