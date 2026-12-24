@@ -136,6 +136,7 @@ def test_token_never_leaves_its_field():
     assert sorted(use.strip() for use in uses) == [
         "bridge.setGitHubToken(tokenInput.value);",
         "byId('github-token-save').disabled = busy || !tokenInput.value.trim();",
+        "const entering = Boolean(tokenInput.value);",
         "if (!bridge || !tokenInput.value.trim()) return;",
         "tokenInput.value = '';",
     ]
@@ -215,7 +216,7 @@ def _load_update_manager_bridge():
         qt_gui = types.ModuleType("PyQt6.QtGui")
         qt_gui.QDesktopServices = object
         registry = types.ModuleType("Ankimon.services")
-        registry.services = types.SimpleNamespace(db=None)
+        registry.services = types.SimpleNamespace(db=None, logger=None)
         sys.modules.update(
             {
                 "aqt": aqt,

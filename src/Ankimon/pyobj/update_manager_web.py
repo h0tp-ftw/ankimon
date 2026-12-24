@@ -277,6 +277,17 @@ class UpdateManagerBridge(QObject):
             return
         self._start_query("github-token", worker, done, lambda _: done("storage"))
 
+    @pyqtSlot()
+    def unlockKeychain(self):
+        # The token in use stays the same, so this neither waits for the lists
+        # that load after a save nor loads them again.
+        def done(_result):
+            self._send("onKeychainAnswer", {})
+
+        self._start_query(
+            "keychain", lambda _col: github_api.unlock_and_save(), done, done
+        )
+
     @pyqtSlot(str, result=bool)
     def openGitHubTarget(self, target):
         url = QUrl(target)
