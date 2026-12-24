@@ -2937,6 +2937,7 @@ class AnkimonItemsWeb(QDialog):
                         {
                             "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
+                            "shiny": bool(pkm.get("shiny")),
                         }
                     )
         except Exception as e:
@@ -3210,7 +3211,7 @@ class AnkimonItemsWeb(QDialog):
             self.shop_manager.set_callback("trainer.cash", cash)
             return {"ok": False, "message": f"Purchase failed: {e}"}
 
-        return {"ok": True, "message": f"Bought {ui_name} for {price}¥"}
+        return {"ok": True, "message": f"Bought {ui_name} for {price:,}¥"}
 
     def handle_reroll(self):
         sm = self.shop_manager
@@ -3250,7 +3251,7 @@ class AnkimonItemsWeb(QDialog):
         except Exception as e:
             return {"ok": False, "message": f"Reroll failed: {e}"}
 
-        return {"ok": True, "message": f"Rerolled stock for {cost}¥"}
+        return {"ok": True, "message": f"Rerolled stock for {cost:,}¥"}
 
     def handle_use(self, item_name):
         item = self._find_serialized(item_name)

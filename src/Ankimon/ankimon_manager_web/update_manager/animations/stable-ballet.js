@@ -643,7 +643,8 @@
 	}
 	// The page has the new number at once. Copies of the old lines stay until the wave is there.
 	const hold = () => [version, from].map((real) => {
-		const copy = Object.assign(document.createElement('p'), { className: `${real.className} ballet-copy`, ariaHidden: 'true', textContent: real.textContent });
+		const copy = Object.assign(document.createElement('p'), { className: `${real.className} ballet-copy`, ariaHidden: 'true' });
+		copy.append(...real.cloneNode(true).childNodes);
 		real.classList.add('ballet-held');
 		real.after(copy);
 		return copy;

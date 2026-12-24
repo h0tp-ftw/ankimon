@@ -73,8 +73,8 @@
     "gui.hud_enemy_status_badge": "Show Enemy Status",
     "gui.hud_status_style": "Status Style",
     "gui.hud_owned_indicator": "Show Pokéball Icon",
-    "gui.hud_enemy_shiny_indicator": "Show Enemy Shiny Star",
-    "gui.hud_player_shiny_indicator": "Show Player Shiny Star",
+    "gui.hud_enemy_shiny_indicator": "Show Enemy Shiny Name",
+    "gui.hud_player_shiny_indicator": "Show Player Shiny Name",
     
     "audio.sound_effects": "Enable Sound Effects",
     "audio.sounds": "Enable Sounds",

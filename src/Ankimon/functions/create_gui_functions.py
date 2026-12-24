@@ -12,7 +12,7 @@ _DARK_BOXES = ("psn", "tox", "fainted")
 
 _CAPTURED = '<span id="captured-state">{}[CAPTURED]</span>'
 
-# The Ankidex's star.
+# Says that a Pokémon is shiny when its name, which would be gold, is hidden.
 _STAR = (
     '<svg role="img" aria-label="Shiny" viewBox="0 0 13 13" width="13" '
     'height="13" shape-rendering="crispEdges" fill="currentColor">'
@@ -160,8 +160,14 @@ def _stats(battler, settings):
         "gender": '<span class="gender">{}</span>',
         "shiny": _STAR,
         "gen": '<span class="fact">Gen {}</span>',
-        "level": "<span>Lv. {}</span>",
+        "level": "<span>Lv {}</span>",
     }
+    if facts.keys() >= {"name", "shiny"}:
+        del facts["shiny"]
+        formats["name"] = (
+            '<b class="shiny"><span class="sr-only">Shiny </span>'
+            '<span class="foil">{}</span></b>'
+        )
     parts = [formats[key].format(text) for key, text in facts.items()]
     if battler.owned and _shown(settings, "owned_indicator"):
         parts.insert(0, _ball())
@@ -264,7 +270,7 @@ def _plain_state(battler, settings):
 def _plain_side(battler, settings):
     pokemon, hp = battler.pokemon, battler.hp
     facts = _facts(battler, settings)
-    formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "LvL: {}"}
+    formats = {"id": "[#{}]", "shiny": "⭐", "gen": "(Gen {})", "level": "Lv {}"}
     line = " ".join(formats.get(key, "{}").format(text) for key, text in facts.items())
 
     condition = captured = ""

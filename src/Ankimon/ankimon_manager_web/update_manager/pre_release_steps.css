@@ -6,7 +6,7 @@
 [data-step="button"] #modal-confirm, [data-step="parts"] .modal-actions { display: none; }  /* The player builds them. */
 :is(.kit-cap, .poke-figure):focus-visible, .part-grip:focus { outline: none; }  /* The step draws its own. */
 .kit-hint { margin-top: 2px; font-weight: 600; color: var(--text-bright); }
-.kit-bench { --push: 0px; --aside: 153px; position: relative; height: 180px; margin: 0 -12px; border-bottom: 4px solid var(--line); }
+.kit-bench { --push: 0px; --aside: 153px; position: relative; height: 180px; margin: 0 -16px; border-bottom: 4px solid var(--line); }
 .kit-bench > * { position: absolute; bottom: 0; left: 50%; }
 .kit-part { touch-action: none; }
 .kit-part:not(.loose, .kit-cap.in) { cursor: default; }
@@ -148,11 +148,11 @@
 		var(--l) var(--b), var(--l) var(--y3), var(--l1) var(--y3), var(--l1) var(--y4), var(--l2) var(--y4), var(--l2) var(--y1), var(--l1) var(--y1), var(--l1) var(--y2), var(--l) var(--y2)
 	);
 }
-.part-top { --sides: 12px 12px 0; --s: -12px; grid-area: 1 / 1 / 2 / 3; padding: 48px 24px 21px; color: var(--text-main); }
-.part-left { --sides: 0 0 0 12px; --n: 12px; --e: 12px; padding-left: 24px; }
-.part-right { --sides: 0 12px 0 0; --s: -12px; --w: -12px; --x: calc(100% - 60px); padding-inline: 24px; }
-.part-exit { --sides: 0 0 12px 12px; --e: -12px; padding: 12px 20px 18px 24px; }
-.part-install { --sides: 0 12px 12px 0; --n: 12px; --w: 12px; --x: calc(100% - 60px); padding: 12px 24px 18px 12px; }
+.part-top { --sides: 12px 12px 0; --s: -12px; grid-area: 1 / 1 / 2 / 3; padding: 48px 28px 21px; color: var(--text-main); }
+.part-left { --sides: 0 0 0 12px; --n: 12px; --e: 12px; padding-left: 28px; }
+.part-right { --sides: 0 12px 0 0; --s: -12px; --w: -12px; --x: calc(100% - 60px); padding-inline: 24px 28px; }
+.part-exit { --sides: 0 0 12px 12px; --e: -12px; padding: 12px 20px 18px 28px; }
+.part-install { --sides: 0 12px 12px 0; --n: 12px; --w: 12px; --x: calc(100% - 60px); padding: 12px 28px 18px 12px; }
 .part-exit, .part-install { display: flex; flex-direction: column; justify-content: space-between; align-items: start; }
 .part-install #modal-confirm { flex: 1; width: 100%; font-size: 1.18rem; font-weight: 600; }
 .part.whole { filter: none; }

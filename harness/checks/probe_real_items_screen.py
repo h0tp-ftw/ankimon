@@ -397,6 +397,9 @@ def _run(directory):
             )
             assert pictures[snorlax] == "shiny/143.png", pictures
             assert pictures[pikachu] == "25.png", pictures
+            # Its name is in foil, and only screen readers get the word.
+            foil = "[...document.querySelectorAll('#picker-grid .px-shiny')].map(e => e.textContent)"
+            assert js(foil) == ["Shiny Snorlax"], js(foil)
             press(Qt.Key.Key_Escape)
             settle()
             assert closed() and owned("leftovers") == 2
@@ -410,6 +413,8 @@ def _run(directory):
                 assert owned("leftovers") == left
                 assert db.get_pokemon(holder)["held_item"] == "leftovers"
                 wait(f"!document.querySelector('#use-btn').classList.contains('hidden') === {json.dumps(left > 0)}")
+                if left:  # Snorlax is the only holder, and its name is in foil here too.
+                    wait("document.querySelector('#take-btn .px-shiny')?.textContent === 'Shiny Snorlax'")
 
             # Taking back: two holders open the picker, one acts at once.
             assert text("#take-btn") == "Take back ×2"
@@ -521,7 +526,9 @@ def _run(directory):
                 assert inside("#picker-search") and inside("#picker-close"), (width, height)
                 press(Qt.Key.Key_Down)
                 assert js("document.activeElement.dataset.id") == pikachu
-                press(Qt.Key.Key_Down)
+                press(Qt.Key.Key_Up)
+                assert js("document.activeElement.id") == "picker-search"
+                press(Qt.Key.Key_Up)
                 assert js("document.activeElement.id") == "picker-close"
                 press(Qt.Key.Key_Return)
                 assert closed() and owned("thunder-stone") == 3
@@ -538,6 +545,14 @@ def _run(directory):
                 names = "[...document.querySelectorAll('#items-grid .tile-name')].map(e => e.textContent)"
                 assert js(names) == ["Plume Fossil"], js(names)
                 open_list("in_shop")
+
+        # At this width the word beside a price used to break: "Owne" and "d".
+        window._apply_sprite_visibility(True)
+        window.resize(1204, 720)
+        assert _wait_until(lambda: js("[innerWidth, innerHeight]") == [1204, 720])
+        press(Qt.Key.Key_Escape)
+        assert not js(panel_open) and text(tile("swordsdance") + " .tile-note") == "Owned"
+        assert js("[...document.querySelectorAll('.tile-note')].every(note => note.offsetHeight < 30)")
 
         assert not [event for event in driver.drain_events() if event["type"] == "error"]
         print(

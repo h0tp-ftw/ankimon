@@ -217,8 +217,9 @@ A `px-box` over the dimmed page, with its title at the top and no line under it.
 ### Tips
 
 A page without a dialogue box can explain a control with a tip. The page draws it in a
-`px-box`, because the system would draw a `title` its own way. It opens after one
-second and never takes the mouse. Team has the only ones.
+`px-box`, because the system would draw a `title` its own way. Its text is 22px from
+the sides, and the box is as wide as its longest line. It opens after one second and
+never takes the mouse. Team has the only ones.
 
 ### Battle menu
 

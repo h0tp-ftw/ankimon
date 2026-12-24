@@ -280,16 +280,16 @@
             'gui.hud_xp_values': [[821, 129, 75, 16]],
         },
         'Name tag': {
-            'gui.hud_pokemon_name': [[729, 94, 48, 18], [34, 94, 62, 18]],
-            'gui.hud_pokemon_lvl': [[855, 94, 41, 18], [174, 94, 40, 18]],
-            'gui.hud_pokemon_gender': [[780, 94, 13, 18], [99, 94, 13, 18]],
-            'gui.hud_pokemon_id': [[694, 94, 33, 18], [4, 94, 28, 18]],
-            'gui.hud_pokemon_gen': [[816, 94, 37, 18], [134, 94, 38, 18]],
+            'gui.hud_pokemon_name': [[751, 94, 48, 18], [34, 94, 62, 18]],
+            'gui.hud_pokemon_lvl': [[859, 94, 37, 18], [155, 94, 37, 18]],
+            'gui.hud_pokemon_gender': [[803, 94, 13, 18], [99, 94, 13, 18]],
+            'gui.hud_pokemon_id': [[716, 94, 33, 18], [4, 94, 28, 18]],
+            'gui.hud_pokemon_gen': [[819, 94, 37, 18], [115, 94, 38, 18]],
         },
         'Markers': {
-            'gui.hud_player_shiny_indicator': [[116, 95, 15, 15]],
-            'gui.hud_enemy_shiny_indicator': [[798, 95, 15, 15]],
-            'gui.hud_owned_indicator': [[676, 95, 15, 15]],
+            'gui.hud_player_shiny_indicator': [[34, 94, 62, 18]],
+            'gui.hud_enemy_shiny_indicator': [[751, 94, 48, 18]],
+            'gui.hud_owned_indicator': [[698, 95, 15, 15]],
             'gui.hud_player_status_badge': [[111, 65, 83, 24, 'box'], [110, 71, 61, 18, 'minimal']],
             'gui.hud_enemy_status_badge': [[719, 65, 70, 24, 'box'], [741, 71, 49, 18, 'minimal']],
         },
@@ -628,16 +628,28 @@
             clearTimeout(timer);
             request++;
             backdrop.remove();
-            document.removeEventListener('keydown', onEscape);
+            document.removeEventListener('keydown', onKey);
             onClose();
         }
-        const onEscape = event => { if (event.key === 'Escape') close(); };
+        // Close is above the search field, and the tiles are below it.
+        const onKey = event => {
+            const target = document.activeElement;
+            if (event.key === 'Escape') close();
+            else if (target === input) {
+                if (!focusOn({ArrowUp: closeButton, ArrowDown: grid.firstElementChild}[event.key])) return;
+            } else if (target === closeButton) {
+                if (event.key !== 'ArrowDown') return;
+                focusOn(input);
+            } else if (event.key.startsWith('Arrow') && grid.contains(target)) {
+                focusOn(closestTile(target, grid.children, event.key)) || (event.key === 'ArrowUp' && focusOn(input));
+            } else return;
+            event.preventDefault();
+        };
 
-        const cross = button('wishlist-modal-close', '×', close);
-        cross.setAttribute('aria-label', 'Close');
-        header.append(cross);
+        const closeButton = button('px-button', 'Close', close);
+        header.append(closeButton);
         backdrop.addEventListener('click', event => { if (event.target === backdrop) close(); });
-        document.addEventListener('keydown', onEscape);
+        document.addEventListener('keydown', onKey);
         input.addEventListener('input', () => {
             clearTimeout(timer);
             request++;
@@ -747,7 +759,13 @@
         if (!picture) return;
         picture.classList.toggle('plain', !getSettingValue('gui.hud_styling'));
         picture.classList.toggle('minimal', getSettingValue('gui.hud_status_style') === 'minimal');
-        for (const mark of picture.children) mark.classList.toggle('off', !getSettingValue(mark.dataset.part));
+        for (const mark of picture.children) {
+            const off = !getSettingValue(mark.dataset.part);
+            // A shiny Pokémon's name loses its gold, not its place.
+            const gold = mark.dataset.part.endsWith('shiny_indicator');
+            mark.classList.toggle('off', off && !gold);
+            mark.style.backdropFilter = off && gold ? 'grayscale(1) contrast(1.06) brightness(1.14)' : '';
+        }
     }
 
     const KEY_ROW = '`1234567890-=';
@@ -1540,30 +1558,15 @@
         unsavedGuardOpen = true;
         const n = Object.keys(state.edits).length;
 
-        const backdrop = document.createElement('div');
-        backdrop.className = 'wishlist-modal-backdrop';
-
-        const content = document.createElement('div');
-        content.className = 'wishlist-modal-content px-box';
-        content.style.maxWidth = '420px';
-
-        const header = document.createElement('div');
-        header.className = 'wishlist-modal-header';
-        const title = document.createElement('h3');
-        title.className = 'wishlist-modal-title';
-        title.textContent = 'Unsaved Changes';
-        header.appendChild(title);
-
-        const body = document.createElement('div');
-        body.className = 'wishlist-modal-body';
-        const msg = document.createElement('div');
-        msg.className = 'wishlist-modal-subtitle';
-        msg.textContent = 'You have ' + n + ' unsaved ' +
-            (n === 1 ? 'change' : 'changes') +
-            '. Save before leaving, discard them, or stay on this page?';
-        body.appendChild(msg);
-
         const opener = document.activeElement;
+        const backdrop = node('div', 'wishlist-modal-backdrop', document.body);
+        const content = node('div', 'wishlist-modal-content unsaved px-box', backdrop);
+        content.setAttribute('role', 'dialog');
+        content.setAttribute('aria-label', 'Unsaved changes');
+        node('h3', 'wishlist-modal-title', content).textContent = 'Unsaved changes';
+        node('p', '', content).textContent =
+            `You have ${n} unsaved ${n === 1 ? 'change' : 'changes'}. Save before leaving?`;
+
         const close = () => {
             backdrop.remove();
             unsavedGuardOpen = false;
@@ -1572,22 +1575,8 @@
         };
         const handleEsc = (e) => { if (e.key === 'Escape') close(); };
 
-        const actions = document.createElement('div');
-        actions.style.display = 'flex';
-        actions.style.gap = '10px';
-        actions.style.justifyContent = 'flex-end';
-
-        const stayBtn = document.createElement('button');
-        stayBtn.type = 'button';
-        stayBtn.className = 'px-button';
-        stayBtn.textContent = 'Stay';
-        stayBtn.addEventListener('click', close);
-
-        const discardBtn = document.createElement('button');
-        discardBtn.type = 'button';
-        discardBtn.className = 'px-button';
-        discardBtn.textContent = 'Discard & Leave';
-        discardBtn.addEventListener('click', () => {
+        const stay = button('px-button', 'Stay', close);
+        const discard = button('px-button', 'Discard', () => {
             state.edits = {};
             state.explicitHudOverrides.clear();
             state.explicitGifOverrides.clear();
@@ -1595,27 +1584,15 @@
             close();
             proceed();
         });
-
-        const saveBtn = document.createElement('button');
-        saveBtn.type = 'button';
-        saveBtn.className = 'px-button';
-        saveBtn.style.color = 'var(--accent-green)';
-        saveBtn.style.borderColor = 'var(--accent-green)';
-        saveBtn.textContent = 'Save & Leave';
-        saveBtn.addEventListener('click', () => {
+        const save = button('px-button primary', 'Save', () => {
             close();
             onSave(proceed);
         });
-
-        actions.append(stayBtn, discardBtn, saveBtn);
-        body.appendChild(actions);
-        content.append(header, body);
-        backdrop.append(content);
+        node('div', 'unsaved-actions', content).append(stay, discard, save);
         // Clicking the dim backdrop keeps the user on the page (safe default).
         backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
         document.addEventListener('keydown', handleEsc);
-        document.body.appendChild(backdrop);
-        stayBtn.focus();
+        stay.focus();
     }
 
     function onDiscard() {
@@ -1691,6 +1668,20 @@
         });
     }
 
+    // The closest tile in the direction of an arrow key, whatever the grid.
+    function closestTile(target, tiles, key) {
+        const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+        const offset = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+        const [along, across] = vertical ? ['top', 'left'] : ['left', 'top'];
+        const from = target.getBoundingClientRect();
+        const steps = Array.from(tiles, tile => {
+            const box = tile.getBoundingClientRect();
+            return {tile, ahead: (box[along] - from[along]) * offset, aside: Math.abs(box[across] - from[across])};
+        }).filter(step => step.ahead > 5 && (!vertical || step.aside < 5));
+        steps.sort((a, b) => a.ahead - b.ahead || a.aside - b.aside);
+        return steps[0]?.tile;
+    }
+
     // Sections are on the left, tabs are above and settings are below, so the
     // arrow keys move between them like a D-pad. Returns true if the key did so.
     function onSectionKey(key, target) {
@@ -1712,15 +1703,7 @@
         if (target.matches('.key-token')) return key === 'ArrowUp' && focusRow();
         const grid = target.matches('.setting-chip, .wishlist-item') && target.closest('.setting-chips, .wishlist-items');
         if (grid) {
-            // Step to the closest switch in that direction, whatever the grid.
-            const [along, across] = vertical ? ['top', 'left'] : ['left', 'top'];
-            const from = target.getBoundingClientRect();
-            const steps = Array.from(grid.querySelectorAll('.setting-chip, .wishlist-item'), chip => {
-                const box = chip.getBoundingClientRect();
-                return {chip, ahead: (box[along] - from[along]) * offset, aside: Math.abs(box[across] - from[across])};
-            }).filter(step => step.ahead > 5 && (!vertical || step.aside < 5));
-            steps.sort((a, b) => a.ahead - b.ahead || a.aside - b.aside);
-            return focusOn(steps[0]?.chip) || (offset < 0 && focusRow());
+            return focusOn(closestTile(target, grid.querySelectorAll('.setting-chip, .wishlist-item'), key)) || (offset < 0 && focusRow());
         }
         return false;
     }
