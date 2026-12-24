@@ -20,6 +20,7 @@
   "selected_attack_not_found": "未在列表中找到 {selected_attack}",
   "replaced_attack": "已用 {new_attack} 替换 {selected_attack}",
   "caught_wild_pokemon": "你捕捉到了一只野生的 {enemy_pokemon_name}！",
+  "defeated_wild_pokemon": "你击败了野生的 {enemy_pokemon_name}！",
   "already_caught_pokemon": "你已经捕捉过这只宝可梦。请关闭此窗口！",
   "multiplier": "倍率",
   "pokemon_chose_attack": "{pokemon_name} 选择了 {pokemon_attack}！",

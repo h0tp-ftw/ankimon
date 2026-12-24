@@ -20,6 +20,7 @@
   "selected_attack_not_found": "{selected_attack} wurde nicht in der Liste gefunden.",
   "replaced_attack": "{selected_attack} wurde durch {new_attack} ersetzt.",
   "caught_wild_pokemon": "Du hast ein wildes {enemy_pokemon_name} gefangen!",
+  "defeated_wild_pokemon": "Du hast das wilde {enemy_pokemon_name} besiegt!",
   "already_caught_pokemon": "Du hast dieses Pokémon bereits gefangen. Bitte schließe dieses Fenster!",
   "multiplier": "Multiplikator",
   "pokemon_chose_attack": "{pokemon_name} hat {pokemon_attack} gewählt!",

@@ -143,3 +143,28 @@ def test_an_error_after_the_save_still_closes_the_window(trade):
     ]
     assert names_on_disk(trade.db) == ["Eevee"]
     assert not trade.window.trade_window.isVisible()
+
+
+def test_the_main_pokemon_cannot_be_traded_after_a_battle_changed_it(
+    trade, monkeypatch
+):
+    """The PC still has the level and EVs from before the battle (#1312)."""
+    opened = []
+    monkeypatch.setattr(
+        trade.window, "open_trade_window", lambda: opened.append("trade")
+    )
+    stale = {
+        key: getattr(trade.window, key)
+        for key in ("name", "id", "ability", "iv", "ev", "gender", "attacks", "shiny")
+    }
+    trade.db.save_main_pokemon({**stale, "individual_id": "traded", "level": 21})
+    trade.window.check_and_trade()
+
+    assert not opened
+    assert len(trade.messages) == 1
+    assert trade.messages[0].startswith("You can't trade your Main Pokémon!")
+
+    # Another Pokémon that is the same in every way is not the main one.
+    trade.db.save_main_pokemon({**stale, "individual_id": "twin", "level": 20})
+    trade.window.check_and_trade()
+    assert opened == ["trade"]

@@ -18,6 +18,7 @@ import uuid
 # Configures Chromium and imports WebEngine before creating QApplication.
 from harness.checks.probe_real_webengine import _run_javascript, _wait_until
 from harness.real_env import start_real_session
+from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWebEngineCore import QWebEnginePage, qWebEngineChromiumVersion
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -507,6 +508,50 @@ def _check_surroundings(hud):
     result = hud.draw(hud_styling=False, xp_bar_location=2)
     assert all(inset == 0 for *_, (inset, _) in result["places"]), result["places"]
     hud.draw(hud_styling=True)
+
+
+def _check_hide_key(hud):
+    """8 hides and shows the HUD, except while the player types an answer (#1332)."""
+    hud.draw(hud_styling=True)
+    _run_javascript(
+        hud.page,
+        """document.body.insertAdjacentHTML('beforeend', `<div id="fields">
+            <input id="typeans"><textarea></textarea><select><option>8</select>
+            <div contenteditable>text</div><div id="host"></div>
+            <input type="checkbox"><input type="button" value="Hint">
+            <button>Show</button></div>`);
+        document.getElementById('host').attachShadow({mode: 'open'}).innerHTML =
+            '<input>';""",
+    )
+    hud.view.focusProxy().setFocus()
+
+    def toggles(target):
+        """Press 8 with the focus on ``target``. Returns whether the HUD changed."""
+        shown = "Boolean(document.getElementById('ankimon-hud-host'))"
+        before = _run_javascript(hud.page, shown)
+        _run_javascript(
+            hud.page,
+            f"""document.activeElement.blur(); {target}?.focus(); window.pressed = 0;
+            document.addEventListener('keyup', () => window.pressed++, {{once: true}});""",
+        )
+        QTest.keyClick(hud.view.focusProxy(), Qt.Key.Key_8)
+        assert _wait_until(lambda: _run_javascript(hud.page, "window.pressed") == 1)
+        return _run_javascript(hud.page, shown) != before
+
+    field = "document.querySelector('#fields {}')".format
+    for target in (
+        field("#typeans"),
+        field("textarea"),
+        field("select"),
+        field("[contenteditable]"),
+        field("#host") + ".shadowRoot.firstChild",
+    ):
+        assert not toggles(target), (target, "typing an 8 changed the HUD")
+    assert _run_javascript(hud.page, field("#typeans") + ".value") == "8"
+    buttons = ("[type=checkbox]", "[type=button]", "button")
+    for target in ("null", *map(field, buttons)):
+        assert toggles(target) and toggles(target), (target, "8 did nothing")
+    _run_javascript(hud.page, "document.getElementById('fields').remove()")
 
 
 def _check_hp_changes(hud):
@@ -1236,6 +1281,7 @@ def main():
     _check_surroundings(hud)
     _check_bar_heights(hud)
     _check_hp_changes(hud)
+    _check_hide_key(hud)
     _check_card_colors(hud)
     _check_shiny_names(hud)
     _run_javascript(page, "window.__ankimonHud.clear()")

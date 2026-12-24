@@ -243,22 +243,24 @@ class StarterWindow(QWidget):
 
     def pokemon_display_starter_buttons(self, water_start, fire_start, grass_start):
         # Create buttons for catching and killing the Pokémon
+        # The theme's own text color is nearly black in light mode.
+        button_style = "background-color: rgb(44,44,44); color: #f0f0f0;"
         water_starter_button = QPushButton(f"{(water_start).capitalize()}")
         water_starter_button.setFont(QFont("Arial",12))  # Adjust the font size and style as needed
-        water_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
+        water_starter_button.setStyleSheet(button_style)
         #qconnect(water_starter_button.clicked, choose_pokemon)
         qconnect(water_starter_button.clicked, lambda: self.choose_pokemon(water_start))
 
         fire_starter_button = QPushButton(f"{(fire_start).capitalize()}")
         fire_starter_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
-        fire_starter_button.setStyleSheet("background-color: rgb(44,44,44);")
+        fire_starter_button.setStyleSheet(button_style)
         #qconnect(fire_starter_button.clicked, choose_pokemon)
         qconnect(fire_starter_button.clicked, lambda: self.choose_pokemon(fire_start))
         # Set the merged image as the pixmap for the QLabel
 
         grass_start_button = QPushButton(f"{(grass_start).capitalize()}")
         grass_start_button.setFont(QFont("Arial", 12))  # Adjust the font size and style as needed
-        grass_start_button.setStyleSheet("background-color: rgb(44,44,44);")
+        grass_start_button.setStyleSheet(button_style)
         #qconnect(grass_start_button.clicked, choose_pokemon)
         qconnect(grass_start_button.clicked, lambda: self.choose_pokemon(grass_start))
         # Set the merged image as the pixmap for the QLabel

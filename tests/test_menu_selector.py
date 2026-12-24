@@ -70,4 +70,11 @@ def test_older_pages_keep_their_own_colors(screen, path):
 def test_pixel_font_does_not_replace_the_font_of_older_pages():
     pixel = (SRC / "web" / "pixel-ui.css").read_text("utf-8")
     faces = re.findall(r"@font-face \{[^}]*font-family: ([^;]+);", pixel)
-    assert faces == ['"Pixel UI"']
+    assert faces == ['"Pixel UI"', '"Pokemon GB"']
+    # The second one is for an easter egg in Updates, and for nothing else.
+    users = {
+        sheet.name
+        for sheet in SRC.rglob("*.css")
+        if '"Pokemon GB"' in sheet.read_text("utf-8")
+    }
+    assert users == {"pixel-ui.css", "update_manager.css"}

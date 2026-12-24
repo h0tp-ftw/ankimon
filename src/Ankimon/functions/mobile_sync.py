@@ -360,7 +360,8 @@ def _xp_share_split(
 
     Returns ``(xp_kept_by_earner, {target_id: xp_for_target, ...})``. The
     targets dict is empty when there's nothing to share (XP-Share unset,
-    no positive XP, or — classic only — the holder is the earner itself).
+    no positive XP, or — classic only — the holder is the earner itself or
+    no longer exists).
     """
     if earned_xp <= 0:
         return earned_xp, {}
@@ -390,6 +391,8 @@ def _xp_share_split(
     xp_share_id = settings_obj.get("trainer.xp_share") if settings_obj else None
     if not xp_share_id or str(xp_share_id) == str(earner_id):
         return earned_xp, {}
+    if db is not None and db.get_pokemon(xp_share_id) is None:
+        return earned_xp, {}  # The holder was released or traded away.
     share_half = int(earned_xp * 0.5)
     return earned_xp - share_half, {xp_share_id: share_half}
 
@@ -3121,10 +3124,11 @@ def _calculate_mobile_reward(
     if remove_cap:
         xp += xp_gained
         level_cap = None
-    elif level != 100:
+    elif level < 100:
         xp += xp_gained
         level_cap = 100
     else:
+        # At (or, with the cap switched back on, above) the cap: nothing to add.
         level_cap = 100
 
     messages, learned, pending = [], [], []

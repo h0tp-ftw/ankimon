@@ -423,3 +423,30 @@ def test_move_manager_reads_moves_via_services_db(pc_box):
     assert widget.slots[2]["move"] is None
     # When the resolver has no learnset, the legacy saved list stays usable.
     assert widget.full_data["all_attacks"] == stored["all_attacks"]
+
+
+def test_tms_are_not_offered_as_held_items(pc_box, monkeypatch):
+    """A TM did nothing in battle, and could not be taught while it was held (#1338)."""
+    offered = []
+
+    class _Window:
+        def __init__(self, item_list, give_item_func, logger):
+            offered.extend(item_list)
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(pc_box, "GiveItemWindow", _Window)
+    pc_box._services_obj.db = mock.Mock()
+    pc_box._services_obj.db.get_pokemon.return_value = {"individual_id": "ind-1"}
+    # The rows as AnkimonDB.get_all_items returns them.
+    pc_box._services_obj.db.get_all_items.return_value = [
+        {"item_name": "leftovers", "extra_data": {}, "category_id": 12},
+        {"item_name": "thunderbolt", "extra_data": {"type": "TM"}, "category_id": 37},
+        {"item_name": "oran-berry", "extra_data": None, "category_id": 3},
+    ]
+
+    pc_box.PokemonPC.give_held_item(
+        types.SimpleNamespace(logger=mock.Mock()), {"individual_id": "ind-1"}
+    )
+    assert offered == ["leftovers", "oran-berry"]

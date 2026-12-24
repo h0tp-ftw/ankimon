@@ -680,6 +680,35 @@ def main():
             )
             assert text("#update-question") == question
             assert shown("#branch-update-btn")
+
+        # Only the newest changes are listed, but all of them are counted.
+        receive(
+            state={"source_type": "branch", "source_name": "main"},
+            main_commit_sha="b" * 40,
+            main_commits=[
+                {"sha": f"{n:07x}", "message": f"Change {n}"} for n in range(40, 0, -1)
+            ],
+        )
+        assert text("#update-question") == "40 changes are ready. Update now?"
+        assert js(
+            "[...document.querySelectorAll('#recent-commits a')].map((a) => a.textContent)"
+        ) == [f"Change {n}" for n in range(40, 25, -1)]
+        assert "only shows the last 15" in text("#recent-limit")
+        assert shown("#recent-limit")
+        assert js("document.querySelector('#recent-changes').lastElementChild.id") == (
+            "recent-limit"
+        ), "it is found at the end of the list"
+        wait(
+            "[...document.fonts].some((font) => font.family.includes('Pokemon GB')"
+            " && font.status === 'loaded')"
+        )
+        fits("a long list of changes")
+        receive(
+            state={"source_type": "branch", "source_name": "main"},
+            main_commit_sha="b" * 40,
+            main_commits=[{"sha": "a" * 7, "message": "One"}] * 15,
+        )
+        assert not shown("#recent-limit"), "nothing is left out"
         click('[data-release-view="experimental"]')
 
         # A checkout of a side branch must never offer to install main as its update.

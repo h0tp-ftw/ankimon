@@ -225,29 +225,32 @@ def _side(battler, settings):
     )
 
 
-def _xp_strip(settings, xp, needed):
+def _xp_strip(settings, xp, needed, capped):
     bar, values = _shown(settings, "xp_bar"), _shown(settings, "xp_values")
     if not (bar or values):
         return ""
     html = '<span id="xp_text" class="label">XP</span>'
     if bar:
-        # No experience to gain, such as at the level cap: an empty bar (#101).
+        # Full at the level cap, and empty when nothing is known to be needed (#101).
         percent = min(100, max(0, int(xp * 100 / needed))) if needed else 0
+        if capped:
+            percent = 100
         html += _bar("xp-bar", f"{percent}%", "accent-blue")
     if values:
-        html += f' <span id="xp-values" class="value">{xp}/{needed}</span>'
+        text = "All Maxed!" if capped else f"{xp}/{needed}"
+        html += f' <span id="xp-values" class="value">{text}</span>'
     top = int(settings.get("gui.xp_bar_location", 2)) == 1
     classes = " ".join(["xp"] + ["wide"] * bar + ["top"] * top)
     return f'<div id="xp-strip" class="{classes}">{html}</div>'
 
 
-def styled_hud_html(enemy, main, settings, xp, needed):
+def styled_hud_html(enemy, main, settings, xp, needed, capped=False):
     layout = int(settings.get("gui.show_mainpkmn_in_reviewer"))
     height = int(settings.get("gui.review_hp_bar_thickness")) * 4
     sides = "".join(_side(battler, settings) for battler in (main, enemy) if battler)
     return (
         f'<div class="battle layout-{layout}" style="--bar: {height}px">{sides}</div>'
-        + _xp_strip(settings, xp, needed)
+        + _xp_strip(settings, xp, needed, capped)
     )
 
 
@@ -311,8 +314,9 @@ def _plain_side(battler, settings):
     return f'<div id="MyPokeImage" class="Ankimon">{battler.sprite}</div>{line}'
 
 
-def plain_hud_html(enemy, main, settings, xp, needed):
+def plain_hud_html(enemy, main, settings, xp, needed, capped=False):
     html = ""
     if _shown(settings, "xp_values"):
-        html = f'<div id="xp-values" class="Ankimon">XP: {xp}/{needed}</div>'
+        text = "All Maxed!" if capped else f"XP: {xp}/{needed}"
+        html = f'<div id="xp-values" class="Ankimon">{text}</div>'
     return html + "".join(_plain_side(side, settings) for side in (enemy, main) if side)

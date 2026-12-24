@@ -15,6 +15,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import time
 import types
@@ -1498,6 +1499,131 @@ def test_rollback_removes_only_files_installed_by_this_attempt(
         assert list((addon / "user_files" / "update_backups").glob("*/old.py"))
     else:
         assert "original code files were restored" in message
+
+
+def _lock(monkeypatch, name, tries=None):
+    """Make Windows refuse to delete ``name``: always, or for the first ``tries``."""
+    refused = []
+    unlink = Path.unlink
+
+    def locked(path, *args, **kwargs):
+        if path.name == name and (tries is None or len(refused) < tries):
+            refused.append(path)
+            raise PermissionError(13, "Access is denied", str(path))
+        return unlink(path, *args, **kwargs)
+
+    def is_lock(error):
+        return isinstance(error, PermissionError)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    monkeypatch.setattr(um, "_is_file_lock_error", is_lock)
+    retry = um._retry_on_file_lock.__globals__
+    monkeypatch.setitem(retry, "_is_file_lock_error", is_lock)
+    monkeypatch.setitem(
+        retry,
+        "time",
+        types.SimpleNamespace(sleep=lambda _: None, monotonic=time.monotonic),
+    )
+    return refused
+
+
+def test_update_leaves_unchanged_files_alone(recovery_install, monkeypatch):
+    """A font that Windows won't let go of must not undo the update."""
+    addon, archive = recovery_install
+    (addon / "font.ttf").write_bytes(b"same font")
+    (addon / "same_size.py").write_bytes(b"old!")
+    with zipfile.ZipFile(archive, "a") as package:
+        package.writestr("ankimon-main/src/Ankimon/font.ttf", b"same font")
+        package.writestr("ankimon-main/src/Ankimon/same_size.py", b"new!")
+    refused = _lock(monkeypatch, "font.ttf")
+
+    ok, message, _ = um.apply_update(str(archive))
+
+    assert ok, message
+    assert not refused
+    assert (addon / "font.ttf").read_bytes() == b"same font"
+    assert (addon / "same_size.py").read_bytes() == b"new!"
+    assert (addon / "new.py").exists() and not (addon / "old.py").exists()
+
+
+def test_update_waits_for_a_file_that_is_briefly_in_use(recovery_install, monkeypatch):
+    addon, archive = recovery_install
+    refused = _lock(monkeypatch, "old.py", tries=2)
+
+    ok, message, _ = um.apply_update(str(archive))
+
+    assert ok, message
+    assert len(refused) == 2 and not (addon / "old.py").exists()
+
+
+def test_update_says_which_file_was_in_use_and_what_to_do(
+    recovery_install, monkeypatch
+):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    logged = []
+    services = types.ModuleType("Ankimon.services")
+    services.services = types.SimpleNamespace(
+        logger=types.SimpleNamespace(log=lambda *entry: logged.append(entry))
+    )
+    monkeypatch.setitem(sys.modules, services.__name__, services)
+    _lock(monkeypatch, "old.py")
+
+    ok, message, stamp = um.apply_update(str(archive))
+
+    assert not ok and stamp is None
+    assert _file_contents(addon) == before
+    assert "original code files were restored" in message and "old.py" in message
+    assert "close Anki" in message and "/releases" in message
+    ((level, entry),) = logged
+    assert level == "error" and "old.py" in entry
+
+
+def test_rollback_waits_for_a_file_that_is_briefly_in_use(
+    recovery_install, monkeypatch
+):
+    addon, archive = recovery_install
+    before = _file_contents(addon)
+    refused = _lock(monkeypatch, "new.py", tries=2)
+
+    def status(message):
+        if message == "__PROGRESS__100|100":
+            raise OSError("install interrupted")
+
+    ok, message, _ = um.apply_update(str(archive), status_cb=status)
+
+    assert not ok and len(refused) == 2
+    assert "original code files were restored" in message
+    assert _file_contents(addon) == before and not _backups(addon)
+
+
+def test_gitignore_holds_back_only_the_two_fonts(monkeypatch):
+    """Installed versions read .gitignore from main while they update. Whatever it
+    lists is neither deleted nor installed, so a file added by accident would never
+    be updated again."""
+    root = _SRC.parent
+    monkeypatch.setattr(
+        um.urllib.request, "urlopen", lambda *a, **k: (root / ".gitignore").open("rb")
+    )
+    shipped = subprocess.run(
+        ["git", "ls-files", "-z", "src/Ankimon"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout.split("\0")
+    patterns = um._fetch_gitignore_patterns()
+    held_back = {
+        rel
+        for rel in (path[len("src/Ankimon/") :] for path in shipped if path)
+        if um._should_preserve(rel, patterns)
+    }
+    assert held_back == {
+        "addon_files/Early GameBoy.ttf",
+        "addon_files/pkmn_w.ttf",
+        "user_files/README.txt",
+    }
 
 
 def test_update_closes_and_reopens_the_sound_player(monkeypatch):

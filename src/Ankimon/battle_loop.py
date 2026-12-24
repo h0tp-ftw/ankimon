@@ -606,6 +606,9 @@ def on_review_card(*args):
                 track_move=tracked_move(main_pokemon.id),
                 me_first_copy_source=me_first_copy_source,
             )
+            if results is None:
+                # The engine failed and has already shown its own error window.
+                return
 
             battle_info = results[0]
             s.new_state = copy.deepcopy(results[1])

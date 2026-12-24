@@ -23,6 +23,12 @@ debug_console.py
 src/Ankimon/user_files/todays_shop.json
 src/Ankimon/user_files/meta.json
 .DS_Store
+# Installed copies of Ankimon read this file from main while they update, and neither
+# delete nor install what it lists. These two fonts are here for 2.5.2-E to 2.7.2-E, which
+# load one of them at every start. On older Anki versions Windows then can't delete it, and
+# the update fails. They stay in git. To change one, give it a new name.
+src/Ankimon/addon_files/Early GameBoy.ttf
+src/Ankimon/addon_files/pkmn_w.ttf
 # HelpInfos has to be fetched from the web
 src/Ankimon/HelpInfos.html
 # changelog

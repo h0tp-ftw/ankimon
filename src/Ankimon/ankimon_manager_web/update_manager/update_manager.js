@@ -1157,6 +1157,9 @@
 		}));
 	}
 
+	// A long list makes the page slow. The message still counts every change.
+	const MOST_CHANGES_SHOWN = 15;
+
 	// The newest commit of main (Pre-release) or of the installed source.
 	function renderBranch(data) {
 		const state = data.state || {};
@@ -1195,7 +1198,9 @@
 			? commitLink(remoteSha, remoteSha.slice(0, 7), 'px-link out') : 'Not available');
 		setFacts('branch-changes', [label, changes]);
 		setText('branch-updates-title', inPreRelease ? 'Recent changes on main' : `Changes in ${label}`);
-		renderCommits(byId('recent-commits'), commits);
+		renderCommits(byId('recent-commits'), commits.slice(0, MOST_CHANGES_SHOWN));
+		setText('recent-limit', `This only shows the last ${MOST_CHANGES_SHOWN} to prevent a stack overflow.`);
+		setVisible(byId('recent-limit'), commits.length > MOST_CHANGES_SHOWN);
 		setVisible(byId('recent-changes'), commits.length > 0);
 
 		const update = { action: 'branch-update-btn', label: switchingToMain ? 'Switch to pre-release' : 'Update now' };

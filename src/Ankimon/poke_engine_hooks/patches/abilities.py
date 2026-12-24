@@ -450,7 +450,7 @@ def _apply_entry_ability(mutator, side, other):
 
 # --- Reactions to a landed hit ---------------------------------------------------
 
-_ON_HIT_DEFENDER = frozenset({"watercompaction", "berserk", "spicyspray", "innardsout"})
+_ON_HIT_DEFENDER = frozenset({"berserk", "spicyspray", "innardsout"})
 _ON_KO_ATTACKER = frozenset({"eelevate", "soulheart"})
 
 
@@ -482,7 +482,7 @@ def _hp_lost(instruction_set, defender, first_added):
     )
 
 
-def _reactions(mutator, defender, attacking_move, hp_lost):
+def _reactions(mutator, defender, hp_lost):
     """Instructions the abilities of both battlers add after this hit, in the state it left."""
     attacker = instruction_generator.opposite_side[defender]
     holder = instruction_generator.get_side_from_state(mutator.state, defender).active
@@ -490,13 +490,7 @@ def _reactions(mutator, defender, attacking_move, hp_lost):
     added = []
     ability = effective_ability(holder, striker)
     striker_ability = effective_ability(striker, holder)
-    if (
-        ability == "watercompaction"
-        and holder.hp > 0
-        and attacking_move[constants.TYPE] == "water"
-    ):
-        added.append(_boost(holder, defender, constants.DEFENSE, 2))
-    elif ability == "berserk" and holder.hp > 0:
+    if ability == "berserk" and holder.hp > 0:
         half = holder.maxhp / 2
         if holder.hp <= half < holder.hp + hp_lost:
             added.append(_boost(holder, defender, constants.SPECIAL_ATTACK, 1))
@@ -517,7 +511,7 @@ def _reactions(mutator, defender, attacking_move, hp_lost):
     return [a for a in added if a is not None]
 
 
-def after_hit(mutator, defender, attacking_move, results, first_added):
+def after_hit(mutator, defender, results, first_added):
     """Add on-hit and knockout ability reactions to every branch where this hit landed."""
     state = mutator.state
     holders = {
@@ -536,7 +530,7 @@ def after_hit(mutator, defender, attacking_move, results, first_added):
             continue
         mutator.apply(branch.instructions)
         try:
-            added = _reactions(mutator, defender, attacking_move, hp_lost)
+            added = _reactions(mutator, defender, hp_lost)
         finally:
             mutator.reverse(branch.instructions)
         for instr in added:

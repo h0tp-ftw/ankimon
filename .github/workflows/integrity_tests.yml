@@ -97,3 +97,7 @@ jobs:
         not_a_lock or publishes_through_locks"
     - name: Exercise database repair and updater recovery on Windows
       run: python -m pytest -q tests/test_database_repair_safety.py tests/test_update_manager.py
+    - name: Delete a loaded font with Anki 25.02's Qt
+      run: |
+        uv pip install --system PyQt6==6.6.1 PyQt6-Qt6==6.6.2
+        python -m pytest -q -rs tests/test_windows_font_lock.py
