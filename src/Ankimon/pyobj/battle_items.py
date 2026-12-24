@@ -46,6 +46,7 @@ from ..functions.pokedex_functions import (
     load_items_cost_index,
     normalize_item_identifier,
 )
+from ..functions.sprite_settings import sprites_shown
 from ..localized_text import (
     ability_name,
     current_lang_code,
@@ -405,7 +406,7 @@ class BattleItemsDialog(PixelDialog):
         self.choices = _battle_items(bag, main, services.enemy_pokemon, _state)
         self._shortcut("Esc", self.reject)
         show_keys = shortcut_labels_visible("items")
-        sprites = services.settings.get("gui.show_sprites_across_ankimon", True)
+        sprites = sprites_shown(services.settings)
         held, icon = "", QIcon()
         if self.held:
             held = self.tr_text("battle_item_holding", item=item_name(self.held))

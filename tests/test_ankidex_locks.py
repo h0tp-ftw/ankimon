@@ -24,7 +24,8 @@ const [folder, payload] = process.argv.slice(1);
 global.window = {};
 global.pixelUnknown = () => ({outerHTML: '<i class="px-unknown"></i>'});  // pixel-dex.js draws on a page
 global.fetch = async file => ({json: async () => JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))});
-eval(fs.readFileSync(path.join(folder, 'ankidex.js'), 'utf8') + `
+const read = file => fs.readFileSync(path.join(folder, file), 'utf8');
+eval(read('../web/pokemon-sprites.js') + read('ankidex.js') + `
   (async () => {
     const data = JSON.parse(payload);
     for (const kind of ['owned', 'shinies', 'seen', 'encounterable'])

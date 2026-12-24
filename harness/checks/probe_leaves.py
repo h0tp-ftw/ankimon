@@ -45,6 +45,7 @@ LEAF_MODULES = [
     "Ankimon.pyobj.trainer_card",
     # function modules
     "Ankimon.functions.sprite_functions",
+    "Ankimon.functions.sprite_settings",
     "Ankimon.functions.battle_functions",
     "Ankimon.functions.friendship_evolution",
     "Ankimon.functions.badges_functions",

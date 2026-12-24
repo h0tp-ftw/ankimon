@@ -29,6 +29,7 @@ from ...functions.item_wishlist import (
     mark_shop_asked_today,
     mark_shop_checked_today,
 )
+from ...functions.sprite_settings import sprites_shown
 from ...resources import addon_dir
 from ...reviewer_notifications import reviewing
 from ...services import services
@@ -229,7 +230,6 @@ def show_wishlist_popup(message, *, detail="", items=(), shop_button=False):
     global _popup
     if not is_alive(_popup):
         _popup = WishlistPopup()
-    settings = services.settings
     return bool(
         _popup.show_content(
             {
@@ -238,11 +238,7 @@ def show_wishlist_popup(message, *, detail="", items=(), shop_button=False):
                 "detail": detail,
                 "items": [describe(item) for item in items],
                 "shop_button": bool(shop_button),
-                "sprites": (
-                    bool(settings.get("gui.show_sprites_across_ankimon", True))
-                    if settings is not None
-                    else True
-                ),
+                "sprites": sprites_shown(services.settings),
             }
         )
     )

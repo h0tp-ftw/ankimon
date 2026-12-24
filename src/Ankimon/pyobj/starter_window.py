@@ -36,6 +36,7 @@ from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.battle_functions import calculate_hp
 from ..functions.pokedex_functions import get_base_experience, get_growth_rate, search_pokedex
 from ..functions.pokemon_functions import get_random_moves_for_pokemon, pick_random_gender
+from ..functions.sprite_settings import sprites_shown
 from ..services import services
 from ..utils import load_custom_font, close_anki
 from ..resources import addon_dir, frontdefault
@@ -349,7 +350,7 @@ class StarterWindow(QWidget):
         #merged_pixmap.fill(Qt.transparent)
         # merge both images together
         painter = QPainter(merged_pixmap)
-        if self.settings_obj.get("gui.show_sprites_across_ankimon", True):
+        if sprites_shown(self.settings_obj):
             painter.drawPixmap(0, 0, pixmap_bckg)
             painter.drawPixmap(57,-5,water_pixmap)
             painter.drawPixmap(182,-5,fire_pixmap)
@@ -375,16 +376,26 @@ class StarterWindow(QWidget):
         return starter_label
 
     def pokemon_display_chosen_starter(self, starter_name):
+        return self._display_new_pokemon(
+            int(search_pokedex(starter_name, "species_id")),
+            f"{starter_name.capitalize()} was chosen as Starter !",
+        )
+
+    def pokemon_display_fossil_pokemon(self, fossil_id, fossil_name):
+        return self._display_new_pokemon(
+            fossil_id, f"{fossil_name.capitalize()} was brought to life !"
+        )
+
+    def _display_new_pokemon(self, pokemon_id, message_box_text):
+        """A label with the Pokémon above the message."""
         bckgimage_path = addon_dir / "addon_sprites" / "starter_screen" / "bg.png"
-        id = int(search_pokedex(starter_name, "species_id"))
 
         # Load the background image
         pixmap_bckg = QPixmap()
         pixmap_bckg.load(str(bckgimage_path))
 
         # Display the Pokémon image
-        image_label = QLabel()
-        image_pixmap = self._load_sprite(frontdefault / f"{id}.png")
+        image_pixmap = self._load_sprite(frontdefault / f"{pokemon_id}.png")
         image_pixmap = resize_pixmap_img(image_pixmap, 250)
 
         # Merge the background image and the Pokémon image
@@ -393,52 +404,15 @@ class StarterWindow(QWidget):
         merged_pixmap.fill(QColor(0, 0, 0, 0))  # RGBA where A (alpha) is 0 for full transparency
         # merge both images together
         painter = QPainter(merged_pixmap)
-        if self.settings_obj.get("gui.show_sprites_across_ankimon", True):
+        if sprites_shown(self.settings_obj):
             painter.drawPixmap(0, 0, pixmap_bckg)
             painter.drawPixmap(125,10,image_pixmap)
 
         language = int(self.settings_obj.get("misc.language"))
-        message_box_text = f"{(starter_name).capitalize()} was chosen as Starter !"
         _draw_confirmation_text(painter, merged_pixmap, message_box_text, language)
         painter.end()
         # Set the merged image as the pixmap for the QLabel
-        starter_label = QLabel()
-        starter_label.setPixmap(merged_pixmap)
+        label = QLabel()
+        label.setPixmap(merged_pixmap)
 
-        return starter_label
-
-    def pokemon_display_fossil_pokemon(self, fossil_id, fossil_name):
-        bckgimage_path = addon_dir / "addon_sprites" / "starter_screen" / "bg.png"
-        id = fossil_id
-
-        # Load the background image
-        pixmap_bckg = QPixmap()
-        pixmap_bckg.load(str(bckgimage_path))
-
-        # Display the Pokémon image
-        image_label = QLabel()
-        image_pixmap = self._load_sprite(frontdefault / f"{id}.png")
-        image_pixmap = resize_pixmap_img(image_pixmap, 250)
-
-        # Merge the background image and the Pokémon image
-        merged_pixmap = QPixmap(pixmap_bckg.size())
-        #merged_pixmap.fill(Qt.transparent)
-        merged_pixmap.fill(QColor(0, 0, 0, 0))  # RGBA where A (alpha) is 0 for full transparency
-        # merge both images together
-        painter = QPainter(merged_pixmap)
-        show_sprites = self.settings_obj.get(
-            "gui.show_sprites_across_ankimon", True
-        )
-        if show_sprites:
-            painter.drawPixmap(0, 0, pixmap_bckg)
-            painter.drawPixmap(125, 10, image_pixmap)
-
-        language = int(self.settings_obj.get("misc.language"))
-        message_box_text = f"{(fossil_name).capitalize()} was brought to life !"
-        _draw_confirmation_text(painter, merged_pixmap, message_box_text, language)
-        painter.end()
-        # Set the merged image as the pixmap for the QLabel
-        fossil_label = QLabel()
-        fossil_label.setPixmap(merged_pixmap)
-
-        return fossil_label
+        return label

@@ -42,6 +42,7 @@ from ..functions.pokedex_functions import (
 )
 
 from ..functions.pokemon_functions import find_experience_for_level
+from ..functions.sprite_settings import sprites_shown
 
 from ..pyobj.ankimon_tracker import AnkimonTracker
 from ..pyobj.InfoLogger import ShowInfoLogger
@@ -754,7 +755,7 @@ class TestWindow(QWidget):
         # merge both images together
         painter = QPainter(merged_pixmap)
 
-        if self.settings_obj.get("gui.show_sprites_across_ankimon", True):
+        if sprites_shown(self.settings_obj):
             painter.drawPixmap(0, 0, pixmap_bckg)
         else:
             # Text-only mode: a null pixmap makes the item draws below no-ops.
@@ -839,7 +840,7 @@ class TestWindow(QWidget):
             # merge both images together
             painter = QPainter(merged_pixmap)
 
-            if self.settings_obj.get("gui.show_sprites_across_ankimon", True):
+            if sprites_shown(self.settings_obj):
                 painter.drawPixmap(0, 0, pixmap_bckg)
                 painter.drawPixmap(200, 90, item_pixmap)
 

@@ -17,13 +17,12 @@ from .spinda import (
 SUBSTITUTE_PATH = f"{pkmnimgfolder}/front_default/substitute.png"
 
 # The sprites of Ankimon's own forms ship with the add-on, in the same folders as
-# the downloaded pack has. The web pages know their ids too (ankidex.js, team.js,
-# shop.js and settings.js).
+# the downloaded pack has. The web pages know their ids too (pokemon-sprites.js).
 OWN_FORM_IDS_START = 20000
 OWN_SPRITES = f"{addon_dir}/addon_sprites/pokemon"
 
 # Animations the sprite pack does not name after our ids. 925.gif is the Family of
-# Three, but 925 is our Family of Four. ankidex.js and team.js have this list too.
+# Three, but 925 is our Family of Four. pokemon-sprites.js has this list too.
 _GIF_NAMES = {
     925: "925-four",
     10257: "925",
@@ -354,6 +353,16 @@ def _resolve_sprite_path(
     return SUBSTITUTE_PATH
 
 
+def path_in_addon(sprite_path) -> str | None:
+    """Trim a sprite's path to the part inside the add-on's folder, for a web URL."""
+    norm = str(sprite_path).replace("\\", "/")
+    for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
+        idx = norm.find(marker)
+        if idx != -1:
+            return norm[idx:]
+    return None
+
+
 def get_relative_sprite_path(
     pokemon_id: int,
     shiny: bool,
@@ -366,23 +375,19 @@ def get_relative_sprite_path(
 ) -> str:
     """Return a sprite path relative to the web pages (../user_files/sprites/...)."""
     try:
-        abs_path = str(
-            get_sprite_path(
-                side,
-                sprite_type,
-                pokemon_id,
-                bool(shiny),
-                gender,
-                pokemon_name,
-                individual,
-                wait,
-            )
+        abs_path = get_sprite_path(
+            side,
+            sprite_type,
+            pokemon_id,
+            bool(shiny),
+            gender,
+            pokemon_name,
+            individual,
+            wait,
         )
-        norm = abs_path.replace("\\", "/")
-        for marker in ("user_files/sprites/", "addon_sprites/pokemon/"):
-            idx = norm.find(marker)
-            if idx != -1:
-                return "../" + norm[idx:]
+        path = path_in_addon(abs_path)
+        if path:
+            return f"../{path}"
     except Exception:
         pass
     return "../user_files/sprites/front_default/0.png"
