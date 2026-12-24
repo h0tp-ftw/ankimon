@@ -134,10 +134,11 @@ class TestFixedDamageMoves(unittest.TestCase):
             with self.subTest(defender_types=def_types):
                 defender = _engine_pokemon("clefairy", level=50, types=def_types)
                 state = _state(attacker, defender)
-                self.assertIsNone(
+                self.assertEqual(
                     damage_calculator.calculate_damage(
                         state, constants.USER, "dragonrage", "splash"
-                    )
+                    ),
+                    [0],
                 )
                 self.assertEqual(
                     _damage_values_against_opponent(state, "dragonrage"),
@@ -167,10 +168,11 @@ class TestFixedDamageMoves(unittest.TestCase):
             with self.subTest(defender_types=def_types):
                 defender = _engine_pokemon("gengar", level=50, types=def_types)
                 state = _state(attacker, defender)
-                self.assertIsNone(
+                self.assertEqual(
                     damage_calculator.calculate_damage(
                         state, constants.USER, "sonicboom", "splash"
-                    )
+                    ),
+                    [0],
                 )
                 self.assertEqual(
                     _damage_values_against_opponent(state, "sonicboom"),
@@ -266,10 +268,11 @@ class TestFixedDamageMoves(unittest.TestCase):
                     "gengar", level=50, types=("ghost",), ability="neutralizinggas"
                 )
                 state = _state(attacker, defender)
-                self.assertIsNone(
+                self.assertEqual(
                     damage_calculator.calculate_damage(
                         state, constants.USER, "sonicboom", "splash"
-                    )
+                    ),
+                    [0],
                 )
                 self.assertEqual(
                     _damage_values_against_opponent(state, "sonicboom"),
@@ -297,10 +300,11 @@ class TestFixedDamageMoves(unittest.TestCase):
 
         # Dragon Rage vs Shedinja (neutral) -> blocked
         state = _state(attacker, shedinja)
-        self.assertIsNone(
+        self.assertEqual(
             damage_calculator.calculate_damage(
                 state, constants.USER, "dragonrage", "splash"
-            )
+            ),
+            [0],
         )
         self.assertEqual(_damage_values_against_opponent(state, "dragonrage"), set())
 
@@ -326,19 +330,21 @@ class TestFixedDamageMoves(unittest.TestCase):
 
         # Sonic Boom vs bug/normal Wonder Guard -> blocked (Normal is never super effective)
         state = _state(attacker, normal_bug)
-        self.assertIsNone(
+        self.assertEqual(
             damage_calculator.calculate_damage(
                 state, constants.USER, "sonicboom", "splash"
-            )
+            ),
+            [0],
         )
         self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
 
         # Sonic Boom with Scrappy vs Shedinja -> Ghost bypassed, Wonder Guard still blocks
         state = _state(scrappy, shedinja)
-        self.assertIsNone(
+        self.assertEqual(
             damage_calculator.calculate_damage(
                 state, constants.USER, "sonicboom", "splash"
-            )
+            ),
+            [0],
         )
         self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
 
@@ -354,10 +360,11 @@ class TestFixedDamageMoves(unittest.TestCase):
 
         # Sonic Boom with Mold Breaker still blocked by Ghost type immunity
         state = _state(mold_breaker, shedinja)
-        self.assertIsNone(
+        self.assertEqual(
             damage_calculator.calculate_damage(
                 state, constants.USER, "sonicboom", "splash"
-            )
+            ),
+            [0],
         )
         self.assertEqual(_damage_values_against_opponent(state, "sonicboom"), set())
 
@@ -365,9 +372,9 @@ class TestFixedDamageMoves(unittest.TestCase):
         attacker = _engine_pokemon("charmeleon", level=50, types=("fire",))
         cases = [
             ("dragonrage", ("normal",), {60}, True),
-            ("dragonrage", ("fairy",), set(), False),
+            ("dragonrage", ("fairy",), set(), True),
             ("sonicboom", ("normal",), {30}, True),
-            ("sonicboom", ("ghost",), set(), False),
+            ("sonicboom", ("ghost",), set(), True),
         ]
         for move, def_types, expected_damages, expected_applied in cases:
             with self.subTest(move=move, defender_types=def_types):
@@ -436,10 +443,11 @@ class TestFixedDamageMoves(unittest.TestCase):
                         "shedinja", types=("bug", "ghost"), ability="wonderguard", hp=1
                     ),
                 )
-                self.assertIsNone(
+                self.assertEqual(
                     damage_calculator.calculate_damage(
                         state, constants.USER, "sonicboom", "splash"
-                    )
+                    ),
+                    [0],
                 )
 
     def test_sonic_boom_neutralizing_gas_suppresses_type_changing_ability_vs_ghost(
@@ -449,10 +457,11 @@ class TestFixedDamageMoves(unittest.TestCase):
             _engine_pokemon("porygonz", types=("normal",), ability="pixilate"),
             _engine_pokemon("weezinggalar", types=("ghost",), ability="neutralizinggas"),
         )
-        self.assertIsNone(
+        self.assertEqual(
             damage_calculator.calculate_damage(
                 state, constants.USER, "sonicboom", "splash"
-            )
+            ),
+            [0],
         )
 
     def test_fixed_damage_moves_respect_semi_invulnerability_and_no_guard(self):
@@ -472,10 +481,11 @@ class TestFixedDamageMoves(unittest.TestCase):
                     defender = _engine_pokemon("defender", level=50, types=("normal",))
                     defender.volatile_status.add(volatile)
                     state = _state(attacker, defender)
-                    self.assertIsNone(
+                    self.assertEqual(
                         damage_calculator.calculate_damage(
                             state, constants.USER, move, "splash"
-                        )
+                        ),
+                        [0],
                     )
                     self.assertEqual(_damage_values_against_opponent(state, move), set())
 
@@ -514,10 +524,11 @@ class TestFixedDamageMoves(unittest.TestCase):
                 )
                 defender.volatile_status.add("dig")
                 state = _state(attacker, defender)
-                self.assertIsNone(
+                self.assertEqual(
                     damage_calculator.calculate_damage(
                         state, constants.USER, move, "splash"
-                    )
+                    ),
+                    [0],
                 )
                 self.assertEqual(_damage_values_against_opponent(state, move), set())
 
@@ -543,6 +554,23 @@ class TestFixedDamageMoves(unittest.TestCase):
                 self.assertEqual(
                     _damage_values_against_opponent(state, move), {expected}
                 )
+
+    def test_no_effect_costs_no_life_orb_hp(self):
+        cases = [
+            ("dragonrage", ("fairy",), None),
+            ("sonicboom", ("ghost",), None),
+            ("dragonrage", ("normal",), "dig"),
+        ]
+        for move, def_types, volatile in cases:
+            with self.subTest(move=move, defender_types=def_types, volatile=volatile):
+                attacker = _engine_pokemon("gyarados", item="lifeorb")
+                defender = _engine_pokemon("target", types=def_types)
+                if volatile:
+                    defender.volatile_status.add(volatile)
+                branches = find_state_instructions.get_all_state_instructions(
+                    StateMutator(_state(attacker, defender)), move, "splash"
+                )
+                self.assertEqual([b.instructions for b in branches], [[]])
 
     def test_bootstrap_survives_pathless_ankimon_and_fake_poke_engine_stubs(self):
         repo_root = Path(__file__).resolve().parent.parent

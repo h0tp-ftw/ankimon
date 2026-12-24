@@ -805,24 +805,26 @@ def _install_fixed_damage_moves():
             _effective_ability(defender, attacker),
         )
 
+    # [0] tells the engine the move had no effect. None would let Life Orb recoil
+    # and the target's on-hit reactions happen anyway.
     def _resolve_dragon_rage(attacker, defender, move_type="dragon"):
         if _is_semi_invulnerable(attacker, defender):
-            return None
+            return [0]
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
         resolved_type = str(move_type or "dragon").lower()
         if resolved_type == "dragon" and "fairy" in types:
-            return None
+            return [0]
         if (
             str(getattr(defender, "ability", "") or "").lower() == "wonderguard"
             and not _ability_suppressed(attacker, defender)
             and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
         ):
-            return None
+            return [0]
         return [40]
 
     def _resolve_sonic_boom(attacker, defender, move_type="normal"):
         if _is_semi_invulnerable(attacker, defender):
-            return None
+            return [0]
         types = [str(t).lower() for t in (getattr(defender, "types", None) or ())]
         resolved_type = str(move_type or "normal").lower()
         attacker_ability = str(getattr(attacker, "ability", "") or "").lower()
@@ -835,13 +837,13 @@ def _install_fixed_damage_moves():
                 or attacker_ability not in ("scrappy", "mindseye")
             )
         ):
-            return None
+            return [0]
         if (
             defender_ability == "wonderguard"
             and not _ability_suppressed(attacker, defender)
             and damage_calculator.type_effectiveness_modifier(resolved_type, types) <= 1
         ):
-            return None
+            return [0]
         return [20]
 
     def _dragon_rage(attacker, defender):
