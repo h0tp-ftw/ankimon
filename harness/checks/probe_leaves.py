@@ -54,6 +54,7 @@ LEAF_MODULES = [
     "Ankimon.functions.update_main_pokemon",
     "Ankimon.functions.drawing_utils",
     "Ankimon.functions.discord_function",
+    "Ankimon.functions.hp_values",
     # the big IO helper module
     "Ankimon.utils",
 ]
