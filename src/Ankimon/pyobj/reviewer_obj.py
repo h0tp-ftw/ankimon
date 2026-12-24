@@ -40,6 +40,7 @@ class Reviewer_Manager:
         self._ownership_cache = {}  # {pokemon_id: bool} — cache HUD ownership DB reads
         self._last_state = None  # skip redundant HUD repaints when nothing changed
         self._hp_sync_key = None  # live HP already reconciled with the saved row
+        self._hp_synced = False  # whether this repaint has saved the live HP
         self._listener_registered = (
             False  # JS keydown listener registered once per view
         )
@@ -164,10 +165,10 @@ class Reviewer_Manager:
         fake instead of this class) — is a silent no-op, not a crash. This is the
         single entry point battle_loop / encounter_functions use to repaint.
 
-        NOTE: ``update_life_bar`` persists the live battle HP to the DB before
-        building the HUD, so callers on the ordinary battle path (battle_loop
-        line 615) get the DB sync for free by routing through here.
+        NOTE: this also saves the live battle HP and updates the buttons, so callers
+        on the battle path get both by routing through here.
         """
+        self._hp_synced = False
         try:
             from aqt import mw
 
@@ -179,8 +180,14 @@ class Reviewer_Manager:
             self.update_life_bar(shim, 0, 0)
         except Exception:
             pass
-        # update_life_bar does this too, but Onigiri's HUD puts its own function in its
-        # place. Flee and Items then stayed after the wild Pokémon fainted.
+        # update_life_bar does both of these too, but Onigiri's HUD puts its own function
+        # in its place. Damage was then undone by a restart, and Flee and Items stayed
+        # after the wild Pokémon fainted.
+        try:
+            if not self._hp_synced:
+                self._sync_live_hp()
+        except Exception:
+            pass
         try:
             if mw.state == "review":
                 from ..reviewer_ui import refresh_battle_buttons
@@ -228,7 +235,7 @@ class Reviewer_Manager:
         """Write the live battle HP back to the DB so the HUD and item checks
         read the current value instead of a stale saved row.
 
-        Called from ``update_life_bar`` after the live HP has been clamped and
+        Called from ``_sync_live_hp`` after the live HP has been clamped and
         assigned back onto ``self.main_pokemon``. Only writes when the stored
         value actually differs, to avoid churn on every repaint. Any DB failure
         is non-fatal: the HUD still renders the live value, and the next turn
@@ -280,24 +287,11 @@ class Reviewer_Manager:
             getattr(main, "max_hp", None),
         )
 
-    def update_life_bar(self, reviewer, card, ease):
-        # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
-        # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
-        # Card object and a non-zero ease; those are handled by battle_loop's
-        # refresh_hud() call, so short-circuit here to avoid a redundant repaint.
-        if isinstance(ease, int) and ease != 0:
-            return  # Hook from reviewer_did_answer_card
-        if card is not None and not isinstance(card, int):
-            return  # Hook received a Card object
+    def _sync_live_hp(self):
+        """Clamp the live HP and save it, if it or the saved row has changed.
 
-        if self.enemy_pokemon is None or self.main_pokemon is None:
-            self._last_state = None
-            return
-
-        enemy_hp, enemy_max_hp = self._safe_hp_pair(
-            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
-        )
-
+        Returns it with the maximum, or None if the active Pokémon has no valid HP."""
+        self._hp_synced = True
         individual_id = getattr(self.main_pokemon, "individual_id", None)
         sync_key = self._live_hp_sync_key(individual_id)
         hp_in_sync = sync_key is not None and sync_key == self._hp_sync_key
@@ -343,28 +337,12 @@ class Reviewer_Manager:
         if live_hp is None and saved:
             live_hp = saved.get("current_hp")
         if isinstance(live_hp, bool) or live_hp is None:
-            if services.logger is not None:
-                services.logger.log(
-                    "error",
-                    "Could not read reviewer HP from database: "
-                    "Active Pokémon has invalid current_hp",
-                )
-            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
-            self._last_state = None
-            return
+            return None
 
         try:
             main_hp = max(0, min(int(live_hp), main_max))
         except (TypeError, ValueError, OverflowError):
-            if services.logger is not None:
-                services.logger.log(
-                    "error",
-                    "Could not read reviewer HP from database: "
-                    "Active Pokémon has invalid current_hp",
-                )
-            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
-            self._last_state = None
-            return
+            return None
 
         self.main_pokemon.max_hp = main_max
         self.main_pokemon.hp = main_hp
@@ -378,6 +356,38 @@ class Reviewer_Manager:
             )
         elif not hp_in_sync:
             self._hp_sync_key = None
+        return main_hp, main_max
+
+    def update_life_bar(self, reviewer, card, ease):
+        # GUARD: only repaint on direct calls (refresh_hud / battle_loop pass
+        # card=0, ease=0). The reviewer_did_answer_card hook fires with a real
+        # Card object and a non-zero ease; those are handled by battle_loop's
+        # refresh_hud() call, so short-circuit here to avoid a redundant repaint.
+        if isinstance(ease, int) and ease != 0:
+            return  # Hook from reviewer_did_answer_card
+        if card is not None and not isinstance(card, int):
+            return  # Hook received a Card object
+
+        if self.enemy_pokemon is None or self.main_pokemon is None:
+            self._last_state = None
+            return
+
+        enemy_hp, enemy_max_hp = self._safe_hp_pair(
+            self.enemy_pokemon.hp, self.enemy_pokemon.max_hp
+        )
+
+        synced = self._sync_live_hp()
+        if synced is None:
+            if services.logger is not None:
+                services.logger.log(
+                    "error",
+                    "Could not read reviewer HP from database: "
+                    "Active Pokémon has invalid current_hp",
+                )
+            reviewer.web.eval("if(window.__ankimonHud) window.__ankimonHud.clear();")
+            self._last_state = None
+            return
+        main_hp, main_max = synced
 
         # The bottom bar is independent of the HUD. Update it after saving HP
         # but before a hidden or cached HUD can skip the repaint.
