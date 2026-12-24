@@ -219,7 +219,8 @@ import types
 from harness.driver import Driver
 
 d = Driver(
-    seed={"main": {"species": "Eevee", "moves": ["swift"]}},
+    # Strong enough that nobody faints, which would be news of its own.
+    seed={"main": {"species": "Eevee", "level": 80, "moves": ["swift"]}},
     first_encounter=False,
     settings_overrides={"battle.cards_per_round": 1, "battle.automatic_battle": 0},
 )
@@ -245,7 +246,7 @@ for name, off in {
 }.items():
     for key in off:
         settings.config[key] = False
-    d.set_enemy(species="Snorlax", level=60, moves=["tackle"])
+    d.set_enemy(species="Snorlax", level=40, moves=["tackle"])
     shown.clear()
     events = d.answer("again")
     seen[name] = {
