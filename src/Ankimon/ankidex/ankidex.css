@@ -138,7 +138,6 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 }
 .search-container > svg { flex: none; }
 #pokemon-search { flex: 1; color: var(--text-bright); outline: none; }
-#pokemon-search::placeholder { color: var(--text-hint, #94a1b3); }
 .search-container kbd { width: 18px; flex: none; font: inherit; font-size: 0.75rem; line-height: 18px; text-align: center; }
 #pokemon-search:not(:placeholder-shown) + kbd { display: none; }
 #clear-search { width: 18px; font-size: 1.35rem; line-height: 1; }
@@ -146,9 +145,8 @@ svg use { fill: currentColor; shape-rendering: crispEdges; }
 .workspace { display: flex; flex: 1; gap: 30px; min-height: 0; }
 .browser { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; }
 
-.choices { display: flex; flex-shrink: 0; gap: 6px; }
-.choices .px-button { min-height: 34px; padding: 5px 13px 6px; }
-.status-bar { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; }
+.choices { display: flex; flex-shrink: 0; gap: 28px; }
+.status-bar { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; }
 #clear-filters { min-height: 34px; padding: 5px 13px 6px; white-space: nowrap; }
 #clear-filters.idle { visibility: hidden; }
 
@@ -285,8 +283,8 @@ body:not(.details-open) .detail-panel { display: none; }
 #det-picture { flex-shrink: 0; place-items: center; height: var(--picture-height); }
 #det-picture :is(img, .seal) { height: auto; object-fit: contain; }
 
-#det-tabs .px-button { flex: 1 0 auto; padding-inline: 8px; }
-.detail-body { flex: 1; min-height: 0; margin: 0 -8px; padding: 10px 8px 12px; overflow-y: auto; }
+#det-tabs { gap: 22px; }
+.detail-body { flex: 1; min-height: 0; margin: 0 -8px; padding: 18px 8px 12px; overflow-y: auto; }
 .detail-body .px-heading { margin: 14px 0 4px; }
 
 .facts { margin: 0; }
@@ -473,15 +471,12 @@ body:not(.details-open) .detail-panel { display: none; }
     #sort-button { width: 144px; }
     .discovery .tools { flex: none; }
     .workspace { gap: 20px; }
-    .choices { gap: 4px; }
-    .choices .px-button { min-height: 32px; padding-inline: 6px; font-size: 0.8rem; }
-    #det-tabs .px-button { padding-inline: 5px; }
+    .choices { gap: 22px; }
+    .details-open #status-tabs, #det-tabs { gap: 15px; }
     #clear-filters { min-height: 32px; padding-inline: 8px; font-size: 0.8rem; }
     .status-bar { gap: 6px; }
     #dex-dialogue { gap: 10px; padding-inline: 0 8px; }
 }
-
-@media (max-width: 800px) { .choices { gap: 3px; } .choices .px-button { padding-inline: 4px; } }
 
 /* Fold the sidebar into a menu, and show details in place of the list. */
 @media (max-width: 760px) {
@@ -508,6 +503,9 @@ body:not(.details-open) .detail-panel { display: none; }
 
 @media (max-width: 535px) {
     :root { --gutter: 13px; --dialogue-height: 104px; }
+    #status-tabs { gap: 16px; }
+    #status-tabs .px-tab { font-size: 0.85rem; }
+    #det-tabs { gap: 22px; }
     #type-menu { grid-template-columns: repeat(2, 1fr); }
     #sort-button { width: 118px; gap: 4px; padding-inline: 8px 10px; font-size: 0.8rem; }
     .dex-tiles { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }

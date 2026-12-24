@@ -38,7 +38,6 @@
   "reviewer_cycle_team": "Cycle Team",
   "battle_items": "Battle items",
   "battle_item_heal": "+{amount} HP",
-  "battle_hp_change": "{pokemon_name} {amount} HP",
   "battle_item_escape": "Flee now",
   "battle_item_use": "Use",
   "battle_item_again_equip": "Press again to equip",
@@ -567,6 +566,7 @@
   "burmy_sandy_cloak": "{name} made a new cloak from sand!",
   "burmy_trash_cloak": "{name} made a new cloak from trash!",
   "badge_wait_day": "☀️ Ready to evolve during the day",
+  "badge_wait_evening": "🌇 Ready to evolve in the evening",
   "badge_wait_night": "🌙 Ready to evolve at night",
   "switched_pokemon": "Switched to {pokemon_name}! Lv. {level}",
   "weather_rain_still": "It is still raining!"

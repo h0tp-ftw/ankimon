@@ -1808,6 +1808,7 @@ def save_main_pokemon_progress(
             # The committed moveset, which includes moves learned just now.
             attacks=attacks,
             pokemon_defeated=main_pokemon.pokemon_defeated,
+            gender=getattr(main_pokemon, "gender", None),
         )
         if friendship_evo_id is not None:
             events.emit(

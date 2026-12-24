@@ -60,6 +60,12 @@
     --type-dark: #705746; --type-steel: #b7b7ce; --type-fairy: #d685ad;
     --type-ink: #0c1118; --type-paper: #fff;  /* The text on them */
 
+    /* Conditions, for the box in the reviewer HUD. Both themes share them. The text on
+       them is --type-ink, or --type-paper on Poisoned, Badly poisoned and Fainted. */
+    --status-brn: #ff4500; --status-frz: #add8e6; --status-par: #ffff00;
+    --status-psn: #a020f0; --status-tox: #a03cff; --status-slp: #ffc0cb;
+    --status-confusion: #ffa500; --status-flinching: #808080; --status-fainted: #000000;
+
     /* Health bar, then from half. From a quarter it uses --danger. Both themes share
        them with the reviewer HUD, where they stay bright too. */
     --hp-bar: #5fd068;
@@ -171,7 +177,7 @@
 /* Stepped corners. Small parts lose one step from each corner and draw their
    line inside with box-shadow, so that the line can change color. */
 .px-notch, .px-field, .px-button, .px-badge, .px-tag, .px-type, .px-tile, .px-nav,
-.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-switch::before {
+.px-progress, .px-meter:is(.framed, .hp), .px-bar i, .px-stepper > *, .px-arrow:focus-visible, .px-switch::before {
     --step: 2px;
     border: 0;
     border-radius: 0;
@@ -194,7 +200,8 @@
 }
 
 /* Two steps on each corner, like the large frame. The part itself is the line, so
-   that the line follows the steps, and a plate covers the inside. */
+   that the line follows the steps, and a plate covers the inside. A button works the
+   same way, with one larger step. */
 .px-panel, .px-button.jagged, .px-key {
     --step: 3px;
     --deep: calc(2 * var(--step));
@@ -209,43 +216,50 @@
         var(--deep) 100%, var(--deep) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--deep)), 0 calc(100% - var(--deep))
     );
 }
-:is(.px-panel, .px-button.jagged, .px-key)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
+:is(.px-panel, .px-button, .px-key)::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--plate, var(--bg-darker)); clip-path: inherit; }
 
 /* Panel: a quiet plate behind one block of a page, such as a team or a set of
    stats. Its line is clear but darker and thinner than the dialogue box's. */
 .px-panel { --step: 4px; --plate: var(--bg-card); padding: 10px 22px; }
 
 /* Fields and buttons */
-.px-field, .px-button { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
+.px-field { background-color: var(--bg-darker); box-shadow: inset 0 0 0 2px var(--line); }
 :is(.px-field, .px-button):hover { --line: var(--line-hover); }
 :is(.px-field, .px-button):focus-visible, .px-field:focus-within { --line: var(--cursor); outline: none; }
 .px-field[aria-invalid="true"] { --line: var(--danger); }
 :is(input, select).px-field { width: 100%; height: 35px; padding: 7px 11px; color: var(--text-bright); }
+:is(.px-field, .px-field input)::placeholder { color: var(--text-hint, #94a1b3); opacity: 1; }
 
-.px-button { min-height: 38px; padding: 8px 12px; font-size: 0.88rem; font-weight: 550; color: var(--text-main); }
+.px-button {
+    --step: 4px;
+    position: relative;
+    isolation: isolate;
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 0.88rem;
+    font-weight: 550;
+    color: var(--text-main);
+    background: var(--line);
+}
 .px-button:hover { color: var(--text-active, white); }
-/* One of a few views or filters, side by side. The frame shows that it's a choice. */
-.px-button[aria-current="true"] { --line: var(--selection-line); background: var(--selection); font-weight: 600; color: var(--value); }
-.px-button[aria-current="true"]:focus-visible { --line: var(--cursor); }
-.px-button.primary {
-    background: var(--accent-blue);
-    color: var(--on-accent, #081422);
+/* The main button is one solid color. It only has a line while it has the focus. */
+.px-button.primary { --plate: var(--accent-blue); color: var(--on-accent, #081422); }
+.px-button.primary:hover:not(:disabled) { --plate: var(--accent-blue-hover, #7ab8ff); }
+.px-button.primary:where(:not(:disabled, :focus-visible)) {
+    background: var(--plate);
     box-shadow: inset 0 -3px var(--accent-shade, #2f6fb5), inset 0 2px var(--accent-shine, #a9d2ff);
 }
-.px-button.primary:hover:not(:disabled) { background: var(--accent-blue-hover, #7ab8ff); }
-.px-button.primary:focus-visible { box-shadow: inset 0 0 0 2px var(--line); }
+.px-button.primary:where(:not(:disabled, :focus-visible))::before { content: none; }
 .px-button.danger { color: var(--danger); }
-.px-button.danger:is(:hover, :focus-visible) { background: var(--danger-fill, #3a1a20); }
+.px-button.danger:is(:hover, :focus-visible) { --plate: var(--danger-fill, #3a1a20); }
 .px-button.danger:hover:not(:focus-visible) { --line: var(--danger); }
 .px-button:disabled {
+    --line: var(--line-soft, #2a3543);
+    --plate: var(--disabled, #131922);
     cursor: default;
-    background: var(--disabled, #131922);
     color: var(--text-disabled, #8c9bad);
-    box-shadow: inset 0 0 0 2px var(--line-soft, #2a3543);
 }
-.px-button.jagged { padding-inline: 16px; background: var(--line); box-shadow: none; }
-.px-button.jagged:disabled { --line: var(--line-soft, #2a3543); }
-.px-button.jagged:disabled::before { background: var(--disabled, #131922); }
+.px-button.jagged { padding-inline: 16px; }
 
 /* Dropdown: a px-select button and a px-menu inside a px-box. The cursor follows
    the focus, so focus the choice under the mouse. A `select` would open the system's
@@ -455,6 +469,8 @@ select.px-field[aria-expanded="true"] { --line: var(--cursor); }
 .px-stepper > * { height: 34px; }
 :where(.px-row) .px-stepper { width: 100%; margin-right: -11px; }  /* Puts the arrow, not its padding, on the edge. */
 .px-stepper > *:hover { background-color: var(--stepper-hover, #26374b); color: var(--text-active, white); }
+.px-arrow:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--cursor); }
+.px-stepper:focus-visible { outline: none; }  /* It is one button, and its name has the cursor. */
 .px-stepper select {
     appearance: none;
     pointer-events: none;  /* A click moves to the next choice, like the row. */

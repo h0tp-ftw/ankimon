@@ -80,11 +80,10 @@ def test_pre_evolution_ids_are_real_species(evo_rows, species_by_id):
 def test_no_evolution_rules_were_lost(evo_rows, species_by_id):
     """Every species with a pre-evolution keeps at least one evolution row.
 
-    Five gen-8/9 species (Melmetal, Dipplin, Sinistcha, Archaludon, Hydrapple)
-    have never had rows in this file; they are pinned as known gaps so the
-    number cannot grow unnoticed.
+    Melmetal and Hydrapple have never had rows in this file; they are pinned as
+    known gaps so the number cannot grow unnoticed.
     """
-    known_gaps = {"809", "1011", "1013", "1018", "1019"}
+    known_gaps = {"809", "1019"}
     covered = {row["evolved_species_id"] for row in evo_rows}
     missing = {
         sid

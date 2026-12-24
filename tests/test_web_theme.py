@@ -39,8 +39,8 @@ PIXEL_FILES = (
     "menu.",
     "wreck.",
 )
-# Fills behind white text, and the health bar, which is as bright in the reviewer.
-SAME_IN_BOTH_THEMES = ("--type-", "--hp-bar")
+# Fills behind their own text, and the health bar, which is as bright in the reviewer.
+SAME_IN_BOTH_THEMES = ("--type-", "--status-", "--hp-bar")
 
 COLOR = r"#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b|\bblack\b"
 

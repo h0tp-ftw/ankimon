@@ -1,5 +1,6 @@
 import requests
 import json
+import os
 import time
 import hashlib
 import sys
@@ -154,12 +155,10 @@ def test_zip_download_checks_the_sprites_again_and_keeps_the_rest(
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as bundle:
         bundle.writestr("new.png", b"new")
-    download = mock.Mock(
-        headers={}, iter_content=lambda chunk_size: [archive.getvalue()]
-    )
-    monkeypatch.setattr(downloader.requests, "get", lambda *_a, **_kw: download)
     monkeypatch.setattr(
-        downloader.DownloadThread, "_fetch_expected_hash", lambda _self: None
+        downloader,
+        "download_file",
+        lambda _url, target, *_a: target.write_bytes(archive.getvalue()) and None,
     )
     finished = []
     thread = downloader.DownloadThread(["https://example.org/sprites.zip"], root)
@@ -201,6 +200,114 @@ def test_zip_download_checks_the_sprites_again_and_keeps_the_rest(
         "updated_at": 5,
         "snooze_until": 7,
     }
+
+
+def test_zip_download_uses_the_next_mirror_and_keeps_existing_files(
+    monkeypatch, tmp_path, sprite_download_modules
+):
+    import io
+    import zipfile
+
+    _updater, downloader = sprite_download_modules
+    root = tmp_path / "sprites"
+    (root / "front").mkdir(parents=True)
+    (root / "front" / "1.png").write_bytes(b"my own")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for number in range(200):
+            bundle.writestr(f"front/{number}.png", b"%d" % number)
+            bundle.writestr(f"back/shiny/{number}.png", b"%d" % number)
+    right = hashlib.sha256(archive.getvalue()).hexdigest()
+
+    def download_file(url, target, progress, _is_cancelled):
+        if url == "offline":
+            raise downloader.DownloadError("offline")
+        target.write_bytes(b"damaged" if url == "damaged" else archive.getvalue())
+        progress(5_000_000, 10_000_000)
+        return right
+
+    def slow_makedirs(*args, _real=os.makedirs, **kwargs):
+        time.sleep(0.02)  # Time for another thread to create the same folder.
+        _real(*args, **kwargs)
+
+    monkeypatch.setattr(os, "makedirs", slow_makedirs)
+    monkeypatch.setattr(downloader, "download_file", download_file)
+    thread = downloader.DownloadThread(["offline", "damaged", "good"], root)
+    finished, messages, percents = [], [], []
+    thread.download_finished_signal.connect(lambda *result: finished.append(result))
+    thread.status_signal.connect(messages.append)
+    thread.progress_signal.connect(percents.append)
+    thread.run()
+
+    assert finished[-1][0] is True
+    assert "Downloading sprites: 5 of 10 MB" in messages
+    assert percents[-1] == 100
+    assert (root / "front" / "1.png").read_bytes() == b"my own"
+    assert (root / "front" / "199.png").read_bytes() == b"199"
+    assert len(list((root / "back" / "shiny").iterdir())) == 200
+    assert not list(root.glob("*.zip"))
+
+
+@pytest.mark.parametrize("stop", ["cancel", "disk"])
+def test_a_stopped_zip_download_tries_no_other_mirror(
+    monkeypatch, tmp_path, sprite_download_modules, stop
+):
+    _updater, downloader = sprite_download_modules
+    asked = []
+
+    def download_file(url, target, _progress, is_cancelled):
+        asked.append(url)
+        target.write_bytes(b"part")
+        if stop == "disk":
+            raise downloader.DiskError("No space left on device")
+        thread.cancel()
+        assert is_cancelled()
+        raise downloader.Cancelled
+
+    monkeypatch.setattr(downloader, "download_file", download_file)
+    thread = downloader.DownloadThread(["one", "two"], tmp_path / "sprites")
+    finished = []
+    thread.download_finished_signal.connect(lambda *result: finished.append(result))
+    thread.run()
+    message = {
+        "cancel": "Download cancelled.",
+        "disk": "Could not save the sprites: No space left on device",
+    }[stop]
+    assert finished == [(False, message)] and asked == ["one"]
+    assert not list((tmp_path / "sprites").iterdir())
+
+
+def test_the_download_count_only_includes_saved_files(monkeypatch, tmp_path):
+    """The Update Manager's animations show the pictures that "Downloading (3/7)"
+    says are there, so files that arrive early have to wait for their turn."""
+    root = tmp_path / "sprites"
+    paths = ["a.png", "b.png", "c.png"]
+
+    def download_files(files, saved, _is_cancelled):
+        assert [target.name for _url, target in files] == paths
+        files[1][1].write_bytes(b"early")
+        files[0][1].write_bytes(b"late")
+        saved(2)
+        files[2][1].write_bytes(b"last")
+        saved(3)
+
+    monkeypatch.setattr(su, "download_files", download_files)
+    messages, percents = [], []
+    result = su.apply_sprite_changes(
+        paths[:2], paths[2:], [], "sha", root, percents.append, messages.append
+    )
+    assert result == (True, "Successfully updated 3 sprites.")
+    assert messages[:2] == ["Downloading (1/3): a.png", "Downloading (3/3): c.png"]
+    assert percents == [0, 63, 95, 100]
+
+    def fail(files, *_a):
+        raise su.DownloadError(files[1][1])
+
+    monkeypatch.setattr(su, "download_files", fail)
+    result = su.apply_sprite_changes(["a.png", "x/b.png"], [], [], "sha", root)
+    assert result == (False, "Failed to download sprite: x/b.png")
+    result = su.apply_sprite_changes(["a.png", "../b.png"], [], [], "sha", root)
+    assert result == (False, "Unsafe sprite path rejected: ../b.png")
 
 
 def test_git_blob_sha1(tmp_path):

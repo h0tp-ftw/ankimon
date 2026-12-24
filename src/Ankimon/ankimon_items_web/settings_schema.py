@@ -179,15 +179,19 @@ GROUPS = [
                                 ("gui.hud_pokemon_gender", "Pokémon Gender"),
                                 ("gui.hud_pokemon_lvl", "Pokémon Lvl"),
                                 ("gui.hud_pokemon_name", "Pokémon Name"),
-                                ("gui.hud_status_badge", "Status"),
+                                ("gui.hud_player_status_badge", "Player Status"),
+                                ("gui.hud_enemy_status_badge", "Enemy Status"),
                                 ("gui.hud_owned_indicator", "Pokéball Icon"),
                                 ("gui.hud_enemy_shiny_indicator", "Enemy Shiny Star"),
                                 ("gui.hud_player_shiny_indicator", "Player Shiny Star"),
                                 ("gui.reviewer_text_message_box", "Battle Log"),
+                                ("gui.battle_log_moves", "Moves"),
+                                ("gui.battle_log_effects", "Effects"),
                                 ("gui.hud_styling", "Styling"),
                             ],
                         }
                     },
+                    "Status Style",
                 ],
             },
             {
@@ -297,7 +301,7 @@ GROUPS = [
                                 "value": "auto",
                                 "label": "Auto-resolve",
                                 "description": (
-                                    "Finish pending battles after sync.\n"
+                                    "Finish pending battles after sync, unless you paused a replay.\n"
                                     "With paired desktops, open Mobile & Web Reviews to finish battles."
                                 ),
                             },
@@ -464,6 +468,18 @@ SELECT_OPTIONS = {
             "label": "Over card (classic)",
             "menu_label": "Over card",
             "description": "Float messages above the HP bars without moving the card.",
+        },
+    ],
+    "gui.hud_status_style": [
+        {
+            "value": "box",
+            "label": "Box",
+            "description": "Show conditions such as Burned in a box of their own color.\nNeeds Styling.",
+        },
+        {
+            "value": "minimal",
+            "label": "Minimal",
+            "description": "Show conditions such as Burned as plain text.\nNeeds Styling.",
         },
     ],
     "gui.web_theme": [

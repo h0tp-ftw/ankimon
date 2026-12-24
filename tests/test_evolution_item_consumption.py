@@ -1258,3 +1258,114 @@ def test_display_evo_complete_layout_keeps_upscale_without_centering():
     (_lbl, _spr, x, y, w, h), kw = calls[0]
     assert (x, y, w, h) == (125, 10, 250, 250)
     assert kw == {"upscale": True}
+
+
+@pytest.mark.parametrize(
+    "team_size, released", [(0, 0), (1, 1), (5, 0), (6, 0), (6, 1)]
+)
+def test_evolving_nincada_leaves_a_shedinja_on_a_free_team_slot(team_size, released):
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    # The save keeps the place of a Pokémon that was released or traded away.
+    saved = [{"individual_id": str(slot)} for slot in range(team_size)]
+    team = saved[released:]
+    gone = {member["individual_id"] for member in saved[:released]}
+    mock_db.get_team.return_value = saved
+    mock_db.get_main_pokemon.return_value = {"individual_id": "active"}
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Bug", "Ghost"],
+            "baseStats": {"hp": 1},
+            "abilities": {"0": "Wonder Guard"},
+        }.get(key)
+        handles["moves"].return_value = ["screech"]
+        nincada = {
+            "individual_id": "nincada-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "nickname": "Buzz",
+            "level": 20,
+            "shiny": True,
+            "attacks": ["scratch"],
+            "iv": {"hp": 7},
+            "ev": {},
+            "friendship": 90,
+            "held_item": "leftovers",
+        }
+        mock_db.get_pokemon.side_effect = lambda key: None if key in gone else nincada
+
+        window = _make_evo_window(evo_mod)
+        with patch.object(evo_mod, "search_pokedex_by_id", return_value="shedinja"):
+            window.evolve_pokemon(
+                "nincada-uuid", 290, "nincada", 291, "ninjask", None
+            )
+
+        shown = [call.args[1] for call in window.logger.log_and_showinfo.call_args_list]
+        assert any("no free place" in text for text in shown) == (len(team) == 6)
+        if len(team) == 6:
+            mock_db.save_pokemon.assert_called_once()  # only the Ninjask
+            mock_db.save_team.assert_not_called()
+            return
+        ninjask, shedinja = (c.args[0] for c in mock_db.save_pokemon.call_args_list)
+        assert (ninjask["id"], ninjask["individual_id"]) == (291, "nincada-uuid")
+        assert ninjask["attacks"] == ["scratch", "screech"]
+        assert ninjask["held_item"] == "leftovers"
+        assert shedinja["id"] == 292
+        assert shedinja["individual_id"] not in ("", "nincada-uuid")
+        assert shedinja["attacks"] == ["scratch"]
+        assert (shedinja["shiny"], shedinja["iv"]) == (True, {"hp": 7})
+        assert (shedinja["ability"], shedinja["current_hp"]) == ("Wonder Guard", 1)
+        assert (shedinja["held_item"], shedinja["friendship"]) == (None, 0)
+        # Shedinja alone would fight every mobile battle in place of the active one.
+        mock_db.save_team.assert_called_once_with(
+            [
+                *(team or [{"individual_id": "active"}]),
+                {"individual_id": shedinja["individual_id"]},
+            ]
+        )
+    finally:
+        patch.stopall()
+
+
+@pytest.mark.parametrize(
+    "refused, message", [("team", "from your PC"), ("pokemon", "could not be saved")]
+)
+def test_the_player_is_told_when_shedinja_cannot_be_added(refused, message):
+    evo_mod, _ = _load_evo_window()
+    mock_db = MagicMock()
+    mock_db.get_team.return_value = []
+    busy = Exception("database is locked")
+    if refused == "team":
+        mock_db.save_team.side_effect = busy
+    else:
+        mock_db.save_pokemon.side_effect = [True, busy]  # Ninjask is saved
+    evo_mod.services.db = mock_db
+    handles = _apply_common_patches()
+    try:
+        handles["search"].side_effect = lambda name, key: {
+            "types": ["Bug", "Ghost"],
+            "baseStats": {"hp": 1},
+            "abilities": {"0": "Wonder Guard"},
+        }.get(key)
+        mock_db.get_pokemon.return_value = {
+            "individual_id": "nincada-uuid",
+            "id": 290,
+            "name": "Nincada",
+            "level": 20,
+            "attacks": ["scratch"],
+            "iv": {},
+            "ev": {},
+        }
+        window = _make_evo_window(evo_mod)
+        with patch.object(evo_mod, "search_pokedex_by_id", return_value="shedinja"):
+            window.evolve_pokemon(
+                "nincada-uuid", 290, "nincada", 291, "ninjask", None
+            )
+        shown = [call.args[1] for call in window.logger.log_and_showinfo.call_args_list]
+        assert any(message in text for text in shown), shown
+        assert not any("on your team too" in text for text in shown)
+        assert mock_db.save_pokemon.call_args_list[0].args[0]["id"] == 291
+    finally:
+        patch.stopall()

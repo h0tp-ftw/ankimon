@@ -291,7 +291,15 @@ const WreckTools = (() => {
                 continue;
             }
             const box = node.getBoundingClientRect();
-            if (node.tagName !== 'IMG') paintBox(context, style, box);
+            if (node.tagName !== 'IMG') {
+                paintBox(context, style, box);
+                // A button is its line, and the plate inside it is a pseudo-element.
+                const plate = node.matches('.px-button') && getComputedStyle(node, '::before');
+                if (plate && plate.content !== 'none') {
+                    const {left, top, right, bottom, width, height} = box;
+                    paintBox(context, plate, {left: left + 2, top: top + 2, right: right - 2, bottom: bottom - 2, width: width - 4, height: height - 4});
+                }
+            }
             else if (node.naturalWidth) {
                 const scale = Math.min(box.width / node.naturalWidth, box.height / node.naturalHeight);
                 const [w, h] = [node.naturalWidth * scale, node.naturalHeight * scale];

@@ -885,7 +885,7 @@ def test_loading_reports_what_waits(bridge, monkeypatch):
     monkeypatch.setattr(updater, "fetch_branch_sha", lambda _name: "a" * 40)
     monkeypatch.setattr(updater, "consume_api_error", lambda: None)
     monkeypatch.setattr(updater, "_api_get", lambda *_a, **_k: None)
-    monkeypatch.setattr(bridge, "_next_animations", dict)
+    monkeypatch.setattr(bridge, "_section_animations", dict)
     monkeypatch.setattr(
         web.update_notice, "set_waiting", lambda *mark: marks.append(mark)
     )
@@ -987,28 +987,32 @@ def test_the_page_knows_every_section_with_animations():
     assert set(re.findall(r": '([\w-]+)'", table)) == set(web._ANIMATION_SECTIONS)
 
 
-def test_a_turn_names_the_next_animation_of_every_section(bridge, monkeypatch):
-    played = []
-    upcoming = dict.fromkeys(web._ANIMATION_SECTIONS, "stable-tumbler")
+def test_every_section_keeps_its_animation_until_anki_restarts(bridge, monkeypatch):
+    played, asked = [], []
+
+    def next_animations(animations, openings):
+        assert (animations, openings) == (web._ANIMATIONS, web._OPENING_ANIMATIONS)
+        asked.append(len(asked))
+        return dict.fromkeys(web._ANIMATION_SECTIONS, f"turn {len(asked)}")
+
     database = types.SimpleNamespace(
-        next_update_animations=lambda animations, openings: (
-            upcoming
-            if (animations, openings) == (web._ANIMATIONS, web._OPENING_ANIMATIONS)
-            else None
-        ),
-        record_update_animation=played.append,
+        next_update_animations=next_animations, record_update_animation=played.append
     )
     monkeypatch.setattr(web.services, "db", database)
-    assert json.loads(bridge.animationPlayed("sprites-booth")) == upcoming
-    assert json.loads(bridge.animationPlayed("unknown")) == upcoming
-    assert played == ["sprites-booth"]
+    first = dict(bridge._section_animations())
+    bridge.animationPlayed("sprites-booth")
+    bridge.animationPlayed("unknown")
+    assert played == ["sprites-booth"], "the turn still counts for the next start"
+    assert bridge._section_animations() == first
+    assert asked == [0]
+    # After a restart it is the turn of others.
+    assert web.UpdateManagerBridge(window=None)._section_animations() != first
 
 
-def test_a_broken_save_still_gets_an_animation(bridge, monkeypatch):
+def test_a_broken_save_still_gets_animations_that_stay(bridge, monkeypatch):
     monkeypatch.setattr(web.services, "db", None)
-    for upcoming in (
-        bridge._next_animations(),
-        json.loads(bridge.animationPlayed("sprites-booth")),
-    ):
-        assert set(upcoming) == set(web._ANIMATION_SECTIONS)
-        assert all(name in _places(section) for section, name in upcoming.items())
+    chosen = dict(bridge._section_animations())
+    assert set(chosen) == set(web._ANIMATION_SECTIONS)
+    assert all(name in _places(section) for section, name in chosen.items())
+    bridge.animationPlayed("sprites-booth")
+    assert all(bridge._section_animations() == chosen for _ in range(9))

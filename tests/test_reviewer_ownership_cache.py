@@ -99,7 +99,8 @@ class FakeSettings:
             "gui.hud_pokemon_gen": True,
             "gui.hud_pokemon_lvl": True,
             "gui.hud_pokemon_name": True,
-            "gui.hud_status_badge": True,
+            "gui.hud_player_status_badge": True,
+            "gui.hud_enemy_status_badge": True,
             "gui.hud_owned_indicator": True,
             "gui.hud_enemy_shiny_indicator": True,
             "gui.hud_player_shiny_indicator": True,
@@ -330,6 +331,29 @@ def test_hidden_hud_refresh_persists_live_hp_without_rendering(live_hp):
     )
     assert mgr._last_state is None
     assert db.query_count == 0
+
+
+def test_battle_buttons_follow_the_battle_without_ankimons_hud(monkeypatch):
+    """Onigiri puts its own function in place of ``update_life_bar``. Flee and Items
+    stayed after the wild Pokémon fainted, because only that one updated the bar."""
+    fake_services = types.SimpleNamespace(db=FakeDB(), settings=None, reviewer=None)
+    mod, mgr = _new_manager(fake_services)
+    reviewer_ui = types.SimpleNamespace(refresh_battle_buttons=MagicMock())
+    monkeypatch.setitem(sys.modules, "Ankimon.reviewer_ui", reviewer_ui)
+    replacement = MagicMock(side_effect=[None, RuntimeError("its own problem")])
+    monkeypatch.setattr(mgr, "update_life_bar", replacement)
+    # refresh_hud imports it, and the module has it from when it was loaded.
+    assert sys.modules["aqt"].mw is mod.mw
+    mod.mw.state = "review"
+
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 1
+    mgr.refresh_hud()
+    assert replacement.call_count == reviewer_ui.refresh_battle_buttons.call_count == 2
+
+    mod.mw.state = "overview"
+    mgr.refresh_hud()
+    assert reviewer_ui.refresh_battle_buttons.call_count == 2
 
 
 def _hp_sync_manager(saved_hp, live_hp):

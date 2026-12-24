@@ -703,8 +703,8 @@ function syncControls() {
   document.body.classList.toggle("type-colors", ui.typeColors);
 
   mark(".dex-link", (el) => el.dataset.dex === dex);
-  mark("#status-tabs .px-button", (el) => el.dataset.filter === ui.activeFilter);
-  mark("#det-tabs .px-button", (el) => el.dataset.tab === getOpenTab());
+  mark("#status-tabs .px-tab", (el) => el.dataset.filter === ui.activeFilter);
+  mark("#det-tabs .px-tab", (el) => el.dataset.tab === getOpenTab());
   press(".view-button[data-view]", (el) => el.dataset.view === ui.viewMode);
   press(".type-choice", (el) => ui.selectedTypes.has(el.dataset.type));
 
@@ -1221,7 +1221,7 @@ function renderEvolution(p) {
             conds.push(node.evoItem || "Item");
             break;
           case "trade":
-            conds.push("Trade");
+            conds.push(node.evoItem || "Trade");
             break;
           case "levelMove":
             if (node.evoMove && node.evoMoveUses > 0) {
@@ -1238,7 +1238,11 @@ function renderEvolution(p) {
         }
       }
 
-      if (node.evoCondition) {
+      if (node.evoHpLost > 0) {
+        conds.push(`Lose ${node.evoHpLost} HP in one battle without fainting`);
+      } else if (node.evoDefeated > 0) {
+        conds.push(`Defeat ${node.evoDefeated} Pokémon`);
+      } else if (node.evoCondition) {
         conds.push(`(${node.evoCondition})`);
       }
 

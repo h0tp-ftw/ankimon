@@ -6,6 +6,7 @@ lives in a closed shadow root, so no selector can lean on Anki's page. Its theme
 is the ``night_mode`` class on ``#ankimon-hud`` itself.
 """
 
+from ..const import status_names
 from ..pixel_theme import FONT_STACK, NOTCH, colors, css_variables
 
 _COLORS = (
@@ -18,6 +19,9 @@ _COLORS = (
     "danger",
     "hp",
     "hp-half",
+    "type-ink",
+    "type-paper",
+    *(f"status-{status}" for status in status_names),
 )
 
 
@@ -115,6 +119,31 @@ _STYLED = f"""
 
 /* A condition and the boosts, as one line of text beside the sprite */
 #ankimon-hud .state {{ display: flex; flex: 1; flex-wrap: wrap-reverse; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }}
+/* The condition in a box of its own color, with a darker line around it. The line and
+   the color are two shapes, so that the line also goes around the stepped corners. */
+#ankimon-hud .status.box {{
+    --step: 2px;
+    position: relative;
+    z-index: 0;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-shadow: none;
+    color: var(--type-ink);
+}}
+#ankimon-hud .status.box.light {{ color: var(--type-paper); }}
+#ankimon-hud .status.box::before, #ankimon-hud .status.box::after {{
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    clip-path: {NOTCH};
+    background: linear-gradient(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)) var(--fill);
+}}
+#ankimon-hud .status.box::after {{ inset: 2px; background: var(--fill); }}
 #ankimon-hud .boost i {{
     display: inline-block;
     width: 10px;
@@ -173,6 +202,8 @@ _STYLED = f"""
     #ankimon-hud {{ font-size: 13px; line-height: 16px; }}
     #ankimon-hud .name-line b {{ font-size: 15px; }}
     #ankimon-hud .state {{ column-gap: 6px; }}
+    /* Leaves more room for the sprite beside it. */
+    #ankimon-hud .status.box {{ padding: 4px 6px; letter-spacing: 0; }}
 }}
 
 /* Battle view: the games' diagonal, with each bar beside its sprite. A window that

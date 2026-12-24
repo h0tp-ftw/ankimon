@@ -6,9 +6,9 @@
     <title>Ankidex</title>
     <style>html { background: var(--bg-dark, #0d1117); }</style>
     <link rel="stylesheet" href="../ankimon_items_web/theme.css?v=20261222">
-    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261223.13">
-    <link rel="stylesheet" href="ankidex.css?v=20261223.6">
-    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261223.9">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224">
+    <link rel="stylesheet" href="ankidex.css?v=20261224">
+    <link rel="stylesheet" href="../ankimon_items_web/nav-switcher.css?v=20261224">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
 <body class="pixel-ui">
@@ -88,11 +88,11 @@
                 <section class="browser">
                     <div class="status-bar collection-only" data-zone>
                         <nav id="status-tabs" class="choices" aria-label="Collection">
-                            <button class="px-button" data-filter="all" data-help="Every Pokémon, caught or not.">All</button>
-                            <button class="px-button" data-filter="caught" data-pokemon="25" data-help="Pokémon you have caught, even if you released them.">Caught</button>
-                            <button class="px-button" data-filter="seen" data-pokemon="25" data-status="seen" data-help="Pokémon you have met but not caught.">Seen</button>
-                            <button class="px-button" data-filter="uncaught" data-pokemon="25" data-status="unseen" data-help="Pokémon you haven't met yet.">Unseen</button>
-                            <button class="px-button" data-filter="shiny" data-help="Pokémon you own as a shiny.">Shiny</button>
+                            <button class="px-tab" data-filter="all" data-help="Every Pokémon, caught or not.">All</button>
+                            <button class="px-tab" data-filter="caught" data-pokemon="25" data-help="Pokémon you have caught, even if you released them.">Caught</button>
+                            <button class="px-tab" data-filter="seen" data-pokemon="25" data-status="seen" data-help="Pokémon you have met but not caught.">Seen</button>
+                            <button class="px-tab" data-filter="uncaught" data-pokemon="25" data-status="unseen" data-help="Pokémon you haven't met yet.">Unseen</button>
+                            <button class="px-tab" data-filter="shiny" data-help="Pokémon you own as a shiny.">Shiny</button>
                         </nav>
                         <button id="clear-filters" class="px-button" aria-label="Clear filters" data-help="Go back to all Pokémon.">Clear<span> filters</span></button>
                     </div>
@@ -120,10 +120,10 @@
                     </header>
                     <div id="det-picture" class="picture"><img id="det-sprite" src="data:," alt=""><canvas id="det-seal-art" class="seal" width="96" height="96" aria-hidden="true"></canvas></div>
                     <nav id="det-tabs" class="choices" aria-label="Details">
-                        <button class="px-button" data-tab="about">About</button>
-                        <button class="px-button" data-tab="stats">Stats</button>
-                        <button class="px-button" data-tab="evolution">Evolution</button>
-                        <button class="px-button" data-tab="catch">Catch</button>
+                        <button class="px-tab" data-tab="about">About</button>
+                        <button class="px-tab" data-tab="stats">Stats</button>
+                        <button class="px-tab" data-tab="evolution">Evolution</button>
+                        <button class="px-tab" data-tab="catch">Catch</button>
                     </nav>
                     <div class="detail-body">
                         <div data-panel="about">
@@ -171,7 +171,7 @@
         </main>
     </div>
 
-    <script src="ankidex.js?v=20261223.5"></script>
+    <script src="ankidex.js?v=20261224"></script>
     <script src="sightings.js?v=20261223.4"></script>
     <script src="seals.js?v=20261223.4"></script>
     <!-- The Ankidex needs little from its QWebChannel, so let the shared switcher build

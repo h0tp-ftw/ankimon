@@ -104,6 +104,8 @@
 			// Tape from an earlier test: what is installed now isn't a release either.
 			old: /^(PR|Branch|Pre-release|Git)/.test(document.getElementById('installed-version').textContent),
 		};
+		// The tape of a view that was just opened is new, even if it goes the same way round.
+		if (before.view !== next.view) route = {};
 		draw(before.view !== next.view);
 		resize.observe(pair);
 		// Another choice gets a tape of its own.

@@ -402,9 +402,29 @@ USELESS_ITEMS = {
 
 
 # Both review rewards and the daily shop can use bundled sprites. The scrolls
-# have a zero price in items.csv, so they only drop during reviews. The fossils
-# are the ones the downloaded sprite pack lacks: without a picture, they could be
-# neither found nor bought.
+# have a zero price in items.csv, so they only drop during reviews. The evolution
+# items and fossils are the ones the downloaded sprite pack lacks: without a
+# picture, they could be neither found nor bought.
+_BUNDLED_EVOLUTION_ITEMS = (
+    "linking-cord",
+    "sachet",
+    "whipped-dream",
+    "tart-apple",
+    "sweet-apple",
+    "syrupy-apple",
+    "cracked-pot",
+    "unremarkable-teacup",
+    "auspicious-armor",
+    "malicious-armor",
+    "metal-alloy",
+    "strawberry-sweet",
+    "love-sweet",
+    "berry-sweet",
+    "clover-sweet",
+    "flower-sweet",
+    "star-sweet",
+    "ribbon-sweet",
+)
 _BUNDLED_FOSSILS = (
     "jaw-fossil",
     "sail-fossil",
@@ -415,7 +435,12 @@ _BUNDLED_FOSSILS = (
 )
 _BUNDLED_ITEM_SPRITES = {
     name: addon_dir / "addon_sprites" / "items" / f"{name}.png"
-    for name in ("linking-cord", *_BUNDLED_FOSSILS, *ONE_TIME_ITEMS, *KUBFU_SCROLLS)
+    for name in (
+        *_BUNDLED_EVOLUTION_ITEMS,
+        *_BUNDLED_FOSSILS,
+        *ONE_TIME_ITEMS,
+        *KUBFU_SCROLLS,
+    )
 }
 for _prefix in (
     "health",

@@ -71,7 +71,6 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 .search-container input { flex: 1; color: var(--text-bright); outline: none; }
-.search-container input::placeholder { color: var(--text-hint, #94a1b3); }
 .search-container kbd {
     width: 18px;
     font: inherit;

@@ -1788,8 +1788,12 @@ class PokemonPC(QDialog):
                     and readiness["friendship_remaining"] == 0
                     and not readiness["time_ok"]
                     and readiness["required_time"]
+                    and readiness.get("level_ok", True)
                 ):
-                    wait_icon = "🌙" if readiness["required_time"] == "night" else "☀️"
+                    required_time = readiness["required_time"]
+                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(
+                        required_time, "☀️"
+                    )
                     wait_badge = QLabel(wait_icon, self.grid_container)
                     wait_badge.setAttribute(
                         Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -1810,11 +1814,10 @@ class PokemonPC(QDialog):
                         alignment=Qt.AlignmentFlag.AlignTop
                         | Qt.AlignmentFlag.AlignRight,
                     )
-                    key = (
-                        "badge_wait_night"
-                        if readiness["required_time"] == "night"
-                        else "badge_wait_day"
-                    )
+                    key = {
+                        "night": "badge_wait_night",
+                        "evening": "badge_wait_evening",
+                    }.get(required_time, "badge_wait_day")
                     badge_tooltips.append(self.translator.translate(key))
                 # In text mode the name may have been elided to fit the slot, so
                 # the tooltip leads with the full name before any badge text.
@@ -2058,6 +2061,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
             "json_extract(data, '$.evo_condition') as evo_condition, "
+            "json_extract(data, '$.ability') as ability, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2191,6 +2195,7 @@ class PokemonPC(QDialog):
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
                     "evo_condition": row["evo_condition"] or 0,
+                    "ability": row["ability"],
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
