@@ -12,7 +12,7 @@ never be imported headless. See :mod:`Ankimon.ui_port` for the contract.
 
 from __future__ import annotations
 
-from aqt import mw
+from aqt import gui_hooks, mw
 from aqt.qt import QDialog, QTimer
 from aqt.utils import showInfo, showWarning
 
@@ -27,6 +27,11 @@ class QtPresenter:
 
     def __init__(self):
         self._battle_items = None
+        gui_hooks.reviewer_will_end.append(self._close_battle_items)
+
+    def _close_battle_items(self) -> None:
+        if self._battle_items is not None:
+            self._battle_items.reject()
 
     def show_battle_items(self) -> None:
         """Open one picker without blocking the reviewer's WebEngine callback."""
@@ -38,7 +43,8 @@ class QtPresenter:
         dialog = BattleItemsDialog(get_item_window(), parent=mw)
         self._battle_items = dialog
         dialog.finished.connect(self._battle_items_closed)
-        dialog.open()
+        dialog.show()
+        dialog.activateWindow()
 
     def _battle_items_closed(self) -> None:
         self._battle_items.deleteLater()
@@ -198,7 +204,10 @@ class QtPresenter:
             QVBoxLayout,
         )
 
+        from .functions.gui_functions import set_window_icon
+
         dialog = QDialog(mw)
+        set_window_icon(dialog)
         dialog.setWindowTitle(title)
         dialog.setMinimumWidth(570)
         layout = QVBoxLayout(dialog)

@@ -4,175 +4,81 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ankimon Settings</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Inline dark bg + skeleton placeholders so the user sees structure
-         instead of empty space while the external CSS + initial settings
-         data load. Real renderContent() clears the placeholders. -->
+    <!-- renderAll replaces the placeholders once the settings arrive. -->
     <style>
-        html { background: #0d1117; }
-        .skeleton {
-            background: #161b22;
-            border: 1px solid #30363d;
-            border-radius: 12px;
-            animation: skeleton-pulse 1.5s ease-in-out infinite;
-        }
-        .skeleton-section {
-            background: transparent;
-            border: none;
-            margin-bottom: 36px;
-            animation: none;
-        }
-        .skeleton-heading { height: 32px; width: 180px; margin-bottom: 18px; }
-        .skeleton-row { height: 64px; margin-bottom: 12px; }
-        @keyframes skeleton-pulse {
-            0%, 100% { opacity: 0.35; }
-            50%      { opacity: 0.6; }
-        }
+        html { background: var(--bg-dark, #0d1117); }
+        .skeleton-row { height: 44px; margin-bottom: 8px; background: var(--bg-card, #161b22); opacity: 0.5; }
     </style>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="shop.css?v=20260634">
-    <link rel="stylesheet" href="settings.css?v=20261208">
-    <link rel="stylesheet" href="nav-switcher.css?v=20260634">
+    <link rel="stylesheet" href="shop.css?v=20261222">
+    <link rel="stylesheet" href="theme.css?v=20261222">
+    <link rel="stylesheet" href="../web/pixel-ui.css?v=20261224.1">
+    <link rel="stylesheet" href="pixel-shell.css?v=20261224.1">
+    <link rel="stylesheet" href="settings.css?v=20261224.2">
+    <link rel="stylesheet" href="nav-switcher.css?v=20261224">
     <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 </head>
-<body class="dark-mode">
+<body class="dark-mode pixel-ui">
     <div class="app-container">
 
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-header">
-                <div id="nav-switcher" class="nav-switcher">
-                    <button id="nav-trigger" class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+                <div id="nav-switcher" class="nav-switcher pixel-ui" data-screen="settings">
+                    <button id="nav-trigger" class="nav-trigger px-name" type="button" aria-haspopup="menu" aria-controls="nav-menu" aria-expanded="false">
                         <img src="../user_files/sprites/items/x-speed.png" class="app-logo icon-item-sprite" alt="">
-                        <h1>SETTINGS</h1>
-                        <span class="nav-chevron">▾</span>
+                        <h1>Settings</h1>
                     </button>
-                    <div id="nav-menu" class="nav-menu hidden" role="menu">
-                        <button class="nav-menu-item" role="menuitem" data-screen="items">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/max-potion.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Items</span>
-                                <span class="nav-menu-desc">Your inventory and today's Mart</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="ankidex">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/poke-ball.png" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Ankidex</span>
-                                <span class="nav-menu-desc">Browse caught Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="team">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/great-ball.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Team</span>
-                                <span class="nav-menu-desc">Your active 6 Pokémon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="profile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/water-gem.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Profile</span>
-                                <span class="nav-menu-desc">Card, badges &amp; avatar</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item active" role="menuitem" data-screen="settings">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/x-speed.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Settings</span>
-                                <span class="nav-menu-desc">Configure Ankimon</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="mobile">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/elixir.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text">
-                                <span class="nav-menu-title">Mobile & Web Reviews</span>
-                                <span class="nav-menu-desc">Pending mobile/web battles</span>
-                            </div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="update_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/up-grade.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Update Manager</span><span class="nav-menu-desc">Check and install Ankimon updates</span></div>
-                        </button>
-                        <button class="nav-menu-item" role="menuitem" data-screen="backup_manager">
-                            <span class="nav-menu-icon"><img src="../user_files/sprites/items/skull-fossil.png" class="icon-item-sprite" alt=""></span>
-                            <div class="nav-menu-text"><span class="nav-menu-title">Backup Manager</span><span class="nav-menu-desc">Create and restore backups</span></div>
-                        </button>
-                    </div>
                 </div>
             </div>
 
-            <nav id="settings-nav" class="sidebar-nav">
-                <div class="nav-group">
-                    <label>Sections</label>
-                    <div id="group-jumps"></div>
-                </div>
-
-                <div class="nav-group">
-                    <label>Actions</label>
-                    <button id="save-btn" class="nav-item nav-action" title="Save all settings" disabled>
-                        <svg class="icon-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-                            <polyline points="17 21 17 13 7 13 7 21"/>
-                            <polyline points="7 3 7 8 15 8"/>
-                        </svg>
-                        <span style="flex: 1">Save Changes</span>
-                        <span id="dirty-count" class="dirty-pill hidden">0</span>
-                    </button>
-                </div>
-            </nav>
-
-            <div class="sidebar-footer">
-                <div class="shop-currency-card">
-                    <div class="currency-label-row">
-                        <span class="shop-currency-label">Status</span>
-                        <span class="currency-icon">⚙</span>
-                    </div>
-                    <div id="save-status" class="shop-currency-value">All saved</div>
-                </div>
+            <nav id="group-jumps" class="sidebar-nav" aria-label="Settings sections"></nav>
+            <div class="sidebar-actions">
+                <button id="discard-btn" class="px-button hidden">Discard</button>
+                <button id="save-btn" class="px-button primary" disabled>Save changes</button>
+                <span id="save-status" class="sr-only" role="status">All saved</span>
             </div>
         </aside>
 
-        <!-- Main Content -->
         <main class="main-content">
             <header class="top-bar">
-                <div class="search-container">
-                    <div class="search-input-wrapper">
-                        <input type="text" id="settings-search" placeholder="Search settings... (Press /)">
-                        <button id="clear-search" class="clear-btn hidden" title="Clear search">×</button>
-                    </div>
-                </div>
-
-                <div class="top-actions">
-                    <button id="discard-btn" class="settings-discard-btn hidden" title="Discard unsaved changes">Discard</button>
+                <h2 id="section-title" class="page-title"></h2>
+                <select id="section-select" class="page-select" aria-label="Settings section"></select>
+                <div class="search-container px-field">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/>
+                    </svg>
+                    <input id="settings-search" type="text" placeholder="Search settings" aria-label="Search settings" aria-keyshortcuts="/" autocomplete="off">
+                    <kbd class="px-field" aria-hidden="true">/</kbd>
+                    <button id="clear-search" class="hidden" aria-label="Clear search">×</button>
                 </div>
             </header>
+            <nav id="section-tabs" class="page-tabs" aria-label="Subsections"></nav>
 
-            <div class="content-scroll" style="padding: 20px 24px 64px;">
-                <div id="settings-content">
-                    <!-- Skeleton placeholders — cleared by renderContent()
-                         when initializeSettings() fires. -->
-                    <section class="skeleton-section">
-                        <div class="skeleton skeleton-heading"></div>
-                        <div class="skeleton skeleton-row"></div>
-                        <div class="skeleton skeleton-row"></div>
-                        <div class="skeleton skeleton-row"></div>
-                    </section>
-                    <section class="skeleton-section">
-                        <div class="skeleton skeleton-heading"></div>
-                        <div class="skeleton skeleton-row"></div>
-                        <div class="skeleton skeleton-row"></div>
-                    </section>
+            <div class="content-scroll">
+                <div id="settings-content" class="page-content">
+                    <div aria-label="Loading settings">
+                        <div class="skeleton-row"></div>
+                        <div class="skeleton-row"></div>
+                        <div class="skeleton-row"></div>
+                    </div>
                 </div>
-                <div id="settings-empty" class="shop-empty hidden">No settings match your search.</div>
+                <div id="settings-empty" class="page-content hidden" role="status">No settings match your search.</div>
+            </div>
+
+            <div id="setting-help" class="page-help px-box px-dialogue hidden" role="status" aria-atomic="true">
+                <img class="icon-item-sprite" alt="">
+                <div>
+                    <p id="help-text"></p>
+                    <p id="help-detail"></p>
+                </div>
             </div>
         </main>
     </div>
 
-    <div id="toast" class="shop-toast"></div>
+    <div id="toast" class="shop-toast px-notch" role="status"></div>
 
-    <script src="nav-switcher.js?v=20260634"></script>
-    <script src="settings.js?v=20261220"></script>
+    <script src="../web/pixel-menu.js?v=20261223"></script>
+    <script src="nav-switcher.js?v=20261223.9"></script>
+    <script src="settings.js?v=20261224.2"></script>
 </body>
 </html>

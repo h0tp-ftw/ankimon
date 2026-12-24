@@ -1,0 +1,14 @@
+/* Developer: the bump under the panels. Its picture lies over the page and the letters that ride on it over that. */
+.bump, .bump-bug { position: absolute; inset: 0; pointer-events: none; }
+.bump canvas { position: absolute; top: -12px; left: -12px; image-rendering: pixelated; }
+/* A copy of each letter, exactly over the real one, which stays there for a screen reader. */
+.bump b { position: absolute; line-height: normal; white-space: pre; }
+[data-bump], .bump .px-link { -webkit-text-fill-color: transparent; }
+[data-bump].px-link.out::after { visibility: hidden; }
+.pair:has(> .bump[data-phase="installing"]) > .pair-arrow { background: var(--value); animation: none; }
+/* Blipbug at twice its size, once without its feet and once only them. */
+.bump-bug { visibility: hidden; }
+.bump-bug i { position: absolute; }
+.bump-bug img { position: absolute; top: -140px; left: -96px; width: 192px; max-width: none; image-rendering: pixelated; clip-path: inset(0 0 60px); }
+.bump-bug img + img { clip-path: inset(132px 0 0); }
+.ankimon-sprites-hidden .bump-bug { display: none; }

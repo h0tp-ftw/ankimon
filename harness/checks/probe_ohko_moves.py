@@ -42,7 +42,7 @@ class FixedDamageMoves(unittest.TestCase):
         self.main.hp = self.main.current_hp = self.main.max_hp
 
     def simulate(self, player_move="fissure", enemy_move="splash", grade="good"):
-        from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        from Ankimon.poke_engine_hooks import (
             simulate_battle_with_poke_engine,
         )
 
@@ -57,7 +57,7 @@ class FixedDamageMoves(unittest.TestCase):
         )
 
     def simulate_outcome(self, index, *args, **kwargs):
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
 
         chances = []
 
@@ -267,7 +267,7 @@ class FixedDamageMoves(unittest.TestCase):
                 self.assertEqual(self.simulate(move)[3], 0)
 
     def test_endure_stops_the_strike_for_one_turn(self):
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
 
         for hp in (300, 1):
             with self.subTest(hp=hp):
@@ -314,7 +314,7 @@ class FixedDamageMoves(unittest.TestCase):
         )
 
     def test_fissure_observes_grounding_from_previous_turn(self):
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
         from Ankimon.functions.smart_move_selection import score_moves
 
         for setup, species, ability, expected_hit in (
@@ -353,7 +353,7 @@ class FixedDamageMoves(unittest.TestCase):
                 )
 
     def test_identified_ghosts_and_other_ohko_immunities(self):
-        from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        from Ankimon.poke_engine_hooks import (
             simulate_battle_with_poke_engine,
         )
         from Ankimon.poke_engine import constants, damage_calculator
@@ -464,8 +464,10 @@ class FixedDamageMoves(unittest.TestCase):
                 trainer_card=services.trainer_card,
                 main_pokemon=self.main,
             )
-        turns = result["result"]["turns"]
-        self.assertEqual([turn["enemy_hp_pct"] for turn in turns], [100, 0])
+        battle = result["result"]
+        self.assertEqual(
+            [turn["enemy_hp"] for turn in battle["turns"]], [battle["enemy_max_hp"], 0]
+        )
 
     def test_unrelated_damage_in_the_same_turn(self):
         self.driver.services.settings.set("battle.review_based_damage", True)

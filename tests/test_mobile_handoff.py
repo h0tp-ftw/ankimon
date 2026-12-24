@@ -86,10 +86,103 @@ def test_preview_and_estimate_never_change_the_game(mobile):
     assert random.getstate() == state
 
 
+@pytest.mark.parametrize("choice", ["catch", "defeat"])
+def test_a_battle_without_enough_reviews_waits_for_more(mobile, monkeypatch, choice):
+    """#1306: it used every waiting review, although nobody had fainted."""
+    s = mobile
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=5)
+    before = s.rows()
+    shown = s.sync.resolve_next(
+        "", s.db, s.settings, None, s.card, s.main, day_cutoff=1
+    )
+    assert shown["result"]["unfinished"] is True
+    assert shown["result"]["remaining"] == 3
+    refused = s.commit(choice, shown["current_pending_outcome"])
+    assert refused["success"] is False and "still waiting" in refused["error"]
+    assert s.rows() == before
+    assert s.undo.latest(s.db) is None
+
+    _queue(s.db, 3, first=503)
+    battle = s.preview()
+    assert battle["unfinished"] is False and len(battle["review_ids"]) == 5
+    result = s.commit(choice, battle)
+    assert result["success"], result
+    assert result["remaining"] == s.db.get_pending_mobile_count() == 1
+
+
+@pytest.mark.parametrize("cards_per_round", [2, 5])
+def test_more_reviews_do_not_change_the_wild_pokemon(
+    mobile, monkeypatch, cards_per_round
+):
+    """The page promises the same battle, even with less than a round waiting."""
+    s = mobile
+    s.settings.set("battle.cards_per_round", cards_per_round)
+    s.sync.dismiss_mobile_reviews(s.db)
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=3)
+    wild = s.sync._generate_encounter()
+    met = []
+
+    def generate(level, tracker, *_):
+        # The day's reviews decide the odds of each tier.
+        met.append((random.random(), tracker.get_total_reviews()))
+        return {**wild, "level": random.randint(1, 60)}
+
+    monkeypatch.setattr(s.sync, "_generate_encounter", generate)
+    _queue(s.db, 1, first=600)
+    assert s.preview()["unfinished"]
+    _queue(s.db, 30, first=601)
+    battle = s.preview()
+    assert not battle["unfinished"]
+    assert met[0] == met[1]
+    # Auto-Resolve All meets the one that the replay showed.
+    assert s.bulk()["success"]
+    assert met[2][0] == met[0][0]
+    first = s.db.get_mobile_history()[-1]
+    assert first["enemy_level"] == battle["enemy_pokemon"].level
+
+
+def test_only_a_paused_replay_holds_back_auto_resolve(mobile, monkeypatch):
+    """After a sync, Auto-resolve asks this before it takes the queue (#1306)."""
+    s = mobile
+    s.settings.set("mobile.resolution_mode", "auto")
+    in_progress = lambda: s.sync.replay_in_progress(s.db)  # noqa: E731
+    assert not in_progress()
+    battle = s.preview()
+    assert in_progress()  # paused before the first choice
+    assert s.commit("defeat", battle)["success"]
+    assert in_progress()  # two reviews are left
+
+    # Undo brings the reviews back, and with them the replay they belong to.
+    s.sync.dismiss_mobile_reviews(s.db)
+    assert not in_progress()
+    s.undo.undo(s.db, s.undo.latest(s.db)["id"])
+    assert in_progress()
+
+    # A finished replay does not hold back the reviews of a later sync.
+    while s.db.get_pending_mobile_count():
+        assert s.commit("catch", s.preview())["success"]
+    _queue(s.db, 1, first=600)
+    assert not in_progress()
+
+    # Nor does one that used every review without finishing its last battle.
+    s.preview()
+    assert in_progress()
+    _bash_turns(monkeypatch, s, lambda turn: True, win_on=5)
+    assert s.preview()["unfinished"]
+    assert not in_progress()
+
+
+def test_a_replay_is_remembered_only_where_a_sync_could_resolve_it(mobile):
+    s = mobile
+    s.settings.set("mobile.resolution_mode", "manual")
+    s.preview()
+    assert not s.sync.replay_in_progress(s.db)
+
+
 @pytest.mark.parametrize("mode", ["replay", "bulk"])
 def test_failed_turn_leaves_the_whole_batch_pending(mobile, monkeypatch, mode):
     s = mobile
-    bridge = importlib.import_module("Ankimon.functions.ankimon_hooks_to_poke_engine")
+    bridge = importlib.import_module("Ankimon.poke_engine_hooks")
     simulate = bridge.simulate_battle_with_poke_engine
     calls = 0
 

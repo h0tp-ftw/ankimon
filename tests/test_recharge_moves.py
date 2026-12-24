@@ -69,7 +69,7 @@ for _name, _stub in _TEMP_STUBS.items():
         sys.modules[_name] = _stub
 
 try:
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as hook
+    from Ankimon import poke_engine_hooks as hook
     from Ankimon.functions import battle_functions
     from Ankimon.poke_engine import constants, find_state_instructions
     from Ankimon.poke_engine.data import all_move_json
@@ -1096,6 +1096,7 @@ class TestRechargeMoves(unittest.TestCase):
         fake_pokemon_obj_mod.PokemonObject = lambda **_kw: fake_enemy
         fake_utils_mod = types.ModuleType("Ankimon.utils")
         fake_utils_mod.load_collected_pokemon_ids = lambda: set()
+        fake_utils_mod.has_tier = lambda *_a, **_kw: False
         fake_business_mod = types.ModuleType("Ankimon.business")
         fake_business_mod.calc_experience = lambda *_a, **_kw: 50
         fake_sprite_mod = types.ModuleType("Ankimon.functions.sprite_functions")
@@ -1107,6 +1108,8 @@ class TestRechargeMoves(unittest.TestCase):
         fake_cond_evo_mod = types.ModuleType("Ankimon.functions.condition_evolutions")
         fake_cond_evo_mod.tracked_move = lambda *_a, **_kw: None
         fake_cond_evo_mod.counts_as_use = lambda *_a, **_kw: None
+        fake_cond_evo_mod.add_hp_lost = lambda *_a, **_kw: 0
+        fake_cond_evo_mod.hp_loss_needed = lambda *_a, **_kw: 0
         fake_dex_mod = types.ModuleType("Ankimon.functions.pokedex_functions")
         fake_dex_mod._load_moves_cache = lambda: {}
 
@@ -1651,6 +1654,13 @@ console.log('OK');
             for i in o.instructions
         )
         self.assertTrue(switched, f"Expected switch instruction, got: {outcomes}")
+
+    def test_build_recharge_move_ids_tolerates_stub_data_without_all_move_json(self):
+        from Ankimon.poke_engine_hooks.patches import moves as move_patches
+
+        stub_data = types.ModuleType("Ankimon.poke_engine.data")
+        with patch.dict(sys.modules, {"Ankimon.poke_engine.data": stub_data}):
+            self.assertEqual(move_patches._build_recharge_move_ids(), frozenset())
 
 
 if __name__ == "__main__":

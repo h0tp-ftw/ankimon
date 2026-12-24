@@ -78,7 +78,7 @@ def test_choose_best_move_returns_fallback_on_error(monkeypatch):
 
 
 def test_preview_uses_a_copy_of_the_bound_battle(monkeypatch):
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+    from Ankimon import poke_engine_hooks as bridge
 
     monkeypatch.setattr(bridge, "prepare_battle_state", lambda main, enemy, state, reset: state)
     live = SimpleNamespace(_ankimon_main_individual_id="lead", field="electricterrain")
@@ -215,7 +215,7 @@ class _SwitchDB:
 
 
 def _run_switch(monkeypatch, db, settings_extra=None):
-    """Force a switch from "a" to "b" (Lv. 48, 30 HP, no held item)."""
+    """Force a switch from "a" to "b" (Lv 48, 30 HP, no held item)."""
     record = {"individual_id": "b", "name": "eevee", "level": 48, "hp": 30,
               "base_stats": {"hp": 55}}
     monkeypatch.setattr(sts.services, "db", db, raising=False)
@@ -253,7 +253,7 @@ def test_switch_applies_the_new_members_held_item(monkeypatch):
     db = _SwitchDB()
     main, msg, _ = _run_switch(monkeypatch, db)
 
-    assert msg and "Lv. 48" in msg
+    assert msg and "Lv 48" in msg
     # The team record had no held item, so the old Leftovers must not carry over.
     assert main.held_item is None
     assert db.calls[-1][0] == "incoming" and db.calls[-1][1]["held_item"] is None

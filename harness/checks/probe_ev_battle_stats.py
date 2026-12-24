@@ -33,7 +33,7 @@ class EVBattleStatsTests(unittest.TestCase):
         self.driver.set_enemy(species="Blissey", level=100, moves=["Splash"])
         self.driver.answer("good")
         from Ankimon import battle_loop
-        from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+        from Ankimon import poke_engine_hooks as bridge
 
         self.loop = battle_loop
         self.bridge = bridge

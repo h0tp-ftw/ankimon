@@ -22,6 +22,7 @@ has mocked PyQt6. Run standalone with::
 
 import importlib.util
 import json
+import sqlite3
 import sys
 import types
 from pathlib import Path
@@ -156,8 +157,10 @@ def pc_box(qapp):
         "Ankimon.functions.tm_learnset": {"get_tm_learnset": lambda *a, **k: []},
         "Ankimon.localized_text": {"type_name": lambda name, fallback: fallback},
         "Ankimon.functions.pokedex_functions": {
+            "add_form_to_name": lambda name, pokemon_id: name,
             "find_details_move": lambda m: {"type": "Normal"},
             "get_all_pokemon_moves": lambda *a, **k: [],
+            "get_form_ids": lambda *a, **k: [],
             "format_lore_name": lambda s: s,
             "get_pretty_name_for_name": lambda s: str(s).title(),
             "search_pokedex_by_id": lambda i: "pikachu",
@@ -170,6 +173,7 @@ def pc_box(qapp):
         "Ankimon.functions.gui_functions": {
             "type_icon_path": lambda *a, **k: Path("/nonexistent"),
             "move_category_path": lambda *a, **k: Path("/nonexistent"),
+            "set_window_icon": lambda *a, **k: None,
         },
     }
 
@@ -250,6 +254,30 @@ def test_toxel_preview_and_evolve_use_same_nature(pc_box, monkeypatch, saved):
     preview["trigger_evo_callback"]("level")
     assert preview["nature"] == saved.get("nature")
     assert readiness.call_args.args[0].get("nature") == preview["nature"]
+
+
+def test_grid_knows_the_ability(pc_box):
+    """Only a Rockruff with Own Tempo waits for the evening, so its badge needs it."""
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "CREATE TABLE captured_pokemon"
+        " (individual_id, name, level, pokedex_id, shiny, captured_date, data)"
+    )
+    conn.execute(
+        "INSERT INTO captured_pokemon VALUES ('r', 'rockruff', 25, 744, 0, '', ?)",
+        (json.dumps({"ability": "Own Tempo"}),),
+    )
+    pc_box._services_obj.db = types.SimpleNamespace(execute=conn.execute)
+    pc = types.SimpleNamespace(logger=None, _pokemon_cache=None)
+    for widget in (
+        "search_edit type_combo generation_combo tier_combo filter_shiny"
+        " filter_favorites filter_is_holding_item sort_combo desc_sort"
+    ).split():
+        setattr(pc, widget, None)
+
+    (rockruff,) = pc_box.PokemonPC.fetch_filtered_pokemon(pc)
+    assert rockruff["ability"] == "Own Tempo"
 
 
 def test_integrate_move_manager_replaces_evolution_button(pc_box, monkeypatch):
@@ -395,3 +423,30 @@ def test_move_manager_reads_moves_via_services_db(pc_box):
     assert widget.slots[2]["move"] is None
     # When the resolver has no learnset, the legacy saved list stays usable.
     assert widget.full_data["all_attacks"] == stored["all_attacks"]
+
+
+def test_tms_are_not_offered_as_held_items(pc_box, monkeypatch):
+    """A TM did nothing in battle, and could not be taught while it was held (#1338)."""
+    offered = []
+
+    class _Window:
+        def __init__(self, item_list, give_item_func, logger):
+            offered.extend(item_list)
+
+        def exec(self):
+            pass
+
+    monkeypatch.setattr(pc_box, "GiveItemWindow", _Window)
+    pc_box._services_obj.db = mock.Mock()
+    pc_box._services_obj.db.get_pokemon.return_value = {"individual_id": "ind-1"}
+    # The rows as AnkimonDB.get_all_items returns them.
+    pc_box._services_obj.db.get_all_items.return_value = [
+        {"item_name": "leftovers", "extra_data": {}, "category_id": 12},
+        {"item_name": "thunderbolt", "extra_data": {"type": "TM"}, "category_id": 37},
+        {"item_name": "oran-berry", "extra_data": None, "category_id": 3},
+    ]
+
+    pc_box.PokemonPC.give_held_item(
+        types.SimpleNamespace(logger=mock.Mock()), {"individual_id": "ind-1"}
+    )
+    assert offered == ["leftovers", "oran-berry"]

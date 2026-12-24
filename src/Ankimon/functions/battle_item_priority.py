@@ -3,8 +3,8 @@
 from typing import NamedTuple, Optional
 
 from ..services import services
-from .ankimon_hooks_to_poke_engine import BattleItemMatch, battle_item_matchups
-from .battle_abilities import traps_player
+from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
+from ..poke_engine_hooks.patches.abilities import held_item_works, traps_player
 
 
 class BattleItemChoice(NamedTuple):
@@ -18,7 +18,8 @@ class BattleItemChoice(NamedTuple):
 
     @property
     def usable(self):
-        return self.action in ("escape", "equip") or self.heal > 0
+        # An equipped item can be taken off.
+        return self.action in ("escape", "equip", "equipped") or self.heal > 0
 
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break
@@ -33,6 +34,7 @@ def _xp_opportunity(main, enemy, battle):
         auto_catch_uses_collection,
         get_auto_battle_override,
         get_auto_battle_setting,
+        is_on_catch_wishlist,
     )
 
     if enemy.hp * 4 > enemy.max_hp:
@@ -45,7 +47,7 @@ def _xp_opportunity(main, enemy, battle):
     if override:
         return override == "defeat" and not _enemy_protected_by_auto_catch(enemy)
     wishlist = settings.get("battle.auto_catch_wishlist", [])
-    if isinstance(wishlist, list) and enemy.id in wishlist:
+    if is_on_catch_wishlist(enemy.id, wishlist):
         return False
     if not auto:
         return True
@@ -105,8 +107,8 @@ def _equipment(choices, main, enemy, battle, poison_type):
         # be able to heal, escape, equip and search the full bag.
         matches = {}
     held = (main.held_item or "").lower()
-    recovery = {"leftovers"}
-    if poison_type:
+    recovery = {"leftovers"} if held_item_works(main, enemy) else set()
+    if recovery and poison_type:
         recovery.add("black-sludge")
     money = {"amulet-coin", "luck-incense"}
     for key in keys:

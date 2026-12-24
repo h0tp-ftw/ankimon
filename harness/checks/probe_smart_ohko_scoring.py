@@ -84,7 +84,7 @@ class SmartDamageScoring(unittest.TestCase):
         self.assertEqual(score_moves(self.main, self.enemy)[1][1], 17)
 
     def test_sturdy_and_endure_match_the_direct_hit(self):
-        from Ankimon.functions.ankimon_hooks_to_poke_engine import (
+        from Ankimon.poke_engine_hooks import (
             simulate_battle_with_poke_engine,
         )
         from Ankimon.functions.smart_move_selection import choose_best_move, score_moves
@@ -94,7 +94,7 @@ class SmartDamageScoring(unittest.TestCase):
         self.enemy.level = 20
         self.enemy.max_hp = 50
         self.enemy.ability = "Sturdy"
-        for endure, expected in [(False, [49, 50]), (True, [49, 49])]:
+        for endure, expected in [(False, [50, 50]), (True, [49, 49])]:
             with self.subTest(endure=endure):
                 self.enemy.hp = self.enemy.current_hp = 50
                 self.enemy.volatile_status = {"endure"} if endure else set()
@@ -103,7 +103,8 @@ class SmartDamageScoring(unittest.TestCase):
                     expected,
                 )
                 if not endure:
-                    self.assertEqual(choose_best_move(self.main, self.enemy), "fissure")
+                    # Both knock the holder out: the stronger strike is chosen.
+                    self.assertEqual(choose_best_move(self.main, self.enemy), "closecombat")
                 for move, damage in zip(self.main.attacks, expected):
                     self.enemy.hp = self.enemy.current_hp = 50
                     self.enemy.volatile_status = {"endure"} if endure else set()

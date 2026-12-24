@@ -1,0 +1,81 @@
+/* The boulder with the gem, in the arrow's place while Experimental installs. One square of the
+   picture is as large as one of the arrow, and everything moves by whole squares. */
+.dig {
+	--ink: var(--bg-darker);
+	--shine: var(--text-bright);
+	--gem: var(--type-electric);
+	--rock-lit: var(--line-hover);
+	--rock-dark: var(--bg-card);
+	position: absolute;
+	grid-area: 1 / 2 / 2 / 3;
+	place-self: center;
+	width: var(--width, 72px);
+	overflow: visible;
+	pointer-events: none;
+}
+:root[data-theme="light"] .dig { --ink: var(--text-bright); --shine: var(--bg-card); --rock-lit: var(--line-soft); --rock-dark: var(--line-hover); }
+.pair:has(.dig) .pair-arrow { visibility: hidden; animation: none; }
+
+.dig .ink { fill: var(--ink); }
+.dig .rock { fill: var(--line); }
+.dig :is(.lit, .c) { fill: var(--rock-lit); }
+.dig .dark { fill: var(--rock-dark); }
+.dig .h { fill: var(--type-steel); }
+.dig .pick :is(.base, .w) { fill: var(--type-dark); }
+/* The gem's facets lie over its own yellow. */
+.dig .gem :is(.base, .y) { fill: var(--gem); }
+.dig .gem :is(.p, .w, .glint) { fill: var(--shine); }
+.dig .gem .p { opacity: 0.5; }
+.dig .gem :is(.m, .d, .o) { fill: var(--ink); opacity: 0.12; }
+.dig .gem .d { opacity: 0.26; }
+/* The same find in the other sections' colors */
+.dig[data-section="developer"] { --gem: color-mix(in srgb, var(--type-poison) 60%, var(--type-steel)); }
+.dig .gem .o { opacity: 0.42; }
+.dig[data-section="pre-release"] { --gem: var(--type-fire); }
+.dig[data-section="pre-release"] .gem :is(.m, .d) { fill: var(--type-fighting); opacity: 0.6; }
+.dig[data-section="pre-release"] .gem .d { opacity: 0.9; }
+
+.dig.landing { animation: dig-land 0.24s steps(1); }
+@keyframes dig-land { 0% { translate: 0 -24px; } 33% { translate: 0 -12px; } 66% { translate: 0 4px; } }
+
+/* Up for 0.36 seconds, down for 0.24. The pick finds its next place while it is up. */
+.dig .pick { transition: translate 0s 0.24s, scale 0s 0.24s; }
+.dig :is(.raised, .struck) { visibility: hidden; animation: dig-raised 0.6s steps(1) 0.3s infinite; }
+.dig .struck { animation-name: dig-struck; animation-delay: 0.66s; }
+@keyframes dig-raised { 0% { visibility: visible; } 60% { visibility: hidden; } }
+@keyframes dig-struck { 0% { visibility: visible; } 40% { visibility: hidden; } }
+
+.dig .gone { visibility: hidden; }
+.dig .falling { animation: dig-fall 0.42s steps(1); }
+@keyframes dig-fall {
+	0%, 80% { visibility: visible; }
+	0% { translate: var(--out) -1px; }
+	30% { translate: calc(var(--out) * 2) 0; }
+	60% { translate: calc(var(--out) * 3) 4px; }
+	80% { translate: calc(var(--out) * 3) 8px; }
+}
+
+/* It worked: the gem is free, hops once and catches the light. */
+.dig .glint { visibility: hidden; }
+.dig[data-phase="done"] .gem { animation: dig-hop 0.4s steps(1) 0.3s; }
+.dig[data-phase="done"] .glint { animation: dig-glint 0.4s steps(1) 0.9s; }
+@keyframes dig-hop { 0%, 75% { translate: 0 -1px; } 25%, 50% { translate: 0 -3px; } }
+@keyframes dig-glint { 0% { visibility: visible; } }
+
+/* It didn't: what is left shakes and slumps, and the chunks from above bury the gem again. */
+.dig[data-phase="failed"] .gem { translate: 0 2px; }
+.dig[data-phase="failed"] .chunk { visibility: visible; translate: 0 var(--slump); animation: dig-slump 0.4s steps(1) both; }
+.dig[data-phase="failed"] .gone { animation-name: dig-cave-in; }
+@keyframes dig-slump { 0%, 50% { translate: 1px 0; } 25%, 75% { translate: -1px 0; } }
+@keyframes dig-cave-in {
+	0% { visibility: hidden; }
+	50% { visibility: visible; translate: 0 calc(var(--slump) - 12px); }
+	75% { visibility: visible; translate: 0 calc(var(--slump) - 6px); }
+}
+
+/* The pop-up with the result covers all this, so the end waits until it closes. */
+body:has(#update-modal:not(.hidden)) .dig * { animation-play-state: paused; }
+
+@media (max-width: 950px) { .dig { --width: 48px; } }
+@media (max-width: 535px) { .dig { grid-area: 2 / 1 / 3 / 2; } }
+@media (prefers-reduced-motion: reduce) { .dig, .dig * { animation: none !important; } }

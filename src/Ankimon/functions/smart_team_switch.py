@@ -364,8 +364,8 @@ def smart_switch_for_new_enemy(main_pokemon, enemy_pokemon, settings):
         name = getattr(main_pokemon, "display_name", None) or data.get("name", "?")
         level = data.get("level", "?")
         if benched:
-            return f"Smart Battle: Go, {name}! (Lv. {level}, levelling up the team)"
-        return f"Smart Battle: Go, {name}! (Lv. {level})"
+            return f"Smart Battle: Go, {name}! (Lv {level}, levelling up the team)"
+        return f"Smart Battle: Go, {name}! (Lv {level})"
     except Exception as e:
         print(f"[Ankimon] Smart team switch skipped: {e}")
         return None

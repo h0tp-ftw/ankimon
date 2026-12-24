@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .live_update import LiveUpdateBridge
+from ..functions.gui_functions import set_window_icon
 
 
 class WebShellHost(QDialog):
@@ -61,6 +62,7 @@ class WebShellHost(QDialog):
         title: str = "Ankimon",
     ):
         super().__init__(parent)
+        set_window_icon(self)
         self.setWindowTitle(title)
 
         self._live_bridge = (

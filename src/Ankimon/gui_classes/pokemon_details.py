@@ -46,6 +46,7 @@ from ..functions.pokedex_functions import (
     get_pokemon_descriptions,
     get_all_pokemon_moves,
     get_pretty_name_for_name,
+    get_unnamed_form,
     find_details_move,
     search_pokedex,
     search_pokedex_by_id,
@@ -56,6 +57,7 @@ from ..functions.friendship_evolution import evolution_readiness
 from ..functions.gui_functions import type_icon_path, move_category_path
 from ..functions.sprite_functions import get_sprite_path
 from ..gui_entities import MovieSplashLabel
+from .pixel_font_label import PixelFontLabel
 from ..utils import format_move_name, load_custom_font
 from ..resources import (
     icon_path,
@@ -151,6 +153,13 @@ def PokemonCollectionDetailsSplit(
             # that the PC grid and the automatic level-up path both enforce.
             "gender": gender,
             "nature": nature,
+            # With the two above, decides what a Wurmple, Dunsparce or Tandemaus
+            # evolves into.
+            "iv": iv,
+            # Tyrogue compares its Attack and Defense, which EVs raise.
+            "ev": ev,
+            # Rockruff with Own Tempo.
+            "ability": ability,
         }
         readiness = evolution_readiness(pkmn_data_stub)
 
@@ -179,7 +188,15 @@ def PokemonCollectionDetailsSplit(
         sprite_size = 150
         pkmnimage_label = QLabel()
         pkmnimage_path = get_sprite_path(
-            "front", "gif" if gif_in_collection else "png", id, shiny, gender, name
+            "front",
+            "gif" if gif_in_collection else "png",
+            id,
+            shiny,
+            gender,
+            name,
+            {"iv": iv, "gender": gender, "nature": nature},
+            # The panel is not drawn again once an animation is painted.
+            wait=True,
         )
 
         if not show_sprites:
@@ -247,8 +264,6 @@ def PokemonCollectionDetailsSplit(
 
         # Custom font
         custom_font = load_custom_font(20, language)
-        namefont = load_custom_font(30, language)
-        namefont.setUnderline(True)
 
         # Resolve species_id for the [No. XXX] display. We use the internal
         # 'name' to look up the species_id because forms share dex numbers.
@@ -298,6 +313,9 @@ def PokemonCollectionDetailsSplit(
         description_formated = "\n".join(result)
         description_txt = f"Description: \n {description_formated}"
         lvl = f" Level: {level}"
+        form = get_unnamed_form(id)
+        if form:
+            lvl = f" Form: {form}\n{lvl}"
         from ..localized_text import ability_name, ability_description, nature_name
 
         ability_local = ability_name(ability, ability.capitalize()) if ability else ""
@@ -363,8 +381,7 @@ def PokemonCollectionDetailsSplit(
             if gender_symbol
             else capitalized_name
         )
-        name_label = QLabel(display_full_name)
-        name_label.setFont(namefont)
+        name_label = PixelFontLabel(display_full_name, 30, language, underline=True)
         description_label = QLabel(description_txt)
         level_label = QLabel(lvl)
         cp_label = QLabel(cp_txt)
@@ -618,8 +635,8 @@ def PokemonCollectionDetailsSplit(
                 evolve_text = translator.translate(
                     "evolve_now_button",
                     evo_name=readiness["evo_name"] or "the next form",
-                )
-                evolve_now_button = QPushButton(evolve_text.upper())
+                ).upper()
+                evolve_now_button = QPushButton(evolve_text)
                 evolve_now_button.setCursor(Qt.CursorShape.PointingHandCursor)
                 evolve_now_button.setObjectName("evolveNowButton")
 
@@ -655,6 +672,16 @@ def PokemonCollectionDetailsSplit(
                 qconnect(
                     evolve_now_button.clicked,
                     lambda: trigger_evo_callback(readiness["method"]),
+                )
+                # "Evolve into Midnight Lycanroc!" needs two lines.
+                from ..pyobj.pc_box import fit_text_to_slot  # It imports this module.
+
+                evolve_now_button.ensurePolished()
+                metrics = evolve_now_button.fontMetrics()
+                evolve_text = fit_text_to_slot(evolve_text, metrics, 200, max_lines=3)
+                evolve_now_button.setText(evolve_text)
+                evolve_now_button.setFixedHeight(
+                    40 + evolve_text.count("\n") * metrics.lineSpacing()
                 )
                 TopR_layout_Box.addWidget(evolve_now_button)
                 if readiness.get("item_status_text"):
@@ -1333,6 +1360,7 @@ def _create_iv_ev_bar(color: QColor, filled_width: int, max_width: int) -> QPixm
 
 def attack_details_window(attacks):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     layout = QVBoxLayout()
     # HTML content
@@ -1370,6 +1398,7 @@ def remember_attack_details_window(
     individual_id, attack_set, all_attacks, logger, refresh_callback=None
 ):
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
@@ -1433,6 +1462,7 @@ def forget_attack_details_window(
         None
     """
     window = QDialog()
+    window.setWindowTitle("Ankimon")
     window.setWindowIcon(QIcon(str(icon_path)))
     outer_layout = QVBoxLayout(window)
     scroll_area = QScrollArea()
@@ -1505,10 +1535,10 @@ def remember_attack(
     offered_attacks = list(pokemon_data["attacks"])
     attacks = list(offered_attacks)
     if new_attack:
-        msg = f"Your {pokemon_data['name'].capitalize()} can learn a new attack !"
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} can learn a new attack !"
         if len(attacks) < 4:
             attacks.append(new_attack)
-            msg += f"\n Your {pokemon_data['name'].capitalize()} has learned {new_attack} !"
+            msg += f"\n Your {get_pretty_name_for_name(pokemon_data['name'])} has learned {new_attack} !"
             logger.log_and_showinfo("info", f"{msg}")
         else:
             parent = parent_window if parent_window is not None else mw
@@ -1581,13 +1611,13 @@ def forget_attack(
     if attack_to_forget in attacks:
         if len(attacks) > 1:
             attacks.remove(attack_to_forget)
-            msg = f"Your {pokemon_data['name'].capitalize()} forgot {attack_to_forget}."
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} forgot {attack_to_forget}."
             logger.log_and_showinfo("info", f"{msg}")
         else:
-            msg = f"Your {pokemon_data['name'].capitalize()} only knows this move, you can't forget it!"
+            msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} only knows this move, you can't forget it!"
             logger.log_and_showinfo("info", f"{msg}")
     else:
-        msg = f"Your {pokemon_data['name'].capitalize()} does not know {attack_to_forget}."
+        msg = f"Your {get_pretty_name_for_name(pokemon_data['name'])} does not know {attack_to_forget}."
         logger.log_and_showinfo("info", f"{msg}")
 
     pokemon_data["attacks"] = attacks
@@ -1689,7 +1719,7 @@ def rename_pkmn(
             db.save_pokemon(pokemon)
             logger.log_and_showinfo(
                 "info",
-                f"Your {pkmn_name.capitalize()} has been renamed to {nickname}!",
+                f"Your {get_pretty_name_for_name(pkmn_name)} has been renamed to {nickname}!",
             )
             refresh_callback()
         else:
@@ -1707,7 +1737,7 @@ def PokemonFree(
     reply = QMessageBox.question(
         None,
         "Confirm Release",
-        f"Are you sure you want to release {name}?",
+        f"Are you sure you want to release {get_pretty_name_for_name(name)}?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No,
     )
@@ -1761,6 +1791,8 @@ def PokemonFree(
 
     # Delete from database
     db.delete_pokemon(individual_id)
-    logger.log_and_showinfo("info", f"{name.capitalize()} has been let free.")
+    logger.log_and_showinfo(
+        "info", f"{get_pretty_name_for_name(name)} has been let free."
+    )
 
     refresh_callback()

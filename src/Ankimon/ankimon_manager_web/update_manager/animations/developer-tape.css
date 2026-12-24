@@ -1,0 +1,31 @@
+/* The tape around a test area, in Developer. See section_animation.js. */
+.test-tape {
+	--tape: var(--badge);
+	--tape-dark: var(--line);
+	position: absolute;
+	z-index: -1;  /* On the panels' frames, under their text and lists */
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+}
+:root[data-theme="light"] .test-tape { --tape-dark: var(--text-main); }
+.test-tape.failed { --tape: var(--danger); }
+.tape-light { fill: var(--tape); }
+.tape-dark { fill: var(--tape-dark); }
+.tape-hole { fill: var(--bg-dark); }
+.tape { fill: none; stroke: url(#tape-stripes); stroke-width: 6; transition: stroke-dasharray 0.5s steps(10); }
+.tape-old { opacity: 0.3; }
+.tape-post { fill: var(--line-hover); visibility: hidden; transition: visibility 0s 0.3s; }
+.tape-post.up { visibility: visible; }
+
+/* The roll lays the tape. It turns while there is work, even before the percentage is known. */
+.tape-roll { offset-rotate: 0deg; visibility: hidden; transition: offset-distance 0.5s steps(10); }
+.working .tape-roll { visibility: visible; animation: tape-roll 1.4s steps(4) infinite; }
+@keyframes tape-roll { to { transform: rotate(-360deg); } }
+
+/* The tape shows the movement, so the arrow only says where it is going. */
+.pair:has(> .working) > .pair-arrow.moving { background: var(--value); animation: none; rotate: 180deg; }
+.at-once * { transition: none; }
+@media (prefers-reduced-motion: reduce) { .test-tape * { transition: none; } }

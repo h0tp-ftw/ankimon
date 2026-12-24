@@ -92,9 +92,8 @@ trainer_card = _core.trainer_card
 ankimon_tracker_obj = _core.ankimon_tracker_obj
 achievements = _core.achievements
 
-# Back-compat shims: modules not yet migrated still read mw.<service>. These
-# mirror the registry and are removed file-by-file as call sites move to
-# `services`.
+# Back-compat shims for other add-ons that read mw.<service>. Ankimon's own code
+# reads `services` instead (tests/test_static_rules.py enforces it).
 mw.ankimon_db = ankimon_db
 mw.logger = logger
 mw.translator = translator
@@ -371,6 +370,12 @@ def get_items_window(backup_manager=None):
     return _items_web_window
 
 
+def show_waiting_updates():
+    """Mark the updates in update_notice on the open Ankimon shell, if there is one."""
+    if is_alive(_items_web_window):
+        _items_web_window.show_waiting_updates()
+
+
 def notify_stats_changed():
     """Tell the open Ankimon shell that gameplay stats changed (a catch, XP
     gain, cash reward, level-up, ...) so it can live-refresh whichever screen is
@@ -541,6 +546,7 @@ def swap_ankimon_account():
             _ankidex_window.update_ui_data()
 
         if is_alive(_items_web_window) and _items_web_window.isVisible():
+            _items_web_window.apply_theme()
             _items_web_window.update_ui_data()
 
         # If a review is in progress, force a HUD refresh (mw.reviewer = Anki).

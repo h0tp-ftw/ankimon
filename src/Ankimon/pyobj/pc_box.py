@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QStyle,
 )
 from PyQt6.QtCore import QSize, pyqtSignal, QTimer, QByteArray
-from PyQt6.QtGui import QIcon, QFont, QAction, QMovie, QCloseEvent, QResizeEvent
+from PyQt6.QtGui import QIcon, QFont, QAction, QCloseEvent, QResizeEvent
 
 from ..services import services
 from ..pyobj.pokemon_obj import PokemonObject
@@ -45,6 +45,7 @@ from ..pyobj.evolution_window import EvoWindow
 from ..pyobj.settings import Settings
 from ..functions.friendship_evolution import current_time_label, evolution_readiness
 from ..functions.item_usage import BAG_ONLY_ITEMS, is_unavailable_in_picker
+from ..functions.spinda import SPINDA_ID
 from ..functions.sprite_functions import get_sprite_path
 from ..utils import (
     load_custom_font,
@@ -64,14 +65,16 @@ from ..resources import (
 )
 from ..business import calculate_cp_from_dict
 from ..functions.pokedex_functions import (
+    add_form_to_name,
     find_details_move,
     get_all_pokemon_moves,
-    format_lore_name,
+    get_form_ids,
     get_pretty_name_for_name,
     search_pokedex_by_id,
 )
 from ..functions.tm_learnset import get_tm_learnset
-from ..functions.gui_functions import type_icon_path, move_category_path
+from ..functions.gui_functions import type_icon_path, move_category_path, set_window_icon
+from .animation import Animation
 
 MOVE_TYPE_COLORS = {
     "Normal": "#A8A878",
@@ -690,7 +693,7 @@ class ScaledMovieLabel(QLabel):
         super().__init__(parent)
         self.target_width = width
         self.target_height = height
-        self.movie = QMovie(gif_path, parent=self)
+        self.movie = Animation(gif_path, self)
         self.movie.frameChanged.connect(self.on_frame_changed)
         self.setFixedSize(width, height)
 
@@ -729,6 +732,7 @@ class PokemonPC(QDialog):
         parent=mw,
     ):
         super().__init__(parent)
+        set_window_icon(self)
 
         self.logger = logger
         self.translator = translator
@@ -759,6 +763,7 @@ class PokemonPC(QDialog):
         # PERFORMANCE: Database result caching
         self._pokemon_cache = None
         self._last_filter_state = None
+        self._is_grid_outdated = False
 
         # LIVE SEARCH: Timer for debouncing
         self.search_timer = QTimer()
@@ -1141,10 +1146,28 @@ class PokemonPC(QDialog):
             current_count = 0
 
         grid_populated = self.pokemon_grid is not None and self.pokemon_grid.count() > 0
-        if grid_populated and current_count == self._total_pokemon_count:
+        if (
+            grid_populated
+            and current_count == self._total_pokemon_count
+            and not self._is_grid_outdated
+        ):
             return
 
-        self.refresh_pokemon_grid()
+        if self._is_grid_outdated:
+            self.refresh_gui()
+        else:
+            self.refresh_pokemon_grid()
+
+    def redraw_when_shown(self):
+        """Redraw the grid and the open details, but not before the player sees them.
+
+        For a change that leaves the number of Pokémon as it is, like a new cloak.
+        Those come after battles, which a hidden window must not slow down.
+        """
+        if self.isVisible():
+            self.refresh_gui()
+        else:
+            self._is_grid_outdated = True
 
     def setup_filters_layout(self, parent_layout):
         """
@@ -1472,6 +1495,7 @@ class PokemonPC(QDialog):
             return
 
         self._pokemon_cache = None  # Invalidate database cache
+        self._is_grid_outdated = False
         clear_layout(self.pokemon_grid)
         self.gif_in_collection = self.settings.get("gui.gif_in_collection")
         self.show_sprites_across_ankimon = self.settings.get(
@@ -1563,12 +1587,16 @@ class PokemonPC(QDialog):
                         is_shiny,
                         pokemon["gender"],
                         pokemon.get("name"),
+                        pokemon,
                     )
                 else:
                     # TEXT MODE: Show species name and level
-                    display_name = pokemon.get("nickname") or format_lore_name(
+                    display_name = pokemon.get("nickname")
+                    species_name = get_pretty_name_for_name(
                         pokemon.get("name") or "???"
                     )
+                    if not display_name or display_name == species_name:
+                        display_name = add_form_to_name(species_name, pokemon["id"])
 
                     # Create a vertical layout for the text
                     text_layout = QVBoxLayout(pokemon_button)
@@ -1786,8 +1814,12 @@ class PokemonPC(QDialog):
                     and readiness["friendship_remaining"] == 0
                     and not readiness["time_ok"]
                     and readiness["required_time"]
+                    and readiness.get("level_ok", True)
                 ):
-                    wait_icon = "🌙" if readiness["required_time"] == "night" else "☀️"
+                    required_time = readiness["required_time"]
+                    wait_icon = {"night": "🌙", "evening": "🌇"}.get(
+                        required_time, "☀️"
+                    )
                     wait_badge = QLabel(wait_icon, self.grid_container)
                     wait_badge.setAttribute(
                         Qt.WidgetAttribute.WA_TransparentForMouseEvents
@@ -1808,11 +1840,10 @@ class PokemonPC(QDialog):
                         alignment=Qt.AlignmentFlag.AlignTop
                         | Qt.AlignmentFlag.AlignRight,
                     )
-                    key = (
-                        "badge_wait_night"
-                        if readiness["required_time"] == "night"
-                        else "badge_wait_day"
-                    )
+                    key = {
+                        "night": "badge_wait_night",
+                        "evening": "badge_wait_evening",
+                    }.get(required_time, "badge_wait_day")
                     badge_tooltips.append(self.translator.translate(key))
                 # In text mode the name may have been elided to fit the slot, so
                 # the tooltip leads with the full name before any badge text.
@@ -2056,6 +2087,7 @@ class PokemonPC(QDialog):
             "json_extract(data, '$.everstone') as everstone, "
             "json_extract(data, '$.evolution_rejected') as evolution_rejected, "
             "json_extract(data, '$.evo_condition') as evo_condition, "
+            "json_extract(data, '$.ability') as ability, "
             "json_extract(data, '$.iv') as iv_json, json_extract(data, '$.ev') as ev_json, "
             "json_extract(data, '$.base_stats') as base_stats_json, json_extract(data, '$.stats') as stats_json, json_extract(data, '$.nature') as nature, "
             "json_extract(data, '$.attacks') as attacks_json, "
@@ -2117,8 +2149,13 @@ class PokemonPC(QDialog):
                 }
                 if gen_idx in gen_ranges:
                     start_id, end_id = gen_ranges[gen_idx]
-                    query_parts.append("AND pokedex_id BETWEEN ? AND ?")
-                    params.extend([start_id, end_id])
+                    # A form belongs to its species' generation, as in the Ankidex.
+                    form_ids = get_form_ids(start_id, end_id)
+                    query_parts.append(
+                        "AND (pokedex_id BETWEEN ? AND ? OR pokedex_id IN "
+                        f"({','.join('?' * len(form_ids))}))"
+                    )
+                    params.extend([start_id, end_id, *form_ids])
 
         # Sorting
         sort_key_raw = (
@@ -2189,11 +2226,16 @@ class PokemonPC(QDialog):
                     "everstone": bool(row["everstone"]),
                     "evolution_rejected": bool(row["evolution_rejected"]),
                     "evo_condition": row["evo_condition"] or 0,
+                    "ability": row["ability"],
                     "attacks": json.loads(row["attacks_json"])
                     if row["attacks_json"]
                     else [],
                     "pokemon_defeated": int(row["pokemon_defeated"] or 0),
                 }
+                if row["id"] == SPINDA_ID:
+                    # Its spots depend on these.
+                    p["iv"] = json.loads(row["iv_json"]) if row["iv_json"] else None
+                    p["nature"] = row["nature"]
 
                 # Pre-calculate sums/stats for sorting if needed
                 if use_python_sort:
@@ -2313,10 +2355,11 @@ class PokemonPC(QDialog):
             gender_symbol = "♀"
         else:
             gender_symbol = ""
-        if pokemon.get("nickname"):
-            title = f"{pokemon['nickname']} ({pokemon['name']}) {gender_symbol} - lvl {pokemon['level']}"
-        else:
-            title = f"{pokemon['name']} {gender_symbol} - lvl {pokemon['level']}"
+        species_name = get_pretty_name_for_name(pokemon["name"])
+        title = add_form_to_name(species_name, pokemon["id"])
+        if pokemon.get("nickname") and pokemon["nickname"] not in (species_name, title):
+            title = f"{pokemon['nickname']} ({title})"
+        title += f" {gender_symbol} - lvl {pokemon['level']}"
         title_action = QAction(title, menu)
         title_action.setEnabled(False)  # Disabled, so it can't be clicked
         menu.addAction(title_action)
@@ -2696,7 +2739,7 @@ class PokemonPC(QDialog):
         Opens a window to select and give a held item to the specified Pokémon.
 
         This function reads the available items from the database, filters out
-        non-holdable items (items with a non-None "type"), and presents the user with a
+        TMs and items that only work from the bag, and presents the user with a
         selection window. Once an item is selected, it is assigned to the Pokémon, a
         confirmation message is shown, and the GUI is refreshed to reflect the change.
 
@@ -2717,12 +2760,11 @@ class PokemonPC(QDialog):
             return
 
         items_list = services.db.get_all_items()
-        # Filter to holdable items (items without a type, stored in data field)
+        # A TM is not a held item
         items_names = []
         for item in items_list:
-            item_data = item.get("data") or {}
-            if item_data.get("type") is None:
-                name = item.get("item_name") or item_data.get("item", "")
+            if (item.get("extra_data") or {}).get("type") != "TM":
+                name = item.get("item_name")
                 if name and name.lower() not in BAG_ONLY_ITEMS:
                     items_names.append(name)
 
@@ -2733,7 +2775,7 @@ class PokemonPC(QDialog):
             # Callback to handle item assignment and GUI refresh
             pokemon_obj.give_held_item(item_name)
             self.logger.log_and_showinfo(
-                "info", f"{item_name} was given to {pokemon.get('name')}."
+                "info", f"{item_name} was given to {get_pretty_name_for_name(pokemon.get('name'))}."
             )
             self.refresh_gui()
 
@@ -2779,7 +2821,7 @@ class PokemonPC(QDialog):
         pokemon_obj.remove_held_item()
         self.logger.log_and_showinfo(
             "info",
-            f"{format_item_name(pokemon['held_item'])} was removed from {pokemon.get('name')}.",
+            f"{format_item_name(pokemon['held_item'])} was removed from {get_pretty_name_for_name(pokemon.get('name'))}.",
         )
 
         # Refreshing the PC after giving the item is important in order to update the pokemon information without the held item
@@ -2966,6 +3008,7 @@ class GiveItemWindow(QDialog):
 
     def __init__(self, item_list: list[str], give_item_func: Callable, logger):
         super().__init__()
+        set_window_icon(self)
         self.setWindowTitle("Give an Item")
         self.resize(400, 400)
 

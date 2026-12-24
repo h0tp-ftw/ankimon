@@ -22,7 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QObject, QTimer
-from PyQt6.QtGui import QColor, QHideEvent, QImage, QPixmap
+from PyQt6.QtGui import QColor, QHideEvent, QImage, QPalette, QPixmap
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QLabel, QPushButton
 
@@ -505,6 +505,29 @@ class EvolutionSpriteTests(unittest.TestCase):
             )
         finally:
             self.driver.set_setting("gui.show_sprites_across_ankimon", True)
+            starter.close()
+            starter.deleteLater()
+
+    def test_starter_names_are_readable_in_light_mode(self):
+        from Ankimon.pyobj.starter_window import StarterWindow
+
+        app = self.driver.env.app
+        theme = app.palette()
+        light = QPalette(theme)
+        light.setColor(QPalette.ColorRole.ButtonText, QColor("#020202"))
+        starter = StarterWindow(SimpleNamespace(), self.driver.services.settings)
+        app.setPalette(light)
+        try:
+            for button in starter.pokemon_display_starter_buttons(
+                "squirtle", "charmander", "bulbasaur"
+            ):
+                button.ensurePolished()
+                colors = button.palette()
+                text = colors.color(QPalette.ColorRole.ButtonText).lightness()
+                fill = colors.color(QPalette.ColorRole.Button).lightness()
+                self.assertGreater(text - fill, 150, button.text())
+        finally:
+            app.setPalette(theme)
             starter.close()
             starter.deleteLater()
 
