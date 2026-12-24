@@ -7,17 +7,7 @@ import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from conftest import isolated_modules
-
 _src = Path(__file__).parent.parent / "src"
-
-
-@pytest.fixture(autouse=True)
-def _isolate_evolution_window():
-    # The window stubs replace the service registry's database and Qt modules.
-    # Leave subsequent mobile-reward tests with their own services and save.
-    with isolated_modules("Ankimon", "aqt", "anki", "PyQt6"):
-        yield
 
 
 class MockQWidget:
@@ -84,6 +74,7 @@ def setup_mocks():
         "Ankimon.pyobj.translator",
         "Ankimon.pyobj.test_window",
         "Ankimon.pyobj.reviewer_obj",
+        "Ankimon.resources",
         "Ankimon.business",
         "Ankimon.utils",
         "Ankimon.functions.pokemon_functions",
@@ -1052,9 +1043,7 @@ def test_ask_pokemon_evo_layout_bounds_and_centers_both_sprites():
     win._add_evolution_sprite = lambda *args, **kwargs: calls.append((args, kwargs))
 
     with (
-        patch.object(
-            evo_mod, "return_name_for_id", side_effect=["cheepcheep", "cheepchomp"]
-        ),
+        patch.object(evo_mod, "return_name_for_id", side_effect=["cheepcheep", "cheepchomp"]),
         patch.object(evo_mod, "QPixmap", side_effect=[bckg_pixmap, merged_pixmap]),
         patch.object(evo_mod, "QPainter", return_value=MagicMock()),
         patch.object(evo_mod, "QLabel", return_value=label),
@@ -1086,15 +1075,13 @@ def test_ask_pokemon_evo_layout_bounds_and_centers_both_sprites():
 @pytest.mark.parametrize(
     "src_size,expected_draw",
     [
-        ((96, 96), (247, 288, 100, 100)),  # small PNG upscales to fill box
+        ((96, 96), (247, 288, 100, 100)),      # small PNG upscales to fill box
         ((1024, 1024), (247, 288, 100, 100)),  # oversized PNG downscales to box
-        ((160, 80), (247, 313, 100, 50)),  # wide sprite centers vertically
-        ((60, 120), (272, 288, 50, 100)),  # tall sprite centers horizontally
+        ((160, 80), (247, 313, 100, 50)),      # wide sprite centers vertically
+        ((60, 120), (272, 288, 50, 100)),      # tall sprite centers horizontally
     ],
 )
-def test_add_evolution_sprite_upscales_and_centers_static_and_animated(
-    src_size, expected_draw
-):
+def test_add_evolution_sprite_upscales_and_centers_static_and_animated(src_size, expected_draw):
     evo_mod, _ = _load_evo_window()
     win = _make_evo_window(evo_mod)
     win._evolution_base_pixmap = MagicMock()
@@ -1137,11 +1124,7 @@ def test_add_evolution_sprite_upscales_and_centers_static_and_animated(
         patch.object(evo_mod, "QBuffer", return_value=buffer),
         patch.object(evo_mod, "QMovie", return_value=movie),
         patch.object(evo_mod.QImage, "fromData", return_value=frame, create=True),
-        patch.object(
-            evo_mod,
-            "QSize",
-            side_effect=lambda w, h: qsize_calls.append((w, h)) or (w, h),
-        ),
+        patch.object(evo_mod, "QSize", side_effect=lambda w, h: qsize_calls.append((w, h)) or (w, h)),
         patch.object(win, "_refresh_evolution_canvas"),
     ):
         win._add_evolution_sprite(
@@ -1226,12 +1209,7 @@ def test_fit_evolution_sprite_box_preserves_uncentered_and_downscale_only_modes(
     # Default upscale=False, center=False keeps smaller sprites unscaled at top-left (x, y)
     assert fit(96, 96, 125, 10, 250, 250) == (125, 10, 96, 96)
     # upscale=True, center=False matches _display_evo_complete_layout's top-left fill
-    assert fit(96, 96, 125, 10, 250, 250, upscale=True, center=False) == (
-        125,
-        10,
-        250,
-        250,
-    )
+    assert fit(96, 96, 125, 10, 250, 250, upscale=True, center=False) == (125, 10, 250, 250)
     # Non-positive target box dimensions return None
     assert fit(96, 96, 0, 0, 0, 100) is None
     assert fit(96, 96, 0, 0, 100, -5) is None

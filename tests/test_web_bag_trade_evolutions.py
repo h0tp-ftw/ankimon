@@ -106,10 +106,14 @@ def _install_qt_stubs():
             type(cls_name, (), {"__init__": lambda self, *a, **k: None}),
         )
     aqt.mw = MagicMock()
+    aqt.gui_hooks = MagicMock()
 
     aqt_qt = types.ModuleType("aqt.qt")
-    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile"):
+    for name in ("Qt", "QUrl", "QFrame", "QWebEngineProfile", "QWebEngineScript"):
         setattr(aqt_qt, name, MagicMock())
+
+    aqt_theme = types.ModuleType("aqt.theme")
+    aqt_theme.theme_manager = MagicMock()
 
     aqt_utils = types.ModuleType("aqt.utils")
     aqt_utils.tooltip = lambda *a, **k: None
@@ -117,6 +121,7 @@ def _install_qt_stubs():
 
     sys.modules["aqt"] = aqt
     sys.modules["aqt.qt"] = aqt_qt
+    sys.modules["aqt.theme"] = aqt_theme
     sys.modules["aqt.utils"] = aqt_utils
 
 

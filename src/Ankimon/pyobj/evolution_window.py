@@ -35,7 +35,7 @@ from ..functions.pokedex_functions import (
     get_growth_rate,
     return_name_for_id,
     search_pokedex,
-    maybe_grant_shiny_charm,
+    maybe_grant_shiny_charm
 )
 from ..functions.pokemon_functions import (
     get_evolution_moves_for_pokemon,
@@ -538,7 +538,9 @@ class EvoWindow(QWidget):
                     _load_evolution_sprite(
                         prevo_id, is_shiny, self._should_show_gifs()
                     ),
-                    _load_evolution_sprite(evo_id, is_shiny, self._should_show_gifs()),
+                    _load_evolution_sprite(
+                        evo_id, is_shiny, self._should_show_gifs()
+                    ),
                 )
 
         self._start_display(
@@ -601,7 +603,9 @@ class EvoWindow(QWidget):
 
         # Merge the background image and the Pokémon image
         merged_pixmap = QPixmap(pixmap_bckg.size())
-        merged_pixmap.fill(QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44))
+        merged_pixmap.fill(
+            QColor(0, 0, 0, 0) if show_sprites else QColor(44, 44, 44)
+        )
         # merged_pixmap.fill(Qt.transparent)
         # merge both images together
         painter = QPainter(merged_pixmap)
@@ -663,24 +667,10 @@ class EvoWindow(QWidget):
             # bottom blue bands (y=66..166 and y=288..388), clear of the central
             # Evolution logo (y=167..284) and the bottom prompt text (y=430).
             self._add_evolution_sprite(
-                evo_image_label,
-                sprites[0],
-                247,
-                66,
-                100,
-                100,
-                upscale=True,
-                center=True,
+                evo_image_label, sprites[0], 247, 66, 100, 100, upscale=True, center=True
             )
             self._add_evolution_sprite(
-                evo_image_label,
-                sprites[1],
-                247,
-                288,
-                100,
-                100,
-                upscale=True,
-                center=True,
+                evo_image_label, sprites[1], 247, 288, 100, 100, upscale=True, center=True
             )
 
         return evo_image_label, evolve_button, dont_evolve_button

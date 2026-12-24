@@ -18,6 +18,7 @@ import functools
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Optional
 
+from .encryption_constant import evolution_by_constant
 from .pokedex_functions import (
     _LEVEL_EVO_TRIGGERS,
     _ITEM_EVO_TRIGGERS,
@@ -1203,6 +1204,10 @@ def _level_readiness(
         split = set(splitter([e.evo_id for e in level_evos], value))
         if split:
             level_evos = tuple(e for e in level_evos if e.evo_id in split)
+
+    # Wurmple, Dunsparce and Tandemaus: the individual decides.
+    wanted = evolution_by_constant(species_id, pokemon)
+    level_evos = tuple(e for e in level_evos if e.evo_id == wanted) or level_evos
 
     # Among the surviving targets prefer one eligible right now (its time matches
     # or it has no time requirement); an explicit-time row beats a blank-time one.

@@ -263,7 +263,7 @@ def check_escape(rank):
 
 def check_exclusions(s, rank):
     from Ankimon.functions import encounter_functions as encounters
-    from Ankimon.functions.ankimon_hooks_to_poke_engine import prepare_battle_state
+    from Ankimon.poke_engine_hooks import prepare_battle_state
     from Ankimon.study_day import study_day_key
 
     main, enemy = pokemon(*CHARIZARD), pokemon("Gengar", "shadowball")
@@ -380,8 +380,17 @@ def run():
 
         def rank(main, enemy, keys, battle=None):
             inventory.return_value = [stacks[k] for k in keys]
-            rows = _battle_items(bag, main, enemy, battle)
-            assert len(rows) == len(keys) and {r.key for r in rows} == set(keys)
+            choices = _battle_items(bag, main, enemy, battle)
+            # What it holds has its place at the top of the second page.
+            held = [r for r in choices if r.action == "equipped"]
+            rows = [r for r in choices if r.action != "equipped"]
+            assert [r.key for r in held] == ([main.held_item] if main.held_item else [])
+            assert choices == rows[:10] + held + rows[10:]
+            # More of it can still be used up, such as a second Smoke Ball.
+            spare = bag.battle_item_action(main.held_item or "") in ("heal", "escape")
+            assert {r.key for r in rows} == set(keys) - (
+                set() if spare else {main.held_item}
+            )
             assert all(a.usable or not b.usable for a, b in zip(rows, rows[1:]))
             return rows
 

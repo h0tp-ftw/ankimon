@@ -1,278 +1,61 @@
-/* Shared dropdown nav-switcher styles for the unified Ankimon shell.
+/* Layout of the title and menu in the top left of every web shell screen
+ * (nav-switcher.js). Colors and parts come from ../web/pixel-ui.css.
  *
- * One stylesheet for all shell screens (Items, Ankidex, Profile, Team,
- * Settings) — paired with ankimon_items_web/nav-switcher.js. Each page also
- * loads its own stylesheet, which defines the theme custom properties
- * (--accent-blue, --bg-card, --text-main, …) these rules consume. */
+ * Older screens link pixel-ui.css before their own stylesheet, so that it
+ * styles nothing on them but this menu. */
 
-.nav-switcher {
-    position: relative;
-}
-
-.nav-trigger {
-    width: 100%;
-    background: transparent;
-    border: 1px solid transparent;
-    color: inherit;
-    padding: 6px 10px;
-    border-radius: 10px;
-    display: flex;
+:where(.sidebar-header):has(> .nav-switcher) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    gap: 12px;
-    cursor: pointer;
-    transition: 0.15s ease;
-    text-align: left;
-    font-family: inherit;
+    min-height: var(--heading-height, var(--header-height, 64px));
+    padding: 0 16px;
 }
+.nav-switcher { position: relative; }
 
-.nav-trigger:hover {
-    background: var(--bg-card);
-    border-color: var(--border-main);
-}
+.nav-trigger.nav-trigger { gap: 7px; padding: 0 0 0 9px; }
+.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
+.nav-trigger.nav-trigger:focus-visible::before { left: -8px; }
 
-.nav-trigger[aria-expanded="true"] {
-    background: var(--bg-card);
-    border-color: var(--accent-blue);
-}
+.nav-trigger { width: 100%; height: 42px; }
+.nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }
+.nav-trigger[aria-expanded="true"] { z-index: 201; }  /* The title stays lit. */
+.nav-trigger h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.1; }
+.nav-trigger .px-alert { margin-inline: -5px -4px; }  /* Keeps long titles on one line. */
 
-.nav-trigger .app-logo {
-    flex-shrink: 0;
-}
-
-.nav-trigger h1 {
-    flex: 1;
-    margin: 0;
-}
-
-body.ankimon-sprites-hidden .nav-trigger .app-logo {
-    display: none;
-}
-
-body.ankimon-sprites-hidden .nav-trigger h1 {
-    color: var(--text-bright);
-    background: none;
-    -webkit-text-fill-color: currentColor;
-    text-align: left;
-}
-
+/* A pixel arrow that points at the menu */
 .nav-chevron {
-    font-size: 0.9rem;
-    color: var(--text-muted);
-    transition: transform 0.2s ease;
-    margin-right: 2px;
-}
-
-.nav-trigger[aria-expanded="true"] .nav-chevron {
-    transform: rotate(180deg);
-    color: var(--accent-blue);
-}
-
-.nav-menu {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 0;
-    right: 0;
-    z-index: 200;
-    background: linear-gradient(180deg, var(--bg-card), var(--bg-darker));
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 6px;
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    animation: navMenuPop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-    transform-origin: top left;
-    max-height: min(60vh, 400px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-
-.nav-menu.hidden {
-    display: none;
-}
-
-.nav-menu::-webkit-scrollbar {
-    width: 4px;
-}
-
-.nav-menu::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-.nav-menu::-webkit-scrollbar-thumb {
-    background: var(--border-main);
-    border-radius: 4px;
-}
-
-.nav-menu::-webkit-scrollbar-thumb:hover {
+    flex: none;
+    width: 14px;
+    height: 8px;
     background: var(--text-muted);
+    clip-path: polygon(0 0, 14px 0, 14px 2px, 12px 2px, 12px 4px, 10px 4px, 10px 6px, 8px 6px, 8px 8px,
+                       6px 8px, 6px 6px, 4px 6px, 4px 4px, 2px 4px, 2px 2px, 0 2px);
 }
+.nav-trigger[aria-expanded="true"] .nav-chevron { transform: scaleY(-1); }
+.nav-trigger[aria-expanded="true"] .px-alert { visibility: hidden; }  /* The place shows it now. */
 
-@keyframes navMenuPop {
-    0%   { opacity: 0; transform: translateY(-6px) scale(0.97); }
-    100% { opacity: 1; transform: translateY(0)    scale(1); }
+/* Page content goes up to z-index 100, and toasts and modals start at 500. With
+   no `left` and `top`, the panel starts under the title on every screen, 8px from
+   the edge of the window. */
+.nav-menu {
+    position: fixed;
+    z-index: 200;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    width: 568px;
+    max-width: calc(100vw - 16px);
+    margin: 4px 0 0 -8px;
 }
+.nav-menu.hidden { display: none; }
+.nav-menu-item.nav-menu-item { gap: 11px; min-height: 48px; padding: 4px 4px 4px 17px; font-size: 1.03rem; font-weight: 500; line-height: 1.15; }
+.nav-menu-item.current::before { left: 4px; width: 9px; height: 14px; }
+.nav-menu-item img { flex: none; width: 30px; height: 30px; }
 
-.nav-menu-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--text-main);
-    padding: 10px 12px;
-    border-radius: 8px;
-    cursor: pointer;
-    font-family: inherit;
-    text-align: left;
-    transition: 0.15s ease;
-    flex-shrink: 0;
-}
+.icon-item-sprite { image-rendering: pixelated; object-fit: contain; }
+body.ankimon-sprites-hidden .nav-trigger .app-logo, body.ankimon-sprites-hidden .nav-menu-item img { display: none; }
 
-.nav-menu-item:hover {
-    background: var(--bg-card-hover);
-    border-color: var(--border-main);
-    color: var(--text-bright);
-}
-
-.nav-menu-item.active {
-    background: rgba(88, 166, 255, 0.08);
-    border-color: rgba(88, 166, 255, 0.4);
-    color: var(--text-bright);
-}
-
-.nav-menu-item:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-}
-
-.nav-menu-icon {
-    width: 34px;
-    height: 34px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--accent-blue);
-    flex-shrink: 0;
-}
-
-.nav-menu-item.active .nav-menu-icon {
-    color: var(--accent-blue);
-}
-
-.nav-menu-icon svg {
-    width: 28px;
-    height: 28px;
-}
-
-.nav-menu-icon img {
-    width: 30px;
-    height: 30px;
-    object-fit: contain;
-}
-
-.nav-menu-text {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.nav-menu-title {
-    font-size: 0.88rem;
-    font-weight: 700;
-    line-height: 1.15;
-}
-
-.nav-menu-desc {
-    font-size: 0.7rem;
-    color: var(--text-muted);
-    letter-spacing: 0.3px;
-    line-height: 1.2;
-}
-
-.nav-menu-status {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.6rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    color: var(--accent-blue);
-    background: rgba(88, 166, 255, 0.10);
-    border: 1px solid rgba(88, 166, 255, 0.35);
-    padding: 2px 6px;
-    border-radius: 4px;
-    letter-spacing: 1px;
-}
-
-/* Standalone mode (no QWebChannel bridge) — hide the dropdown affordance so
- * users don't see a non-functional switcher. It only makes sense inside the
- * shell, which adds body.shell-mode once a NavBridge is wired. */
-body:not(.shell-mode) .nav-chevron,
-body:not(.shell-mode) .nav-menu {
-    display: none;
-}
-
-body:not(.shell-mode) .nav-trigger {
-    cursor: default;
-    pointer-events: none;
-}
-
-/* Gear icon (nav dropdown / sidebar logo); 18px in the menu, 32px when it
- * doubles as the trigger logo via the .app-logo combo. */
-.icon-gear {
-    width: 18px;
-    height: 18px;
-    display: block;
-    color: var(--accent-blue);
-}
-
-.app-logo.icon-gear {
-    width: 32px;
-    height: 32px;
-}
-
-/* Pixel-art item sprite used as a screen's identity icon (Items potion,
- * Team ball, …) — keep it crisp at the small icon scale. */
-.icon-item-sprite {
-    image-rendering: pixelated;
-    object-fit: contain;
-}
-
-/* Unresolved reviews dot indicators */
-.nav-trigger.has-unresolved {
-    position: relative;
-}
-
-.nav-trigger.has-unresolved::after {
-    content: '';
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 8px;
-    height: 8px;
-    background-color: var(--accent-red, #ff4444);
-    border-radius: 50%;
-    border: 1px solid var(--bg-card, #0d1117);
-}
-
-.nav-menu-item[data-screen="mobile"].has-unresolved {
-    position: relative;
-}
-
-.nav-menu-item[data-screen="mobile"].has-unresolved .nav-menu-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.nav-menu-item[data-screen="mobile"].has-unresolved .nav-menu-title::after {
-    content: '';
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    background-color: var(--accent-red, #ff4444);
-    border-radius: 50%;
-}
+/* Without the shell there is nowhere to go, so only the title shows. */
+body:not(.shell-mode) :is(.nav-chevron, .nav-menu) { display: none; }
+body:not(.shell-mode) .nav-trigger { pointer-events: none; }

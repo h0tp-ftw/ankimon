@@ -3,8 +3,8 @@
 from typing import NamedTuple, Optional
 
 from ..services import services
-from .ankimon_hooks_to_poke_engine import BattleItemMatch, battle_item_matchups
-from .battle_abilities import traps_player
+from ..poke_engine_hooks import BattleItemMatch, battle_item_matchups
+from ..poke_engine_hooks.patches.abilities import traps_player
 
 
 class BattleItemChoice(NamedTuple):
@@ -18,7 +18,8 @@ class BattleItemChoice(NamedTuple):
 
     @property
     def usable(self):
-        return self.action in ("escape", "equip") or self.heal > 0
+        # An equipped item can be taken off.
+        return self.action in ("escape", "equip", "equipped") or self.heal > 0
 
     def heal_order(self):
         # Restore as much as possible, wasting as little as possible. Break

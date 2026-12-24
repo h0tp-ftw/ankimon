@@ -55,6 +55,8 @@ from ..business import calc_experience, calculate_cp_from_dict
 from ..const import gen_ids
 from .hp_recovery import keep_rest_clock
 from .encounter_persistence import save_current_encounter
+from .spinda import SPINDA_ID
+from .spinda_sprites import schedule_cleanup
 from . import encounter_data
 
 if TYPE_CHECKING:
@@ -86,6 +88,13 @@ RARE_ENCOUNTER_TIERS = frozenset(
 )
 
 
+def is_rare_encounter(pokemon) -> bool:
+    """Whether a wild Pokémon deserves a fuss: shiny, or in a rare tier."""
+    return bool(pokemon.shiny) or any(
+        has_tier(pokemon.tier, tier) for tier in RARE_ENCOUNTER_TIERS
+    )
+
+
 def _disp_name(pokemon) -> str:
     """Localized display name for a PokemonObject, with an English fallback."""
     return getattr(pokemon, "display_name", None) or get_pretty_name_for_name(
@@ -109,35 +118,6 @@ def _evo_display_name(evo_id, fallback: str) -> str:
     except Exception:
         pass
     return fallback
-
-
-ALL_NATURES = [
-    "Hardy",
-    "Lonely",
-    "Brave",
-    "Adamant",
-    "Naughty",
-    "Bold",
-    "Docile",
-    "Relaxed",
-    "Impish",
-    "Lax",
-    "Timid",
-    "Hasty",
-    "Serious",
-    "Jolly",
-    "Naive",
-    "Modest",
-    "Mild",
-    "Quiet",
-    "Bashful",
-    "Rash",
-    "Calm",
-    "Gentle",
-    "Sassy",
-    "Careful",
-    "Quirky",
-]
 
 
 _regional_lookup_built = False
@@ -1237,7 +1217,7 @@ def generate_random_pokemon(
     )
     stat_names = ["hp", "atk", "def", "spa", "spd", "spe"]
     iv = {stat: random.randint(0, 31) for stat in stat_names}
-    nature = random.choice(ALL_NATURES)
+    nature = random.choice(encounter_data.ALL_NATURES)
     final_stats = base_stats
 
     ankimon_tracker_obj.pokemon_encounter = 0  # 0: Start of Battle: 1: Current Battle
@@ -1316,7 +1296,7 @@ def new_pokemon(
     # `main_pokemon` persists across encounters — so a confusion/taunt/leechseed
     # left over from the battle that just ended would otherwise follow the
     # player into the next one and be re-sent to the engine on turn 1. The
-    # hooks-level reset in ankimon_hooks_to_poke_engine only runs on the
+    # hooks-level reset in poke_engine_hooks only runs on the
     # `state is not None` path, and this function forces `_state.new_state =
     # None` immediately above, so it can never cover this.
     if main_pokemon is not None and hasattr(main_pokemon, "volatile_status"):
@@ -1360,6 +1340,7 @@ def new_pokemon(
         is_shiny,
         nature,
     ) = generate_random_pokemon(roll_level, ankimon_tracker_obj, **roll_kwargs)
+    replaces_spinda = pokemon.id == SPINDA_ID
     pokemon_data = {
         "name": name,
         "id": pkmn_id,
@@ -1444,6 +1425,12 @@ def new_pokemon(
         if services.logger is not None:
             services.logger.log("error", f"Could not save the current encounter: {e}")
 
+    # However the last encounter ended, a Spinda that was not caught takes its
+    # painted sprites with it. Once the new encounter is saved, as the cleanup
+    # keeps the pattern of the saved one.
+    if replaces_spinda:
+        schedule_cleanup()
+
     # Track as seen in Pokedex. mark_as_seen ships with the Ankidex leaf;
     # until it lands, fall back to a user_data-backed seen list so no
     # sighting is lost either way.
@@ -1484,9 +1471,7 @@ def new_pokemon(
         not _in_bulk_resolve()
         and settings_obj.get("gui.pop_up_dialog_message_on_encounter") is True
     ):
-        if pokemon.shiny or any(
-            has_tier(pokemon.tier, rare_tier) for rare_tier in RARE_ENCOUNTER_TIERS
-        ):
+        if is_rare_encounter(pokemon):
             if pokemon.shiny:
                 msg = f"A Shiny wild {get_pretty_name_for_name(pokemon.name)} appeared!"
             else:
@@ -1801,7 +1786,7 @@ def save_main_pokemon_progress(
         # the next turn writes the pre-level-up HP back.
         try:
             from ..battle_loop import _state
-            from .ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_hp,
                 sync_active_pokemon_stats,
             )

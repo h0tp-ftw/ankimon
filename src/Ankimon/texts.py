@@ -8,8 +8,21 @@ _bottomHTML_template = """
                 margin-inline-start: 6px;
                 opacity: 0.72;
             }
+            /* You will flee on the next turn. The item box's main button has this blue. */
+            #ankimon-flee[aria-pressed="true"] {
+                border-color: #3b82f6;
+                box-shadow: inset 0 0 0 1px #3b82f6, inset 0 0 0 2em rgba(59, 130, 246, 0.16);
+            }
+            /* Some themes move every span in a centered cell, even a hidden one. */
+            #ankimon-actions > span { position: static; transform: none; display: inline; }
+            #ankimon-actions > [hidden] { display: none; }
             #ankimon-extra-row #ankimon-actions { padding-top: 0; white-space: normal; }
             #ankimon-extra-row button { margin-top: 0; }
+            /* Closer together, so that they fit beside Anki's in a smaller window. */
+            @media (max-width: 950px) {
+                #ankimon-actions button { min-width: 0; margin-inline: 2px; padding-inline: 8px; }
+                #innertable .stat > button { margin-inline: 5px; }
+            }
             /* Anki's six standard buttons take 624px together. Keep More
                reachable down to the width where Anki hides the side cells. */
             @media (max-width: 624px) {
@@ -19,8 +32,8 @@ _bottomHTML_template = """
         <template id="ankimon-actions-template">
         <td align=center valign=top id="ankimon-actions">
         <span id="ankimon-battle">
-            <button id="ankimon-flee" data-binding="defeat" data-hint="%(flee_title)s" title="%(DefeatKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
-            <button data-binding="catch" data-hint="%(battle_items)s" title="%(CatchKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
+            <button id="ankimon-flee" data-binding="flee" data-hint="%(flee_title)s" title="%(FleeKey)s" onclick="pycmd('ankimon_flee');"><span aria-hidden="true">✓ </span>%(flee)s</button>
+            <button data-binding="items" data-hint="%(battle_items)s" title="%(ItemsKey)s" onclick="pycmd('ankimon_items');">%(items)s</button>
         </span>
         <span id="ankimon-decision">
             <button data-binding="defeat" title="%(DefeatKey)s" onclick="pycmd('defeat');">%(defeat)s</button>
@@ -37,7 +50,7 @@ _bottomHTML_template = """
             const battle = actions.querySelector("#ankimon-battle");
             const decision = actions.querySelector("#ankimon-decision");
             const flee = actions.querySelector("#ankimon-flee");
-            let narrow;
+            let below = false, tooLong = 0;
             const extra = document.createElement("tr");
             extra.id = "ankimon-extra-row";
             function place(enabled) {
@@ -45,8 +58,8 @@ _bottomHTML_template = """
                 actions.remove();
                 if (!enabled) return;
                 const row = middle.parentElement;
-                if (narrow.matches) {
-                    actions.colSpan = row.cells.length;
+                if (below) {
+                    actions.colSpan = row.cells?.length || 1;
                     extra.append(actions);
                     row.after(extra);
                 } else {
@@ -54,30 +67,59 @@ _bottomHTML_template = """
                     middle.after(actions);
                 }
             }
+            // On Anki's line if everything fits, or else on a line of their own. Count
+            // both pairs of buttons, the tick and the four grading buttons, so that the
+            // line stays the same during a battle and when the answer is shown.
             function moveActions() {
-                if (actions.isConnected) place(true);
+                if (!actions.isConnected) return;
+                const width = (root) => [...root.querySelectorAll("button")].reduce((sum, b) =>
+                    sum + b.offsetWidth + 2 * parseFloat(getComputedStyle(b).marginInlineStart), 0);
+                const hidden = [battle.hidden, decision.hidden];
+                const pairs = [battle, decision].map((pair) => {
+                    battle.hidden = pair !== battle;
+                    decision.hidden = pair !== decision;
+                    return width(actions);
+                });
+                [battle.hidden, decision.hidden] = hidden;
+                const anki = [...middle.parentElement.querySelectorAll(".stat")]
+                    .reduce((sum, cell) => sum + width(cell), 0);
+                const line = middle.closest("#outer") || document.body;
+                const move = (down) => {
+                    // Stay there up to this window width. An add-on's button that only
+                    // the question has would move the line with every card.
+                    if (down) tooLong = innerWidth;
+                    below = down;
+                    place(true);
+                };
+                const fits = innerWidth > tooLong
+                    && anki + 416 + Math.max(...pairs) + 16 <= line.clientWidth;
+                if (fits === below) move(!fits);
+                // Other add-ons have wider answer buttons, or more of them, which can
+                // push a button out of the window.
+                const pushedOut = [...middle.parentElement.querySelectorAll("button")]
+                    .map((b) => b.getBoundingClientRect())
+                    .some((r) => r.width && (r.left < -1 || r.right > innerWidth + 1));
+                if (!below && pushedOut) move(true);
             }
+            addEventListener("resize", moveActions);
+            new ResizeObserver(() => requestAnimationFrame(moveActions)).observe(middle);
             window.ankimonSetKeys = (keys, titles) => {
                 for (const button of actions.querySelectorAll("button[data-binding]")) {
                     const {binding, hint} = button.dataset;
                     if (keys[binding]) button.dataset.key = keys[binding];
                     else delete button.dataset.key;
                     const shortcut = titles ? titles[binding] : button.title;
-                    button.title = hint ? hint + " · " + shortcut : shortcut;
+                    button.title = hint && shortcut ? hint + " (" + shortcut + ")" : hint || shortcut;
                 }
-                // Reserve the grading buttons' space even on the question side.
-                // Longer custom key combinations may need an earlier line break.
-                const extraChars = Object.values(keys).reduce(
-                    (sum, key) => sum + Math.max(0, key.length - 1), 0);
-                const previous = narrow?.matches;
-                narrow?.removeEventListener("change", moveActions);
-                narrow = matchMedia(`(max-width: calc(950px + ${extraChars}ch))`);
-                narrow.addEventListener("change", moveActions);
-                if (previous !== narrow.matches) moveActions();
+                tooLong = 0;  // Shorter keys may fit again.
+                moveActions();
             };
             window.ankimonSetKeys(%(keys)s);
             window.ankimonSetActions = (enabled, alive, queued) => {
-                if (enabled !== actions.isConnected) place(enabled);
+                if (enabled !== actions.isConnected) {
+                    place(enabled);
+                    moveActions();
+                }
                 if (!enabled) return;
                 battle.hidden = !alive;
                 decision.hidden = alive;
@@ -156,6 +198,7 @@ attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -172,7 +215,6 @@ attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>
@@ -217,6 +259,7 @@ remember_attack_details_window_template = """
 
       .pokemon-table th {
         background-color: #040D12;
+        color: white;
       }
 
       .pokemon-table tr:nth-child(even) {background-color: #f9f9f9;}
@@ -233,7 +276,6 @@ remember_attack_details_window_template = """
 
       .pokemon-table .no-accuracy {
         text-align: center;
-        color: yellow;
       }
     </style>
     </head>

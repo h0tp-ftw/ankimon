@@ -40,6 +40,7 @@ from ..functions.pokedex_functions import (
 
 from ..resources import icon_path, csv_file_items_cost, poke_evo_path
 from ..functions.badges_functions import check_for_badge, receive_badge
+from ..functions.encounter_data import FOSSILS
 from ..functions.pokemon_functions import save_fossil_pokemon
 from ..functions.encounter_persistence import changes_encounter
 from ..functions.ev_items import (
@@ -91,17 +92,7 @@ class ItemWindow(QWidget):
         # Flat amounts only; Check_Heal_Item scales them to the Pokémon's max HP.
         self.hp_heal_items = {name: flat for name, (flat, _) in HEAL_ITEMS.items()}
 
-        self.fossil_pokemon = {
-            "helix-fossil": 138,
-            "dome-fossil": 140,
-            "old-amber": 142,
-            "root-fossil": 345,
-            "claw-fossil": 347,
-            "skull-fossil": 408,
-            "armor-fossil": 410,
-            "cover-fossil": 564,
-            "plume-fossil": 566,
-        }
+        self.fossil_pokemon = dict(FOSSILS)
 
         # Vitamins/wings/mochi/candies: covered by functions.ev_items, not a
         # literal dict here — this set is only for the "is it one of these"
@@ -498,10 +489,13 @@ class ItemWindow(QWidget):
         return "bag"
 
     def _equip_for_battle(self, item_name):
-        """Swap the active companion's held item without a second target picker."""
+        """Swap the active companion's held item without a second target picker.
+
+        With None it gives its item back to the bag and holds nothing.
+        """
         from ..battle_loop import _state
         from ..events import events
-        from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_item
+        from ..poke_engine_hooks import sync_active_pokemon_item
         from ..functions.mobile_sync import mobile_sync_guard
         from ..functions.pokedex_functions import (
             load_items_cost_index,
@@ -516,7 +510,7 @@ class ItemWindow(QWidget):
             if not saved or saved.get("individual_id") != main.individual_id:
                 return False
             old = saved.get("held_item") or ""
-            if old != (main.held_item or "") or old.lower() == item_name.lower():
+            if old != (main.held_item or "") or old.lower() == (item_name or "").lower():
                 return False
             returned = None
             if old:
@@ -534,7 +528,7 @@ class ItemWindow(QWidget):
                     )
                 }
                 returned["item_name"] = old
-            everstone = item_name.lower() == "everstone"
+            everstone = (item_name or "").lower() == "everstone"
             if not db.consume_item_and_save_main_pokemon(
                 item_name,
                 dict(saved, held_item=item_name, everstone=everstone),
@@ -553,7 +547,8 @@ class ItemWindow(QWidget):
                 pokemon=main.individual_id,
                 item=item_name,
             )
-            self._report_item_use(f"{main.name} equipped {item_name}.", True)
+            done = f"equipped {item_name}" if item_name else f"gave back {old}"
+            self._report_item_use(f"{main.name} {done}.", True)
             if is_alive(services.pokemon_pc) and services.pokemon_pc.isVisible():
                 services.pokemon_pc.refresh_gui()
             notify_stats_changed()
@@ -563,6 +558,14 @@ class ItemWindow(QWidget):
                 "warning", f"Item equipped but the display could not refresh: {exc}"
             )
         return True
+
+    def unequip_for_battle(self):
+        """Put the active companion's held item back in the bag."""
+        try:
+            return self._equip_for_battle(None)
+        except Exception as exc:
+            self.logger.log("error", f"Could not take the held item back: {exc}")
+            return False
 
     def dispatch_use(
         self,
@@ -1124,7 +1127,7 @@ class ItemWindow(QWidget):
         # Keep an ongoing encounter's engine state aligned with the committed heal.
         try:
             from ..battle_loop import _state
-            from ..functions.ankimon_hooks_to_poke_engine import sync_active_pokemon_hp
+            from ..poke_engine_hooks import sync_active_pokemon_hp
 
             sync_active_pokemon_hp(_state.new_state, self.main_pokemon)
         except Exception as exc:
@@ -1312,7 +1315,7 @@ class ItemWindow(QWidget):
         """Publish committed training without resetting an ongoing encounter."""
         try:
             from ..battle_loop import _state
-            from ..functions.ankimon_hooks_to_poke_engine import (
+            from ..poke_engine_hooks import (
                 sync_active_pokemon_stats,
             )
 

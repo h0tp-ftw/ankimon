@@ -14,7 +14,7 @@ from harness.fixtures import build_pokemon
 _PROFILE = tempfile.TemporaryDirectory()
 bootstrap(_PROFILE.name)
 
-from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+from Ankimon import poke_engine_hooks as bridge
 from Ankimon.functions.learnset_retrieval import get_all_pokemon_moves
 from Ankimon.functions.mobile_sync import select_best_companion
 from Ankimon.functions.smart_move_selection import choose_best_move

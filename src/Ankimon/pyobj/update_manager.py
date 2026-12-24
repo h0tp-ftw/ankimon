@@ -29,6 +29,8 @@ GITHUB_API = github_api.ANKIMON_API
 GIT_REMOTE_URL = f"https://github.com/{REPO_OWNER}/{REPO_NAME}.git"
 DOWNLOAD_TIMEOUT = 30
 USER_AGENT = "Ankimon-Updater (https://github.com/h0tp-ftw/ankimon)"
+# The engine commit this version uses. An install reads it from the version it
+# downloaded when GitHub cannot be asked, so a test keeps it equal to the submodule.
 DEFAULT_SUBMODULE_SHA = "f3092b03fbe1e37d1788ef802dee98906d621e36"
 # The in-app updater shipped in v2.0. Installing an older release would strip the
 # updater out (older versions predate it), so pre-2.0 versions are filtered from
@@ -514,19 +516,42 @@ def _make_request(
     return req
 
 
+# While GitHub refuses requests, an answer up to this old is better than none: it
+# keeps the release list, and with it installing, available.
+_LIMITED_MAX_AGE = 24 * 60 * 60
+
+
 def _api_get(endpoint: str) -> Optional[dict]:
+    """A GitHub API answer, from ``github_api.answers`` when it is recent enough."""
     url = f"{GITHUB_API}/{endpoint}"
-    req = _make_request(url)
     _api_request_state.error = None
+    saved = github_api.answers.get(url, github_api.access.current())
+    if saved is not None:
+        status, data = saved
+        if status == 404:
+            _api_request_state.error = "not_found"
+        return data
+    req = _make_request(url)
     try:
         with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
-            return json.loads(resp.read().decode())
+            data = json.loads(resp.read().decode())
+        github_api.answers.put(url, github_api.sent_with(req), 200, data)
+        return data
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
         if _rate_limit_response(error.code, error.headers, body):
+            # Not for pull requests: the answer names the commit to install, and
+            # a tester must not get yesterday's code without knowing.
+            if not endpoint.startswith("pulls"):
+                saved = github_api.answers.get(
+                    url, github_api.access.current(), _LIMITED_MAX_AGE
+                )
+                if saved is not None and saved[0] == 200:
+                    return saved[1]
             _api_request_state.error = "rate_limited"
         elif error.code == 404:
             _api_request_state.error = "not_found"
+            github_api.answers.put(url, github_api.sent_with(req), 404, None)
         else:
             _api_request_state.error = "api_error"
         return None
@@ -719,6 +744,29 @@ def fetch_source_sha(source_type: str, source_name: str) -> Optional[str]:
         request = fetch_pull_request(source_name)
         return request.get("head_sha") if request else None
     return None
+
+
+def _source_url(source_type: Optional[str], source_name: Optional[str]) -> str:
+    """Where GitHub says which commit a branch or pull request is at, or ""."""
+    if source_type == "branch" and _is_safe_branch_ref(source_name):
+        return f"{GITHUB_API}/branches/{quote(source_name, safe='')}"
+    if source_type == "pr" and re.fullmatch("[0-9]{1,12}", str(source_name)):
+        return f"{GITHUB_API}/pulls/{int(source_name)}"
+    return ""
+
+
+def forget_source(source_type: Optional[str], source_name: Optional[str]) -> None:
+    """Drop the saved commit of a source, because the installed code changed.
+
+    It may be older than that code, and would then be offered as an update.
+    """
+    github_api.answers.forget(_source_url(source_type, source_name))
+
+
+def recheck_source(source_type: Optional[str], source_name: Optional[str]) -> None:
+    """Ask GitHub for the commit of a source the next time. The saved one is only
+    used if GitHub refuses."""
+    github_api.answers.recheck(_source_url(source_type, source_name))
 
 
 def fetch_ref_date(ref: str) -> Optional[str]:
@@ -1067,6 +1115,23 @@ def save_update_state(
         print(f"Ankimon Updater: Failed to save update state: {e}")
 
 
+def is_version_waiting(
+    channel: str, installed: str, releases: list[dict], remote_sha: Optional[str]
+) -> bool:
+    """Is there something newer on the channel the player follows? Not while they
+    paused it, and not in a git checkout, which updates with ``git pull``."""
+    state = read_update_state() or {}
+    skip_until = state.get("skip_until")
+    paused = isinstance(skip_until, (int, float)) and time.time() < skip_until
+    if paused or is_git_clone():
+        return False
+    if channel == CHANNEL_MAIN:
+        followed = state.get("source_type") == "branch"
+        return bool(followed and remote_sha and state.get("commit_sha") != remote_sha)
+    newest = latest_release_for_channel(channel, releases=releases)
+    return bool(newest) and is_newer_version(newest["name"], installed)
+
+
 def set_update_skip_until(skip_until: float):
     try:
         state = read_update_state() or {}
@@ -1120,8 +1185,23 @@ def persist_update_state_commit_metadata(
             print(f"Ankimon Updater: Failed to persist commit metadata: {error}")
 
 
+def _archive_url(url: str) -> str:
+    """The github.com address of an archive that the API would redirect to.
+
+    Release data gives an API address, which GitHub refuses once the rate limit
+    is used up. The archive itself is not part of that limit.
+    """
+    prefix = f"{GITHUB_API}/zipball/"
+    if not url.startswith(prefix):
+        return url
+    ref = url[len(prefix) :]
+    if not ref.startswith("refs/") and not re.fullmatch("[0-9a-f]{40}", ref):
+        ref = f"refs/tags/{ref}"
+    return f"https://github.com/{REPO_OWNER}/{REPO_NAME}/archive/{ref}.zip"
+
+
 def _download_zip_to_temp(url: str, progress_cb=None) -> Optional[str]:
-    req = _make_request(url)
+    req = _make_request(_archive_url(url))
     try:
         with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
             total = int(resp.headers.get("Content-Length", 0))
@@ -1159,7 +1239,7 @@ def _download_branch_zip(branch: str, progress_cb=None) -> Optional[str]:
 
 
 def _download_pr_zip(head_sha: str, progress_cb=None) -> Optional[str]:
-    url = f"{GITHUB_API}/zipball/{head_sha}"
+    url = f"https://github.com/{REPO_OWNER}/{REPO_NAME}/archive/{head_sha}.zip"
     return _download_zip_to_temp(url, progress_cb)
 
 
@@ -1272,16 +1352,26 @@ def _extract_ref_from_prefix(src_prefix: str) -> str:
     return "main"
 
 
-def _fetch_submodule_sha(ref: str) -> Optional[str]:
-    url = f"{GITHUB_API}/contents/src/Ankimon/poke_engine?ref={quote(ref, safe='')}"
-    req = _make_request(url)
+def _archive_commit(archive: zipfile.ZipFile) -> Optional[str]:
+    """The commit an archive was built from. Git writes it in the ZIP comment."""
+    commit = archive.comment.decode("ascii", errors="replace")
+    return commit if re.fullmatch("[0-9a-f]{40}", commit) else None
+
+
+def _archive_engine_sha(archive: zipfile.ZipFile, src_prefix: str) -> Optional[str]:
+    """The ``DEFAULT_SUBMODULE_SHA`` of the version inside an archive."""
     try:
-        with github_api.open_update(req, timeout=DOWNLOAD_TIMEOUT) as resp:
-            data = json.loads(resp.read().decode())
-            if isinstance(data, dict) and data.get("type") == "submodule":
-                return data.get("sha")
-    except Exception:
-        pass
+        source = archive.read(f"{src_prefix}pyobj/update_manager.py").decode()
+    except (KeyError, UnicodeDecodeError):
+        return None
+    match = re.search(r'^DEFAULT_SUBMODULE_SHA = "([0-9a-f]{40})"', source, re.M)
+    return match[1] if match else None
+
+
+def _fetch_submodule_sha(ref: str) -> Optional[str]:
+    data = _api_get(f"contents/src/Ankimon/poke_engine?ref={quote(ref, safe='')}")
+    if isinstance(data, dict) and data.get("type") == "submodule":
+        return data.get("sha")
     return None
 
 
@@ -1453,6 +1543,12 @@ def apply_update(
             if not src_prefix:
                 return False, "Could not find src/Ankimon/ in the archive.", None
 
+            # What the archive says beats what GitHub answered earlier, which may
+            # be missing or already out of date.
+            archive_commit = _archive_commit(zf)
+            commit_sha = archive_commit or commit_sha
+            archive_engine_sha = _archive_engine_sha(zf, src_prefix)
+
             new_files = {}
             for name in names:
                 if not name.startswith(src_prefix) or name == src_prefix:
@@ -1539,10 +1635,12 @@ def apply_update(
                     )
 
         # --- Download and install matching poke_engine submodule version ---
-        ref = _extract_ref_from_prefix(src_prefix)
+        ref = archive_commit or _extract_ref_from_prefix(src_prefix)
         log(f"Resolving poke_engine submodule for ref '{ref}'...")
         send_progress(95, 100, "Resolving submodule...")
-        sub_sha = _fetch_submodule_sha(ref) or DEFAULT_SUBMODULE_SHA
+        sub_sha = (
+            _fetch_submodule_sha(ref) or archive_engine_sha or DEFAULT_SUBMODULE_SHA
+        )
 
         # Download submodule with byte-progress reporting (maps to 97-99%),
         # reserving 100% for successful completion after extraction.
@@ -1581,6 +1679,7 @@ def apply_update(
             )
 
         recovery_needed = False
+        forget_source(source_type, source_name)
         return (
             True,
             "Update applied successfully. Please restart Anki.",

@@ -69,7 +69,7 @@ def _strength(move, types, attack, special):
 
 def best_moves(pokemon, current, offered):
     """Compare whole sets. Return raw move names for the shared slot layout."""
-    from .ankimon_hooks_to_poke_engine import move_learning_data
+    from ..poke_engine_hooks import move_learning_data
     from .smart_move_selection import SELF_KO_MOVES
 
     species, required, required_types = _species_and_requirements(pokemon)

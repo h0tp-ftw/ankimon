@@ -18,8 +18,9 @@ import hashlib
 from pathlib import Path
 from copy import copy
 import requests
-from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, mw
-from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile
+from aqt import QDialog, QVBoxLayout, QWebEngineView, QWebEnginePage, gui_hooks, mw
+from aqt.qt import Qt, QUrl, QFrame, QWebEngineProfile, QWebEngineScript
+from aqt.theme import theme_manager
 
 try:
     from aqt.operations import QueryOp
@@ -42,7 +43,15 @@ except ImportError:
             return self
 
 
-from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot, QTimer, QByteArray, QVariant
+from PyQt6.QtCore import (
+    QByteArray,
+    QEvent,
+    QObject,
+    QTimer,
+    QVariant,
+    pyqtSignal,
+    pyqtSlot,
+)
 from PyQt6.QtGui import QColor, QDesktopServices, QIcon
 from PyQt6.QtWebChannel import QWebChannel
 from PyQt6.QtWidgets import QStackedWidget
@@ -117,10 +126,13 @@ from ..business import calculate_cp_from_dict
 from ..functions.hp_recovery import heal_item_summary
 from ..functions.item_usage import is_berry_or_gem, is_unavailable_consumable
 from ..ankimon_profile_web.profile_data import ProfileData
+from .. import update_notice
 from ..services import services
 from ..study_day import study_day_key
 from ..events import events
+from . import web_theme
 from .channel_policy import register_screen_bridges
+from .title_bar import paint_title_bar
 
 # NOTE: functions/mobile_sync.py is a later (mobile) unit and is intentionally
 # NOT a module-load dependency of the web-shell host. The MobileBridge slots
@@ -167,6 +179,22 @@ SPRITE_VISIBILITY_SCREENS = (
 )
 
 
+def _holder_name(data):
+    """The name a player knows one of their Pokémon by."""
+    from ..functions.pokedex_functions import resolve_display_name
+
+    name = data.get("name") or "Unknown"
+    try:
+        return resolve_display_name(
+            int(data["id"]),
+            name,
+            (data.get("nickname") or "").strip(),
+            int(services.settings.get("misc.language", 9)),
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return name
+
+
 class NavBridge(QObject):
     """Cross-screen navigation — exposed in all shell pages."""
 
@@ -181,6 +209,10 @@ class NavBridge(QObject):
             return db.get_pending_mobile_count() if db is not None else 0
         except Exception:
             return 0
+
+    @pyqtSlot(result=str)
+    def getWaitingUpdates(self) -> str:
+        return update_notice.sentence()
 
     @pyqtSlot()
     def openItems(self):
@@ -246,6 +278,32 @@ class TrainerBridge(QObject):
     def setName(self, name):
         return self._w.profile_data.handle_set_name(name)
 
+    @pyqtSlot(result="QVariant")
+    def getCardImages(self):
+        """The pictures on the trainer card, which the page draws for export."""
+        from ..ankimon_profile_web.card_export import card_images
+        from ..resources import user_path
+
+        data = self._w.profile_data.get_profile_data()
+        return card_images(data, self._w.addon_dir, user_path)
+
+    @pyqtSlot(str, result="QVariant")
+    def exportCard(self, data_url):
+        """Copy and save the finished card. Showing off earns a badge."""
+        from ..ankimon_profile_web.card_export import export_card
+        from ..functions.badges_functions import SHOW_OFF_BADGE, earn_badge
+
+        name = self._w.profile_data.get_profile_data()["name"]
+        result = export_card(data_url, name)
+        try:
+            if result["ok"] and earn_badge(SHOW_OFF_BADGE):
+                result["new_badge"] = self._w.profile_data.badge_name(SHOW_OFF_BADGE)
+                self._w.refresh_live_screen()
+        except Exception as e:
+            # The picture is done, so a problem with the badge must not hide that.
+            print(f"[Ankimon] profile: the show-off badge was not awarded: {e}")
+        return result
+
 
 class TeamBridge(QObject):
     """Team-builder screen actions (delegates to ProfileData)."""
@@ -265,10 +323,17 @@ class TeamBridge(QObject):
     @pyqtSlot(str)
     def saveSpriteMode(self, mode):
         services.settings.set("ankidex.spriteMode", mode)
+        if mode == "animated":
+            self._w.profile_data.request_spinda_animations()
 
     @pyqtSlot(int)
     def saveCycleCount(self, count):
         services.settings.set("controls.team_cycle_count", count)
+
+    @pyqtSlot(str)
+    def saveXpShareMode(self, mode):
+        if mode in ("classic", "oras"):
+            services.settings.set("trainer.xp_share_mode", mode)
 
     @pyqtSlot(str, result=int)
     def getCp(self, individual_id):
@@ -291,6 +356,17 @@ class TeamBridge(QObject):
         return self._w.profile_data.handle_save_team(
             team_ids, xp_share_id or None, companion_id or None
         )
+
+
+class DexBridge(QObject):
+    """The one thing the Ankidex may change: the badges for its rare sightings."""
+
+    @pyqtSlot(str, result=int)
+    def recordSighting(self, kind):
+        """Award the badges of a sighting and return how many are new."""
+        from ..functions.badges_functions import SIGHTING_BADGES, earn_badge
+
+        return sum(earn_badge(badge) for badge in SIGHTING_BADGES.get(kind, ()))
 
 
 class SettingsBridge(QObject):
@@ -322,6 +398,13 @@ class SettingsBridge(QObject):
             explicit_overrides.update(payload.get("explicit_gif_overrides") or ())
             payload = payload["values"]
         return self._w.handle_save_settings(payload, explicit_overrides)
+
+    @pyqtSlot(result=bool)
+    def earnTourBadge(self):
+        """Award the hidden arrow-key badge. True only when it is new."""
+        from ..functions.badges_functions import SETTINGS_TOUR_BADGE, earn_badge
+
+        return earn_badge(SETTINGS_TOUR_BADGE)
 
     @pyqtSlot(str, result=bool)
     def openExternalLink(self, url):
@@ -423,6 +506,16 @@ def _mobile_review_day():
     return capture_mobile_review_day(services.db, services.tracker)
 
 
+def _unused_grades(counts):
+    from ..functions.mobile_sync import unused_grades
+
+    try:
+        return unused_grades(mw.col, counts)
+    except Exception:
+        # Show every grade if Anki's review log can't be read.
+        return []
+
+
 class MobileBridge(QObject):
     """Mobile reviews screen — data and actions."""
 
@@ -469,8 +562,14 @@ class MobileBridge(QObject):
 
             # Read settings for cards_per_round
             from ..functions import mobile_sync, mobile_undo
+            from ..functions.rare_entrances import menu_found
 
-            handoff = {"undo": mobile_undo.latest(db)}
+            # The page ends a replay that was left open on another save.
+            handoff = {
+                "entrances": menu_found(services.settings),
+                "undo": mobile_undo.latest(db),
+                "save": str(hash(db.identity_token())),
+            }
             try:
                 permission = mobile_sync.mobile_permission(db)
                 handoff["paired"] = permission.scan is not None
@@ -518,39 +617,18 @@ class MobileBridge(QObject):
             trainer_card = services.trainer_card
             ankimon_tracker_obj = services.tracker
 
-            # Get descriptive name for auto-battle setting
-            auto_battle_mode_names = {
-                0: "Manual (Auto-Resolve)",
-                1: "Auto-Catch",
-                2: "Auto-Defeat",
-                3: "Catch new Ankidex entries",
-            }
-            auto_battle_val = 0
-            try:
-                auto_battle_val = int(settings_obj.get("battle.automatic_battle", 0))
-            except Exception:
-                pass
-            auto_battle_mode = auto_battle_mode_names.get(auto_battle_val, "Manual")
-            if auto_battle_val == 3:
-                from ..functions.encounter_functions import auto_catch_uses_collection
+            # Auto-Resolve All has its own choices. It can't ask the player, so
+            # Manual catches what was never caught, like "Catch new".
+            from ..functions.encounter_functions import auto_catch_uses_collection
 
-                if auto_catch_uses_collection(settings_obj):
-                    auto_battle_mode = "Catch missing from PC"
-
-            rare_catch_active = False
-            if settings_obj is not None:
-                rare_catch_active = (
-                    settings_obj.get("battle.auto_catch_legendary", True)
-                    or settings_obj.get("battle.auto_catch_mythical", True)
-                    or settings_obj.get("battle.auto_catch_ultra", True)
-                    # Starter is event-exclusive and cannot be toggled off in the
-                    # settings UI, so it must not keep this status stuck ON.
-                    or settings_obj.get("battle.auto_catch_mega", True)
-                    or settings_obj.get("battle.auto_catch_gmax", True)
-                    or settings_obj.get("battle.auto_catch_paradox", True)
-                    or settings_obj.get("battle.auto_catch_regional", True)
-                    or bool(settings_obj.get("battle.auto_catch_wishlist", []))
-                )
+            auto_battle = mobile_sync.mobile_auto_battle(settings_obj)
+            caught = mobile_sync.mobile_rare_catches(settings_obj)
+            rare_kinds = [k.title() for k in mobile_sync.RARE_KINDS if k in caught]
+            catch_new_scope = (
+                "collection"
+                if auto_battle == 3 and auto_catch_uses_collection(settings_obj)
+                else "history"
+            )
 
             # Main Pokémon info for preview
             main_pokemon_name = None
@@ -589,6 +667,8 @@ class MobileBridge(QObject):
                     (main_pokemon.gender or "N"),
                     main_pokemon.name,
                     main_sprite_format,
+                    main_pokemon,
+                    wait=True,
                 )
             # Trigger async estimates calculation if there are pending reviews
             estimates_loading = False
@@ -650,10 +730,13 @@ class MobileBridge(QObject):
                 "battle_count": battle_count,
                 "cap": 10000,
                 "ease_breakdown": ease_breakdown,
+                "unused_grades": _unused_grades(ease_breakdown),
                 "estimates": estimates,
                 "estimates_loading": estimates_loading,
-                "auto_battle_mode": auto_battle_mode,
-                "rare_catch_active": rare_catch_active,
+                "auto_battle": auto_battle or 3,
+                "catch_new_scope": catch_new_scope,
+                "catch_rare": bool(rare_kinds),
+                "rare_kinds": rare_kinds,
                 "main_pokemon_name": main_pokemon_name,
                 "main_pokemon_level": main_pokemon_level,
                 "main_pokemon_sprite": main_pokemon_sprite,
@@ -1143,6 +1226,78 @@ class MobileBridge(QObject):
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    @pyqtSlot(int, result="QVariant")
+    def setAutoBattle(self, mode: int) -> dict:
+        """Save how Auto-Resolve All battles. Desktop battles keep their setting."""
+        if mode not in (1, 2, 3):
+            return {"success": False, "error": "Unknown Auto-Battle choice."}
+        return self._save_mobile_setting("mobile.automatic_battle", mode)
+
+    @pyqtSlot(bool, result="QVariant")
+    def setCatchRare(self, on: bool) -> dict:
+        """Save whether Auto-Resolve All always catches rare Pokémon."""
+        return self._save_mobile_setting("mobile.auto_catch_rare", on)
+
+    # --- Entrances of rare Pokémon in a replay, and their hidden menu ---
+
+    @pyqtSlot(str, result="QVariant")
+    def entrancePlayed(self, kind: str) -> dict:
+        """Count an entrance. The page then shows what the player has found."""
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import DIANCIE, entrance_played
+
+        return {
+            "menu": entrance_played(services.settings),
+            "diancie": kind == DIANCIE
+            and not check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(result="QVariant")
+    def getEntrances(self) -> dict:
+        from ..functions.badges_functions import DIANCIE_BADGE, check_for_badge
+        from ..functions.rare_entrances import effect_choices, entrance_choices
+
+        return {
+            "choices": entrance_choices(services.trainer_card, services.settings),
+            "effects": effect_choices(services.settings),
+            "found": check_for_badge(services.achievements or {}, DIANCIE_BADGE),
+        }
+
+    @pyqtSlot(str, bool)
+    def setEntrance(self, kind: str, on: bool):
+        from ..functions.rare_entrances import set_entrance
+
+        set_entrance(services.settings, kind, on)
+
+    @pyqtSlot(str, bool)
+    def setEntranceEffect(self, effect: str, on: bool):
+        from ..functions.rare_entrances import set_effect
+
+        set_effect(services.settings, effect, on)
+
+    @pyqtSlot(result=bool)
+    def findDiancie(self) -> bool:
+        """Award the hidden Diancie badge. True only when it is new."""
+        from ..functions.badges_functions import DIANCIE_BADGE, earn_badge
+
+        return earn_badge(DIANCIE_BADGE)
+
+    @pyqtSlot()
+    def openDiscord(self):
+        from ..functions.url_functions import join_discord_url
+
+        join_discord_url()
+
+    def _save_mobile_setting(self, key, value) -> dict:
+        try:
+            from ..functions.mobile_sync import mobile_permission
+
+            mobile_permission(services.db)
+            services.settings.set(key, value)
+            return {"success": True}
+        except Exception as error:
+            return {"success": False, "error": str(error)}
+
     @pyqtSlot(result="QVariant")
     def getTeamStatus(self) -> dict:
         """Returns the current team with inactive flags for rendering the mobile team grid."""
@@ -1181,7 +1336,13 @@ class MobileBridge(QObject):
                             pkmn_type = [pkmn_type]
 
                         sprite_path = get_relative_sprite_path(
-                            pkmn_id, shiny, gender, pkmn.name, sprite_format
+                            pkmn_id,
+                            shiny,
+                            gender,
+                            pkmn.name,
+                            sprite_format,
+                            pkmn,
+                            wait=True,
                         )
                         is_inactive = ind_id in inactive
 
@@ -1347,6 +1508,30 @@ class BackupBridge(QObject):
             raise ValueError("Backup path is not one of the listed backups.")
         return resolved
 
+    @staticmethod
+    def _lead_sprite(save):
+        """Return the web path to the sprite of a save's lead Pokémon, or None."""
+        from ..functions.pokedex_functions import search_pokedex
+        from ..functions.sprite_functions import get_relative_sprite_path
+
+        name = save.get("main_pokemon_name")
+        if not isinstance(name, str) or name in ("", "N/A"):
+            return None
+        # Summaries made before this was saved have only the name.
+        pokemon_id = (
+            save.get("main_pokemon_id")
+            or search_pokedex(name, "actual_id")
+            or search_pokedex(name, "num")
+        )
+        if not pokemon_id:
+            return None
+        return get_relative_sprite_path(
+            pokemon_id,
+            save.get("main_pokemon_shiny"),
+            save.get("main_pokemon_gender"),
+            name,
+        )
+
     @pyqtSlot(str, result="QVariant")
     def getBackups(self, request_id):
         """Read backup/status files off-thread; correlate the reply with its page."""
@@ -1359,6 +1544,12 @@ class BackupBridge(QObject):
             token = self._context_token()
             worker_manager = copy(manager)
             worker_manager.backups_path = context.backups_path
+            # Developer mode keeps every backup that is recent enough.
+            developer = manager.settings_obj.get("misc.developer_mode")
+            retention = {
+                "count": None if developer else manager.MAX_BACKUPS,
+                "days": manager.MAX_BACKUP_AGE_DAYS,
+            }
         except Exception as error:
             return {"request_id": request_id, "error": str(error)}
         self._status_active = True
@@ -1383,41 +1574,27 @@ class BackupBridge(QObject):
                 status = pending_status["state"]
                 if status != "none":
                     info = pending_status.get("info", {})
-                    messages = {
-                        "pending": (
-                            "This save is prepared for installation at the next full "
-                            "Anki restart. The current session continues using its "
-                            "active save until then. Use Ankimon → Saves & Backups → Cancel "
-                            "Pending Save Import to cancel it."
-                        ),
-                        "installed": (
-                            "This save import has already installed. Only its leftover "
-                            "record remains; use Ankimon → Saves & Backups → Cancel Pending Save "
-                            "Import to clear it. It will not install again."
-                        ),
-                        "unknown": (
-                            "Ankimon could not determine whether this save import has "
-                            "installed. Use Ankimon → Saves & Backups → Cancel Pending Save Import "
-                            "before choosing another save."
-                        ),
-                        "cancelled": (
-                            "This save import was cancelled and will not install."
-                        ),
-                    }
+                    # The page words each state for the player.
                     pending = {
                         "state": status,
                         "target": target.name,
                         "token": info.get("token"),
                         "warning": info.get("warning", ""),
-                        "message": messages[status],
+                        "error": pending_status.get("error", ""),
                     }
-                    if pending_status.get("error"):
-                        pending["message"] += f" Details: {pending_status['error']}"
+            backups = worker_manager.get_backups(
+                include_inactive=False,
+                active_filename=context.source_filename,
+            )
+            current = None
+            if context.target.exists():
+                current = worker_manager._get_db_file_stats(context.target)
+            for save in (*backups, *([current] if current else [])):
+                save["sprite"] = self._lead_sprite(save)
             return {
-                "backups": worker_manager.get_backups(
-                    include_inactive=False,
-                    active_filename=context.source_filename,
-                ),
+                "backups": backups,
+                "current": current,
+                "retention": retention,
                 "path": str(context.backups_path),
                 "context": token,
                 "pending": pending,
@@ -1810,6 +1987,61 @@ class BackupBridge(QObject):
 
         return {"pending": True}
 
+    def _refuse_while_busy(self):
+        """The reply to send while another save operation runs, or None."""
+        from ..save_import import save_operation_busy
+
+        if not (self._action_active or save_operation_busy()):
+            return None
+        return {
+            "ok": False,
+            "error": "Another save operation is already in progress. Please wait.",
+        }
+
+    @pyqtSlot(result="QVariant")
+    def closeAnki(self):
+        """Close Anki, so that a prepared restore installs when it next starts.
+
+        A failure arrives through ``window.onAnkiCloseFailed``.
+        """
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+
+        def close():
+            from ..utils import close_anki
+
+            try:
+                close_anki(raise_on_error=True)
+            except Exception as error:
+                if is_alive(self._w):
+                    self._w.webview_backup.page().runJavaScript(
+                        "if (window.onAnkiCloseFailed) "
+                        f"window.onAnkiCloseFailed({json.dumps(str(error))});"
+                    )
+
+        # Answer first: closing can destroy the page that waits for this reply.
+        QTimer.singleShot(0, close)
+        return {"ok": True}
+
+    @pyqtSlot(result="QVariant")
+    def cancelRestore(self):
+        """Cancel a prepared save, as Cancel Pending Save Import in the menu does.
+
+        The outcome arrives through ``window.showBackupNotice``.
+        """
+        from ..pyobj.save_transfer import cancel_pending_save_import_async
+
+        refusal = self._refuse_while_busy()
+        if refusal is not None:
+            return refusal
+        try:
+            context = self._manager().capture_context(require_backup_path=False)
+            cancel_pending_save_import_async(context, notify=self._w.show_backup_notice)
+        except Exception as error:
+            return {"ok": False, "error": str(error)}
+        return {"ok": True}
+
     @pyqtSlot(str, result="QVariant")
     def deleteBackup(self, backup_path):
         if not self._begin_action():
@@ -1871,6 +2103,13 @@ class BackupBridge(QObject):
             self._end_action(operation)
 
 
+# Qt on Windows, and KDE's Qt plugin on Linux, reset the title bar on these.
+TITLE_BAR_RESETS = {
+    QEvent.Type.ApplicationPaletteChange.value,  # Anki changed its theme
+    210,  # QEvent::ThemeChange, which PyQt6 does not name: Windows changed its own
+}
+
+
 class AnkimonItemsWeb(QDialog):
     def __init__(
         self,
@@ -1925,14 +2164,6 @@ class AnkimonItemsWeb(QDialog):
         self.setWindowTitle("Ankimon")
         self.setWindowIcon(QIcon(str(icon_path)))
 
-        # Paint the shell dark from the first frame. The web views set their
-        # own page background, but the surrounding QDialog/QFrame/QStackedWidget
-        # would otherwise briefly show the light system palette while a screen
-        # loads — a visible flash on open.
-        self.setStyleSheet(
-            "QDialog, QFrame, QStackedWidget { background-color: #0d1117; }"
-        )
-
         # Disabled WA_TranslucentBackground to prevent heavy window-level repaint
         # flickering under Windows DWM when QWebEngineView re-composes or updates.
         # self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -1948,7 +2179,9 @@ class AnkimonItemsWeb(QDialog):
         layout.setSpacing(0)
         self.setLayout(layout)
 
+        self.setObjectName("ankimonShell")
         frame = QFrame()
+        frame.setObjectName("ankimonShellFrame")
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setFrameStyle(QFrame.Shape.NoFrame)
         frame.setLayout(QVBoxLayout())
@@ -1956,6 +2189,7 @@ class AnkimonItemsWeb(QDialog):
         layout.addWidget(frame)
 
         self.stack = QStackedWidget()
+        self.stack.setObjectName("ankimonShellStack")
         frame.layout().addWidget(self.stack)
 
         self.webview_items = QWebEngineView()
@@ -2023,6 +2257,7 @@ class AnkimonItemsWeb(QDialog):
 
         self.bridge = ItemsBridge(self)
         self.nav = NavBridge(self)
+        self.dex_bridge = DexBridge(self)
         self.settings_bridge = SettingsBridge(self)
         self.trainer_bridge = TrainerBridge(self)
         self.team_bridge = TeamBridge(self)
@@ -2035,6 +2270,7 @@ class AnkimonItemsWeb(QDialog):
         bridges_by_name = {
             "bridge": self.bridge,
             "nav": self.nav,
+            "dex": self.dex_bridge,
             "settings": self.settings_bridge,
             "trainer": self.trainer_bridge,
             "team": self.team_bridge,
@@ -2047,7 +2283,6 @@ class AnkimonItemsWeb(QDialog):
         # and navigation. This limits what a compromised page can invoke.
         for screen, view in self._views.items():
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-            view.page().setBackgroundColor(QColor("#0d1117"))
             self.stack.addWidget(view)
 
             channel = QWebChannel(view)
@@ -2071,10 +2306,89 @@ class AnkimonItemsWeb(QDialog):
         # The first show() is fed by the open path; later re-shows refresh data.
         self._shown_once = False
 
+        self._theme = None
+        self._subscribe_to_anki_theme()
+        self.apply_theme()
+
         # Boot with Items by default; menu entries can call load_screen()
         # before show() to pick a different initial screen.
         self.load_screen(SCREEN_ITEMS)
         self._restore_geometry()
+
+    # ------------------------------------------------------------------
+    # Theme
+    # ------------------------------------------------------------------
+    def _subscribe_to_anki_theme(self):
+        # The handler is recorded on the services registry so that a rebuilt
+        # window replaces the previous window's handler (see reviewer_obj.py).
+        record = "_web_shell_theme_handler"
+        previous = getattr(services, record, None)
+        if previous is not None:
+            try:
+                gui_hooks.theme_did_change.remove(previous)
+            except (ValueError, AttributeError):
+                pass
+        gui_hooks.theme_did_change.append(self.apply_theme)
+        setattr(services, record, self.apply_theme)
+
+    def apply_theme(self):
+        """Show every screen in the theme chosen in Settings."""
+        settings_obj = (
+            self.shop_manager.settings_obj if self.shop_manager is not None else None
+        )
+        choice = (
+            settings_obj.get("gui.web_theme", web_theme.MATCH_ANKI)
+            if settings_obj is not None
+            else web_theme.MATCH_ANKI
+        )
+        theme = web_theme.resolve_theme(choice, theme_manager.night_mode)
+        if theme == self._theme:
+            return
+        self._theme = theme
+
+        # Paint the shell from the first frame. The web views set their own page
+        # background, but the surrounding QDialog/QFrame/QStackedWidget would
+        # otherwise briefly show the system palette while a screen loads. Select
+        # them by name: message boxes and tooltips opened from here are QDialogs
+        # and QFrames too, and they keep Anki's text color.
+        background = web_theme.WINDOW_BACKGROUND[theme]
+        self.setStyleSheet(
+            "#ankimonShell, #ankimonShellFrame, #ankimonShellStack "
+            f"{{ background-color: {background}; }}"
+        )
+        source = web_theme.theme_script(theme)
+        self._run_on_page_creation("ankimon-theme", source)
+        for screen, view in self._views.items():
+            view.page().setBackgroundColor(QColor(background))
+            if screen in self.loaded_screens:
+                view.page().runJavaScript(source)
+        self._paint_title_bar()
+
+    def _paint_title_bar(self):
+        # Without a native window, winId() would create one too early.
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            paint_title_bar(self, self._theme)
+
+    def event(self, event):
+        handled = super().event(event)
+        kind = event.type()
+        if getattr(kind, "value", kind) in TITLE_BAR_RESETS:
+            self._paint_title_bar()
+            # The reset on KDE waits in Qt's queue and can arrive after our color.
+            QTimer.singleShot(100, self._paint_title_bar)
+        return handled
+
+    def _run_on_page_creation(self, name, source):
+        """Run ``source`` in pages loaded from now on, before they paint."""
+        scripts = self.profile.scripts()
+        for script in scripts.find(name):
+            scripts.remove(script)
+        script = QWebEngineScript()
+        script.setName(name)
+        script.setSourceCode(source)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        scripts.insert(script)
 
     # ------------------------------------------------------------------
     # Screen switching
@@ -2085,35 +2399,27 @@ class AnkimonItemsWeb(QDialog):
                 self._retire_backup_confirmation()
             self.current_screen = screen
             if screen == SCREEN_ITEMS:
-                title = "Ankimon — Items"
                 target_view = self.webview_items
                 path = self.addon_dir / "ankimon_items_web" / "shop.html"
             elif screen == SCREEN_ANKIDEX:
-                title = "Ankimon — Ankidex"
                 target_view = self.webview_ankidex
                 path = self.addon_dir / "ankidex" / "ankidex.html"
             elif screen == SCREEN_SETTINGS:
-                title = "Ankimon — Settings"
                 target_view = self.webview_settings
                 path = self.addon_dir / "ankimon_items_web" / "settings.html"
             elif screen == SCREEN_PROFILE:
-                title = "Ankimon — Profile"
                 target_view = self.webview_profile
                 path = self.addon_dir / "ankimon_profile_web" / "profile.html"
             elif screen == SCREEN_TEAM:
-                title = "Ankimon — Team"
                 target_view = self.webview_team
                 path = self.addon_dir / "ankimon_profile_web" / "team.html"
             elif screen == SCREEN_MOBILE:
-                title = "Ankimon — Mobile Battles"
                 target_view = self.webview_mobile
                 path = self.addon_dir / "ankimon_mobile_web" / "mobile.html"
             elif screen == SCREEN_HISTORY:
-                title = "Ankimon — Mobile History"
                 target_view = self.webview_history
                 path = self.addon_dir / "ankimon_mobile_web" / "history.html"
             elif screen == SCREEN_BACKUP:
-                title = "Ankimon — Backup Manager"
                 target_view = self.webview_backup
                 path = (
                     self.addon_dir
@@ -2122,7 +2428,6 @@ class AnkimonItemsWeb(QDialog):
                     / "backup_manager.html"
                 )
             elif screen == SCREEN_UPDATE:
-                title = "Ankimon — Update Manager"
                 target_view = self.webview_update
                 path = (
                     self.addon_dir
@@ -2133,7 +2438,6 @@ class AnkimonItemsWeb(QDialog):
             else:
                 return
 
-            self.setWindowTitle(title)
             self.stack.setCurrentWidget(target_view)
 
             if screen not in self.loaded_screens:
@@ -2220,7 +2524,6 @@ class AnkimonItemsWeb(QDialog):
                     [style*=".png"], [style*=".gif"] {{ background-image: none !important; }}
                     .ankimon-raster-background {{ background-image: none !important; }}
                     .update-manager-logo {{ display: none !important; }}
-                    .update-manager-heading {{ display: none !important; }}
                     .pokeball-icon {{ visibility: hidden !important; }}
                 `;
             }})()
@@ -2336,6 +2639,16 @@ class AnkimonItemsWeb(QDialog):
         # triggering gameplay logic finish (DB writes are already committed).
         QTimer.singleShot(0, self._run_live_refresh)
 
+    def show_waiting_updates(self):
+        """Mark the updates in update_notice on every page, as each stays loaded."""
+        script = (
+            "if (window.updateNavSwitcherUpdates) "
+            f"window.updateNavSwitcherUpdates({json.dumps(update_notice.sentence())});"
+        )
+        for index in range(self.stack.count()):
+            self.stack.widget(index).page().runJavaScript(script)
+        self.update_bridge.show_waiting_updates()
+
     def _run_live_refresh(self):
         self._live_refresh_pending = False
         # Re-check — state may have changed before this deferred call ran.
@@ -2371,6 +2684,13 @@ class AnkimonItemsWeb(QDialog):
                     "error",
                     f"[Ankimon] live refresh failed ({self.current_screen}): {e}",
                 )
+
+    def show_painted_sprites(self):
+        """Have the team page load animations that were just painted."""
+        if SCREEN_TEAM in self.ready_screens:
+            self.webview_team.page().runJavaScript(
+                "if (window.refreshTeamSprites) window.refreshTeamSprites();"
+            )
 
     def _push_profile_live(self):
         """Push a full Profile refresh (cash, caught, Pokédex, shinies, highest,
@@ -2469,6 +2789,10 @@ class AnkimonItemsWeb(QDialog):
         super().hideEvent(event)
 
     def showEvent(self, event):
+        # The window outlives a profile or save switch, which can change the theme.
+        self.apply_theme()
+        # Reopening makes a new native window, even when the theme is the same.
+        self._paint_title_bar()
         # The first show is fed by the open path (which pushes once the page
         # is ready), so skip the redundant push here — that double render
         # during load is what caused the flash. On later re-shows, refresh in
@@ -2607,7 +2931,7 @@ class AnkimonItemsWeb(QDialog):
                         equipped_by_map[held] = []
                     equipped_by_map[held].append(
                         {
-                            "name": pkm.get("name", "Unknown"),
+                            "name": _holder_name(pkm),
                             "individual_id": pkm.get("individual_id"),
                         }
                     )
@@ -2701,18 +3025,18 @@ class AnkimonItemsWeb(QDialog):
         equipped_instances=None,
     ):
         from ..localized_text import (
+            current_lang_code as _lang_code,
             item_name as _item_name,
             item_description as _item_desc,
-            move_name as _move_name,
             move_description as _move_desc,
             type_name as _type_name,
         )
+        from ..move_names import format_move_name
 
-        english_ui_name = name.replace("-", " ").title()
         if is_tm:
-            ui_name = _move_name(name, english_ui_name)
+            ui_name = format_move_name(name)
         else:
-            ui_name = _item_name(name, english_ui_name)
+            ui_name = _item_name(name, name.replace("-", " ").title())
         entry = {
             "name": name,
             "ui_name": ui_name,
@@ -2732,10 +3056,7 @@ class AnkimonItemsWeb(QDialog):
                 str(get_item_sprite_path(f"Bag_TM_{move_type.lower()}_SV_Sprite"))
             ).toString()
             short_desc = _move_desc(name, move.get("shortDesc") or "")
-            entry["description"] = (
-                f"Teaches a compatible Pokémon the move {ui_name}."
-                + (f" {short_desc}" if short_desc else "")
-            )
+            entry["description"] = short_desc or f"Teaches a Pokémon {ui_name}."
             entry["move_type"] = move_type
             entry["move_type_label"] = _type_name(move_type, move_type)
             entry["move_power"] = self._coerce_int(move.get("basePower"))
@@ -2763,9 +3084,12 @@ class AnkimonItemsWeb(QDialog):
                 self._lookup_description(name.lower()) or f"A useful item: {ui_name}",
             )
             # The flavor text quotes the classic flat amount; healing items
-            # scale with max HP here.
+            # scale with max HP here. The summary is in English, so other
+            # languages keep the flavor text too.
             heal_summary = heal_item_summary(name.lower())
-            if heal_summary:
+            if heal_summary and _lang_code() == "en":
+                entry["description"] = heal_summary
+            elif heal_summary:
                 entry["description"] = f"{entry['description']} {heal_summary}".strip()
 
         return entry
@@ -2848,8 +3172,9 @@ class AnkimonItemsWeb(QDialog):
                         key = (int(row["item_id"]), int(row["language_id"]))
                     except (KeyError, ValueError):
                         continue
-                    # First occurrence wins (legacy get_item_description does the same).
-                    index.setdefault(key, row.get("flavor_text"))
+                    # Rows go from the oldest game to the newest. Keep the newest
+                    # text: the oldest writes names in capitals, such as POKéMON.
+                    index[key] = row.get("flavor_text")
         except OSError:
             pass
         self._descriptions_cache = index
@@ -3286,7 +3611,7 @@ class AnkimonItemsWeb(QDialog):
 
             return {
                 "ok": True,
-                "message": f"Unequipped {item_name.replace('-', ' ').title()} from {pokemon_data.get('name')}.",
+                "message": f"Unequipped {item_name.replace('-', ' ').title()} from {_holder_name(pokemon_data)}.",
             }
         except Exception as e:
             return {"ok": False, "message": f"Unequip failed: {e}"}
@@ -3334,11 +3659,6 @@ class AnkimonItemsWeb(QDialog):
                 desc_map,
                 config,
             )
-            # Append a chip-group as one composite setting after the regular
-            # settings — keeps it in the same scroll section.
-            chip_def = group_def.get("chip_group")
-            if chip_def:
-                settings.append(self._serialize_chip_group(chip_def, config))
             group = {
                 "label": group_def["label"],
                 "settings": settings,
@@ -3352,11 +3672,6 @@ class AnkimonItemsWeb(QDialog):
                     desc_map,
                     config,
                 )
-                sub_chip_def = sub.get("chip_group")
-                if sub_chip_def:
-                    sub_settings.append(
-                        self._serialize_chip_group(sub_chip_def, config)
-                    )
                 group["subgroups"].append(
                     {
                         "label": sub["label"],
@@ -3367,7 +3682,7 @@ class AnkimonItemsWeb(QDialog):
         return {"groups": groups, "dev_mode": bool(is_dev_mode())}
 
     @staticmethod
-    def _serialize_chip_group(chip_def, config):
+    def _serialize_chip_group(chip_def, config, desc_map):
         chips = []
         for key, chip_label in chip_def["keys"]:
             val = config.get(key, DEFAULT_CONFIG[key])
@@ -3375,6 +3690,7 @@ class AnkimonItemsWeb(QDialog):
                 {
                     "key": key,
                     "label": chip_label,
+                    "description": desc_map.get(key, ""),
                     "value": bool(val),
                 }
             )
@@ -3394,7 +3710,29 @@ class AnkimonItemsWeb(QDialog):
     ):
         out = []
         for friendly in friendly_names:
-            if isinstance(friendly, dict):
+            if isinstance(friendly, dict) and "heading" in friendly:
+                out.append({"heading": friendly["heading"]})
+            elif isinstance(friendly, dict) and "chip_group" in friendly:
+                out.append(
+                    self._serialize_chip_group(friendly["chip_group"], config, desc_map)
+                )
+            elif isinstance(friendly, dict) and "key_row" in friendly:
+                out.append(
+                    {
+                        "key": "__keys__",
+                        "label": friendly["label"],
+                        "description": friendly["description"],
+                        "type": "keys",
+                        "chips": self._serialize_settings_list(
+                            friendly["key_row"],
+                            key_by_friendly,
+                            name_map,
+                            desc_map,
+                            config,
+                        ),
+                    }
+                )
+            elif isinstance(friendly, dict):
                 key = friendly["key"]
                 if key not in config:
                     continue
@@ -3438,14 +3776,16 @@ class AnkimonItemsWeb(QDialog):
             entry["type"] = "wishlist"
             from ..functions.pokedex_functions import get_pretty_name_for_id
 
+            # QWebChannel stringifies maps with integer keys when Settings
+            # refreshes after a save. Use the same keys as the initial JSON.
             names_dict = {}
             if isinstance(value, list):
                 for pid in value:
                     try:
                         pid_int = int(pid)
-                        names_dict[pid_int] = get_pretty_name_for_id(pid_int)
+                        names_dict[str(pid_int)] = get_pretty_name_for_id(pid_int)
                     except Exception:
-                        names_dict[pid] = f"#{pid}"
+                        names_dict[str(pid)] = f"#{pid}"
             entry["names"] = names_dict
             return entry
 
@@ -3453,9 +3793,20 @@ class AnkimonItemsWeb(QDialog):
             entry.update(settings_schema.serialize_secret_setting(value))
             return entry
 
-        if key in settings_schema.SELECT_OPTIONS:
+        if key == "audio.volume":
+            # The web slider uses percentages. The native input takes 0–1.
+            entry["type"] = "range"
+            entry["description"] = "Adjust the volume of Ankimon sounds."
+        elif key in settings_schema.SELECT_OPTIONS:
             entry["type"] = "select"
             entry["options"] = settings_schema.SELECT_OPTIONS[key]
+        elif key in settings_schema.WEB_NUMBER_CHOICES:
+            description, choices = settings_schema.WEB_NUMBER_CHOICES[key]
+            entry["type"] = "select"
+            entry["description"] = description
+            entry["options"] = [
+                {"value": code, "label": label} for code, label in choices.items()
+            ]
         elif isinstance(value, bool):
             entry["type"] = "boolean"
         elif isinstance(value, int):
@@ -3530,9 +3881,13 @@ class AnkimonItemsWeb(QDialog):
                     and settings_schema.is_unchanged_secret_placeholder(raw_val)
                 ):
                     continue
-                working_config[key] = self._coerce_incoming(
-                    working_config[key], raw_val
+                # A saved volume of 1 or UTC offset of 0 can come back as
+                # an int. Keep fractional edits like 45% and UTC+5.5.
+                default = DEFAULT_CONFIG.get(key)
+                expected = (
+                    default if isinstance(default, float) else working_config[key]
                 )
+                working_config[key] = self._coerce_incoming(expected, raw_val)
         except ValueError as e:
             return {"ok": False, "message": f"Validation error: {e}"}
 
@@ -3586,6 +3941,7 @@ class AnkimonItemsWeb(QDialog):
                 pass
             return {"ok": False, "message": f"Save failed: {e}"}
 
+        self.apply_theme()
         # Apply sprite visibility to web views and then refresh hotkeys.
         self._apply_sprite_visibility(
             final_config.get("gui.show_sprites_across_ankimon", True)

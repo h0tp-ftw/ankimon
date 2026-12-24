@@ -1,415 +1,241 @@
-/*
-  Backup Manager - Styles
-
-  This stylesheet dresses up the Backup Manager window. It assumes the
-  shared shop.css is already loaded, since it relies on that file's theme
-  variables (--text-bright, --text-muted, --text-main, --bg-card,
-  --border-main, --accent-blue, --accent-red) for colours and typography.
-
-  What's in here:
-
-  - Two local accent colours at the top: a warm gold for the cash amount
-    shown on each backup card, and red for the destructive "Delete" button.
-
-  - Layout for the main content area and its heading ("Available Backups").
-
-  - Styling for the backup list and each backup card. Backup metadata is
-    grouped into two compact columns; at narrower widths the actions move
-    below the details and a dashed divider separates the metadata groups.
-
-  - Smaller typographic rules for the labels inside each card, plus a
-    monospaced gold style for the cash value.
-
-  - Styling for the Restore and Delete buttons, the "no backups yet"
-    empty state, and the error state (which shows a title plus a
-    scrollable, selectable traceback so users can copy it).
-
-  - The confirmation modal: a dimmed full-screen overlay with a centred
-    card, heading, message, and Cancel / Confirm buttons.
-
-  - A toast element (shared class .shop-toast, mostly styled elsewhere)
-    that the JavaScript uses for short success/failure messages.
-
-  - Responsive card and modal layouts for narrow windows.
-*/
-
+/* Layout of the Backup Manager. Colors and shared parts are in web/pixel-ui.css. */
 :root {
-    --backup-accent: #f2cc60;
-    --backup-danger: #f85149;
+	--sidebar-width: clamp(210px, 20.5vw, 248px);
+	--heading-height: 86px;
+	--gutter: clamp(24px, 3vw, 48px);
+	--main-width: calc(100vw - var(--sidebar-width));
+	--page-width: min(calc(var(--main-width) - 2 * var(--gutter)), 940px);
 }
 
-.backup-content {
-    padding: 30px 34px 64px;
-    max-width: 1100px;
-    margin: 0 auto;
+/* The sidebar, header and toast sit where Settings has them. */
+.sidebar {
+	padding: 0 16px;
+	background: var(--bg-side);
+	border-color: var(--line-soft, #26303b);
+}
+.sidebar .sidebar-header { padding: 0; }
+
+.top-bar, #backup-list, #backup-status { width: var(--page-width); margin-inline: auto; }
+.top-bar {
+	height: auto;
+	min-height: var(--heading-height);
+	gap: 16px;
+	padding: 0;
+	border: none;
+}
+.top-bar h2 {
+	font-size: 1.7rem;
+	font-weight: 700;
+	letter-spacing: -0.6px;
+	color: var(--text-bright);
+}
+.content-scroll { padding: 0; overscroll-behavior: contain; scrollbar-width: thin; }
+#backup-status {
+	flex-shrink: 0;
+	min-height: 98px;
+	max-height: 35vh;
+	overflow: auto;
+	margin-block: 12px 26px;
+}
+.shop-toast {
+	top: 10px;
+	bottom: auto;
+	width: max-content;
+	max-width: 90vw;
+	z-index: 1600;  /* Above the prompts and the restart screen */
+	white-space: pre-line;
+	box-shadow: inset 0 0 0 2px var(--accent-green);
+}
+.shop-toast.error { box-shadow: inset 0 0 0 2px var(--accent-red); }
+
+/* Everything known about a save is a pair: a name over its detail. */
+.save-pair { display: block; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.save-pair :is(strong, span) { display: block; }
+.save-pair strong { font-weight: 500; color: var(--text-bright); }
+.save-pair span { font-size: 0.88rem; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.save-sprite { flex: none; width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; }
+
+/* The save being played, beside the ones it can go back to. Its portrait has the
+   button's edges, and its text starts under the title. */
+#current-save { --inset: 14px; flex: 1; min-height: 0; overflow: hidden auto; padding-top: 6px; scrollbar-width: thin; }
+#current-save :is(h3, .save-pair) { margin-inline: var(--inset); }
+#current-save h3 { margin-bottom: 10px; }
+#current-save .backup-lead { display: block; }
+#current-save .save-pair { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; margin-bottom: 11px; }
+
+/* The empty border around a sprite is a different size for every Pokémon. On a
+   tile it reads as part of the picture, so the gaps around it stay even. */
+#current-save .save-sprite, .save-card .save-sprite { display: block; width: 112px; height: 112px; padding: 8px; background: var(--bg-card); }
+#current-save .save-sprite { width: 100%; margin-bottom: 14px; }
+
+.backup-create { margin-top: auto; padding: 18px 0 22px; }
+.backup-create button { width: 100%; }
+
+/* Backups */
+/* Placed from the left, so that a scrollbar takes its room from the margin and
+   the buttons stay under the header's. */
+#backup-list { margin-left: calc((var(--main-width) - var(--page-width)) / 2); padding: 6px 0; list-style: none; }
+.backup-row {
+	display: grid;
+	grid-template-columns: 8.6rem minmax(0, 1.25fr) minmax(0, 1fr) 6.6rem 10.6rem;
+	gap: 6px 20px;
+	min-height: 76px;
+	scroll-margin-block: 6px;
+	cursor: pointer;
+}
+.backup-date { flex-direction: column; justify-content: center; align-items: flex-start; }
+.current .backup-date strong { font-weight: 600; color: inherit; }
+.backup-lead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.backup-row .save-sprite { width: 64px; height: 64px; margin-block: -4px; }
+.backup-actions { grid-column: -2; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+/* A backup without a summary has only this to say. */
+.backup-lead:nth-last-child(2) { grid-column: 2 / -2; }
+.backup-actions .px-button { min-height: 34px; padding-block: 6px; }
+.backup-error { padding: 14px 0; color: var(--danger); }
+
+/* Prompts */
+#backup-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 1500;
+	display: grid;
+	place-items: center;
+	padding: 14px;
+	background: var(--scrim, rgba(8, 10, 12, 0.7));
+}
+.backup-modal-card { width: min(100%, 480px); max-height: 100%; overflow: auto; }
+.backup-modal-card:has(.save-flow) { width: auto; min-width: min(100%, 380px); max-width: min(100%, 560px); }
+.backup-modal-card > * { margin-inline: 14px; }
+.backup-modal-card h2 { margin-top: 4px; font-size: 1.25rem; font-weight: 600; color: var(--text-bright); }
+.backup-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-block: 24px 8px; }
+#backup-modal-message { white-space: pre-line; }
+#backup-modal-message:empty { display: none; }
+
+#backup-modal-saves { display: flex; }
+#backup-modal-saves:not(:empty) { margin-block: 20px 18px; }
+.save-card { min-width: 0; }
+.save-card h3 { margin-bottom: 10px; }
+.save-card .backup-lead { display: contents; }
+.save-card .save-sprite { margin-bottom: 12px; background: var(--bg-darker); }
+.save-card .save-pair + .save-pair, .save-card .backup-lead + .save-pair { margin-top: 13px; }
+.save-card:only-child { display: grid; flex: 1; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.save-card:only-child > *, .save-card:only-child .save-pair { grid-column: 2; }
+.save-card:only-child .save-sprite { grid-area: 1 / 1 / span 4; margin: 0 20px 0 0; }
+
+/* Three arrows that light up in turn, so that one save flows into the other */
+#backup-modal-saves:has(.save-flow) { display: grid; grid-template-columns: repeat(3, auto); gap: 0; }
+.save-flow { align-self: center; display: flex; gap: 7px; margin: 0 28px; }
+/* With portraits, the arrows are centered between them. The first save's text can
+   be wider than its portrait, so it runs over and under the arrows. */
+@media (min-height: 481px) {
+	body:not(.ankimon-sprites-hidden) #backup-modal-saves:has(.save-card:first-child .save-sprite):has(.save-flow) { grid-template-columns: 112px auto auto; align-items: start; }
+	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite):has(+ .save-flow) { grid-area: 1 / 1 / 2 / 3; padding-right: 24px; }
+	body:not(.ankimon-sprites-hidden) .save-card:has(.save-sprite) + .save-flow { grid-area: 1 / 2; place-self: start center; margin-top: 72px; }
+}
+.save-flow i {
+	width: 15px;
+	height: 24px;
+	background: var(--line-hover);
+	clip-path: polygon(0 0, 33% 0, 33% 16%, 66% 16%, 66% 33%, 100% 33%,
+	                   100% 67%, 66% 67%, 66% 84%, 33% 84%, 33% 100%, 0 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.save-flow i { animation: save-flow 1.5s steps(4) infinite both; }
+	.save-flow i:nth-child(2) { animation-delay: 0.2s; }
+	.save-flow i:nth-child(3) { animation-delay: 0.4s; }
+	.busy .save-flow i { animation-duration: 0.9s; background: var(--accent-blue); }
+}
+@keyframes save-flow {
+	0%, 65%, 100% { opacity: 0.2; transform: translateX(-4px); }
+	20%, 40% { opacity: 1; transform: none; }
 }
 
-.backup-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 20px;
-    margin-bottom: 24px;
+/* A restore waits for a restart, so this one is a screen, not a prompt. */
+#backup-modal[data-kind="restart"] { background: var(--bg-dark); }
+[data-kind="restart"] .backup-modal-card { width: min(100%, 640px); }
+[data-kind="restart"] .backup-modal-card > * { margin-inline: 22px; }
+[data-kind="restart"] h2 { margin-top: 14px; font-size: 1.7rem; font-weight: 700; letter-spacing: -0.6px; }
+[data-kind="restart"] .save-card .save-sprite { width: 192px; height: 192px; margin-right: 28px; padding: 0; }
+[data-kind="restart"] #backup-modal-message { font-size: 1.06rem; color: var(--text-bright); }
+[data-kind="restart"] .backup-modal-actions { justify-content: space-between; margin-block: 28px 14px; }
+[data-kind="restart"] .primary { min-width: 160px; min-height: 44px; font-size: 1rem; }
+
+.ankimon-sprites-hidden :is(#backup-status img, .save-sprite) { display: none; }
+
+@media (max-height: 755px) {
+	:root { --heading-height: 68px; }
+	#backup-status { min-height: 82px; margin-block: 6px 17px; padding-block: 2px; }
 }
 
-.backup-heading h2 {
-    margin: 0 0 6px;
-    color: var(--text-bright);
+@media (max-height: 625px) {
+	:root { --heading-height: 56px; }
+	.backup-row { min-height: 68px; padding-block: 3px; }
+	.backup-create { padding-block: 10px; }
+	#backup-status { min-height: 76px; margin-block: 5px 12px; padding-block: 0; }
 }
 
-.backup-list {
-    display: grid;
-    gap: 12px;
+@media (max-width: 950px) {
+	:root { --sidebar-width: 195px; }
+	.sidebar { padding: 0 11px; }
+	#current-save { --inset: 11px; }
+	.backup-row { grid-template-columns: 7.6rem minmax(0, 1.4fr) minmax(0, 1fr) 5.6rem 4.9rem; column-gap: 12px; }
+	.backup-lead { gap: 4px; }
+	.backup-row .save-sprite { margin-left: -8px; }
+	.backup-actions { flex-direction: column; align-items: stretch; gap: 3px; }
+	.backup-actions .px-button { min-height: 29px; padding: 3px 10px 4px; }
+	#backup-status { gap: 16px; padding-inline: 8px; font-size: 1rem; }
+	#backup-status p + p { font-size: 0.88rem; }
 }
 
-.backup-status {
-    margin-bottom: 18px;
-    padding: 16px 18px;
-    border: 1px solid var(--accent-blue);
-    border-radius: 12px;
-    color: var(--text-main);
-    background: var(--bg-card);
-    line-height: 1.5;
+/* Fold the sidebar into a bar, as Settings does. */
+@media (max-width: 760px) {
+	:root { --gutter: 18px; --heading-height: 55px; --main-width: 100vw; }
+	.app-container { flex-direction: column; }
+	.sidebar {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		padding: 0 var(--gutter);
+		border: 0;
+		border-bottom: 1px solid var(--border-main);
+	}
+	.sidebar-header { min-width: 0; }
+	#current-save { display: none; }
+	.backup-create { margin: 0; padding: 0; }
+	.backup-create button, #open-folder-btn { min-height: 34px; padding-block: 5px; }
+	.top-bar h2 { font-size: 1.3rem; }
+	#backup-status { margin-block: 5px 14px; }
 }
 
-.backup-status.hidden {
-    display: none;
+/* Two pairs a line, with the actions beside them */
+@media (max-width: 620px) {
+	.backup-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 4.9rem; row-gap: 2px; padding-block: 9px; }
+	.backup-date { grid-area: 1 / 1; }
+	.backup-row .backup-lead { grid-area: 1 / 2; }
+	.backup-row .backup-trainer { grid-area: 2 / 1; }
+	.backup-row .backup-collection { grid-area: 2 / 2; }
+	.backup-actions { grid-area: 1 / 3 / span 2; gap: 6px; }
 }
 
-.backup-status strong {
-    display: block;
-    color: var(--text-bright);
+@media (max-width: 535px) {
+	:root { --gutter: 13px; }
+	.save-flow { gap: 4px; margin-inline: 14px; }
+	.save-flow i { width: 9px; height: 14px; }
+	[data-kind="restart"] .backup-modal-card > * { margin-inline: 8px; }
+	[data-kind="restart"] h2 { font-size: 1.4rem; }
+	[data-kind="restart"] .save-card .save-sprite { width: 112px; height: 112px; margin-right: 16px; padding: 8px; }
+	[data-kind="restart"] .primary { min-width: 130px; }
+	.current .px-name.px-name::before { left: -11px; width: 7px; height: 11px; }
+	#backup-status { align-items: flex-start; gap: 12px; padding: 2px 4px; font-size: 0.94rem; }
+	#backup-status img { width: 29px; height: 29px; }
 }
 
-.backup-status p {
-    margin: 8px 0 0;
-}
-
-.backup-status-warning {
-    color: #ffcc80;
-}
-
-.backup-card {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 14px 16px;
-    align-items: center;
-    background: var(--bg-card);
-    border: 1px solid var(--border-main);
-    border-radius: 12px;
-    padding: 18px 20px;
-    transition: border-color .15s ease, transform .15s ease;
-}
-
-.backup-details {
-    display: grid;
-    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
-    align-items: center;
-    gap: 24px;
-    min-width: 0;
-}
-
-.backup-detail-group {
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.backup-card:hover {
-    border-color: var(--accent-blue);
-    transform: translateY(-1px);
-}
-
-.backup-date strong,
-.backup-trainer strong {
-    display: block;
-    color: var(--text-bright);
-    font-size: 1rem;
-}
-
-.backup-date span,
-.backup-trainer span,
-.backup-stat span {
-    color: var(--text-muted);
-    font-size: .78rem;
-}
-
-.backup-trainer strong {
-    font-size: 1.05rem;
-}
-
-.backup-stat {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, auto));
-    justify-content: start;
-    gap: 4px 12px;
-}
-
-.backup-cash {
-    color: var(--backup-accent);
-    font: 700 1rem 'JetBrains Mono', monospace;
-}
-
-.backup-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-start;
-    border-left: 1px dashed var(--border-main);
-    padding-left: 16px;
-}
-
-.backup-actions button {
-    border: 1px solid var(--accent-blue);
-    border-radius: 6px;
-    padding: 5px 9px;
-    color: #06111e;
-    background: var(--accent-blue);
-    cursor: pointer;
-    font: 600 .72rem 'Outfit', sans-serif;
-    line-height: 1.2;
-    white-space: nowrap;
-}
-
-.backup-actions button:hover {
-    border-color: var(--accent-blue);
-    color: #06111e;
-}
-
-.backup-actions button:disabled,
-#manual-backup-btn:disabled,
-#open-folder-btn:disabled {
-    cursor: wait;
-    opacity: .6;
-}
-
-.backup-actions .restore-btn {
-    background: var(--accent-blue);
-    border-color: var(--accent-blue);
-    color: #06111e;
-}
-
-.backup-actions .delete-btn {
-    background: var(--backup-danger);
-    border-color: var(--backup-danger);
-    color: #06111e;
-}
-
-#manual-backup-btn,
-#open-folder-btn {
-    background: linear-gradient(135deg,
-        rgba(88, 166, 255, 0.18),
-        rgba(88, 166, 255, 0.07));
-    border: 1px solid rgba(88, 166, 255, 0.35);
-}
-
-#manual-backup-btn:hover,
-#open-folder-btn:hover {
-    background: linear-gradient(135deg,
-        rgba(88, 166, 255, 0.3),
-        rgba(88, 166, 255, 0.14));
-    border-color: var(--accent-blue);
-}
-
-.backup-actions .restore-btn:hover {
-    background: #79b8ff;
-    border-color: #79b8ff;
-}
-
-.backup-actions .delete-btn:hover {
-    background: #ff6a63;
-    border-color: #ff6a63;
-}
-
-.backup-empty {
-    padding: 56px 20px;
-    text-align: center;
-    color: var(--text-muted);
-    background: var(--bg-card);
-    border: 1px dashed var(--border-main);
-    border-radius: 12px;
-}
-
-.backup-error {
-    text-align: left;
-    border-color: var(--accent-red);
-    color: #ffb4ae;
-}
-
-.backup-error strong {
-    display: block;
-    color: var(--text-bright);
-    margin-bottom: 12px;
-}
-
-.backup-error pre {
-    max-height: 320px;
-    overflow: auto;
-    white-space: pre-wrap;
-    user-select: text;
-    -webkit-user-select: text;
-    font: .72rem 'JetBrains Mono', monospace;
-}
-
-.nav-action {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.backup-modal {
-    position: fixed;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    z-index: 20;
-    background: rgba(0, 0, 0, .68);
-}
-
-.backup-modal.hidden {
-    display: none;
-}
-
-.backup-modal-card {
-    width: min(420px, calc(100vw - 36px));
-    max-height: calc(100vh - 36px);
-    overflow: auto;
-    padding: 26px;
-    border: 1px solid var(--border-main);
-    border-radius: 18px;
-    background: var(--bg-card);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .55);
-}
-
-.backup-modal-card.error {
-    border-color: var(--backup-danger);
-}
-
-.backup-modal-card h2 {
-    color: var(--text-bright);
-    margin-bottom: 10px;
-}
-
-.backup-modal-card p {
-    color: var(--text-muted);
-    line-height: 1.5;
-    white-space: pre-line;
-}
-
-.backup-modal-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 24px;
-}
-
-.backup-modal-actions .btn {
-    border-radius: 999px;
-    padding: 10px 16px;
-    border: 1px solid var(--accent-blue);
-    cursor: pointer;
-    font: inherit;
-    font-weight: 700;
-}
-
-.backup-modal-actions .btn-primary {
-    background: var(--accent-blue);
-    color: #06111e;
-}
-
-.backup-modal-actions .btn-secondary {
-    background: transparent;
-    color: var(--text-main);
-    border-color: var(--border-main);
-}
-
-.backup-modal-actions .btn.hidden {
-    display: none;
-}
-
-@media (max-width: 1100px) {
-    .backup-content {
-        padding: 24px 22px 48px;
-    }
-
-    .backup-heading {
-        align-items: flex-start;
-    }
-
-    .backup-card {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 14px;
-    }
-
-    .backup-details {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 18px;
-    }
-
-    .backup-trainer-meta {
-        border: 0;
-        padding: 0;
-    }
-
-    .backup-actions {
-        grid-column: 1;
-        justify-content: flex-start;
-        border-left: 0;
-        border-top: 1px dashed var(--border-main);
-        padding: 12px 0 0;
-    }
-
-    .backup-actions button {
-        flex: 0 1 auto;
-    }
-
-    .backup-trainer,
-    .backup-date {
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-}
-
-@media (max-width: 600px) {
-    .backup-content {
-        padding: 18px 14px 40px;
-    }
-
-    .backup-heading {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .backup-card {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 12px;
-        padding: 16px;
-    }
-
-    .backup-details {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 12px;
-    }
-
-    .backup-stat {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .backup-trainer-meta {
-        border: 0;
-        padding: 0;
-    }
-
-    .backup-actions {
-        grid-column: 1;
-        flex-direction: column;
-    }
-
-    .backup-actions button {
-        flex: none;
-        width: 100%;
-        box-sizing: border-box;
-        white-space: normal;
-    }
+/* Too low for a name over its detail in the prompts */
+@media (max-height: 480px) {
+	.save-card .save-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; }
+	.save-card .save-pair + .save-pair, .save-card .backup-lead + .save-pair { margin-top: 5px; }
+	.save-card .save-sprite, [data-kind="restart"] .save-card .save-sprite { width: 64px; height: 64px; padding: 0; }
+	#backup-modal-saves:not(:empty) { margin-block: 10px; }
+	.backup-modal-card .backup-modal-actions { margin-block: 14px 4px; }
 }

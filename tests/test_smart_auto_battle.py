@@ -78,7 +78,7 @@ def test_choose_best_move_returns_fallback_on_error(monkeypatch):
 
 
 def test_preview_uses_a_copy_of_the_bound_battle(monkeypatch):
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+    from Ankimon import poke_engine_hooks as bridge
 
     monkeypatch.setattr(bridge, "prepare_battle_state", lambda main, enemy, state, reset: state)
     live = SimpleNamespace(_ankimon_main_individual_id="lead", field="electricterrain")

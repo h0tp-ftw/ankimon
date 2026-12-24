@@ -1,0 +1,7 @@
+/* Developer: the Diglett nation, on one canvas over the whole window. A pixel of the drawing
+   is two or three of the page. */
+.ages { position: fixed; z-index: 0; bottom: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+.ages.launch { z-index: 2; }  /* The rocket flies in front of the panels. */
+/* A small window has no empty floor: the page gives up a strip and still scrolls to its end. */
+.content-scroll.ages-floor { margin-bottom: var(--ages-floor); }
+.ages-floor > .update-content { padding-bottom: 0; }

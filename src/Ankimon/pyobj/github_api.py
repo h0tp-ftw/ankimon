@@ -1,10 +1,24 @@
-"""GitHub authentication shared by the add-on and sprite updaters."""
+"""GitHub access shared by the add-on and sprite updaters.
 
+Someone without a token gets 60 API requests an hour, shared by everyone on the
+same network, and GitHub charges for a "not modified" reply too (only a token
+makes those free). So the way to save requests is not to send them:
+
+* ``answers`` uses a recent answer again, across screens and Anki restarts.
+* ``access`` stops asking once GitHub refuses, until the time GitHub gave.
+"""
+
+import gzip
+import hashlib
+import io
+import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
+from email.utils import parsedate_to_datetime
 
 from ..resources import user_path
 from .credential_store import credential
@@ -13,6 +27,137 @@ from .credential_store import credential
 ANKIMON_API = "https://api.github.com/repos/h0tp-ftw/ankimon"
 SPRITES_API = "https://api.github.com/repos/h0tp-ftw/ankimon-sprites"
 _TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,255}")
+
+_DAY = 24 * 60 * 60
+# How long an answer is used again, in seconds. A token has 5,000 requests an
+# hour, so its owner gets news sooner.
+_RECHECK = 15 * 60
+_RECHECK_WITH_TOKEN = 60
+# Nothing is kept for longer than this, not even what can never change.
+_KEEP = 30 * _DAY
+_SHA = "[0-9a-f]{40}"
+# Named by full commit IDs only, so the answer can never change.
+_FIXED = re.compile(
+    rf"commits/{_SHA}|compare/{_SHA}\.\.\.{_SHA}|git/trees/{_SHA}(\?recursive=1)?"
+    rf"|contents/[^?]+\?ref={_SHA}|commits\?sha={_SHA}&per_page=\d+"
+)
+# A published version: its notes are rarely edited and its tag does not move.
+_PUBLISHED = re.compile(r"releases/tags/[^/?]+|commits/\d+\.[\w.-]+")
+# GitHub never asks for more than an hour. A wrong clock must not either.
+_LONGEST_PAUSE = 60 * 60
+_PAUSED = "Not sent: waiting for the GitHub rate limit to reset"
+
+
+def _max_age(url, status, token):
+    """How old an answer may be, in seconds, before GitHub is asked again."""
+    endpoint = url.partition("/repos/h0tp-ftw/")[2].partition("/")[2]
+    if status == 200:
+        if _FIXED.fullmatch(endpoint):
+            return _KEEP
+        if endpoint.startswith("contents/"):
+            # Decides which engine is installed, so a moving name is not kept.
+            return 0
+        if _PUBLISHED.fullmatch(endpoint):
+            return _DAY
+    return _RECHECK_WITH_TOKEN if token else _RECHECK
+
+
+class SavedAnswers:
+    """GitHub answers that are used again instead of being asked for twice.
+
+    Kept per credential, because a maintainer's token also sees unpublished
+    drafts. Only anonymous answers are written to disk, where every profile
+    shares them: the limit is per network, not per profile.
+    """
+
+    def __init__(self, folder):
+        self.folder = folder
+        # (token, url) -> the same compressed bytes a file holds. The sprite
+        # list is several megabytes when unpacked.
+        self._packed = {}
+        self._due = set()
+        self._tidied = False
+
+    def _file(self, url):
+        return self.folder / f"{hashlib.sha256(url.encode()).hexdigest()[:32]}.json.gz"
+
+    def get(self, url, token, max_age=None):
+        """(status, data) of a recent enough answer, or None."""
+        if max_age is None and url in self._due:
+            return None
+        packed = self._packed.get((token, url))
+        try:
+            if packed is None:
+                if token:
+                    return None
+                packed = self._file(url).read_bytes()
+            saved = json.loads(gzip.decompress(packed))
+            status = saved["status"]
+            if max_age is None:
+                max_age = _max_age(url, status, token)
+            # An answer from the future means that the clock was changed.
+            if saved["url"] != url or not 0 <= time.time() - saved["at"] < max_age:
+                return None
+            self._packed[(token, url)] = packed
+            return status, saved["data"]
+        except Exception:
+            # Missing, damaged or from another version: ask GitHub.
+            return None
+
+    def put(self, url, token, status, data):
+        if not _max_age(url, status, token):
+            return
+        if isinstance(data, dict):
+            # The patches in a commit or comparison are large and never read.
+            data = {key: value for key, value in data.items() if key != "files"}
+        saved = {"url": url, "at": time.time(), "status": status, "data": data}
+        try:
+            packed = gzip.compress(json.dumps(saved, separators=(",", ":")).encode())
+        except (TypeError, ValueError):
+            return
+        self._packed[(token, url)] = packed
+        self._due.discard(url)
+        if not token:
+            self._write(self._file(url), packed)
+
+    def _write(self, path, packed):
+        # Several workers can save at once, so each needs its own temporary file.
+        temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            self._tidy()
+            temporary.write_bytes(packed)
+            temporary.replace(path)
+        except OSError:
+            # A read-only or full disk only costs the next start a request.
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+
+    def _tidy(self):
+        if self._tidied:
+            return
+        self._tidied = True
+        for path in tuple(self.folder.iterdir()):
+            try:
+                if time.time() - path.stat().st_mtime > _KEEP:
+                    path.unlink()
+            except OSError:
+                pass
+
+    def recheck(self, url):
+        """Ask GitHub the next time, but keep the answer in case it refuses."""
+        self._due.add(url)
+
+    def forget(self, url):
+        """Never use this answer again, whoever asks."""
+        for key in [key for key in tuple(self._packed) if key[1] == url]:
+            self._packed.pop(key, None)
+        try:
+            self._file(url).unlink()
+        except OSError:
+            pass
 
 
 class UpdateToken:
@@ -23,6 +168,7 @@ class UpdateToken:
         self._lock = threading.Lock()
         self._token = None
         self._status = {"state": "anonymous"}
+        self._paused_until = {}
 
     def _set(self, token, state):
         self._token = token
@@ -106,13 +252,48 @@ class UpdateToken:
             if token == self._token:
                 self._status = {"state": self._status["state"], **quota}
 
+    def answered(self, token, status, headers):
+        """Pause when GitHub refuses, for as long as it asks. Any other answer
+        ends the pause: it can outlast a change to another network.
+
+        Only GitHub's own headers count. A refusal for another reason, such as
+        a token without access, must not stop the other requests.
+        """
+        if status not in (403, 429):
+            self._paused_until.pop(token, None)
+            return
+        try:
+            if headers.get("Retry-After"):
+                wait = int(headers["Retry-After"])
+            elif headers.get("X-RateLimit-Remaining") == "0":
+                wait = int(headers["X-RateLimit-Reset"]) - _sent_at(headers)
+            else:
+                return
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return
+        self._paused_until[token] = time.time() + min(max(wait, 0), _LONGEST_PAUSE)
+
+    def paused(self, token):
+        """Whether GitHub is still refusing this credential."""
+        left = self._paused_until.get(token, 0) - time.time()
+        return 0 < left <= _LONGEST_PAUSE
+
     def status(self):
         # Workers publish a new public snapshot on each change. The Qt thread
         # must never wait on a lock held by a password manager prompt.
         return self._status.copy()
 
 
+def _sent_at(headers):
+    """When GitHub sent this, by its own clock. The computer's can be wrong."""
+    try:
+        return parsedate_to_datetime(headers["Date"]).timestamp()
+    except Exception:
+        return time.time()
+
+
 access = UpdateToken(user_path / "github_token.id")
+answers = SavedAnswers(user_path / "github_cache")
 
 
 def change_token(value):
@@ -143,6 +324,11 @@ def change_token(value):
     return ""
 
 
+def sent_with(request):
+    """The token that ``open_update`` last sent this request with, or ""."""
+    return request.get_header("Authorization", "")[len("Bearer ") :]
+
+
 def open_update(request, timeout):
     # Archive URLs can come from release data. Only authenticate the initial
     # request to this repository, never a redirect (including codeload).
@@ -150,10 +336,15 @@ def open_update(request, timeout):
         return urllib.request.urlopen(request, timeout=timeout)
 
     def send(token):
+        if access.paused(token):
+            raise urllib.error.HTTPError(
+                request.full_url, 429, _PAUSED, {}, io.BytesIO(_PAUSED.encode())
+            )
         try:
             response = urllib.request.urlopen(request, timeout=timeout)
         except urllib.error.HTTPError as error:
             access.observe(token, error.headers)
+            access.answered(token, error.code, error.headers)
             raise
         access.observe(token, response.headers)
         return response
@@ -172,12 +363,52 @@ def open_update(request, timeout):
         return send("")
 
 
-def get_sprite_metadata(endpoint, timeout):
+def _local_response(url, status, content):
+    """What ``requests`` would have returned, without asking GitHub."""
+    import requests
+
+    response = requests.Response()
+    response.url = url
+    response.status_code = status
+    response.encoding = "utf-8"
+    response._content = content.encode()
+    return response
+
+
+def get_sprite_metadata(endpoint, timeout, fresh=False):
+    """``fresh`` is for when the player asks: it uses no saved answer, and tries
+    once even if GitHub refused before, as the network may have changed."""
     import requests
 
     url = f"{SPRITES_API}/{endpoint}"
+
+    def saved_or_refused(token):
+        if fresh:
+            return None
+        saved = answers.get(url, token)
+        if saved is not None:
+            return _local_response(url, 200, json.dumps(saved[1]))
+        if access.paused(token):
+            return _local_response(url, 429, _PAUSED)
+        return None
+
+    def received(token, response):
+        headers = getattr(response, "headers", None)
+        status = getattr(response, "status_code", None)
+        access.observe(token, headers)
+        access.answered(token, status, headers)
+        if status == 200:
+            try:
+                answers.put(url, token, status, response.json())
+            except ValueError:
+                pass
+        return response
+
     token = access.current()
     if token:
+        response = saved_or_refused(token)
+        if response is not None:
+            return response
         response = requests.get(
             url,
             headers={"Authorization": f"Bearer {token}"},
@@ -187,9 +418,9 @@ def get_sprite_metadata(endpoint, timeout):
         if response.status_code == 401:
             access.rejected(token)
         elif not response.is_redirect:
-            access.observe(token, response.headers)
-            return response
+            return received(token, response)
         response.close()
-    response = requests.get(url, timeout=timeout)
-    access.observe("", getattr(response, "headers", None))
-    return response
+    response = saved_or_refused("")
+    if response is not None:
+        return response
+    return received("", requests.get(url, timeout=timeout))

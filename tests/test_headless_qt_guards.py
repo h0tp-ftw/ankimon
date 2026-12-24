@@ -131,10 +131,12 @@ def test_log_and_showinfo_shows_the_dialog_when_an_application_exists(
 
     _app = _App()
 
-    monkeypatch.setattr(widgets, "QMessageBox", _MessageBox)
-    monkeypatch.setattr(widgets, "QApplication", _App)
-
-    logger_env.logger.log_and_showinfo("info", "gui mode")
+    # Undo before the test ends: pytest-qt asks this same module for the
+    # application between a test and its teardown.
+    with monkeypatch.context() as patched:
+        patched.setattr(widgets, "QMessageBox", _MessageBox)
+        patched.setattr(widgets, "QApplication", _App)
+        logger_env.logger.log_and_showinfo("info", "gui mode")
     assert built == [1], "the guard swallowed a legitimate GUI-mode popup"
 
 

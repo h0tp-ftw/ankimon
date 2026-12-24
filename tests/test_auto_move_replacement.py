@@ -115,7 +115,7 @@ def test_supported_fixed_and_variable_damage_can_replace_a_weaker_move(choose, m
 
 
 def test_unavailable_scoring_preserves_moves_without_prompting(choose, monkeypatch):
-    from Ankimon.functions import ankimon_hooks_to_poke_engine as bridge
+    from Ankimon import poke_engine_hooks as bridge
 
     def unavailable(_):
         raise ValueError("Move table unavailable")

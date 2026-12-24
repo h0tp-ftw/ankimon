@@ -31,7 +31,7 @@ src/Ankimon/              # The Anki addon (symlinked to addons21/ for dev)
   pyobj/                  # Qt dialog classes (settings, shop, PC box, evolution, etc.)
   gui_classes/            # More UI classes (pokemon details, team view, etc.)
   classes/                # Additional domain classes
-  web/                    # Shared web assets (HTML/CSS/JS for QWebEngine views)
+  web/                    # Shared web assets; pixel-ui.css is the UI design system
   webshell/               # Reusable web-shell host (WebShellHost) + live-update bridge
   ankimon_items_web/      # Items/Shop/Bag web-shell screen + backends
   ankimon_profile_web/    # Profile web-shell screen
@@ -99,8 +99,32 @@ core modules' top-level imports (guard or lazy-import) so they stay headless-imp
 
 ### Web shell & feature surfaces
 
-For new windows and reviewer controls, see [Ankimon UI design](docs/design.md)
-for the Poké Ball window icon, keyboard behavior, and screenshots from Anki.
+#### UI design system — required for every interface
+
+**Anything a person looks at must use the Ankimon pixel UI.** That covers new and
+restyled web screens, pop-ups, Qt windows, mock-ups, prototypes and demo pages, even
+throwaway ones. Read [`docs/design-system.md`](docs/design-system.md) before you write any
+markup or styles, and open `docs/design-system/index.html` to see every part.
+
+- Link `src/Ankimon/web/pixel-ui.css` and put `class="pixel-ui"` on `<body>`. Build with
+  its `px-*` parts and color variables. A page's own stylesheet does layout only. Screens
+  in the web shell can also link `ankimon_items_web/pixel-shell.css` for the sidebar, title
+  row and dialogue box.
+- Rows have no boxes or dividing lines. The gold pixel cursor marks the current row, and
+  the dialogue box explains it.
+- Corners are stepped, never rounded (`border-radius: 0`). Lines are 2px and drawn inside.
+- Use a switch for on/off, arrows for up to four named choices, and a pixel badge for a
+  cost such as **Half XP**. A click anywhere on a row works its control.
+- Names line up with the page title, and controls share one right edge.
+- Everything works with the arrow keys, with sprites hidden, and in dark and light mode.
+- Need a part that doesn't exist? Add it to `pixel-ui.css`, the guide and the example page
+  together. `tests/test_design_system.py` fails if they drift apart.
+- Don't restyle an older screen as a side effect of other work. Move it to the pixel UI
+  when the task is about how that screen looks.
+
+Settings (`ankimon_items_web/settings.*`) is the reference implementation. See
+[Ankimon UI design](docs/design.md) for the Poké Ball window icon, Settings, the reviewer
+controls and screenshots from Anki.
 
 Several screens render as QWebEngine web views inside one shared window:
 
@@ -115,7 +139,7 @@ Several screens render as QWebEngine web views inside one shared window:
   build on it without consolidating the two first.
 - **Ankidex** (`ankidex/`) — the web Pokedex (successor to the older "Pokedex V2"). Keep
   terminology consistent with the UI: **Capture Requirements** (not "Prerequisites") and
-  **Registry Progress** (not "Completion Status").
+  **Total Progress** (not "Registry Progress" or "Completion Status").
 - **Mobile sync** (`ankimon_mobile_web/` + `pyobj/ankimon_sync.py`) — syncs Pokemon data
   across devices via Anki's media sync and replays mobile-recorded battles on desktop.
 - **Encounter overhaul** (`functions/encounter_functions.py`) — the EP / Mastery-Index
@@ -148,7 +172,15 @@ python -m pytest tests/
 
 # Run just the integrity test (imports every module)
 python -m pytest tests/test_addon_integrity.py 
+
+# Faster: split the files between processes (needs `pip install pytest-xdist`)
+python -m pytest tests/ -n auto --dist loadfile
 ```
+
+Files can run in any order, in any split, or alone, and so can the tests inside them.
+`tests/conftest.py` gives each file its own `sys.modules`, environment and save folder, and
+undoes what each test changed. Set up what a test needs in the test or a fixture, never by
+relying on an earlier one. See [`tests/README.md`](tests/README.md#keeping-tests-independent).
 
 All tests should pass. The integrity test imports every module in `src/Ankimon` to catch ImportError/AttributeError at load time.
 
@@ -251,7 +283,7 @@ python -m harness.scenarios.screenshots     # PNGs of the real battle window + P
 - Never modify user data files (anything gitignored).
 - The `__init__.py` is a thin orchestrator — add new logic to the appropriate extracted module, not to init.
 - `singletons.py` / `core.py` instantiate objects — don't add game logic there.
-- Route new battle-engine imports through `functions/ankimon_hooks_to_poke_engine.py`. The `ArdentRoe/poke-engine` submodule must never import Ankimon.
+- Imports from `poke_engine/` should stay within `src/Ankimon/poke_engine_hooks/`, which owns the Ankimon integration. The engine itself has zero ankimon imports.
 - Keep core modules aqt-free: read db/logger/settings/state from `services`, route dialogs/popups through `services.ui`, and guard or lazy-import any `aqt`/`PyQt6` so the modules stay headless-importable.
 - You can validate most logic changes WITHOUT launching Anki via the headless harness (see "Headless agent harness") — much faster than the Anki smoke test.
 

@@ -1,0 +1,131 @@
+/* Developer: Hariyama shoves the page once around the window. One pixel of its sprite is --dot. */
+html { overflow: hidden; }
+body, .shove { overflow: clip; }  /* The page may leave the window, but nothing can scroll after it. */
+.shove, .shove *, .shove-hall { pointer-events: none; }
+.shove, .shove-copy, .shove-hall { position: fixed; inset: 0; }
+.app-container { box-shadow: -6px 0 var(--line-hover), 6px 0 var(--line); }  /* A slab with an edge to push */
+.pair-arrow.moving { background: var(--value); animation: none; }  /* One push at a time */
+
+/* What was behind the page all along: a dark hall full of eyes. */
+.shove-hall { z-index: -1; background: var(--type-ghost); }
+.shove-hall::before { content: ""; position: absolute; inset: 0; background: black; opacity: 0.65; }
+.shove-hall > svg { position: absolute; overflow: visible; width: calc(100% / var(--dot)); height: 40px; transform: scale(var(--dot)); transform-origin: 0 0; }
+.shove-hall .heads { fill: var(--type-ghost); }
+.shove-hall .fold { opacity: 0.25; }
+.shove-hall .tassel { fill: var(--type-fighting); }
+.shove-hall .row { transform: translate(calc(31px * var(--row)), calc((100vh - 118px) / var(--dot) - 10px - 12px * var(--row))); opacity: calc(0.75 - 0.22 * var(--row)); }
+
+/* The ring stays where it is and says how it is going, because the page can't. */
+.shove-ring, .shove-ring > :not(.shove-hit), .shove-ring::before, .shove-ring::after, .shove-man > :not(div), .shove-cushion { content: ""; position: absolute; }
+.shove-ring { inset: auto 0 0; height: calc(24 * var(--dot) + 46px);
+	--mark: calc(7 * var(--dot))/calc(2 * var(--dot)) calc(11 * var(--dot)) no-repeat linear-gradient(white 0 0);
+	background: calc(50% - 16 * var(--dot)) var(--mark), calc(50% + 16 * var(--dot)) var(--mark), var(--type-dark); }
+.shove-ring::before { inset: auto 0 0; height: 46px; background: black; opacity: 0.6; }
+.shove-ring::after { inset: auto 0 43px; height: calc(3 * var(--dot)); background: repeating-linear-gradient(90deg, var(--type-ground) 0 calc(11 * var(--dot)), var(--type-dark) 0 calc(13 * var(--dot))); }
+.shove-ring p { inset: auto 0 0; display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 24px; color: white; white-space: nowrap; }
+.shove-ring :is(b, output) { font-weight: 600; font-variant-numeric: tabular-nums; }
+.shove-ring :is(b, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shove-ring span { flex: 1 9999 auto; opacity: 0.8; }
+.shove:is([data-phase="idle"], [data-phase="same"], [data-phase="checking"], [data-phase="sitting"], [data-phase="seated"]) .shove-ring { translate: 0 100%; }
+.shove[data-phase="installing"] .shove-ring { transition: translate 0.4s steps(12); }
+:is([data-phase="winning"], [data-phase="losing"]) .shove-ring { animation: shove-leave 0.35s steps(12) 2.1s forwards; }
+[data-phase="losing"] .shove-ring { animation-delay: 1.6s; }
+@keyframes shove-leave { to { translate: 0 100%; } }
+
+.shove-ring :is(.shove-steps, .shove-furrows) { top: calc(8 * var(--dot)); left: 0; height: calc(15 * var(--dot)); background-size: calc(40 * var(--dot)); }
+.shove-steps { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 15' shape-rendering='crispEdges'%3E%3Cpath fill-opacity='.4' d='M4 0h5v2h-5zM10 0h1v1h-1zM22 9h7v3h-7zM30 9h2v1h-2zM30 11h2v1h-2z'/%3E%3C/svg%3E"); }
+.shove-furrows { right: 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 15' shape-rendering='crispEdges'%3E%3Cpath fill-opacity='.6' d='M0 0h40v2h-9v1h-7v-1h-24zM0 9h40v3h-5v1h-12v-1h-23z'/%3E%3Cpath fill='white' fill-opacity='.3' d='M0 2h4v1h-4zM12 3h5v1h-5zM30 3h6v1h-6zM8 13h6v1h-6zM27 13h9v1h-9z'/%3E%3C/svg%3E"); }
+.shove:not([data-phase="losing"]) :is(.shove-furrows, .dirt) { display: none; }
+
+/* A pose is 130 wide, and its palm at 120 is where the page's edge is. */
+.shove-ring .shove-man { --peek: 26; bottom: calc(46px + 5 * var(--dot)); left: calc(-120 * var(--dot)); width: calc(130 * var(--dot)); height: calc(80 * var(--dot)); }
+.shove-man > div { height: 100%; overflow: hidden; }
+.shove-man canvas { display: block; height: 100%; image-rendering: pixelated; translate: calc(-130 * var(--pose, 0) * var(--dot)) 0; }
+.shove:is([data-phase="idle"], [data-phase="checking"]) .shove-man { transform: translateX(calc(var(--peek) * var(--dot))); }
+.shove[data-phase="same"] .shove-man { visibility: hidden; }
+[data-phase="installing"] canvas { animation: shove-push 0.8s step-end infinite; }
+@keyframes shove-push { 50% { --pose: 1; } }
+[data-phase="losing"] canvas { animation: shove-lose 0.5s step-end infinite; }
+@keyframes shove-lose { 0% { --pose: 4; } 50% { --pose: 5; } }
+[data-phase="winning"] canvas { animation: shove-win 2.8s step-end forwards; }
+[data-phase="winning"] .shove-man > div { animation: shove-hop 0.7s steps(1) 0.35s; }
+@keyframes shove-win { 0% { --pose: 0; } 7% { --pose: 2; } 50% { --pose: 3; } 57%, 69% { --pose: 4; } 63%, 75%, 100% { --pose: 5; } }
+@keyframes shove-hop { 0%, 50%, 100% { translate: 0; } 25%, 75% { translate: 0 calc(-5 * var(--dot)); } }
+
+/* Afterwards it sits on the floor under the sidebar, where the page has nothing. The hands begin 97 before
+   the palm. It falls asleep, or stays awake after a failed install. */
+.shove[data-result="failed"] { --rest: 6; }
+.shove:is([data-phase="sitting"], [data-phase="seated"]) .shove-man { --pose: var(--rest, 8); bottom: calc(46px + 24 * var(--dot)); transform: translateX(calc(8px + 97 * var(--dot))); }
+[data-phase="sitting"] .shove-man { animation: shove-return 1s; }
+/* In the dark the light goes down on it. */
+:root:not([data-theme="light"]) .shove:is([data-phase="sitting"], [data-phase="seated"]) .shove-man > * { filter: brightness(0.6); }
+:root:not([data-theme="light"]) .shove[data-phase="sitting"] .shove-man > :not(i) { animation: shove-dusk 4.4s; }
+[data-phase="sitting"] canvas { animation: shove-sit 4s step-end; }
+@keyframes shove-return { 0% { transform: none; animation-timing-function: steps(18); } 60% { transform: translateX(calc(80 * var(--dot))); animation-timing-function: steps(8); } }
+@keyframes shove-dusk { 0% { filter: none; animation-timing-function: step-end; } 60% { filter: brightness(1); animation-timing-function: steps(6); } }
+@keyframes shove-sit { 0%, 12% { --pose: 5; } 6%, 18% { --pose: 4; } 25%, 42%, 58%, 82% { --pose: 6; } 34%, 50% { --pose: 7; } 66%, 94%, 100% { --pose: var(--rest, 8); } }
+
+/* Sweat, and the earth behind its heels */
+.shove-man > i { left: calc(74 * var(--dot)); top: calc(6 * var(--dot)); width: calc(2 * var(--dot)); height: calc(3 * var(--dot)); background: var(--type-ice); opacity: 0; }
+.shove-man > i + i { left: calc(66 * var(--dot)); top: calc(14 * var(--dot)); animation-delay: -0.45s !important; }
+:is([data-phase="installing"], [data-phase="losing"]) .shove-man > i { animation: shove-sweat 1.2s step-end infinite; }
+@keyframes shove-sweat {
+	0% { opacity: 1; translate: 0; } 15% { translate: calc(-6 * var(--dot)) calc(-4 * var(--dot)); }
+	30% { translate: calc(-11 * var(--dot)) calc(-3 * var(--dot)); } 45% { translate: calc(-15 * var(--dot)) calc(3 * var(--dot)); } 60% { opacity: 0; }
+}
+.dirt { left: calc(52 * var(--dot)); bottom: calc(8 * var(--dot)); width: calc(16 * var(--dot)); }
+.dirt + .dirt { left: calc(95 * var(--dot)); bottom: calc(-2 * var(--dot)); }
+
+.shove-hit { position: absolute; right: calc(60 * var(--dot)); bottom: calc(46px + 28 * var(--dot)); width: calc(39 * var(--dot)); fill: white; stroke: black; stroke-width: 0.67; paint-order: stroke; overflow: visible; visibility: hidden; }
+[data-phase="winning"] .shove-hit { animation: shove-hit 0.24s step-end 1.36s; }
+@keyframes shove-hit { 0% { visibility: visible; scale: 0.334; } 30%, 99% { visibility: visible; scale: 1; } }
+
+[data-phase="sitting"] .shove-man > i { margin: calc(16 * var(--dot)) calc(-20 * var(--dot)); animation: shove-sweat 1.2s step-end 1.2s 1 !important; }
+
+/* The crowd throws its cushions, as it does when a champion loses. The last one lies on its head. */
+.shove-cushion { left: var(--x); bottom: calc(-10 * var(--dot)); width: calc(20 * var(--dot)); height: calc(10 * var(--dot)); --color: var(--type-poison); }
+.shove-cushion:nth-of-type(3n) { --color: var(--type-fighting); }
+.shove-cushion:nth-of-type(3n + 1) { --color: var(--type-water); }
+.shove-cushion svg { display: block; }
+:is(.dirt, .shove-cushion) path + path { fill: var(--color, var(--type-dark)); }
+:is(.dirt, .shove-cushion) path + path + path { fill: white; opacity: 0.35; }
+.shove-ring .shove-cushion { left: calc(56 * var(--dot)); bottom: calc(57 * var(--dot)); }
+.shove:not([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion, .shove:not([data-phase="sitting"], [data-phase="seated"]) em, .shove[data-result="failed"] .shove-cushion { display: none; }
+[data-phase="sitting"] em svg { animation: shove-drop 0.5s steps(14) 2.8s backwards; }
+/* The glove doesn't come back. There are three of them on the floor instead. */
+.shove.bare[data-result="done"]:is([data-phase="sitting"], [data-phase="seated"]) .shove-man > :is(div, i) { visibility: hidden; }
+.bare .shove-ring .shove-cushion { left: calc(50 * var(--dot)); bottom: calc(19 * var(--dot)); }
+em svg + svg + svg { margin-top: calc(-2 * var(--dot)); }
+.shove:not(.bare) em svg + svg, .bare em svg:first-child { display: none; }
+em svg:nth-child(3) { --color: var(--type-fighting); translate: calc(2 * var(--dot)); animation-delay: 2.2s !important; }
+em svg:nth-child(4) { --color: var(--type-poison); translate: calc(-1 * var(--dot)); animation-delay: 1.6s !important; }
+@keyframes shove-drop { from { translate: 0 -100vh; } }
+:is([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion { animation: shove-cross 1.1s steps(22) calc(1.6s + var(--late)) backwards; }
+:is([data-phase="winning"], [data-phase="sitting"]) i.shove-cushion svg { animation: shove-toss 1.1s steps(4) calc(1.6s + var(--late)) backwards, shove-spin 1.1s step-end calc(1.6s + var(--late)) backwards; }
+@keyframes shove-cross { from { translate: var(--from); } }
+@keyframes shove-toss {
+	0% { translate: 0 60px; } 15% { translate: 0 calc(-0.55 * var(--high)); } 30% { translate: 0 calc(-0.88 * var(--high)); } 45% { translate: 0 calc(-1 * var(--high)); }
+	60% { translate: 0 calc(-0.93 * var(--high)); } 75% { translate: 0 calc(-0.68 * var(--high)); } 88% { translate: 0 calc(-0.36 * var(--high)); }
+}
+@keyframes shove-spin { 0%, 80%, 100% { rotate: 0deg; } 20% { rotate: 90deg; } 40% { rotate: 180deg; } 60% { rotate: 270deg; } }
+
+/* Without a sidebar there is no free floor, so it sits behind the edge of the bar at the top. */
+@media (max-width: 760px) {
+	.shove:is([data-phase="sitting"], [data-phase="seated"]) {
+		.shove-ring { --dot: 1px; inset: 0 0 auto; height: 55px; translate: 0; overflow: clip; visibility: hidden; }
+		.shove-man { inset: auto 34px -20px auto; transform: none; visibility: visible; }
+	}
+	.shove.bare .shove-man { bottom: -30px !important; }
+	.shove.bare[data-result="done"] .shove-man { bottom: -3px !important; }
+	.shove[data-phase="sitting"] .shove-man { animation: shove-rise 1s steps(16); }
+}
+@keyframes shove-rise { from { translate: 0 100%; } }
+/* A narrow page is full to the edges. */
+@media (max-width: 535px) {
+	.shove-ring .shove-man { --peek: 6; }
+	.shove-ring p { padding: 0 13px; font-size: 0.94rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.shove, .shove * { animation: none !important; transition: none !important; }
+	.shove[data-phase="installing"] .shove-man { transform: translateX(calc(var(--peek) * var(--dot))); }
+}

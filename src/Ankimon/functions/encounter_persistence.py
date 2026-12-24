@@ -189,7 +189,7 @@ def load_current_encounter(db) -> Optional[dict]:
     if data.get("ability") is not None and not isinstance(data["ability"], str):
         return None
     # Lazy: the bridge pulls in the whole battle engine.
-    from .ankimon_hooks_to_poke_engine import is_engine_move, is_engine_type
+    from ..poke_engine_hooks import is_engine_move, is_engine_type
 
     types = data.get("type")
     if not isinstance(types, list) or not types:

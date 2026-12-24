@@ -1,0 +1,79 @@
+/* Developer: the signs of the diff between the two panels. A sign is one pixel
+   larger than the arrow on every side, and 1px inside it is one of its pixels. */
+.pair-arrow.alive {
+	--cell: 3px;
+	--pitch: 40px;
+	--ahead: 1px 0;
+	--back: -1px 0;
+	--sign-paper: var(--text-bright);
+	--sign-ink: var(--bg-dark);
+	position: relative;
+}
+:root[data-theme="light"] .pair-arrow.alive { --sign-paper: var(--bg-card); --sign-ink: var(--text-bright); }
+.pair-arrow[data-signs] { background: none; clip-path: none; animation: none; }
+
+.sign {
+	position: absolute;
+	top: calc(-1 * var(--cell));
+	left: calc(-1 * var(--cell));
+	width: calc(11 * var(--cell));
+	height: calc(11 * var(--cell));
+	color: var(--line-hover);
+	fill: currentColor;
+	transition: color 0s var(--wait, 0s);
+}
+.sign-white { fill: var(--sign-paper); }
+.sign-pupil { fill: var(--sign-ink); }
+.sign-lash { fill: var(--bg-dark); }
+.sign-blink { opacity: 0; }
+
+/* They all start where the arrow was and move apart. */
+[data-signs] .sign { translate: 0 calc(var(--place) * var(--pitch)); animation: sign-apart 0.4s steps(4); }
+@keyframes sign-apart { from { translate: 0 0; } }
+
+/* An eye opens in two steps, and so do the strokes of the plus.
+   Only `translate` moves a part. Qt's engine drops it while a `transform` is animated. */
+.sign-lid, .sign-foot { transition: translate 0.24s steps(2, start) var(--wait, 0s); }
+.sign-brow, .sign-cheek { transition: translate 0s var(--wait, 0s); }
+.sign > .sign-lash { transition: opacity 0s calc(var(--wait, 0s) + 0.12s); }
+.sign:not([data-eye="shut"]) { color: var(--value); }
+.sign:not([data-eye="shut"]) > .sign-lash { opacity: 0; transition: none; }
+.sign:not([data-eye="shut"]) > .sign-brow { translate: 0 -1px; }
+.sign:not([data-eye="shut"]) > .sign-cheek { translate: 0 1px; }
+[data-eye="half"] > .sign-lid { translate: 0 -2px; }
+[data-eye="half"] > .sign-foot { translate: 0 2px; }
+[data-eye="open"] > .sign-lid { translate: 0 -4px; }
+[data-eye="open"] > .sign-foot { translate: 0 4px; }
+
+/* They watch what is coming. At the end they look at what they are part of now. */
+[data-eye="open"] .sign-pupil { translate: var(--ahead); transition: translate 0s 0.5s; }
+[data-signs="done"] .sign-pupil { translate: var(--back); }
+/* The last one to wake is the first to nod off. */
+[data-signs="failed"] .sign { --wait: calc((1.5 - var(--place)) * 0.12s); color: var(--danger); }
+
+/* The one whose turn it is stirs, then dozes off again. Those awake blink now and then. */
+.stirs[data-eye="shut"] > * { animation: sign-stirs 1.1s steps(1) infinite; }
+@keyframes sign-stirs { 60%, 76% { translate: 0 -1px; } 68%, 84% { translate: 0 0; } }
+.stirs[data-eye="half"] .sign-blink { animation: sign-dozes 1.4s 0.3s steps(1) infinite; }
+@keyframes sign-dozes { 40% { opacity: 1; } 75% { opacity: 0; } }
+[data-signs="installing"] [data-eye="open"] .sign-blink { animation: sign-blinks 3.3s steps(1) infinite; }
+@keyframes sign-blinks { 95%, to { opacity: 1; } }
+
+/* The arrow has the eye of the first sign, one pixel further into its tip. */
+.alive:not([data-signs]) > .sign { display: none; }
+.alive:not([data-signs]) > .peeks { display: block; translate: var(--cell) 0; color: var(--value); }
+.peeks > :not(.sign-lid, .sign-eye) { display: none; }
+.peeks > .sign-lid { animation: sign-peeks 1.8s 0.2s steps(1); }
+.peeks .sign-pupil { animation: sign-looks 1.8s 0.2s steps(1); }
+@keyframes sign-peeks { 0%, 85% { translate: 0 -2px; } 8%, 52% { translate: 0 -4px; } 46%, to { translate: 0 0; } }
+@keyframes sign-looks { 24% { translate: 1px 0; } }
+
+@media (max-width: 950px) { .pair-arrow.alive { --cell: 2px; --pitch: 32px; } }
+/* The panels stand one above the other, so the signs stand side by side. */
+@media (max-width: 535px) {
+	.pair-arrow[data-signs] { --ahead: 0 1px; --back: 0 -1px; transform: none; }
+	[data-signs] .sign { translate: calc(var(--place) * var(--pitch)) 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.pair-arrow.alive :is(.sign, .sign *) { animation: none; transition: none; }
+}
