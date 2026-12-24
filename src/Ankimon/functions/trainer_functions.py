@@ -604,6 +604,7 @@ def _grant_xp_to_pokemon(logger, settings_obj, evo_window, individual_id, exp):
                 # avoids a synchronous DB read on the XP-share review path.
                 attacks=pokemon.get("attacks"),
                 pokemon_defeated=pokemon.get("pokemon_defeated", 0),
+                gender=pokemon.get("gender"),
             )
         except RuntimeError as error:
             # A deleted Qt window cannot prompt, but its recipient's reward is
