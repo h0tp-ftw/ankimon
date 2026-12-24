@@ -10,7 +10,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
 from ..services import services
-from ..reviewer_notifications import show_battle_info, reviewer_tooltip as tooltip
+from ..reviewer_notifications import (
+    reviewer_popups_muted,
+    reviewer_tooltip as tooltip,
+    show_battle_info,
+)
 from ..events import events
 from ..functions.pokemon_functions import (
     find_experience_for_level,
@@ -45,7 +49,7 @@ from ..functions.trainer_functions import (
     xp_share_gain_exp,
 )
 from ..functions.badges_functions import check_for_badge, receive_badge
-from ..functions.drawing_utils import tooltipWithColour
+from ..functions.drawing_utils import show_message
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -91,6 +95,13 @@ pokemon_pc = None
 RARE_ENCOUNTER_TIERS = frozenset(
     {"Starter", "Ultra", "Gmax", "Legendary", "Mega", "Mythical", "Paradox"}
 )
+
+
+def _tell(message):
+    """Show a tooltip, unless the player turned pop-ups off. Onigiri puts its own
+    function in place of ``tooltip`` in this module, and that one doesn't ask."""
+    if not reviewer_popups_muted():
+        tooltip(message)
 
 
 def is_rare_encounter(pokemon) -> bool:
@@ -294,12 +305,12 @@ def toggle_auto_battle_override(
     # If the same action is already set, clear it (toggle off)
     if _auto_battle_override == action:
         _auto_battle_override = None
-        tooltip("Override removed: Auto-battle behavior restored")
+        _tell("Override removed: Auto-battle behavior restored")
     else:
         # Set the new override
         _auto_battle_override = action
         action_display = "Catch" if action == "catch" else "Defeat"
-        tooltip(f"Override set: Will {action_display} when fainted!")
+        _tell(f"Override set: Will {action_display} when fainted!")
 
     return _auto_battle_override
 
@@ -1465,7 +1476,7 @@ def new_pokemon(
             pass
         if not shown:
             try:
-                tooltip(smart_switch_msg)
+                _tell(smart_switch_msg)
             except Exception:
                 pass
 
@@ -1660,7 +1671,7 @@ def save_main_pokemon_progress(
 
     def notify(msg, color="#6A4DAC"):
         if not in_bulk:
-            tooltipWithColour(msg, color)
+            show_message(msg, color)
             if popups:
                 show_battle_info(logger, msg)
 
@@ -2148,7 +2159,7 @@ def catch_pokemon(
         # "A wild Y appeared!" before a single frame is painted, and the
         # manual path has already switched the window to the death view, which
         # show_in_ankimon_window() no-ops on.
-        tooltipWithColour(msg, color)
+        show_message(msg, color)
     except Exception as e:
         if logger is not None:
             show_warning_with_traceback(
@@ -2423,7 +2434,7 @@ def handle_main_pokemon_faint(
         main_pokemon_name=get_pretty_name_for_name(main_pokemon.name),
         enemy_pokemon_name=get_pretty_name_for_name(enemy_pokemon.name),
     )
-    tooltipWithColour(msg, "#E12939")
+    show_message(msg, "#E12939")
     events.emit("faint", who="main", pokemon=main_pokemon.name)
     play_effect_sound(settings_obj, "Fainted")
 

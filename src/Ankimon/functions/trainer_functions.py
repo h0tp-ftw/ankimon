@@ -10,7 +10,7 @@ from .pokedex_functions import (
 from .friendship_evolution import check_friendship_evolution_for_pokemon
 from .learnset_retrieval import get_levelup_move_for_pokemon
 from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled, best_moves
-from .drawing_utils import tooltipWithColour
+from .drawing_utils import show_message
 from ..move_names import format_move_name, normalize_move_id
 from ..services import services
 
@@ -170,7 +170,7 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
     if msg:
         logger.log("info", msg)
         if not _in_bulk_resolve():
-            tooltipWithColour(msg, LEVEL_UP_COLOR)
+            show_message(msg, LEVEL_UP_COLOR)
 
 
 def learned_moves_message(display_name, before, after):
@@ -213,7 +213,7 @@ def show_learned_moves(*messages):
     if services.logger:
         for message in messages:
             services.logger.log("info", message)
-    tooltipWithColour("\n".join(messages), LEVEL_UP_COLOR)
+    show_message("\n".join(messages), LEVEL_UP_COLOR)
 
 
 def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):

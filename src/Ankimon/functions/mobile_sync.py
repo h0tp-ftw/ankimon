@@ -2947,7 +2947,7 @@ def _attribute_xp_and_evs_to_companion(
     from .. import utils
     from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
     from .burmy import mark_cloak_as_caught, show_cloak_in_pc
-    from .drawing_utils import tooltipWithColour
+    from .drawing_utils import show_message
     from .pokedex_functions import saved_pokemon_name
 
     if db is None:
@@ -3045,7 +3045,7 @@ def _attribute_xp_and_evs_to_companion(
             if kind == "level":
                 if active_logger:
                     active_logger.game_log(f"Level Up: {message}")
-                tooltipWithColour(message, "#6A4DAC")
+                show_message(message, "#6A4DAC")
                 if (
                     settings_obj
                     and settings_obj.get("gui.pop_up_dialog_message_on_defeat") is True
@@ -3053,9 +3053,7 @@ def _attribute_xp_and_evs_to_companion(
                 ):
                     active_logger.log_and_showinfo("info", message)
         for move in () if auto_moves else learned:
-            tooltipWithColour(
-                f"{saved_pokemon_name(pokemon)} learned {move}!", "#6A4DAC"
-            )
+            show_message(f"{saved_pokemon_name(pokemon)} learned {move}!", "#6A4DAC")
 
     # Standalone rewards have no batch callback. Publish their UI and live
     # state on the main thread too, with each step isolated from UI failures.

@@ -572,6 +572,10 @@ class Settings:
         value = self.config.get(key)
         if value is not None:
             return value
+        if key in RENAMED_KEYS:
+            # Onigiri's HUD has one switch where Ankimon has two now, and asks for it by
+            # its old name.
+            return any(self.get(new) for new in RENAMED_KEYS[key])
         if default is not None:
             return default
         return DEFAULT_CONFIG.get(key)

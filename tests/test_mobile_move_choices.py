@@ -41,9 +41,7 @@ def mobile(friendship_companion, monkeypatch):
     monkeypatch.setattr(s.services.ui, "choose_moveset", s.choose)
     s.told = []
     trainer = importlib.import_module("Ankimon.functions.trainer_functions")
-    monkeypatch.setattr(
-        trainer, "tooltipWithColour", lambda text, *_: s.told.append(text)
-    )
+    monkeypatch.setattr(trainer, "show_message", lambda text, *_: s.told.append(text))
     s.idle = []
     scheduler = importlib.import_module("Ankimon.background_ops")
     monkeypatch.setattr(

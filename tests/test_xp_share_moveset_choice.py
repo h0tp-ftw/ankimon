@@ -31,9 +31,7 @@ def test_auto_move_replacement_uses_the_recipients_own_stats_and_names_the_loss(
 ):
     s = xp_share
     told = []
-    monkeypatch.setattr(
-        s.trainer, "tooltipWithColour", lambda text, *_: told.append(text)
-    )
+    monkeypatch.setattr(s.trainer, "show_message", lambda text, *_: told.append(text))
     s.settings["battle.auto_move_replacement"] = True
     gyarados = {"id": 130, "name": "gyarados", "growth_rate": "slow"}
     s.save("active", BULBASAUR, 50, ["solarbeam"])
