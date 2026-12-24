@@ -2831,12 +2831,19 @@ class AnkimonItemsWeb(QDialog):
             "if (window.retireBackupConfirmation) window.retireBackupConfirmation();"
         )
 
+    def _close_profile_sprite_chooser(self):
+        view = getattr(self, "webview_profile", None)
+        page = view.page() if view is not None else None
+        if page is not None:
+            page.runJavaScript("window.closeChooser && window.closeChooser();")
+
     def closeEvent(self, event):
         self.update_bridge.forget_prompt()  # Before the close can be put off
         if self.update_bridge.defer_close_for_sprite_update():
             event.ignore()
             return
         self._retire_backup_confirmation()
+        self._close_profile_sprite_chooser()
         if self.current_screen == SCREEN_ANKIDEX:
             self._save_ankidex_prefs()
         self._save_geometry()
@@ -2846,6 +2853,8 @@ class AnkimonItemsWeb(QDialog):
         if not event.spontaneous():  # Minimized is still open.
             self.update_bridge.forget_prompt()
         self._retire_backup_confirmation()
+        if not event.spontaneous():
+            self._close_profile_sprite_chooser()
         self._save_geometry()
         super().hideEvent(event)
 

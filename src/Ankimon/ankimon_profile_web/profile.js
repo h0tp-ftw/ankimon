@@ -692,6 +692,8 @@
     // ---------------- Start ----------------
     const openTeam = () => nav?.openTeam?.();
 
+    window.closeChooser = closeChooser;
+
     window.initializeProfile = function (data) {
         state.data = data || {};
         render();
