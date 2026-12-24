@@ -13,15 +13,15 @@
 }
 .nav-switcher { position: relative; }
 
-.nav-trigger.nav-trigger { gap: 7px; padding: 0 0 0 9px; }
-.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; margin-right: 4px; filter: none; }
+/* The arrow is as far from the right edge as the picture is from the left. */
+.nav-trigger.nav-trigger { gap: 11px; padding: 0 9px; }
+.nav-trigger .app-logo { flex: none; width: 30px; height: 30px; filter: none; }
 .nav-trigger.nav-trigger:focus-visible::before { left: -8px; }
 
 .nav-trigger { width: 100%; height: 42px; }
 .nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: var(--text-active, white); }
 .nav-trigger[aria-expanded="true"] { z-index: 201; }  /* The title stays lit. */
 .nav-trigger h1 { flex: 1; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.1; }
-.nav-trigger .px-alert { margin-inline: -5px -4px; }  /* Keeps long titles on one line. */
 
 /* A pixel arrow that points at the menu */
 .nav-chevron {
