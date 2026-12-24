@@ -320,6 +320,17 @@ filters and saves, and the page in `ankimon_pc_web/` only asks for what it shows
 - The **Stats** tab has the same chart as the Ankidex. Its arrows change it to the IVs and
   the EVs. IVs of 31 and EVs of 252 are green, as they can't get better, and an arrow
   shows what the nature raises and lowers.
+- The **Evolution** tab is a tree: the stages before this Pokémon, itself, and all that it
+  can become (`evolution.js`). It has the tiles, the links, the silhouettes and the
+  scrambled names of the Discovery Map. A link is dashed until that step can happen, and
+  then solid with sparks. **Map links by type** in Settings colors these links, too.
+- The tree fills its place. Tiles grow up to the size of their sprites, then the links get
+  longer. In a low window, the earlier stages make room. Eevee has more evolutions than fit
+  side by side, so it gets a list with the same links.
+- Each thing that an evolution needs has its own line, and what is done gets a tick. For a
+  regional form, the line names the **Active region** setting: "in Hisui" sounded like a
+  place to travel to. A Stantler that only waits for that gets **Switch region**, which
+  opens the setting. The others can still become something else.
 - The clock at the foot of the sidebar is a disc, one part day and the other night, that
   turns behind the hills once a day (`sky.js`). What is under the arrow is now, and what
   comes next is on the left. It has the hours from Settings that decide evolutions. The

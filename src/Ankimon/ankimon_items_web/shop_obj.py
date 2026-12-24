@@ -2169,6 +2169,8 @@ class AnkimonItemsWeb(QDialog):
         self.pc_data = PcData(self._lookup_description, visible_part)
         # The Pokémon that the PC opens at its next push, such as one from a trade.
         self.pending_pc_pokemon = None
+        # The setting that Settings puts the cursor on at its next push.
+        self._pending_setting = None
         # Live updates: map of screen -> bound method that pushes fresh data to
         # that screen. Only screens listed here react to gameplay events. To add
         # a new live screen (e.g. a Stats screen), add an entry here, a matching
@@ -2422,6 +2424,11 @@ class AnkimonItemsWeb(QDialog):
     # ------------------------------------------------------------------
     # Screen switching
     # ------------------------------------------------------------------
+    def open_setting(self, key):
+        """Open Settings with the cursor on one setting."""
+        self._pending_setting = key
+        self.load_screen(SCREEN_SETTINGS)
+
     def load_screen(self, screen):
         def do_load():
             if self.current_screen == SCREEN_BACKUP and screen != SCREEN_BACKUP:
@@ -2592,7 +2599,8 @@ class AnkimonItemsWeb(QDialog):
             js = f"if (window.initializeAnkidex) window.initializeAnkidex({json.dumps(data)});"
             self.webview_ankidex.page().runJavaScript(js)
         elif self.current_screen == SCREEN_SETTINGS:
-            data = self.get_settings_data()
+            data = {**self.get_settings_data(), "show": self._pending_setting}
+            self._pending_setting = None
             js = f"if (window.initializeSettings) window.initializeSettings({json.dumps(data)});"
             self.webview_settings.page().runJavaScript(js)
         elif self.current_screen == SCREEN_PROFILE:

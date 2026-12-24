@@ -421,6 +421,7 @@
         if (changed) {
             fitChart();
             fitEntry();
+            fitEvolutions();
         }
         if (changed && open) uncover(tileFor(state.details.id));
         coverBox();
@@ -474,6 +475,7 @@
         $('panel-body').replaceChildren(...{moves: movesTab, stats: statsTab, evolution: evolutionTab, about: aboutTab}[state.tab](mon));
         fitChart();
         fitEntry();
+        fitEvolutions();
 
         // Evolve is the main button while it is on screen.
         const evolving = state.tab === 'evolution' && evolution?.ready_id;
@@ -600,18 +602,15 @@
             el('i', {class: 'px-meter', style: `--level: ${Math.min(100, (now / goal) * 100)}%`}));
     }
 
+    const evolutions = window.evolutionTree({el, setSprite, typeColor, nameNodes});
+    const fitEvolutions = () => evolutions.fit($('panel-body'));
+
     function evolutionTab(mon) {
-        const {status, ready_id: ready, routes} = mon.evolution;
+        const {status, routes} = mon.evolution;
         return [
             friendshipBar(mon),
             status && el('p', {class: 'note', text: status}),
-            ...routes.map((route) => {
-                const image = el('img', {alt: ''});
-                setSprite(image, route.sprite);
-                return el('div', {class: 'route'}, image,
-                    el('div', {}, el('b', {text: route.n}), el('span', {text: route.how})),
-                    ready === route.id && el('button', {class: 'px-button primary', 'data-act': 'evolve', 'data-key': 'evolve', text: 'Evolve'}));
-            }),
+            routes.length && evolutions.draw(mon),
         ].filter(Boolean);
     }
 
@@ -908,6 +907,7 @@
         },
         'take-back': () => act(state.details, 'takeBack', expected(state.details)),
         evolve: () => act(state.details, 'evolve'),
+        region: () => call('openActiveRegion'),
         chart: (_, target) => turnChart(target.closest('.previous') ? -1 : 1),
     };
 
@@ -1206,6 +1206,7 @@
             fitTiles();
             fitChart();
             fitEntry();
+            fitEvolutions();
             fitSearch();
             paintClock();
             if (state.page && roomInBox() !== state.query.size) loadBox();

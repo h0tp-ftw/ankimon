@@ -282,6 +282,21 @@
         <div class="px-chart" id="chart" style="width: 280px"></div>
     </section>
 
+    <section class="type-colors">
+        <h2>Discovery</h2>
+        <p>A Pokémon that the player hasn't caught is a silhouette, and its name is scrambled until they meet it. A link is dashed until it is done.</p>
+        <div style="display: flex; align-items: center; gap: 28px">
+            <span class="px-silhouette"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <span class="px-silhouette seen"><img src="../../src/Ankimon/addon_files/pokeball.png" alt="" width="42"></span>
+            <i class="px-unknown" role="img" aria-label="Unknown" style="--letters: 6; --shift: 3"></i>
+            <svg width="180" height="64" aria-hidden="true">
+                <path class="px-path met active" style="--type: var(--type-grass)" d="M4 32H80V8H176"/>
+                <path class="px-path active" d="M80 32V56H176"/>
+                <path class="px-spark active" style="--type: var(--type-grass); --width: 4px; --gap: 128px; --from: 16px" stroke-dasharray="4 4 8 112" d="M4 32H80V8H176"/>
+            </svg>
+        </div>
+    </section>
+
     <section>
         <h2>Quoted text</h2>
         <p class="px-book" style="max-width: 300px">This Pokémon is known as the Sea Incarnate. Figureheads that resemble Dragonite decorate the bows of many ships.</p>
@@ -377,6 +392,7 @@
 </main>
 <script src="../../src/Ankimon/web/pixel-menu.js"></script>
 <script src="../../src/Ankimon/web/pixel-chart.js"></script>
+<script src="../../src/Ankimon/web/pixel-dex.js"></script>
 <script>
     pixelChart(document.getElementById('chart'), {
         width: 280, height: 220, max: 150, total: 536, label: 'Stats of a Charizard',

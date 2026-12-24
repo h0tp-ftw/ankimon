@@ -324,7 +324,9 @@ def test_a_change_to_a_pokemon_in_another_box_counts(pc, monkeypatch):
     services.db.save_pokemon({**saved("p0"), "level": 90, "held_item": "leftovers"})
     read = []
     entry = pc._entry
-    monkeypatch.setattr(pc, "_entry", lambda *args: read.append(args[1]) or entry(*args))
+    monkeypatch.setattr(
+        pc, "_entry", lambda *args: read.append(args[1]) or entry(*args)
+    )
     pc.recheck()
     assert pc.ids(holding=True) == ["p0"]
     assert set(read) == {"p0"}, "Pokémon without a change were worked out again"
@@ -454,7 +456,8 @@ def test_details_show_the_evolutions(pc, settings, at):
     assert riolu["friendship"] == {"now": 160, "goal": 160}
     (route,) = riolu["evolution"]["routes"]
     assert riolu["evolution"]["ready_id"] == route["id"] and route["n"] == "Lucario"
-    assert route["ready"] is True and route["how"] and route["sprite"]
+    assert route["ready"] and route["now"] and route["sprite"]
+    assert [need["met"] for need in route["needs"]] == [True, True]
     assert golbat["evolution"]["ready_id"] is None
     assert "Everstone" in golbat["evolution"]["status"]
     assert pc.ready_evolution("riolu") == (447, 448)
@@ -462,6 +465,41 @@ def test_details_show_the_evolutions(pc, settings, at):
         pc.ready_evolution("golbat")
     settings["evolution.friendship_time_enabled"] = False
     assert pc.details("riolu")["friendship"]["goal"] is None
+
+
+def test_every_earlier_stage_is_found():
+    """A name such as Flabébé has an accent, and its key has none."""
+    dex = pc_data._load_pokedex_cache()
+    lost = [
+        name
+        for name, entry in dex.items()
+        if entry.get("prevo") and pc_data._letters(entry["prevo"]) not in dex
+    ]
+    assert lost == []
+
+
+def test_the_tree_hides_what_the_ankidex_hides(pc, settings):
+    """2 for caught, 1 for met and 0 for neither, for later and for earlier stages."""
+    pc.add("dartrix")
+    services.db.mark_as_caught(722)  # Rowlet, which was released since
+    services.db._append_pokedex_ids({"pokedex_seen": (724,)})
+
+    def tree():
+        evolution = pc.details("dartrix")["evolution"]
+        return (
+            [(stage["n"], stage["type"], stage["dex"]) for stage in evolution["line"]],
+            [(route["n"], route["dex"]) for route in evolution["routes"]],
+            evolution["colors"],
+        )
+
+    rowlet = [("Rowlet", "Grass", 2)]
+    assert tree() == (rowlet, [("Decidueye", 1), ("Hisuian Decidueye", 0)], True)
+    pc.add("decidueyehisui")
+    settings["gui.ankidex_type_colors"] = False
+    pc.recheck()
+    assert tree() == (rowlet, [("Decidueye", 1), ("Hisuian Decidueye", 2)], False)
+    pc.add("raichu")
+    assert pc.details("raichu")["evolution"] is None
 
 
 @pytest.mark.parametrize("nature", [{}, {"nature": "serious"}])
@@ -817,7 +855,10 @@ def test_the_pokedex_text_is_the_one_of_the_ankidex(pc, settings):
     settings["misc.language"] = 9
     # The Ankidex says something else about these forms.
     dex = (path.parent / "ankidex.js").read_text(encoding="utf-8")
-    for form, words in (("charizardmegax", "Mega Evo"), ("charizardgmax", "Gigantamaxing")):
+    for form, words in (
+        ("charizardmegax", "Mega Evo"),
+        ("charizardgmax", "Gigantamaxing"),
+    ):
         pc.add(form)
         text = pc.details(form)["text"]
         assert text.startswith(words) and text in dex
@@ -830,7 +871,11 @@ def test_without_the_file_of_the_ankidex_the_details_still_open(pc, monkeypatch)
     pc.add("dragonite")
     monkeypatch.setattr(pc_data, "_english_entries", missing)
     details = pc.details("dragonite")
-    assert (details["ok"], details["species"], details["text"]) == (True, "Dragonite", "")
+    assert (details["ok"], details["species"], details["text"]) == (
+        True,
+        "Dragonite",
+        "",
+    )
 
 
 # ---------------- Trouble ----------------

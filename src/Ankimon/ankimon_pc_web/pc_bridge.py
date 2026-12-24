@@ -98,6 +98,11 @@ class PcBridge(QObject):
     def trade(self, individual_id):
         return self._data.act(self._trade, individual_id)
 
+    @pyqtSlot(result="QVariant")
+    def openActiveRegion(self):
+        self._w.open_setting("misc.active_region")
+        return {"ok": True}
+
     @pyqtSlot(str, result="QVariant")
     def evolve(self, individual_id):
         return self._data.act(self._evolve, individual_id)
