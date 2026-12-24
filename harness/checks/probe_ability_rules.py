@@ -1092,6 +1092,20 @@ class Rules(unittest.TestCase):
         attacker.special_attack_boost = 2
         self.assertRatio(2.0, damage(attacker, mon(ability="unaware"), "psychic") / damage(mon(speed=200, ability=GAS), mon(ability="unaware"), "psychic"), 0.05)
 
+    def test_an_unaware_attackers_psyshock_ignores_the_targets_stages(self):
+        def dealt(ability, move, foe=None, **stages):
+            target = mon(ability=foe, types=["normal"])
+            for name, value in stages.items():
+                setattr(target, name, value)
+            return damage(mon(ability=ability, speed=200), target, move)
+
+        for move in ("psyshock", "psystrike", "secretsword"):
+            for stages in ({"defense_boost": 2}, {"defense_boost": -2}, {"special_defense_boost": 2}):
+                with self.subTest(move=move, stages=stages):
+                    self.assertEqual(dealt("unaware", move, **stages), dealt("unaware", move))
+                    self.assertEqual(dealt("unaware", move, GAS, **stages), dealt(None, move, GAS, **stages))
+            self.assertRatio(0.5, dealt(None, move, defense_boost=2) / dealt(None, move), 0.05)
+
     # --- Held items -----------------------------------------------------------------
 
     def test_klutz_switches_the_held_item_off(self):
