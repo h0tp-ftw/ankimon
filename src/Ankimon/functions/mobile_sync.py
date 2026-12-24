@@ -1259,19 +1259,27 @@ def dismiss_mobile_reviews(db):
 
 
 def _run_after_commit(callbacks, logger=None):
-    """Publish committed mobile rewards to the live game, on the GUI thread."""
+    """Publish committed mobile rewards to the live game, on the GUI thread.
+
+    A callback can return a sentence about learned moves to show the player.
+    """
     if not callbacks:
         return
     pending = list(callbacks)
     callbacks.clear()
 
     def publish():
+        from .trainer_functions import show_learned_moves
+
+        moves = []
         for callback in pending:
             try:
-                callback()
+                moves.append(callback())
             except Exception as error:
                 if logger:
                     logger.log("warning", f"Could not refresh a mobile reward: {error}")
+        # One tooltip for the whole batch, or each would cover the last.
+        show_learned_moves(*(text for text in moves if isinstance(text, str)))
 
     # Qt can be unavailable on a worker during startup or shutdown.
     if threading.current_thread() is threading.main_thread():
@@ -2819,7 +2827,9 @@ def _attribute_xp_and_evs_to_companion(
         return
     from ..services import services
     from .. import utils
+    from .auto_move_replacement import auto_move_replacement_enabled, saved_moves
     from .drawing_utils import tooltipWithColour
+    from .trainer_functions import learned_moves_message
 
     if db is None:
         db = services.db
@@ -2834,6 +2844,7 @@ def _attribute_xp_and_evs_to_companion(
             before_write()
         if pokemon is None:
             return
+        moves_before = saved_moves(pokemon)
         messages, learned, pending = _calculate_mobile_reward(
             pokemon,
             xp_gained,
@@ -2862,10 +2873,19 @@ def _attribute_xp_and_evs_to_companion(
                     main, committed, heal=heal_pending, active_logger=active_logger
                 )
 
+    def replaced_moves():
+        """Nobody was asked about an automatic choice, so say what it was."""
+        if learned and services.db is db and db.identity_token() == identity:
+            name = str(pokemon.get("nickname") or pokemon.get("name") or "")
+            return learned_moves_message(
+                name.capitalize(), moves_before, pokemon["attacks"]
+            )
+
     for kind, message in messages:
         if kind != "level" and active_logger:
             active_logger.log(kind, message)
 
+    auto_moves = auto_move_replacement_enabled(settings_obj)
     heal_pending = any(kind == "level" for kind, _ in messages)
     if after_commit is not None:
         if (
@@ -2886,6 +2906,8 @@ def _attribute_xp_and_evs_to_companion(
         # _publish_mobile_queue schedules a single move picker pass for the
         # entire replay or Resolve All batch, after all recipients are saved.
         after_commit.append(refresh_committed_reward)
+        if auto_moves:
+            after_commit.append(replaced_moves)
         return
 
     def notify_level_up():
@@ -2902,7 +2924,7 @@ def _attribute_xp_and_evs_to_companion(
                     and active_logger
                 ):
                     active_logger.log_and_showinfo("info", message)
-        for move in learned:
+        for move in () if auto_moves else learned:
             tooltipWithColour(
                 f"{pokemon.get('name', '').capitalize()} learned {move}!", "#6A4DAC"
             )
@@ -2912,6 +2934,8 @@ def _attribute_xp_and_evs_to_companion(
     callbacks = []
     if still_active():
         callbacks.extend([refresh_committed_reward, notify_level_up])
+    if auto_moves:
+        callbacks.append(replaced_moves)
     if pending and not in_bulk:
         from .mobile_moves import offer_mobile_moves
 
@@ -2931,7 +2955,11 @@ def _calculate_mobile_reward(
         find_experience_for_level,
         get_levelup_move_for_pokemon,
     )
-    from .auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
+    from .auto_move_replacement import (
+        MAX_MOVES,
+        auto_move_replacement_enabled,
+        saved_moves,
+    )
     from .trainer_functions import auto_learn_moves
     from ..pyobj.pokemon_obj import PokemonObject
 
@@ -3134,20 +3162,16 @@ def _calculate_mobile_reward(
     )
 
     if offered:
-        attacks = pkmndata.get("attacks", [])
-        if isinstance(attacks, str):
-            try:
-                attacks = json.loads(attacks)
-            except ValueError:
-                attacks = None
-        if not isinstance(attacks, list) or not all(
-            isinstance(m, str) for m in attacks
-        ):
+        attacks = saved_moves(pkmndata)
+        if attacks is None:
             messages.append(
                 ("warning", "Skipping move learning for an unreadable moveset.")
             )
-        elif auto_move_replacement_enabled(settings_obj):
+            return messages, learned, pending
+        chosen = None
+        if auto_move_replacement_enabled(settings_obj):
             chosen = auto_learn_moves(pkmndata, attacks, offered)
+        if chosen is not None:
             learned = [move for move in chosen if move not in attacks]
             pkmndata["attacks"] = chosen
         else:

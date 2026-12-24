@@ -26,7 +26,11 @@ from ..services import services
 from ..functions.item_evolution import save_item_evolution
 from ..functions.sprite_functions import get_sprite_path, SUBSTITUTE_PATH
 from ..functions.auto_move_replacement import MAX_MOVES, auto_move_replacement_enabled
-from ..functions.trainer_functions import auto_learn_moves
+from ..functions.trainer_functions import (
+    auto_learn_moves,
+    learned_moves_message,
+    show_learned_moves,
+)
 from ..utils import load_custom_font, is_alive
 from ..functions.pokedex_functions import (
     evolution_required_time,
@@ -96,7 +100,9 @@ def _prepare_evolution_moves(pokemon, offered):
     """Return the moves to keep and any offers left for the manual dialogs."""
     attacks = pokemon.get("attacks", [])
     if auto_move_replacement_enabled(services.settings):
-        return auto_learn_moves(pokemon, attacks, offered), ()
+        chosen = auto_learn_moves(pokemon, attacks, offered)
+        if chosen is not None:
+            return chosen, ()
     return attacks, offered
 
 
@@ -739,6 +745,7 @@ class EvoWindow(QWidget):
             base_stats = search_pokedex(evo_name.lower(), "baseStats")
             pokemon["base_stats"] = base_stats
             pokemon["stats"] = base_stats
+            moves_before = list(pokemon["attacks"])
             attacks, new_attacks = _prepare_evolution_moves(
                 pokemon,
                 _moves_gained_on_evolution(evo_name.lower(), int(pokemon["level"])),
@@ -919,6 +926,10 @@ class EvoWindow(QWidget):
             # add shiny charm if evolution completed pokedex.
             maybe_grant_shiny_charm(db)
 
+            if auto_move_replacement_enabled(services.settings) and not replaced_moves:
+                show_learned_moves(
+                    learned_moves_message(pokemon["nickname"], moves_before, attacks)
+                )
             for selected_attack, new_attack in replaced_moves:
                 self.logger.log_and_showinfo(
                     "info",
@@ -1022,13 +1033,15 @@ class EvoWindow(QWidget):
                 return
 
             # Add logic to learn new moves
+            attacks = pokemon_to_update.get("attacks", [])
             level = pokemon_to_update.get("level", 1)
             # Level-up moves only: the Pokemon stays as prevo_name, so the
             # evolution-only ("9L0") moves must not be granted here.
-            attacks, new_attacks = _prepare_evolution_moves(
-                pokemon_to_update,
-                get_levelup_move_for_pokemon(prevo_name.lower(), int(level)),
-            )
+            new_attacks = get_levelup_move_for_pokemon(prevo_name.lower(), int(level))
+            if auto_move_replacement_enabled(services.settings):
+                # The level-up already chose from these. Choosing again could
+                # only undo what the player changed in the PC since then.
+                new_attacks = ()
 
             for new_attack in new_attacks:
                 if new_attack not in attacks:

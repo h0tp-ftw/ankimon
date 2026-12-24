@@ -526,6 +526,10 @@ def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto)
     evo_mod.services.db = mock_db
     events = _install_dialog_order_probe(evo_mod)
 
+    told = []
+    monkeypatch.setattr(
+        evo_mod, "show_learned_moves", lambda *texts: told.extend(filter(None, texts))
+    )
     handles = _apply_common_patches()
     try:
         handles["moves"].return_value = ["watergun"]
@@ -559,6 +563,10 @@ def test_evolve_pokemon_move_dialog_order_or_auto_replacement(monkeypatch, auto)
             "bite",
             "swift",
         ]
+        # Nobody was asked, so the player has to be told what is gone.
+        assert told == (
+            ["Your Vaporeon forgot Tackle and learned Water Gun!"] if auto else []
+        )
     finally:
         patch.stopall()
 
@@ -593,12 +601,8 @@ def test_cancel_evolution_move_dialog_order_or_auto_replacement(monkeypatch, aut
     )
     saved = mock_db.save_pokemon.call_args.args[0]
     assert saved["evolution_rejected"] is True
-    assert saved["attacks"] == [
-        "tackle",
-        "quick-attack" if auto else "growl",
-        "bite",
-        "swift",
-    ]
+    # The level-up already chose. Choosing again would undo a later change by hand.
+    assert saved["attacks"] == ["tackle", "growl", "bite", "swift"]
 
 
 def test_moves_gained_on_evolution_unions_levelup_and_evolution_moves():

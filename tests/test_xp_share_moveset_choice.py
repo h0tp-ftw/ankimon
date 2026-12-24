@@ -26,6 +26,32 @@ def test_auto_move_replacement_fills_free_slots_and_upgrades_the_recipient(
     s.ui.choose_moveset.assert_not_called()
 
 
+def test_auto_move_replacement_uses_the_recipients_own_stats_and_names_the_loss(
+    xp_share, monkeypatch
+):
+    s = xp_share
+    told = []
+    monkeypatch.setattr(
+        s.trainer, "tooltipWithColour", lambda text, *_: told.append(text)
+    )
+    s.settings["battle.auto_move_replacement"] = True
+    gyarados = {"id": 130, "name": "gyarados", "growth_rate": "slow"}
+    s.save("active", BULBASAUR, 50, ["solarbeam"])
+    s.save("holder", gyarados, 20, ["surf", "icebeam", "thunderbolt", "flamethrower"])
+    s.db.save_team([{"individual_id": "active"}, {"individual_id": "holder"}])
+
+    s.grant(s.xp_to_reach(gyarados, 20, 21), mode="classic")
+
+    # Waterfall is weaker than Surf, but Gyarados is a physical attacker.
+    assert s.db.get_pokemon("holder")["attacks"] == [
+        "waterfall",
+        "icebeam",
+        "thunderbolt",
+        "flamethrower",
+    ]
+    assert told == ["Your Gyarados forgot Surf and learned Waterfall!"]
+
+
 def test_duplicate_trade_moves_store_every_confirmed_move(xp_share):
     """Trade's repeated filler moves must not crowd selected new moves out."""
     s = xp_share

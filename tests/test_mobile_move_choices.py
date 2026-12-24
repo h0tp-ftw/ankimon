@@ -39,6 +39,11 @@ def mobile(friendship_companion, monkeypatch):
     s.db.save_team([{"individual_id": s.main.individual_id}])
     s.choose = Mock(return_value=["thundershock", "tailwhip", "quickattack", "thunder"])
     monkeypatch.setattr(s.services.ui, "choose_moveset", s.choose)
+    s.told = []
+    trainer = importlib.import_module("Ankimon.functions.trainer_functions")
+    monkeypatch.setattr(
+        trainer, "tooltipWithColour", lambda text, *_: s.told.append(text)
+    )
     s.idle = []
     scheduler = importlib.import_module("Ankimon.background_ops")
     monkeypatch.setattr(
@@ -87,7 +92,9 @@ def test_mobile_move_choice_and_undo(mobile, monkeypatch, bulk, auto):
     if auto:
         assert not s.idle
         expected = ["thundershock", "growl", "thunder", "quickattack"]
+        assert s.told == ["Your Pikachu forgot Tail Whip and learned Thunder!"]
     else:
+        assert not s.told
         assert s.main.attacks == MOVES
         (show,) = s.idle
         show()
@@ -190,12 +197,35 @@ def test_auto_move_replacement_fills_a_vacant_slot_without_queuing_a_weaker_move
     s.choose.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "moves", [MOVES, [*MOVES, "tackle"]], ids=["scoring-fails", "five-moves"]
+)
+def test_an_offer_waits_if_no_automatic_choice_can_be_made(mobile, monkeypatch, moves):
+    s = mobile
+    _reward(s)
+    with s.db.pokemon_reward_transaction(s.main.individual_id) as saved:
+        saved["attacks"] = moves
+    trainer = importlib.import_module("Ankimon.functions.trainer_functions")
+    monkeypatch.setattr(trainer, "best_moves", Mock(side_effect=ValueError))
+    s.services.settings.set("battle.auto_move_replacement", True)
+    _offer(s)
+    assert len(s.db.get_pending_mobile_moves()) == 2
+    assert s.db.get_main_pokemon()["attacks"] == moves
+    assert not s.told
+
+
 def test_auto_move_replacement_settles_already_queued_choices(mobile):
     s = mobile
+    events = importlib.import_module("Ankimon.events").events
     _reward(s)
     assert len(s.db.get_pending_mobile_moves()) == 2
     s.services.settings.set("battle.auto_move_replacement", True)
+    events.enable()
+    events.drain()
     _offer(s)
+    (changed,) = [e for e in events.drain() if e["type"] == "moves_changed"]
+    assert changed["attacks"] == ["thundershock", "growl", "thunder", "quickattack"]
+    assert s.told == ["Your Pikachu forgot Tail Whip and learned Thunder!"]
     assert not s.db.get_pending_mobile_moves()
     s.services.settings.set("battle.auto_move_replacement", False)
     _offer(s)

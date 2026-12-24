@@ -551,7 +551,7 @@ def _check_settings_search(page):
                 return Array.from(document.querySelectorAll('.setting-row:not(.hidden)'), row => row.dataset.key);
             };
             const queries = ['how do I mute the game?', 'volmue', 'earn more money', 'use on iphone',
-                'the popup covers my card', 'Battle Log Position', 'qqqq'];
+                'the popup covers my card', 'learn new moves automatically', 'Battle Log Position', 'qqqq'];
             const found = Object.fromEntries(queries.map(query => [query, find(query)]));
             find('');
             return found;
@@ -564,6 +564,7 @@ def _check_settings_search(page):
         "earn more money": "trainer.cash_reward_amount",
         "use on iphone": "mobile.enabled",
         "the popup covers my card": "gui.battle_log_position",
+        "learn new moves automatically": "battle.auto_move_replacement",
     }
     for query, key in expected.items():
         assert key in found[query] and len(found[query]) <= 6, (query, found[query])

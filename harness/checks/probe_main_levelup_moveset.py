@@ -160,8 +160,43 @@ class MainLevelUpMoveset(unittest.TestCase):
                 self.assertEqual(self.main.attacks, expected)
                 names = "Sleep Powder, Poison Powder" if count == 3 else "Sleep Powder"
                 self.assertEqual(
-                    learned_messages(events), [f"Your Bulbasaur learned {names} !"]
+                    learned_messages(events),
+                    [f"Your Bulbasaur forgot Growl and learned {names}!"],
                 )
+
+    def test_a_move_that_a_later_reward_replaced_is_not_announced(self):
+        from Ankimon.functions import encounter_functions
+        from Ankimon.functions.pokemon_functions import find_experience_for_level
+
+        self.boot("Charmander", 7, ["scratch", "dragonclaw", "ember"])
+        self.driver.set_setting("battle.auto_move_replacement", True)
+
+        def cost(start, end):
+            levels = range(start, end)
+            rate = self.main.growth_rate
+            return sum(int(find_experience_for_level(rate, n, False)) for n in levels)
+
+        # Two rewards that a busy save kept back. The first fills the free slot
+        # with Smokescreen and the second replaces it.
+        key = (str(self.db.db_path), self.main.individual_id)
+        encounter_functions._unsaved_defeat_rewards[key] = [
+            (1, {}),
+            (cost(8, 40) + 1, {}),
+        ]
+        events = self.defeat()
+        attacks = self.saved()["attacks"]
+        self.assertNotIn("smokescreen", attacks)
+        self.assertEqual(self.main.attacks, attacks)
+        (message,) = learned_messages(events)
+        self.assertNotIn("Smokescreen", message)
+
+    def test_eevee_can_still_become_espeon_or_umbreon(self):
+        self.boot("Eevee", 14, ["covet", "growl", "tackle", "quickattack"])
+        self.driver.set_setting("battle.auto_move_replacement", True)
+        self.defeat()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.saved()["level"], 15)
+        self.assertNotIn("babydolleyes", self.saved()["attacks"])
 
     def test_auto_move_replacement_can_keep_all_four(self):
         moves = ["flamethrower", "dragonclaw", "brickbreak", "rockslide"]

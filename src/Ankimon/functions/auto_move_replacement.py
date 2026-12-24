@@ -1,5 +1,6 @@
 """Choose a moveset for future battles from the moves offered at level-up."""
 
+import json
 from itertools import combinations
 from math import fsum
 
@@ -12,6 +13,19 @@ MAX_MOVES = 4
 def auto_move_replacement_enabled(settings):
     """Only a saved opt-in may replace a player's moves without asking."""
     return settings is not None and settings.get("battle.auto_move_replacement") is True
+
+
+def saved_moves(pokemon):
+    """A copy of the saved moves, or None if they can't be read."""
+    moves = pokemon.get("attacks", [])
+    if isinstance(moves, str):
+        try:
+            moves = json.loads(moves)
+        except ValueError:
+            return None
+    if not isinstance(moves, list) or not all(isinstance(m, str) for m in moves):
+        return None
+    return list(moves)
 
 
 def _species_and_requirements(pokemon):
@@ -38,6 +52,32 @@ def _species_and_requirements(pokemon):
     return species, moves, types
 
 
+def _own_stats(pokemon, species):
+    """Stats with this Pokémon's level, nature, IVs and EVs.
+
+    The saved ``stats`` of an evolved Pokémon are its species' base stats, so
+    they can't say whether this one is the better physical or special attacker.
+    """
+    from ..pyobj.pokemon_obj import PokemonObject
+    from .pokedex_functions import is_valid_base_stats
+
+    base = pokemon.get("base_stats")
+    if not is_valid_base_stats(base):
+        return pokemon.get("stats") or species.get("baseStats") or {}
+    ivs, evs = pokemon.get("iv") or {}, pokemon.get("ev") or {}
+    return {
+        key: PokemonObject.calc_stat(
+            key,
+            int(base[key]),
+            int(pokemon.get("level") or 1),
+            int(ivs.get(key, 15)),
+            int(evs.get(key, 0)),
+            pokemon.get("nature") or "serious",
+        )
+        for key in ("atk", "def", "spa", "spd", "spe")
+    }
+
+
 def _strength(move, types, attack, special):
     """Approximate usable power per turn, plus a modest value for support."""
     accuracy = move["accuracy"]
@@ -51,14 +91,19 @@ def _strength(move, types, attack, special):
         if move.get("status") or move.get("volatileStatus") == "leechseed":
             return 40 * chance
         return 20 * chance
+    if move.get("ohko"):
+        # It fails on a higher level and after Again or Hard.
+        return 40 * chance
     power = move["basePower"]
     if not power:
-        # Fixed and variable damage have no meaningful neutral base power.
-        return 40 * chance
+        # Fixed damage, such as Night Shade or Super Fang, depends on neither
+        # stats nor type. On average it lands about as hard as this.
+        return 80 * chance
     offense = attack if move["category"] == "physical" else special
     power *= offense / max(attack, special, 1)
     if move["type"] in types:
         power *= 1.5
+    # Ankimon doesn't make moves recharge yet (#1125), but the set outlasts that.
     if "charge" in move["flags"] or "recharge" in move["flags"]:
         power /= 2
     if move.get("recoil"):
@@ -77,24 +122,28 @@ def best_moves(pokemon, current, offered):
     if isinstance(types, str):
         types = [types]
     types = {str(t).lower() for t in types}
-    stats = (
-        pokemon.get("stats")
-        or pokemon.get("base_stats")
-        or species.get("baseStats")
-        or {}
-    )
+    stats = _own_stats(pokemon, species)
     attack = int(stats.get("atk") or 1)
     special = int(stats.get("spa") or 1)
     power, hits, elements = {}, {}, {}
     unknown = set()
     evolution_moves = set()
     candidates = []
-    for name in current + offered:
-        key = normalize_move_id(name)
-        move, matchups = move_learning_data(key)
+    keys = {name: normalize_move_id(name) for name in current + offered}
+    learning = move_learning_data(
+        keys.values(),
+        str(pokemon.get("name") or ""),
+        int(pokemon.get("level") or 50),
+        sorted(types),
+        stats,
+    )
+    for name, key in keys.items():
+        move, matchups = learning[key]
         if (
             not move
             or key in SELF_KO_MOVES
+            # Belly Drum and the like pay for their effect with the user's HP.
+            or (move.get("heal") or (0,))[0] < 0
             or (not matchups and move["category"] != "status")
         ):
             # Preserve unfamiliar saved moves. Don't replace a known move
@@ -105,12 +154,20 @@ def best_moves(pokemon, current, offered):
                 unknown.add(name)
             power[name] = 0
             continue
+        if move["type"] in required_types and name not in current:
+            # A Fairy move decides that Eevee becomes Sylveon, never Espeon or
+            # Umbreon. Keep one it has, but leave that decision to the player.
+            continue
         if key in required:
             evolution_moves.add(name)
         elements[name] = move["type"]
         power[name] = _strength(move, types, attack, special)
         if matchups:
             hits[name] = tuple(power[name] * factor for factor in matchups)
+            if not move["basePower"]:
+                # Super Fang halves HP whatever its type, so another Normal
+                # attack doesn't make it a mere backup.
+                elements[name] = key
         if name not in current:
             candidates.append(name)
 

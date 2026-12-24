@@ -37,10 +37,14 @@ from ..functions.friendship_evolution import (
     check_friendship_evolution_for_pokemon,
 )
 from ..pyobj.error_handler import show_warning_with_traceback
-from ..functions.trainer_functions import fit_new_moves, xp_share_gain_exp
+from ..functions.auto_move_replacement import saved_moves
+from ..functions.trainer_functions import (
+    fit_new_moves,
+    learned_moves_message,
+    xp_share_gain_exp,
+)
 from ..functions.badges_functions import check_for_badge, receive_badge
 from ..functions.drawing_utils import tooltipWithColour
-from ..move_names import format_move_name, normalize_move_id
 from ..utils import (
     get_ev_spread,
     get_tier_by_id,
@@ -1546,21 +1550,22 @@ def save_main_pokemon_progress(
     rewards = list(_unsaved_defeat_rewards.get(key, [])) + [
         (exp, dict(getattr(enemy_pokemon, "ev_yield", None) or {}))
     ]
-    notes, learned, pending = [], [], []
+    notes, pending = [], []
     saved_level = None
-    record = None
+    record = moves_before = None
     try:
         with db.pokemon_reward_transaction(
             individual_id, expected_db_identity=db.identity_token()
         ) as stored:
             if stored is not None:
                 record = stored
+                moves_before = saved_moves(record)
                 saved_level = int(record.get("level") or 1)
                 record.setdefault("growth_rate", main_pokemon.growth_rate)
                 # This battle's wounds; a level-up in the reward heals them.
                 record["current_hp"] = int(main_pokemon.hp)
                 for reward_exp, ev_yield in rewards:
-                    reward_notes, reward_learned, reward_pending = (
+                    reward_notes, _, reward_pending = (
                         _calculate_mobile_reward(
                             record,
                             reward_exp,
@@ -1571,7 +1576,6 @@ def save_main_pokemon_progress(
                         )
                     )
                     notes += reward_notes
-                    learned += [m for m in reward_learned if m not in learned]
                     pending += [m for m in reward_pending if m not in pending]
                 keep_rest_clock(record, db._derived_max_hp(record))
     except sqlite3.OperationalError as error:
@@ -1646,7 +1650,7 @@ def save_main_pokemon_progress(
         )
         if updated is None:
             # The moves changed while the prompt was open: keep what is saved.
-            learned = []  # The offered set no longer describes this record.
+            moves_before = None  # The offered set no longer describes this record.
             show_battle_info(
                 logger,
                 "Could not teach new moves: "
@@ -1662,23 +1666,17 @@ def save_main_pokemon_progress(
                 main_pokemon.attacks = list(attacks)
         else:
             record = updated
-            # The checklist can replace a move that just filled a free slot.
-            # Compare the saved selection with the moves known before the reward.
-            known_before = {normalize_move_id(m) for m in attacks if m not in learned}
             attacks = list(updated.get("attacks") or chosen)
             main_pokemon.attacks = list(attacks)
-            learned = [m for m in attacks if normalize_move_id(m) not in known_before]
 
-    # A parked reward can teach a move that a later one just replaced.
-    learned = [move for move in learned if move in attacks]
-    if learned:
-        notify(
-            translator.translate(
-                "mainpokemon_learned_new_attack",
-                main_pokemon_name=_disp_name(main_pokemon),
-                new_attack_name=", ".join(format_move_name(m) for m in learned),
-            )
-        )
+    # Compare with the moves known before the reward. The checklist or a later
+    # reward can replace a move that had only just filled a free slot.
+    if levels_gained and moves_before is not None:
+        message = learned_moves_message(_disp_name(main_pokemon), moves_before, attacks)
+        if message:
+            # The tooltip can be turned off, so the log always has it.
+            logger.log("info", message)
+            notify(message)
 
     # Evolution checks see the committed level, defeat count and the moveset
     # including any move just learned, so a move-based (levelMove) evolution

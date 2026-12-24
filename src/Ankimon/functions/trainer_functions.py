@@ -14,11 +14,15 @@ LEVEL_UP_COLOR = "#6A4DAC"
 
 
 def auto_learn_moves(pokemon, attacks, new_attacks):
-    """Fill free slots and automatically choose any replacements, without UI."""
+    """Fill free slots and automatically choose any replacements, without UI.
+
+    None means that no choice could be made, so the caller must not treat the
+    offered moves as declined.
+    """
     if not isinstance(attacks, (list, tuple)) or not all(
         isinstance(m, str) for m in attacks
     ):
-        return attacks
+        return None
     known = {}
     for move in attacks:
         known.setdefault(normalize_move_id(move), move)
@@ -29,8 +33,10 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
         key = normalize_move_id(move)
         if key not in known:
             offered.setdefault(key, move)
-    if not offered or len(known) > MAX_MOVES:
+    if not offered:
         return list(attacks)
+    if len(known) > MAX_MOVES:
+        return None
 
     current = list(known.values())
     candidates = list(offered.values())
@@ -51,7 +57,7 @@ def auto_learn_moves(pokemon, attacks, new_attacks):
             services.logger.log(
                 "warning", f"Keeping moves after auto selection failed: {error}"
             )
-        return current
+        return None
 
 
 def _in_bulk_resolve() -> bool:
@@ -158,22 +164,54 @@ def _learn_levelup_moves(logger, pokemon, start_level, end_level):
         )
         return
     pokemon.update(updated)
-    original_ids = {_normalize_move_id(move) for move in original_attacks}
-    learned = [
-        move
-        for move in updated["attacks"]
-        if _normalize_move_id(move) not in original_ids
-    ]
-    if learned:
-        msg = _translate(
-            "mainpokemon_learned_new_attack",
-            "Your {main_pokemon_name} learned {new_attack_name} !",
-            main_pokemon_name=display_name,
-            new_attack_name=", ".join(format_move_name(m) for m in learned),
-        )
+    msg = learned_moves_message(display_name, original_attacks, updated["attacks"])
+    if msg:
         logger.log("info", msg)
         if not _in_bulk_resolve():
             tooltipWithColour(msg, LEVEL_UP_COLOR)
+
+
+def learned_moves_message(display_name, before, after):
+    """Say what a Pokemon learned, or return None if it learned nothing.
+
+    The player chose the forgotten move in the checklist. With Auto Move
+    Replacement nobody asked them, so the message has to name it as well.
+    """
+
+    def missing(moves, others):
+        others = {_normalize_move_id(m) for m in others}
+        return ", ".join(
+            format_move_name(m) for m in moves if _normalize_move_id(m) not in others
+        )
+
+    learned, forgotten = missing(after, before), missing(before, after)
+    if not learned:
+        return None
+    if forgotten and auto_move_replacement_enabled(services.settings):
+        return _translate(
+            "pokemon_replaced_moves",
+            "Your {main_pokemon_name} forgot {old_attack_name} and learned {new_attack_name}!",
+            main_pokemon_name=display_name,
+            old_attack_name=forgotten,
+            new_attack_name=learned,
+        )
+    return _translate(
+        "mainpokemon_learned_new_attack",
+        "Your {main_pokemon_name} learned {new_attack_name} !",
+        main_pokemon_name=display_name,
+        new_attack_name=learned,
+    )
+
+
+def show_learned_moves(*messages):
+    """Report automatic choices in the log and in one tooltip, on the GUI thread."""
+    messages = [message for message in messages if message]
+    if not messages:
+        return
+    if services.logger:
+        for message in messages:
+            services.logger.log("info", message)
+    tooltipWithColour("\n".join(messages), LEVEL_UP_COLOR)
 
 
 def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
@@ -201,7 +239,8 @@ def fit_new_moves(logger, display_name, attacks, new_attacks, *, pokemon=None):
         The moveset to store; equal to ``attacks`` when nothing was learned.
     """
     if auto_move_replacement_enabled(services.settings):
-        return auto_learn_moves(pokemon or {}, attacks, new_attacks)
+        chosen = auto_learn_moves(pokemon or {}, attacks, new_attacks)
+        return list(attacks) if chosen is None else chosen
     attacks = list(attacks)
     known = {_normalize_move_id(move) for move in attacks}
     new_attacks = [m for m in new_attacks if _normalize_move_id(m) not in known]
