@@ -256,7 +256,7 @@ def main():
     for button, words in (
         (".restore-btn", ("Restore this backup?", "Current save")),
         (".delete-btn", ("undo",)),
-        ("#manual-backup-btn", ("copy of your game", "until you delete it")),
+        ("#manual-backup-btn", ("copy of your game", "until you manually delete it")),
     ):
         for leave in ("cancel", "escape", "backdrop"):
             js(f"document.querySelector('{button}').click()")

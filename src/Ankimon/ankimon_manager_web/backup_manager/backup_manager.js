@@ -363,7 +363,7 @@
 		ask({
 			title: 'Create a new backup?',
 			saves: currentSave ? [saveCard('Current save', currentSave)] : [],
-			message: 'It saves a copy of your game as it is now. The backup stays until you delete it.',
+			message: 'It saves a copy of your game, it will stay until you manually delete it.',
 			confirm: 'Create backup',
 			action: () => run((reply) => {
 				createResultHandler = (result) => {
