@@ -3,7 +3,6 @@ import hashlib
 import re
 import time
 import json
-import requests
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
@@ -11,6 +10,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from ..resources import user_path_sprites
 from ..services import services
+from .downloads import Cancelled, DownloadError, download_files
 from .github_api import get_sprite_metadata
 
 
@@ -141,35 +141,34 @@ def apply_sprite_changes(
 
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Download added & modified files
-    with requests.Session() as session:
-        for i, path in enumerate([*added, *modified]):
-            if is_cancelled():
-                return False, "Update cancelled."
-            if not _is_managed_sprite_path(path):
-                return False, f"Unsafe sprite path rejected: {path}"
+    # 1. Download added & modified files. The animations of the Update Manager take
+    # "Downloading (3/7)" to mean that the first two are in place.
+    paths = [*added, *modified]
+    for path in paths:
+        if not _is_managed_sprite_path(path):
+            return False, f"Unsafe sprite path rejected: {path}"
 
-            status(f"Downloading ({i + 1}/{total_files}): {path}")
-            progress(int((completed_operations / total_operations) * 95))
-            url = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/{remote_sha}/{path}"
+    def saved(count):
+        nonlocal completed_operations
+        completed_operations = count
+        progress(int((count / total_operations) * 95))
+        if count < total_files:
+            status(f"Downloading ({count + 1}/{total_files}): {paths[count]}")
 
-            for _attempt in range(3):
-                if is_cancelled():
-                    return False, "Update cancelled."
-                try:
-                    response = session.get(url, timeout=15)
-                    response.raise_for_status()
-                    dest_file = dest_dir / path
-                    dest_file.parent.mkdir(parents=True, exist_ok=True)
-                    dest_file.write_bytes(response.content)
-                    break
-                except Exception:
-                    time.sleep(1)
-            else:
-                return False, f"Failed to download sprite: {path}"
-
-            completed_operations += 1
-            progress(int((completed_operations / total_operations) * 95))
+    base = f"https://raw.githubusercontent.com/h0tp-ftw/ankimon-sprites/{remote_sha}"
+    if paths:
+        saved(0)
+        try:
+            download_files(
+                [(f"{base}/{path}", dest_dir / path) for path in paths],
+                saved,
+                is_cancelled,
+            )
+        except Cancelled:
+            return False, "Update cancelled."
+        except DownloadError as exc:
+            path = exc.args[0].relative_to(dest_dir).as_posix()
+            return False, f"Failed to download sprite: {path}"
 
     # 2. Clean up files confirmed obsolete by the previous remote revision.
     for path in deleted:
