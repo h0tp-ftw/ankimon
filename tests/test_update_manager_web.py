@@ -977,11 +977,16 @@ def test_every_animation_says_where_it_may_play():
     assert all(_places(section) for section in web._ANIMATION_SECTIONS)
 
 
-def test_stable_shows_only_its_own_and_starts_with_one_that_nobody_has_seen():
+def test_stable_shows_only_its_own():
     assert all(name.startswith("stable-") for name in _places("stable"))
     assert len(_places("experimental")) > len(_places("stable"))
-    for section, name in web._OPENING_ANIMATIONS.items():
-        assert web._ANIMATIONS[name] == (section,)
+
+
+def test_every_section_starts_with_a_flagship_of_its_own():
+    openings = web._OPENING_ANIMATIONS
+    assert set(openings) == set(web._ANIMATION_SECTIONS)
+    assert len(set(openings.values())) == len(openings)
+    assert all(name in _places(section) for section, name in openings.items())
 
 
 def test_the_page_knows_every_section_with_animations():

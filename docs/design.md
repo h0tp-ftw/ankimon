@@ -183,20 +183,34 @@ keeps the same one until Anki restarts, so it is still there after a look at ano
 section. From one start to the next they take turns: those that have never played come
 first, the section's own before its guests, and then the one whose last turn is the
 longest ago. `_ANIMATIONS` in `update_manager_web.py` names the sections that each one
-may play in, and a turn counts in all of them. Code jokes stay in Developer, Stable
-shows only its own, and a player's first Stable install always opens with [the Darumaka
-that won't tip over](screenshots/update-manager/tumbler.png). The save keeps count in
-the `update_animations` table, which lists every animation, where it may play, how often
-it has played and when. It stays on that computer. Three of them: [Electrode on a
-fuse](screenshots/update-manager/electrode.png), [settling a merge
-conflict](screenshots/update-manager/merge-conflict.png) and [new sprites in the
-wash](screenshots/update-manager/laundry.png).
+may play in, and a turn counts in all of them. Code jokes stay in Developer, and Stable
+shows only its own, like [the Darumaka that won't tip
+over](screenshots/update-manager/tumbler.png). The save keeps count in the
+`update_animations` table, which lists every animation, where it may play, how often it
+has played and when. It stays on that computer.
+
+A player's first install in a section always shows its flagship, from
+`_OPENING_ANIMATIONS`. The other sections keep a flagship that has not played yet for
+last, so that it is still new:
+
+| Section | Flagship |
+| --- | --- |
+| Stable | [The star that stays](screenshots/update-manager/star-bear.png), until all the others fly together into a Teddiursa, who comes down on the village |
+| Experimental | [Lights out in the barn](screenshots/update-manager/barn-asleep.png) |
+| Pre-release | [Electrode on a fuse](screenshots/update-manager/electrode.png) |
+| Sprites | [New sprites in the wash](screenshots/update-manager/laundry.png) |
+| Developer | [The bigger picture](screenshots/update-manager/bigger-picture.png), from this page out to a goldfish bowl |
+
+An install can be over in a second, and a download often doesn't say how far it is. If the
+opening is worth seeing, let it go on by itself and finish before the ending begins, like
+the night sky in Stable.
 
 The place stays at the end. After the big moment the light and the movement go down
 together, and what is left is a calm, still picture behind the page, like [the barn
 asleep](screenshots/update-manager/barn-asleep.png). It never drops to an empty page, no
 timer runs any more, and in light mode it is a light picture. While it installs, one
-thing at a time is what you look at.
+thing at a time is what you look at, like [the merge conflict that the panels
+settle](screenshots/update-manager/merge-conflict.png).
 
 To add one, put `<section>-<name>.js` and `.css` in
 `ankimon_manager_web/update_manager/animations/` and its name and sections in

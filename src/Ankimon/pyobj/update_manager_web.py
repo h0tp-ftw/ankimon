@@ -49,8 +49,7 @@ _ANIMATIONS = {
     "stable-shoal": ("stable", "experimental"),
     "stable-grotto": ("stable", "experimental"),
     "stable-studio": ("stable", "experimental", "pre-release", "developer"),
-    "stable-sweets": ("stable", "experimental", "pre-release"),
-    "stable-polestar": ("stable", "experimental", "pre-release"),
+    "stable-teddiursa": ("stable", "experimental", "pre-release"),
     "stable-ballet": ("stable", "experimental", "pre-release"),
     "stable-garden": ("stable", "experimental"),
     "experimental-gem": ("experimental", "pre-release", "developer"),
@@ -106,8 +105,15 @@ _ANIMATIONS = {
     "sprites-mixup": ("sprites",),
 }
 _ANIMATION_SECTIONS = ("stable", "experimental", "pre-release", "sprites", "developer")
-# What a player sees at the very first install in a section. It plays nowhere else.
-_OPENING_ANIMATIONS = {"stable": "stable-tumbler"}
+# The flagship of every section: what a player sees at the very first install there.
+# The other sections keep it for last, so that it is still new.
+_OPENING_ANIMATIONS = {
+    "stable": "stable-teddiursa",
+    "experimental": "stable-barn",
+    "pre-release": "pre-release-fuse",
+    "sprites": "sprites-laundry",
+    "developer": "developer-zoom",
+}
 
 
 def _checked_pre_release_steps(saved):

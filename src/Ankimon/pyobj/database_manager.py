@@ -3830,7 +3830,8 @@ class AnkimonDB:
         ``animations`` names the sections that each one may play in, the one it was
         made for first, and ``openings`` the one that a section starts with. After
         that, those that have never played come first, at random, the section's own
-        before its guests. Then it is the one whose last turn is the longest ago, no
+        before its guests, and the openings of other sections last, so that they are
+        still new there. Then it is the one whose last turn is the longest ago, no
         matter in which section it was.
         """
         with self._get_connection() as conn:
@@ -3844,14 +3845,16 @@ class AnkimonDB:
             """SELECT name, last_used FROM update_animations
                ORDER BY last_used IS NOT NULL, last_used, RANDOM()"""
         ).fetchall()
+        kept = set(openings.values())
         upcoming = {}
         for section in {place for places in animations.values() for place in places}:
             mine = [row for row in rows if section in animations.get(row["name"], ())]
             fresh = [row["name"] for row in mine if row["last_used"] is None]
-            own = [name for name in fresh if animations[name][0] == section]
             opening = openings.get(section)
+            own = [name for name in fresh if animations[name][0] == section]
+            in_order = [name for name in [*own, *fresh] if name not in kept]
             upcoming[section] = (
-                opening if opening in fresh else [*own, *fresh, mine[0]["name"]][0]
+                opening if opening in fresh else [*in_order, *fresh, mine[0]["name"]][0]
             )
         return upcoming
 
